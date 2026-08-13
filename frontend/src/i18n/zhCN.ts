@@ -47,6 +47,8 @@ export const zhCN = {
     monthCloseWorkspace: '月结校正工作台',
     dataIntegration: '集成中心',
     apiKeys: 'API 密钥',
+    aiDataAnalysis: 'AI 数据分析（内部）',
+    externalApi: '对外 API',
     importTemplates: '数据导入设置',
     connectors: '平台连接中心',
     exportLogs: '导出记录',

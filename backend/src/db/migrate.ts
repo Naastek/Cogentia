@@ -153,6 +153,20 @@ const migrations = [
     FOREIGN KEY (warehouse_id) REFERENCES warehouses(id),
     FOREIGN KEY (product_id) REFERENCES products(product_id)
   )`,
+  `CREATE TABLE IF NOT EXISTS warehouse_goods_inventory_snapshots (
+    id TEXT PRIMARY KEY,
+    cutoff_date TEXT NOT NULL,
+    warehouse_id TEXT NOT NULL,
+    goods_id TEXT NOT NULL,
+    goods_code TEXT NOT NULL,
+    goods_name TEXT NOT NULL,
+    quantity DOUBLE PRECISION NOT NULL,
+    status TEXT NOT NULL,
+    data_json JSONB NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (warehouse_id) REFERENCES warehouses(id)
+  )`,
   `CREATE TABLE IF NOT EXISTS factory_inventory_snapshots (
     id TEXT PRIMARY KEY,
     cutoff_date TEXT NOT NULL,
@@ -748,6 +762,7 @@ const migrations = [
   'CREATE INDEX IF NOT EXISTS idx_sales_unit_warehouse_codes_sales_unit ON sales_unit_warehouse_codes(sales_unit_id)',
   'CREATE INDEX IF NOT EXISTS idx_sales_unit_warehouse_codes_product_name ON sales_unit_warehouse_codes(product_name)',
   'CREATE UNIQUE INDEX IF NOT EXISTS idx_inventory_snapshots_day_warehouse_product ON inventory_snapshots(cutoff_date, warehouse_id, product_id)',
+  'CREATE UNIQUE INDEX IF NOT EXISTS idx_warehouse_goods_inventory_day_warehouse_goods ON warehouse_goods_inventory_snapshots(cutoff_date, warehouse_id, goods_id)',
   'CREATE INDEX IF NOT EXISTS idx_inventory_snapshots_cutoff ON inventory_snapshots(cutoff_date)',
   'CREATE INDEX IF NOT EXISTS idx_inventory_snapshots_warehouse ON inventory_snapshots(warehouse_id)',
   'CREATE INDEX IF NOT EXISTS idx_inventory_snapshots_product ON inventory_snapshots(product_id)',
@@ -848,6 +863,7 @@ const jsonDataTables = [
   'warehouses',
   'sales_unit_warehouse_codes',
   'inventory_snapshots',
+  'warehouse_goods_inventory_snapshots',
   'channel_quotes',
   'platform_shops',
   'quote_history',
@@ -1112,6 +1128,7 @@ async function ensureAdditiveSchema(db: PostgresExecutor) {
   await db.query(`CREATE TABLE IF NOT EXISTS integration_api_keys (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
+    purpose TEXT NOT NULL DEFAULT 'external_api',
     key_prefix TEXT NOT NULL UNIQUE,
     key_hash TEXT NOT NULL UNIQUE,
     scopes_json TEXT NOT NULL DEFAULT '[]',
@@ -1126,6 +1143,7 @@ async function ensureAdditiveSchema(db: PostgresExecutor) {
     revoked_by_name TEXT,
     CONSTRAINT integration_api_keys_status_check CHECK (status IN ('active', 'revoked'))
   )`);
+  await db.query("ALTER TABLE integration_api_keys ADD COLUMN IF NOT EXISTS purpose TEXT NOT NULL DEFAULT 'external_api'");
   await db.query(`CREATE TABLE IF NOT EXISTS integration_api_access_logs (
     id TEXT PRIMARY KEY,
     api_key_id TEXT NOT NULL REFERENCES integration_api_keys(id),

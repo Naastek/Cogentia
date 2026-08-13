@@ -1,0 +1,133 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { TablePreferenceProvider } from '../../design-system';
+import { tablePreferenceAdapter } from '../../app/tablePreferenceAdapter';
+import { WarehouseInventoryImportModal } from './WarehouseInventoryImportModal';
+
+const { readExcelFile, previewGoodsInventorySnapshot, confirmGoodsInventorySnapshot } = vi.hoisted(() => ({
+  readExcelFile: vi.fn(),
+  previewGoodsInventorySnapshot: vi.fn(),
+  confirmGoodsInventorySnapshot: vi.fn()
+}));
+
+vi.mock('read-excel-file/browser', () => ({ default: readExcelFile }));
+vi.mock('../../api/services/inventory', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../api/services/inventory')>();
+  return {
+    ...actual,
+    previewGoodsInventorySnapshot,
+    confirmGoodsInventorySnapshot
+  };
+});
+
+function renderModal(onConfirmed = vi.fn()) {
+  render(
+    <TablePreferenceProvider adapter={tablePreferenceAdapter}>
+      <WarehouseInventoryImportModal
+        cutoffDate="2026-08-12"
+        defaultWarehouseId="WH-AH-CZ"
+        goods={[
+          { goodsId: 'GOODS-1', goodsCode: 'GOODS-001', goodsName: '自动匹配货品', status: '启用' },
+          { goodsId: 'GOODS-2', goodsCode: 'GOODS-002', goodsName: '人工匹配货品', status: '启用' }
+        ]}
+        onConfirmed={onConfirmed}
+        onOpenChange={vi.fn()}
+        open
+        warehouses={[{ id: 'WH-AH-CZ', name: '安徽滁州润佳', status: '启用' }]}
+      />
+    </TablePreferenceProvider>
+  );
+}
+
+describe('WarehouseInventoryImportModal', () => {
+  beforeEach(() => {
+    readExcelFile.mockReset();
+    previewGoodsInventorySnapshot.mockReset();
+    confirmGoodsInventorySnapshot.mockReset();
+    readExcelFile.mockResolvedValue([
+      ['货品编号', '货品名称', '库存'],
+      ['GOODS-001', '自动匹配货品', 10],
+      ['OLD-CODE', '旧系统货品', 4]
+    ]);
+    previewGoodsInventorySnapshot.mockResolvedValue({
+      data: {
+        cutoffDate: '2026-08-12',
+        warehouseId: 'WH-AH-CZ',
+        warehouseName: '安徽滁州润佳',
+        rows: [
+          {
+            cutoffDate: '2026-08-12', warehouseId: 'WH-AH-CZ', warehouseName: '安徽滁州润佳',
+            importedGoodsCode: 'GOODS-001', importedGoodsName: '自动匹配货品', goodsId: 'GOODS-1',
+            goodsCode: 'GOODS-001', goodsName: '自动匹配货品', quantity: 10, matchStatus: 'matched'
+          },
+          {
+            cutoffDate: '2026-08-12', warehouseId: 'WH-AH-CZ', warehouseName: '安徽滁州润佳',
+            importedGoodsCode: 'OLD-CODE', importedGoodsName: '旧系统货品', goodsId: '', goodsCode: '', goodsName: '',
+            quantity: 4, matchStatus: 'unmatched'
+          }
+        ]
+      }
+    });
+    confirmGoodsInventorySnapshot.mockResolvedValue({ data: [] });
+  });
+
+  it('prevents confirmation until an unmatched source code is mapped from the searchable dropdown', async () => {
+    const onConfirmed = vi.fn();
+    renderModal(onConfirmed);
+
+    const file = new File(['placeholder'], '库存模板.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    fireEvent.change(screen.getByLabelText('选择库存文件'), { target: { files: [file] } });
+
+    expect(await screen.findByText('已读取 2 行，还有 1 行需要通过下拉选单匹配。')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '还有 1 行待匹配' })).toBeDisabled();
+
+    const combobox = screen.getByRole('combobox', { name: 'OLD-CODE 匹配货品' });
+    fireEvent.focus(combobox);
+    fireEvent.mouseDown(screen.getByRole('option', { name: '人工匹配货品 · GOODS-002' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '确认导入 2 行' }));
+    await waitFor(() => expect(confirmGoodsInventorySnapshot).toHaveBeenCalledTimes(1));
+    expect(confirmGoodsInventorySnapshot).toHaveBeenCalledWith(expect.objectContaining({
+      cutoffDate: '2026-08-12',
+      warehouseId: 'WH-AH-CZ',
+      rows: expect.arrayContaining([
+        expect.objectContaining({ importedGoodsCode: 'OLD-CODE', goodsId: 'GOODS-2', goodsCode: 'GOODS-002', matchStatus: 'manual' })
+      ])
+    }));
+    expect(onConfirmed).toHaveBeenCalledWith('WH-AH-CZ', '2026-08-12');
+  });
+
+  it('unwraps Excel formula text used by the supplied Runjia CSV before preview matching', async () => {
+    previewGoodsInventorySnapshot.mockResolvedValue({ data: { rows: [] } });
+    renderModal();
+    const runjiaCsv = '\uFEFF货品编号,货品名称,仓储库存\r\n"=""LRTCZWDBYL""","=""零乳糖纯甄我滴包邮啦""",9\r\n';
+    const file = new File([runjiaCsv], '润佳库存.csv', { type: 'text/csv' });
+
+    fireEvent.change(screen.getByLabelText('选择库存文件'), { target: { files: [file] } });
+
+    await waitFor(() => expect(previewGoodsInventorySnapshot).toHaveBeenCalledTimes(1));
+    expect(previewGoodsInventorySnapshot).toHaveBeenCalledWith(expect.objectContaining({
+      rows: [{
+        importedGoodsCode: 'LRTCZWDBYL',
+        importedGoodsName: '零乳糖纯甄我滴包邮啦',
+        goodsCode: 'LRTCZWDBYL',
+        goodsName: '零乳糖纯甄我滴包邮啦',
+        quantity: 9
+      }]
+    }));
+  });
+
+  it('keeps the dialog open and reports failure when the confirmed snapshot cannot be refreshed', async () => {
+    const onConfirmed = vi.fn().mockRejectedValue(new Error('refresh failed'));
+    renderModal(onConfirmed);
+    const file = new File(['placeholder'], '库存模板.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    fireEvent.change(screen.getByLabelText('选择库存文件'), { target: { files: [file] } });
+    expect(await screen.findByText('已读取 2 行，还有 1 行需要通过下拉选单匹配。')).toBeInTheDocument();
+    const combobox = screen.getByRole('combobox', { name: 'OLD-CODE 匹配货品' });
+    fireEvent.focus(combobox);
+    fireEvent.mouseDown(screen.getByRole('option', { name: '人工匹配货品 · GOODS-002' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认导入 2 行' }));
+    expect(await screen.findByText(/库存已成功写入，但明细刷新失败/)).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+});

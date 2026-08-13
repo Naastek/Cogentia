@@ -82,12 +82,13 @@ export const reservedCenters: NavCenter[] = [
   {
     id: 'integration',
     label: zhCN.nav.dataIntegration,
-    description: '管理外部只读接入、平台连接和访问记录',
+    description: '配置内部 AI 数据分析与对外只读 API',
     developmentStage: '3.0',
     developmentOrder: 8,
     pages: [
       { id: 'integration-connectors', label: zhCN.nav.connectors, href: '/integration/connectors', permission: 'integration.view', releaseStatus: 'reserved' },
-      { id: 'api-keys', label: zhCN.nav.apiKeys, href: '/integration/api-keys', permission: 'api.view', releaseStatus: 'released' },
+      { id: 'ai-data-analysis', label: zhCN.nav.aiDataAnalysis, href: '/integration/ai-analysis', permission: 'api.view', releaseStatus: 'released' },
+      { id: 'external-api', label: zhCN.nav.externalApi, href: '/integration/external-api', permission: 'api.view', releaseStatus: 'released' },
       { id: 'integration-import-templates', label: zhCN.nav.importTemplates, href: '/integration/import-templates', permission: 'api.view', releaseStatus: 'preview' },
       { id: 'integration-export-logs', label: zhCN.nav.exportLogs, href: '/integration/export-logs', permission: 'api.view', releaseStatus: 'reserved' }
     ]

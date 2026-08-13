@@ -1,7 +1,7 @@
 export const pagePermissionMap = {
-  'api.view': ['integration.api-keys', 'integration.integration-import-templates', 'integration.integration-export-logs'],
-  'api.manage': ['integration.api-keys'],
-  'api.salesAmount.field.view': ['integration.api-keys'],
+  'api.view': ['integration.ai-data-analysis', 'integration.external-api', 'integration.integration-import-templates', 'integration.integration-export-logs'],
+  'api.manage': ['integration.ai-data-analysis', 'integration.external-api'],
+  'api.salesAmount.field.view': ['integration.ai-data-analysis', 'integration.external-api'],
   'integration.view': ['integration.integration-connectors'],
   'integration.manage': ['integration.integration-connectors'],
   'integration.credentials.manage': ['integration.integration-connectors'],
@@ -472,6 +472,9 @@ export function mappedPagesForPermission(permission: string) {
 
 export function effectivePermissionsForPages(permissions: string[], visiblePages?: string[] | null) {
   function normalizeVisiblePageKey(page: string) {
+    if (page === 'integration.api-keys') {
+      return 'integration.external-api';
+    }
     if (page === 'inventory.sales-shops') {
       return 'sales.sales-shops';
     }

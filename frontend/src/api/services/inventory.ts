@@ -150,6 +150,46 @@ export function confirmInventorySnapshot(input: InventorySnapshotPayload): Promi
   return apiPost('/inventory/snapshots/confirm', input);
 }
 
+export interface GoodsInventorySnapshotRecord extends Record<string, unknown> {
+  id?: string;
+  cutoffDate: string;
+  warehouseId: string;
+  warehouseName: string;
+  importedGoodsCode?: string;
+  importedGoodsName?: string;
+  goodsId: string;
+  goodsCode: string;
+  goodsName: string;
+  quantity: number;
+  matchStatus?: 'matched' | 'manual' | 'unmatched';
+  nameMismatch?: boolean;
+  missingProductData?: boolean;
+  sourceRowCount?: number;
+  status?: string;
+}
+
+export type GoodsInventorySnapshotPayload = {
+  cutoffDate: string;
+  warehouseId: string;
+  rows: Array<Record<string, unknown>>;
+};
+
+export function listGoodsInventorySnapshots(filters: { cutoffDate?: string; warehouseId?: string } = {}): Promise<ApiResponse<GoodsInventorySnapshotRecord[]>> {
+  const params = new URLSearchParams();
+  if (filters.cutoffDate) params.set('cutoffDate', filters.cutoffDate);
+  if (filters.warehouseId) params.set('warehouseId', filters.warehouseId);
+  const query = params.toString();
+  return apiGet(`/inventory/goods-snapshots${query ? `?${query}` : ''}`);
+}
+
+export function previewGoodsInventorySnapshot(input: GoodsInventorySnapshotPayload): Promise<ApiResponse<Record<string, unknown> & { rows?: GoodsInventorySnapshotRecord[] }>> {
+  return apiPost('/inventory/goods-snapshots/preview', input);
+}
+
+export function confirmGoodsInventorySnapshot(input: GoodsInventorySnapshotPayload): Promise<ApiResponse<GoodsInventorySnapshotRecord[]>> {
+  return apiPost('/inventory/goods-snapshots/confirm', input);
+}
+
 export function listFactories(filters: { includeArchived?: boolean } = {}): Promise<ApiResponse<FactoryRecord[]>> {
   const query = filters.includeArchived ? '?includeArchived=true' : '';
   return apiGet(`/inventory/factories${query}`);

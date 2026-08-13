@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
-import { Ban, CheckCircle2, CirclePlus, Copy, Eye, KeyRound, Laptop, Moon, MoreHorizontal, PencilLine, ShieldCheck, Sun, Trash2, UserCircle, UsersRound } from 'lucide-react';
+import { Ban, BrainCircuit, Braces, CheckCircle2, ChevronLeft, ChevronRight, CirclePlus, Copy, Eye, KeyRound, Laptop, Moon, MoreHorizontal, PencilLine, ShieldCheck, Sun, Trash2, UserCircle, UsersRound } from 'lucide-react';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
   AppShell,
@@ -79,6 +79,7 @@ import {
 import {
   archiveWarehouse,
   createWarehouse,
+  listGoodsInventorySnapshots,
   listInventorySnapshots,
   listWarehouseProducts,
   listWarehouses,
@@ -134,6 +135,7 @@ import './CorePages.css';
 import { WarehouseImportSettingsModal } from './WarehouseImportSettingsModal';
 import { WarehouseShopMappingModal } from './WarehouseShopMappingModal';
 import { FactoryInventoryPanel } from './FactoryInventoryPanel';
+import { WarehouseInventoryImportModal } from './WarehouseInventoryImportModal';
 
 export type CoreRow = Record<string, string | number | boolean | string[] | null>;
 type GoodsDetailTab = 'overview' | 'components' | 'packaging' | 'channel-listings' | 'audit-log';
@@ -2260,6 +2262,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
   const [warehouseProductSort, setWarehouseProductSort] = useState<SortState>({ field: 'productDisplayName', direction: 'asc' });
   const [warehouses, setWarehouses] = useState<WarehouseRecord[]>([]);
   const [productRows, setProductRows] = useState<ProductListRecord[]>([]);
+  const [goodsMasterRows, setGoodsMasterRows] = useState<ProductTableRow[]>([]);
   const [warehouseId, setWarehouseId] = useState('all');
   const [showArchivedWarehouses, setShowArchivedWarehouses] = useState(false);
   const [selectedManagedWarehouseId, setSelectedManagedWarehouseId] = useState<string | null>(null);
@@ -2273,12 +2276,29 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
   const [warehouseShopMappingTarget, setWarehouseShopMappingTarget] = useState<WarehouseRecord | null>(null);
   const [cutoffDate, setCutoffDate] = useState(() => todayDateInputValue());
   const [snapshotRows, setSnapshotRows] = useState<ProductTableRow[]>([]);
+  const [goodsSnapshotRows, setGoodsSnapshotRows] = useState<ProductTableRow[]>([]);
+  const [inventoryImportOpen, setInventoryImportOpen] = useState(false);
   const [inventoryMessage, setInventoryMessage] = useState<string | null>(null);
+  const [inventoryLoadError, setInventoryLoadError] = useState<string | null>(null);
   const [warehouseMessage, setWarehouseMessage] = useState<string | null>(null);
   const selectedWarehouseName = warehouseId === 'all' ? '全部仓库' : String(warehouses.find((warehouse) => warehouse.id === warehouseId)?.name ?? warehouseId);
   const selectedManagedWarehouse = selectedManagedWarehouseId ? warehouses.find((warehouse) => warehouse.id === selectedManagedWarehouseId) : null;
+  const goodsSnapshotWarehouseIds = new Set(goodsSnapshotRows.map((row) => String(row.warehouseId ?? '')).filter(Boolean));
+  // A goods-level import is the authoritative snapshot for its warehouse and day.
+  // Keep legacy product-level rows only for warehouses that have not migrated yet.
+  const authoritativeProductSnapshotRows = snapshotRows.filter((row) => !goodsSnapshotWarehouseIds.has(String(row.warehouseId ?? '')));
+  const displayedSnapshotRows: ProductTableRow[] = [
+    ...goodsSnapshotRows.map((row, index) => ({
+        ...row,
+        id: String(row.id ?? `goods-inventory-${index}`),
+        productCode: String(row.goodsCode ?? ''),
+        productName: String(row.goodsName ?? ''),
+        pieceQuantity: Number(row.quantity ?? 0)
+      })),
+    ...authoritativeProductSnapshotRows
+  ];
   const inventoryRows = sortedRows(
-    snapshotRows.filter((row) => {
+    displayedSnapshotRows.filter((row) => {
       const keyword = String(filters.keyword ?? '').trim();
       const status = String(filters.status ?? '');
       const warehouseName = String(filters.warehouseName ?? '');
@@ -2292,11 +2312,12 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
   );
   const visibleWarehouseRows = sortedRows(warehouses, warehouseSort);
   const visibleWarehouseProducts = sortedRows(warehouseProducts, warehouseProductSort);
-  const totalPieces = snapshotRows.reduce((sum, row) => sum + Number(row.pieceQuantity ?? 0), 0);
-  const totalBoxes = snapshotRows.reduce((sum, row) => sum + Number(row.boxQuantity ?? 0), 0);
-  const totalCostValue = snapshotRows.reduce((sum, row) => sum + Number(row.costValue ?? row.remainingValue ?? 0), 0);
-  const totalSalesPriceValue = snapshotRows.reduce((sum, row) => sum + Number(row.salesPriceValue ?? 0), 0);
-  const productCount = new Set(snapshotRows.map((row) => String(row.productId ?? '')).filter(Boolean)).size;
+  const totalPieces = displayedSnapshotRows.reduce((sum, row) => sum + Number(row.pieceQuantity ?? 0), 0);
+  const totalBoxes = displayedSnapshotRows.reduce((sum, row) => sum + Number(row.boxQuantity ?? 0), 0);
+  const totalCostValue = displayedSnapshotRows.reduce((sum, row) => sum + Number(row.costValue ?? row.remainingValue ?? 0), 0);
+  const totalSalesPriceValue = displayedSnapshotRows.reduce((sum, row) => sum + Number(row.salesPriceValue ?? 0), 0);
+  const unvaluedGoodsQuantity = goodsSnapshotRows.reduce((sum, row) => sum + Number(row.quantity ?? 0), 0);
+  const productCount = new Set(displayedSnapshotRows.map((row) => String(row.goodsId ?? row.productId ?? '')).filter(Boolean)).size;
   const warehouseOptions = [
     { label: '全部仓库', value: 'all' },
     ...warehouses.map((warehouse) => ({ label: String(warehouse.name ?? warehouse.id), value: String(warehouse.id) }))
@@ -2310,8 +2331,14 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
   }, [showArchivedWarehouses]);
 
   const reloadInventory = useCallback(async () => {
-    const response = await listInventorySnapshots({ cutoffDate, warehouseId: warehouseId === 'all' ? undefined : warehouseId });
-    setSnapshotRows(response.data);
+    const filters = { cutoffDate, warehouseId: warehouseId === 'all' ? undefined : warehouseId };
+    const [productResponse, goodsResponse] = await Promise.all([
+      listInventorySnapshots(filters),
+      listGoodsInventorySnapshots(filters)
+    ]);
+    setSnapshotRows(productResponse.data);
+    setGoodsSnapshotRows(goodsResponse.data);
+    setInventoryLoadError(null);
   }, [cutoffDate, warehouseId]);
 
   useEffect(() => {
@@ -2330,7 +2357,21 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
   }, [canManageInventory]);
 
   useEffect(() => {
-    void reloadInventory().catch(() => setInventoryMessage('库存快照加载失败，请检查权限或日期格式。'));
+    if (!canManageInventory) {
+      setGoodsMasterRows([]);
+      return;
+    }
+    void listGoods()
+      .then((response) => setGoodsMasterRows(response.data))
+      .catch(() => setInventoryMessage('货品主数据加载失败，暂不能进行库存匹配。'));
+  }, [canManageInventory]);
+
+  useEffect(() => {
+    void reloadInventory().catch(() => {
+      setSnapshotRows([]);
+      setGoodsSnapshotRows([]);
+      setInventoryLoadError('库存快照加载失败，当前筛选结果不可用，请检查权限或稍后重试。');
+    });
   }, [reloadInventory]);
 
   async function openWarehouseProducts(warehouse: WarehouseRecord) {
@@ -2572,9 +2613,9 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
             <span className="ds-value ds-value--muted">{cutoffDate}</span>
           </div>
           <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">覆盖产品</span>
+            <span className="ds-value ds-value--muted">覆盖货品</span>
             <strong>{productCount}</strong>
-            <span className="ds-value ds-value--muted">产品编码来自产品中心。</span>
+            <span className="ds-value ds-value--muted">货品编号来自货品中心。</span>
           </div>
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">散件 / 箱数</span>
@@ -2584,18 +2625,19 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">成本货值</span>
             <strong>{canViewCostValue ? `¥${totalCostValue.toFixed(2)}` : '无权限'}</strong>
-            <span className="ds-value ds-value--muted">{canViewCostValue ? '按当前成本版本估算。' : '需要成本查看权限。'}</span>
+            <span className="ds-value ds-value--muted">{canViewCostValue ? (unvaluedGoodsQuantity > 0 ? `不含 ${unvaluedGoodsQuantity} 件货品级库存。` : '按当前成本版本估算。') : '需要成本查看权限。'}</span>
           </div>
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">销售价货值</span>
             <strong>{canViewSalesPriceValue ? `¥${totalSalesPriceValue.toFixed(2)}` : '无权限'}</strong>
-            <span className="ds-value ds-value--muted">{canViewSalesPriceValue ? '按当前标准售价估算。' : '需要价格查看权限。'}</span>
+            <span className="ds-value ds-value--muted">{canViewSalesPriceValue ? (unvaluedGoodsQuantity > 0 ? `不含 ${unvaluedGoodsQuantity} 件货品级库存。` : '按当前标准售价估算。') : '需要价格查看权限。'}</span>
           </div>
         </div>
       </Section>
       <Section
         action={
           <div className="core-page__inline">
+            {canManageInventory ? <Button leadingIcon={<CirclePlus aria-hidden size={16} />} onClick={() => setInventoryImportOpen(true)} variant="primary">导入库存</Button> : null}
             <label className="core-page__inline-control">
               <span className="ds-value ds-value--muted">截止日期</span>
               <DatePicker ariaLabel="截止日期" onValueChange={setCutoffDate} value={cutoffDate} />
@@ -2605,16 +2647,17 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
               <Select ariaLabel="仓库" onValueChange={setWarehouseId} options={warehouseOptions} value={warehouseId} />
             </label>
             {inventoryMessage ? <FeedbackNotice tone={feedbackToneForText(inventoryMessage)}>{inventoryMessage}</FeedbackNotice> : null}
+            {inventoryLoadError ? <FeedbackNotice tone="error">{inventoryLoadError}</FeedbackNotice> : null}
           </div>
         }
         title="库存明细"
       >
         <DataTable
           columns={[
-            { key: 'productCode', sortable: true, title: '产品编码' },
-            { key: 'productName', sortable: true, title: '产品' },
+            { key: 'productCode', sortable: true, title: '货品编号' },
+            { key: 'productName', sortable: true, title: '货品名称' },
             { key: 'warehouseName', sortable: true, title: '仓库' },
-            { key: 'pieceQuantity', sortable: true, title: '散件数', type: 'quantity' },
+            { key: 'pieceQuantity', sortable: true, title: '库存', type: 'quantity' },
             { key: 'boxQuantity', sortable: true, title: '箱数', type: 'quantity' },
             { key: 'unitsPerBox', sortable: true, title: '箱规', type: 'quantity' },
             { key: 'expiryDate', sortable: true, title: '有效期' },
@@ -2638,6 +2681,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
               label: '状态',
               type: 'select',
               options: [
+                { label: '有效', value: '有效' },
                 { label: '启用', value: '启用' },
                 { label: '库存预警', value: '库存预警' }
               ]
@@ -2656,6 +2700,34 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
           toolbar={{ columnToggle: true, densityToggle: true, export: { scope: 'inventory_products', permission: 'export.excel' } }}
         />
       </Section>
+      <WarehouseInventoryImportModal
+        cutoffDate={cutoffDate}
+        defaultWarehouseId={warehouseId}
+        goods={goodsMasterRows}
+        onConfirmed={async (confirmedWarehouseId, confirmedCutoffDate) => {
+          setWarehouseId(confirmedWarehouseId);
+          setCutoffDate(confirmedCutoffDate);
+          const filters = { cutoffDate: confirmedCutoffDate, warehouseId: confirmedWarehouseId };
+          try {
+            const [productResponse, goodsResponse] = await Promise.all([
+              listInventorySnapshots(filters),
+              listGoodsInventorySnapshots(filters)
+            ]);
+            setSnapshotRows(productResponse.data);
+            setGoodsSnapshotRows(goodsResponse.data);
+            setInventoryLoadError(null);
+            setInventoryMessage('仓库库存已导入，可在库存明细中查看。');
+          } catch (error) {
+            setSnapshotRows([]);
+            setGoodsSnapshotRows([]);
+            setInventoryLoadError('库存已写入，但明细刷新失败。请勿重复导入，稍后重新加载页面。');
+            throw error;
+          }
+        }}
+        onOpenChange={setInventoryImportOpen}
+        open={inventoryImportOpen}
+        warehouses={warehouses}
+      />
       </>
       ) : null}
       {inventoryWorkspace === 'warehouses' ? (
@@ -5499,15 +5571,19 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
 }
 
 export function ApiKeysPage({ route }: { route: RouteDefinition }) {
-  const canManageApiKeys = usePermission('api.manage');
+  const purpose = route.id === 'integration-ai-analysis' ? 'internal_ai' : 'external_api';
+  const isInternalAi = purpose === 'internal_ai';
+  const canManageApiKeys = usePermission('api.manage') || getRuntimeUser()?.roleId === 'system_admin';
+  const canManageRoles = usePermission('role.manage') || getRuntimeUser()?.roleId === 'system_admin';
   const [apiKeys, setApiKeys] = useState<IntegrationApiKeyRecord[]>([]);
   const [accessLogs, setAccessLogs] = useState<IntegrationApiAccessLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
+  const [setupStep, setSetupStep] = useState(1);
   const [creating, setCreating] = useState(false);
-  const [keyName, setKeyName] = useState('龙虾销售数据读取');
+  const [keyName, setKeyName] = useState(isInternalAi ? '龙虾销售数据读取' : '外部销售指标读取');
   const [expiresInDays, setExpiresInDays] = useState('90');
   const [createdKey, setCreatedKey] = useState<CreatedIntegrationApiKey | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<IntegrationApiKeyRecord | null>(null);
@@ -5532,7 +5608,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
     setLoading(true);
     setLoadError(null);
     try {
-      const [nextKeys, nextLogs] = await Promise.all([listIntegrationApiKeys(), listIntegrationApiAccessLogs()]);
+      const [nextKeys, nextLogs] = await Promise.all([listIntegrationApiKeys(purpose), listIntegrationApiAccessLogs(purpose)]);
       setApiKeys(nextKeys);
       setAccessLogs(nextLogs);
     } catch (error) {
@@ -5540,11 +5616,14 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [purpose]);
 
   useEffect(() => {
     void reload();
   }, [reload]);
+
+  const purposeApiKeys = useMemo(() => apiKeys.filter((apiKey) => apiKey.purpose === purpose), [apiKeys, purpose]);
+  const purposeApiKeyIds = useMemo(() => new Set(purposeApiKeys.map((apiKey) => apiKey.id)), [purposeApiKeys]);
 
   const displayStatus = useCallback((apiKey: IntegrationApiKeyRecord) => {
     if (apiKey.status === 'revoked') return '已撤销';
@@ -5552,7 +5631,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
     return '启用';
   }, []);
 
-  const keyRows = useMemo<CoreRow[]>(() => apiKeys.map((apiKey) => ({
+  const keyRows = useMemo<CoreRow[]>(() => purposeApiKeys.map((apiKey) => ({
     id: apiKey.id,
     name: apiKey.name,
     keyPrefix: `${apiKey.keyPrefix}…`,
@@ -5562,9 +5641,9 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
     expiresAt: formatIntegrationDate(apiKey.expiresAt, '—'),
     lastUsedAt: formatIntegrationDate(apiKey.lastUsedAt),
     status: displayStatus(apiKey)
-  })), [apiKeys, displayStatus, formatIntegrationDate]);
+  })), [purposeApiKeys, displayStatus, formatIntegrationDate]);
 
-  const accessLogRows = useMemo<CoreRow[]>(() => accessLogs.map((log) => ({
+  const accessLogRows = useMemo<CoreRow[]>(() => accessLogs.filter((log) => purposeApiKeyIds.has(log.apiKeyId)).map((log) => ({
     id: log.id,
     at: formatIntegrationDate(log.at, '—'),
     keyName: log.keyName,
@@ -5573,14 +5652,14 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
     statusCode: log.statusCode,
     requestId: log.requestId ?? '—',
     status: log.statusCode < 400 ? '成功' : '失败'
-  })), [accessLogs, formatIntegrationDate]);
+  })), [accessLogs, formatIntegrationDate, purposeApiKeyIds]);
 
   async function submitCreate() {
     if (!canManageApiKeys || creating) return;
     setCreating(true);
     setMessage('');
     try {
-      const apiKey = await createIntegrationApiKey({ name: keyName.trim(), expiresInDays: Number(expiresInDays) });
+      const apiKey = await createIntegrationApiKey({ name: keyName.trim(), expiresInDays: Number(expiresInDays), purpose });
       setCreatedKey(apiKey);
       setCreateOpen(false);
       setApiKeys((current) => [apiKey, ...current]);
@@ -5613,36 +5692,76 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
     setMessage(copied ? '完整密钥已复制。关闭后将无法再次查看。' : '浏览器未允许复制，请手动选择密钥文本。');
   }
 
+  function openSetup() {
+    if (!canManageApiKeys) return;
+    setSetupStep(1);
+    setKeyName(isInternalAi ? '龙虾销售数据读取' : '外部销售指标读取');
+    setExpiresInDays('90');
+    setCreateOpen(true);
+  }
+
+  function openRolePermissions() {
+    window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href: '/system/roles' } }));
+  }
+
+  const setupSteps = isInternalAi
+    ? [
+        { title: '确认数据范围', description: '仅开放销量、销售金额汇总与趋势。' },
+        { title: '创建内部凭证', description: '设置凭证名称与到期时间。' },
+        { title: '复核并创建', description: '确认用途、有效期与只读范围后创建。' }
+      ]
+    : [
+        { title: '确认接口范围', description: '确认对外字段、调用方式与限制。' },
+        { title: '创建 API 密钥', description: '设置调用方名称与到期时间。' },
+        { title: '复核并创建', description: '确认调用方、有效期与只读范围后创建。' }
+      ];
+
   return (
-    <PageFrame description="为龙虾等外部自动化提供可撤销、可追踪的只读销售指标接入。" route={route}>
+    <PageFrame
+      description={isInternalAi
+        ? '让龙虾等内部 AI 在最小权限范围内读取经营指标，配置、管理和停用都在这里完成。'
+        : '为外部系统提供稳定、可撤销、可追踪的只读销售指标接口。'}
+      route={route}
+    >
       {message ? <FeedbackNotice tone={feedbackToneForText(message)}>{message}</FeedbackNotice> : null}
       {!canManageApiKeys ? (
         <div className="core-page__visibility-impact" role="note">
-          <strong>当前为只读模式</strong>
-          <span>你可以查看密钥标识和访问记录；创建或撤销密钥需要“API 接入管理”权限。</span>
+          <strong>当前账号只有查看权限</strong>
+          <span>创建或撤销凭证需要“外部 API 接入—管理”权限。请让系统管理员在角色权限中授权。</span>
+          {canManageRoles ? <Button onClick={openRolePermissions} variant="secondary">前往角色权限</Button> : null}
         </div>
       ) : null}
-      <Section title="销售指标出口" description="仅返回汇总与趋势，不返回订单号、快递号、成本、利润或客户信息。">
-        <div className="core-page__import-summary">
-          <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">接口</span>
-            <strong>GET /api/external/v1/sales-metrics</strong>
-            <span className="ds-value ds-value--muted">支持 Authorization: Bearer 或 X-API-Key。</span>
+      <Section
+        action={(
+          <Button
+            disabled={!canManageApiKeys || loading}
+            disabledReason={!canManageApiKeys ? '需要“外部 API 接入—管理”权限；系统管理员可直接配置。' : undefined}
+            leadingIcon={isInternalAi ? <BrainCircuit aria-hidden size={16} /> : <Braces aria-hidden size={16} />}
+            onClick={openSetup}
+            variant="primary"
+          >
+            开始配置
+          </Button>
+        )}
+        description="按顺序完成三步。每一步都会说明数据边界，完成后凭证会进入下方列表。"
+        title={isInternalAi ? '配置内部 AI 数据分析' : '配置对外 API'}
+      >
+        <ol className="core-page__integration-steps" aria-label="配置步骤">
+          {setupSteps.map((step, index) => (
+            <li className="core-page__integration-step" key={step.title}>
+              <span className="core-page__integration-step-index" aria-hidden>{index + 1}</span>
+              <span><strong>{step.title}</strong><small>{step.description}</small></span>
+            </li>
+          ))}
+        </ol>
+        <div className="core-page__integration-boundary">
+          <div>
+            <ShieldCheck aria-hidden size={20} />
+            <span><strong>只读数据边界</strong><small>仅返回销量、销售金额汇总及趋势，不返回订单号、客户、快递、成本或利润。</small></span>
           </div>
-          <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">查询参数</span>
-            <strong>dateFrom · dateTo · granularity</strong>
-            <span className="ds-value ds-value--muted">日期为 YYYY-MM-DD；颗粒度为 day 或 month；单次最多 366 天。</span>
-          </div>
-          <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">销量口径</span>
-            <strong>已确认仓库出库量</strong>
-            <span className="ds-value ds-value--muted">不混入交易件数、退款量或组合装展开数量。</span>
-          </div>
-          <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">销售金额口径</span>
-            <strong>当前有效导入金额</strong>
-            <span className="ds-value ds-value--muted">金额以分返回，同时给出缺失与冲突行数。</span>
+          <div>
+            <KeyRound aria-hidden size={20} />
+            <span><strong>{isInternalAi ? '内部 AI 用途凭证' : '服务端 API 密钥'}</strong><small>两个模块都调用同一只读指标接口；用途分类用于隔离管理与访问记录。</small></span>
           </div>
         </div>
       </Section>
@@ -5650,16 +5769,16 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
         action={
           <Button
             disabled={!canManageApiKeys || loading}
-            disabledReason={!canManageApiKeys ? writePermissionDisabledReason : undefined}
+            disabledReason={!canManageApiKeys ? '需要“外部 API 接入—管理”权限；系统管理员可直接配置。' : undefined}
             leadingIcon={<KeyRound aria-hidden size={16} />}
-            onClick={() => setCreateOpen(true)}
-            variant="primary"
+            onClick={openSetup}
+            variant="secondary"
           >
-            新建只读密钥
+            新建凭证
           </Button>
         }
         description="完整密钥只在创建成功后显示一次；数据库只保存不可逆摘要。"
-        title="API 密钥"
+        title={isInternalAi ? '内部 AI 凭证' : '对外 API 密钥'}
       >
         {loadError ? (
           <ErrorState description={loadError} errorCode="INTEGRATION_API_KEYS_LOAD_FAILED" onRetry={() => void reload()} />
@@ -5679,7 +5798,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
                 title: '操作',
                 width: 100,
                 render: (row) => {
-                  const apiKey = apiKeys.find((item) => item.id === row.id);
+                  const apiKey = purposeApiKeys.find((item) => item.id === row.id);
                   return apiKey && row.status === '启用' ? (
                     <Button disabled={!canManageApiKeys} onClick={() => setRevokeTarget(apiKey)} variant="ghost">撤销</Button>
                   ) : <span className="ds-value ds-value--muted">—</span>;
@@ -5687,9 +5806,9 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
               }
             ]}
             density="compact"
-            emptyState={{ title: '暂无 API 密钥', description: canManageApiKeys ? '新建一个只读密钥后即可配置龙虾读取销售指标。' : '当前还没有可查看的 API 密钥。' }}
+            emptyState={{ title: isInternalAi ? '暂无内部 AI 凭证' : '暂无对外 API 密钥', description: canManageApiKeys ? '点击“开始配置”，按三步完成第一条只读接入。' : '当前还没有可查看的凭证。' }}
             loading={loading}
-            preferenceKey="integration.api-keys"
+            preferenceKey={`integration.api-keys.${purpose}`}
             rowKey="id"
             rowStatus={(row) => row.status === '启用' ? 'active' : 'archived'}
             rows={keyRows}
@@ -5711,7 +5830,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
           density="compact"
           emptyState={{ title: '暂无访问记录', description: '外部工具首次调用成功或被密钥权限拒绝后，会在这里留下记录。' }}
           loading={loading}
-          preferenceKey="integration.api-access-logs"
+          preferenceKey={`integration.api-access-logs.${purpose}`}
           rowKey="id"
           rowStatus={(row) => row.status === '成功' ? 'active' : 'danger'}
           rows={accessLogRows}
@@ -5721,43 +5840,96 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
       <Modal
         closeOnBackdrop={!creating}
         closeOnEscape={!creating}
-        description="密钥固定为“销量与销售金额只读”范围，可随时撤销。"
+        description={`第 ${setupStep} 步，共 3 步 · ${setupSteps[setupStep - 1]?.title}`}
         onOpenChange={(open) => !creating && setCreateOpen(open)}
         open={createOpen}
-        title="新建 API 密钥"
+        title={isInternalAi ? '配置内部 AI 数据分析' : '配置对外 API'}
       >
         <div className="core-page__modal-shell">
           <div className="core-page__modal-body ds-scrollarea">
-            <div className="core-page__write-grid">
-              <label className="core-page__write-field">
-                <span>密钥名称</span>
-                <input autoFocus className="ds-input" maxLength={80} onChange={(event) => setKeyName(event.target.value)} value={keyName} />
-              </label>
-              <label className="core-page__write-field">
-                <span>有效期</span>
-                <Select
-                  ariaLabel="密钥有效期"
-                  onValueChange={setExpiresInDays}
-                  options={[
-                    { label: '7 天', value: '7' },
-                    { label: '30 天', value: '30' },
-                    { label: '90 天', value: '90' }
-                  ]}
-                  value={expiresInDays}
-                />
-              </label>
-            </div>
+            <ol className="core-page__integration-progress" aria-label="当前配置进度">
+              {setupSteps.map((step, index) => (
+                <li aria-current={setupStep === index + 1 ? 'step' : undefined} data-complete={setupStep > index + 1} key={step.title}>
+                  <span>{index + 1}</span><small>{step.title}</small>
+                </li>
+              ))}
+            </ol>
+            {setupStep === 1 ? (
+              <div className="core-page__integration-review">
+                <FeedbackNotice tone="info">该接入固定为只读，不会创建、修改或删除 Cogentia 业务数据。</FeedbackNotice>
+                <dl>
+                  <div><dt>开放数据</dt><dd>销量、销售金额汇总与日/月趋势</dd></div>
+                  <div><dt>明确排除</dt><dd>订单号、客户资料、快递信息、成本、利润</dd></div>
+                  <div><dt>查询限制</dt><dd>单次最多 366 天；每个凭证每分钟最多 120 次</dd></div>
+                  <div><dt>调用接口</dt><dd>GET /api/external/v1/sales-metrics</dd></div>
+                </dl>
+              </div>
+            ) : null}
+            {setupStep === 2 ? (
+              <div className="core-page__write-grid">
+                <label className="core-page__write-field" htmlFor="integration-key-name">
+                  <span>{isInternalAi ? 'AI 工具名称' : '调用方名称'}</span>
+                  <input
+                    id="integration-key-name"
+                    aria-label={isInternalAi ? 'AI 工具名称' : '调用方名称'}
+                    autoFocus
+                    className="ds-input"
+                    maxLength={80}
+                    onChange={(event) => setKeyName(event.target.value)}
+                    value={keyName}
+                  />
+                  <small>用于密钥列表和访问记录识别，不会发送给接口调用方。</small>
+                </label>
+                <label className="core-page__write-field">
+                  <span>有效期</span>
+                  <Select
+                    ariaLabel="密钥有效期"
+                    onValueChange={setExpiresInDays}
+                    options={[
+                      { label: '7 天', value: '7' },
+                      { label: '30 天', value: '30' },
+                      { label: '90 天', value: '90' }
+                    ]}
+                    value={expiresInDays}
+                  />
+                  <small>建议内部试用选择 30 天；稳定接入后再使用 90 天。</small>
+                </label>
+              </div>
+            ) : null}
+            {setupStep === 3 ? (
+              <div className="core-page__integration-review">
+                <FeedbackNotice tone="warning">创建后完整密钥只显示一次，请准备好立即保存到安全凭证配置。</FeedbackNotice>
+                <dl>
+                  <div><dt>用途</dt><dd>{isInternalAi ? 'AI 数据分析（内部）' : '对外 API'}</dd></div>
+                  <div><dt>名称</dt><dd>{keyName.trim()}</dd></div>
+                  <div><dt>有效期</dt><dd>{expiresInDays} 天</dd></div>
+                  <div><dt>权限范围</dt><dd>销量与销售金额只读</dd></div>
+                </dl>
+              </div>
+            ) : null}
           </div>
           <div className="core-page__modal-footer">
             <Button disabled={creating} onClick={() => setCreateOpen(false)} variant="secondary">取消</Button>
-            <Button disabled={keyName.trim().length < 2} loading={creating} loadingLabel="正在创建" onClick={() => void submitCreate()} variant="primary">创建密钥</Button>
+            {setupStep > 1 ? <Button disabled={creating} leadingIcon={<ChevronLeft aria-hidden size={16} />} onClick={() => setSetupStep((step) => step - 1)} variant="ghost">上一步</Button> : null}
+            {setupStep < 3 ? (
+              <Button
+                disabled={setupStep === 2 && keyName.trim().length < 2}
+                onClick={() => setSetupStep((step) => step + 1)}
+                trailingIcon={<ChevronRight aria-hidden size={16} />}
+                variant="primary"
+              >
+                下一步
+              </Button>
+            ) : (
+              <Button loading={creating} loadingLabel="正在创建" onClick={() => void submitCreate()} variant="primary">创建凭证</Button>
+            )}
           </div>
         </div>
       </Modal>
       <Modal
         closeOnBackdrop
         closeOnEscape
-        description="这是唯一一次显示完整密钥。关闭前请复制到龙虾的安全凭证配置中。"
+        description={`这是唯一一次显示完整密钥。关闭前请复制到${isInternalAi ? '内部 AI 工具' : '调用方服务端'}的安全凭证配置中。`}
         onOpenChange={(open) => !open && setCreatedKey(null)}
         open={createdKey !== null}
         title="密钥已创建"

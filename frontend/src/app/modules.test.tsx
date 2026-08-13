@@ -128,8 +128,11 @@ describe('Cogentia module registry', () => {
     expect(routeDefinitions.find((route) => route.id === 'design-system')).toBeUndefined();
     expect(matchRoute('/system/business-rules')).toBeNull();
     expect(matchRoute('/dev/design-system')).toBeNull();
-    expect(routeDefinitions.find((route) => route.id === 'integration-api-keys')).toEqual(
-      expect.objectContaining({ path: '/integration/api-keys', centerId: 'integration', permission: 'api.view', type: 'settings', releaseStatus: 'released' })
+    expect(routeDefinitions.find((route) => route.id === 'integration-ai-analysis')).toEqual(
+      expect.objectContaining({ path: '/integration/ai-analysis', centerId: 'integration', permission: 'api.view', type: 'settings', releaseStatus: 'released' })
+    );
+    expect(routeDefinitions.find((route) => route.id === 'integration-external-api')).toEqual(
+      expect.objectContaining({ path: '/integration/external-api', centerId: 'integration', permission: 'api.view', type: 'settings', releaseStatus: 'released' })
     );
     expect(routeDefinitions.find((route) => route.id === 'integration-import-templates')).toEqual(
       expect.objectContaining({ path: '/integration/import-templates', centerId: 'integration', permission: 'api.view', type: 'settings', releaseStatus: 'preview' })
@@ -198,13 +201,15 @@ describe('Cogentia module registry', () => {
   it('keeps released, preview, and reserved routes addressable with accurate navigation status', () => {
     expect(matchRoute('/profit')).toEqual(expect.objectContaining({ id: 'profit-dashboard', releaseStatus: 'released' }));
     expect(matchRoute('/month-close')).toEqual(expect.objectContaining({ id: 'month-close', releaseStatus: 'released' }));
-    expect(matchRoute('/integration/api-keys')).toEqual(expect.objectContaining({ id: 'integration-api-keys', releaseStatus: 'released' }));
+    expect(matchRoute('/integration/ai-analysis')).toEqual(expect.objectContaining({ id: 'integration-ai-analysis', releaseStatus: 'released' }));
+    expect(matchRoute('/integration/external-api')).toEqual(expect.objectContaining({ id: 'integration-external-api', releaseStatus: 'released' }));
     expect(matchRoute('/workbench/alerts')).toEqual(expect.objectContaining({ id: 'workbench-alerts', releaseStatus: 'reserved' }));
     expect(matchRoute('/integration/connectors')).toEqual(expect.objectContaining({ id: 'integration-connectors', releaseStatus: 'reserved' }));
   });
 
   it('matches old routes as client-side replace redirects', () => {
     expect(legacyRedirects).toContainEqual({ from: '/dashboard', to: '/workbench', replace: true });
+    expect(matchRoute('/integration/api-keys')).toEqual({ from: '/integration/api-keys', to: '/integration/external-api', replace: true });
     expect(matchRoute('/channel-quotes')).toEqual({ from: '/channel-quotes', to: '/sales/quotes', replace: true });
     expect(matchRoute('/integration/connectors')).toEqual(
       expect.objectContaining({ id: 'integration-connectors', centerId: 'integration', permission: 'integration.view' })

@@ -407,7 +407,8 @@ describe('Sidebar', () => {
 
     expect(screen.queryByRole('link', { name: '集成中心' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '外部系统映射' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'API 密钥' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'AI 数据分析（内部）' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '对外 API' })).not.toBeInTheDocument();
   });
 
   it('keeps inventory separate while placing outbound volume inside sales operations', () => {

@@ -26,6 +26,9 @@ export function isReservedNavPage(centerId: string, pageId: string) {
 }
 
 function normalizeVisiblePageKey(page: string) {
+  if (page === 'integration.api-keys') {
+    return 'integration.external-api';
+  }
   if (page === 'inventory.sales-shops') {
     return 'sales.sales-shops';
   }

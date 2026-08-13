@@ -371,6 +371,12 @@ export interface InventoryRepository {
     }) => Promise<Array<Record<string, unknown>>>;
     previewSnapshots: (input: Record<string, unknown>) => Promise<Record<string, unknown>>;
     confirmSnapshots: (input: Record<string, unknown>, operator: string) => Promise<Array<Record<string, unknown>>>;
+    listGoodsSnapshots: (filters?: {
+        cutoffDate?: string;
+        warehouseId?: string;
+    }) => Promise<Array<Record<string, unknown>>>;
+    previewGoodsSnapshots: (input: Record<string, unknown>) => Promise<Record<string, unknown>>;
+    confirmGoodsSnapshots: (input: Record<string, unknown>, operator: string) => Promise<Array<Record<string, unknown>>>;
     listFactories: (filters?: { includeArchived?: boolean }) => Promise<Array<Record<string, unknown>>>;
     createFactory: (input: Record<string, unknown>, operator: string) => Promise<Record<string, unknown>>;
     updateFactory: (factoryId: string, input: Record<string, unknown>, operator: string) => Promise<Record<string, unknown> | undefined>;

@@ -904,7 +904,7 @@ function AppContent() {
     return renderAuthenticatedPage(<PausedIntegrationPage route={route} />);
   }
 
-  if (route?.id === 'integration-api-keys') {
+  if (route?.id === 'integration-ai-analysis' || route?.id === 'integration-external-api') {
     return renderAuthenticatedPage(<ApiKeysPage route={route} />);
   }
 

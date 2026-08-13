@@ -23,6 +23,7 @@ const requiredTables = [
     'warehouses',
     'warehouse_shop_field_history',
     'inventory_snapshots',
+    'warehouse_goods_inventory_snapshots',
     'channel_quotes',
     'product_catalog_options',
     'quote_history',

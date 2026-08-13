@@ -59,11 +59,12 @@ describe('integration API keys and external sales metrics', () => {
     const created = await request(app)
       .post('/api/integration/api-keys')
       .set('Authorization', `Bearer ${admin}`)
-      .send({ name: '龙虾销售读取', expiresInDays: 30 })
+      .send({ name: '龙虾销售读取', expiresInDays: 30, purpose: 'internal_ai' })
       .expect(201);
 
     expect(created.body.data).toMatchObject({
       name: '龙虾销售读取',
+      purpose: 'internal_ai',
       scopes: ['sales.metrics.read'],
       status: 'active'
     });
@@ -156,6 +157,89 @@ describe('integration API keys and external sales metrics', () => {
       .get('/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-31&granularity=month')
       .set('Authorization', `Bearer ${expiring.body.data.secret}`)
       .expect(401);
+  });
+
+  it('keeps the built-in system administrator operational before an existing role receives the new manage permission', async () => {
+    const app = await setup();
+    const db = app.locals.stagingDatabase as StagingDatabase;
+    const row = await db.database.prepare("SELECT permissions_json, data_json FROM roles WHERE id = 'system_admin'").get() as { permissions_json: string; data_json: string };
+    const permissions = (JSON.parse(row.permissions_json) as string[]).filter((permission) => permission !== 'api.manage');
+    const roleData = JSON.parse(row.data_json) as Record<string, unknown>;
+    await db.database.prepare("UPDATE roles SET permissions_json = ?, data_json = ?::jsonb WHERE id = 'system_admin'")
+      .run(JSON.stringify(permissions), JSON.stringify({ ...roleData, permissions, visiblePages: ['integration.external-api'] }));
+
+    const admin = await login(app, 'junyu', 'Admin123321');
+    await request(app)
+      .post('/api/integration/api-keys')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ name: '不可越权的内部凭证', expiresInDays: 30, purpose: 'internal_ai' })
+      .expect(403);
+    const created = await request(app)
+      .post('/api/integration/api-keys')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ name: '旧环境管理员凭证', expiresInDays: 30, purpose: 'external_api' })
+      .expect(201);
+    expect(created.body.data).toMatchObject({ purpose: 'external_api', status: 'active' });
+  });
+
+  it('enforces purpose boundaries before listing, creating, revoking, or limiting access logs', async () => {
+    const app = await setup();
+    const db = app.locals.stagingDatabase as StagingDatabase;
+    const bootstrapAdmin = await login(app, 'junyu', 'Admin123321');
+    const preExistingExternal = await request(app)
+      .post('/api/integration/api-keys')
+      .set('Authorization', `Bearer ${bootstrapAdmin}`)
+      .send({ name: '既有外部凭证', expiresInDays: 30, purpose: 'external_api' })
+      .expect(201);
+    const preExistingInternal = await request(app)
+      .post('/api/integration/api-keys')
+      .set('Authorization', `Bearer ${bootstrapAdmin}`)
+      .send({ name: '既有内部凭证', expiresInDays: 30, purpose: 'internal_ai' })
+      .expect(201);
+    const metricsPath = '/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-31&granularity=month';
+    await request(app).get(metricsPath).set('X-API-Key', preExistingExternal.body.data.secret).expect(200);
+    await request(app).get(metricsPath).set('X-API-Key', preExistingInternal.body.data.secret).expect(200);
+
+    const permissions = ['api.view', 'api.manage', 'api.salesAmount.field.view'];
+    await db.database.prepare(`INSERT INTO roles (id, label, name, permissions_json, data_json)
+      VALUES ('external_api_manager', '对外接口管理员', 'external_api_manager', ?, ?::jsonb)`)
+      .run(JSON.stringify(permissions), JSON.stringify({ permissions, visiblePages: ['integration.external-api'], status: '启用' }));
+    await db.database.prepare("UPDATE users SET role_id = 'external_api_manager', data_json = data_json || ?::jsonb WHERE id = 'U-ADMIN-01'")
+      .run(JSON.stringify({ roleId: 'external_api_manager' }));
+    const operator = await login(app, 'junyu', 'Admin123321');
+
+    await request(app)
+      .post('/api/integration/api-keys')
+      .set('Authorization', `Bearer ${operator}`)
+      .send({ name: '不允许的内部凭证', expiresInDays: 30, purpose: 'internal_ai' })
+      .expect(403);
+    const external = await request(app)
+      .post('/api/integration/api-keys')
+      .set('Authorization', `Bearer ${operator}`)
+      .send({ name: '允许的外部凭证', expiresInDays: 30, purpose: 'external_api' });
+    expect(external.status, JSON.stringify(external.body)).toBe(201);
+    expect(external.body.data.purpose).toBe('external_api');
+    await request(app)
+      .get('/api/integration/api-keys?purpose=internal_ai')
+      .set('Authorization', `Bearer ${operator}`)
+      .expect(403);
+    await request(app)
+      .post(`/api/integration/api-keys/${preExistingInternal.body.data.id}/revoke`)
+      .set('Authorization', `Bearer ${operator}`)
+      .expect(403);
+    const listed = await request(app)
+      .get('/api/integration/api-keys')
+      .set('Authorization', `Bearer ${operator}`)
+      .expect(200);
+    expect(listed.body.data).toEqual(expect.arrayContaining([expect.objectContaining({ purpose: 'external_api' })]));
+    expect(listed.body.data.every((apiKey: { purpose: string }) => apiKey.purpose === 'external_api')).toBe(true);
+    const logs = await request(app)
+      .get('/api/integration/api-access-logs?purpose=external_api&limit=1')
+      .set('Authorization', `Bearer ${operator}`)
+      .expect(200);
+    expect(logs.body.data).toEqual([
+      expect.objectContaining({ apiKeyId: preExistingExternal.body.data.id })
+    ]);
   });
 
   it('shares source and API key rate limits through PostgreSQL and returns Retry-After', async () => {

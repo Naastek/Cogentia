@@ -70,6 +70,11 @@ paths:
     get:
       summary: List API key metadata without returning secrets or hashes
       x-required-permission: api.view
+      parameters:
+        - name: purpose
+          in: query
+          schema: { type: string, enum: [internal_ai, external_api] }
+          description: Optional module filter; the server also enforces the role's visible-page boundary.
       responses:
         '200': { description: API key metadata list }
         '403': { description: Missing api.view permission }
@@ -83,10 +88,11 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [name, expiresInDays]
+              required: [name, expiresInDays, purpose]
               properties:
                 name: { type: string, minLength: 2, maxLength: 80 }
                 expiresInDays: { type: integer, enum: [7, 30, 90] }
+                purpose: { type: string, enum: [internal_ai, external_api] }
       responses:
         '201': { description: Created metadata plus the full secret, returned once only }
         '403': { description: Missing api.manage permission }
@@ -108,6 +114,11 @@ paths:
     get:
       summary: List recent external API access metadata without secrets or response data
       x-required-permission: api.view
+      parameters:
+        - name: purpose
+          in: query
+          schema: { type: string, enum: [internal_ai, external_api] }
+          description: Filter before applying the server-side recent-record limit.
       responses:
         '200': { description: Recent access log list }
         '403': { description: Missing api.view permission }

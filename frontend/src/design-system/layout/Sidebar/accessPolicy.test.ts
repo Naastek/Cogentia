@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { resolveAccessDecision } from './accessPolicy';
+import { canUseVisiblePage } from './navVisibility';
 
 describe('resolveAccessDecision', () => {
   it('requires role, page assignment, and permission together', () => {
@@ -29,5 +30,20 @@ describe('resolveAccessDecision', () => {
       user: { roleId: 'product_manager', visiblePages: ['product.products'] },
       page
     })).toEqual({ allowed: true });
+  });
+});
+
+describe('legacy integration visibility', () => {
+  it('routes the retired API key page assignment to external API only', () => {
+    expect(canUseVisiblePage(
+      { centerId: 'integration', pageId: 'external-api' },
+      ['integration.api-keys'],
+      ['api.view']
+    )).toBe(true);
+    expect(canUseVisiblePage(
+      { centerId: 'integration', pageId: 'ai-data-analysis' },
+      ['integration.api-keys'],
+      ['api.view']
+    )).toBe(false);
   });
 });

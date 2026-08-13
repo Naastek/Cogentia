@@ -3,10 +3,17 @@ import type { StagingDatabase } from '../../db/connection.js';
 
 export const SALES_METRICS_READ_SCOPE = 'sales.metrics.read';
 const allowedExpiryDays = new Set([7, 30, 90]);
+const allowedPurposes = new Set(['internal_ai', 'external_api']);
+export type IntegrationApiKeyPurpose = 'internal_ai' | 'external_api';
+
+export function isIntegrationApiKeyPurpose(value: unknown): value is IntegrationApiKeyPurpose {
+  return typeof value === 'string' && allowedPurposes.has(value);
+}
 
 type ApiKeyRow = {
   id: string;
   name: string;
+  purpose: string;
   key_prefix: string;
   key_hash: string;
   scopes_json: string;
@@ -72,6 +79,7 @@ function publicApiKey(row: ApiKeyRow) {
   return {
     id: row.id,
     name: row.name,
+    purpose: allowedPurposes.has(row.purpose) ? row.purpose as IntegrationApiKeyPurpose : 'external_api',
     keyPrefix: row.key_prefix,
     scopes: scopesFromJson(row.scopes_json),
     status: row.status,
@@ -100,11 +108,13 @@ function keyPrefixFromSecret(secret: string) {
   return match ? `cog_sk_${match[1]}` : '';
 }
 
-export async function listIntegrationApiKeys(db: StagingDatabase) {
-  const rows = await db.database.prepare(`SELECT id, name, key_prefix, key_hash, scopes_json, status,
+export async function listIntegrationApiKeys(db: StagingDatabase, purposes?: IntegrationApiKeyPurpose[]) {
+  if (purposes?.length === 0) return [];
+  const where = purposes ? `WHERE purpose IN (${purposes.map(() => '?').join(', ')})` : '';
+  const rows = await db.database.prepare(`SELECT id, name, purpose, key_prefix, key_hash, scopes_json, status,
       created_by_user_id, created_by_name, created_at, expires_at, last_used_at, revoked_at, revoked_by_name
-    FROM integration_api_keys
-    ORDER BY created_at DESC, id DESC`).all() as ApiKeyRow[];
+    FROM integration_api_keys ${where}
+    ORDER BY created_at DESC, id DESC`).all(...(purposes ?? [])) as ApiKeyRow[];
   return rows.map(publicApiKey);
 }
 
@@ -121,6 +131,10 @@ export async function createIntegrationApiKey(
   if (!allowedExpiryDays.has(expiryDays)) {
     throw new IntegrationApiKeyError(422, 'API_KEY_EXPIRY_INVALID', '密钥有效期只能选择 7、30 或 90 天。');
   }
+  const purpose = text(input.purpose) || 'external_api';
+  if (!allowedPurposes.has(purpose)) {
+    throw new IntegrationApiKeyError(422, 'API_KEY_PURPOSE_INVALID', '密钥用途只能是内部 AI 数据分析或对外 API。');
+  }
 
   const randomSecret = randomBytes(32).toString('base64url');
   const prefixPart = randomBytes(8).toString('base64url').slice(0, 10);
@@ -131,11 +145,11 @@ export async function createIntegrationApiKey(
   const scopes = [SALES_METRICS_READ_SCOPE];
 
   await db.database.prepare(`INSERT INTO integration_api_keys
-    (id, name, key_prefix, key_hash, scopes_json, status, created_by_user_id, created_by_name, expires_at)
-    VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?)`)
-    .run(id, name, keyPrefix, keyHash(secret).toString('hex'), JSON.stringify(scopes), actor.id, actor.name, expiresAt);
+    (id, name, purpose, key_prefix, key_hash, scopes_json, status, created_by_user_id, created_by_name, expires_at)
+    VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`)
+    .run(id, name, purpose, keyPrefix, keyHash(secret).toString('hex'), JSON.stringify(scopes), actor.id, actor.name, expiresAt);
 
-  const row = await db.database.prepare(`SELECT id, name, key_prefix, key_hash, scopes_json, status,
+  const row = await db.database.prepare(`SELECT id, name, purpose, key_prefix, key_hash, scopes_json, status,
       created_by_user_id, created_by_name, created_at, expires_at, last_used_at, revoked_at, revoked_by_name
     FROM integration_api_keys WHERE id = ?`).get(id) as ApiKeyRow;
   return { ...publicApiKey(row), secret };
@@ -147,7 +161,7 @@ export async function revokeIntegrationApiKey(
   actor: IntegrationApiKeyActor
 ) {
   return db.transaction(async () => {
-    const row = await db.database.prepare(`SELECT id, name, key_prefix, key_hash, scopes_json, status,
+    const row = await db.database.prepare(`SELECT id, name, purpose, key_prefix, key_hash, scopes_json, status,
         created_by_user_id, created_by_name, created_at, expires_at, last_used_at, revoked_at, revoked_by_name
       FROM integration_api_keys WHERE id = ? FOR UPDATE`).get(apiKeyId) as ApiKeyRow | undefined;
     if (!row) {
@@ -158,7 +172,7 @@ export async function revokeIntegrationApiKey(
         SET status = 'revoked', revoked_at = CURRENT_TIMESTAMP, revoked_by_user_id = ?, revoked_by_name = ?
         WHERE id = ?`).run(actor.id, actor.name, apiKeyId);
     }
-    const updated = await db.database.prepare(`SELECT id, name, key_prefix, key_hash, scopes_json, status,
+    const updated = await db.database.prepare(`SELECT id, name, purpose, key_prefix, key_hash, scopes_json, status,
         created_by_user_id, created_by_name, created_at, expires_at, last_used_at, revoked_at, revoked_by_name
       FROM integration_api_keys WHERE id = ?`).get(apiKeyId) as ApiKeyRow;
     return publicApiKey(updated);
@@ -168,7 +182,7 @@ export async function revokeIntegrationApiKey(
 export async function authenticateIntegrationApiKey(db: StagingDatabase, secret: string) {
   const keyPrefix = keyPrefixFromSecret(secret);
   if (!keyPrefix) return undefined;
-  const row = await db.database.prepare(`SELECT id, name, key_prefix, key_hash, scopes_json, status,
+  const row = await db.database.prepare(`SELECT id, name, purpose, key_prefix, key_hash, scopes_json, status,
       created_by_user_id, created_by_name, created_at, expires_at, last_used_at, revoked_at, revoked_by_name
     FROM integration_api_keys WHERE key_prefix = ?`).get(keyPrefix) as ApiKeyRow | undefined;
   if (!row || row.status !== 'active' || new Date(row.expires_at).getTime() <= Date.now() || !secretMatches(secret, row.key_hash)) {
@@ -207,13 +221,17 @@ export async function recordIntegrationApiAccess(
   });
 }
 
-export async function listIntegrationApiAccessLogs(db: StagingDatabase, limit = 100) {
+export async function listIntegrationApiAccessLogs(db: StagingDatabase, limit = 100, purposes?: IntegrationApiKeyPurpose[]) {
+  if (purposes?.length === 0) return [];
   const safeLimit = Math.min(200, Math.max(1, Math.floor(limit)));
-  const rows = await db.database.prepare(`SELECT id, at, api_key_id, key_name, key_prefix, method, path,
-      status_code, ip, request_id
+  const where = purposes ? `WHERE integration_api_keys.purpose IN (${purposes.map(() => '?').join(', ')})` : '';
+  const rows = await db.database.prepare(`SELECT integration_api_access_logs.id, integration_api_access_logs.at,
+      api_key_id, key_name, integration_api_access_logs.key_prefix, method, path, status_code, ip, request_id
     FROM integration_api_access_logs
-    ORDER BY at DESC, id DESC
-    LIMIT ?`).all(safeLimit) as ApiAccessLogRow[];
+    INNER JOIN integration_api_keys ON integration_api_keys.id = integration_api_access_logs.api_key_id
+    ${where}
+    ORDER BY integration_api_access_logs.at DESC, integration_api_access_logs.id DESC
+    LIMIT ?`).all(...(purposes ?? []), safeLimit) as ApiAccessLogRow[];
   return rows.map((row) => ({
     id: row.id,
     at: row.at,

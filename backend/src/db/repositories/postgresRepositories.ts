@@ -601,6 +601,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             salesOrders: await codeCount('SELECT COUNT(*) AS count FROM sales_orders WHERE sales_unit_code = ?'),
             ownerAssignmentRules: await codeCount('SELECT COUNT(*) AS count FROM owner_assignment_rules WHERE sales_unit_code = ?'),
             warehouseCodes: warehouseCodeCount,
+            warehouseGoodsInventorySnapshots: await idCount('SELECT COUNT(*) AS count FROM warehouse_goods_inventory_snapshots WHERE goods_id = ?'),
             warehouseOutboundLines: await idCount('SELECT COUNT(*) AS count FROM warehouse_outbound_lines WHERE sales_unit_id = ?'),
             postedSalesLines: await idCount('SELECT COUNT(*) AS count FROM posted_sales_lines WHERE sales_unit_id = ?'),
             dealerPriceVersions: await idCount('SELECT COUNT(*) AS count FROM dealer_price_versions WHERE sales_unit_id = ?')
@@ -2690,6 +2691,89 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
         const snapshot = version?.snapshot ?? {};
         return firstNumberValue(snapshotNumberValue(snapshot, 'standardPrice'), snapshotNumberValue(snapshot, 'expectedDealPrice'), snapshotNumberValue(snapshot, 'msrp'));
     }
+    type InventoryGoodsStorage = {
+        id: string;
+        code: string;
+        name: string;
+        status: string;
+        row: Record<string, unknown>;
+    };
+    async function inventoryGoodsStorage(input: { goodsId?: unknown; goodsCode?: unknown }) {
+        const goodsId = text(input.goodsId);
+        const goodsCode = text(input.goodsCode);
+        const candidates: InventoryGoodsStorage[] = [];
+        for (const table of ['sales_units', 'sales_units_optional'] as SalesUnitTable[]) {
+            const storedRows = await db.database
+                .prepare(`SELECT id, sales_unit_code, status, data_json
+                  FROM ${table}
+                  WHERE (? <> '' AND id = ?)
+                     OR (? = '' AND ? <> '' AND upper(sales_unit_code) = upper(?))
+                  ORDER BY id`)
+                .all(goodsId, goodsId, goodsId, goodsCode, goodsCode) as Array<{
+                id: string;
+                sales_unit_code: string;
+                status: string;
+                data_json: string;
+            }>;
+            for (const stored of storedRows) {
+                const data = jsonValue(stored.data_json) as Record<string, unknown>;
+                candidates.push({
+                    id: stored.id,
+                    code: stored.sales_unit_code,
+                    name: text(data.name ?? data.goodsName, stored.sales_unit_code),
+                    status: stored.status,
+                    row: { ...data, id: stored.id, salesUnitId: stored.id, salesUnitCode: stored.sales_unit_code, status: stored.status }
+                });
+            }
+        }
+        if (candidates.length > 1) throw new Error('DUPLICATE_INVENTORY_GOODS_CODE');
+        return candidates[0];
+    }
+    async function normalizeGoodsInventoryInputRow(rawRow: unknown, fallbackCutoffDate: string, options: { requireGoods: boolean }) {
+        const record = plainRecord(rawRow);
+        if (!record) throw new Error('INVALID_INVENTORY_QUANTITY');
+        const cutoffDate = normalizeDateInput(record.cutoffDate ?? fallbackCutoffDate);
+        if (cutoffDate !== fallbackCutoffDate) throw new Error('INVALID_INVENTORY_DATE');
+        const warehouse = await warehouseByIdOrNameForImport(record);
+        if (!warehouse) throw new Error('INVALID_INVENTORY_WAREHOUSE');
+        const importedGoodsCode = text(record.importedGoodsCode ?? record.goodsCode);
+        const importedGoodsName = text(record.importedGoodsName ?? record.goodsName);
+        const storage = await inventoryGoodsStorage({ goodsId: record.goodsId, goodsCode: importedGoodsCode });
+        if (!storage && options.requireGoods) throw new Error('INVENTORY_UNMATCHED_GOODS');
+        if (storage && options.requireGoods && !text(record.goodsId)) throw new Error('INVENTORY_GOODS_ID_REQUIRED');
+        if (storage && (storage.status === 'archived' || storage.status === '已归档')) throw new Error('INVALID_INVENTORY_GOODS');
+        const quantity = nonNegativeInventoryNumber(record.quantity ?? record.pieceQuantity, 0);
+        if (!Number.isInteger(quantity)) throw new Error('INVALID_INVENTORY_QUANTITY');
+        const components = storage ? await salesUnitComponentsForRecord(storage.row) : [];
+        return {
+            cutoffDate,
+            warehouseId: text(warehouse.id),
+            warehouseName: text(warehouse.name),
+            importedGoodsCode,
+            importedGoodsName,
+            goodsId: storage?.id ?? '',
+            goodsCode: storage?.code ?? '',
+            goodsName: storage?.name ?? '',
+            quantity,
+            componentCount: components.length,
+            missingProductData: Boolean(storage && components.length === 0),
+            nameMismatch: Boolean(storage && importedGoodsName && importedGoodsName !== storage.name),
+            matchStatus: storage ? (text(record.goodsId) ? 'manual' : 'matched') : 'unmatched',
+            status: storage ? '有效' : '待匹配'
+        };
+    }
+    async function listGoodsInventorySnapshotRows(filters: { cutoffDate?: string; warehouseId?: string } = {}) {
+        const cutoffDate = filters.cutoffDate ? normalizeDateInput(filters.cutoffDate) : '';
+        const warehouseId = text(filters.warehouseId);
+        const rows = cutoffDate && warehouseId
+            ? await db.database.prepare('SELECT data_json FROM warehouse_goods_inventory_snapshots WHERE cutoff_date = ? AND warehouse_id = ? ORDER BY goods_code').all(cutoffDate, warehouseId)
+            : cutoffDate
+                ? await db.database.prepare('SELECT data_json FROM warehouse_goods_inventory_snapshots WHERE cutoff_date = ? ORDER BY warehouse_id, goods_code').all(cutoffDate)
+                : warehouseId
+                    ? await db.database.prepare('SELECT data_json FROM warehouse_goods_inventory_snapshots WHERE warehouse_id = ? ORDER BY cutoff_date DESC, goods_code').all(warehouseId)
+                    : await db.database.prepare('SELECT data_json FROM warehouse_goods_inventory_snapshots ORDER BY cutoff_date DESC, warehouse_id, goods_code').all();
+        return listJson<Record<string, unknown>>(rows as JsonRow[]);
+    }
     async function normalizeInventoryInputRow(rawRow: unknown, fallbackCutoffDate: string, options: {
         requireProduct: boolean;
         requireExplicitProductId?: boolean;
@@ -4521,6 +4605,86 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                 warehouseId?: string;
             } = {}) {
                 return await listInventorySnapshotRows(filters);
+            },
+            async listGoodsSnapshots(filters: { cutoffDate?: string; warehouseId?: string } = {}) {
+                return await listGoodsInventorySnapshotRows(filters);
+            },
+            async previewGoodsSnapshots(input: Record<string, unknown>) {
+                const cutoffDate = normalizeDateInput(input.cutoffDate);
+                const warehouse = await warehouseByIdOrNameForImport(input);
+                if (!warehouse) throw new Error('INVALID_INVENTORY_WAREHOUSE');
+                const rows = Array.isArray(input.rows) ? input.rows : [];
+                return {
+                    cutoffDate,
+                    warehouseId: text(warehouse.id),
+                    warehouseName: text(warehouse.name),
+                    rows: await Promise.all(rows.map(async (row) => await normalizeGoodsInventoryInputRow({
+                        ...(plainRecord(row) ?? {}),
+                        warehouseId: text(warehouse.id)
+                    }, cutoffDate, { requireGoods: false })))
+                };
+            },
+            async confirmGoodsSnapshots(input: Record<string, unknown>, operator: string) {
+                const cutoffDate = normalizeDateInput(input.cutoffDate);
+                const warehouse = await warehouseByIdOrNameForImport(input);
+                if (!warehouse) throw new Error('INVALID_INVENTORY_WAREHOUSE');
+                const warehouseId = text(warehouse.id);
+                const rawRows = Array.isArray(input.rows) ? input.rows : [];
+                if (rawRows.length === 0) throw new Error('EMPTY_INVENTORY_GOODS_ROWS');
+                const previewRows = await Promise.all(rawRows.map(async (row) => await normalizeGoodsInventoryInputRow({
+                    ...(plainRecord(row) ?? {}),
+                    warehouseId
+                }, cutoffDate, { requireGoods: true })));
+                let confirmedRows: Record<string, unknown>[] = [];
+                await withTransaction(async () => {
+                    await lockOpenSettlementMonth(cutoffDate.slice(0, 7));
+                    await acquireAdvisoryTransactionLocks(db, [
+                        `goods-inventory-snapshot:${cutoffDate}:${warehouseId}`,
+                        ...previewRows.map((row) => `sales-unit:${row.goodsId}`)
+                    ]);
+                    // Re-resolve goods while holding the same locks used by sales-unit deletion.
+                    // This prevents an archived good from being hard-deleted between preview and write.
+                    const normalizedRows: Awaited<ReturnType<typeof normalizeGoodsInventoryInputRow>>[] = [];
+                    for (const row of rawRows) {
+                        normalizedRows.push(await normalizeGoodsInventoryInputRow({
+                            ...(plainRecord(row) ?? {}),
+                            warehouseId
+                        }, cutoffDate, { requireGoods: true }));
+                    }
+                    const lockedGoodsIds = new Set(previewRows.map((row) => row.goodsId));
+                    if (normalizedRows.some((row) => !lockedGoodsIds.has(row.goodsId))) {
+                        throw new Error('INVENTORY_GOODS_CHANGED_DURING_CONFIRM');
+                    }
+                    const aggregatedByGoods = new Map<string, Record<string, unknown>>();
+                    for (const row of normalizedRows) {
+                        const existing = aggregatedByGoods.get(row.goodsId);
+                        aggregatedByGoods.set(row.goodsId, existing
+                            ? {
+                                ...existing,
+                                quantity: Number(existing.quantity ?? 0) + row.quantity,
+                                sourceRowCount: Number(existing.sourceRowCount ?? 1) + 1,
+                                nameMismatch: Boolean(existing.nameMismatch || row.nameMismatch)
+                            }
+                            : { ...row, sourceRowCount: 1 });
+                    }
+                    confirmedRows = Array.from(aggregatedByGoods.values());
+                    await db.database.prepare('DELETE FROM warehouse_goods_inventory_snapshots WHERE cutoff_date = ? AND warehouse_id = ?').run(cutoffDate, warehouseId);
+                    const insert = db.database.prepare(`INSERT INTO warehouse_goods_inventory_snapshots
+                      (id, cutoff_date, warehouse_id, goods_id, goods_code, goods_name, quantity, status, data_json, updated_at)
+                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`);
+                    for (const row of confirmedRows) {
+                        const id = `GINV-${randomUUID()}`;
+                        const snapshot = { ...row, id, cutoffDate, warehouseId, warehouseName: text(warehouse.name), status: '有效' };
+                        await insert.run(id, cutoffDate, warehouseId, row.goodsId, row.goodsCode, row.goodsName, row.quantity, '有效', json(snapshot));
+                    }
+                    await audit(db, operator, '确认货品库存快照', `货品库存 ${cutoffDate}`, {
+                        cutoffDate,
+                        warehouseId,
+                        sourceRowCount: normalizedRows.length,
+                        goodsCount: confirmedRows.length
+                    });
+                });
+                return await listGoodsInventorySnapshotRows({ cutoffDate, warehouseId });
             },
             async previewSnapshots(input: Record<string, unknown>) {
                 const cutoffDate = normalizeDateInput(input.cutoffDate);

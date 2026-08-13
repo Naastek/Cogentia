@@ -1257,6 +1257,161 @@ describe('backend API foundation', () => {
         expect(corrected.body.data).toHaveLength(1);
         expect(corrected.body.data[0]).toMatchObject({ productId: first.productId, pieceQuantity: 200, boxQuantity: 13, remainingValue: 2500 });
     });
+    it('imports three-column goods inventory with automatic and explicit dropdown mapping', async () => {
+        const app = await appForTest();
+        const admin = await adminToken(app);
+        const supplyChainToken = await activatedTokenFor(app, 'liuxiaoyang', 'SupplyChainGoodsInventory123!');
+        const salesToken = await activatedTokenFor(app, 'chenbinghong', 'SalesGoodsInventory123!');
+        const product = await createSimpleProduct(app, admin, 'GOODS-INV', '货品库存组成产品');
+        const firstGoods = await request(app)
+            .post('/api/goods')
+            .set('Authorization', `Bearer ${admin}`)
+            .send({
+            goodsCode: 'GOODS-INV-001',
+            goodsName: '自动匹配货品',
+            goodsComponents: [{ legacyProductId: product.productId, quantity: 1 }]
+        })
+            .expect(201);
+        const secondGoods = await request(app)
+            .post('/api/goods')
+            .set('Authorization', `Bearer ${admin}`)
+            .send({ goodsCode: 'GOODS-INV-002', goodsName: '人工匹配货品' })
+            .expect(201);
+        await request(app)
+            .post('/api/inventory/goods-snapshots/preview')
+            .set('Authorization', `Bearer ${salesToken}`)
+            .send({ cutoffDate: '2026-07-08', warehouseId: 'WH-AH-CZ', rows: [] })
+            .expect(403);
+        await request(app)
+            .post('/api/inventory/goods-snapshots/confirm')
+            .set('Authorization', `Bearer ${supplyChainToken}`)
+            .send({ cutoffDate: '2026-07-08', warehouseId: 'WH-AH-CZ', rows: [] })
+            .expect(400)
+            .expect((response) => {
+            expect(response.body.error.code).toBe('EMPTY_INVENTORY_GOODS_ROWS');
+        });
+        const preview = await request(app)
+            .post('/api/inventory/goods-snapshots/preview')
+            .set('Authorization', `Bearer ${supplyChainToken}`)
+            .send({
+            cutoffDate: '2026-07-08',
+            warehouseId: 'WH-AH-CZ',
+            rows: [
+                { goodsCode: 'goods-inv-001', goodsName: '自动匹配货品', quantity: 12 },
+                { goodsCode: 'OLD-SYSTEM-CODE', goodsName: '旧系统货品名称', quantity: 5 }
+            ]
+        })
+            .expect(200);
+        expect(preview.body.data.rows[0]).toMatchObject({
+            goodsId: firstGoods.body.data.goodsId,
+            goodsCode: 'GOODS-INV-001',
+            matchStatus: 'matched',
+            quantity: 12,
+            missingProductData: false
+        });
+        expect(preview.body.data.rows[1]).toMatchObject({ goodsId: '', matchStatus: 'unmatched', quantity: 5 });
+        await request(app)
+            .post('/api/inventory/goods-snapshots/confirm')
+            .set('Authorization', `Bearer ${supplyChainToken}`)
+            .send({
+            cutoffDate: '2026-07-08',
+            warehouseId: 'WH-AH-CZ',
+            rows: [{ importedGoodsCode: 'GOODS-INV-001', importedGoodsName: '自动匹配货品', quantity: 12 }]
+        })
+            .expect(400)
+            .expect((response) => {
+            expect(response.body.error.code).toBe('INVENTORY_GOODS_ID_REQUIRED');
+        });
+        await request(app)
+            .post('/api/inventory/goods-snapshots/confirm')
+            .set('Authorization', `Bearer ${supplyChainToken}`)
+            .send({
+            cutoffDate: '2026-07-08',
+            warehouseId: 'WH-AH-CZ',
+            rows: [{ ...preview.body.data.rows[0], cutoffDate: '2026-07-07' }]
+        })
+            .expect(400)
+            .expect((response) => {
+            expect(response.body.error.code).toBe('INVALID_INVENTORY_DATE');
+        });
+        await request(app)
+            .post('/api/inventory/goods-snapshots/confirm')
+            .set('Authorization', `Bearer ${supplyChainToken}`)
+            .send({ cutoffDate: '2026-07-08', warehouseId: 'WH-AH-CZ', rows: preview.body.data.rows })
+            .expect(400)
+            .expect((response) => {
+            expect(response.body.error.code).toBe('INVENTORY_UNMATCHED_GOODS');
+        });
+        const confirmed = await request(app)
+            .post('/api/inventory/goods-snapshots/confirm')
+            .set('Authorization', `Bearer ${supplyChainToken}`)
+            .send({
+            cutoffDate: '2026-07-08',
+            warehouseId: 'WH-AH-CZ',
+            rows: [
+                preview.body.data.rows[0],
+                { ...preview.body.data.rows[1], goodsId: secondGoods.body.data.goodsId },
+                { goodsId: secondGoods.body.data.goodsId, importedGoodsCode: 'ANOTHER-OLD-CODE', importedGoodsName: '另一条旧系统名称', quantity: 7 }
+            ]
+        })
+            .expect(201);
+        expect(confirmed.body.data).toHaveLength(2);
+        expect(confirmed.body.data.find((row: { goodsId: string }) => row.goodsId === secondGoods.body.data.goodsId)).toMatchObject({
+            goodsCode: 'GOODS-INV-002',
+            goodsName: '人工匹配货品',
+            quantity: 12,
+            sourceRowCount: 2,
+            missingProductData: true
+        });
+        const snapshots = await request(app)
+            .get('/api/inventory/goods-snapshots?cutoffDate=2026-07-08&warehouseId=WH-AH-CZ')
+            .set('Authorization', `Bearer ${admin}`)
+            .expect(200);
+        expect(snapshots.body.data).toHaveLength(2);
+        await request(app)
+            .post('/api/inventory/goods-snapshots/confirm')
+            .set('Authorization', `Bearer ${supplyChainToken}`)
+            .send({
+            cutoffDate: '2026-07-08',
+            warehouseId: 'WH-AH-CZ',
+            rows: [{ goodsId: firstGoods.body.data.goodsId, importedGoodsCode: 'GOODS-INV-001', importedGoodsName: '自动匹配货品', quantity: 3 }]
+        })
+            .expect(201);
+        const replaced = await request(app)
+            .get('/api/inventory/goods-snapshots?cutoffDate=2026-07-08&warehouseId=WH-AH-CZ')
+            .set('Authorization', `Bearer ${admin}`)
+            .expect(200);
+        expect(replaced.body.data).toHaveLength(1);
+        expect(replaced.body.data[0]).toMatchObject({ goodsId: firstGoods.body.data.goodsId, quantity: 3 });
+        await app.locals.stagingDatabase.database
+            .prepare(`INSERT INTO month_close_snapshots (id, settlement_month, locked, snapshot_type, data_json)
+              VALUES (?, ?, 1, 'month_close', ?)`)
+            .run('MC-GOODS-INVENTORY-2026-07', '2026-07', JSON.stringify({ settlementMonth: '2026-07', locked: true }));
+        await request(app)
+            .post('/api/inventory/goods-snapshots/confirm')
+            .set('Authorization', `Bearer ${supplyChainToken}`)
+            .send({
+            cutoffDate: '2026-07-08',
+            warehouseId: 'WH-AH-CZ',
+            rows: [{ goodsId: firstGoods.body.data.goodsId, importedGoodsCode: 'GOODS-INV-001', importedGoodsName: '自动匹配货品', quantity: 99 }]
+        })
+            .expect(409);
+        const unchangedAfterLock = await request(app)
+            .get('/api/inventory/goods-snapshots?cutoffDate=2026-07-08&warehouseId=WH-AH-CZ')
+            .set('Authorization', `Bearer ${admin}`)
+            .expect(200);
+        expect(unchangedAfterLock.body.data).toHaveLength(1);
+        expect(unchangedAfterLock.body.data[0]).toMatchObject({ goodsId: firstGoods.body.data.goodsId, quantity: 3 });
+
+        const archived = await request(app).delete(`/api/goods/${firstGoods.body.data.goodsId}`).set('Authorization', `Bearer ${admin}`).expect(200);
+        expect(archived.body.data).toMatchObject({ goodsId: firstGoods.body.data.goodsId, deleteMode: 'archived', hasReferences: true });
+        const stillArchived = await request(app).delete(`/api/goods/${firstGoods.body.data.goodsId}`).set('Authorization', `Bearer ${admin}`).expect(200);
+        expect(stillArchived.body.data).toMatchObject({ goodsId: firstGoods.body.data.goodsId, deleteMode: 'archived', hasReferences: true });
+        const goodsAfterDeleteAttempts = await request(app).get('/api/goods').set('Authorization', `Bearer ${admin}`).expect(200);
+        expect(goodsAfterDeleteAttempts.body.data).toEqual(expect.arrayContaining([
+            expect.objectContaining({ goodsId: firstGoods.body.data.goodsId, status: '已归档' })
+        ]));
+    });
     it('shows measured product cost and inventory value to supply-chain users', async () => {
         const app = await appForTest();
         const admin = await adminToken(app);

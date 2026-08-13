@@ -15,7 +15,7 @@ import { seedStagingDatabase } from './db/seed.js';
 import type { AuthenticatedUser, PlatformShopType, ProductCatalogKind, ProductListProjection, RepositoryBundle } from './db/types.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { requestContext } from './middleware/requestContext.js';
-import { requireAnyPermission, requirePermission, requireRoleIds } from './middleware/rbac.js';
+import { requireAnyPermission, requirePermission, requirePermissionOrRoleIds, requireRoleIds } from './middleware/rbac.js';
 import { sendData, sendError } from './types.js';
 import { confirmSalesImport, createCorrection, createMonthCloseBatch, createPerformanceAttribution, getMonthCloseBatch, lockMonthClose, previewCommission, previewSalesImport, snapshotCommission, WorkflowError } from './workflows/trialWorkflows.js';
 import { createManualSalesOrders, createOwnerAssignmentRule, listOwnerAssignmentRules, listSalesDashboardSummary, listSalesOrders, listSalesRefunds, SalesOperationError, updateOwnerAssignmentRule } from './workflows/salesOperations.js';
@@ -46,11 +46,13 @@ import {
     consumeIntegrationApiRateLimit,
     createIntegrationApiKey,
     IntegrationApiKeyError,
+    isIntegrationApiKeyPurpose,
     listIntegrationApiAccessLogs,
     listIntegrationApiKeys,
     recordIntegrationApiAccess,
     revokeIntegrationApiKey,
-    SALES_METRICS_READ_SCOPE
+    SALES_METRICS_READ_SCOPE,
+    type IntegrationApiKeyPurpose
 } from './workflows/integrations/apiKeys.js';
 import { ExternalSalesMetricsError, getExternalSalesMetrics } from './workflows/integrations/externalSalesMetrics.js';
 import { AiAnalysisError, runBusinessAnalysis } from './workflows/ai/businessAnalysis.js';
@@ -120,6 +122,20 @@ function externalApiSecret(request: Request) {
     const authorization = request.header('authorization')?.trim() ?? '';
     const match = /^Bearer\s+(.+)$/i.exec(authorization);
     return match?.[1]?.trim() ?? '';
+}
+function integrationPurposesForUser(user: AuthenticatedUser): IntegrationApiKeyPurpose[] {
+    if (user.visiblePages == null) {
+        return ['internal_ai', 'external_api'];
+    }
+    const visiblePages = new Set(user.visiblePages.map((page) => page === 'integration.api-keys' ? 'integration.external-api' : page));
+    const purposes: IntegrationApiKeyPurpose[] = [];
+    if (visiblePages.has('integration.ai-data-analysis')) purposes.push('internal_ai');
+    if (visiblePages.has('integration.external-api')) purposes.push('external_api');
+    return purposes;
+}
+function requestedIntegrationPurpose(value: unknown) {
+    const candidate = typeof value === 'string' ? value.trim() : '';
+    return candidate && isIntegrationApiKeyPurpose(candidate) ? candidate : undefined;
 }
 async function createDefaultRepositories(databaseUrl: string) {
     const database = openStagingDatabase(databaseUrl);
@@ -1469,17 +1485,37 @@ export async function createApp(options: CreateAppOptions = {}) {
         }
         sendData(response, { message: '已退出登录，前端已清除本地登录凭证。' });
     });
-    app.get('/api/integration/api-keys', requirePermission('api.view'), async (_request, response) => {
+    app.get('/api/integration/api-keys', requirePermissionOrRoleIds('api.view', ['system_admin']), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) return;
-        const rows = await listIntegrationApiKeys(database);
+        const user = response.locals.user as AuthenticatedUser;
+        const allowedPurposes = integrationPurposesForUser(user);
+        const purpose = requestedIntegrationPurpose(request.query.purpose);
+        if (request.query.purpose !== undefined && !purpose) {
+            sendError(response, 422, 'API_KEY_PURPOSE_INVALID', '密钥用途只能是内部 AI 数据分析或对外 API。');
+            return;
+        }
+        if (purpose && !allowedPurposes.includes(purpose)) {
+            sendError(response, 403, 'INTEGRATION_PURPOSE_FORBIDDEN', '当前角色没有该集成模块的访问权限。');
+            return;
+        }
+        const rows = await listIntegrationApiKeys(database, purpose ? [purpose] : allowedPurposes);
         sendData(response, rows, { total: rows.length });
     });
-    app.post('/api/integration/api-keys', requirePermission('api.manage'), async (request, response) => {
+    app.post('/api/integration/api-keys', requirePermissionOrRoleIds('api.manage', ['system_admin']), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) return;
         const user = response.locals.user as AuthenticatedUser;
         try {
+            const purpose = requestedIntegrationPurpose((request.body as Record<string, unknown>).purpose ?? 'external_api');
+            if (!purpose) {
+                sendError(response, 422, 'API_KEY_PURPOSE_INVALID', '密钥用途只能是内部 AI 数据分析或对外 API。');
+                return;
+            }
+            if (!integrationPurposesForUser(user).includes(purpose)) {
+                sendError(response, 403, 'INTEGRATION_PURPOSE_FORBIDDEN', '当前角色没有该集成模块的管理权限。');
+                return;
+            }
             const apiKey = await createIntegrationApiKey(database, request.body as Record<string, unknown>, { id: user.id, name: user.name });
             await repositories.audit.record(user.name, '创建 API 密钥', apiKey.name, requestAuditPayload(request, {
                 apiKeyId: apiKey.id,
@@ -1498,11 +1534,16 @@ export async function createApp(options: CreateAppOptions = {}) {
             throw error;
         }
     });
-    app.post('/api/integration/api-keys/:apiKeyId/revoke', requirePermission('api.manage'), async (request, response) => {
+    app.post('/api/integration/api-keys/:apiKeyId/revoke', requirePermissionOrRoleIds('api.manage', ['system_admin']), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) return;
         const user = response.locals.user as AuthenticatedUser;
         try {
+            const existing = (await listIntegrationApiKeys(database)).find((apiKey) => apiKey.id === request.params.apiKeyId);
+            if (existing && !integrationPurposesForUser(user).includes(existing.purpose)) {
+                sendError(response, 403, 'INTEGRATION_PURPOSE_FORBIDDEN', '当前角色没有该集成模块的管理权限。');
+                return;
+            }
             const apiKey = await revokeIntegrationApiKey(database, request.params.apiKeyId, { id: user.id, name: user.name });
             await repositories.audit.record(user.name, '撤销 API 密钥', apiKey.name, requestAuditPayload(request, {
                 apiKeyId: apiKey.id,
@@ -1518,10 +1559,21 @@ export async function createApp(options: CreateAppOptions = {}) {
             throw error;
         }
     });
-    app.get('/api/integration/api-access-logs', requirePermission('api.view'), async (request, response) => {
+    app.get('/api/integration/api-access-logs', requirePermissionOrRoleIds('api.view', ['system_admin']), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) return;
-        const rows = await listIntegrationApiAccessLogs(database, Number(request.query.limit ?? 100));
+        const user = response.locals.user as AuthenticatedUser;
+        const allowedPurposes = integrationPurposesForUser(user);
+        const purpose = requestedIntegrationPurpose(request.query.purpose);
+        if (request.query.purpose !== undefined && !purpose) {
+            sendError(response, 422, 'API_KEY_PURPOSE_INVALID', '密钥用途只能是内部 AI 数据分析或对外 API。');
+            return;
+        }
+        if (purpose && !allowedPurposes.includes(purpose)) {
+            sendError(response, 403, 'INTEGRATION_PURPOSE_FORBIDDEN', '当前角色没有该集成模块的访问权限。');
+            return;
+        }
+        const rows = await listIntegrationApiAccessLogs(database, Number(request.query.limit ?? 100), purpose ? [purpose] : allowedPurposes);
         sendData(response, rows, { total: rows.length });
     });
     app.get('/api/external/v1/sales-metrics', async (request, response) => {
@@ -3257,6 +3309,28 @@ export async function createApp(options: CreateAppOptions = {}) {
         const warehouseId = typeof request.query.warehouseId === 'string' ? request.query.warehouseId : undefined;
         const rows = sanitizeInventoryRows(await repositories.inventory.listSnapshots({ cutoffDate, warehouseId }), { cost: canViewProductCost(response), price: canViewProductPrice(response) });
         sendData(response, rows, { total: rows.length });
+    });
+    app.get('/api/inventory/goods-snapshots', requirePermission('inventory.view'), async (request, response) => {
+        const cutoffDate = typeof request.query.cutoffDate === 'string' ? request.query.cutoffDate : undefined;
+        const warehouseId = typeof request.query.warehouseId === 'string' ? request.query.warehouseId : undefined;
+        const rows = await repositories.inventory.listGoodsSnapshots({ cutoffDate, warehouseId });
+        sendData(response, rows, { total: rows.length });
+    });
+    app.post('/api/inventory/goods-snapshots/preview', requirePermission('inventory.manage'), async (request, response) => {
+        const preview = await repositories.inventory.previewGoodsSnapshots(request.body as Record<string, unknown>);
+        sendData(response, preview);
+    });
+    app.post('/api/inventory/goods-snapshots/confirm', requirePermission('inventory.manage'), async (request, response) => {
+        const settlementMonth = dateScopedSettlementMonthFromBody(request.body, response, 'cutoffDate');
+        if (!settlementMonth) return;
+        try {
+            const rows = await repositories.inventory.confirmGoodsSnapshots(request.body as Record<string, unknown>, operatorName(response));
+            response.status(201);
+            sendData(response, rows, { total: rows.length });
+        } catch (error) {
+            if (sendSettlementMonthLockedError(response, error, settlementMonth)) return;
+            throw error;
+        }
     });
     app.post('/api/inventory/snapshots/preview', requirePermission('inventory.manage'), async (request, response) => {
         const preview = await repositories.inventory.previewSnapshots(request.body as Record<string, unknown>);

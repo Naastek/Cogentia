@@ -2485,6 +2485,9 @@ describe('app routing', () => {
           ]
         });
       }
+      if (url.includes('/inventory/goods-snapshots?') && method === 'GET') {
+        return jsonResponse({ data: [] });
+      }
       if (url.includes('/inventory/snapshots?') && method === 'GET') {
         return jsonResponse({
           data: [

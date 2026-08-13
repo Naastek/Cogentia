@@ -93,6 +93,36 @@
   white-space: nowrap;
 }
 
+.warehouse-inventory-import {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.warehouse-inventory-import__controls,
+.warehouse-inventory-import__actions {
+  align-items: end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.warehouse-inventory-import__controls label {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 180px;
+}
+
+.warehouse-inventory-import__controls label > span {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.warehouse-inventory-import__actions {
+  justify-content: space-between;
+  padding-block: var(--space-2);
+}
+
 .core-page__dropzone {
   display: grid;
   gap: var(--space-2);
@@ -540,6 +570,133 @@
   font-family: var(--font-family-numeric);
   font-size: var(--font-size-2xl);
   line-height: var(--line-height-tight);
+}
+
+.core-page__integration-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.core-page__integration-step {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-3);
+  min-width: 0;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-sunken);
+  padding: var(--space-4);
+}
+
+.core-page__integration-step-index {
+  display: grid;
+  width: var(--space-7);
+  height: var(--space-7);
+  place-items: center;
+  border-radius: var(--radius-pill);
+  background: var(--color-brand-primary);
+  color: var(--color-brand-on-primary);
+  font-family: var(--font-family-numeric);
+  font-weight: var(--font-weight-semibold);
+}
+
+.core-page__integration-step > span:last-child,
+.core-page__integration-boundary span,
+.core-page__integration-progress li {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.core-page__integration-step small,
+.core-page__integration-boundary small,
+.core-page__integration-progress small {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-relaxed);
+}
+
+.core-page__integration-boundary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.core-page__integration-boundary > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-3);
+  min-width: 0;
+  border-left: 3px solid var(--color-border-strong);
+  padding: var(--space-3) var(--space-4);
+}
+
+.core-page__integration-progress {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  padding: 0;
+  margin: 0 0 var(--space-5);
+  list-style: none;
+}
+
+.core-page__integration-progress li {
+  align-content: start;
+  border-top: 3px solid var(--color-border-subtle);
+  padding-top: var(--space-2);
+}
+
+.core-page__integration-progress li[aria-current='step'],
+.core-page__integration-progress li[data-complete='true'] {
+  border-color: var(--color-brand-primary);
+}
+
+.core-page__integration-progress li > span {
+  color: var(--color-text-primary);
+  font-family: var(--font-family-numeric);
+  font-weight: var(--font-weight-semibold);
+}
+
+.core-page__integration-review {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.core-page__integration-review dl {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.core-page__integration-review dl > div {
+  display: grid;
+  grid-template-columns: minmax(110px, 0.35fr) minmax(0, 1fr);
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.core-page__integration-review dl > div:last-child {
+  border-bottom: 0;
+}
+
+.core-page__integration-review dt {
+  color: var(--color-text-secondary);
+}
+
+.core-page__integration-review dd {
+  margin: 0;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
 }
 
 .core-page__warehouse-import {
@@ -1346,6 +1503,16 @@ label.core-page__write-field > span,
 
   .core-page__import-summary {
     grid-template-columns: 1fr;
+  }
+
+  .core-page__integration-steps,
+  .core-page__integration-boundary {
+    grid-template-columns: 1fr;
+  }
+
+  .core-page__integration-review dl > div {
+    grid-template-columns: 1fr;
+    gap: var(--space-1);
   }
 
   .core-page__account-summary {

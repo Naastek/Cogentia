@@ -41,6 +41,13 @@ describe('page permission suppression map', () => {
         expect(effectivePermissionsForPages(['sales.view'], ['sales.sales-dashboard'])).toEqual(['sales.view']);
         expect(effectivePermissionsForPages(['sales.view'], ['sales.sales-data-import'])).toEqual([]);
     });
+    it('keeps the retired integration key assigned to the external API module', () => {
+        expect(effectivePermissionsForPages(['api.view', 'api.manage', 'api.salesAmount.field.view'], ['integration.api-keys'])).toEqual([
+            'api.view',
+            'api.manage',
+            'api.salesAmount.field.view'
+        ]);
+    });
     it('registers sales data, exception, and refund pages with separate read and write permissions', () => {
         expect(pagePermissionMap['salesData.view']).toEqual([
             'sales.sales-data-import',

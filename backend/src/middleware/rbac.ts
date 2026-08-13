@@ -40,6 +40,26 @@ export function requireAnyPermission(permissions: string[]) {
   };
 }
 
+export function requirePermissionOrRoleIds(permission: string, roleIds: string[]) {
+  const allowedRoles = new Set(roleIds);
+  return (_request: Request, response: Response, next: NextFunction) => {
+    const user = response.locals.user as AuthenticatedUser | undefined;
+    if (!user) {
+      sendError(response, 401, 'UNAUTHENTICATED', '请先登录后再访问此接口。');
+      return;
+    }
+    if (!user.permissions.includes(permission) && !allowedRoles.has(user.roleId)) {
+      sendError(response, 403, 'FORBIDDEN', `当前账号没有所需权限：${permission}`);
+      return;
+    }
+    if (user.passwordResetRequired) {
+      sendError(response, 403, 'PASSWORD_RESET_REQUIRED', '请先修改初始密码后再访问业务接口。');
+      return;
+    }
+    next();
+  };
+}
+
 export function requireRoleIds(roleIds: string[], forbiddenMessage = '该操作仅允许销售助理或系统管理员执行。') {
   const allowed = new Set(roleIds);
   return (_request: Request, response: Response, next: NextFunction) => {
