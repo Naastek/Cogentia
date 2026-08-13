@@ -160,7 +160,7 @@ describe('integration API keys and external sales metrics', () => {
 
     const inventory = await request(app).get('/api/external/v1/inventory?warehouseId=WH-EXT')
       .set('X-API-Key', secret).expect(200);
-    expect(inventory.body.meta.apiContract).toEqual({ version: '2026-08-13', discoveryPath: '/api/external/v1/capabilities' });
+    expect(inventory.body.meta.apiContract).toEqual({ version: '2026-08-13.2', discoveryPath: '/api/external/v1/capabilities' });
     expect(inventory.body.data.summary).toMatchObject({
       rowCount: 3,
       totalQuantity: 9,
@@ -202,14 +202,56 @@ describe('integration API keys and external sales metrics', () => {
       .get('/api/external/v1/goods-sales?dateFrom=2026-08-01&dateTo=2026-08-31&groupBy=warehouse&goodsId=SU-EXT')
       .set('X-API-Key', secret).expect(200);
     expect(byWarehouse.body.data.rows[0]).toMatchObject({ id: 'WH-EXT', name: '外部接口仓', netQuantity: 2, netSalesCents: 12000 });
+
+    const currentDynamic = await request(app)
+      .get('/api/external/v1/goods-sales?dateFrom=2026-08-02&dateTo=2026-08-02&groupBy=goods')
+      .set('X-API-Key', secret).expect(200);
+    expect(currentDynamic.body.data).toMatchObject({
+      metricBasis: 'current_dynamic_sales',
+      basisReason: expect.stringContaining('当前有效'),
+      dataQuality: { amountMissingRows: 0, amountConflictRows: 0, unattributedSalesAmountCents: 0 },
+      rows: [{
+        id: 'SU-EXT', code: 'SKU-EXT', name: '接口货品',
+        grossQuantity: 3, netQuantity: 3,
+        grossSalesCents: 18000, netSalesCents: 18000,
+        salesAmountStatus: 'configured', salesAmountMessage: null
+      }]
+    });
+    const dynamicByPlatform = await request(app)
+      .get('/api/external/v1/goods-sales?dateFrom=2026-08-02&dateTo=2026-08-02&groupBy=platform')
+      .set('X-API-Key', secret).expect(200);
+    expect(dynamicByPlatform.body.data.rows).toEqual([
+      expect.objectContaining({ id: '天猫', name: '天猫', netQuantity: 3, netSalesCents: 18000 })
+    ]);
+
+    await db.database.prepare(`INSERT INTO warehouse_outbound_lines
+      (id, batch_id, warehouse_id, shop_id, sales_unit_id, raw_shop_name, source_sku_code, quantity,
+       outbound_date, order_no, normalized_order_no, express_no, status, data_json)
+      VALUES ('OUT-EXT-NO-AMOUNT', 'OBI-EXT', 'WH-EXT', 'SHOP-EXT', 'SU-EXT', '外部接口店', 'SKU-EXT', 1,
+       '2026-08-03', 'SECRET-ORDER-3', 'secret-order-3', 'SECRET-EXPRESS-3', 'active', '{}')`).run();
+    const missingDynamicAmount = await request(app)
+      .get('/api/external/v1/goods-sales?dateFrom=2026-08-03&dateTo=2026-08-03&groupBy=goods')
+      .set('X-API-Key', secret).expect(200);
+    expect(missingDynamicAmount.body.data).toMatchObject({
+      metricBasis: 'current_dynamic_sales',
+      dataQuality: { amountMissingRows: 1, amountConflictRows: 0 },
+      rows: [{
+        id: 'SU-EXT', netQuantity: 1, netSalesCents: null,
+        salesAmountStatus: 'not_configured', salesAmountMessage: '没有配置'
+      }]
+    });
     expect(JSON.stringify({ inventory: inventory.body, goodsSales: byGoods.body })).not.toContain('SECRET-ORDER');
 
     const capabilities = await request(app).get('/api/external/v1/capabilities').set('X-API-Key', secret).expect(200);
     expect(capabilities.body.data).toMatchObject({
-      contractVersion: '2026-08-13',
+      contractVersion: '2026-08-13.2',
       endpoints: expect.arrayContaining([
         expect.objectContaining({ path: '/api/external/v1/inventory', requiredScope: 'inventory.read' }),
-        expect.objectContaining({ path: '/api/external/v1/goods-sales', requiredScope: 'goods.sales.read' })
+        expect.objectContaining({
+          path: '/api/external/v1/goods-sales',
+          requiredScope: 'goods.sales.read',
+          dataSelection: expect.stringContaining('当前有效出库数量')
+        })
       ])
     });
 

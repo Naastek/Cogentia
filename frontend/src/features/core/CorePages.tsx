@@ -5911,7 +5911,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
               <div className="core-page__integration-review">
                 <FeedbackNotice tone="info">该接入固定为只读，不会创建、修改或删除 Cogentia 业务数据。</FeedbackNotice>
                 <dl>
-                  <div><dt>开放数据</dt><dd>仓库库存、汇总货值、货品销量与分类销售金额</dd></div>
+                  <div><dt>开放数据</dt><dd>仓库库存、汇总货值、货品销量与分类销售金额；无需月结锁定或手工过账，存在正式过账时自动采用正式口径</dd></div>
                   <div><dt>明确排除</dt><dd>订单号、客户资料、快递信息、产品单价、成本版本和利润</dd></div>
                   <div><dt>查询限制</dt><dd>单次最多 366 天；每个凭证每分钟最多 120 次</dd></div>
                   <div><dt>调用接口</dt><dd>先由 capabilities 自动发现，再调用销售、库存或货品销售接口</dd></div>

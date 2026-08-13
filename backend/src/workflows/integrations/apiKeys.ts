@@ -4,7 +4,7 @@ import type { StagingDatabase } from '../../db/connection.js';
 export const SALES_METRICS_READ_SCOPE = 'sales.metrics.read';
 export const INVENTORY_READ_SCOPE = 'inventory.read';
 export const GOODS_SALES_READ_SCOPE = 'goods.sales.read';
-export const EXTERNAL_API_CONTRACT_VERSION = '2026-08-13';
+export const EXTERNAL_API_CONTRACT_VERSION = '2026-08-13.2';
 export const EXTERNAL_API_DISCOVERY_PATH = '/api/external/v1/capabilities';
 
 export function externalApiContractMeta() {
@@ -20,12 +20,22 @@ export function externalApiCapabilities() {
       { path: EXTERNAL_API_DISCOVERY_PATH, purpose: '获取当前 API 使用方法与版本', requiredScope: SALES_METRICS_READ_SCOPE },
       { path: '/api/external/v1/sales-metrics', purpose: '销售汇总与日/月趋势', requiredScope: SALES_METRICS_READ_SCOPE, requiredQuery: ['dateFrom', 'dateTo', 'granularity'] },
       { path: '/api/external/v1/inventory', purpose: '仓库库存数量与成本/销售价货值', requiredScope: INVENTORY_READ_SCOPE, optionalQuery: ['cutoffDate', 'warehouseId', 'goodsId'], missingValue: '没有配置' },
-      { path: '/api/external/v1/goods-sales', purpose: '货品净销量、净销售额及分类查看', requiredScope: GOODS_SALES_READ_SCOPE, requiredQuery: ['dateFrom', 'dateTo'], optionalQuery: ['groupBy', 'goodsId', 'page', 'pageSize'] }
+      {
+        path: '/api/external/v1/goods-sales',
+        purpose: '货品销量、销售金额及分类查看',
+        requiredScope: GOODS_SALES_READ_SCOPE,
+        requiredQuery: ['dateFrom', 'dateTo'],
+        optionalQuery: ['groupBy', 'goodsId', 'page', 'pageSize'],
+        dataSelection: '查询范围存在正式过账销售时采用正式过账；否则自动采用当前有效出库数量与最新导入销售金额。'
+      }
     ],
     answerRules: [
       '金额字段以分为单位，展示人民币时除以 100。',
       '库存货值 status=not_configured 时回答“没有配置”，不得按 0 处理。',
-      '货品销售默认使用 netQuantity 与 netSalesCents；需要拆分时再展示毛销售与退款。',
+      '货品销售先读取 metricBasis：formal_posted_sales 表示正式过账，current_dynamic_sales 表示当前动态数据。',
+      'goods-sales 返回空不代表货品档案或出库数据未导入；应结合 basisReason、dataQuality 和 sales-metrics 判断。',
+      '动态口径的销售金额未配置时为 null，并带 salesAmountStatus=not_configured 和“没有配置”，不得按 0 处理。',
+      '正式过账口径默认使用 netQuantity 与 netSalesCents；需要拆分时再展示毛销售与退款。',
       '不得展示或复述 API 密钥。'
     ]
   };

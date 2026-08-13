@@ -188,7 +188,7 @@ paths:
         '429': { description: Source or API key rate limit exceeded }
   /external/v1/goods-sales:
     get:
-      summary: Read formally posted goods sales quantities and amounts, grouped by goods or category
+      summary: Read goods sales from posted facts when present, otherwise from current dynamic facts
       security:
         - externalBearerAuth: []
         - externalHeaderAuth: []
@@ -215,7 +215,7 @@ paths:
           in: query
           schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
       responses:
-        '200': { description: Gross, returned, and net quantities and sales amounts in cents }
+        '200': { description: Posted facts when present; otherwise current outbound quantities and latest imported amounts, with null and "没有配置" for missing amounts }
         '401': { description: Invalid, expired, or revoked API key }
         '403': { description: API key lacks goods.sales.read scope }
         '422': { description: Invalid dates, range longer than 366 days, or unsupported groupBy }

@@ -84,7 +84,9 @@ curl --get '${capabilitiesEndpoint}' \\
 - 首次安装、每次新会话或进程启动时调用一次能力发现接口，并缓存 data.contractVersion、data.endpoints 与 data.answerRules
 - 每次业务响应检查 meta.apiContract.version 与 meta.apiContract.discoveryPath
 - 版本与缓存不一致时，先重新读取 discoveryPath，再按最新方法重试原问题
-- 回答前按照最新 endpoints 选择接口，按照 answerRules 解释金额、退款和“没有配置”；不得猜测未返回的数据
+- 回答前按照最新 endpoints 选择接口，按照 answerRules 解释动态数据、正式过账、金额、退款和“没有配置”；不得猜测未返回的数据
+- 货品销售先看 metricBasis 与 basisReason：formal_posted_sales 是正式过账；current_dynamic_sales 是当前有效出库和最新导入金额
+- goods-sales 为空不能直接推断货品档案、出库或商品模块未接入；必须结合 dataQuality 与 sales-metrics 判断
 
 【调用限制与安全要求】
 - 每个密钥每分钟最多调用 120 次；收到 429 时按 Retry-After 等待后重试

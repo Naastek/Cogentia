@@ -132,6 +132,8 @@ describe('IntegrationCenterPage', () => {
     expect(promptValue).toContain('https://api.example.test/cogentia/api/external/v1/sales-metrics');
     expect(promptValue).toContain('https://api.example.test/cogentia/api/external/v1/inventory');
     expect(promptValue).toContain('https://api.example.test/cogentia/api/external/v1/goods-sales');
+    expect(promptValue).toContain('goods-sales 为空不能直接推断货品档案');
+    expect(promptValue).toContain('current_dynamic_sales');
     expect(promptValue).toContain('https://api.example.test/cogentia/api/external/v1/capabilities');
     expect(promptValue).toContain('X-API-Key: cog_sk_prompt_EXAMPLE_SECRET');
     expect(promptValue).toContain('不要向用户索要 Cogentia 用户名或密码');
