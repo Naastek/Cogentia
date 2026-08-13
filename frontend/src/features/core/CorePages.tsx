@@ -5573,8 +5573,11 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
 export function ApiKeysPage({ route }: { route: RouteDefinition }) {
   const purpose = route.id === 'integration-ai-analysis' ? 'internal_ai' : 'external_api';
   const isInternalAi = purpose === 'internal_ai';
-  const canManageApiKeys = usePermission('api.manage') || getRuntimeUser()?.roleId === 'system_admin';
-  const canManageRoles = usePermission('role.manage') || getRuntimeUser()?.roleId === 'system_admin';
+  const runtimeUser = getRuntimeUser();
+  const callerName = runtimeUser?.name ?? '当前用户';
+  const defaultKeyName = isInternalAi ? '龙虾销售数据读取' : `${callerName} 的 API 密钥`;
+  const canManageApiKeys = usePermission('api.manage') || runtimeUser?.roleId === 'system_admin';
+  const canManageRoles = usePermission('role.manage') || runtimeUser?.roleId === 'system_admin';
   const [apiKeys, setApiKeys] = useState<IntegrationApiKeyRecord[]>([]);
   const [accessLogs, setAccessLogs] = useState<IntegrationApiAccessLog[]>([]);
   const [loading, setLoading] = useState(true);
@@ -5583,8 +5586,8 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
   const [createOpen, setCreateOpen] = useState(false);
   const [setupStep, setSetupStep] = useState(1);
   const [creating, setCreating] = useState(false);
-  const [keyName, setKeyName] = useState(isInternalAi ? '龙虾销售数据读取' : '外部销售指标读取');
-  const [expiresInDays, setExpiresInDays] = useState('90');
+  const [keyName, setKeyName] = useState(defaultKeyName);
+  const [expiresInDays, setExpiresInDays] = useState('365');
   const [createdKey, setCreatedKey] = useState<CreatedIntegrationApiKey | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<IntegrationApiKeyRecord | null>(null);
   const [revoking, setRevoking] = useState(false);
@@ -5695,8 +5698,8 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
   function openSetup() {
     if (!canManageApiKeys) return;
     setSetupStep(1);
-    setKeyName(isInternalAi ? '龙虾销售数据读取' : '外部销售指标读取');
-    setExpiresInDays('90');
+    setKeyName(defaultKeyName);
+    setExpiresInDays('365');
     setCreateOpen(true);
   }
 
@@ -5712,7 +5715,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
       ]
     : [
         { title: '确认接口范围', description: '确认对外字段、调用方式与限制。' },
-        { title: '创建 API 密钥', description: '设置调用方名称与到期时间。' },
+        { title: '创建 API 密钥', description: '确认当前用户并设置凭证名称与到期时间。' },
         { title: '复核并创建', description: '确认调用方、有效期与只读范围后创建。' }
       ];
 
@@ -5867,11 +5870,22 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
             ) : null}
             {setupStep === 2 ? (
               <div className="core-page__write-grid">
+                <label className="core-page__write-field" htmlFor="integration-key-caller">
+                  <span>调用方</span>
+                  <input
+                    id="integration-key-caller"
+                    aria-label="调用方"
+                    className="ds-input"
+                    readOnly
+                    value={callerName}
+                  />
+                  <small>调用方固定为当前登录用户，不能代其他用户创建。</small>
+                </label>
                 <label className="core-page__write-field" htmlFor="integration-key-name">
-                  <span>{isInternalAi ? 'AI 工具名称' : '调用方名称'}</span>
+                  <span>{isInternalAi ? 'AI 工具名称' : '凭证名称'}</span>
                   <input
                     id="integration-key-name"
-                    aria-label={isInternalAi ? 'AI 工具名称' : '调用方名称'}
+                    aria-label={isInternalAi ? 'AI 工具名称' : '凭证名称'}
                     autoFocus
                     className="ds-input"
                     maxLength={80}
@@ -5888,11 +5902,12 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
                     options={[
                       { label: '7 天', value: '7' },
                       { label: '30 天', value: '30' },
-                      { label: '90 天', value: '90' }
+                      { label: '90 天', value: '90' },
+                      { label: '365 天', value: '365' }
                     ]}
                     value={expiresInDays}
                   />
-                  <small>建议内部试用选择 30 天；稳定接入后再使用 90 天。</small>
+                  <small>默认有效期为一年；每个用户最多同时保留 3 个有效 API 密钥。</small>
                 </label>
               </div>
             ) : null}
@@ -5901,6 +5916,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
                 <FeedbackNotice tone="warning">创建后完整密钥只显示一次，请准备好立即保存到安全凭证配置。</FeedbackNotice>
                 <dl>
                   <div><dt>用途</dt><dd>{isInternalAi ? 'AI 数据分析（内部）' : '对外 API'}</dd></div>
+                  <div><dt>调用方</dt><dd>{callerName}</dd></div>
                   <div><dt>名称</dt><dd>{keyName.trim()}</dd></div>
                   <div><dt>有效期</dt><dd>{expiresInDays} 天</dd></div>
                   <div><dt>权限范围</dt><dd>销量与销售金额只读</dd></div>

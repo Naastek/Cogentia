@@ -115,6 +115,59 @@ describe('integration API keys and external sales metrics', () => {
     expect(JSON.stringify(logs.body)).not.toContain(created.body.data.secret);
   });
 
+  it('defaults keys to one year and enforces three active keys per user under concurrent creation', async () => {
+    const app = await setup();
+    const db = app.locals.stagingDatabase as StagingDatabase;
+    const admin = await login(app, 'junyu', 'Admin123321');
+
+    const attempts = await Promise.all(Array.from({ length: 4 }, (_, index) => request(app)
+      .post('/api/integration/api-keys')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({
+        name: `并发凭证 ${index + 1}`,
+        purpose: index % 2 === 0 ? 'external_api' : 'internal_ai',
+        createdByUserId: 'U-FORGED',
+        createdByName: '伪造调用方'
+      })));
+
+    const successful = attempts.filter((response) => response.status === 201);
+    expect(successful).toHaveLength(3);
+    expect(successful.every((response) => response.body.data.createdByUserId === 'U-ADMIN-01')).toBe(true);
+    expect(successful.every((response) => response.body.data.createdByName === '王钧宇')).toBe(true);
+    expect(new Set(successful.map((response) => response.body.data.purpose))).toEqual(new Set(['external_api', 'internal_ai']));
+    const rejected = attempts.find((response) => response.status === 409);
+    expect(rejected?.body.error).toMatchObject({
+      code: 'API_KEY_USER_LIMIT_REACHED',
+      message: '每个用户最多同时保留 3 个有效 API 密钥；请先撤销现有密钥或等待到期。'
+    });
+
+    const created = successful[0];
+    expect(created).toBeDefined();
+    const lifetimeDays = (new Date(created!.body.data.expiresAt).getTime() - Date.now()) / (24 * 60 * 60 * 1000);
+    expect(lifetimeDays).toBeGreaterThan(364.9);
+    expect(lifetimeDays).toBeLessThanOrEqual(365);
+
+    await request(app)
+      .post(`/api/integration/api-keys/${created!.body.data.id}/revoke`)
+      .set('Authorization', `Bearer ${admin}`)
+      .expect(200);
+    const replacement = await request(app)
+      .post('/api/integration/api-keys')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ name: '撤销后补位凭证', expiresInDays: 365, purpose: 'internal_ai' })
+      .expect(201);
+
+    const expiring = successful.find((response) => response.body.data.id !== created!.body.data.id);
+    expect(expiring).toBeDefined();
+    await db.database.prepare("UPDATE integration_api_keys SET expires_at = '2020-01-01T00:00:00Z' WHERE id = ?")
+      .run(expiring!.body.data.id);
+    await request(app)
+      .post('/api/integration/api-keys')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ name: '到期后补位凭证', expiresInDays: 365, purpose: replacement.body.data.purpose === 'internal_ai' ? 'external_api' : 'internal_ai' })
+      .expect(201);
+  });
+
   it('enforces management permission, validates ranges, and rejects revoked or expired keys', async () => {
     const app = await setup();
     const db = app.locals.stagingDatabase as StagingDatabase;

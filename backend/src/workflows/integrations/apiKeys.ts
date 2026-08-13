@@ -2,7 +2,9 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import type { StagingDatabase } from '../../db/connection.js';
 
 export const SALES_METRICS_READ_SCOPE = 'sales.metrics.read';
-const allowedExpiryDays = new Set([7, 30, 90]);
+const allowedExpiryDays = new Set([7, 30, 90, 365]);
+const defaultExpiryDays = 365;
+const activeKeyLimitPerUser = 3;
 const allowedPurposes = new Set(['internal_ai', 'external_api']);
 export type IntegrationApiKeyPurpose = 'internal_ai' | 'external_api';
 
@@ -127,9 +129,9 @@ export async function createIntegrationApiKey(
   if (name.length < 2 || name.length > 80) {
     throw new IntegrationApiKeyError(422, 'API_KEY_NAME_INVALID', '密钥名称需要填写 2 到 80 个字符。');
   }
-  const expiryDays = Number(input.expiresInDays ?? 90);
+  const expiryDays = Number(input.expiresInDays ?? defaultExpiryDays);
   if (!allowedExpiryDays.has(expiryDays)) {
-    throw new IntegrationApiKeyError(422, 'API_KEY_EXPIRY_INVALID', '密钥有效期只能选择 7、30 或 90 天。');
+    throw new IntegrationApiKeyError(422, 'API_KEY_EXPIRY_INVALID', '密钥有效期只能选择 7、30、90 或 365 天。');
   }
   const purpose = text(input.purpose) || 'external_api';
   if (!allowedPurposes.has(purpose)) {
@@ -144,15 +146,29 @@ export async function createIntegrationApiKey(
   const expiresAt = new Date(Date.now() + expiryDays * 24 * 60 * 60 * 1000).toISOString();
   const scopes = [SALES_METRICS_READ_SCOPE];
 
-  await db.database.prepare(`INSERT INTO integration_api_keys
-    (id, name, purpose, key_prefix, key_hash, scopes_json, status, created_by_user_id, created_by_name, expires_at)
-    VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`)
-    .run(id, name, purpose, keyPrefix, keyHash(secret).toString('hex'), JSON.stringify(scopes), actor.id, actor.name, expiresAt);
+  return db.transaction(async (transaction) => {
+    await transaction.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`integration-api-keys:user:${actor.id}`]);
+    const countResult = await transaction.query<{ active_key_count: string }>(`SELECT COUNT(*) AS active_key_count
+      FROM integration_api_keys
+      WHERE created_by_user_id = $1 AND status = 'active' AND expires_at > CURRENT_TIMESTAMP`, [actor.id]);
+    if (Number(countResult.rows[0]?.active_key_count ?? 0) >= activeKeyLimitPerUser) {
+      throw new IntegrationApiKeyError(
+        409,
+        'API_KEY_USER_LIMIT_REACHED',
+        '每个用户最多同时保留 3 个有效 API 密钥；请先撤销现有密钥或等待到期。'
+      );
+    }
 
-  const row = await db.database.prepare(`SELECT id, name, purpose, key_prefix, key_hash, scopes_json, status,
-      created_by_user_id, created_by_name, created_at, expires_at, last_used_at, revoked_at, revoked_by_name
-    FROM integration_api_keys WHERE id = ?`).get(id) as ApiKeyRow;
-  return { ...publicApiKey(row), secret };
+    await transaction.query(`INSERT INTO integration_api_keys
+      (id, name, purpose, key_prefix, key_hash, scopes_json, status, created_by_user_id, created_by_name, expires_at)
+      VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, $8, $9)`,
+    [id, name, purpose, keyPrefix, keyHash(secret).toString('hex'), JSON.stringify(scopes), actor.id, actor.name, expiresAt]);
+
+    const result = await transaction.query<ApiKeyRow>(`SELECT id, name, purpose, key_prefix, key_hash, scopes_json, status,
+        created_by_user_id, created_by_name, created_at, expires_at, last_used_at, revoked_at, revoked_by_name
+      FROM integration_api_keys WHERE id = $1`, [id]);
+    return { ...publicApiKey(result.rows[0]), secret };
+  });
 }
 
 export async function revokeIntegrationApiKey(

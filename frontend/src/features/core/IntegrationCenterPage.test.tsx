@@ -68,4 +68,20 @@ describe('IntegrationCenterPage', () => {
     expect(screen.getByRole('heading', { name: '配置对外 API' })).toBeInTheDocument();
     expect(screen.getByText('暂无对外 API 密钥')).toBeInTheDocument();
   });
+
+  it('uses the current user as caller and defaults new external keys to one year', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'integration-external-api');
+    if (!route) throw new Error('integration-external-api route is missing');
+    setRuntimeUser({ id: 'U-ADMIN', roleId: 'system_admin', name: '王钧宇', label: '系统管理员', permissions: ['api.view'], source: 'real' });
+
+    render(<ApiKeysPage route={route} />);
+    await waitFor(() => expect(screen.queryByText('加载中')).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: '开始配置' }));
+    fireEvent.click(screen.getByRole('button', { name: '下一步' }));
+
+    expect(screen.getByLabelText('调用方')).toHaveValue('王钧宇');
+    expect(screen.getByLabelText('凭证名称')).toHaveValue('王钧宇 的 API 密钥');
+    expect(screen.getByRole('combobox', { name: '密钥有效期' })).toHaveTextContent('365 天');
+    expect(screen.getByRole('dialog')).toHaveTextContent('每个用户最多同时保留 3 个有效 API 密钥');
+  });
 });
