@@ -104,3 +104,20 @@ export function bindWarehouseImportTemplate(
 ): Promise<ApiResponse<WarehouseImportTemplateBinding>> {
   return apiPut(`/inventory/warehouses/${encodeURIComponent(warehouseId)}/import-template-bindings/${kind}`, input);
 }
+
+export function updateWarehouseImportTemplate(
+  warehouseId: string,
+  kind: ImportTemplateKind,
+  input: {
+    expectedBindingVersion: number;
+    name: string;
+    sourceFilename: string;
+    sheetName: string;
+    headerRow: number;
+    columns: string[];
+    fields: Record<string, string>;
+    amountGranularity?: ImportAmountGranularity;
+  }
+): Promise<ApiResponse<WarehouseImportTemplateBinding>> {
+  return apiPut(`/inventory/warehouses/${encodeURIComponent(warehouseId)}/import-templates/${kind}/current`, input);
+}

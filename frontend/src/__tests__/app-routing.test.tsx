@@ -2865,30 +2865,18 @@ describe('app routing', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: '出库导入设置' }));
     const importSettingsDialog = await screen.findByRole('dialog', { name: '滁州润佳 · 出库模板设置' });
     expect(importSettingsDialog).toHaveClass('ds-overlay-surface--modal-workspace');
-    expect(within(importSettingsDialog).getByRole('combobox', { name: '出库模板设置默认模板' })).toHaveValue('IT-OUT-1');
-    chooseSelectOption(within(importSettingsDialog).getByRole('combobox', { name: '出库模板设置默认模板' }), '景发出库模板 · V1');
-    fireEvent.click(within(importSettingsDialog).getByRole('button', { name: '更改默认模板' }));
-    const outboundConfirm = await screen.findByRole('dialog', { name: '更改仓库默认模板' });
-    fireEvent.click(within(outboundConfirm).getByRole('button', { name: '确认更改默认模板' }));
-    await waitFor(() => expect(requests).toContainEqual({
-      method: 'PUT',
-      url: 'http://127.0.0.1:8787/api/inventory/warehouses/WH-AH-CZ/import-template-bindings/outbound',
-      body: { templateId: 'IT-OUT-2', expectedVersion: 1 }
-    }));
-    expect(await screen.findByText('滁州润佳 的出库导入设置已保存。')).toBeInTheDocument();
+    expect(within(importSettingsDialog).getByLabelText('出库模板设置当前模板')).toHaveTextContent('润佳出库模板V1');
+    expect(within(importSettingsDialog).queryByRole('combobox', { name: /默认模板/ })).not.toBeInTheDocument();
+    expect(within(importSettingsDialog).getByRole('button', { name: '更新模板' })).toBeInTheDocument();
+    fireEvent.click(within(importSettingsDialog).getByRole('button', { name: '关闭' }));
 
     fireEvent.click(getTableRowByText('滁州润佳'));
     fireEvent.click(screen.getByRole('menuitem', { name: '库存导入设置' }));
     const inventorySettingsDialog = await screen.findByRole('dialog', { name: '滁州润佳 · 库存模板设置' });
-    chooseSelectOption(within(inventorySettingsDialog).getByRole('combobox', { name: '库存模板设置默认模板' }), '三方仓库存模板 · V1');
-    fireEvent.click(within(inventorySettingsDialog).getByRole('button', { name: '更改默认模板' }));
-    const inventoryConfirm = await screen.findByRole('dialog', { name: '更改仓库默认模板' });
-    fireEvent.click(within(inventoryConfirm).getByRole('button', { name: '确认更改默认模板' }));
-    await waitFor(() => expect(requests).toContainEqual({
-      method: 'PUT',
-      url: 'http://127.0.0.1:8787/api/inventory/warehouses/WH-AH-CZ/import-template-bindings/inventory',
-      body: { templateId: 'IT-INV-2', expectedVersion: 1 }
-    }));
+    expect(within(inventorySettingsDialog).getByLabelText('库存模板设置当前模板')).toHaveTextContent('标准库存模板V1');
+    expect(within(inventorySettingsDialog).queryByRole('combobox', { name: /默认模板/ })).not.toBeInTheDocument();
+    expect(within(inventorySettingsDialog).getByRole('button', { name: '更新模板' })).toBeInTheDocument();
+    fireEvent.click(within(inventorySettingsDialog).getByRole('button', { name: '关闭' }));
 
     fireEvent.click(screen.getByRole('button', { name: '新增仓库' }));
     const createDialog = await screen.findByRole('dialog', { name: '新增仓库' });

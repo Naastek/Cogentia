@@ -60,6 +60,7 @@ export interface OutboundImportPreview extends Record<string, unknown> {
   sourceType?: 'manual_order' | 'offline_shop' | string;
   sourceLabel?: string;
   settlementMonth?: string;
+  writeMode: 'incremental' | 'replace_month';
   templateType: string;
   warehouse: {
     id: string;
@@ -420,6 +421,7 @@ export function previewOutboundImport(input: {
   sourceFilename: string;
   sourceType?: string;
   settlementMonth?: string;
+  writeMode?: 'incremental' | 'replace_month';
   warehouseId?: string;
   templateType?: string;
   rows: StandardOutboundImportRow[];
@@ -449,6 +451,7 @@ export async function previewOutboundImportFile(input: {
   sourceFilename: string;
   sourceType?: string;
   settlementMonth?: string;
+  writeMode?: 'incremental' | 'replace_month';
   warehouseId?: string;
   sheetName?: string;
   headerRow?: number;
@@ -469,6 +472,7 @@ export async function previewOutboundImportFile(input: {
   if (input.settlementMonth) {
     params.set('settlementMonth', input.settlementMonth);
   }
+  if (input.writeMode) params.set('writeMode', input.writeMode);
   if (input.sourceType) {
     params.set('sourceType', input.sourceType);
   }
@@ -496,8 +500,12 @@ export async function inspectOutboundImportFile(input: { sourceFilename: string;
   return apiPostBinary(`/outbound-import/inspect-file?${params.toString()}`, body, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 }
 
-export function confirmOutboundImport(batchId: string, confirmedPendingGoodsCodes: string[] = []): Promise<ApiResponse<OutboundImportPreview>> {
-  return apiPost('/outbound-import/confirm', { batchId, confirmedPendingGoodsCodes });
+export function confirmOutboundImport(batchId: string, confirmedPendingGoodsCodes: string[] = [], confirmMonthlyOverwrite = false): Promise<ApiResponse<OutboundImportPreview>> {
+  return apiPost('/outbound-import/confirm', {
+    batchId,
+    confirmedPendingGoodsCodes,
+    ...(confirmMonthlyOverwrite ? { confirmMonthlyOverwrite: true } : {})
+  });
 }
 
 export function getOutboundImportBatch(batchId: string): Promise<ApiResponse<OutboundImportPreview>> {

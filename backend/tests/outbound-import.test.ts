@@ -258,6 +258,14 @@ async function seedOutboundMasterData(app: TestApp) {
      VALUES (?, ?, ?, ?)`);
     await insertWarehouse.run('WH-RUNJIA', '安徽滁州润佳仓', '启用', json({ id: 'WH-RUNJIA', name: '安徽滁州润佳仓', status: '启用' }));
     await insertWarehouse.run('WH-JINGFA', '湖南郴州景发仓', '启用', json({ id: 'WH-JINGFA', name: '湖南郴州景发仓', status: '启用' }));
+    await db.database.prepare(`INSERT INTO warehouse_import_template_bindings
+      (warehouse_id, import_kind, template_id, binding_version, updated_by, updated_at)
+      VALUES (?, 'outbound', ?, 1, '测试初始化', CURRENT_TIMESTAMP)`)
+        .run('WH-RUNJIA', 'IT-OUTBOUND-RUNJIA-V1');
+    await db.database.prepare(`INSERT INTO warehouse_import_template_bindings
+      (warehouse_id, import_kind, template_id, binding_version, updated_by, updated_at)
+      VALUES (?, 'outbound', ?, 1, '测试初始化', CURRENT_TIMESTAMP)`)
+        .run('WH-JINGFA', 'IT-OUTBOUND-JINGFA-V1');
     await db.database
         .prepare(`INSERT INTO platform_shops (id, channel, platform, shop, status, data_json)
        VALUES (?, ?, ?, ?, ?, ?)`)
@@ -472,6 +480,14 @@ describe('warehouse outbound import stage 1 backend', () => {
             .expect(422)
             .expect((response) => expect(response.body.error.code).toBe('IMPORT_TEMPLATE_BINDING_REQUIRED'));
 
+        await request(app)
+            .post(`/api/outbound-import/preview-file?${new URLSearchParams({ sourceFilename: '完整.xlsx', warehouseId: 'WH-AH-CZ', settlementMonth: '2026-08', templateId: binding.body.data.templateId, templateOverride: 'true' })}`)
+            .set('Authorization', `Bearer ${token}`)
+            .set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+            .send(readFileSync(completeWorkbook))
+            .expect(422)
+            .expect((response) => expect(response.body.error.code).toBe('IMPORT_TEMPLATE_OVERRIDE_DISABLED'));
+
         const missingWorkbook = join(fixtureDir, `template-missing-${randomUUID()}.xlsx`);
         writeWorkbook(missingWorkbook, [
             ['出库单编号', '店铺', '货品编号', '货品名称', '货品数量', '原始单号', '付款时间', '发货时间', '货品成交总价', '收货地区'],
@@ -677,7 +693,7 @@ describe('warehouse outbound import stage 1 backend', () => {
                 rows: [{ ...base, rowNo: 1, orderNo: 'REGION-FIX-1', expressNo: 'REGION-EXPRESS-1', shippingAddress: '朝阳区' }]
             }).expect(201);
         await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
-            .send({ batchId: preview.body.data.batchId }).expect(200);
+            .send({ batchId: preview.body.data.batchId, confirmMonthlyOverwrite: true }).expect(200);
         const stored = await db.database.prepare('SELECT id, outbound_date, data_json FROM warehouse_outbound_lines WHERE batch_id = ?').get(preview.body.data.batchId) as { id: string; outbound_date: string; data_json: string };
         await db.database.prepare(`UPDATE warehouse_outbound_lines
           SET data_json = jsonb_set(data_json, '{region}', ?::jsonb)
@@ -723,7 +739,7 @@ describe('warehouse outbound import stage 1 backend', () => {
                 rows: [{ ...base, rowNo: 1, orderNo: 'REGION-FIX-2', expressNo: 'REGION-EXPRESS-2', shippingAddress: '北京市朝阳区' }]
             }).expect(201);
         await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
-            .send({ batchId: replacementPreview.body.data.batchId }).expect(200);
+            .send({ batchId: replacementPreview.body.data.batchId, confirmMonthlyOverwrite: true }).expect(200);
         expect(await db.database.prepare('SELECT COUNT(*) AS count FROM outbound_line_region_corrections WHERE line_id = ?').get(stored.id)).toEqual({ count: 0 });
     });
     it('accepts high-precision warehouse sales amounts and rounds them to cents without losing the source decimal', async () => {
@@ -768,6 +784,65 @@ describe('warehouse outbound import stage 1 backend', () => {
         await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
             .send({ batchId: preview.body.data.batchId }).expect(200);
         expect(await app.locals.stagingDatabase.database.prepare('SELECT COUNT(*) AS count FROM staged_sales_orders').get()).toEqual({ count: 1 });
+    });
+    it('requires explicit confirmation before replacing one warehouse month without comparing CK identities', async () => {
+        const app = await appForTest();
+        const token = await adminToken(app);
+        const db = app.locals.stagingDatabase.database;
+        const base = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0];
+        const originalRows = [
+            { ...base, rowNo: 1, sourceDocumentNo: 'CK-OLD-A', sourceSubOrderNo: 'SUB-A', orderNo: 'ORDER-A', expressNo: 'EXP-A', shippedAt: '2026-06-03', quantity: 2 },
+            { ...base, rowNo: 2, sourceDocumentNo: 'CK-OLD-B', sourceSubOrderNo: 'SUB-B', orderNo: 'ORDER-B', expressNo: 'EXP-B', shippedAt: '2026-06-04', quantity: 3 }
+        ];
+        const first = await request(app).post('/api/outbound-import/preview').set('Authorization', `Bearer ${token}`)
+            .send({ source_filename: '润佳-original.xlsx', settlementMonth: '2026-06', writeMode: 'incremental', rows: originalRows });
+        expect(first.status, JSON.stringify(first.body)).toBe(201);
+        await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
+            .send({ batchId: first.body.data.batchId }).expect(200);
+
+        const replacementRows = [
+            { ...base, rowNo: 1, sourceDocumentNo: 'CK-NEW', sourceSubOrderNo: 'SUB-NEW', orderNo: 'ORDER-NEW', expressNo: 'EXP-NEW', shippedAt: '2026-06-08', quantity: 9 }
+        ];
+        const replacement = await request(app).post('/api/outbound-import/preview').set('Authorization', `Bearer ${token}`)
+            .send({ source_filename: '润佳-replacement.xlsx', settlementMonth: '2026-06', writeMode: 'replace_month', rows: replacementRows }).expect(201);
+        expect(replacement.body.data).toMatchObject({ writeMode: 'replace_month', confirmable: true, overwriteImpact: { totalRows: 2, totalQuantity: 5 } });
+        await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
+            .send({ batchId: replacement.body.data.batchId }).expect(422)
+            .expect((response) => expect(response.body.error.code).toBe('OUTBOUND_IMPORT_REPLACE_CONFIRMATION_REQUIRED'));
+        await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
+            .send({ batchId: replacement.body.data.batchId, confirmMonthlyOverwrite: true }).expect(200);
+        expect(await db.prepare("SELECT order_no, quantity FROM warehouse_outbound_lines WHERE status = 'active' ORDER BY order_no").all()).toEqual([
+            { order_no: 'ORDER-NEW', quantity: 9 }
+        ]);
+    });
+    it('infers monthly replacement and requires confirmation for a legacy preview batch without write mode', async () => {
+        const app = await appForTest();
+        const token = await adminToken(app);
+        const db = app.locals.stagingDatabase.database;
+        const preview = await request(app).post('/api/outbound-import/preview').set('Authorization', `Bearer ${token}`)
+            .send({
+                source_filename: '润佳-legacy-preview.xlsx',
+                settlementMonth: '2026-06',
+                rows: matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)
+            }).expect(201);
+        expect(preview.body.data).toMatchObject({ writeMode: 'replace_month', overwriteConfirmationRequired: true });
+        await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
+            .send({ batchId: preview.body.data.batchId }).expect(422)
+            .expect((response) => expect(response.body.error.code).toBe('OUTBOUND_IMPORT_REPLACE_CONFIRMATION_REQUIRED'));
+        const stored = await db.prepare('SELECT data_json FROM warehouse_outbound_import_batches WHERE id = ?').get(preview.body.data.batchId) as { data_json: unknown };
+        const legacyData = jsonRecord(stored.data_json);
+        const legacySummary = legacyData.summary as Record<string, unknown>;
+        delete legacySummary.writeMode;
+        delete legacySummary.overwriteConfirmationRequired;
+        await db.prepare('UPDATE warehouse_outbound_import_batches SET data_json = ? WHERE id = ?').run(json(legacyData), preview.body.data.batchId);
+
+        const restored = await request(app).get(`/api/outbound-import/batches/${preview.body.data.batchId}`).set('Authorization', `Bearer ${token}`).expect(200);
+        expect(restored.body.data).toMatchObject({ writeMode: 'replace_month', overwriteConfirmationRequired: true });
+        await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
+            .send({ batchId: preview.body.data.batchId }).expect(422)
+            .expect((response) => expect(response.body.error.code).toBe('OUTBOUND_IMPORT_REPLACE_CONFIRMATION_REQUIRED'));
+        await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
+            .send({ batchId: preview.body.data.batchId, confirmMonthlyOverwrite: true }).expect(200);
     });
     it('preserves identifier cells as exact strings when xlsx stores them as numeric values', () => {
         const dir = join(tmpdir(), `rbos-outbound-identifiers-${randomUUID()}`);
@@ -907,17 +982,23 @@ describe('warehouse outbound import stage 1 backend', () => {
         const app = await appForTest();
         const token = await adminToken(app);
         const preview = await request(app)
-            .post('/api/outbound-import/preview-file?sourceFilename=6.01-6.30%E9%83%B4%E5%B7%9E%E8%B1%86%E5%A5%B6.xlsx')
+            .post('/api/outbound-import/preview-file?sourceFilename=6.01-6.30%E9%83%B4%E5%B7%9E%E8%B1%86%E5%A5%B6.xlsx&settlementMonth=2026-06')
             .set('Authorization', `Bearer ${token}`)
             .set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
             .send(readFileSync(jingfaFixture))
             .expect(201);
         expect(preview.body.data).toMatchObject({
             sourceFilename: '6.01-6.30郴州豆奶.xlsx',
+            settlementMonth: '2026-06',
+            writeMode: 'replace_month',
+            overwriteConfirmationRequired: true,
             templateType: 'jingfa_chenzhou',
             warehouse: { id: 'WH-JINGFA', name: '湖南郴州景发仓' },
             rowCount: 3
         });
+        await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
+            .send({ batchId: preview.body.data.batchId }).expect(422)
+            .expect((response) => expect(response.body.error.code).toBe('OUTBOUND_IMPORT_REPLACE_CONFIRMATION_REQUIRED'));
         expect(preview.body.data.rows).toBeUndefined();
         expect(preview.body.data.sourceType).toBeUndefined();
         expect(preview.body.data.sourceLabel).toBeUndefined();
@@ -1186,7 +1267,7 @@ describe('warehouse outbound import stage 1 backend', () => {
         const storedPreview = await db.prepare('SELECT data_json FROM warehouse_outbound_import_batches WHERE id = ?').get(preview.body.data.batchId) as { data_json: string };
         expect(jsonRecord(storedPreview.data_json).mappingSnapshot).toMatchObject({ sheetName: '导入数据', headerRow: 3, fields, workbookFingerprint: inspection.body.data.fingerprint, detectedAmountColumns: ['金额'] });
         expect(JSON.stringify((await db.prepare("SELECT data_json FROM warehouses WHERE id = 'WH-RUNJIA'").get() as { data_json: string }).data_json)).not.toContain('仓库编码');
-        await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`).send({ batchId: preview.body.data.batchId }).expect(200);
+        await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`).send({ batchId: preview.body.data.batchId, confirmMonthlyOverwrite: true }).expect(200);
         const line = await db.prepare('SELECT data_json FROM warehouse_outbound_lines WHERE batch_id = ?').get(preview.body.data.batchId) as { data_json: string };
         expect(jsonRecord(line.data_json)).toMatchObject({ sourceAmountCents: 19900, sourceAmountField: '金额', amountGranularity: 'line' });
     });
@@ -2405,7 +2486,7 @@ describe('warehouse outbound import stage 1 backend', () => {
         await request(app)
             .post('/api/outbound-import/confirm')
             .set('Authorization', `Bearer ${token}`)
-            .send({ batchId: firstPreview.body.data.batchId })
+            .send({ batchId: firstPreview.body.data.batchId, confirmMonthlyOverwrite: true })
             .expect(200);
         expect(jsonRecord((await db.prepare(`SELECT data_json FROM staged_sales_orders
           WHERE order_no = 'ORDER-KEEP' ORDER BY version_no DESC LIMIT 1`).get() as { data_json: string }).data_json).status).not.toBe('waiting_outbound');
@@ -2425,7 +2506,7 @@ describe('warehouse outbound import stage 1 backend', () => {
         const refreshed = await request(app)
             .post('/api/outbound-import/confirm')
             .set('Authorization', `Bearer ${token}`)
-            .send({ batchId: refreshPreview.body.data.batchId })
+            .send({ batchId: refreshPreview.body.data.batchId, confirmMonthlyOverwrite: true })
             .expect(200);
         expect(refreshed.body.data.supersededRows).toBe(2);
         expect(refreshed.body.data.removedRows).toBe(2);
@@ -2487,7 +2568,7 @@ describe('warehouse outbound import stage 1 backend', () => {
                 rows: [{ ...baseRow, rowNo: 1, orderNo: 'CURRENT-JUNE', expressNo: 'EXP-CURRENT-JUNE', shippedAt: '2026-06-04' }]
             }).expect(201);
         await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
-            .send({ batchId: replacementPreview.body.data.batchId }).expect(200);
+            .send({ batchId: replacementPreview.body.data.batchId, confirmMonthlyOverwrite: true }).expect(200);
         expect(await db.prepare('SELECT order_no, outbound_date FROM warehouse_outbound_lines ORDER BY outbound_date').all()).toEqual([
             { order_no: 'CURRENT-JUNE', outbound_date: '2026-06-04' },
             { order_no: 'LEGACY-JULY', outbound_date: '2026-07-03' }
@@ -2714,7 +2795,7 @@ describe('warehouse outbound import stage 1 backend', () => {
         await request(app)
             .post('/api/outbound-import/confirm')
             .set('Authorization', `Bearer ${token}`)
-            .send({ batchId: replacementPreview.body.data.batchId })
+            .send({ batchId: replacementPreview.body.data.batchId, confirmMonthlyOverwrite: true })
             .expect(200);
 
         expect(await app.locals.stagingDatabase.database

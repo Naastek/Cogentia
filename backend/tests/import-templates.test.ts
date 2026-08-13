@@ -153,6 +153,17 @@ describe('import template validation', () => {
     structuredFields.shippingDistrict = '区';
     expect(() => validateImportFieldMapping('outbound', structuredFields)).not.toThrow();
 
+    const structuredTemplate = outboundTemplate();
+    delete structuredTemplate.fields.shippingAddress;
+    structuredTemplate.fields.shippingProvince = '省';
+    structuredTemplate.fields.shippingCity = '市';
+    structuredTemplate.fields.shippingDistrict = '区';
+    structuredTemplate.columns = [...structuredTemplate.columns.filter((column) => column !== '地域'), '省', '市', '区'];
+    expect(validateImportColumns(structuredTemplate, structuredTemplate.columns.filter((column) => column !== '区'))).toMatchObject({
+      valid: false,
+      missing: [expect.objectContaining({ field: 'shippingDistrict', expectedColumn: '区' })]
+    });
+
     structuredFields.shippingAddress = '完整地址';
     expect(() => validateImportFieldMapping('outbound', structuredFields)).toThrowError(
       expect.objectContaining<Partial<ImportTemplateError>>({
@@ -164,6 +175,108 @@ describe('import template validation', () => {
 });
 
 describe('import template API', () => {
+  it('updates one warehouse current template atomically while retaining its prior version', async () => {
+    const app = await appForTest();
+    const token = await adminToken(app);
+    const authorization = { Authorization: `Bearer ${token}` };
+    const initial = await request(app)
+      .get('/api/inventory/warehouses/WH-AH-CZ/import-template-bindings/outbound')
+      .set(authorization)
+      .expect(200);
+    const otherWarehouse = await request(app)
+      .get('/api/inventory/warehouses/WH-HN-CZ/import-template-bindings/outbound')
+      .set(authorization)
+      .expect(200);
+    const otherFunction = await request(app)
+      .get('/api/inventory/warehouses/WH-AH-CZ/import-template-bindings/inventory')
+      .set(authorization)
+      .expect(200);
+    await request(app)
+      .post('/api/outbound-import/preview')
+      .set(authorization)
+      .send({
+        source_filename: '滁州润佳-normalized.json',
+        warehouseId: 'WH-AH-CZ',
+        rows: [],
+        mappingSnapshot: {
+          templateId: otherWarehouse.body.data.templateId,
+          templateVersion: otherWarehouse.body.data.template.version,
+          templateBindingVersion: otherWarehouse.body.data.bindingVersion,
+          templateOverride: false
+        }
+      })
+      .expect(409)
+      .expect((response) => expect(response.body.error.code).toBe('IMPORT_TEMPLATE_BINDING_CHANGED'));
+    await request(app)
+      .post('/api/outbound-import/preview')
+      .set(authorization)
+      .send({
+        source_filename: '滁州润佳-normalized.json',
+        warehouseId: 'WH-AH-CZ',
+        templateType: initial.body.data.template.legacyTemplateType === 'jingfa_chenzhou'
+          ? 'runjia_chuzhou'
+          : 'jingfa_chenzhou',
+        rows: []
+      })
+      .expect(409)
+      .expect((response) => expect(response.body.error.code).toBe('IMPORT_TEMPLATE_BINDING_CHANGED'));
+    const definition = outboundTemplate();
+    const updated = await request(app)
+      .put('/api/inventory/warehouses/WH-AH-CZ/import-templates/outbound/current')
+      .set(authorization)
+      .send({
+        expectedBindingVersion: initial.body.data.bindingVersion,
+        name: '润佳当前出库模板',
+        sourceFilename: definition.sourceFilename,
+        sheetName: definition.sheetName,
+        headerRow: definition.headerRow,
+        columns: definition.columns,
+        fields: definition.fields,
+        amountGranularity: definition.amountGranularity
+      })
+      .expect(200);
+    expect(updated.body.data).toMatchObject({
+      warehouseId: 'WH-AH-CZ',
+      bindingVersion: initial.body.data.bindingVersion + 1,
+      template: {
+        templateKey: initial.body.data.template.templateKey,
+        version: initial.body.data.template.version + 1,
+        name: '润佳当前出库模板'
+      }
+    });
+    expect((await request(app)
+      .get('/api/inventory/warehouses/WH-HN-CZ/import-template-bindings/outbound')
+      .set(authorization)
+      .expect(200)).body.data).toMatchObject({
+        templateId: otherWarehouse.body.data.templateId,
+        bindingVersion: otherWarehouse.body.data.bindingVersion
+      });
+    expect((await request(app)
+      .get('/api/inventory/warehouses/WH-AH-CZ/import-template-bindings/inventory')
+      .set(authorization)
+      .expect(200)).body.data).toMatchObject({
+        templateId: otherFunction.body.data.templateId,
+        bindingVersion: otherFunction.body.data.bindingVersion
+      });
+    const stale = await request(app)
+      .put('/api/inventory/warehouses/WH-AH-CZ/import-templates/outbound/current')
+      .set(authorization)
+      .send({
+        expectedBindingVersion: initial.body.data.bindingVersion,
+        name: '过期更新',
+        sourceFilename: definition.sourceFilename,
+        sheetName: definition.sheetName,
+        headerRow: definition.headerRow,
+        columns: definition.columns,
+        fields: definition.fields,
+        amountGranularity: definition.amountGranularity
+      })
+      .expect(409);
+    expect(stale.body.error.code).toBe('IMPORT_TEMPLATE_BINDING_CHANGED');
+    const database = app.locals.stagingDatabase as StagingDatabase;
+    expect(await database.database.prepare('SELECT COUNT(*) AS count FROM import_template_versions WHERE template_key = ?').get(initial.body.data.template.templateKey)).toEqual({ count: 2 });
+  });
+
   it('seeds warehouse defaults, validates actual columns, and rejects stale binding writes', async () => {
     const app = await appForTest();
     const token = await adminToken(app);
@@ -212,12 +325,28 @@ describe('import template API', () => {
       })
       .expect(201);
 
-    const changed = await request(app)
+    await request(app)
       .put('/api/inventory/warehouses/WH-AH-CZ/import-template-bindings/inventory')
       .set(authorization)
       .send({ templateId: created.body.data.id, expectedVersion: 1 })
+      .expect(409)
+      .expect((response) => expect(response.body.error.code).toBe('IMPORT_TEMPLATE_CURRENT_UPDATE_REQUIRED'));
+
+    const changed = await request(app)
+      .put('/api/inventory/warehouses/WH-AH-CZ/import-templates/inventory/current')
+      .set(authorization)
+      .send({
+        expectedBindingVersion: 1,
+        name: '仓库自定义库存模板',
+        sourceFilename: '自定义.csv',
+        sheetName: 'CSV',
+        headerRow: 1,
+        columns: ['库存编号', '库存名称', '正品库存', '备注'],
+        fields: { goodsCode: '库存编号', goodsName: '库存名称', quantity: '正品库存' }
+      })
       .expect(200);
-    expect(changed.body.data).toMatchObject({ templateId: created.body.data.id, bindingVersion: 2 });
+    expect(changed.body.data).toMatchObject({ bindingVersion: 2, template: { version: 2 } });
+    const currentTemplate = changed.body.data.template;
 
     await request(app)
       .post('/api/inventory/goods-snapshots/preview')
@@ -227,10 +356,10 @@ describe('import template API', () => {
         warehouseId: 'WH-AH-CZ',
         rows: [],
         importTemplate: {
-          templateId: created.body.data.id,
+          templateId: currentTemplate.id,
           templateBindingVersion: 2,
           sourceColumns: ['库存编号', '库存名称', '正品库存', '备注'],
-          fields: created.body.data.fields,
+          fields: currentTemplate.fields,
           override: false
         }
       })
@@ -244,10 +373,28 @@ describe('import template API', () => {
         warehouseId: 'WH-AH-CZ',
         rows: [],
         importTemplate: {
-          templateId: created.body.data.id,
+          templateId: currentTemplate.id,
+          templateBindingVersion: 2,
+          sourceColumns: ['库存编号', '库存名称', '正品库存', '备注'],
+          fields: currentTemplate.fields,
+          override: true
+        }
+      })
+      .expect(422)
+      .expect((response) => expect(response.body.error.code).toBe('IMPORT_TEMPLATE_OVERRIDE_DISABLED'));
+
+    await request(app)
+      .post('/api/inventory/goods-snapshots/preview')
+      .set(authorization)
+      .send({
+        cutoffDate: '2026-08-13',
+        warehouseId: 'WH-AH-CZ',
+        rows: [],
+        importTemplate: {
+          templateId: currentTemplate.id,
           templateBindingVersion: 1,
           sourceColumns: ['库存编号', '库存名称', '正品库存'],
-          fields: created.body.data.fields,
+          fields: currentTemplate.fields,
           override: false
         }
       })

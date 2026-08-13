@@ -133,7 +133,7 @@ describe('WarehouseInventoryImportModal', () => {
     expect(screen.getByRole('combobox', { name: '库存数量对应列' })).toHaveTextContent('可用库存');
   });
 
-  it('lets users manually map an unfamiliar warehouse file header before matching', async () => {
+  it('rejects unfamiliar headers until the warehouse current template is updated', async () => {
     readExcelFile.mockResolvedValue([
       ['湖南郴州仓库库存报表'],
       ['自定义编码列', '自定义名称列', '可售数量'],
@@ -143,21 +143,12 @@ describe('WarehouseInventoryImportModal', () => {
     const file = new File(['placeholder'], '自定义库存.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     fireEvent.change(screen.getByLabelText('选择库存文件'), { target: { files: [file] } });
 
-    expect(await screen.findByText('当前文件缺少默认模板要求的关键列；如需临时更换模板，请先解锁。')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '解锁本次模板' }));
-    fireEvent.click(within(await screen.findByRole('dialog', { name: '解锁本次库存模板' })).getByRole('button', { name: '确认解锁' }));
-    fireEvent.change(screen.getByLabelText('选择库存文件'), { target: { files: [file] } });
-    expect(await screen.findByText('已读取文件表头，请选择货品编号、货品名称和库存数量对应列。')).toBeInTheDocument();
-    const code = screen.getByRole('combobox', { name: '货品编号对应列' });
-    const name = screen.getByRole('combobox', { name: '货品名称对应列' });
-    const quantity = screen.getByRole('combobox', { name: '库存数量对应列' });
-    fireEvent.click(code); fireEvent.click(screen.getByRole('option', { name: '自定义编码列' }));
-    fireEvent.click(name); fireEvent.click(screen.getByRole('option', { name: '自定义名称列' }));
-    fireEvent.click(quantity); fireEvent.click(screen.getByRole('option', { name: '可售数量' }));
-
-    await waitFor(() => expect(previewGoodsInventorySnapshot).toHaveBeenCalledWith(expect.objectContaining({
-      rows: expect.arrayContaining([expect.objectContaining({ goodsCode: 'GOODS-001', goodsName: '自定义文件名称', quantity: 8 })])
-    })));
+    expect(await screen.findByText('当前文件与仓库当前模板不一致，请到仓库设置更新模板后重新上传。')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '解锁本次模板' })).not.toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: '货品编号对应列' })).toBeDisabled();
+    expect(screen.getByRole('combobox', { name: '货品名称对应列' })).toBeDisabled();
+    expect(screen.getByRole('combobox', { name: '库存数量对应列' })).toBeDisabled();
+    expect(previewGoodsInventorySnapshot).not.toHaveBeenCalled();
   });
 
   it('prevents confirmation until an unmatched source code is mapped from the searchable dropdown', async () => {

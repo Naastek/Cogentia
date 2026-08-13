@@ -1,17 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FileUp, LockKeyhole } from 'lucide-react';
-import { Button, ConfirmDialog, FeedbackNotice, Modal, SegmentedControl, Select, StatusBadge } from '@ds';
+import { FileUp } from 'lucide-react';
+import { Button, FeedbackNotice, Modal, SegmentedControl, Select } from '@ds';
 import { appApiErrorMessage } from '../../app/feedbackAdapter';
 import {
-  bindWarehouseImportTemplate,
-  createImportTemplate,
   getWarehouseImportTemplateBinding,
   inspectImportTemplateFile,
-  listImportTemplates,
+  updateWarehouseImportTemplate,
   type ImportAmountGranularity,
   type ImportTemplateInspection,
   type ImportTemplateKind,
-  type ImportTemplateRecord,
   type WarehouseImportTemplateBinding
 } from '../../api/services/importTemplates';
 import type { WarehouseRecord } from '../../api/services/inventory';
@@ -72,13 +69,10 @@ export function WarehouseTemplateSettingsModal({
   warehouse: WarehouseRecord | null;
 }) {
   const fileRef = useRef<HTMLInputElement | null>(null);
-  const [templates, setTemplates] = useState<ImportTemplateRecord[]>([]);
   const [binding, setBinding] = useState<WarehouseImportTemplateBinding | null>(null);
-  const [selectedTemplateId, setSelectedTemplateId] = useState('');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [confirmBinding, setConfirmBinding] = useState(false);
   const [creating, setCreating] = useState(false);
   const [inspection, setInspection] = useState<ImportTemplateInspection | null>(null);
   const [sheetName, setSheetName] = useState('');
@@ -105,14 +99,9 @@ export function WarehouseTemplateSettingsModal({
     let cancelled = false;
     setLoading(true);
     setMessage(null);
-    void Promise.all([
-      listImportTemplates(kind),
-      getWarehouseImportTemplateBinding(warehouse.id, kind)
-    ]).then(([templateResponse, bindingResponse]) => {
+    void getWarehouseImportTemplateBinding(warehouse.id, kind).then((bindingResponse) => {
       if (cancelled) return;
-      setTemplates(templateResponse.data);
       setBinding(bindingResponse.data);
-      setSelectedTemplateId(bindingResponse.data?.templateId ?? '');
     }).catch((error) => {
       if (!cancelled) setMessage(appApiErrorMessage(error, '模板设置加载失败，请稍后重试。'));
     }).finally(() => {
@@ -200,13 +189,13 @@ export function WarehouseTemplateSettingsModal({
   }
 
   async function saveTemplate() {
-    if (!selectedHeader || createValidation) return;
+    if (!warehouse || !selectedHeader || createValidation) return;
     setSaving(true);
     setMessage(null);
     try {
-      const response = await createImportTemplate({
+      const response = await updateWarehouseImportTemplate(warehouse.id, kind, {
+        expectedBindingVersion: binding?.bindingVersion ?? 0,
         name: templateName.trim(),
-        kind,
         sourceFilename: inspection?.sourceFilename ?? '',
         sheetName,
         headerRow: selectedHeader.rowNo,
@@ -214,11 +203,11 @@ export function WarehouseTemplateSettingsModal({
         fields: effectiveFields,
         ...(kind === 'outbound' && amountGranularity ? { amountGranularity } : {})
       });
-      setTemplates((current) => [...current, response.data]);
-      setSelectedTemplateId(response.data.id);
+      setBinding(response.data);
       setCreating(false);
       resetDraft();
-      setMessage(`模板“${response.data.name} V${response.data.version}”已创建；请确认是否设为当前仓库默认模板。`);
+      setMessage(`当前模板已更新为“${response.data.template.name} V${response.data.template.version}”；后续导入只使用这个版本。`);
+      onSaved(warehouse);
     }
     catch (error) {
       setMessage(appApiErrorMessage(error, '模板保存失败，请检查字段匹配。'));
@@ -228,32 +217,8 @@ export function WarehouseTemplateSettingsModal({
     }
   }
 
-  async function saveBinding() {
-    if (!warehouse || !selectedTemplateId) return;
-    setSaving(true);
-    setMessage(null);
-    try {
-      const response = await bindWarehouseImportTemplate(warehouse.id, kind, {
-        templateId: selectedTemplateId,
-        expectedVersion: binding?.bindingVersion ?? 0
-      });
-      setBinding(response.data);
-      setSelectedTemplateId(response.data.templateId);
-      setConfirmBinding(false);
-      setMessage(`默认模板已更新为“${response.data.template.name} V${response.data.template.version}”，后续导入将自动使用这套设置。`);
-      onSaved(warehouse);
-    }
-    catch (error) {
-      setMessage(appApiErrorMessage(error, '默认模板保存失败，请重新加载后再试。'));
-    }
-    finally {
-      setSaving(false);
-    }
-  }
-
   return (
-    <>
-      <Modal
+    <Modal
         closeOnBackdrop={!saving}
         closeOnEscape={!saving}
         onOpenChange={(open) => !open && !saving && onClose()}
@@ -264,23 +229,25 @@ export function WarehouseTemplateSettingsModal({
         {warehouse ? <div className="core-page__modal-shell core-page__warehouse-import-settings core-page__template-settings">
           <div className="core-page__modal-header">
             <div><h2>{kind === 'inventory' ? '库存默认模板' : '出库默认模板'}</h2></div>
-            <StatusBadge label={binding ? `已绑定 V${binding.template.version}` : '尚未绑定'} status={binding ? 'active' : 'pending'} size="sm" />
+            <span className="ds-value">{binding ? `当前 V${binding.template.version}` : '尚未设置'}</span>
           </div>
           <div className="core-page__modal-body ds-scrollarea">
             {message ? <FeedbackNotice tone={/失败|存在业务数据|请/.test(message) ? 'warning' : 'info'}>{message}</FeedbackNotice> : null}
             <section className="core-page__template-section">
               <div className="core-page__template-section-header">
-                <h3>当前默认模板</h3>
-                {binding ? <StatusBadge label={`更新人：${binding.updatedBy}`} status="locked" size="sm" /> : null}
+                <h3>当前模板</h3>
+                {binding ? <span className="ds-value ds-value--muted">更新人：{binding.updatedBy}</span> : null}
               </div>
-              <label className="core-page__write-field"><span>默认模板</span><Select ariaLabel={`${titleForKind(kind)}默认模板`} disabled={!canManage || loading} loading={loading} loadingLabel="加载模板中" onValueChange={setSelectedTemplateId} options={templates.map((template) => ({ label: `${template.name} · V${template.version}`, value: template.id }))} placeholder="请选择模板" value={selectedTemplateId} /></label>
+              <div className="core-page__template-card" aria-label={`${titleForKind(kind)}当前模板`}>
+                <strong className="ds-value">{loading ? '正在加载' : binding ? binding.template.name : '尚未设置'}</strong>
+                {binding ? <span className="ds-value ds-value--muted">V{binding.template.version} · {binding.template.sourceFilename}</span> : <span className="ds-value ds-value--muted">上传空模板后即可开始导入。</span>}
+              </div>
               <div className="core-page__template-actions">
-                <Button disabled={!canManage || saving} onClick={() => { setCreating((current) => !current); resetDraft(); }} variant="secondary">{creating ? '取消新建' : '上传空模板'}</Button>
-                <Button disabled={!canManage || !selectedTemplateId || selectedTemplateId === binding?.templateId} leadingIcon={<LockKeyhole aria-hidden size={16} />} onClick={() => setConfirmBinding(true)} variant="primary">更改默认模板</Button>
+                <Button disabled={!canManage || saving} onClick={() => { setCreating((current) => !current); resetDraft(); }} variant="secondary">{creating ? '取消更新' : binding ? '更新模板' : '上传模板'}</Button>
               </div>
             </section>
             {creating ? <section className="core-page__template-section">
-              <div className="core-page__template-section-header"><h3>创建模板</h3></div>
+              <div className="core-page__template-section-header"><h3>{binding ? '更新当前模板' : '设置当前模板'}</h3></div>
               <input accept={kind === 'inventory' ? '.csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'} aria-label={`上传${titleForKind(kind)}空模板`} className="core-page__file-input" onChange={(event) => { const file = event.target.files?.[0]; if (file) void inspectFile(file); event.target.value = ''; }} ref={fileRef} type="file" />
               <Button leadingIcon={<FileUp aria-hidden size={16} />} loading={saving && !inspection} loadingLabel="正在读取" onClick={() => fileRef.current?.click()} variant="secondary">选择空模板</Button>
               {inspection && selectedHeader ? <div className="core-page__template-meta-grid">
@@ -314,22 +281,11 @@ export function WarehouseTemplateSettingsModal({
                 </div>
               </> : null}
               {createValidation ? <FeedbackNotice tone="warning">{createValidation}</FeedbackNotice> : null}
-              <div className="core-page__template-actions"><Button disabled={Boolean(createValidation)} loading={saving} loadingLabel="正在保存" onClick={() => void saveTemplate()} variant="primary">保存模板</Button></div>
+              <div className="core-page__template-actions"><Button disabled={Boolean(createValidation)} loading={saving} loadingLabel="正在更新" onClick={() => void saveTemplate()} variant="primary">{binding ? '更新当前模板' : '设置当前模板'}</Button></div>
             </section> : null}
           </div>
           <div className="core-page__modal-footer"><Button disabled={saving} onClick={onClose} variant="secondary">关闭</Button></div>
         </div> : null}
-      </Modal>
-      <ConfirmDialog
-        confirmText="确认更改默认模板"
-        description={`确认后，${warehouse?.name ?? '该仓库'}后续${kind === 'inventory' ? '库存' : '出库'}导入会自动使用所选模板；已经完成的历史导入不会变化。`}
-        loading={saving}
-        onCancel={() => setConfirmBinding(false)}
-        onConfirm={() => void saveBinding()}
-        open={confirmBinding}
-        risk="normal"
-        title="更改仓库默认模板"
-      />
-    </>
+    </Modal>
   );
 }

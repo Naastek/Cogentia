@@ -346,6 +346,50 @@ export async function createImportTemplate(db: StagingDatabase, input: Record<st
   return template;
 }
 
+export async function updateWarehouseImportTemplate(
+  db: StagingDatabase,
+  warehouseId: string,
+  requestedKind: unknown,
+  input: Record<string, unknown>,
+  operator: string
+) {
+  const kind = importKind(requestedKind);
+  const expectedBindingVersion = input.expectedBindingVersion === undefined ? 0 : Number(input.expectedBindingVersion);
+  if (!Number.isInteger(expectedBindingVersion) || expectedBindingVersion < 0) {
+    throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_BINDING_VERSION_INVALID', '当前模板版本无效，请重新加载仓库后再保存。');
+  }
+  return db.transaction(async () => {
+    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`warehouse-import-template:${warehouseId}:${kind}`]);
+    const warehouse = await db.database.prepare("SELECT id FROM warehouses WHERE id = ? AND status <> 'archived' AND status <> '已归档' FOR UPDATE").get(warehouseId);
+    if (!warehouse) throw new ImportTemplateError(404, 'WAREHOUSE_NOT_FOUND', '仓库不存在或已经归档。');
+    const current = await db.database.prepare(`SELECT binding.binding_version, template.data_json
+      FROM warehouse_import_template_bindings binding
+      INNER JOIN import_template_versions template ON template.id = binding.template_id
+      WHERE binding.warehouse_id = ? AND binding.import_kind = ?
+      FOR UPDATE OF binding`).get(warehouseId, kind) as { binding_version: number; data_json: unknown } | undefined;
+    if (Number(current?.binding_version ?? 0) !== expectedBindingVersion) {
+      throw new ImportTemplateError(409, 'IMPORT_TEMPLATE_BINDING_CHANGED', '该仓库的当前模板已经更新，请重新加载后再保存。');
+    }
+    const previousTemplate = current ? templateFromRow(current) : undefined;
+    const template = await createImportTemplate(db, {
+      ...input,
+      kind,
+      templateKey: previousTemplate?.templateKey
+    }, operator);
+    const nextBindingVersion = expectedBindingVersion + 1;
+    await db.database.prepare(`INSERT INTO warehouse_import_template_bindings
+      (warehouse_id, import_kind, template_id, binding_version, updated_by, updated_at)
+      VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+      ON CONFLICT (warehouse_id, import_kind) DO UPDATE SET
+        template_id = excluded.template_id,
+        binding_version = excluded.binding_version,
+        updated_by = excluded.updated_by,
+        updated_at = CURRENT_TIMESTAMP`)
+      .run(warehouseId, kind, template.id, nextBindingVersion, operator);
+    return await getWarehouseImportTemplateBinding(db, warehouseId, kind) as WarehouseImportTemplateBinding;
+  });
+}
+
 export async function getWarehouseImportTemplateBinding(db: StagingDatabase, warehouseId: string, requestedKind: unknown) {
   const kind = importKind(requestedKind);
   const row = await db.database.prepare(`SELECT binding.warehouse_id, binding.import_kind, binding.template_id,
@@ -393,10 +437,13 @@ export async function bindWarehouseImportTemplate(
     if (!template || template.kind !== kind) {
       throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_KIND_MISMATCH', '所选模板与当前导入类型不一致。');
     }
-    const current = await db.database.prepare('SELECT binding_version FROM warehouse_import_template_bindings WHERE warehouse_id = ? AND import_kind = ? FOR UPDATE')
-      .get(warehouseId, kind) as { binding_version: number } | undefined;
+    const current = await db.database.prepare('SELECT template_id, binding_version FROM warehouse_import_template_bindings WHERE warehouse_id = ? AND import_kind = ? FOR UPDATE')
+      .get(warehouseId, kind) as { template_id: string; binding_version: number } | undefined;
     if (expectedVersion !== undefined && Number(current?.binding_version ?? 0) !== expectedVersion) {
       throw new ImportTemplateError(409, 'IMPORT_TEMPLATE_BINDING_CHANGED', '该仓库的默认模板已经更新，请重新加载后再保存。');
+    }
+    if (!current || current.template_id !== templateId) {
+      throw new ImportTemplateError(409, 'IMPORT_TEMPLATE_CURRENT_UPDATE_REQUIRED', '每个仓库的每项功能只能使用自己的当前模板，请通过更新当前模板上传新版本。');
     }
     const nextVersion = Number(current?.binding_version ?? 0) + 1;
     await db.database.prepare(`INSERT INTO warehouse_import_template_bindings
@@ -429,18 +476,21 @@ export function validateImportColumns(template: ImportTemplateRecord, actualColu
     const combinedHeader = text(template.fields.shippingAddress);
     const provinceHeader = text(template.fields.shippingProvince);
     const cityHeader = text(template.fields.shippingCity);
+    const districtHeader = text(template.fields.shippingDistrict);
     const hasCombinedRegion = Boolean(combinedHeader && actual.has(normalizedHeader(combinedHeader)));
     const hasStructuredRegion = Boolean(
-      provinceHeader && cityHeader
+      provinceHeader && cityHeader && districtHeader
       && actual.has(normalizedHeader(provinceHeader))
       && actual.has(normalizedHeader(cityHeader))
+      && actual.has(normalizedHeader(districtHeader))
     );
     if (!hasCombinedRegion && !hasStructuredRegion) {
       const regionFields = combinedHeader
         ? [['shippingAddress', combinedHeader] as const]
         : [
             ['shippingProvince', provinceHeader] as const,
-            ['shippingCity', cityHeader] as const
+            ['shippingCity', cityHeader] as const,
+            ['shippingDistrict', districtHeader] as const
           ].filter(([, header]) => header);
       for (const [field, header] of regionFields) {
         if (!actual.has(normalizedHeader(header))) {
@@ -475,6 +525,9 @@ export async function validateWarehouseImportTemplateUsage(
   if (!templateId || sourceColumns.length === 0) {
     throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_USAGE_REQUIRED', '本次导入缺少模板或来源列信息，请重新选择文件后再试。');
   }
+  if (override) {
+    throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_OVERRIDE_DISABLED', '导入只能使用该仓库当前模板；如需调整，请先在仓库设置中更新模板。');
+  }
   if (bindingVersion !== undefined && (!Number.isInteger(bindingVersion) || bindingVersion < 1)) {
     throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_BINDING_VERSION_INVALID', '模板绑定版本无效，请重新选择仓库。');
   }
@@ -482,19 +535,16 @@ export async function validateWarehouseImportTemplateUsage(
   if (!template || template.kind !== kind) {
     throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_KIND_MISMATCH', '所选模板与当前导入类型不一致。');
   }
-  if (!override) {
-    const binding = await getWarehouseImportTemplateBinding(db, warehouseId, kind);
-    if (!binding || binding.templateId !== template.id || binding.bindingVersion !== bindingVersion) {
-      throw new ImportTemplateError(409, 'IMPORT_TEMPLATE_BINDING_CHANGED', '该仓库的默认模板已经更新，请重新加载后再导入。');
-    }
-    const changedField = Object.entries(template.fields).find(([field, header]) => text(fields[field]) !== text(header));
-    if (changedField) {
-      throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_LOCKED_MAPPING_CHANGED', '默认模板处于锁定状态，字段匹配不能被临时参数覆盖。');
-    }
+  const binding = await getWarehouseImportTemplateBinding(db, warehouseId, kind);
+  if (!binding || binding.templateId !== template.id || binding.bindingVersion !== bindingVersion) {
+    throw new ImportTemplateError(409, 'IMPORT_TEMPLATE_BINDING_CHANGED', '该仓库的当前模板已经更新，请重新加载后再导入。');
+  }
+  const changedField = Object.entries(template.fields).find(([field, header]) => text(fields[field]) !== text(header));
+  if (changedField) {
+    throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_LOCKED_MAPPING_CHANGED', '当前模板的字段匹配不能被临时参数覆盖。');
   }
   validateImportFieldMapping(kind, fields);
-  const validationTemplate = override ? { ...template, fields } : template;
-  const validation = validateImportColumns(validationTemplate, sourceColumns);
+  const validation = validateImportColumns(template, sourceColumns);
   if (!validation.valid) {
     throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_COLUMNS_MISSING', `缺少关键列：${validation.missing.map((item) => `“${item.label}”（模板列“${item.expectedColumn}”）`).join('、')}。请补齐后重新上传。`);
   }
@@ -502,7 +552,7 @@ export async function validateWarehouseImportTemplateUsage(
     templateId: template.id,
     templateVersion: template.version,
     ...(bindingVersion !== undefined ? { templateBindingVersion: bindingVersion } : {}),
-    override,
+    override: false,
     sourceColumns,
     fields
   };

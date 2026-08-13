@@ -25,7 +25,7 @@ import { createOutboundRemarkOption, listOutboundRemarkOptions, saveOutboundLine
 import { listSalesRegionOptions } from './workflows/salesRegions.js';
 import { completeProductCreationRequest, createProductCreationRequest, deleteProductCreationRequest, listGoodsCorrectionTasks, listProductCreationRequests, rejectProductCreationRequest, saveGoodsCorrectionTask } from './workflows/masterDataCorrections.js';
 import { OUTBOUND_WORKBOOK_UPLOAD_LIMITS, inspectOutboundWorkbookBuffer, parseOutboundWorkbookBuffer, type OutboundWorkbookSelection } from './workflows/outboundXlsx.js';
-import { bindWarehouseImportTemplate, createImportTemplate, getImportTemplate, getWarehouseImportTemplateBinding, ImportTemplateError, inspectImportTemplateFile, listImportTemplates, outboundSettingsFromTemplate, validateImportColumns, validateImportFieldMapping, validateWarehouseImportTemplateUsage } from './workflows/importTemplates.js';
+import { bindWarehouseImportTemplate, createImportTemplate, getImportTemplate, getWarehouseImportTemplateBinding, ImportTemplateError, inspectImportTemplateFile, listImportTemplates, outboundSettingsFromTemplate, updateWarehouseImportTemplate, validateImportColumns, validateImportFieldMapping, validateWarehouseImportTemplateUsage } from './workflows/importTemplates.js';
 import { archiveDealerPriceVersion, checkDealerPriceImport, confirmDealerPriceImport, createDealerPriceVersion, DealerPriceError, listDealerPrices, parseDealerPriceWorkbookBuffer, type CreateDealerPriceInput, type DealerPriceRecord } from './workflows/salesData/dealerPrices.js';
 import { checkPlatformOrderImport, confirmPlatformOrderImport, getPlatformOrder, listPlatformOrderBatches, parsePlatformOrderWorkbookBuffer, PlatformOrderImportError } from './workflows/salesData/platformOrders.js';
 import { listSalesReconciliationHistory, listSalesReconciliationOrders, reaggregateAffectedOrders, reconcileSalesOrder, SalesReconciliationError, sanitizeSalesReconciliationOrder } from './workflows/salesData/reconciliation.js';
@@ -3609,6 +3609,17 @@ export async function createApp(options: CreateAppOptions = {}) {
             throw error;
         }
     });
+    app.put('/api/inventory/warehouses/:warehouseId/import-templates/:kind/current', requirePermission('inventory.manage'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        try {
+            sendData(response, await updateWarehouseImportTemplate(database, request.params.warehouseId, request.params.kind, request.body as Record<string, unknown>, operatorName(response)));
+        }
+        catch (error) {
+            if (sendImportTemplateError(response, error)) return;
+            throw error;
+        }
+    });
     app.get('/api/inventory/warehouses', requireAnyPermission(['salesData.view', 'outbound.view', 'inventory.view', 'inventory.manage']), async (request, response) => {
         const includeArchived = request.query.includeArchived === 'true';
         const rows = await repositories.inventory.listWarehouses({ includeArchived });
@@ -4032,6 +4043,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             const warehouseId = text(request.query.warehouseId ?? request.query.warehouse_id ?? request.header('x-warehouse-id'));
             const templateId = text(request.query.templateId);
             const templateOverride = text(request.query.templateOverride) === 'true';
+            if (templateOverride) throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_OVERRIDE_DISABLED', '导入只能使用该仓库当前出库模板；如需调整，请先在仓库设置中更新模板。');
             const template = templateId ? await getImportTemplate(database, templateId) : undefined;
             if (templateId && !template) throw new ImportTemplateError(404, 'IMPORT_TEMPLATE_NOT_FOUND', '所选模板不存在或已经归档。');
             const bindingVersionRaw = text(request.query.templateBindingVersion);
@@ -4135,6 +4147,7 @@ export async function createApp(options: CreateAppOptions = {}) {
                 templateType: parsed.templateType,
                 warehouseId: text(request.query.warehouseId ?? request.query.warehouse_id ?? request.header('x-warehouse-id')),
                 settlementMonth: text(request.query.settlementMonth ?? request.query.settlement_month ?? request.header('x-settlement-month')),
+                writeMode: text(request.query.writeMode ?? request.query.write_mode ?? request.header('x-outbound-write-mode')),
                 sourceType: text(request.query.sourceType ?? request.query.source_type ?? request.header('x-source-type')),
                 rows: parsed.rows,
                 workbookFingerprint: (parsed as typeof parsed & { workbookInspection?: { fingerprint: string } }).workbookInspection?.fingerprint,

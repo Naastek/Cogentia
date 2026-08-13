@@ -477,74 +477,9 @@
   min-width: 0;
 }
 
-.outbound-page__steps {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.outbound-page__steps li {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: var(--space-2);
-  border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--color-surface-sunken);
-  padding: var(--space-3);
-  color: var(--color-text-tertiary);
-}
-
-.outbound-page__steps li > span {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-pill);
-  background: var(--color-surface-card);
-  color: var(--color-text-secondary);
-  font-weight: var(--font-weight-semibold);
-}
-
-.outbound-page__steps li div {
-  display: grid;
-  gap: var(--space-1);
-}
-
-.outbound-page__steps strong,
-.outbound-page__steps small {
-  overflow-wrap: anywhere;
-}
-
-.outbound-page__steps small {
-  font-size: var(--font-size-xs);
-}
-
-.outbound-page__steps .is-current {
-  border-color: var(--color-border-focus);
-  background: var(--color-surface-card);
-  color: var(--color-text-primary);
-  box-shadow: var(--shadow-sm);
-}
-
-.outbound-page__steps .is-complete {
-  border-color: var(--color-status-success-border);
-  background: var(--color-status-success-bg);
-  color: var(--color-text-primary);
-}
-
-.outbound-page__steps .is-complete > span {
-  background: var(--color-status-success-fg);
-  color: var(--color-text-inverse);
-}
-
 .outbound-page__flow-section,
 .outbound-page__mapping-workspace {
-  border-top: 1px solid var(--color-border-subtle);
-  padding-top: var(--space-5);
+  min-width: 0;
 }
 
 .outbound-page__flow-section h3,
@@ -1642,10 +1577,6 @@
     grid-template-columns: repeat(2, minmax(220px, 1fr));
   }
 
-  .outbound-page__steps {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .outbound-page__field-mapping-row {
     grid-template-columns: minmax(170px, 0.7fr) minmax(240px, 1.3fr);
   }
@@ -1669,10 +1600,6 @@
   .outbound-page__resolver-row,
   .outbound-page__resolver-row--sku {
     display: grid;
-    grid-template-columns: 1fr;
-  }
-
-  .outbound-page__steps {
     grid-template-columns: 1fr;
   }
 

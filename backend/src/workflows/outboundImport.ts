@@ -5,6 +5,7 @@ import { WorkflowError } from './trialWorkflows.js';
 import type { OutboundTemplateType, StandardOutboundImportRow } from './outboundXlsx.js';
 import { nonNegativeMoneyFromDecimal } from './salesData/domain.js';
 import { ensureGoodsCorrectionTask } from './masterDataCorrections.js';
+import { getWarehouseImportTemplateBinding } from './importTemplates.js';
 import { correctedSalesRegion, isSalesRegionMatch, isTerminalSalesRegion, listSalesRegionOptions, listSalesRegionProvinces, matchSalesRegion, SALES_REGION_DATASET_VERSION, type SalesRegionMatch } from './salesRegions.js';
 type WarehouseResolution = {
     warehouseId: string;
@@ -114,6 +115,7 @@ type OverwriteImpact = {
     totalQuantity: number;
     scopes: OverwriteImpactScope[];
 };
+type OutboundImportWriteMode = 'incremental' | 'replace_month';
 export type OutboundImportBatchPublic = {
     batchId: string;
     status: string;
@@ -121,6 +123,8 @@ export type OutboundImportBatchPublic = {
     sourceType?: string;
     sourceLabel?: string;
     settlementMonth?: string;
+    writeMode: OutboundImportWriteMode;
+    overwriteConfirmationRequired?: boolean;
     templateType: string;
     warehouse: {
         id: string;
@@ -1291,6 +1295,7 @@ function compactedBatchAuditSummary(batch: OutboundImportBatchPublic, input: {
         ...(batch.sourceType ? { sourceType: batch.sourceType } : {}),
         ...(batch.sourceLabel ? { sourceLabel: batch.sourceLabel } : {}),
         ...(batch.settlementMonth ? { settlementMonth: batch.settlementMonth } : {}),
+        writeMode: batch.writeMode,
         templateType: batch.templateType,
         warehouse: batch.warehouse,
         period: batch.period,
@@ -1650,8 +1655,10 @@ async function monthlyReplacementScopes(db: StagingDatabase, warehouseId: string
         quantity: number;
     }>;
 }
-async function overwriteImpactForRows(db: StagingDatabase, warehouseId: string, rows: MatchedOutboundRow[], settlementMonth = ''): Promise<OverwriteImpact> {
-    const scopes = hasIncrementalSourceIdentity(rows)
+async function overwriteImpactForRows(db: StagingDatabase, warehouseId: string, rows: MatchedOutboundRow[], settlementMonth = '', writeMode: OutboundImportWriteMode = 'incremental'): Promise<OverwriteImpact> {
+    const scopes = writeMode === 'replace_month' && settlementMonth
+        ? (await monthlyReplacementScopes(db, warehouseId, settlementMonth)).map((scope) => ({ ...scope, warehouseId }))
+        : hasIncrementalSourceIdentity(rows)
         ? await incrementalReplacementScopes(db, warehouseId, rows)
         : settlementMonth
         ? (await monthlyReplacementScopes(db, warehouseId, settlementMonth)).map((scope) => ({ ...scope, warehouseId }))
@@ -1676,7 +1683,18 @@ function publicBatchSummary(storedData: Record<string, unknown>) {
     return fallback;
 }
 function outboundImportBatchSummary(storedData: Record<string, unknown>): OutboundImportBatchPublic {
-    return publicBatchSummary(storedData) as unknown as OutboundImportBatchPublic;
+    const summary = publicBatchSummary(storedData);
+    if (summary.writeMode !== 'incremental' && summary.writeMode !== 'replace_month') {
+        const storedRows = Array.isArray(storedData.rows)
+            ? storedData.rows.map((row) => plainRecord(row)).filter((row): row is Record<string, unknown> => Boolean(row))
+            : [];
+        const hasIncrementalIdentity = storedRows.length > 0 && storedRows.every((row) => Boolean(
+            text(row.sourceDocumentNo) && text(row.sourceSubOrderNo) && text(row.sourceLineKey)
+        ));
+        summary.writeMode = text(summary.settlementMonth) && !hasIncrementalIdentity ? 'replace_month' : 'incremental';
+        if (summary.writeMode === 'replace_month') summary.overwriteConfirmationRequired = true;
+    }
+    return summary as unknown as OutboundImportBatchPublic;
 }
 function stringValues(value: unknown) {
     return Array.isArray(value) ? value.map((item) => text(item)).filter(Boolean) : [];
@@ -1760,6 +1778,9 @@ function publicBatchFromStored(stored: StoredOutboundImportBatch): OutboundImpor
     const sourceType = text(summary.sourceType);
     const sourceLabel = text(summary.sourceLabel);
     const settlementMonth = text(summary.settlementMonth);
+    const normalizedSummary = outboundImportBatchSummary(storedData);
+    const writeMode = normalizedSummary.writeMode;
+    const overwriteConfirmationRequired = normalizedSummary.overwriteConfirmationRequired === true;
     const mapping = plainRecord(summary.mapping) as PublicImportMappingSummary | undefined;
     const region = plainRecord(summary.region) as PublicRegionMatchSummary | undefined;
     const sourceRowsAvailable = Array.isArray(storedData.sourceRows);
@@ -1771,6 +1792,8 @@ function publicBatchFromStored(stored: StoredOutboundImportBatch): OutboundImpor
         ...(sourceType ? { sourceType } : {}),
         ...(sourceLabel ? { sourceLabel } : {}),
         ...(settlementMonth ? { settlementMonth } : {}),
+        writeMode,
+        ...(overwriteConfirmationRequired ? { overwriteConfirmationRequired: true } : {}),
         templateType: stored.template_type,
         warehouse: {
             id: stored.warehouse_id,
@@ -1831,9 +1854,44 @@ export async function previewOutboundImport(db: StagingDatabase, input: Record<s
     }
     const sourceType = sourceTypeFromInput(input);
     const settlementMonth = settlementMonthFromInput(input);
-    const warehouse = await resolveWarehouse(db, input, sourceFilename);
+    const requestedWriteMode = text(input.writeMode ?? input.write_mode);
+    if (requestedWriteMode && requestedWriteMode !== 'incremental' && requestedWriteMode !== 'replace_month') {
+        fail(422, 'OUTBOUND_IMPORT_WRITE_MODE_INVALID', '写入方式必须选择增量导入或覆盖本月。');
+    }
+    if (requestedWriteMode === 'replace_month' && !settlementMonth) {
+        fail(422, 'OUTBOUND_IMPORT_REPLACE_MONTH_REQUIRED', '覆盖本月必须先选择数据月份。');
+    }
+    const resolvedWarehouse = await resolveWarehouse(db, input, sourceFilename);
     const sourceRows = sourceRowsFromInput(input);
-    const mappingSnapshot = importMappingSnapshotFromInput(input);
+    const requestedMappingSnapshot = importMappingSnapshotFromInput(input);
+    if (requestedMappingSnapshot.templateOverride === true) {
+        fail(422, 'IMPORT_TEMPLATE_OVERRIDE_DISABLED', '导入只能使用该仓库当前出库模板；如需调整，请先在仓库设置中更新模板。');
+    }
+    const currentTemplate = await getWarehouseImportTemplateBinding(db, resolvedWarehouse.warehouseId, 'outbound');
+    if (!currentTemplate) {
+        fail(422, 'IMPORT_TEMPLATE_USAGE_REQUIRED', '该仓库尚未设置当前出库模板，请先在仓库设置中上传模板。');
+    }
+    if (requestedMappingSnapshot.templateId && (
+        requestedMappingSnapshot.templateId !== currentTemplate.templateId
+        || requestedMappingSnapshot.templateVersion !== currentTemplate.template.version
+        || requestedMappingSnapshot.templateBindingVersion !== currentTemplate.bindingVersion
+    )) {
+        fail(409, 'IMPORT_TEMPLATE_BINDING_CHANGED', '该仓库的当前出库模板已经更新，请重新加载后再导入。');
+    }
+    const currentTemplateType = currentTemplate.template.legacyTemplateType
+        ?? (currentTemplate.template.amountGranularity === 'package' ? 'jingfa_chenzhou' : 'runjia_chuzhou');
+    const requestedTemplateType = templateTypeFromInput(input);
+    if (requestedTemplateType && requestedTemplateType !== currentTemplateType) {
+        fail(409, 'IMPORT_TEMPLATE_BINDING_CHANGED', '请求的出库模板类型与该仓库当前模板不一致，请重新加载后再导入。');
+    }
+    const warehouse: WarehouseResolution = { ...resolvedWarehouse, templateType: currentTemplateType };
+    const mappingSnapshot: ImportMappingSnapshot = {
+        ...requestedMappingSnapshot,
+        templateId: currentTemplate.templateId,
+        templateVersion: currentTemplate.template.version,
+        templateBindingVersion: currentTemplate.bindingVersion,
+        templateOverride: false
+    };
     if (mappingSnapshot.quantityOnly && !hasEffectiveMappingSnapshot(mappingSnapshot)) {
         fail(422, 'OUTBOUND_IMPORT_MAPPING_SNAPSHOT_REQUIRED', '仅导入数量也必须提供完整的工作表、表头行和必填字段映射，请重新读取工作簿。');
     }
@@ -1845,11 +1903,21 @@ export async function previewOutboundImport(db: StagingDatabase, input: Record<s
     }
     const { rows, skipped } = dataRowsFromSourceRows(sourceRows);
     const { matchedRows, validation } = await validateAndMatchRows(db, rows, warehouse.warehouseId, settlementMonth, warehouse.templateType, mappingSnapshot);
+    // Requests made before write modes existed keep their prior behavior: CK-capable
+    // files merge incrementally, while legacy monthly files replace that month.
+    const writeMode: OutboundImportWriteMode = requestedWriteMode
+        ? requestedWriteMode as OutboundImportWriteMode
+        : hasIncrementalSourceIdentity(matchedRows)
+            ? 'incremental'
+            : settlementMonth
+                ? 'replace_month'
+                : 'incremental';
+    const overwriteConfirmationRequired = writeMode === 'replace_month';
     if (!mappingSnapshot.quantityOnly && sourceRows.some((row) => row.salesAmount !== undefined && text(row.salesAmount)) && !mappingSnapshot.fields?.salesAmount) {
         validation.validationErrors.push({ rowNo: mappingSnapshot.headerRow ?? 1, field: 'salesAmount', code: 'SALES_AMOUNT_MAPPING_REQUIRED', message: '包含销售金额的导入必须提供有效金额字段映射并通过仓库金额规则检查。' });
     }
     const { periodStart, periodEnd } = periodFromRows(matchedRows);
-    const overwriteImpact = await overwriteImpactForRows(db, warehouse.warehouseId, matchedRows, settlementMonth);
+    const overwriteImpact = await overwriteImpactForRows(db, warehouse.warehouseId, matchedRows, settlementMonth, writeMode);
     const id = batchId();
     const sourceLabel = sourceType ? sourceTypeLabels[sourceType] : undefined;
     const preview = {
@@ -1858,6 +1926,8 @@ export async function previewOutboundImport(db: StagingDatabase, input: Record<s
         sourceFilename,
         ...(sourceType ? { sourceType, sourceLabel } : {}),
         settlementMonth: settlementMonth || undefined,
+        writeMode,
+        ...(overwriteConfirmationRequired ? { overwriteConfirmationRequired: true } : {}),
         templateType: warehouse.templateType,
         warehouse: {
             id: warehouse.warehouseId,
@@ -1908,6 +1978,8 @@ export async function previewOutboundImport(db: StagingDatabase, input: Record<s
             validationErrors: validation.validationErrors.length,
             overwriteRows: overwriteImpact.totalRows,
             overwriteQuantity: overwriteImpact.totalQuantity,
+            writeMode,
+            overwriteConfirmationRequired,
             ...(sourceType ? { sourceType } : {}),
             settlementMonth: settlementMonth || undefined,
             mappingSnapshot
@@ -2040,7 +2112,7 @@ export async function recheckOutboundImport(db: StagingDatabase, id: string, ope
     const previous = publicBatchFromStored(stored);
     const { matchedRows, validation } = await validateAndMatchRows(db, rows, stored.warehouse_id, previous.settlementMonth, stored.template_type as OutboundTemplateType, mappingSnapshot);
     const { periodStart, periodEnd } = periodFromRows(matchedRows);
-    const overwriteImpact = await overwriteImpactForRows(db, stored.warehouse_id, matchedRows, text(previous.settlementMonth));
+    const overwriteImpact = await overwriteImpactForRows(db, stored.warehouse_id, matchedRows, text(previous.settlementMonth), previous.writeMode ?? 'incremental');
     const summary: OutboundImportBatchPublic = {
         ...previous,
         status: 'previewed',
@@ -2126,6 +2198,7 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
         return undefined;
     }
     const storedData = jsonValue<Record<string, unknown>>(stored.data_json);
+    const storedPreview = outboundImportBatchSummary(storedData);
     if (stored.status === 'confirmed') {
         return {
             ...outboundImportBatchSummary(storedData),
@@ -2137,6 +2210,9 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
     }
     if (stored.status !== 'previewed') {
         fail(409, 'OUTBOUND_IMPORT_BATCH_NOT_CONFIRMABLE', '这次导入不是可确认状态。');
+    }
+    if (storedPreview.writeMode === 'replace_month' && storedPreview.overwriteConfirmationRequired === true && input.confirmMonthlyOverwrite !== true) {
+        fail(422, 'OUTBOUND_IMPORT_REPLACE_CONFIRMATION_REQUIRED', '覆盖本月需要再次确认后才能写入。');
     }
     if (!Array.isArray(storedData.sourceRows)) {
         fail(409, 'OUTBOUND_IMPORT_SOURCE_FILE_REQUIRED', '这次历史导入缺少原始文件行，请重新上传文件。');
@@ -2204,6 +2280,9 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
             workbookFingerprint: plainRecord(lockedData.mappingSnapshot)?.workbookFingerprint
         });
         previewSummary = outboundImportBatchSummary(lockedData);
+        if (previewSummary.writeMode === 'replace_month' && previewSummary.overwriteConfirmationRequired === true && input.confirmMonthlyOverwrite !== true) {
+            fail(422, 'OUTBOUND_IMPORT_REPLACE_CONFIRMATION_REQUIRED', '覆盖本月需要再次确认后才能写入。');
+        }
         await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`warehouse-outbound:${stored.warehouse_id}`]);
         let current = await validateAndMatchRows(db, sourceDataRows, stored.warehouse_id, text(previewSummary.settlementMonth), stored.template_type as OutboundTemplateType, mappingSnapshot);
         if (current.validation.unmatchedSkuMappings.length > 0) {
@@ -2233,7 +2312,8 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
         for (const month of uniqueSorted(outboundDates.map((date) => date.slice(0, 7))))
             await lockOpenSettlementMonth(db, month);
         const settlementMonth = text(previewSummary.settlementMonth);
-        overwriteImpact = await overwriteImpactForRows(db, stored.warehouse_id, rows, settlementMonth);
+        const writeMode = previewSummary.writeMode ?? 'incremental';
+        overwriteImpact = await overwriteImpactForRows(db, stored.warehouse_id, rows, settlementMonth, writeMode);
         affectedOrders = await affectedOrdersForConfirmation(db, rows, stored.warehouse_id, settlementMonth);
         for (const month of uniqueSorted(overwriteImpact.scopes.map((scope) => text(scope.outboundDate).slice(0, 7)).filter(Boolean)))
             await lockOpenSettlementMonth(db, month);
@@ -2241,8 +2321,17 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
             start: outboundDates[0] ?? null,
             end: outboundDates[outboundDates.length - 1] ?? null
         };
-        incrementalIdentity = hasIncrementalSourceIdentity(rows);
-        if (incrementalIdentity) {
+        incrementalIdentity = writeMode === 'incremental' && hasIncrementalSourceIdentity(rows);
+        if (writeMode === 'replace_month') {
+            if (!settlementMonth) {
+                fail(422, 'OUTBOUND_IMPORT_REPLACE_MONTH_REQUIRED', '覆盖本月必须先选择数据月份。');
+            }
+            const replacement = await replaceMonthlyOutboundDetails(db, stored.warehouse_id, settlementMonth, id, confirmedAt);
+            supersededRows = replacement.supersededRows;
+            removedRows = replacement.removedRows;
+            replacedBatchCount = replacement.replacedBatchCount;
+        }
+        else if (incrementalIdentity) {
             const result = await applyIncrementalOutboundDetails(db, stored.warehouse_id, rows, id, confirmedAt);
             insertedRows = result.insertedRows;
             updatedRows = result.updatedRows;
@@ -2251,12 +2340,7 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
             removedRows = result.removedRows;
             replacedBatchCount = result.replacedBatchCount;
         }
-        else if (settlementMonth) {
-            const replacement = await replaceMonthlyOutboundDetails(db, stored.warehouse_id, settlementMonth, id, confirmedAt);
-            supersededRows = replacement.supersededRows;
-            removedRows = replacement.removedRows;
-            replacedBatchCount = replacement.replacedBatchCount;
-        } else {
+        else {
             const supersedeStatement = db.database.prepare(`UPDATE warehouse_outbound_lines
        SET status = 'superseded',
            superseded_by_batch_id = ?,
