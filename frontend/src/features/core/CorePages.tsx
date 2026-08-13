@@ -2909,9 +2909,19 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
         onSaved={(savedWarehouse) => {
           setWarehouses((current) => current.map((warehouse) => warehouse.id === savedWarehouse.id ? savedWarehouse : warehouse));
           setWarehouseImportSettingsTarget(null);
-          setWarehouseMessage(`${savedWarehouse.name} 的导入字段设置已保存。`);
+          setWarehouseMessage(`${savedWarehouse.name} 的出库导入设置已保存。`);
         }}
         warehouse={warehouseImportSettingsTarget}
+      />
+      <WarehouseInventorySettingsModal
+        canManage={canManageInventory}
+        onClose={() => setWarehouseInventorySettingsTarget(null)}
+        onSaved={(savedWarehouse) => {
+          setWarehouses((current) => current.map((warehouse) => warehouse.id === savedWarehouse.id ? savedWarehouse : warehouse));
+          setWarehouseInventorySettingsTarget(null);
+          setWarehouseMessage(`${savedWarehouse.name} 的库存导入设置已保存。`);
+        }}
+        warehouse={warehouseInventorySettingsTarget}
       />
       <WarehouseShopMappingModal
         canManage={canManageInventory && warehouseStatusLabel(warehouseShopMappingTarget?.status ?? '') !== '已归档'}
