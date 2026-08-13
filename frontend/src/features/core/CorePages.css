@@ -157,24 +157,46 @@
 }
 
 .warehouse-inventory-import__match-status,
-.warehouse-inventory-import__name-comparison,
-.warehouse-inventory-import__name-comparison > span {
+.warehouse-inventory-import__system-name {
   display: grid;
   gap: var(--space-1);
 }
 
-.warehouse-inventory-import__name-comparison {
-  margin-top: var(--space-2);
+.warehouse-inventory-import__system-name .ds-button {
+  justify-self: start;
 }
 
-.warehouse-inventory-import__name-comparison > span {
+.warehouse-inventory-import__goods-menu .ds-select__option {
+  align-items: flex-start;
+}
+
+.warehouse-inventory-import__goods-menu .ds-select__option span {
+  overflow: visible;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  white-space: normal;
+}
+
+.warehouse-inventory-import__goods-editor {
+  display: grid;
+  gap: var(--space-4);
+  min-width: min(440px, calc(100vw - var(--space-8)));
+}
+
+.warehouse-inventory-import__goods-editor label {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.warehouse-inventory-import__goods-editor label > span {
   color: var(--color-text-secondary);
-  line-height: 1.35;
+  font-size: var(--font-size-sm);
 }
 
-.warehouse-inventory-import__name-comparison small {
-  color: var(--color-text-tertiary);
-  font-size: var(--font-size-xs);
+.warehouse-inventory-import__goods-editor-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
 }
 
 @media (max-width: 900px) {

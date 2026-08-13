@@ -1395,12 +1395,20 @@ describe('backend API foundation', () => {
             rows: [
                 preview.body.data.rows[0],
                 { ...preview.body.data.rows[1], goodsId: secondGoods.body.data.goodsId },
-                { goodsId: secondGoods.body.data.goodsId, importedGoodsCode: 'ANOTHER-OLD-CODE', importedGoodsName: '另一条旧系统名称', quantity: 7 }
+                { goodsId: secondGoods.body.data.goodsId, importedGoodsCode: 'ANOTHER-OLD-CODE', importedGoodsName: '旧系统货品名称', quantity: 7 }
             ]
         })
             .expect(201);
         expect(confirmed.body.data).toHaveLength(2);
         expect(confirmed.body.data.find((row: { goodsId: string }) => row.goodsId === secondGoods.body.data.goodsId)).toMatchObject({
+            importedGoodsCode: 'OLD-SYSTEM-CODE',
+            importedGoodsName: '旧系统货品名称',
+            importedGoodsIdentities: [
+                { code: 'OLD-SYSTEM-CODE', name: '旧系统货品名称' },
+                { code: 'ANOTHER-OLD-CODE', name: '旧系统货品名称' }
+            ],
+            importedGoodsCodes: ['OLD-SYSTEM-CODE', 'ANOTHER-OLD-CODE'],
+            importedGoodsNames: ['旧系统货品名称', '旧系统货品名称'],
             goodsCode: 'GOODS-INV-002',
             goodsName: '人工匹配货品',
             quantity: 12,
@@ -1412,6 +1420,16 @@ describe('backend API foundation', () => {
             .set('Authorization', `Bearer ${admin}`)
             .expect(200);
         expect(snapshots.body.data).toHaveLength(2);
+        expect(snapshots.body.data.find((row: { goodsId: string }) => row.goodsId === secondGoods.body.data.goodsId)).toMatchObject({
+            importedGoodsName: '旧系统货品名称',
+            importedGoodsIdentities: [
+                { code: 'OLD-SYSTEM-CODE', name: '旧系统货品名称' },
+                { code: 'ANOTHER-OLD-CODE', name: '旧系统货品名称' }
+            ],
+            importedGoodsCodes: ['OLD-SYSTEM-CODE', 'ANOTHER-OLD-CODE'],
+            importedGoodsNames: ['旧系统货品名称', '旧系统货品名称'],
+            goodsName: '人工匹配货品'
+        });
         await request(app)
             .post('/api/inventory/goods-snapshots/confirm')
             .set('Authorization', `Bearer ${supplyChainToken}`)

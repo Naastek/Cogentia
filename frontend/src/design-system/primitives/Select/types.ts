@@ -15,7 +15,9 @@ export interface SelectProps {
   id?: string;
   loading?: boolean;
   loadingLabel?: ReactNode;
+  menuClassName?: string;
   menuFooter?: ReactNode;
+  menuMinWidth?: number;
   name?: string;
   onBlur?: () => void;
   onValueChange?: (value: string) => void;

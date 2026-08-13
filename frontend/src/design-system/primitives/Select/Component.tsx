@@ -25,7 +25,7 @@ function optionText(option: SelectOption) {
   return textFromNode(option.label) || option.value;
 }
 
-function menuPositionStyle(trigger: HTMLElement | null, menu: HTMLElement | null = null): CSSProperties | null {
+function menuPositionStyle(trigger: HTMLElement | null, menu: HTMLElement | null = null, menuMinWidth = 0): CSSProperties | null {
   if (!trigger || typeof document === 'undefined' || typeof window === 'undefined') {
     return null;
   }
@@ -43,20 +43,22 @@ function menuPositionStyle(trigger: HTMLElement | null, menu: HTMLElement | null
   const renderedHeight = measuredHeight > 0 ? Math.min(measuredHeight, maxHeight) : maxHeight;
   const desiredTop = shouldFlip ? rect.top - listGap - renderedHeight : rect.bottom + listGap;
   const top = Math.min(Math.max(listGap, desiredTop), Math.max(listGap, viewportHeight - listGap - renderedHeight));
-  const left = Math.min(Math.max(listGap, rect.left), Math.max(listGap, viewportWidth - rect.width - listGap));
+  const width = Math.min(Math.max(rect.width, menuMinWidth), Math.max(0, viewportWidth - listGap * 2));
+  const left = Math.min(Math.max(listGap, rect.left), Math.max(listGap, viewportWidth - width - listGap));
 
   return {
     left,
     maxHeight,
     top,
-    width: rect.width
+    width
   };
 }
 
 function useMenuPosition(
   open: boolean,
   triggerRef: React.RefObject<HTMLElement | null>,
-  listRef: React.RefObject<HTMLElement | null>
+  listRef: React.RefObject<HTMLElement | null>,
+  menuMinWidth = 0
 ) {
   const [listStyle, setListStyle] = useState<CSSProperties>({});
   const canUseDom = typeof document !== 'undefined';
@@ -65,13 +67,13 @@ function useMenuPosition(
     if (!canUseDom) {
       return;
     }
-    const nextStyle = menuPositionStyle(target, listRef.current);
+    const nextStyle = menuPositionStyle(target, listRef.current, menuMinWidth);
     if (!nextStyle) {
       return;
     }
 
     setListStyle(nextStyle);
-  }, [canUseDom, listRef, triggerRef]);
+  }, [canUseDom, listRef, menuMinWidth, triggerRef]);
 
   useLayoutEffect(() => {
     if (!open || !canUseDom) {
@@ -164,7 +166,9 @@ export function Select({
   id,
   loading = false,
   loadingLabel = '加载中',
+  menuClassName,
   menuFooter,
+  menuMinWidth = 0,
   name,
   onBlur,
   onValueChange,
@@ -188,7 +192,7 @@ export function Select({
   const selectedOption = options.find((option) => option.value === currentValue);
   const displayValue = loading ? loadingLabel : selectedOption?.label ?? placeholder ?? '';
   const hasValue = Boolean(selectedOption);
-  const { canUseDom, listStyle, updateListPosition } = useMenuPosition(expanded, triggerRef, listRef);
+  const { canUseDom, listStyle, updateListPosition } = useMenuPosition(expanded, triggerRef, listRef, menuMinWidth);
 
   const closeMenu = useCallback(() => {
     setOpen(false);
@@ -320,7 +324,7 @@ export function Select({
 
   const listbox =
     expanded && !loading ? (
-      <div ref={listRef} className="ds-select__list" data-ds-select-listbox="true" style={listStyle}>
+      <div ref={listRef} className={classNames('ds-select__list', menuClassName)} data-ds-select-listbox="true" style={listStyle}>
         <div aria-label={ariaLabel} className="ds-select__scroll ds-scrollarea" id={listId} role="listbox">
           {placeholder ? (
             <button

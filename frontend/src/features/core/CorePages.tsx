@@ -2255,6 +2255,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
 }
 export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) {
   const canManageInventory = usePermission('inventory.manage');
+  const canEditGoods = usePermission('salesUnit.edit');
   const canViewCostValue = hasAnyPermission(['product.field.view', 'cost.field.view']);
   const canViewSalesPriceValue = hasAnyPermission(['product.field.view', 'price.field.view']);
   const [inventoryWorkspace, setInventoryWorkspace] = useState<'overview' | 'warehouses' | 'factories'>('overview');
@@ -2290,14 +2291,39 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
   // Keep legacy product-level rows only for warehouses that have not migrated yet.
   const authoritativeProductSnapshotRows = snapshotRows.filter((row) => !goodsSnapshotWarehouseIds.has(String(row.warehouseId ?? '')));
   const displayedSnapshotRows: ProductTableRow[] = [
-    ...goodsSnapshotRows.map((row, index) => ({
-        ...row,
-        id: String(row.id ?? `goods-inventory-${index}`),
-        productCode: String(row.goodsCode ?? ''),
-        productName: String(row.goodsName ?? ''),
-        pieceQuantity: Number(row.quantity ?? 0)
-      })),
-    ...authoritativeProductSnapshotRows
+    ...goodsSnapshotRows.map((row, index) => {
+      const pairedIdentities = Array.isArray(row.importedGoodsIdentities)
+        ? row.importedGoodsIdentities.map((identity) => ({
+            code: String((identity as { code?: unknown }).code ?? ''),
+            name: String((identity as { name?: unknown }).name ?? '')
+          })).filter((identity) => identity.code)
+        : Array.from({ length: Math.max(
+            Array.isArray(row.importedGoodsCodes) ? row.importedGoodsCodes.length : 0,
+            Array.isArray(row.importedGoodsNames) ? row.importedGoodsNames.length : 0,
+            1
+          ) }, (_, identityIndex) => ({
+            code: String((Array.isArray(row.importedGoodsCodes) ? row.importedGoodsCodes[identityIndex] : undefined) ?? row.importedGoodsCode ?? row.goodsCode ?? ''),
+            name: String((Array.isArray(row.importedGoodsNames) ? row.importedGoodsNames[identityIndex] : undefined) ?? row.importedGoodsName ?? row.goodsName ?? '')
+          })).filter((identity) => identity.code);
+      return {
+          ...row,
+          id: String(row.id ?? `goods-inventory-${index}`),
+          productCode: String(row.goodsCode ?? ''),
+          productName: String(row.goodsName ?? ''),
+          sourceGoodsCode: pairedIdentities.map((identity) => identity.code).join('、'),
+          cogentiaGoodsCode: String(row.goodsCode ?? ''),
+          sourceGoodsName: pairedIdentities.map((identity) => identity.name).join('、'),
+          cogentiaGoodsName: String(row.goodsName ?? ''),
+          pieceQuantity: Number(row.quantity ?? 0)
+        };
+      }),
+    ...authoritativeProductSnapshotRows.map((row) => ({
+      ...row,
+      sourceGoodsCode: String(row.productCode ?? ''),
+      cogentiaGoodsCode: String(row.productCode ?? ''),
+      sourceGoodsName: String(row.productName ?? ''),
+      cogentiaGoodsName: String(row.productName ?? '')
+    }))
   ];
   const inventoryRows = sortedRows(
     displayedSnapshotRows.filter((row) => {
@@ -2305,7 +2331,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
       const status = String(filters.status ?? '');
       const warehouseName = String(filters.warehouseName ?? '');
       return (
-        (!keyword || String(row.productName).includes(keyword) || String(row.productCode).includes(keyword)) &&
+        (!keyword || String(row.productName).includes(keyword) || String(row.productCode).includes(keyword) || String(row.sourceGoodsCode).includes(keyword) || String(row.cogentiaGoodsCode).includes(keyword) || String(row.sourceGoodsName).includes(keyword) || String(row.cogentiaGoodsName).includes(keyword)) &&
         (!status || row.status === status) &&
         (!warehouseName || row.warehouseName === warehouseName)
       );
@@ -2656,8 +2682,10 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
       >
         <DataTable
           columns={[
-            { key: 'productCode', sortable: true, title: '货品编号' },
-            { key: 'productName', sortable: true, title: '货品名称' },
+            { key: 'sourceGoodsCode', sortable: true, title: '货品编号（上传文件）' },
+            { key: 'cogentiaGoodsCode', sortable: true, title: '货品编号（Cogentia）' },
+            { key: 'sourceGoodsName', sortable: true, title: '货品名称（上传文件）' },
+            { key: 'cogentiaGoodsName', sortable: true, title: '货品名称（Cogentia）' },
             { key: 'warehouseName', sortable: true, title: '仓库' },
             { key: 'pieceQuantity', sortable: true, title: '库存', type: 'quantity' },
             { key: 'boxQuantity', sortable: true, title: '箱数', type: 'quantity' },
@@ -2703,6 +2731,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
         />
       </Section>
       <WarehouseInventoryImportModal
+        canEditGoods={canEditGoods}
         cutoffDate={cutoffDate}
         defaultWarehouseId={warehouseId}
         goods={goodsMasterRows}
@@ -2725,6 +2754,10 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
             setInventoryLoadError('库存已写入，但明细刷新失败。请勿重复导入，稍后重新加载页面。');
             throw error;
           }
+        }}
+        onGoodsChanged={(savedGoods) => {
+          const savedId = String(savedGoods.goodsId ?? savedGoods.salesUnitId ?? '');
+          setGoodsMasterRows((rows) => [savedGoods, ...rows.filter((row) => String(row.goodsId ?? row.salesUnitId ?? '') !== savedId)]);
         }}
         onOpenChange={setInventoryImportOpen}
         open={inventoryImportOpen}

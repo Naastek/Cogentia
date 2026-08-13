@@ -1,13 +1,15 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TablePreferenceProvider } from '../../design-system';
 import { tablePreferenceAdapter } from '../../app/tablePreferenceAdapter';
 import { WarehouseInventoryImportModal } from './WarehouseInventoryImportModal';
 
-const { readExcelFile, previewGoodsInventorySnapshot, confirmGoodsInventorySnapshot } = vi.hoisted(() => ({
+const { readExcelFile, previewGoodsInventorySnapshot, confirmGoodsInventorySnapshot, createGoods, updateGoods } = vi.hoisted(() => ({
   readExcelFile: vi.fn(),
   previewGoodsInventorySnapshot: vi.fn(),
-  confirmGoodsInventorySnapshot: vi.fn()
+  confirmGoodsInventorySnapshot: vi.fn(),
+  createGoods: vi.fn(),
+  updateGoods: vi.fn()
 }));
 
 vi.mock('read-excel-file/browser', () => ({ default: readExcelFile }));
@@ -19,11 +21,16 @@ vi.mock('../../api/services/inventory', async (importOriginal) => {
     confirmGoodsInventorySnapshot
   };
 });
+vi.mock('../../api/services/products', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../api/services/products')>();
+  return { ...actual, createGoods, updateGoods };
+});
 
-function renderModal(onConfirmed = vi.fn()) {
+function renderModal(onConfirmed = vi.fn(), onGoodsChanged = vi.fn(), canEditGoods = true) {
   render(
     <TablePreferenceProvider adapter={tablePreferenceAdapter}>
       <WarehouseInventoryImportModal
+        canEditGoods={canEditGoods}
         cutoffDate="2026-08-12"
         defaultWarehouseId="WH-AH-CZ"
         goods={[
@@ -31,6 +38,7 @@ function renderModal(onConfirmed = vi.fn()) {
           { goodsId: 'GOODS-2', goodsCode: 'GOODS-002', goodsName: '人工匹配货品', status: '启用' }
         ]}
         onConfirmed={onConfirmed}
+        onGoodsChanged={onGoodsChanged}
         onOpenChange={vi.fn()}
         open
         warehouses={[{ id: 'WH-AH-CZ', name: '安徽滁州润佳', status: '启用' }]}
@@ -44,6 +52,10 @@ describe('WarehouseInventoryImportModal', () => {
     readExcelFile.mockReset();
     previewGoodsInventorySnapshot.mockReset();
     confirmGoodsInventorySnapshot.mockReset();
+    createGoods.mockReset();
+    updateGoods.mockReset();
+    createGoods.mockResolvedValue({ data: { goodsId: 'GOODS-CREATED', goodsCode: 'OLD-CODE', goodsName: '新建货品', status: '启用' } });
+    updateGoods.mockResolvedValue({ data: { goodsId: 'GOODS-1', goodsCode: 'GOODS-001', goodsName: '修改后名称', status: '启用' } });
     readExcelFile.mockResolvedValue([
       ['货品编号', '货品名称', '库存'],
       ['GOODS-001', '自动匹配货品', 10],
@@ -87,7 +99,7 @@ describe('WarehouseInventoryImportModal', () => {
     expect(screen.getByRole('columnheader', { name: /货品编号\s*Cogentia/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '选择 CSV / XLSX' })).toHaveClass('ds-button--primary');
 
-    const matchedRow = screen.getByText('自动匹配货品').closest('tr');
+    const matchedRow = screen.getByText('GOODS-001').closest('tr');
     expect(matchedRow).toHaveTextContent('已自动匹配');
 
     const combobox = screen.getByRole('combobox', { name: 'OLD-CODE 匹配货品' });
@@ -107,7 +119,7 @@ describe('WarehouseInventoryImportModal', () => {
     expect(onConfirmed).toHaveBeenCalledWith('WH-AH-CZ', '2026-08-12');
   });
 
-  it('shows both warehouse and Cogentia names when an automatic code match has a different name', async () => {
+  it('shows warehouse and Cogentia names in separate columns when an automatic code match has a different name', async () => {
     previewGoodsInventorySnapshot.mockResolvedValue({
       data: {
         rows: [{
@@ -123,8 +135,91 @@ describe('WarehouseInventoryImportModal', () => {
     fireEvent.change(screen.getByLabelText('选择库存文件'), { target: { files: [file] } });
 
     expect(await screen.findByText('已自动匹配 · 名称不同')).toBeInTheDocument();
-    expect(screen.getByText('仓库里的名称').parentElement).toHaveTextContent('仓库旧名称');
-    expect(screen.getByText('系统里的名称').parentElement).toHaveTextContent('自动匹配货品');
+    expect(screen.getByRole('columnheader', { name: /货品名称\s*上传文件/ })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /货品名称\s*Cogentia/ })).toBeInTheDocument();
+    const row = screen.getByText('仓库旧名称').closest('tr') as HTMLElement;
+    expect(row).toHaveTextContent('自动匹配货品');
+    expect(row.querySelector('.warehouse-inventory-import__match-status')).toHaveTextContent('已自动匹配 · 名称不同');
+  });
+
+  it('sorts unmatched actionable rows ahead of already matched and skipped rows', async () => {
+    renderModal();
+    const file = new File(['placeholder'], '库存模板.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    fireEvent.change(screen.getByLabelText('选择库存文件'), { target: { files: [file] } });
+
+    const unmatchedRow = (await screen.findByText('OLD-CODE')).closest('tr') as HTMLElement;
+    const matchedRow = screen.getByText('GOODS-001').closest('tr') as HTMLElement;
+    expect(unmatchedRow.compareDocumentPosition(matchedRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('creates an absent goods-center record from the source code and matches the row', async () => {
+    const onGoodsChanged = vi.fn();
+    renderModal(vi.fn(), onGoodsChanged);
+    const file = new File(['placeholder'], '库存模板.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    fireEvent.change(screen.getByLabelText('选择库存文件'), { target: { files: [file] } });
+
+    const combobox = await screen.findByRole('combobox', { name: 'OLD-CODE 匹配货品' });
+    fireEvent.click(combobox);
+    const menu = screen.getByRole('listbox', { name: 'OLD-CODE 匹配货品' }).parentElement as HTMLElement;
+    expect(menu).toHaveClass('warehouse-inventory-import__goods-menu');
+    fireEvent.click(screen.getByRole('button', { name: '创建货品 OLD-CODE' }));
+    const editor = await screen.findByRole('dialog', { name: '创建 Cogentia 货品' });
+    const nameInput = within(editor).getByRole('textbox', { name: 'Cogentia 货品名称' });
+    fireEvent.change(nameInput, { target: { value: '仓库新货品' } });
+    fireEvent.click(within(editor).getByRole('button', { name: '创建并匹配' }));
+
+    await waitFor(() => expect(createGoods).toHaveBeenCalledWith({
+      goodsCode: 'OLD-CODE',
+      goodsName: '仓库新货品',
+      goodsStatus: '启用',
+      goodsComponents: []
+    }));
+    expect(onGoodsChanged).toHaveBeenCalledWith(expect.objectContaining({ goodsId: 'GOODS-CREATED' }));
+    expect(screen.getByRole('button', { name: '确认导入 2 行' })).toBeEnabled();
+  });
+
+  it('keeps goods creation and name editing unavailable without goods edit permission', async () => {
+    renderModal(vi.fn(), vi.fn(), false);
+    const file = new File(['placeholder'], '库存模板.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    fireEvent.change(screen.getByLabelText('选择库存文件'), { target: { files: [file] } });
+
+    const combobox = await screen.findByRole('combobox', { name: 'OLD-CODE 匹配货品' });
+    fireEvent.click(combobox);
+    expect(screen.getByText('需要货品编辑权限才能创建')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '创建货品 OLD-CODE' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '修改 GOODS-001 货品名称' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the unmatched row recoverable when creating goods fails', async () => {
+    createGoods.mockRejectedValueOnce(new Error('duplicate'));
+    renderModal();
+    const file = new File(['placeholder'], '库存模板.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    fireEvent.change(screen.getByLabelText('选择库存文件'), { target: { files: [file] } });
+
+    const combobox = await screen.findByRole('combobox', { name: 'OLD-CODE 匹配货品' });
+    fireEvent.click(combobox);
+    fireEvent.click(screen.getByRole('button', { name: '创建货品 OLD-CODE' }));
+    fireEvent.click(await screen.findByRole('button', { name: '创建并匹配' }));
+
+    expect(await screen.findByText(/货品保存失败/)).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: '创建 Cogentia 货品' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '还有 1 行待匹配' })).toBeDisabled();
+  });
+
+  it('updates the Cogentia name from its dedicated name column', async () => {
+    const onGoodsChanged = vi.fn();
+    renderModal(vi.fn(), onGoodsChanged);
+    const file = new File(['placeholder'], '库存模板.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    fireEvent.change(screen.getByLabelText('选择库存文件'), { target: { files: [file] } });
+
+    fireEvent.click(await screen.findByRole('button', { name: '修改 GOODS-001 货品名称' }));
+    const editor = await screen.findByRole('dialog', { name: '修改 Cogentia 货品名称' });
+    fireEvent.change(within(editor).getByRole('textbox', { name: 'Cogentia 货品名称' }), { target: { value: '修改后名称' } });
+    fireEvent.click(within(editor).getByRole('button', { name: '保存名称' }));
+
+    await waitFor(() => expect(updateGoods).toHaveBeenCalledWith('GOODS-1', { goodsName: '修改后名称' }));
+    expect(onGoodsChanged).toHaveBeenCalledWith(expect.objectContaining({ goodsName: '修改后名称' }));
+    expect(await screen.findByText('修改后名称')).toBeInTheDocument();
   });
 
   it('excludes an unmatched zero-inventory formula row by default and allows importing the matched rows', async () => {
@@ -162,7 +257,7 @@ describe('WarehouseInventoryImportModal', () => {
     })));
     expect(await screen.findByText('已读取 2 行；已默认排除 1 行零库存，其余货品已匹配，可确认导入。')).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: 'OLD-CODE 不导入' })).toBeChecked();
-    expect(screen.getByText('待匹配')).toBeInTheDocument();
+    expect(screen.getAllByText('待匹配')).toHaveLength(2);
     fireEvent.click(screen.getByRole('button', { name: '确认导入 1 行' }));
 
     await waitFor(() => expect(confirmGoodsInventorySnapshot).toHaveBeenCalledWith(expect.objectContaining({

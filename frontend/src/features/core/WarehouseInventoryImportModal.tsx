@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import readExcelFile from 'read-excel-file/browser';
-import { FileUp } from 'lucide-react';
+import { FileUp, PencilLine, Plus } from 'lucide-react';
 import {
   Button,
   Checkbox,
@@ -18,7 +18,7 @@ import {
   type GoodsInventorySnapshotRecord,
   type WarehouseRecord
 } from '../../api/services/inventory';
-import type { ProductTableRow } from '../../api/services/products';
+import { createGoods, updateGoods, type ProductTableRow } from '../../api/services/products';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 
 type ImportPreviewRow = GoodsInventorySnapshotRecord & {
@@ -29,13 +29,23 @@ type ImportPreviewRow = GoodsInventorySnapshotRecord & {
 };
 
 type Props = {
+  canEditGoods: boolean;
   cutoffDate: string;
   defaultWarehouseId: string;
   goods: ProductTableRow[];
   onConfirmed: (warehouseId: string, cutoffDate: string) => void | Promise<void>;
+  onGoodsChanged: (goods: ProductTableRow) => void;
   onOpenChange: (open: boolean) => void;
   open: boolean;
   warehouses: WarehouseRecord[];
+};
+
+type GoodsEditorState = {
+  goodsCode: string;
+  goodsId: string;
+  goodsName: string;
+  mode: 'create' | 'edit';
+  previewRowId: string;
 };
 
 const codeHeaders = ['货品编号', ['货品', '编码'].join('')];
@@ -154,7 +164,7 @@ function matchLabel(row: GoodsInventorySnapshotRecord) {
   return row.nameMismatch ? '已自动匹配 · 名称不同' : '已自动匹配';
 }
 
-export function WarehouseInventoryImportModal({ cutoffDate, defaultWarehouseId, goods, onConfirmed, onOpenChange, open, warehouses }: Props) {
+export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaultWarehouseId, goods, onConfirmed, onGoodsChanged, onOpenChange, open, warehouses }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [warehouseId, setWarehouseId] = useState(defaultWarehouseId === 'all' ? '' : defaultWarehouseId);
   const [inventoryDate, setInventoryDate] = useState(cutoffDate);
@@ -163,6 +173,8 @@ export function WarehouseInventoryImportModal({ cutoffDate, defaultWarehouseId, 
   const [previewRows, setPreviewRows] = useState<ImportPreviewRow[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState<'preview' | 'confirm' | null>(null);
+  const [goodsEditor, setGoodsEditor] = useState<GoodsEditorState | null>(null);
+  const [goodsSaving, setGoodsSaving] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -172,6 +184,7 @@ export function WarehouseInventoryImportModal({ cutoffDate, defaultWarehouseId, 
     setSourceRows([]);
     setPreviewRows([]);
     setMessage(null);
+    setGoodsEditor(null);
   }, [cutoffDate, defaultWarehouseId, open]);
 
   const warehouseOptions = warehouses
@@ -186,6 +199,19 @@ export function WarehouseInventoryImportModal({ cutoffDate, defaultWarehouseId, 
     }), [goods]);
   const unresolvedCount = previewRows.filter((row) => !row.skip && !row.goodsId).length;
   const includedCount = previewRows.filter((row) => !row.skip).length;
+  const sortedPreviewRows = useMemo(() => previewRows
+    .map((row, sourceIndex) => ({ row, sourceIndex }))
+    .sort((left, right) => {
+      const priority = (row: ImportPreviewRow) => {
+        if (!row.skip && !row.goodsId) return 0;
+        if (!row.skip && row.nameMismatch) return 1;
+        if (!row.skip) return 2;
+        if (!row.goodsId) return 3;
+        return 4;
+      };
+      return priority(left.row) - priority(right.row) || left.sourceIndex - right.sourceIndex;
+    })
+    .map(({ row }) => row), [previewRows]);
 
   async function preview(rows = sourceRows) {
     if (!warehouseId) {
@@ -238,17 +264,88 @@ export function WarehouseInventoryImportModal({ cutoffDate, defaultWarehouseId, 
     }
   }
 
-  function updateGoodsMatch(rowId: string, value: string) {
-    const matched = goods.find((row) => String(row.goodsCode ?? row.salesUnitCode ?? '') === value || String(row.goodsId ?? row.salesUnitId ?? '') === value);
+  function applyGoodsMatch(rowId: string, matched: ProductTableRow) {
     setPreviewRows((current) => current.map((row) => {
       if (row.previewRowId !== rowId) return row;
-      if (!matched) return { ...row, goodsInput: '', goodsId: '', goodsCode: '', goodsName: '', matchStatus: 'unmatched', matchLabel: '待匹配' };
       const goodsId = String(matched.goodsId ?? matched.salesUnitId ?? '');
       const goodsCode = String(matched.goodsCode ?? matched.salesUnitCode ?? '');
       const goodsName = String(matched.goodsName ?? matched.name ?? goodsCode);
       const next = { ...row, goodsInput: goodsCode, goodsId, goodsCode, goodsName, matchStatus: 'manual' as const, nameMismatch: Boolean(row.importedGoodsName && row.importedGoodsName !== goodsName), skip: false };
       return { ...next, matchLabel: matchLabel(next) };
     }));
+  }
+
+  function updateGoodsMatch(rowId: string, value: string) {
+    const matched = goods.find((row) => String(row.goodsCode ?? row.salesUnitCode ?? '') === value || String(row.goodsId ?? row.salesUnitId ?? '') === value);
+    if (matched) {
+      applyGoodsMatch(rowId, matched);
+      return;
+    }
+    setPreviewRows((current) => current.map((row) => row.previewRowId === rowId
+      ? { ...row, goodsInput: '', goodsId: '', goodsCode: '', goodsName: '', matchStatus: 'unmatched', matchLabel: '待匹配' }
+      : row));
+  }
+
+  function openCreateGoods(row: ImportPreviewRow) {
+    setGoodsEditor({
+      goodsCode: String(row.importedGoodsCode ?? ''),
+      goodsId: '',
+      goodsName: String(row.importedGoodsName ?? ''),
+      mode: 'create',
+      previewRowId: row.previewRowId
+    });
+  }
+
+  function openEditGoods(row: ImportPreviewRow) {
+    setGoodsEditor({
+      goodsCode: row.goodsCode,
+      goodsId: row.goodsId,
+      goodsName: row.goodsName,
+      mode: 'edit',
+      previewRowId: row.previewRowId
+    });
+  }
+
+  async function saveGoodsEditor() {
+    if (!goodsEditor || !goodsEditor.goodsName.trim()) {
+      setMessage('请填写货品中心的货品名称。');
+      return;
+    }
+    setGoodsSaving(true);
+    try {
+      const response = goodsEditor.mode === 'create'
+        ? await createGoods({
+            goodsCode: goodsEditor.goodsCode,
+            goodsName: goodsEditor.goodsName.trim(),
+            goodsStatus: '启用',
+            goodsComponents: []
+          })
+        : await updateGoods(goodsEditor.goodsId, { goodsName: goodsEditor.goodsName.trim() });
+      const saved = response.data;
+      const savedGoodsId = String(saved.goodsId ?? saved.salesUnitId ?? goodsEditor.goodsId);
+      const savedGoodsName = String(saved.goodsName ?? saved.name ?? goodsEditor.goodsName.trim());
+      onGoodsChanged(saved);
+      if (goodsEditor.mode === 'create') {
+        applyGoodsMatch(goodsEditor.previewRowId, saved);
+        setMessage(`已在货品中心创建 ${goodsEditor.goodsCode}，并完成当前行匹配。`);
+      } else {
+        setPreviewRows((current) => current.map((row) => {
+          if (row.goodsId !== savedGoodsId) return row;
+          const next = {
+            ...row,
+            goodsName: savedGoodsName,
+            nameMismatch: Boolean(row.importedGoodsName && row.importedGoodsName !== savedGoodsName)
+          };
+          return { ...next, matchLabel: matchLabel(next) };
+        }));
+        setMessage(`货品中心名称已修改为“${savedGoodsName}”。`);
+      }
+      setGoodsEditor(null);
+    } catch (error) {
+      setMessage(`货品保存失败：${getApiErrorMessage(error, '请检查货品编号、名称和权限。')}`);
+    } finally {
+      setGoodsSaving(false);
+    }
   }
 
   function updateSkip(rowId: string, skip: boolean) {
@@ -296,22 +393,41 @@ export function WarehouseInventoryImportModal({ cutoffDate, defaultWarehouseId, 
     {
       key: 'goodsInput',
       title: '货品编号\nCogentia',
-      width: 300,
-      render: (row) => <Select ariaLabel={`${row.importedGoodsCode} 匹配货品`} disabled={row.skip} onValueChange={(value) => updateGoodsMatch(row.previewRowId, value)} options={goodsOptions} placeholder="请选择 Cogentia 货品" value={row.goodsInput} />
+      width: 340,
+      render: (row) => <Select
+        ariaLabel={`${row.importedGoodsCode} 匹配货品`}
+        disabled={row.skip}
+        menuClassName="warehouse-inventory-import__goods-menu"
+        menuFooter={!row.goodsId ? (
+          canEditGoods
+            ? <Button leadingIcon={<Plus aria-hidden size={15} />} onClick={() => openCreateGoods(row)} variant="ghost">创建货品 {row.importedGoodsCode}</Button>
+            : <span className="ds-value ds-value--muted">需要货品编辑权限才能创建</span>
+        ) : undefined}
+        menuMinWidth={560}
+        onValueChange={(value) => updateGoodsMatch(row.previewRowId, value)}
+        options={goodsOptions}
+        placeholder="请选择 Cogentia 货品"
+        value={row.goodsInput}
+      />
+    },
+    {
+      key: 'goodsName',
+      title: '货品名称\nCogentia',
+      width: 240,
+      render: (row) => row.goodsId ? (
+        <div className="warehouse-inventory-import__system-name">
+          <span>{row.goodsName || '—'}</span>
+          {canEditGoods ? <Button aria-label={`修改 ${row.goodsCode} 货品名称`} leadingIcon={<PencilLine aria-hidden size={14} />} onClick={() => openEditGoods(row)} variant="ghost">修改</Button> : null}
+        </div>
+      ) : <span className="ds-value ds-value--muted">待匹配</span>
     },
     {
       key: 'matchLabel',
       title: '匹配状态',
-      width: 280,
+      width: 190,
       render: (row) => (
         <div className="warehouse-inventory-import__match-status">
           <StatusBadge label={row.matchLabel} status={!row.goodsId || row.nameMismatch ? 'warning' : 'active'} size="sm" />
-          {row.goodsId && row.nameMismatch ? (
-            <div className="warehouse-inventory-import__name-comparison">
-              <span><small>仓库里的名称</small>{row.importedGoodsName || '—'}</span>
-              <span><small>系统里的名称</small>{row.goodsName || '—'}</span>
-            </div>
-          ) : null}
         </div>
       )
     },
@@ -364,7 +480,7 @@ export function WarehouseInventoryImportModal({ cutoffDate, defaultWarehouseId, 
         </div>
         {previewRows.length > 0 ? (
           <div className="warehouse-inventory-import__preview ds-scrollarea">
-            <DataTable columns={columns} density="compact" emptyState={{ title: '暂无待导入行' }} preferenceKey="inventory.goods-import-preview" rowKey="previewRowId" rows={previewRows} />
+            <DataTable columns={columns} density="compact" emptyState={{ title: '暂无待导入行' }} preferenceKey="inventory.goods-import-preview" rowKey="previewRowId" rows={sortedPreviewRows} />
           </div>
         ) : <div className="warehouse-inventory-import__preview" />}
         <div className="warehouse-inventory-import__actions">
@@ -374,6 +490,25 @@ export function WarehouseInventoryImportModal({ cutoffDate, defaultWarehouseId, 
           </Button>
         </div>
       </div>
+      <Modal
+        closeOnBackdrop={!goodsSaving}
+        closeOnEscape={!goodsSaving}
+        description={goodsEditor?.mode === 'create' ? '编号使用上传文件的货品编号；名称可在此编辑，也可稍后在货品中心继续维护。' : '此修改会同步到货品中心，并更新当前导入中的名称对照。'}
+        onOpenChange={(nextOpen) => !nextOpen && !goodsSaving && setGoodsEditor(null)}
+        open={Boolean(goodsEditor)}
+        title={goodsEditor?.mode === 'create' ? '创建 Cogentia 货品' : '修改 Cogentia 货品名称'}
+      >
+        {goodsEditor ? (
+          <div className="warehouse-inventory-import__goods-editor">
+            <label><span>货品编号</span><input className="ds-input" disabled value={goodsEditor.goodsCode} /></label>
+            <label><span>货品名称</span><input aria-label="Cogentia 货品名称" autoFocus className="ds-input" onChange={(event) => setGoodsEditor((current) => current ? { ...current, goodsName: event.target.value } : current)} value={goodsEditor.goodsName} /></label>
+            <div className="warehouse-inventory-import__goods-editor-actions">
+              <Button disabled={goodsSaving} onClick={() => setGoodsEditor(null)} variant="secondary">取消</Button>
+              <Button loading={goodsSaving} loadingLabel="正在保存" onClick={() => void saveGoodsEditor()} variant="primary">{goodsEditor.mode === 'create' ? '创建并匹配' : '保存名称'}</Button>
+            </div>
+          </div>
+        ) : null}
+      </Modal>
     </Modal>
   );
 }

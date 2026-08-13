@@ -2759,6 +2759,9 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             warehouseName: text(warehouse.name),
             importedGoodsCode,
             importedGoodsName,
+            importedGoodsIdentities: importedGoodsCode ? [{ code: importedGoodsCode, name: importedGoodsName }] : [],
+            importedGoodsCodes: importedGoodsCode ? [importedGoodsCode] : [],
+            importedGoodsNames: importedGoodsName ? [importedGoodsName] : [],
             goodsId: storage?.id ?? '',
             goodsCode: storage?.code ?? '',
             goodsName: storage?.name ?? '',
@@ -4684,14 +4687,30 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     const aggregatedByGoods = new Map<string, Record<string, unknown>>();
                     for (const row of normalizedRows) {
                         const existing = aggregatedByGoods.get(row.goodsId);
+                        const importedGoodsIdentities = [
+                            ...(Array.isArray(existing?.importedGoodsIdentities)
+                                ? existing.importedGoodsIdentities.map((identity) => {
+                                    const record = plainRecord(identity);
+                                    return { code: text(record?.code), name: text(record?.name) };
+                                })
+                                : []),
+                            { code: row.importedGoodsCode, name: row.importedGoodsName }
+                        ].filter((identity, index, identities) => identity.code && identities.findIndex((candidate) => candidate.code === identity.code && candidate.name === identity.name) === index);
+                        // Keep the legacy scalar and array fields for older clients while the
+                        // paired identities remain the source of truth for code/name alignment.
+                        const importedGoodsCodes = importedGoodsIdentities.map((identity) => identity.code);
+                        const importedGoodsNames = importedGoodsIdentities.map((identity) => identity.name);
                         aggregatedByGoods.set(row.goodsId, existing
                             ? {
                                 ...existing,
                                 quantity: Number(existing.quantity ?? 0) + row.quantity,
                                 sourceRowCount: Number(existing.sourceRowCount ?? 1) + 1,
-                                nameMismatch: Boolean(existing.nameMismatch || row.nameMismatch)
+                                nameMismatch: Boolean(existing.nameMismatch || row.nameMismatch),
+                                importedGoodsIdentities,
+                                importedGoodsCodes,
+                                importedGoodsNames
                             }
-                            : { ...row, sourceRowCount: 1 });
+                            : { ...row, importedGoodsIdentities, importedGoodsCodes, importedGoodsNames, sourceRowCount: 1 });
                     }
                     confirmedRows = Array.from(aggregatedByGoods.values());
                     await db.database.prepare('DELETE FROM warehouse_goods_inventory_snapshots WHERE cutoff_date = ? AND warehouse_id = ?').run(cutoffDate, warehouseId);

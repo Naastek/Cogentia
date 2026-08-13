@@ -119,6 +119,40 @@ describe('design-system primitives', () => {
     }
   });
 
+  it('allows a select menu to be wider than its trigger without leaving the viewport', async () => {
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(900);
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const isList = this.classList.contains('ds-select__list');
+      const top = isList ? 0 : 80;
+      const height = isList ? 100 : 40;
+      const left = isList ? 0 : 600;
+      const width = isList ? 0 : 240;
+      return {
+        bottom: top + height,
+        height,
+        left,
+        right: left + width,
+        top,
+        width,
+        x: left,
+        y: top,
+        toJSON: () => undefined
+      };
+    });
+
+    try {
+      render(<Select ariaLabel="货品" menuClassName="wide-goods-menu" menuMinWidth={560} options={[{ label: '长货品编号 · 完整货品名称', value: 'goods' }]} value="" />);
+      fireEvent.click(screen.getByRole('combobox', { name: '货品' }));
+      const menu = screen.getByRole('listbox', { name: '货品' }).parentElement as HTMLElement;
+      await waitFor(() => expect(menu.style.width).toBe('560px'));
+      expect(menu.style.left).toBe('336px');
+      expect(menu).toHaveClass('wide-goods-menu');
+    } finally {
+      rectSpy.mockRestore();
+      vi.restoreAllMocks();
+    }
+  });
+
   it('repositions an open select when its trigger moves during a layout change', async () => {
     let triggerTop = 100;
     let resizeCallback: ResizeObserverCallback | undefined;

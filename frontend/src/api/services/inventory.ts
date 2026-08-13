@@ -157,6 +157,9 @@ export interface GoodsInventorySnapshotRecord extends Record<string, unknown> {
   warehouseName: string;
   importedGoodsCode?: string;
   importedGoodsName?: string;
+  importedGoodsIdentities?: Array<{ code: string; name: string }>;
+  importedGoodsCodes?: string[];
+  importedGoodsNames?: string[];
   goodsId: string;
   goodsCode: string;
   goodsName: string;

@@ -2527,15 +2527,15 @@ describe('app routing', () => {
 
     await screen.findByText('库存状态总览');
     setInventoryCutoffDate();
-    await screen.findByText('滁州库存产品');
-    expect(screen.getByText('湖南库存产品')).toBeInTheDocument();
+    expect(await screen.findAllByText('滁州库存产品')).toHaveLength(2);
+    expect(screen.getAllByText('湖南库存产品')).toHaveLength(2);
 
     fireEvent.click(screen.getByRole('button', { name: '仓库筛选' }));
     const filterLayer = await screen.findByRole('group', { name: '仓库筛选选单' });
     chooseSelectOption(within(filterLayer).getByRole('combobox', { name: '仓库' }), '滁州润佳');
 
-    await waitFor(() => expect(screen.queryByText('湖南库存产品')).not.toBeInTheDocument());
-    expect(screen.getByText('滁州库存产品')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryAllByText('湖南库存产品')).toHaveLength(0));
+    expect(screen.getAllByText('滁州库存产品')).toHaveLength(2);
 
     fireEvent.click(screen.getByRole('button', { name: '导出' }));
     await waitFor(() => expect(writeExcelFileMocks.writeExcelFile).toHaveBeenCalled());
@@ -2543,6 +2543,57 @@ describe('app routing', () => {
     const exportedRows = JSON.stringify(writeCalls[0]?.[0]);
     expect(exportedRows).toContain('滁州库存产品');
     expect(exportedRows).not.toContain('湖南库存产品');
+  });
+
+  it('keeps uploaded and Cogentia goods names in separate final inventory columns', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'inventory');
+    if (!route) throw new Error('inventory route is missing');
+    setRuntimePermissions(['inventory.view']);
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/inventory/warehouses')) {
+        return jsonResponse({ data: [{ id: 'WH-AH-CZ', name: '滁州润佳', status: '启用' }] });
+      }
+      if (url.includes('/inventory/goods-snapshots?') && method === 'GET') {
+        return jsonResponse({ data: [{
+          id: 'GINV-NAME-COMPARE',
+          cutoffDate: '2026-06-28',
+          warehouseId: 'WH-AH-CZ',
+          warehouseName: '滁州润佳',
+          importedGoodsCode: 'WH-GOODS-001',
+          importedGoodsName: '仓库文件名称',
+          importedGoodsIdentities: [
+            { code: 'WH-GOODS-001', name: '仓库文件名称' },
+            { code: 'WH-GOODS-ALIAS', name: '仓库文件名称' }
+          ],
+          importedGoodsCodes: ['WH-GOODS-001', 'WH-GOODS-ALIAS'],
+          importedGoodsNames: ['仓库文件名称', '仓库文件名称'],
+          goodsId: 'GOODS-001',
+          goodsCode: 'GOODS-001',
+          goodsName: 'Cogentia 货品名称',
+          quantity: 8,
+          status: '启用'
+        }] });
+      }
+      if (url.includes('/inventory/snapshots?') && method === 'GET') return jsonResponse({ data: [] });
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<InventoryFulfillmentPage route={route} />);
+    await screen.findByText('库存状态总览');
+    setInventoryCutoffDate();
+
+    expect(await screen.findByRole('columnheader', { name: /货品名称（上传文件）/ })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /货品名称（Cogentia）/ })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /货品编号（上传文件）/ })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /货品编号（Cogentia）/ })).toBeInTheDocument();
+    const row = (await screen.findByText('仓库文件名称、仓库文件名称')).closest('tr') as HTMLElement;
+    expect(row).toHaveTextContent('Cogentia 货品名称');
+    expect(row).toHaveTextContent('WH-GOODS-001');
+    expect(row).toHaveTextContent('WH-GOODS-ALIAS');
+    expect(row).toHaveTextContent('GOODS-001');
+    expect(row).toHaveTextContent('仓库文件名称、仓库文件名称');
   });
 
   it('defaults the inventory cutoff date to the current browser date', async () => {
