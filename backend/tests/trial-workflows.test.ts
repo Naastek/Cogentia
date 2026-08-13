@@ -440,11 +440,11 @@ describe('sales import, month close, and commission trial workflows', () => {
         const app = await appForTest();
         const token = await adminToken(app);
         const database = app.locals.stagingDatabase.database;
-        database
+        await database
             .prepare(`INSERT INTO month_close_batches (id, settlement_month, locked, status, diff_json, data_json)
          VALUES ('MC-2026-06', '2026-06', 0, '待锁账', '{}', '{}')`)
             .run();
-        database
+        await database
             .prepare(`INSERT INTO month_close_snapshots (id, settlement_month, locked, snapshot_type, data_json)
          VALUES ('SNAP-2026-06', '2026-06', 1, 'month_close', '{}')`)
             .run();

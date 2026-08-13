@@ -2738,12 +2738,20 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
         if (!warehouse) throw new Error('INVALID_INVENTORY_WAREHOUSE');
         const importedGoodsCode = text(record.importedGoodsCode ?? record.goodsCode);
         const importedGoodsName = text(record.importedGoodsName ?? record.goodsName);
-        const storage = await inventoryGoodsStorage({ goodsId: record.goodsId, goodsCode: importedGoodsCode });
-        if (!storage && options.requireGoods) throw new Error('INVENTORY_UNMATCHED_GOODS');
-        if (storage && options.requireGoods && !text(record.goodsId)) throw new Error('INVENTORY_GOODS_ID_REQUIRED');
-        if (storage && (storage.status === 'archived' || storage.status === '已归档')) throw new Error('INVALID_INVENTORY_GOODS');
         const quantity = nonNegativeInventoryNumber(record.quantity ?? record.pieceQuantity, 0);
         if (!Number.isInteger(quantity)) throw new Error('INVALID_INVENTORY_QUANTITY');
+        let storage: InventoryGoodsStorage | undefined;
+        try {
+            storage = await inventoryGoodsStorage({ goodsId: record.goodsId, goodsCode: importedGoodsCode });
+        } catch (error) {
+            if (options.requireGoods || quantity !== 0) throw error;
+        }
+        if (!storage && options.requireGoods) throw new Error('INVENTORY_UNMATCHED_GOODS');
+        if (storage && options.requireGoods && !text(record.goodsId)) throw new Error('INVENTORY_GOODS_ID_REQUIRED');
+        if (storage && (storage.status === 'archived' || storage.status === '已归档')) {
+            if (options.requireGoods || quantity !== 0) throw new Error('INVALID_INVENTORY_GOODS');
+            storage = undefined;
+        }
         const components = storage ? await salesUnitComponentsForRecord(storage.row) : [];
         return {
             cutoffDate,
@@ -4631,10 +4639,25 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                 const warehouseId = text(warehouse.id);
                 const rawRows = Array.isArray(input.rows) ? input.rows : [];
                 if (rawRows.length === 0) throw new Error('EMPTY_INVENTORY_GOODS_ROWS');
-                const previewRows = await Promise.all(rawRows.map(async (row) => await normalizeGoodsInventoryInputRow({
-                    ...(plainRecord(row) ?? {}),
-                    warehouseId
-                }, cutoffDate, { requireGoods: true })));
+                const previewEntries = await Promise.all(rawRows.map(async (row) => {
+                    const record = plainRecord(row);
+                    const skip = record?.skip === true || record?.skip === 'true';
+                    if (skip) {
+                        const rowCutoffDate = normalizeDateInput(record?.cutoffDate ?? cutoffDate);
+                        if (rowCutoffDate !== cutoffDate) throw new Error('INVALID_INVENTORY_DATE');
+                        const quantity = nonNegativeInventoryNumber(record?.quantity ?? record?.pieceQuantity, 0);
+                        if (!Number.isInteger(quantity)) throw new Error('INVALID_INVENTORY_QUANTITY');
+                        if (quantity !== 0) throw new Error('INVENTORY_SKIP_REQUIRES_ZERO_QUANTITY');
+                        return { skip: true, row: undefined };
+                    }
+                    const normalized = await normalizeGoodsInventoryInputRow({ ...(record ?? {}), warehouseId }, cutoffDate, { requireGoods: true });
+                    return {
+                        skip: false,
+                        row: normalized
+                    };
+                }));
+                const previewRows = previewEntries.filter((entry): entry is { skip: false; row: Awaited<ReturnType<typeof normalizeGoodsInventoryInputRow>> } => !entry.skip).map((entry) => entry.row);
+                if (previewRows.length === 0) throw new Error('EMPTY_INVENTORY_GOODS_ROWS');
                 let confirmedRows: Record<string, unknown>[] = [];
                 await withTransaction(async () => {
                     await lockOpenSettlementMonth(cutoffDate.slice(0, 7));
@@ -4645,7 +4668,10 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     // Re-resolve goods while holding the same locks used by sales-unit deletion.
                     // This prevents an archived good from being hard-deleted between preview and write.
                     const normalizedRows: Awaited<ReturnType<typeof normalizeGoodsInventoryInputRow>>[] = [];
-                    for (const row of rawRows) {
+                    for (const row of rawRows.filter((candidate) => {
+                        const record = plainRecord(candidate);
+                        return record?.skip !== true && record?.skip !== 'true';
+                    })) {
                         normalizedRows.push(await normalizeGoodsInventoryInputRow({
                             ...(plainRecord(row) ?? {}),
                             warehouseId

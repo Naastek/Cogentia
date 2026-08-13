@@ -1342,6 +1342,50 @@ describe('backend API foundation', () => {
             .expect((response) => {
             expect(response.body.error.code).toBe('INVENTORY_UNMATCHED_GOODS');
         });
+        const zeroSkipped = await request(app)
+            .post('/api/inventory/goods-snapshots/confirm')
+            .set('Authorization', `Bearer ${supplyChainToken}`)
+            .send({
+            cutoffDate: '2026-07-08',
+            warehouseId: 'WH-AH-CZ',
+            rows: [
+                preview.body.data.rows[0],
+                { ...preview.body.data.rows[1], quantity: 0, skip: true }
+            ]
+        })
+            .expect(201);
+        expect(zeroSkipped.body.data).toHaveLength(1);
+        expect(zeroSkipped.body.data[0]).toMatchObject({ goodsId: firstGoods.body.data.goodsId, quantity: 12 });
+        await request(app)
+            .post('/api/inventory/goods-snapshots/confirm')
+            .set('Authorization', `Bearer ${supplyChainToken}`)
+            .send({
+            cutoffDate: '2026-07-08',
+            warehouseId: 'WH-AH-CZ',
+            rows: [{ importedGoodsCode: 'NEVER-MATCHED-ZERO', importedGoodsName: '全部跳过', quantity: 0, skip: true }]
+        })
+            .expect(400)
+            .expect((response) => {
+            expect(response.body.error.code).toBe('EMPTY_INVENTORY_GOODS_ROWS');
+        });
+        const preservedAfterAllSkipped = await request(app)
+            .get('/api/inventory/goods-snapshots?cutoffDate=2026-07-08&warehouseId=WH-AH-CZ')
+            .set('Authorization', `Bearer ${admin}`)
+            .expect(200);
+        expect(preservedAfterAllSkipped.body.data).toHaveLength(1);
+        expect(preservedAfterAllSkipped.body.data[0]).toMatchObject({ goodsId: firstGoods.body.data.goodsId, quantity: 12 });
+        await request(app)
+            .post('/api/inventory/goods-snapshots/confirm')
+            .set('Authorization', `Bearer ${supplyChainToken}`)
+            .send({
+            cutoffDate: '2026-07-08',
+            warehouseId: 'WH-AH-CZ',
+            rows: [{ ...preview.body.data.rows[1], quantity: 1, skip: true }]
+        })
+            .expect(400)
+            .expect((response) => {
+            expect(response.body.error.code).toBe('INVENTORY_SKIP_REQUIRES_ZERO_QUANTITY');
+        });
         const confirmed = await request(app)
             .post('/api/inventory/goods-snapshots/confirm')
             .set('Authorization', `Bearer ${supplyChainToken}`)
@@ -1405,6 +1449,16 @@ describe('backend API foundation', () => {
 
         const archived = await request(app).delete(`/api/goods/${firstGoods.body.data.goodsId}`).set('Authorization', `Bearer ${admin}`).expect(200);
         expect(archived.body.data).toMatchObject({ goodsId: firstGoods.body.data.goodsId, deleteMode: 'archived', hasReferences: true });
+        const archivedZeroPreview = await request(app)
+            .post('/api/inventory/goods-snapshots/preview')
+            .set('Authorization', `Bearer ${supplyChainToken}`)
+            .send({
+            cutoffDate: '2026-08-08',
+            warehouseId: 'WH-AH-CZ',
+            rows: [{ goodsCode: 'GOODS-INV-001', goodsName: '已归档零库存货品', quantity: 0 }]
+        })
+            .expect(200);
+        expect(archivedZeroPreview.body.data.rows[0]).toMatchObject({ goodsId: '', matchStatus: 'unmatched', quantity: 0 });
         const stillArchived = await request(app).delete(`/api/goods/${firstGoods.body.data.goodsId}`).set('Authorization', `Bearer ${admin}`).expect(200);
         expect(stillArchived.body.data).toMatchObject({ goodsId: firstGoods.body.data.goodsId, deleteMode: 'archived', hasReferences: true });
         const goodsAfterDeleteAttempts = await request(app).get('/api/goods').set('Authorization', `Bearer ${admin}`).expect(200);

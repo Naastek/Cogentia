@@ -95,8 +95,26 @@
 
 .warehouse-inventory-import {
   display: grid;
+  grid-template-areas: "controls" "notice" "preview" "actions";
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
   gap: var(--space-4);
+  height: 100%;
   min-width: 0;
+  min-height: 0;
+}
+
+.warehouse-inventory-import__controls {
+  grid-area: controls;
+}
+
+.warehouse-inventory-import__notice {
+  grid-area: notice;
+}
+
+.warehouse-inventory-import__preview {
+  grid-area: preview;
+  min-height: 0;
+  overflow: auto;
 }
 
 .warehouse-inventory-import__controls,
@@ -119,6 +137,7 @@
 }
 
 .warehouse-inventory-import__actions {
+  grid-area: actions;
   justify-content: space-between;
   padding-block: var(--space-2);
 }

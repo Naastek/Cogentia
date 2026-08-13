@@ -3,6 +3,7 @@ import readExcelFile from 'read-excel-file/browser';
 import { FileUp } from 'lucide-react';
 import {
   Button,
+  Checkbox,
   Combobox,
   DataTable,
   DatePicker,
@@ -25,6 +26,7 @@ type ImportPreviewRow = GoodsInventorySnapshotRecord & {
   previewRowId: string;
   goodsInput: string;
   matchLabel: string;
+  skip: boolean;
 };
 
 type Props = {
@@ -109,7 +111,18 @@ function headerIndex(headers: string[], candidates: string[]) {
 function spreadsheetCellText(value: unknown) {
   const raw = String(value ?? '').trim();
   const formulaText = raw.match(/^="([\s\S]*)"$/);
-  return formulaText ? formulaText[1].replace(/""/g, '"').trim() : raw;
+  if (formulaText) return formulaText[1].replace(/""/g, '"').trim();
+  const numericFormula = raw.match(/^=\s*([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*$/);
+  return numericFormula ? numericFormula[1] : raw;
+}
+
+function spreadsheetQuantity(value: unknown) {
+  if (typeof value === 'number') return value;
+  const text = spreadsheetCellText(value);
+  const normalized = /^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/.test(text)
+    ? text.replaceAll(',', '')
+    : text;
+  return Number(normalized);
 }
 
 function normalizedImportRows(rows: unknown[][]) {
@@ -127,7 +140,7 @@ function normalizedImportRows(rows: unknown[][]) {
     const rawQuantity = row[quantityIndex];
     const quantityText = spreadsheetCellText(rawQuantity);
     if (!goodsCode && !goodsName && !quantityText) return [];
-    const quantity = typeof rawQuantity === 'number' ? rawQuantity : Number(quantityText);
+    const quantity = spreadsheetQuantity(rawQuantity);
     if (!goodsCode || !goodsName) throw new InventoryFileError(`第 ${headerRowIndex + index + 2} 行缺少货品编号或货品名称。`);
     if (!Number.isInteger(quantity) || quantity < 0) throw new InventoryFileError(`第 ${headerRowIndex + index + 2} 行库存必须是非负整数。`);
     return [{ importedGoodsCode: goodsCode, importedGoodsName: goodsName, goodsCode, goodsName, quantity }];
@@ -171,7 +184,8 @@ export function WarehouseInventoryImportModal({ cutoffDate, defaultWarehouseId, 
       label: `${String(row.goodsName ?? row.name ?? '')} · ${String(row.goodsCode ?? row.salesUnitCode ?? '')}`,
       value: String(row.goodsCode ?? row.salesUnitCode ?? '')
     })), [goods]);
-  const unresolvedCount = previewRows.filter((row) => !row.goodsId).length;
+  const unresolvedCount = previewRows.filter((row) => !row.skip && !row.goodsId).length;
+  const includedCount = previewRows.filter((row) => !row.skip).length;
 
   async function preview(rows = sourceRows) {
     if (!warehouseId) {
@@ -190,7 +204,8 @@ export function WarehouseInventoryImportModal({ cutoffDate, defaultWarehouseId, 
         ...row,
         previewRowId: `${index}-${row.importedGoodsCode}-${row.importedGoodsName}`,
         goodsInput: row.goodsCode || row.importedGoodsCode || '',
-        matchLabel: matchLabel(row)
+        matchLabel: matchLabel(row),
+        skip: false
       })));
       const pending = resultRows.filter((row) => !row.goodsId).length;
       setMessage(pending > 0 ? `已读取 ${resultRows.length} 行，还有 ${pending} 行需要通过下拉选单匹配。` : `已读取 ${resultRows.length} 行，全部货品已匹配，可确认导入。`);
@@ -228,14 +243,28 @@ export function WarehouseInventoryImportModal({ cutoffDate, defaultWarehouseId, 
       const goodsId = String(matched.goodsId ?? matched.salesUnitId ?? '');
       const goodsCode = String(matched.goodsCode ?? matched.salesUnitCode ?? '');
       const goodsName = String(matched.goodsName ?? matched.name ?? goodsCode);
-      const next = { ...row, goodsInput: goodsCode, goodsId, goodsCode, goodsName, matchStatus: 'manual' as const, nameMismatch: Boolean(row.importedGoodsName && row.importedGoodsName !== goodsName) };
+      const next = { ...row, goodsInput: goodsCode, goodsId, goodsCode, goodsName, matchStatus: 'manual' as const, nameMismatch: Boolean(row.importedGoodsName && row.importedGoodsName !== goodsName), skip: false };
       return { ...next, matchLabel: matchLabel(next) };
     }));
+  }
+
+  function updateSkip(rowId: string, skip: boolean) {
+    const nextRows = previewRows.map((row) => row.previewRowId === rowId ? { ...row, skip } : row);
+    setPreviewRows(nextRows);
+    const pending = nextRows.filter((row) => !row.skip && !row.goodsId).length;
+    const skipped = nextRows.filter((row) => row.skip).length;
+    setMessage(pending > 0
+      ? `已读取 ${nextRows.length} 行，还有 ${pending} 行需要通过下拉选单匹配或选择不导入。`
+      : `已读取 ${nextRows.length} 行；已排除 ${skipped} 行零库存，其余 ${nextRows.length - skipped} 行可确认导入。`);
   }
 
   async function submitImport() {
     if (unresolvedCount > 0) {
       setMessage(`还有 ${unresolvedCount} 行未匹配，请先通过下拉选单指定货品。`);
+      return;
+    }
+    if (includedCount === 0) {
+      setMessage('没有需要导入的库存行。');
       return;
     }
     setBusy('confirm');
@@ -248,7 +277,7 @@ export function WarehouseInventoryImportModal({ cutoffDate, defaultWarehouseId, 
     }
     try {
       await onConfirmed(warehouseId, inventoryDate);
-      setMessage(`库存已导入：${previewRows.length} 个来源行已写入 ${warehouses.find((item) => item.id === warehouseId)?.name ?? '所选仓库'}。`);
+      setMessage(`库存已导入：${includedCount} 个来源行已写入 ${warehouses.find((item) => item.id === warehouseId)?.name ?? '所选仓库'}。`);
       onOpenChange(false);
     } catch {
       setMessage('库存已成功写入，但明细刷新失败。请关闭后重新打开库存页面，勿重复导入。');
@@ -265,13 +294,21 @@ export function WarehouseInventoryImportModal({ cutoffDate, defaultWarehouseId, 
       key: 'goodsInput',
       title: '匹配货品',
       width: 300,
-      render: (row) => <Combobox ariaLabel={`${row.importedGoodsCode} 匹配货品`} onChange={(value) => updateGoodsMatch(row.previewRowId, value)} options={goodsOptions} placeholder="搜索货品编号或名称" value={row.goodsInput} />
+      render: (row) => <Combobox ariaLabel={`${row.importedGoodsCode} 匹配货品`} disabled={row.skip} onChange={(value) => updateGoodsMatch(row.previewRowId, value)} options={goodsOptions} placeholder="搜索货品编号或名称" value={row.goodsInput} />
     },
     {
       key: 'matchLabel',
       title: '匹配状态',
       width: 180,
-      render: (row) => <StatusBadge label={row.matchLabel} status={!row.goodsId || row.nameMismatch ? 'warning' : 'active'} size="sm" />
+      render: (row) => <StatusBadge label={row.skip ? '不导入' : row.matchLabel} status={row.skip ? 'disabled' : (!row.goodsId || row.nameMismatch ? 'warning' : 'active')} size="sm" />
+    },
+    {
+      key: 'skip',
+      title: '导入处理',
+      width: 120,
+      render: (row) => Number(row.quantity) === 0
+        ? <Checkbox aria-label={`${row.importedGoodsCode} 不导入`} checked={row.skip} id={`skip-inventory-${row.previewRowId}`} label="不导入" onChange={(event) => updateSkip(row.previewRowId, event.target.checked)} />
+        : <span className="ds-value ds-value--muted">导入</span>
     }
   ];
 
@@ -304,14 +341,18 @@ export function WarehouseInventoryImportModal({ cutoffDate, defaultWarehouseId, 
           </Button>
           <span className="ds-value ds-value--muted">{fileName || '尚未选择文件'}</span>
         </div>
-        {message ? <FeedbackNotice tone={/失败|缺少|还有|未匹配/.test(message) ? 'warning' : 'info'}>{message}</FeedbackNotice> : null}
+        <div className="warehouse-inventory-import__notice">
+          {message ? <FeedbackNotice tone={/失败|缺少|还有|未匹配/.test(message) ? 'warning' : 'info'}>{message}</FeedbackNotice> : null}
+        </div>
         {previewRows.length > 0 ? (
-          <DataTable columns={columns} density="compact" emptyState={{ title: '暂无待导入行' }} preferenceKey="inventory.goods-import-preview" rowKey="previewRowId" rows={previewRows} />
-        ) : null}
+          <div className="warehouse-inventory-import__preview ds-scrollarea">
+            <DataTable columns={columns} density="compact" emptyState={{ title: '暂无待导入行' }} preferenceKey="inventory.goods-import-preview" rowKey="previewRowId" rows={previewRows} />
+          </div>
+        ) : <div className="warehouse-inventory-import__preview" />}
         <div className="warehouse-inventory-import__actions">
           <span className="ds-value ds-value--muted">确认后将替换所选仓库在该日期的整份货品库存快照。</span>
-          <Button disabled={previewRows.length === 0 || unresolvedCount > 0} loading={busy === 'confirm'} loadingLabel="正在导入" onClick={() => void submitImport()} variant="primary">
-            {unresolvedCount > 0 ? `还有 ${unresolvedCount} 行待匹配` : `确认导入 ${previewRows.length} 行`}
+          <Button disabled={includedCount === 0 || unresolvedCount > 0} loading={busy === 'confirm'} loadingLabel="正在导入" onClick={() => void submitImport()} variant="primary">
+            {unresolvedCount > 0 ? `还有 ${unresolvedCount} 行待匹配` : `确认导入 ${includedCount} 行`}
           </Button>
         </div>
       </div>

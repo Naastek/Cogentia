@@ -39,6 +39,7 @@ const domainValidationErrors: Record<string, { status: number; message: string }
   INVENTORY_UNMATCHED_GOODS: { status: 400, message: '存在未匹配货品的库存行，请通过下拉选单完成匹配后再确认。' },
   INVENTORY_GOODS_ID_REQUIRED: { status: 400, message: '确认库存前必须固定选择货品，请重新预览后再提交。' },
   INVENTORY_GOODS_CHANGED_DURING_CONFIRM: { status: 409, message: '确认期间货品信息已变化，请重新预览后再提交。' },
+  INVENTORY_SKIP_REQUIRES_ZERO_QUANTITY: { status: 400, message: '只有库存为 0 的来源行可以选择不导入。' },
   EMPTY_INVENTORY_GOODS_ROWS: { status: 400, message: '库存文件中没有可确认的货品行，不会清空现有库存。' },
   DUPLICATE_INVENTORY_GOODS_CODE: { status: 409, message: '货品编号匹配到多个货品，请在货品中心处理重号后再导入。' },
   WAREHOUSE_NAME_REQUIRED: { status: 400, message: '仓库名称为必填项。' },

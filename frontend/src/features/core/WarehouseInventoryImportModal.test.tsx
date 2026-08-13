@@ -80,6 +80,9 @@ describe('WarehouseInventoryImportModal', () => {
 
     expect(await screen.findByText('已读取 2 行，还有 1 行需要通过下拉选单匹配。')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '还有 1 行待匹配' })).toBeDisabled();
+    const previewRegion = screen.getByRole('table').closest('.warehouse-inventory-import__preview');
+    expect(previewRegion).toHaveClass('ds-scrollarea');
+    expect(previewRegion).not.toContainElement(screen.getByRole('button', { name: '还有 1 行待匹配' }));
 
     const combobox = screen.getByRole('combobox', { name: 'OLD-CODE 匹配货品' });
     fireEvent.focus(combobox);
@@ -95,6 +98,52 @@ describe('WarehouseInventoryImportModal', () => {
       ])
     }));
     expect(onConfirmed).toHaveBeenCalledWith('WH-AH-CZ', '2026-08-12');
+  });
+
+  it('lets an unmatched zero-inventory formula row be excluded without matching it', async () => {
+    readExcelFile.mockResolvedValue([
+      ['货品编号', '货品名称', '库存'],
+      ['GOODS-001', '自动匹配货品', '="2,823"'],
+      ['OLD-CODE', '旧系统零库存货品', '=0']
+    ]);
+    previewGoodsInventorySnapshot.mockResolvedValue({
+      data: {
+        rows: [
+          {
+            cutoffDate: '2026-08-12', warehouseId: 'WH-AH-CZ', warehouseName: '安徽滁州润佳',
+            importedGoodsCode: 'GOODS-001', importedGoodsName: '自动匹配货品', goodsId: 'GOODS-1',
+            goodsCode: 'GOODS-001', goodsName: '自动匹配货品', quantity: 2823, matchStatus: 'matched'
+          },
+          {
+            cutoffDate: '2026-08-12', warehouseId: 'WH-AH-CZ', warehouseName: '安徽滁州润佳',
+            importedGoodsCode: 'OLD-CODE', importedGoodsName: '旧系统零库存货品', goodsId: '', goodsCode: '', goodsName: '',
+            quantity: 0, matchStatus: 'unmatched'
+          }
+        ]
+      }
+    });
+    renderModal();
+
+    const file = new File(['placeholder'], '库存公式.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    fireEvent.change(screen.getByLabelText('选择库存文件'), { target: { files: [file] } });
+
+    await waitFor(() => expect(previewGoodsInventorySnapshot).toHaveBeenCalledWith(expect.objectContaining({
+      rows: expect.arrayContaining([
+        expect.objectContaining({ goodsCode: 'GOODS-001', quantity: 2823 }),
+        expect.objectContaining({ goodsCode: 'OLD-CODE', quantity: 0 })
+      ])
+    })));
+    expect(await screen.findByRole('button', { name: '还有 1 行待匹配' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'OLD-CODE 不导入' }));
+    expect(screen.getByText('已读取 2 行；已排除 1 行零库存，其余 1 行可确认导入。')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '确认导入 1 行' }));
+
+    await waitFor(() => expect(confirmGoodsInventorySnapshot).toHaveBeenCalledWith(expect.objectContaining({
+      rows: expect.arrayContaining([
+        expect.objectContaining({ importedGoodsCode: 'GOODS-001', skip: false }),
+        expect.objectContaining({ importedGoodsCode: 'OLD-CODE', quantity: 0, skip: true })
+      ])
+    })));
   });
 
   it('unwraps Excel formula text used by the supplied Runjia CSV before preview matching', async () => {
