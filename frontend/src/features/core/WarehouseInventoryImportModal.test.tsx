@@ -5,12 +5,15 @@ import { tablePreferenceAdapter } from '../../app/tablePreferenceAdapter';
 import { WarehouseInventoryImportModal } from './WarehouseInventoryImportModal';
 import type { WarehouseRecord } from '../../api/services/inventory';
 
-const { readExcelFile, previewGoodsInventorySnapshot, confirmGoodsInventorySnapshot, createGoods, updateGoods } = vi.hoisted(() => ({
+const { readExcelFile, previewGoodsInventorySnapshot, confirmGoodsInventorySnapshot, createGoods, updateGoods, getWarehouseImportTemplateBinding, inspectImportTemplateFile, listImportTemplates } = vi.hoisted(() => ({
   readExcelFile: vi.fn(),
   previewGoodsInventorySnapshot: vi.fn(),
   confirmGoodsInventorySnapshot: vi.fn(),
   createGoods: vi.fn(),
-  updateGoods: vi.fn()
+  updateGoods: vi.fn(),
+  getWarehouseImportTemplateBinding: vi.fn(),
+  inspectImportTemplateFile: vi.fn(),
+  listImportTemplates: vi.fn()
 }));
 
 vi.mock('read-excel-file/browser', () => ({ default: readExcelFile }));
@@ -26,6 +29,10 @@ vi.mock('../../api/services/products', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/services/products')>();
   return { ...actual, createGoods, updateGoods };
 });
+vi.mock('../../api/services/importTemplates', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../api/services/importTemplates')>();
+  return { ...actual, getWarehouseImportTemplateBinding, inspectImportTemplateFile, listImportTemplates };
+});
 
 function renderModal(
   onConfirmed = vi.fn(),
@@ -33,6 +40,11 @@ function renderModal(
   canEditGoods = true,
   warehouses: WarehouseRecord[] = [{ id: 'WH-AH-CZ', name: '安徽滁州润佳', status: '启用' }]
 ) {
+  const mapping = warehouses[0]?.inventoryImportSettings?.fields ?? { goodsCode: '货品编号', goodsName: '货品名称', quantity: '库存' };
+  const template = { id: 'IT-INVENTORY-V1', templateKey: 'IT-INVENTORY', version: 1, name: '测试库存模板', kind: 'inventory', status: 'active', sourceFilename: '空模板.xlsx', sheetName: 'Sheet1', headerRow: 1, columns: Object.values(mapping), fields: mapping, createdAt: '2026-08-13T00:00:00.000Z', createdBy: '测试管理员' };
+  listImportTemplates.mockResolvedValue({ data: [template] });
+  getWarehouseImportTemplateBinding.mockResolvedValue({ data: { warehouseId: warehouses[0]?.id ?? 'WH-AH-CZ', kind: 'inventory', templateId: template.id, bindingVersion: 1, updatedAt: '2026-08-13T00:00:00.000Z', updatedBy: '测试管理员', template } });
+  inspectImportTemplateFile.mockResolvedValue({ data: { sourceFilename: '库存.xlsx', fingerprint: 'fixture', containsData: true, sheets: [{ name: 'Sheet1', headerCandidates: [{ rowNo: 1, columns: Object.values(mapping), recommendedFields: mapping, validation: { valid: true, missing: [], extraColumns: [] } }] }] } });
   render(
     <TablePreferenceProvider adapter={tablePreferenceAdapter}>
       <WarehouseInventoryImportModal
@@ -60,6 +72,9 @@ describe('WarehouseInventoryImportModal', () => {
     confirmGoodsInventorySnapshot.mockReset();
     createGoods.mockReset();
     updateGoods.mockReset();
+    getWarehouseImportTemplateBinding.mockReset();
+    inspectImportTemplateFile.mockReset();
+    listImportTemplates.mockReset();
     createGoods.mockResolvedValue({ data: { goodsId: 'GOODS-CREATED', goodsCode: 'OLD-CODE', goodsName: '新建货品', status: '启用' } });
     updateGoods.mockResolvedValue({ data: { goodsId: 'GOODS-1', goodsCode: 'GOODS-001', goodsName: '修改后名称', status: '启用' } });
     readExcelFile.mockResolvedValue([
@@ -128,6 +143,10 @@ describe('WarehouseInventoryImportModal', () => {
     const file = new File(['placeholder'], '自定义库存.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     fireEvent.change(screen.getByLabelText('选择库存文件'), { target: { files: [file] } });
 
+    expect(await screen.findByText('当前文件缺少默认模板要求的关键列；如需临时更换模板，请先解锁。')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '解锁本次模板' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: '解锁本次库存模板' })).getByRole('button', { name: '确认解锁' }));
+    fireEvent.change(screen.getByLabelText('选择库存文件'), { target: { files: [file] } });
     expect(await screen.findByText('已读取文件表头，请选择货品编号、货品名称和库存数量对应列。')).toBeInTheDocument();
     const code = screen.getByRole('combobox', { name: '货品编号对应列' });
     const name = screen.getByRole('combobox', { name: '货品名称对应列' });

@@ -25,6 +25,7 @@ import { createOutboundRemarkOption, listOutboundRemarkOptions, saveOutboundLine
 import { listSalesRegionOptions } from './workflows/salesRegions.js';
 import { completeProductCreationRequest, createProductCreationRequest, deleteProductCreationRequest, listGoodsCorrectionTasks, listProductCreationRequests, rejectProductCreationRequest, saveGoodsCorrectionTask } from './workflows/masterDataCorrections.js';
 import { OUTBOUND_WORKBOOK_UPLOAD_LIMITS, inspectOutboundWorkbookBuffer, parseOutboundWorkbookBuffer, type OutboundWorkbookSelection } from './workflows/outboundXlsx.js';
+import { bindWarehouseImportTemplate, createImportTemplate, getImportTemplate, getWarehouseImportTemplateBinding, ImportTemplateError, inspectImportTemplateFile, listImportTemplates, outboundSettingsFromTemplate, validateImportColumns, validateImportFieldMapping, validateWarehouseImportTemplateUsage } from './workflows/importTemplates.js';
 import { archiveDealerPriceVersion, checkDealerPriceImport, confirmDealerPriceImport, createDealerPriceVersion, DealerPriceError, listDealerPrices, parseDealerPriceWorkbookBuffer, type CreateDealerPriceInput, type DealerPriceRecord } from './workflows/salesData/dealerPrices.js';
 import { checkPlatformOrderImport, confirmPlatformOrderImport, getPlatformOrder, listPlatformOrderBatches, parsePlatformOrderWorkbookBuffer, PlatformOrderImportError } from './workflows/salesData/platformOrders.js';
 import { listSalesReconciliationHistory, listSalesReconciliationOrders, reaggregateAffectedOrders, reconcileSalesOrder, SalesReconciliationError, sanitizeSalesReconciliationOrder } from './workflows/salesData/reconciliation.js';
@@ -45,15 +46,22 @@ import {
     authenticateIntegrationApiKey,
     consumeIntegrationApiRateLimit,
     createIntegrationApiKey,
+    deleteIntegrationApiKey,
+    COSTS_READ_SCOPE,
+    GOODS_READ_SCOPE,
     IntegrationApiKeyError,
+    integrationApiKeyScopeDefinitions,
     isIntegrationApiKeyPurpose,
     listIntegrationApiAccessLogs,
     listIntegrationApiKeys,
     recordIntegrationApiAccess,
     revokeIntegrationApiKey,
+    updateIntegrationApiKeyScopes,
     GOODS_SALES_READ_SCOPE,
     INVENTORY_READ_SCOPE,
+    PRODUCTS_READ_SCOPE,
     SALES_METRICS_READ_SCOPE,
+    USERS_READ_SCOPE,
     externalApiCapabilities,
     externalApiContractMeta,
     type IntegrationApiKeyPurpose
@@ -142,6 +150,13 @@ function integrationPurposesForUser(user: AuthenticatedUser): IntegrationApiKeyP
 function requestedIntegrationPurpose(value: unknown) {
     const candidate = typeof value === 'string' ? value.trim() : '';
     return candidate && isIntegrationApiKeyPurpose(candidate) ? candidate : undefined;
+}
+function grantableIntegrationApiKeyScopes(user: AuthenticatedUser) {
+    if (user.roleId === 'system_admin') return integrationApiKeyScopeDefinitions.map((scope) => scope.id);
+    const permissions = new Set(user.permissions);
+    return integrationApiKeyScopeDefinitions
+        .filter((scope) => scope.grantPermissions.some((permission) => permissions.has(permission)))
+        .map((scope) => scope.id);
 }
 async function createDefaultRepositories(databaseUrl: string) {
     const database = openStagingDatabase(databaseUrl);
@@ -1076,6 +1091,11 @@ function sendWorkflowError(response: Response, error: unknown) {
     }
     return false;
 }
+function sendImportTemplateError(response: Response, error: unknown) {
+    if (!(error instanceof ImportTemplateError)) return false;
+    sendError(response, error.statusCode, error.code, error.publicMessage);
+    return true;
+}
 function sendWarehouseSalesRuleError(response: Response, error: unknown) {
     if (!(error instanceof Error)) {
         return false;
@@ -1508,6 +1528,17 @@ export async function createApp(options: CreateAppOptions = {}) {
         const rows = await listIntegrationApiKeys(database, purpose ? [purpose] : allowedPurposes);
         sendData(response, rows, { total: rows.length });
     });
+    app.get('/api/integration/api-key-scopes', requirePermissionOrRoleIds('api.view', ['system_admin']), (_request, response) => {
+        const user = response.locals.user as AuthenticatedUser;
+        const grantable = new Set(grantableIntegrationApiKeyScopes(user));
+        sendData(response, integrationApiKeyScopeDefinitions.map((scope) => ({
+            id: scope.id,
+            label: scope.label,
+            description: scope.description,
+            sensitive: scope.sensitive,
+            grantable: grantable.has(scope.id)
+        })));
+    });
     app.post('/api/integration/api-keys', requirePermissionOrRoleIds('api.manage', ['system_admin']), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) return;
@@ -1522,7 +1553,12 @@ export async function createApp(options: CreateAppOptions = {}) {
                 sendError(response, 403, 'INTEGRATION_PURPOSE_FORBIDDEN', '当前角色没有该集成模块的管理权限。');
                 return;
             }
-            const apiKey = await createIntegrationApiKey(database, request.body as Record<string, unknown>, { id: user.id, name: user.name });
+            const apiKey = await createIntegrationApiKey(
+                database,
+                request.body as Record<string, unknown>,
+                { id: user.id, name: user.name },
+                grantableIntegrationApiKeyScopes(user)
+            );
             await repositories.audit.record(user.name, '创建 API 密钥', apiKey.name, requestAuditPayload(request, {
                 apiKeyId: apiKey.id,
                 keyPrefix: apiKey.keyPrefix,
@@ -1531,6 +1567,38 @@ export async function createApp(options: CreateAppOptions = {}) {
             }));
             response.status(201);
             sendData(response, apiKey);
+        }
+        catch (error) {
+            if (error instanceof IntegrationApiKeyError) {
+                sendError(response, error.statusCode, error.code, error.publicMessage);
+                return;
+            }
+            throw error;
+        }
+    });
+    app.patch('/api/integration/api-keys/:apiKeyId/scopes', requirePermissionOrRoleIds('api.manage', ['system_admin']), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        const user = response.locals.user as AuthenticatedUser;
+        try {
+            const existing = (await listIntegrationApiKeys(database)).find((apiKey) => apiKey.id === request.params.apiKeyId);
+            if (existing && !integrationPurposesForUser(user).includes(existing.purpose)) {
+                sendError(response, 403, 'INTEGRATION_PURPOSE_FORBIDDEN', '当前角色没有该集成模块的管理权限。');
+                return;
+            }
+            const updated = await updateIntegrationApiKeyScopes(
+                database,
+                request.params.apiKeyId,
+                request.body as Record<string, unknown>,
+                grantableIntegrationApiKeyScopes(user)
+            );
+            await repositories.audit.record(user.name, '修改 API 密钥权限', updated.apiKey.name, requestAuditPayload(request, {
+                apiKeyId: updated.apiKey.id,
+                keyPrefix: updated.apiKey.keyPrefix,
+                previousScopes: updated.previousScopes,
+                scopes: updated.apiKey.scopes
+            }));
+            sendData(response, updated.apiKey);
         }
         catch (error) {
             if (error instanceof IntegrationApiKeyError) {
@@ -1556,6 +1624,31 @@ export async function createApp(options: CreateAppOptions = {}) {
                 keyPrefix: apiKey.keyPrefix
             }));
             sendData(response, apiKey);
+        }
+        catch (error) {
+            if (error instanceof IntegrationApiKeyError) {
+                sendError(response, error.statusCode, error.code, error.publicMessage);
+                return;
+            }
+            throw error;
+        }
+    });
+    app.delete('/api/integration/api-keys/:apiKeyId', requirePermissionOrRoleIds('api.manage', ['system_admin']), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        const user = response.locals.user as AuthenticatedUser;
+        try {
+            const existing = (await listIntegrationApiKeys(database)).find((apiKey) => apiKey.id === request.params.apiKeyId);
+            if (existing && !integrationPurposesForUser(user).includes(existing.purpose)) {
+                sendError(response, 403, 'INTEGRATION_PURPOSE_FORBIDDEN', '当前角色没有该集成模块的管理权限。');
+                return;
+            }
+            const apiKey = await deleteIntegrationApiKey(database, request.params.apiKeyId, { id: user.id, name: user.name });
+            await repositories.audit.record(user.name, '删除 API 密钥记录', apiKey.name, requestAuditPayload(request, {
+                apiKeyId: apiKey.id,
+                keyPrefix: apiKey.keyPrefix
+            }));
+            sendData(response, { id: apiKey.id });
         }
         catch (error) {
             if (error instanceof IntegrationApiKeyError) {
@@ -1661,7 +1754,7 @@ export async function createApp(options: CreateAppOptions = {}) {
     });
     const installExternalReadRoute = (
         path: string,
-        scope: string,
+        scope: string | undefined,
         scopeMessage: string,
         loader: (database: StagingDatabase, query: Record<string, unknown>) => Promise<unknown>,
         isValidationError: (error: unknown) => error is { code: string; publicMessage: string }
@@ -1690,7 +1783,7 @@ export async function createApp(options: CreateAppOptions = {}) {
                 userAgent: request.get('user-agent'),
                 requestId: response.locals.requestId
             });
-            if (!apiKey.scopes.includes(scope)) {
+            if (scope && !apiKey.scopes.includes(scope)) {
                 await record(403);
                 sendError(response, 403, 'API_KEY_SCOPE_FORBIDDEN', scopeMessage);
                 return;
@@ -1721,9 +1814,116 @@ export async function createApp(options: CreateAppOptions = {}) {
     };
     installExternalReadRoute(
         '/api/external/v1/capabilities',
-        SALES_METRICS_READ_SCOPE,
+        undefined,
         '该密钥没有读取 API 能力说明的授权范围。',
         async () => externalApiCapabilities(),
+        (error): error is never => {
+            void error;
+            return false;
+        }
+    );
+    installExternalReadRoute(
+        '/api/external/v1/users',
+        USERS_READ_SCOPE,
+        '该密钥没有读取用户列表的授权范围。',
+        async () => {
+            const rows = (await repositories.users.listUsers()).map((user) => ({
+                id: user.id,
+                name: user.name,
+                role: { id: user.roleId, label: user.roleLabel, status: user.roleStatus },
+                status: user.status
+            }));
+            return { rows, total: rows.length };
+        },
+        (error): error is never => {
+            void error;
+            return false;
+        }
+    );
+    installExternalReadRoute(
+        '/api/external/v1/products',
+        PRODUCTS_READ_SCOPE,
+        '该密钥没有读取产品档案的授权范围。',
+        async (database) => {
+            const rows = await database.database.prepare(`SELECT
+                product_id AS id,
+                product_code AS code,
+                product_name AS name,
+                data_json ->> 'brandName' AS brand,
+                data_json ->> 'specification' AS specification,
+                data_json ->> 'category' AS category,
+                data_json ->> 'unit' AS unit,
+                data_json ->> 'lifecycleStage' AS "lifecycleStage",
+                data_json ->> 'productOwner' AS owner,
+                status,
+                updated_at AS "updatedAt"
+              FROM products ORDER BY product_code`).all();
+            return { rows, total: rows.length };
+        },
+        (error): error is never => {
+            void error;
+            return false;
+        }
+    );
+    installExternalReadRoute(
+        '/api/external/v1/costs',
+        COSTS_READ_SCOPE,
+        '该密钥没有读取成本版本的授权范围。',
+        async (database) => {
+            const sourceRows = await database.database.prepare(`SELECT DISTINCT ON (products.product_id)
+                products.product_id AS "productId",
+                products.product_code AS "productCode",
+                products.product_name AS "productName",
+                product_cost_versions.data_json::text AS "latestCostVersionJson"
+              FROM products
+              INNER JOIN product_cost_versions ON product_cost_versions.product_id = products.product_id
+              ORDER BY products.product_id, product_cost_versions.effective_from DESC, product_cost_versions.created_at DESC`).all() as Array<{
+                productId: string;
+                productCode: string;
+                productName: string;
+                latestCostVersionJson: string;
+              }>;
+            const rows = sourceRows.map((row) => ({
+                product: { id: row.productId, code: row.productCode, name: row.productName },
+                latestCostVersion: JSON.parse(row.latestCostVersionJson) as unknown
+            }));
+            return { rows, total: rows.length, amountUnit: 'CNY' };
+        },
+        (error): error is never => {
+            void error;
+            return false;
+        }
+    );
+    installExternalReadRoute(
+        '/api/external/v1/goods',
+        GOODS_READ_SCOPE,
+        '该密钥没有读取货品档案的授权范围。',
+        async (database) => {
+            const rows = await database.database.prepare(`WITH all_goods AS (
+                SELECT id, sales_unit_code, status, data_json FROM sales_units
+                UNION ALL
+                SELECT id, sales_unit_code, status, data_json FROM sales_units_optional
+              )
+              SELECT all_goods.id,
+                     all_goods.sales_unit_code AS code,
+                     COALESCE(NULLIF(all_goods.data_json ->> 'name', ''), all_goods.sales_unit_code) AS name,
+                     all_goods.status,
+                     COALESCE(
+                       jsonb_agg(jsonb_build_object(
+                         'productId', products.product_id,
+                         'productCode', products.product_code,
+                         'productName', products.product_name,
+                         'quantity', sales_unit_components.quantity
+                       ) ORDER BY products.product_code) FILTER (WHERE sales_unit_components.product_id IS NOT NULL),
+                       '[]'::jsonb
+                     ) AS components
+              FROM all_goods
+              LEFT JOIN sales_unit_components ON sales_unit_components.sales_unit_id = all_goods.id
+              LEFT JOIN products ON products.product_id = sales_unit_components.product_id
+              GROUP BY all_goods.id, all_goods.sales_unit_code, all_goods.status, all_goods.data_json
+              ORDER BY all_goods.sales_unit_code`).all();
+            return { rows, total: rows.length, excludedFields: ['cost', 'price', 'profit', 'salesAmount'] };
+        },
         (error): error is never => {
             void error;
             return false;
@@ -3327,6 +3527,88 @@ export async function createApp(options: CreateAppOptions = {}) {
         }
         sendData(response, sanitizeSalesUnitRecord(row, canViewProductFinancials(response)));
     });
+    const importTemplateFileBody = express.raw({
+        type: ['text/csv', 'application/csv', 'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'],
+        limit: '20mb'
+    });
+    app.get('/api/import-templates', requireAnyPermission(['salesData.view', 'salesData.import', 'outbound.view', 'outbound.import', 'inventory.view', 'inventory.manage']), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        try {
+            const rows = await listImportTemplates(database, request.query.kind);
+            sendData(response, rows, { total: rows.length });
+        }
+        catch (error) {
+            if (sendImportTemplateError(response, error)) return;
+            throw error;
+        }
+    });
+    app.post('/api/import-templates/inspect-file', requireAnyPermission(['salesData.import', 'outbound.import', 'inventory.manage']), importTemplateFileBody, async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        const sourceFilename = text(request.query.sourceFilename ?? request.header('x-source-filename'));
+        if (!Buffer.isBuffer(request.body) || request.body.length === 0) {
+            sendError(response, 400, 'IMPORT_TEMPLATE_FILE_REQUIRED', '请上传模板文件。');
+            return;
+        }
+        try {
+            const inspection = inspectImportTemplateFile(request.body, sourceFilename, request.query.kind);
+            const templateId = text(request.query.templateId);
+            const template = templateId ? await getImportTemplate(database, templateId) : undefined;
+            if (templateId && !template) throw new ImportTemplateError(404, 'IMPORT_TEMPLATE_NOT_FOUND', '所选模板不存在或已经归档。');
+            if (template && template.kind !== request.query.kind) throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_KIND_MISMATCH', '所选模板与当前导入类型不一致。');
+            sendData(response, template ? {
+                ...inspection,
+                sheets: inspection.sheets.map((sheet) => ({
+                    ...sheet,
+                    headerCandidates: sheet.headerCandidates.map((candidate) => ({
+                        ...candidate,
+                        validation: validateImportColumns(template, candidate.columns)
+                    }))
+                }))
+            } : inspection);
+        }
+        catch (error) {
+            if (sendImportTemplateError(response, error)) return;
+            throw error;
+        }
+    });
+    app.post('/api/import-templates', requirePermission('inventory.manage'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        try {
+            const template = await createImportTemplate(database, request.body as Record<string, unknown>, operatorName(response));
+            response.status(201);
+            sendData(response, template);
+        }
+        catch (error) {
+            if (sendImportTemplateError(response, error)) return;
+            throw error;
+        }
+    });
+    app.get('/api/inventory/warehouses/:warehouseId/import-template-bindings/:kind', requireAnyPermission(['salesData.view', 'salesData.import', 'outbound.view', 'outbound.import', 'inventory.view', 'inventory.manage']), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        try {
+            sendData(response, await getWarehouseImportTemplateBinding(database, request.params.warehouseId, request.params.kind) ?? null);
+        }
+        catch (error) {
+            if (sendImportTemplateError(response, error)) return;
+            throw error;
+        }
+    });
+    app.put('/api/inventory/warehouses/:warehouseId/import-template-bindings/:kind', requirePermission('inventory.manage'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        try {
+            const binding = await bindWarehouseImportTemplate(database, request.params.warehouseId, request.params.kind, request.body as Record<string, unknown>, operatorName(response));
+            sendData(response, binding);
+        }
+        catch (error) {
+            if (sendImportTemplateError(response, error)) return;
+            throw error;
+        }
+    });
     app.get('/api/inventory/warehouses', requireAnyPermission(['salesData.view', 'outbound.view', 'inventory.view', 'inventory.manage']), async (request, response) => {
         const includeArchived = request.query.includeArchived === 'true';
         const rows = await repositories.inventory.listWarehouses({ includeArchived });
@@ -3410,17 +3692,33 @@ export async function createApp(options: CreateAppOptions = {}) {
         sendData(response, rows, { total: rows.length });
     });
     app.post('/api/inventory/goods-snapshots/preview', requirePermission('inventory.manage'), async (request, response) => {
-        const preview = await repositories.inventory.previewGoodsSnapshots(request.body as Record<string, unknown>);
-        sendData(response, preview);
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        try {
+            const body = request.body as Record<string, unknown>;
+            const warehouseId = text(body.warehouseId);
+            const importTemplateSnapshot = await validateWarehouseImportTemplateUsage(database, warehouseId, 'inventory', body.importTemplate);
+            const preview = await repositories.inventory.previewGoodsSnapshots({ ...body, importTemplateSnapshot });
+            sendData(response, preview);
+        } catch (error) {
+            if (sendImportTemplateError(response, error)) return;
+            throw error;
+        }
     });
     app.post('/api/inventory/goods-snapshots/confirm', requirePermission('inventory.manage'), async (request, response) => {
         const settlementMonth = dateScopedSettlementMonthFromBody(request.body, response, 'cutoffDate');
         if (!settlementMonth) return;
         try {
-            const rows = await repositories.inventory.confirmGoodsSnapshots(request.body as Record<string, unknown>, operatorName(response));
+            const database = requireDatabase(initialized.database, response);
+            if (!database) return;
+            const body = request.body as Record<string, unknown>;
+            const warehouseId = text(body.warehouseId);
+            const importTemplateSnapshot = await validateWarehouseImportTemplateUsage(database, warehouseId, 'inventory', body.importTemplate);
+            const rows = await repositories.inventory.confirmGoodsSnapshots({ ...body, importTemplateSnapshot }, operatorName(response));
             response.status(201);
             sendData(response, rows, { total: rows.length });
         } catch (error) {
+            if (sendImportTemplateError(response, error)) return;
             if (sendSettlementMonthLockedError(response, error, settlementMonth)) return;
             throw error;
         }
@@ -3670,6 +3968,8 @@ export async function createApp(options: CreateAppOptions = {}) {
         return { sheetName: text(request.query.sheetName ?? request.query.sheet_name ?? request.header('x-outbound-sheet-name')), headerRow, fields };
     }
     app.post('/api/outbound-import/inspect-file', requireAnyPermission(['outbound.import', 'salesData.import', 'inventory.manage']), outboundImportFileBody, async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
         const sourceFilename = text(request.query.sourceFilename ?? request.header('x-source-filename'));
         if (!sourceFilename || !Buffer.isBuffer(request.body) || request.body.length === 0) {
             sendError(response, 400, !sourceFilename ? 'OUTBOUND_IMPORT_FILENAME_REQUIRED' : 'OUTBOUND_IMPORT_FILE_REQUIRED', !sourceFilename ? 'source_filename 不能为空。' : '请上传 xlsx 文件。');
@@ -3677,9 +3977,22 @@ export async function createApp(options: CreateAppOptions = {}) {
         }
         try {
             const warehouseId = text(request.query.warehouseId ?? request.query.warehouse_id ?? request.header('x-warehouse-id'));
-            const storedSettings = warehouseId ? await repositories.inventory.getWarehouseImportSettings(warehouseId) : undefined;
-            const importSettings = storedSettings && Object.keys(storedSettings).length > 0 ? storedSettings as Parameters<typeof inspectOutboundWorkbookBuffer>[3] : undefined;
+            const templateId = text(request.query.templateId);
+            const template = templateId ? await getImportTemplate(database, templateId) : undefined;
+            if (templateId && !template) throw new ImportTemplateError(404, 'IMPORT_TEMPLATE_NOT_FOUND', '所选模板不存在或已经归档。');
+            const storedSettings = !template && warehouseId ? await repositories.inventory.getWarehouseImportSettings(warehouseId) : undefined;
+            const importSettings = template
+                ? outboundSettingsFromTemplate(template)
+                : storedSettings && Object.keys(storedSettings).length > 0 ? storedSettings as Parameters<typeof inspectOutboundWorkbookBuffer>[3] : undefined;
             const inspection = inspectOutboundWorkbookBuffer(request.body, sourceFilename, OUTBOUND_WORKBOOK_UPLOAD_LIMITS, importSettings);
+            if (template) {
+                const selectedSheet = inspection.sheets.find((sheet) => sheet.name === template.sheetName) ?? inspection.sheets[0];
+                const selectedHeader = selectedSheet?.headerCandidates.find((candidate) => candidate.rowNo === template.headerRow) ?? selectedSheet?.headerCandidates[0];
+                const validation = validateImportColumns(template, selectedHeader?.columns ?? []);
+                if (!validation.valid) {
+                    throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_COLUMNS_MISSING', `缺少关键列：${validation.missing.map((item) => `“${item.label}”（模板列“${item.expectedColumn}”）`).join('、')}。请补齐后重新上传。`);
+                }
+            }
             const visibleInspection = hasApiPermission(response, 'quote.field.view') ? inspection : {
                 ...inspection,
                 sheets: inspection.sheets.map((sheet) => ({
@@ -3693,6 +4006,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             sendData(response, visibleInspection);
         }
         catch (error) {
+            if (sendImportTemplateError(response, error)) return;
             const message = error instanceof Error && error.message.startsWith('XLSX ') ? error.message : 'XLSX 文件读取失败，请确认文件格式为有效的 xlsx。';
             sendError(response, 422, 'OUTBOUND_IMPORT_XLSX_INVALID', message);
         }
@@ -3712,14 +4026,45 @@ export async function createApp(options: CreateAppOptions = {}) {
             return;
         }
         let parsed: Awaited<ReturnType<typeof parseOutboundWorkbookBuffer>>;
+        let templateSnapshot: { templateId: string; templateVersion: number; templateBindingVersion?: number; templateOverride: boolean } | undefined;
+        let lockedTemplateAmountGranularity: 'line' | 'package' | undefined;
         try {
             const warehouseId = text(request.query.warehouseId ?? request.query.warehouse_id ?? request.header('x-warehouse-id'));
-            const storedSettings = warehouseId ? await repositories.inventory.getWarehouseImportSettings(warehouseId) : undefined;
-            const importSettings = storedSettings && Object.keys(storedSettings).length > 0
-                ? storedSettings as Parameters<typeof parseOutboundWorkbookBuffer>[3]
-                : undefined;
-            const selection = outboundWorkbookSelection(request);
+            const templateId = text(request.query.templateId);
+            const templateOverride = text(request.query.templateOverride) === 'true';
+            const template = templateId ? await getImportTemplate(database, templateId) : undefined;
+            if (templateId && !template) throw new ImportTemplateError(404, 'IMPORT_TEMPLATE_NOT_FOUND', '所选模板不存在或已经归档。');
+            const bindingVersionRaw = text(request.query.templateBindingVersion);
+            const bindingVersion = bindingVersionRaw ? Number(bindingVersionRaw) : undefined;
+            if (bindingVersionRaw && (!Number.isInteger(bindingVersion) || bindingVersion! < 1)) {
+                throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_BINDING_VERSION_INVALID', '模板绑定版本无效，请重新选择仓库。');
+            }
+            if (template && !templateOverride && (!warehouseId || bindingVersion === undefined)) {
+                throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_BINDING_REQUIRED', '默认模板校验信息不完整，请重新选择仓库后再导入。');
+            }
+            if (template && !templateOverride) {
+                const binding = await getWarehouseImportTemplateBinding(database, warehouseId, 'outbound');
+                if (!binding || binding.templateId !== template.id || binding.bindingVersion !== bindingVersion) {
+                    throw new ImportTemplateError(409, 'IMPORT_TEMPLATE_BINDING_CHANGED', '该仓库的默认模板已经更新，请重新加载后再导入。');
+                }
+            }
+            if (template) templateSnapshot = { templateId: template.id, templateVersion: template.version, ...(bindingVersion !== undefined ? { templateBindingVersion: bindingVersion } : {}), templateOverride };
+            if (template && !templateOverride) lockedTemplateAmountGranularity = template.amountGranularity;
+            const storedSettings = !template && warehouseId ? await repositories.inventory.getWarehouseImportSettings(warehouseId) : undefined;
+            const importSettings = template
+                ? outboundSettingsFromTemplate(template)
+                : storedSettings && Object.keys(storedSettings).length > 0 ? storedSettings as Parameters<typeof parseOutboundWorkbookBuffer>[3] : undefined;
+            const requestedSelection = outboundWorkbookSelection(request);
+            const selection: OutboundWorkbookSelection = template && !templateOverride
+                ? { sheetName: template.sheetName, headerRow: template.headerRow, fields: template.fields }
+                : requestedSelection;
             const inspection = inspectOutboundWorkbookBuffer(request.body, sourceFilename, OUTBOUND_WORKBOOK_UPLOAD_LIMITS, importSettings);
+            if (template) {
+                const templateSheet = inspection.sheets.find((sheet) => sheet.name === template.sheetName) ?? inspection.sheets[0];
+                const templateHeader = templateSheet?.headerCandidates.find((candidate) => candidate.rowNo === template.headerRow) ?? templateSheet?.headerCandidates[0];
+                const validation = validateImportColumns(template, templateHeader?.columns ?? []);
+                if (!validation.valid) throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_COLUMNS_MISSING', `缺少关键列：${validation.missing.map((item) => `“${item.label}”（模板列“${item.expectedColumn}”）`).join('、')}。请补齐后重新上传。`);
+            }
             const clientFingerprint = text(request.query.workbookFingerprint ?? request.header('x-workbook-fingerprint'));
             if (clientFingerprint && clientFingerprint !== inspection.fingerprint) {
                 sendError(response, 409, 'OUTBOUND_IMPORT_WORKBOOK_CHANGED', '上传文件已变化，请重新读取工作簿并确认字段映射。');
@@ -3751,6 +4096,7 @@ export async function createApp(options: CreateAppOptions = {}) {
                 sendError(response, 422, 'OUTBOUND_IMPORT_MAPPING_REQUIRED', '无法从工作簿识别完整字段映射，请读取工作簿后选择工作表、表头行和必填字段。');
                 return;
             }
+            if (template) validateImportFieldMapping('outbound', effectiveSelection.fields as Record<string, string>);
             // Let the existing warehouse template retain its established missing-header semantics;
             // only a user-supplied selection is treated as a strict one-off mapping.
             const parserSelection = selection.fields ? effectiveSelection : { sheetName: effectiveSelection.sheetName, headerRow: effectiveSelection.headerRow };
@@ -3764,6 +4110,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             (parsed as typeof parsed & { workbookInspection?: typeof inspection; selection?: OutboundWorkbookSelection }).selection = effectiveSelection;
         }
         catch (error) {
+            if (sendImportTemplateError(response, error)) return;
             const message = error instanceof Error && error.message.startsWith('XLSX ')
                 ? error.message
                 : 'XLSX 文件读取失败，请确认文件格式为有效的 xlsx。';
@@ -3771,7 +4118,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             return;
         }
         try {
-            const amountGranularityRaw = text(request.query.amountGranularity ?? request.header('x-outbound-amount-granularity'));
+            const amountGranularityRaw = lockedTemplateAmountGranularity ?? text(request.query.amountGranularity ?? request.header('x-outbound-amount-granularity'));
             if (amountGranularityRaw && amountGranularityRaw !== 'line' && amountGranularityRaw !== 'package') {
                 sendError(response, 422, 'OUTBOUND_IMPORT_AMOUNT_GRANULARITY_INVALID', '金额口径必须选择按行或按订单包裹。');
                 return;
@@ -3786,6 +4133,7 @@ export async function createApp(options: CreateAppOptions = {}) {
                 workbookFingerprint: (parsed as typeof parsed & { workbookInspection?: { fingerprint: string } }).workbookInspection?.fingerprint,
                 mappingSnapshot: {
                     ...(parsed as typeof parsed & { selection?: OutboundWorkbookSelection }).selection,
+                    ...templateSnapshot,
                     detectedAmountColumns: (() => {
                         const inspected = parsed as typeof parsed & { workbookInspection?: Awaited<ReturnType<typeof inspectOutboundWorkbookBuffer>>; selection?: OutboundWorkbookSelection };
                         return inspected.workbookInspection?.sheets.find((sheet) => sheet.name === inspected.selection?.sheetName)?.headerCandidates.find((candidate) => candidate.rowNo === inspected.selection?.headerRow)?.detectedAmountColumns ?? [];

@@ -1,4 +1,4 @@
-import { apiGet, apiPost, getApiClientConfig } from '../client';
+import { apiDelete, apiGet, apiPatch, apiPost, getApiClientConfig } from '../client';
 
 export type IntegrationApiKeyRecord = {
   id: string;
@@ -20,6 +20,14 @@ export type IntegrationApiKeyPurpose = IntegrationApiKeyRecord['purpose'];
 
 export type CreatedIntegrationApiKey = IntegrationApiKeyRecord & {
   secret: string;
+};
+
+export type IntegrationApiKeyScopeOption = {
+  id: string;
+  label: string;
+  description: string;
+  sensitive: boolean;
+  grantable: boolean;
 };
 
 export type IntegrationApiAccessLog = {
@@ -103,18 +111,32 @@ curl --get '${capabilitiesEndpoint}' \\
 ${closing}`;
 }
 
-export async function listIntegrationApiKeys(purpose: IntegrationApiKeyPurpose) {
-  return (await apiGet<IntegrationApiKeyRecord[]>(`/integration/api-keys?purpose=${encodeURIComponent(purpose)}`)).data;
+export async function listIntegrationApiKeys(purpose?: IntegrationApiKeyPurpose) {
+  const query = purpose ? `?purpose=${encodeURIComponent(purpose)}` : '';
+  return (await apiGet<IntegrationApiKeyRecord[]>(`/integration/api-keys${query}`)).data;
 }
 
-export async function createIntegrationApiKey(input: { name: string; expiresInDays: number; purpose: 'internal_ai' | 'external_api' }) {
+export async function listIntegrationApiKeyScopes() {
+  return (await apiGet<IntegrationApiKeyScopeOption[]>('/integration/api-key-scopes')).data;
+}
+
+export async function createIntegrationApiKey(input: { name: string; expiresInDays: number; purpose: 'internal_ai' | 'external_api'; scopes: string[] }) {
   return (await apiPost<CreatedIntegrationApiKey>('/integration/api-keys', input)).data;
+}
+
+export async function updateIntegrationApiKeyScopes(apiKeyId: string, scopes: string[]) {
+  return (await apiPatch<IntegrationApiKeyRecord>(`/integration/api-keys/${encodeURIComponent(apiKeyId)}/scopes`, { scopes })).data;
 }
 
 export async function revokeIntegrationApiKey(apiKeyId: string) {
   return (await apiPost<IntegrationApiKeyRecord>(`/integration/api-keys/${encodeURIComponent(apiKeyId)}/revoke`, {})).data;
 }
 
-export async function listIntegrationApiAccessLogs(purpose: IntegrationApiKeyPurpose) {
-  return (await apiGet<IntegrationApiAccessLog[]>(`/integration/api-access-logs?limit=100&purpose=${encodeURIComponent(purpose)}`)).data;
+export async function deleteIntegrationApiKey(apiKeyId: string) {
+  return (await apiDelete<{ id: string }>(`/integration/api-keys/${encodeURIComponent(apiKeyId)}`)).data;
+}
+
+export async function listIntegrationApiAccessLogs(purpose?: IntegrationApiKeyPurpose) {
+  const purposeQuery = purpose ? `&purpose=${encodeURIComponent(purpose)}` : '';
+  return (await apiGet<IntegrationApiAccessLog[]>(`/integration/api-access-logs?limit=100${purposeQuery}`)).data;
 }

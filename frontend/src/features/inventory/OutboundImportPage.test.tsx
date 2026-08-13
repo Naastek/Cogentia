@@ -153,6 +153,13 @@ function installOutboundImportFetch(
   const calls: FetchCall[] = [];
   const warehouseCodePreview = options.warehouseCodePreview ?? defaultWarehouseCodePreview;
   let previewFileCallCount = 0;
+  const outboundTemplate = {
+    id: 'IT-OUTBOUND-V1', templateKey: 'IT-OUTBOUND', version: 1, name: '测试出库模板', kind: 'outbound', status: 'active',
+    sourceFilename: '空模板.xlsx', sheetName: '出库明细', headerRow: 3,
+    columns: ['店铺名称', '货品编码', '货品数量', '订单编号', '发货日期', '实付金额', '收货地区'],
+    fields: { shopName: '店铺名称', skuCode: '货品编码', quantity: '货品数量', orderNo: '订单编号', shippedAt: '发货日期', salesAmount: '实付金额', shippingAddress: '收货地区' },
+    amountGranularity: 'package', legacyTemplateType: 'jingfa_chenzhou', createdAt: '2026-08-13T00:00:00.000Z', createdBy: '测试管理员'
+  };
   globalThis.fetch = (async (input, init) => {
     const url = String(input);
     const method = init?.method ?? 'GET';
@@ -173,6 +180,15 @@ function installOutboundImportFetch(
           { id: 'WH-JF', code: 'WH-JF', name: '湖南郴州景发仓', status: '启用', region: '湖南郴州', type: '履约仓' }
         ]
       });
+    }
+
+    if (new URL(url).pathname.endsWith('/import-templates') && method === 'GET') {
+      return jsonResponse({ data: [outboundTemplate] });
+    }
+
+    if (new URL(url).pathname.endsWith('/import-template-bindings/outbound') && method === 'GET') {
+      const warehouseId = new URL(url).pathname.split('/').at(-3) ?? 'WH-RJ';
+      return jsonResponse({ data: { warehouseId, kind: 'outbound', templateId: outboundTemplate.id, bindingVersion: 1, updatedAt: '2026-08-13T00:00:00.000Z', updatedBy: '测试管理员', template: outboundTemplate } });
     }
 
     if (new URL(url).pathname.includes('/outbound-import/batches/') && method === 'GET') {
@@ -322,6 +338,13 @@ async function selectFileAndInspect(name = '润佳仓出库.xlsx') {
   });
   await screen.findByLabelText('自动识别结果');
   await screen.findByLabelText('字段映射选择');
+}
+
+async function unlockCurrentTemplate() {
+  fireEvent.click(screen.getByRole('button', { name: '解锁本次模板' }));
+  const dialog = await screen.findByRole('dialog', { name: '解锁本次出库模板' });
+  fireEvent.click(within(dialog).getByRole('button', { name: '确认解锁' }));
+  await waitFor(() => expect(screen.getByText('本次已解锁')).toBeInTheDocument());
 }
 
 async function selectDataMonth(month: string) {
@@ -643,10 +666,13 @@ describe('OutboundImportPage', () => {
     expect(previewParams?.get('warehouseId')).toBe('WH-JF');
     expect(previewParams?.get('settlementMonth')).toBe('2026-06');
     expect(previewParams?.has('sourceType')).toBe(false);
-    expect(previewParams?.get('sheetName')).toBe('出库明细');
-    expect(previewParams?.get('headerRow')).toBe('3');
+    expect(previewParams?.has('sheetName')).toBe(false);
+    expect(previewParams?.has('headerRow')).toBe(false);
+    expect(previewParams?.has('fields')).toBe(false);
+    expect(previewParams?.has('templateOverride')).toBe(false);
+    expect(previewParams?.get('templateId')).toBeTruthy();
+    expect(previewParams?.get('templateBindingVersion')).toBe('1');
     expect(previewParams?.get('workbookFingerprint')).toBe('sha256:workbook-fixture');
-    expect(JSON.parse(previewParams?.get('fields') ?? '{}')).toMatchObject({ shopName: '店铺名称', skuCode: '货品编码', salesAmount: '实付金额' });
   });
 
   it('reads the workbook automatically and keeps the field mapping selectors visible before checking', async () => {
@@ -685,6 +711,8 @@ describe('OutboundImportPage', () => {
     expect(sample.querySelector('.ds-table-control-bar')).not.toBeInTheDocument();
     expect(calls.some((call) => call.url.includes('/outbound-import/inspect-file?sourceFilename=%E5%85%AD%E6%9C%88%E5%87%BA%E5%BA%93.xlsx&warehouseId=WH-RJ'))).toBe(true);
 
+    expect(screen.getByRole('combobox', { name: '店铺' })).toBeDisabled();
+    await unlockCurrentTemplate();
     fireEvent.click(screen.getByRole('combobox', { name: '店铺' }));
     fireEvent.click(screen.getByRole('option', { name: '不匹配' }));
     expect(screen.getByText('需要选择')).toBeInTheDocument();
@@ -709,7 +737,7 @@ describe('OutboundImportPage', () => {
     expect(calls.some((call) => call.url.includes('/outbound-import/inspect-file?sourceFilename=%E5%85%AD%E6%9C%88%E5%87%BA%E5%BA%93.xlsx&warehouseId=WH-RJ'))).toBe(true);
   });
 
-  it('invalidates a checked preview when its workbook sheet, header, or mapping changes', async () => {
+  it('invalidates a checked preview before unlocking workbook or mapping changes', async () => {
     const calls = installOutboundImportFetch([confirmablePreview()]);
     render(<OutboundImportPage />);
     await fillBatchContext();
@@ -718,10 +746,11 @@ describe('OutboundImportPage', () => {
     expect(await screen.findByRole('dialog', { name: '出库导入确认' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '关闭' }));
 
+    await unlockCurrentTemplate();
     fireEvent.click(screen.getByRole('combobox', { name: '表头行' }));
     fireEvent.click(screen.getByRole('option', { name: /第 5 行/ }));
 
-    expect(screen.getByText('导入范围、文件或字段映射已变更，请重新检查。')).toBeInTheDocument();
+    expect(screen.getByText('本次模板已解锁；修改模板或字段后，系统会重新检查文件。')).toBeInTheDocument();
     expect(screen.queryByText('最近导入')).not.toBeInTheDocument();
     expect(calls.filter((call) => call.url.includes('/outbound-import/preview-file'))).toHaveLength(1);
   });
@@ -792,6 +821,8 @@ describe('OutboundImportPage', () => {
     await selectFileAndInspect();
     expect(screen.queryByRole('button', { name: '导入金额' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '仅导入数量' })).not.toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: '销售金额' })).toBeDisabled();
+    await unlockCurrentTemplate();
     expect(screen.getByRole('combobox', { name: '销售金额' })).toBeEnabled();
 
     fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
@@ -812,6 +843,7 @@ describe('OutboundImportPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
     await waitFor(() => expect(getNotifications().some((item) => item.open && item.tone === 'loading' && item.dedupeKey === 'outbound-import-preview')).toBe(true));
 
+    await unlockCurrentTemplate();
     fireEvent.click(screen.getByRole('combobox', { name: '店铺' }));
     fireEvent.click(screen.getByRole('option', { name: '不匹配' }));
     resolvePreview(jsonResponse({ data: confirmablePreview() }, 201));
@@ -832,6 +864,7 @@ describe('OutboundImportPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
     await waitFor(() => expect(getNotifications().some((item) => item.open && item.tone === 'loading' && item.dedupeKey === 'outbound-import-preview')).toBe(true));
+    await unlockCurrentTemplate();
     fireEvent.click(screen.getByRole('combobox', { name: '店铺' }));
     fireEvent.click(screen.getByRole('option', { name: '不匹配' }));
     fireEvent.click(screen.getByRole('combobox', { name: '店铺' }));

@@ -4,6 +4,7 @@ import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YA
 import {
   AppShell,
   Button,
+  Checkbox,
   ConfirmDialog,
   DataTable,
   DatePicker,
@@ -58,13 +59,17 @@ import { getAuthenticatedUser } from '../../api/services/auth';
 import {
   buildIntegrationAccessInstructions,
   createIntegrationApiKey,
+  deleteIntegrationApiKey,
   integrationSalesMetricsEndpoint,
   listIntegrationApiAccessLogs,
+  listIntegrationApiKeyScopes,
   listIntegrationApiKeys,
   revokeIntegrationApiKey,
+  updateIntegrationApiKeyScopes,
   type CreatedIntegrationApiKey,
   type IntegrationApiAccessLog,
-  type IntegrationApiKeyRecord
+  type IntegrationApiKeyRecord,
+  type IntegrationApiKeyScopeOption
 } from '../../api/services/integrationApiKeys';
 import {
   createPlatformShop,
@@ -5593,11 +5598,17 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
   const isInternalAi = purpose === 'internal_ai';
   const runtimeUser = getRuntimeUser();
   const callerName = runtimeUser?.name ?? '当前用户';
+  const runtimeVisiblePages = runtimeUser?.visiblePages?.map((page) => page === 'integration.api-keys' ? 'integration.external-api' : page);
+  const canSeeBothIntegrationPurposes = runtimeVisiblePages == null || (
+    runtimeVisiblePages.includes('integration.ai-data-analysis') && runtimeVisiblePages.includes('integration.external-api')
+  );
+  const isGlobalAdminView = !isInternalAi && runtimeUser?.roleId === 'system_admin' && canSeeBothIntegrationPurposes;
   const defaultKeyName = isInternalAi ? '龙虾销售数据读取' : `${callerName} 的 API 密钥`;
   const canManageApiKeys = usePermission('api.manage') || runtimeUser?.roleId === 'system_admin';
   const canManageRoles = usePermission('role.manage') || runtimeUser?.roleId === 'system_admin';
   const [apiKeys, setApiKeys] = useState<IntegrationApiKeyRecord[]>([]);
   const [accessLogs, setAccessLogs] = useState<IntegrationApiAccessLog[]>([]);
+  const [scopeOptions, setScopeOptions] = useState<IntegrationApiKeyScopeOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [message, setMessage] = useState('');
@@ -5606,9 +5617,14 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
   const [creating, setCreating] = useState(false);
   const [keyName, setKeyName] = useState(defaultKeyName);
   const [expiresInDays, setExpiresInDays] = useState('365');
+  const [selectedScopes, setSelectedScopes] = useState<string[]>(['sales.metrics.read', 'inventory.read', 'goods.sales.read']);
   const [createdKey, setCreatedKey] = useState<CreatedIntegrationApiKey | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<IntegrationApiKeyRecord | null>(null);
   const [revoking, setRevoking] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<IntegrationApiKeyRecord | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [scopeTarget, setScopeTarget] = useState<IntegrationApiKeyRecord | null>(null);
+  const [savingScopes, setSavingScopes] = useState(false);
 
   const formatIntegrationDate = useCallback((value: string | null | undefined, fallback = '从未调用') => {
     if (!value) return fallback;
@@ -5629,44 +5645,57 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
     setLoading(true);
     setLoadError(null);
     try {
-      const [nextKeys, nextLogs] = await Promise.all([listIntegrationApiKeys(purpose), listIntegrationApiAccessLogs(purpose)]);
+      const [nextKeys, nextLogs, nextScopeOptions] = await Promise.all([
+        listIntegrationApiKeys(isGlobalAdminView ? undefined : purpose),
+        listIntegrationApiAccessLogs(isGlobalAdminView ? undefined : purpose),
+        listIntegrationApiKeyScopes()
+      ]);
       setApiKeys(nextKeys);
       setAccessLogs(nextLogs);
+      setScopeOptions(nextScopeOptions);
     } catch (error) {
       setLoadError(getApiErrorMessage(error, '集成配置加载失败，请检查登录状态和权限。'));
     } finally {
       setLoading(false);
     }
-  }, [purpose]);
+  }, [isGlobalAdminView, purpose]);
 
   useEffect(() => {
     void reload();
   }, [reload]);
 
-  const purposeApiKeys = useMemo(() => apiKeys.filter((apiKey) => apiKey.purpose === purpose), [apiKeys, purpose]);
-  const purposeApiKeyIds = useMemo(() => new Set(purposeApiKeys.map((apiKey) => apiKey.id)), [purposeApiKeys]);
-
+  const displayedApiKeys = useMemo(
+    () => isGlobalAdminView ? apiKeys : apiKeys.filter((apiKey) => apiKey.purpose === purpose),
+    [apiKeys, isGlobalAdminView, purpose]
+  );
   const displayStatus = useCallback((apiKey: IntegrationApiKeyRecord) => {
     if (apiKey.status === 'revoked') return '已撤销';
     if (new Date(apiKey.expiresAt).getTime() <= Date.now()) return '已过期';
     return '启用';
   }, []);
 
-  const keyRows = useMemo<CoreRow[]>(() => purposeApiKeys.map((apiKey) => ({
+  const displayApiKeyScopes = useCallback((scopes: string[]) => {
+    if (scopes.length === 0) return '未授予可识别的数据权限';
+    const labels = Object.fromEntries(scopeOptions.map((scope) => [scope.id, scope.label]));
+    const allKnownReadScopes = scopes.every((scope) => scope in labels);
+    const scopeLabels = scopes.map((scope) => labels[scope] ?? `未识别权限：${scope}`);
+    return `${scopeLabels.join('、')}${allKnownReadScopes ? '（只读）' : ''}`;
+  }, [scopeOptions]);
+
+  const keyRows = useMemo<CoreRow[]>(() => displayedApiKeys.map((apiKey) => ({
     id: apiKey.id,
     name: apiKey.name,
+    purpose: apiKey.purpose === 'internal_ai' ? '内部 AI' : '对外 API',
     keyPrefix: `${apiKey.keyPrefix}…`,
-    scope: apiKey.scopes.includes('inventory.read') && apiKey.scopes.includes('goods.sales.read')
-      ? '库存、货值与货品销售（只读）'
-      : '销售汇总（旧密钥，需重建以读取库存与货品销售）',
+    scope: displayApiKeyScopes(apiKey.scopes),
     owner: apiKey.createdByName,
     createdAt: formatIntegrationDate(apiKey.createdAt, '—'),
     expiresAt: formatIntegrationDate(apiKey.expiresAt, '—'),
     lastUsedAt: formatIntegrationDate(apiKey.lastUsedAt),
     status: displayStatus(apiKey)
-  })), [purposeApiKeys, displayStatus, formatIntegrationDate]);
+  })), [displayedApiKeys, displayApiKeyScopes, displayStatus, formatIntegrationDate]);
 
-  const accessLogRows = useMemo<CoreRow[]>(() => accessLogs.filter((log) => purposeApiKeyIds.has(log.apiKeyId)).map((log) => ({
+  const accessLogRows = useMemo<CoreRow[]>(() => accessLogs.map((log) => ({
     id: log.id,
     at: formatIntegrationDate(log.at, '—'),
     keyName: log.keyName,
@@ -5675,14 +5704,14 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
     statusCode: log.statusCode,
     requestId: log.requestId ?? '—',
     status: log.statusCode < 400 ? '成功' : '失败'
-  })), [accessLogs, formatIntegrationDate, purposeApiKeyIds]);
+  })), [accessLogs, formatIntegrationDate]);
 
   async function submitCreate() {
     if (!canManageApiKeys || creating) return;
     setCreating(true);
     setMessage('');
     try {
-      const apiKey = await createIntegrationApiKey({ name: keyName.trim(), expiresInDays: Number(expiresInDays), purpose });
+      const apiKey = await createIntegrationApiKey({ name: keyName.trim(), expiresInDays: Number(expiresInDays), purpose, scopes: selectedScopes });
       const { secret, ...apiKeyRecord } = apiKey;
       void secret;
       setCreatedKey(apiKey);
@@ -5711,6 +5740,37 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
     }
   }
 
+  async function confirmDelete() {
+    if (!deleteTarget || !canManageApiKeys || deleting) return;
+    setDeleting(true);
+    try {
+      await deleteIntegrationApiKey(deleteTarget.id);
+      setApiKeys((current) => current.filter((apiKey) => apiKey.id !== deleteTarget.id));
+      setMessage(`${deleteTarget.name} 已从密钥列表删除；历史访问记录仍保留。`);
+      setDeleteTarget(null);
+    } catch (error) {
+      setMessage(getApiErrorMessage(error, 'API 密钥删除失败，请稍后重试。'));
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  async function saveScopeChanges() {
+    if (!scopeTarget || !canManageApiKeys || savingScopes || selectedScopes.length === 0) return;
+    setSavingScopes(true);
+    setMessage('');
+    try {
+      const updated = await updateIntegrationApiKeyScopes(scopeTarget.id, selectedScopes);
+      setApiKeys((current) => current.map((apiKey) => apiKey.id === updated.id ? updated : apiKey));
+      setMessage(`${updated.name} 的可读取数据已更新，后续请求立即按新权限执行。`);
+      setScopeTarget(null);
+    } catch (error) {
+      setMessage(getApiErrorMessage(error, 'API 密钥权限更新失败，请检查所选数据模块。'));
+    } finally {
+      setSavingScopes(false);
+    }
+  }
+
   function createdAccessPrompt() {
     if (!createdKey) return '';
     return buildIntegrationAccessInstructions({
@@ -5733,7 +5793,19 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
     setSetupStep(1);
     setKeyName(defaultKeyName);
     setExpiresInDays('365');
+    setSelectedScopes(['sales.metrics.read', 'inventory.read', 'goods.sales.read'].filter((scope) => scopeOptions.some((option) => option.id === scope && option.grantable)));
     setCreateOpen(true);
+  }
+
+  function openScopeEditor(apiKey: IntegrationApiKeyRecord) {
+    setScopeTarget(apiKey);
+    setSelectedScopes(apiKey.scopes);
+  }
+
+  function toggleScope(scopeId: string, checked: boolean) {
+    setSelectedScopes((current) => checked
+      ? Array.from(new Set([...current, scopeId]))
+      : current.filter((scope) => scope !== scopeId));
   }
 
   function openRolePermissions() {
@@ -5763,7 +5835,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
       {!canManageApiKeys ? (
         <div className="core-page__visibility-impact" role="note">
           <strong>当前账号只有查看权限</strong>
-          <span>创建或撤销凭证需要“外部 API 接入—管理”权限。请让系统管理员在角色权限中授权。</span>
+          <span>创建、撤销或删除凭证需要“外部 API 接入—管理”权限。请让系统管理员在角色权限中授权。</span>
           {canManageRoles ? <Button onClick={openRolePermissions} variant="secondary">前往角色权限</Button> : null}
         </div>
       ) : null}
@@ -5813,8 +5885,10 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
             新建凭证
           </Button>
         }
-        description="完整密钥只在创建成功后显示一次；数据库只保存不可逆摘要。"
-        title={isInternalAi ? '内部 AI 凭证' : '对外 API 密钥'}
+        description={isGlobalAdminView
+          ? '系统管理员全局视图：显示内部 AI 与对外 API 的全部密钥；每把密钥的可读取数据可以单独修改，并立即在服务器端生效。'
+          : '“可读取数据”表示这把密钥能调用哪些服务器数据模块，不等同于人员登录后的页面权限。'}
+        title={isGlobalAdminView ? '全部 API 密钥' : isInternalAi ? '内部 AI 凭证' : '对外 API 密钥'}
       >
         {loadError ? (
           <ErrorState description={loadError} errorCode="INTEGRATION_API_KEYS_LOAD_FAILED" onRetry={() => void reload()} />
@@ -5822,8 +5896,9 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
           <DataTable<CoreRow>
             columns={[
               { key: 'name', title: '名称', sortable: true, width: 220 },
+              ...(isGlobalAdminView ? [{ key: 'purpose', title: '用途', sortable: true, width: 110 } as Column<CoreRow>] : []),
               { key: 'keyPrefix', title: '密钥标识', width: 180 },
-              { key: 'scope', title: '授权范围', width: 200 },
+              { key: 'scope', title: '可读取数据', width: 260 },
               { key: 'owner', title: '创建人', sortable: true, width: 120 },
               { key: 'expiresAt', title: '到期时间', sortable: true, width: 180 },
               { key: 'lastUsedAt', title: '最近调用', sortable: true, width: 180 },
@@ -5832,19 +5907,25 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
                 key: 'action',
                 reorderable: false,
                 title: '操作',
-                width: 100,
+                width: 190,
                 render: (row) => {
-                  const apiKey = purposeApiKeys.find((item) => item.id === row.id);
-                  return apiKey && row.status === '启用' ? (
-                    <Button disabled={!canManageApiKeys} onClick={() => setRevokeTarget(apiKey)} variant="ghost">撤销</Button>
-                  ) : <span className="ds-value ds-value--muted">—</span>;
+                  const apiKey = displayedApiKeys.find((item) => item.id === row.id);
+                  if (!apiKey) return <span className="ds-value ds-value--muted">—</span>;
+                  return row.status === '启用' ? (
+                    <div className="core-page__row-actions">
+                      <Button disabled={!canManageApiKeys} leadingIcon={<PencilLine aria-hidden size={16} />} onClick={() => openScopeEditor(apiKey)} variant="ghost">权限</Button>
+                      <Button disabled={!canManageApiKeys} onClick={() => setRevokeTarget(apiKey)} variant="ghost">撤销</Button>
+                    </div>
+                  ) : (
+                    <Button disabled={!canManageApiKeys} leadingIcon={<Trash2 aria-hidden size={16} />} onClick={() => setDeleteTarget(apiKey)} variant="ghost">删除</Button>
+                  );
                 }
               }
             ]}
             density="compact"
             emptyState={{ title: isInternalAi ? '暂无内部 AI 凭证' : '暂无对外 API 密钥', description: canManageApiKeys ? '点击“开始配置”，按三步完成第一条只读接入。' : '当前还没有可查看的凭证。' }}
             loading={loading}
-            preferenceKey={`integration.api-keys.${purpose}`}
+            preferenceKey={`integration.api-keys.${isGlobalAdminView ? 'all' : purpose}`}
             rowKey="id"
             rowStatus={(row) => row.status === '启用' ? 'active' : 'archived'}
             rows={keyRows}
@@ -5893,11 +5974,24 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
             {setupStep === 1 ? (
               <div className="core-page__integration-review">
                 <FeedbackNotice tone="info">该接入固定为只读，不会创建、修改或删除 Cogentia 业务数据。</FeedbackNotice>
+                <div className="core-page__integration-scope-list" aria-label="选择可读取数据">
+                  {scopeOptions.map((scope) => (
+                    <Checkbox
+                      checked={selectedScopes.includes(scope.id)}
+                      description={`${scope.description}${scope.sensitive ? ' · 敏感数据' : ''}${!scope.grantable ? ' · 当前账号无权新增授权' : ''}`}
+                      disabled={!scope.grantable && !selectedScopes.includes(scope.id)}
+                      id={`integration-create-scope-${scope.id}`}
+                      key={scope.id}
+                      label={scope.label}
+                      onChange={(event) => toggleScope(scope.id, event.target.checked)}
+                    />
+                  ))}
+                </div>
                 <dl>
-                  <div><dt>开放数据</dt><dd>仓库库存、汇总货值、货品销量与分类销售金额；无需月结锁定或手工过账，存在正式过账时自动采用正式口径</dd></div>
-                  <div><dt>明确排除</dt><dd>订单号、客户资料、快递信息、产品单价、成本版本和利润</dd></div>
+                  <div><dt>授权方式</dt><dd>每个数据模块独立授权；管理员之后仍可修改，下一次请求立即使用新权限。</dd></div>
+                  <div><dt>始终排除</dt><dd>完整密钥、密码、登录令牌、订单号、客户资料、快递信息和利润明细。</dd></div>
                   <div><dt>查询限制</dt><dd>单次最多 366 天；每个凭证每分钟最多 120 次</dd></div>
-                  <div><dt>调用接口</dt><dd>先由 capabilities 自动发现，再调用销售、库存或货品销售接口</dd></div>
+                  <div><dt>调用接口</dt><dd>先由 capabilities 自动发现，再调用已授权的数据模块接口。</dd></div>
                 </dl>
               </div>
             ) : null}
@@ -5952,7 +6046,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
                   <div><dt>调用方</dt><dd>{callerName}</dd></div>
                   <div><dt>名称</dt><dd>{keyName.trim()}</dd></div>
                   <div><dt>有效期</dt><dd>{expiresInDays} 天</dd></div>
-                  <div><dt>权限范围</dt><dd>库存、汇总货值与货品销售只读</dd></div>
+                  <div><dt>可读取数据</dt><dd>{displayApiKeyScopes(selectedScopes)}</dd></div>
                 </dl>
               </div>
             ) : null}
@@ -5962,7 +6056,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
             {setupStep > 1 ? <Button disabled={creating} leadingIcon={<ChevronLeft aria-hidden size={16} />} onClick={() => setSetupStep((step) => step - 1)} variant="ghost">上一步</Button> : null}
             {setupStep < 3 ? (
               <Button
-                disabled={setupStep === 2 && keyName.trim().length < 2}
+                disabled={(setupStep === 1 && selectedScopes.length === 0) || (setupStep === 2 && keyName.trim().length < 2)}
                 onClick={() => setSetupStep((step) => step + 1)}
                 trailingIcon={<ChevronRight aria-hidden size={16} />}
                 variant="primary"
@@ -5972,6 +6066,38 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
             ) : (
               <Button loading={creating} loadingLabel="正在创建" onClick={() => void submitCreate()} variant="primary">创建凭证</Button>
             )}
+          </div>
+        </div>
+      </Modal>
+      <Modal
+        closeOnBackdrop={!savingScopes}
+        closeOnEscape={!savingScopes}
+        description={`${scopeTarget?.name ?? '该密钥'} · ${scopeTarget?.keyPrefix ?? ''}…`}
+        onOpenChange={(open) => !open && !savingScopes && setScopeTarget(null)}
+        open={scopeTarget !== null}
+        title="修改可读取数据"
+      >
+        <div className="core-page__modal-shell">
+          <div className="core-page__modal-body ds-scrollarea">
+            <FeedbackNotice tone="info">保存后无需重新生成密钥；服务器会从下一次请求开始按新权限执行。</FeedbackNotice>
+            <div className="core-page__integration-scope-list" aria-label="修改可读取数据">
+              {scopeOptions.map((scope) => (
+                <Checkbox
+                  checked={selectedScopes.includes(scope.id)}
+                  description={`${scope.description}${scope.sensitive ? ' · 敏感数据' : ''}${!scope.grantable && !selectedScopes.includes(scope.id) ? ' · 当前账号无权新增授权' : ''}`}
+                  disabled={!scope.grantable && !selectedScopes.includes(scope.id)}
+                  id={`integration-edit-scope-${scope.id}`}
+                  key={scope.id}
+                  label={scope.label}
+                  onChange={(event) => toggleScope(scope.id, event.target.checked)}
+                />
+              ))}
+            </div>
+            {selectedScopes.length === 0 ? <FeedbackNotice tone="warning">至少保留一个数据模块；如需停止全部访问，请撤销密钥。</FeedbackNotice> : null}
+          </div>
+          <div className="core-page__modal-footer">
+            <Button disabled={savingScopes} onClick={() => setScopeTarget(null)} variant="secondary">取消</Button>
+            <Button disabled={selectedScopes.length === 0} loading={savingScopes} loadingLabel="正在保存" onClick={() => void saveScopeChanges()} variant="primary">保存权限</Button>
           </div>
         </div>
       </Modal>
@@ -6006,6 +6132,16 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
         open={revokeTarget !== null}
         risk="danger"
         title="撤销 API 密钥"
+      />
+      <ConfirmDialog
+        confirmText="确认删除"
+        description={`删除后 ${deleteTarget?.name ?? '该密钥'} 将不再显示在密钥列表中，且无法恢复；历史访问记录仍会保留用于审计。`}
+        loading={deleting}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => void confirmDelete()}
+        open={deleteTarget !== null}
+        risk="danger"
+        title="删除 API 密钥记录"
       />
     </PageFrame>
   );

@@ -812,7 +812,7 @@
 
 .sales-volume__summary {
   display: grid;
-  grid-template-columns: repeat(3, minmax(190px, 1.25fr)) repeat(2, minmax(96px, 0.7fr));
+  grid-template-columns: repeat(3, minmax(180px, 1.25fr)) repeat(3, minmax(96px, 0.7fr));
   align-items: stretch;
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-lg);

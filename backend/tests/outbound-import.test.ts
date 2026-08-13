@@ -414,6 +414,81 @@ describe('warehouse outbound import stage 1 backend', () => {
             }
         })).toThrow(/CK 增量定位字段/);
     });
+    it('applies the warehouse template to inspection and names every missing critical column', async () => {
+        const app = await appForTest();
+        const token = await adminToken(app);
+        const binding = await request(app)
+            .get('/api/inventory/warehouses/WH-AH-CZ/import-template-bindings/outbound')
+            .set('Authorization', `Bearer ${token}`)
+            .expect(200);
+        const completeWorkbook = join(fixtureDir, `template-complete-${randomUUID()}.xlsx`);
+        writeWorkbook(completeWorkbook, [
+            ['出库单编号', '子单原始单号', '店铺', '货品编号', '货品名称', '货品数量', '原始单号', '物流单号', '付款时间', '发货时间', '货品成交总价', '收货地区', '仓库备注'],
+            ['CK-1', 'SUB-1', '测试旗舰店', 'SKU-COMBO', '组合装测试品', 1, 'ORDER-1', 'EXP-1', '2026-08-12', '2026-08-13', 99, '广东省 深圳市 南山区', '额外列允许']
+        ]);
+        await request(app)
+            .post(`/api/outbound-import/inspect-file?${new URLSearchParams({ sourceFilename: '完整.xlsx', warehouseId: 'WH-AH-CZ', templateId: binding.body.data.templateId })}`)
+            .set('Authorization', `Bearer ${token}`)
+            .set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+            .send(readFileSync(completeWorkbook))
+            .expect(200);
+
+        const lockedPreviewParams = new URLSearchParams({
+            sourceFilename: '完整.xlsx',
+            warehouseId: 'WH-AH-CZ',
+            settlementMonth: '2026-08',
+            templateId: binding.body.data.templateId,
+            templateBindingVersion: String(binding.body.data.bindingVersion),
+            sheetName: '恶意工作表',
+            headerRow: '99',
+            fields: JSON.stringify({ shopName: '恶意列' })
+        });
+        const lockedPreview = await request(app)
+            .post(`/api/outbound-import/preview-file?${lockedPreviewParams}`)
+            .set('Authorization', `Bearer ${token}`)
+            .set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+            .send(readFileSync(completeWorkbook))
+            .expect(201);
+        expect(lockedPreview.body.data.mapping).toMatchObject({
+                sheetName: '原档',
+                headerRow: 1
+        });
+        const storedLockedPreview = await app.locals.stagingDatabase.database
+            .prepare('SELECT data_json FROM warehouse_outbound_import_batches WHERE id = ?')
+            .get(lockedPreview.body.data.batchId) as { data_json: string };
+        expect(jsonRecord(storedLockedPreview.data_json).mappingSnapshot).toMatchObject({
+            templateId: binding.body.data.templateId,
+            templateBindingVersion: binding.body.data.bindingVersion,
+            templateOverride: false,
+            sheetName: '原档',
+            headerRow: 1
+        });
+
+        await request(app)
+            .post(`/api/outbound-import/preview-file?${new URLSearchParams({ sourceFilename: '完整.xlsx', warehouseId: 'WH-AH-CZ', settlementMonth: '2026-08', templateId: binding.body.data.templateId })}`)
+            .set('Authorization', `Bearer ${token}`)
+            .set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+            .send(readFileSync(completeWorkbook))
+            .expect(422)
+            .expect((response) => expect(response.body.error.code).toBe('IMPORT_TEMPLATE_BINDING_REQUIRED'));
+
+        const missingWorkbook = join(fixtureDir, `template-missing-${randomUUID()}.xlsx`);
+        writeWorkbook(missingWorkbook, [
+            ['出库单编号', '店铺', '货品编号', '货品名称', '货品数量', '原始单号', '付款时间', '发货时间', '货品成交总价', '收货地区'],
+            ['CK-2', '测试旗舰店', 'SKU-COMBO', '组合装测试品', 1, 'ORDER-2', '2026-08-12', '2026-08-13', 99, '广东省 深圳市 南山区']
+        ]);
+        await request(app)
+            .post(`/api/outbound-import/inspect-file?${new URLSearchParams({ sourceFilename: '缺列.xlsx', warehouseId: 'WH-AH-CZ', templateId: binding.body.data.templateId })}`)
+            .set('Authorization', `Bearer ${token}`)
+            .set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+            .send(readFileSync(missingWorkbook))
+            .expect(422)
+            .expect((response) => {
+                expect(response.body.error.code).toBe('IMPORT_TEMPLATE_COLUMNS_MISSING');
+                expect(response.body.error.message).toMatch(/子订单号.*子单原始单号/);
+                expect(response.body.error.message).toMatch(/快递单号.*物流单号/);
+            });
+    });
     it('prefers the regional hierarchy column over a protected address column', () => {
         const inspection = inspectOutboundWorkbookBuffer(readFileSync(runjiaFixture), '7.01-31润佳山药米饮-豆粉.xlsx');
         const header = inspection.sheets[0]?.headerCandidates.find((candidate) => candidate.columns.includes('收货地区'));
@@ -3131,6 +3206,7 @@ describe('warehouse outbound import stage 1 backend', () => {
             latestOutboundDate: '2026-06-02'
         }));
         expect(summary.body.data.latestConfirmedAt).toEqual(expect.any(String));
+        expect(summary.body.data.latestConfirmedBy).toBe('王钧宇');
         const warehouses = await request(app).get('/api/outbound-dashboard/warehouse').set('Authorization', `Bearer ${token}`).expect(200);
         expect(warehouses.body.data).toEqual([
             expect.objectContaining({ warehouseId: 'WH-RUNJIA', warehouseName: '安徽滁州润佳仓', quantity: 3 })

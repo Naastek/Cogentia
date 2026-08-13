@@ -45,7 +45,7 @@ function installOutboundDashboardFetch() {
     if (parsed.pathname.endsWith('/outbound-dashboard/summary')) {
       return jsonResponse({ data: {
         totalQuantity: 1286, goodsCount: 8, shopsCount: 3, warehousesCount: 2,
-        latestOutboundDate: '2026-07-06', latestConfirmedAt: '2026-07-07T08:30:00.000Z'
+        latestOutboundDate: '2026-07-06', latestConfirmedAt: '2026-07-07T08:30:00.000Z', latestConfirmedBy: '王钧宇'
       } });
     }
     if (parsed.pathname.endsWith('/outbound-dashboard/regions')) {
@@ -290,6 +290,7 @@ describe('OutboundDashboardPage', () => {
     expect(within(summary).queryByText(/最近确认/)).not.toBeInTheDocument();
     expect(within(summary).queryByText('最近导入')).not.toBeInTheDocument();
     expect(within(summary).getByText('更新时间').nextElementSibling).toHaveTextContent('26/07/07 16:30');
+    expect(within(summary).getByText('更新人').nextElementSibling).toHaveTextContent('王钧宇');
     fireEvent.click(screen.getByRole('tab', { name: '地域分析' }));
     expect(await screen.findByRole('heading', { name: '全国地域分布' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '打开地域修正' })).not.toBeInTheDocument();

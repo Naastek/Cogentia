@@ -21,6 +21,8 @@ const requiredTables = [
     'sales_units_optional',
     'sales_unit_components',
     'warehouses',
+    'import_template_versions',
+    'warehouse_import_template_bindings',
     'warehouse_shop_field_history',
     'inventory_snapshots',
     'warehouse_goods_inventory_snapshots',

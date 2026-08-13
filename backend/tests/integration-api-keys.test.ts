@@ -160,7 +160,7 @@ describe('integration API keys and external sales metrics', () => {
 
     const inventory = await request(app).get('/api/external/v1/inventory?warehouseId=WH-EXT')
       .set('X-API-Key', secret).expect(200);
-    expect(inventory.body.meta.apiContract).toEqual({ version: '2026-08-13.2', discoveryPath: '/api/external/v1/capabilities' });
+    expect(inventory.body.meta.apiContract).toEqual({ version: '2026-08-13.3', discoveryPath: '/api/external/v1/capabilities' });
     expect(inventory.body.data.summary).toMatchObject({
       rowCount: 3,
       totalQuantity: 9,
@@ -244,7 +244,7 @@ describe('integration API keys and external sales metrics', () => {
 
     const capabilities = await request(app).get('/api/external/v1/capabilities').set('X-API-Key', secret).expect(200);
     expect(capabilities.body.data).toMatchObject({
-      contractVersion: '2026-08-13.2',
+      contractVersion: '2026-08-13.3',
       endpoints: expect.arrayContaining([
         expect.objectContaining({ path: '/api/external/v1/inventory', requiredScope: 'inventory.read' }),
         expect.objectContaining({
@@ -259,6 +259,103 @@ describe('integration API keys and external sales metrics', () => {
       .run(JSON.stringify(['sales.metrics.read']), created.body.data.id);
     await request(app).get('/api/external/v1/inventory').set('X-API-Key', secret).expect(403)
       .expect((response) => expect(response.body.error.code).toBe('API_KEY_SCOPE_FORBIDDEN'));
+  });
+
+  it('supports modular data scopes and applies administrator scope changes immediately', async () => {
+    const app = await setup();
+    const admin = await login(app, 'junyu', 'Admin123321');
+    const catalog = await request(app)
+      .get('/api/integration/api-key-scopes')
+      .set('Authorization', `Bearer ${admin}`)
+      .expect(200);
+    expect(catalog.body.data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'users.read', label: '用户列表', grantable: true }),
+      expect.objectContaining({ id: 'costs.read', label: '成本版本', sensitive: true, grantable: true })
+    ]));
+
+    const created = await request(app)
+      .post('/api/integration/api-keys')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({
+        name: '模块化数据读取',
+        expiresInDays: 30,
+        purpose: 'external_api',
+        scopes: ['users.read', 'products.read', 'costs.read', 'goods.read']
+      })
+      .expect(201);
+    const secret = created.body.data.secret as string;
+
+    const users = await request(app).get('/api/external/v1/users').set('X-API-Key', secret).expect(200);
+    expect(users.body.data.rows[0]).toEqual(expect.objectContaining({ id: expect.any(String), name: expect.any(String), role: expect.any(Object), status: expect.any(String) }));
+    expect(JSON.stringify(users.body)).not.toMatch(/loginAccount|email|permissions|passwordHash|tokenVersion/);
+    const products = await request(app).get('/api/external/v1/products').set('X-API-Key', secret).expect(200);
+    expect(products.body.data.rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'P-EXT', code: 'P-EXT', name: '接口产品' })
+    ]));
+    const costs = await request(app).get('/api/external/v1/costs').set('X-API-Key', secret).expect(200);
+    expect(costs.body.data.rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ product: { id: 'P-EXT', code: 'P-EXT', name: '接口产品' } })
+    ]));
+    const goods = await request(app).get('/api/external/v1/goods').set('X-API-Key', secret).expect(200);
+    expect(goods.body.data.rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'SU-EXT', code: 'SKU-EXT', name: '接口货品' })
+    ]));
+    await request(app).get('/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-31&granularity=month')
+      .set('X-API-Key', secret).expect(403);
+
+    const updated = await request(app)
+      .patch(`/api/integration/api-keys/${created.body.data.id}/scopes`)
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ scopes: ['products.read'] })
+      .expect(200);
+    expect(updated.body.data.scopes).toEqual(['products.read']);
+    await request(app).get('/api/external/v1/users').set('X-API-Key', secret).expect(403);
+    await request(app).get('/api/external/v1/products').set('X-API-Key', secret).expect(200);
+    const capabilities = await request(app).get('/api/external/v1/capabilities').set('X-API-Key', secret).expect(200);
+    expect(capabilities.body.data.endpoints).toEqual(expect.arrayContaining([
+      expect.objectContaining({ path: '/api/external/v1/users', requiredScope: 'users.read' }),
+      expect.objectContaining({ path: '/api/external/v1/products', requiredScope: 'products.read' })
+    ]));
+
+    await request(app).post(`/api/integration/api-keys/${created.body.data.id}/revoke`)
+      .set('Authorization', `Bearer ${admin}`).expect(200);
+    await request(app).patch(`/api/integration/api-keys/${created.body.data.id}/scopes`)
+      .set('Authorization', `Bearer ${admin}`).send({ scopes: ['users.read'] }).expect(409)
+      .expect((response) => expect(response.body.error.code).toBe('API_KEY_INACTIVE'));
+    await request(app).delete(`/api/integration/api-keys/${created.body.data.id}`)
+      .set('Authorization', `Bearer ${admin}`).expect(200);
+    await request(app).patch(`/api/integration/api-keys/${created.body.data.id}/scopes`)
+      .set('Authorization', `Bearer ${admin}`).send({ scopes: ['users.read'] }).expect(404)
+      .expect((response) => expect(response.body.error.code).toBe('API_KEY_NOT_FOUND'));
+  });
+
+  it('prevents an API manager from granting data modules outside their own field permissions', async () => {
+    const app = await setup();
+    const db = app.locals.stagingDatabase as StagingDatabase;
+    const bootstrapAdmin = await login(app, 'junyu', 'Admin123321');
+    const created = await request(app).post('/api/integration/api-keys')
+      .set('Authorization', `Bearer ${bootstrapAdmin}`)
+      .send({ name: '受限授权测试', expiresInDays: 30, purpose: 'external_api', scopes: ['sales.metrics.read'] })
+      .expect(201);
+
+    const permissions = ['api.view', 'api.manage', 'api.salesAmount.field.view', 'api.inventoryValue.field.view'];
+    await db.database.prepare(`INSERT INTO roles (id, label, name, permissions_json, data_json)
+      VALUES ('scope_limited_manager', '受限接口管理员', 'scope_limited_manager', ?, ?::jsonb)`)
+      .run(JSON.stringify(permissions), JSON.stringify({ permissions, visiblePages: ['integration.external-api'], status: '启用' }));
+    await db.database.prepare("UPDATE users SET role_id = 'scope_limited_manager', data_json = data_json || ?::jsonb WHERE id = 'U-ADMIN-01'")
+      .run(JSON.stringify({ roleId: 'scope_limited_manager' }));
+    const limitedManager = await login(app, 'junyu', 'Admin123321');
+
+    await request(app).patch(`/api/integration/api-keys/${created.body.data.id}/scopes`)
+      .set('Authorization', `Bearer ${limitedManager}`)
+      .send({ scopes: ['sales.metrics.read', 'users.read'] })
+      .expect(403)
+      .expect((response) => expect(response.body.error.code).toBe('API_KEY_SCOPE_GRANT_FORBIDDEN'));
+    await request(app).post('/api/integration/api-keys')
+      .set('Authorization', `Bearer ${limitedManager}`)
+      .send({ name: '越权成本密钥', expiresInDays: 30, purpose: 'external_api', scopes: ['costs.read'] })
+      .expect(403)
+      .expect((response) => expect(response.body.error.code).toBe('API_KEY_SCOPE_GRANT_FORBIDDEN'));
   });
 
   it('defaults keys to one year and enforces three active keys per user under concurrent creation', async () => {
@@ -358,6 +455,62 @@ describe('integration API keys and external sales metrics', () => {
       .expect(401);
   });
 
+  it('requires revocation before deleting an active key and keeps its access history', async () => {
+    const app = await setup();
+    const db = app.locals.stagingDatabase as StagingDatabase;
+    const admin = await login(app, 'junyu', 'Admin123321');
+    const created = await request(app)
+      .post('/api/integration/api-keys')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ name: '待删除密钥', expiresInDays: 30, purpose: 'external_api' })
+      .expect(201);
+
+    await request(app)
+      .get('/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-31&granularity=month')
+      .set('X-API-Key', created.body.data.secret)
+      .expect(200);
+    await request(app)
+      .delete(`/api/integration/api-keys/${created.body.data.id}`)
+      .set('Authorization', `Bearer ${admin}`)
+      .expect(409)
+      .expect((response) => expect(response.body.error.code).toBe('API_KEY_MUST_BE_REVOKED'));
+
+    await request(app)
+      .post(`/api/integration/api-keys/${created.body.data.id}/revoke`)
+      .set('Authorization', `Bearer ${admin}`)
+      .expect(200);
+    await request(app)
+      .delete(`/api/integration/api-keys/${created.body.data.id}`)
+      .set('Authorization', `Bearer ${admin}`)
+      .expect(200)
+      .expect((response) => expect(response.body.data).toEqual({ id: created.body.data.id }));
+    await request(app)
+      .post(`/api/integration/api-keys/${created.body.data.id}/revoke`)
+      .set('Authorization', `Bearer ${admin}`)
+      .expect(404)
+      .expect((response) => expect(response.body.error.code).toBe('API_KEY_NOT_FOUND'));
+
+    const listed = await request(app)
+      .get('/api/integration/api-keys?purpose=external_api')
+      .set('Authorization', `Bearer ${admin}`)
+      .expect(200);
+    expect(listed.body.data).not.toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: created.body.data.id })
+    ]));
+    const removed = await db.database.prepare('SELECT status, removed_at, removed_by_user_id FROM integration_api_keys WHERE id = ?')
+      .get(created.body.data.id) as { status: string; removed_at: string | null; removed_by_user_id: string | null };
+    expect(removed).toMatchObject({ status: 'revoked', removed_by_user_id: 'U-ADMIN-01' });
+    expect(removed.removed_at).toBeTruthy();
+
+    const logs = await request(app)
+      .get('/api/integration/api-access-logs?purpose=external_api')
+      .set('Authorization', `Bearer ${admin}`)
+      .expect(200);
+    expect(logs.body.data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ apiKeyId: created.body.data.id, keyName: '待删除密钥' })
+    ]));
+  });
+
   it('keeps the built-in system administrator operational before an existing role receives the new manage permission', async () => {
     const app = await setup();
     const db = app.locals.stagingDatabase as StagingDatabase;
@@ -395,6 +548,19 @@ describe('integration API keys and external sales metrics', () => {
       .set('Authorization', `Bearer ${bootstrapAdmin}`)
       .send({ name: '既有内部凭证', expiresInDays: 30, purpose: 'internal_ai' })
       .expect(201);
+    const removedInternal = await request(app)
+      .post('/api/integration/api-keys')
+      .set('Authorization', `Bearer ${bootstrapAdmin}`)
+      .send({ name: '已删除内部凭证', expiresInDays: 30, purpose: 'internal_ai' })
+      .expect(201);
+    await request(app)
+      .post(`/api/integration/api-keys/${removedInternal.body.data.id}/revoke`)
+      .set('Authorization', `Bearer ${bootstrapAdmin}`)
+      .expect(200);
+    await request(app)
+      .delete(`/api/integration/api-keys/${removedInternal.body.data.id}`)
+      .set('Authorization', `Bearer ${bootstrapAdmin}`)
+      .expect(200);
     const metricsPath = '/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-31&granularity=month';
     await request(app).get(metricsPath).set('X-API-Key', preExistingExternal.body.data.secret).expect(200);
     await request(app).get(metricsPath).set('X-API-Key', preExistingInternal.body.data.secret).expect(200);
@@ -426,6 +592,14 @@ describe('integration API keys and external sales metrics', () => {
       .post(`/api/integration/api-keys/${preExistingInternal.body.data.id}/revoke`)
       .set('Authorization', `Bearer ${operator}`)
       .expect(403);
+    await request(app)
+      .delete(`/api/integration/api-keys/${preExistingInternal.body.data.id}`)
+      .set('Authorization', `Bearer ${operator}`)
+      .expect(403);
+    await request(app)
+      .post(`/api/integration/api-keys/${removedInternal.body.data.id}/revoke`)
+      .set('Authorization', `Bearer ${operator}`)
+      .expect(404);
     const listed = await request(app)
       .get('/api/integration/api-keys')
       .set('Authorization', `Bearer ${operator}`)

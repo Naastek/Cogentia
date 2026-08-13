@@ -59,6 +59,7 @@ export const businessStatusMap: Record<string, StatusSemantic> = {
   月结锁定: 'locked',
   历史只读: 'locked',
   停用: 'disabled',
+  已撤销: 'disabled',
   归档: 'archived',
   已归档: 'archived',
   已失效: 'archived',

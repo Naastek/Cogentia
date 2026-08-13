@@ -1125,6 +1125,38 @@ export async function applyIntegrityConstraints(db: PostgresExecutor) {
 }
 
 async function ensureAdditiveSchema(db: PostgresExecutor) {
+  await db.query(`CREATE TABLE IF NOT EXISTS import_template_versions (
+    id TEXT PRIMARY KEY,
+    template_key TEXT NOT NULL,
+    version_no INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    import_kind TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active',
+    source_filename TEXT NOT NULL,
+    sheet_name TEXT NOT NULL,
+    header_row INTEGER NOT NULL,
+    data_json JSONB NOT NULL,
+    created_by TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT import_template_versions_kind_check CHECK (import_kind IN ('inventory', 'outbound')),
+    CONSTRAINT import_template_versions_status_check CHECK (status IN ('active', 'archived')),
+    CONSTRAINT import_template_versions_version_check CHECK (version_no > 0),
+    CONSTRAINT import_template_versions_header_row_check CHECK (header_row > 0),
+    UNIQUE (template_key, version_no)
+  )`);
+  await db.query(`CREATE TABLE IF NOT EXISTS warehouse_import_template_bindings (
+    warehouse_id TEXT NOT NULL REFERENCES warehouses(id),
+    import_kind TEXT NOT NULL,
+    template_id TEXT NOT NULL REFERENCES import_template_versions(id),
+    binding_version INTEGER NOT NULL DEFAULT 1,
+    updated_by TEXT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT warehouse_import_template_bindings_kind_check CHECK (import_kind IN ('inventory', 'outbound')),
+    CONSTRAINT warehouse_import_template_bindings_version_check CHECK (binding_version > 0),
+    PRIMARY KEY (warehouse_id, import_kind)
+  )`);
+  await db.query('CREATE INDEX IF NOT EXISTS idx_import_template_versions_kind_status ON import_template_versions(import_kind, status, created_at DESC)');
+  await db.query('CREATE INDEX IF NOT EXISTS idx_warehouse_import_template_bindings_template ON warehouse_import_template_bindings(template_id)');
   await db.query(`CREATE TABLE IF NOT EXISTS integration_api_keys (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -1141,9 +1173,15 @@ async function ensureAdditiveSchema(db: PostgresExecutor) {
     revoked_at TIMESTAMPTZ,
     revoked_by_user_id TEXT,
     revoked_by_name TEXT,
+    removed_at TIMESTAMPTZ,
+    removed_by_user_id TEXT,
+    removed_by_name TEXT,
     CONSTRAINT integration_api_keys_status_check CHECK (status IN ('active', 'revoked'))
   )`);
   await db.query("ALTER TABLE integration_api_keys ADD COLUMN IF NOT EXISTS purpose TEXT NOT NULL DEFAULT 'external_api'");
+  await db.query('ALTER TABLE integration_api_keys ADD COLUMN IF NOT EXISTS removed_at TIMESTAMPTZ');
+  await db.query('ALTER TABLE integration_api_keys ADD COLUMN IF NOT EXISTS removed_by_user_id TEXT');
+  await db.query('ALTER TABLE integration_api_keys ADD COLUMN IF NOT EXISTS removed_by_name TEXT');
   await db.query(`CREATE TABLE IF NOT EXISTS integration_api_access_logs (
     id TEXT PRIMARY KEY,
     api_key_id TEXT NOT NULL REFERENCES integration_api_keys(id),

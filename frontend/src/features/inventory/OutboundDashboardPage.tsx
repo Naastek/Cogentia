@@ -106,7 +106,8 @@ const emptySummary: OutboundDashboardSummary = {
   shopsCount: 0,
   warehousesCount: 0,
   latestOutboundDate: '',
-  latestConfirmedAt: ''
+  latestConfirmedAt: '',
+  latestConfirmedBy: ''
 };
 
 const emptyResource: WorkspaceResource = {
@@ -543,7 +544,8 @@ function SummaryBand({ summary, amounts, canViewAmounts, filters }: { summary: O
   const days = inclusiveDayCount(filters.dateFrom, averageTo);
   const items = [
     { label: '日均销量', value: `${formatAverageQuantity(summary.totalQuantity / days)} 件` },
-    { label: '更新时间', value: formatUpdateDate(summary.latestConfirmedAt) }
+    { label: '更新时间', value: formatUpdateDate(summary.latestConfirmedAt) },
+    { label: '更新人', value: summary.latestConfirmedBy || '—' }
   ];
   return (
     <section className="sales-volume__summary" aria-label="销售数据汇总">

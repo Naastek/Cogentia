@@ -1262,6 +1262,15 @@ describe('backend API foundation', () => {
         const admin = await adminToken(app);
         const supplyChainToken = await activatedTokenFor(app, 'liuxiaoyang', 'SupplyChainGoodsInventory123!');
         const salesToken = await activatedTokenFor(app, 'chenbinghong', 'SalesGoodsInventory123!');
+        const goodsImportTemplate = {
+            importTemplate: {
+                templateId: 'IT-INVENTORY-STANDARD-V1',
+                templateBindingVersion: 1,
+                sourceColumns: ['货品编号', '货品名称', '库存数量'],
+                fields: { goodsCode: '货品编号', goodsName: '货品名称', quantity: '库存数量' },
+                override: false
+            }
+        };
         const product = await createSimpleProduct(app, admin, 'GOODS-INV', '货品库存组成产品');
         const firstGoods = await request(app)
             .post('/api/goods')
@@ -1280,12 +1289,12 @@ describe('backend API foundation', () => {
         await request(app)
             .post('/api/inventory/goods-snapshots/preview')
             .set('Authorization', `Bearer ${salesToken}`)
-            .send({ cutoffDate: '2026-07-08', warehouseId: 'WH-AH-CZ', rows: [] })
+            .send({ ...goodsImportTemplate, cutoffDate: '2026-07-08', warehouseId: 'WH-AH-CZ', rows: [] })
             .expect(403);
         await request(app)
             .post('/api/inventory/goods-snapshots/confirm')
             .set('Authorization', `Bearer ${supplyChainToken}`)
-            .send({ cutoffDate: '2026-07-08', warehouseId: 'WH-AH-CZ', rows: [] })
+            .send({ ...goodsImportTemplate, cutoffDate: '2026-07-08', warehouseId: 'WH-AH-CZ', rows: [] })
             .expect(400)
             .expect((response) => {
             expect(response.body.error.code).toBe('EMPTY_INVENTORY_GOODS_ROWS');
@@ -1294,6 +1303,7 @@ describe('backend API foundation', () => {
             .post('/api/inventory/goods-snapshots/preview')
             .set('Authorization', `Bearer ${supplyChainToken}`)
             .send({
+            ...goodsImportTemplate,
             cutoffDate: '2026-07-08',
             warehouseId: 'WH-AH-CZ',
             rows: [
@@ -1314,6 +1324,7 @@ describe('backend API foundation', () => {
             .post('/api/inventory/goods-snapshots/confirm')
             .set('Authorization', `Bearer ${supplyChainToken}`)
             .send({
+            ...goodsImportTemplate,
             cutoffDate: '2026-07-08',
             warehouseId: 'WH-AH-CZ',
             rows: [{ importedGoodsCode: 'GOODS-INV-001', importedGoodsName: '自动匹配货品', quantity: 12 }]
@@ -1326,6 +1337,7 @@ describe('backend API foundation', () => {
             .post('/api/inventory/goods-snapshots/confirm')
             .set('Authorization', `Bearer ${supplyChainToken}`)
             .send({
+            ...goodsImportTemplate,
             cutoffDate: '2026-07-08',
             warehouseId: 'WH-AH-CZ',
             rows: [{ ...preview.body.data.rows[0], cutoffDate: '2026-07-07' }]
@@ -1337,7 +1349,7 @@ describe('backend API foundation', () => {
         await request(app)
             .post('/api/inventory/goods-snapshots/confirm')
             .set('Authorization', `Bearer ${supplyChainToken}`)
-            .send({ cutoffDate: '2026-07-08', warehouseId: 'WH-AH-CZ', rows: preview.body.data.rows })
+            .send({ ...goodsImportTemplate, cutoffDate: '2026-07-08', warehouseId: 'WH-AH-CZ', rows: preview.body.data.rows })
             .expect(400)
             .expect((response) => {
             expect(response.body.error.code).toBe('INVENTORY_UNMATCHED_GOODS');
@@ -1346,6 +1358,7 @@ describe('backend API foundation', () => {
             .post('/api/inventory/goods-snapshots/confirm')
             .set('Authorization', `Bearer ${supplyChainToken}`)
             .send({
+            ...goodsImportTemplate,
             cutoffDate: '2026-07-08',
             warehouseId: 'WH-AH-CZ',
             rows: [
@@ -1360,6 +1373,7 @@ describe('backend API foundation', () => {
             .post('/api/inventory/goods-snapshots/confirm')
             .set('Authorization', `Bearer ${supplyChainToken}`)
             .send({
+            ...goodsImportTemplate,
             cutoffDate: '2026-07-08',
             warehouseId: 'WH-AH-CZ',
             rows: [{ importedGoodsCode: 'NEVER-MATCHED-ZERO', importedGoodsName: '全部跳过', quantity: 0, skip: true }]
@@ -1378,6 +1392,7 @@ describe('backend API foundation', () => {
             .post('/api/inventory/goods-snapshots/confirm')
             .set('Authorization', `Bearer ${supplyChainToken}`)
             .send({
+            ...goodsImportTemplate,
             cutoffDate: '2026-07-08',
             warehouseId: 'WH-AH-CZ',
             rows: [{ ...preview.body.data.rows[1], quantity: 1, skip: true }]
@@ -1390,6 +1405,7 @@ describe('backend API foundation', () => {
             .post('/api/inventory/goods-snapshots/confirm')
             .set('Authorization', `Bearer ${supplyChainToken}`)
             .send({
+            ...goodsImportTemplate,
             cutoffDate: '2026-07-08',
             warehouseId: 'WH-AH-CZ',
             rows: [
@@ -1434,6 +1450,7 @@ describe('backend API foundation', () => {
             .post('/api/inventory/goods-snapshots/confirm')
             .set('Authorization', `Bearer ${supplyChainToken}`)
             .send({
+            ...goodsImportTemplate,
             cutoffDate: '2026-07-08',
             warehouseId: 'WH-AH-CZ',
             rows: [{ goodsId: firstGoods.body.data.goodsId, importedGoodsCode: 'GOODS-INV-001', importedGoodsName: '自动匹配货品', quantity: 3 }]
@@ -1453,6 +1470,7 @@ describe('backend API foundation', () => {
             .post('/api/inventory/goods-snapshots/confirm')
             .set('Authorization', `Bearer ${supplyChainToken}`)
             .send({
+            ...goodsImportTemplate,
             cutoffDate: '2026-07-08',
             warehouseId: 'WH-AH-CZ',
             rows: [{ goodsId: firstGoods.body.data.goodsId, importedGoodsCode: 'GOODS-INV-001', importedGoodsName: '自动匹配货品', quantity: 99 }]
@@ -1471,6 +1489,7 @@ describe('backend API foundation', () => {
             .post('/api/inventory/goods-snapshots/preview')
             .set('Authorization', `Bearer ${supplyChainToken}`)
             .send({
+            ...goodsImportTemplate,
             cutoffDate: '2026-08-08',
             warehouseId: 'WH-AH-CZ',
             rows: [{ goodsCode: 'GOODS-INV-001', goodsName: '已归档零库存货品', quantity: 0 }]

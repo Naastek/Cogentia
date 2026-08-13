@@ -4,8 +4,32 @@ import type { StagingDatabase } from '../../db/connection.js';
 export const SALES_METRICS_READ_SCOPE = 'sales.metrics.read';
 export const INVENTORY_READ_SCOPE = 'inventory.read';
 export const GOODS_SALES_READ_SCOPE = 'goods.sales.read';
-export const EXTERNAL_API_CONTRACT_VERSION = '2026-08-13.2';
+export const USERS_READ_SCOPE = 'users.read';
+export const PRODUCTS_READ_SCOPE = 'products.read';
+export const COSTS_READ_SCOPE = 'costs.read';
+export const GOODS_READ_SCOPE = 'goods.read';
+export const EXTERNAL_API_CONTRACT_VERSION = '2026-08-13.3';
 export const EXTERNAL_API_DISCOVERY_PATH = '/api/external/v1/capabilities';
+
+export type IntegrationApiKeyScopeDefinition = {
+  id: string;
+  label: string;
+  description: string;
+  sensitive: boolean;
+  grantPermissions: string[];
+};
+
+export const integrationApiKeyScopeDefinitions: IntegrationApiKeyScopeDefinition[] = [
+  { id: USERS_READ_SCOPE, label: '用户列表', description: '用户姓名、角色与启用状态；不含账号、邮箱、权限或密码信息。', sensitive: false, grantPermissions: ['system.view'] },
+  { id: PRODUCTS_READ_SCOPE, label: '产品档案', description: '产品编码、名称、规格、分类、负责人和生命周期。', sensitive: false, grantPermissions: ['product.view'] },
+  { id: COSTS_READ_SCOPE, label: '成本版本', description: '产品最新成本版本与成本快照，属于敏感经营数据。', sensitive: true, grantPermissions: ['cost.field.view', 'product.field.view'] },
+  { id: GOODS_READ_SCOPE, label: '货品档案', description: '货品编号、名称、状态和组成产品；不含价格、成本与利润。', sensitive: false, grantPermissions: ['salesUnit.view'] },
+  { id: SALES_METRICS_READ_SCOPE, label: '销售汇总', description: '销售额、销量及日/月趋势；不含订单、客户和利润明细。', sensitive: true, grantPermissions: ['api.salesAmount.field.view'] },
+  { id: INVENTORY_READ_SCOPE, label: '库存与货值', description: '仓库库存数量、成本货值与销售价货值。', sensitive: true, grantPermissions: ['api.inventoryValue.field.view'] },
+  { id: GOODS_SALES_READ_SCOPE, label: '货品销售', description: '按货品、仓库或平台汇总的销量与销售金额。', sensitive: true, grantPermissions: ['api.salesAmount.field.view'] }
+];
+const allowedScopes = new Set(integrationApiKeyScopeDefinitions.map((scope) => scope.id));
+const defaultScopes = [SALES_METRICS_READ_SCOPE, INVENTORY_READ_SCOPE, GOODS_SALES_READ_SCOPE];
 
 export function externalApiContractMeta() {
   return { version: EXTERNAL_API_CONTRACT_VERSION, discoveryPath: EXTERNAL_API_DISCOVERY_PATH };
@@ -17,7 +41,11 @@ export function externalApiCapabilities() {
     refreshPolicy: '读取本接口后缓存；每次业务响应检查 meta.apiContract.version，版本变化时立即重新读取。',
     authentication: { header: 'X-API-Key', alternative: 'Authorization: Bearer <API_KEY>' },
     endpoints: [
-      { path: EXTERNAL_API_DISCOVERY_PATH, purpose: '获取当前 API 使用方法与版本', requiredScope: SALES_METRICS_READ_SCOPE },
+      { path: EXTERNAL_API_DISCOVERY_PATH, purpose: '获取当前 API 使用方法、数据模块与版本', requiredScope: null },
+      { path: '/api/external/v1/users', purpose: '读取脱敏后的用户目录', requiredScope: USERS_READ_SCOPE },
+      { path: '/api/external/v1/products', purpose: '读取产品基础档案', requiredScope: PRODUCTS_READ_SCOPE },
+      { path: '/api/external/v1/costs', purpose: '读取产品最新成本版本', requiredScope: COSTS_READ_SCOPE },
+      { path: '/api/external/v1/goods', purpose: '读取货品基础档案与组成产品', requiredScope: GOODS_READ_SCOPE },
       { path: '/api/external/v1/sales-metrics', purpose: '销售汇总与日/月趋势', requiredScope: SALES_METRICS_READ_SCOPE, requiredQuery: ['dateFrom', 'dateTo', 'granularity'] },
       { path: '/api/external/v1/inventory', purpose: '仓库库存数量与成本/销售价货值', requiredScope: INVENTORY_READ_SCOPE, optionalQuery: ['cutoffDate', 'warehouseId', 'goodsId'], missingValue: '没有配置' },
       {
@@ -115,6 +143,30 @@ function scopesFromJson(value: string) {
   }
 }
 
+function requestedScopes(value: unknown, fallback: string[]) {
+  if (value === undefined) return [...fallback];
+  if (!Array.isArray(value)) {
+    throw new IntegrationApiKeyError(422, 'API_KEY_SCOPES_INVALID', '可读取数据必须是权限范围列表。');
+  }
+  const scopes = Array.from(new Set(value.map(text).filter(Boolean)));
+  if (scopes.length === 0) {
+    throw new IntegrationApiKeyError(422, 'API_KEY_SCOPES_REQUIRED', '请至少选择一个可读取的数据模块。');
+  }
+  const unknown = scopes.filter((scope) => !allowedScopes.has(scope));
+  if (unknown.length > 0) {
+    throw new IntegrationApiKeyError(422, 'API_KEY_SCOPE_UNKNOWN', `存在不支持的权限范围：${unknown.join('、')}。`);
+  }
+  return scopes;
+}
+
+function ensureScopesCanBeGranted(scopes: string[], grantableScopes: readonly string[]) {
+  const grantable = new Set(grantableScopes);
+  const forbidden = scopes.filter((scope) => !grantable.has(scope));
+  if (forbidden.length > 0) {
+    throw new IntegrationApiKeyError(403, 'API_KEY_SCOPE_GRANT_FORBIDDEN', '当前管理员没有授予所选数据模块的字段权限。');
+  }
+}
+
 function publicApiKey(row: ApiKeyRow) {
   return {
     id: row.id,
@@ -150,7 +202,9 @@ function keyPrefixFromSecret(secret: string) {
 
 export async function listIntegrationApiKeys(db: StagingDatabase, purposes?: IntegrationApiKeyPurpose[]) {
   if (purposes?.length === 0) return [];
-  const where = purposes ? `WHERE purpose IN (${purposes.map(() => '?').join(', ')})` : '';
+  const where = purposes
+    ? `WHERE removed_at IS NULL AND purpose IN (${purposes.map(() => '?').join(', ')})`
+    : 'WHERE removed_at IS NULL';
   const rows = await db.database.prepare(`SELECT id, name, purpose, key_prefix, key_hash, scopes_json, status,
       created_by_user_id, created_by_name, created_at, expires_at, last_used_at, revoked_at, revoked_by_name
     FROM integration_api_keys ${where}
@@ -158,10 +212,44 @@ export async function listIntegrationApiKeys(db: StagingDatabase, purposes?: Int
   return rows.map(publicApiKey);
 }
 
+export async function deleteIntegrationApiKey(
+  db: StagingDatabase,
+  apiKeyId: string,
+  actor: IntegrationApiKeyActor
+) {
+  return db.transaction(async () => {
+    const row = await db.database.prepare(`SELECT id, name, purpose, key_prefix, key_hash, scopes_json, status,
+        created_by_user_id, created_by_name, created_at, expires_at, last_used_at, revoked_at, revoked_by_name
+      FROM integration_api_keys WHERE id = ? AND removed_at IS NULL FOR UPDATE`).get(apiKeyId) as ApiKeyRow | undefined;
+    if (!row) {
+      throw new IntegrationApiKeyError(404, 'API_KEY_NOT_FOUND', '找不到这条 API 密钥。');
+    }
+    if (row.status === 'active' && new Date(row.expires_at).getTime() > Date.now()) {
+      throw new IntegrationApiKeyError(409, 'API_KEY_MUST_BE_REVOKED', '有效的 API 密钥必须先撤销，再删除记录。');
+    }
+    await db.database.prepare(`UPDATE integration_api_keys
+      SET status = 'revoked',
+          revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP),
+          revoked_by_user_id = COALESCE(revoked_by_user_id, ?),
+          revoked_by_name = COALESCE(revoked_by_name, ?),
+          removed_at = CURRENT_TIMESTAMP,
+          removed_by_user_id = ?,
+          removed_by_name = ?
+      WHERE id = ?`).run(actor.id, actor.name, actor.id, actor.name, apiKeyId);
+    return publicApiKey({
+      ...row,
+      status: 'revoked',
+      revoked_at: row.revoked_at ?? new Date().toISOString(),
+      revoked_by_name: row.revoked_by_name ?? actor.name
+    });
+  });
+}
+
 export async function createIntegrationApiKey(
   db: StagingDatabase,
   input: Record<string, unknown>,
-  actor: IntegrationApiKeyActor
+  actor: IntegrationApiKeyActor,
+  grantableScopes: readonly string[] = defaultScopes
 ) {
   const name = text(input.name);
   if (name.length < 2 || name.length > 80) {
@@ -182,7 +270,8 @@ export async function createIntegrationApiKey(
   const secret = `${keyPrefix}_${randomSecret}`;
   const id = `APIK-${randomUUID().slice(0, 12).toUpperCase()}`;
   const expiresAt = new Date(Date.now() + expiryDays * 24 * 60 * 60 * 1000).toISOString();
-  const scopes = [SALES_METRICS_READ_SCOPE, INVENTORY_READ_SCOPE, GOODS_SALES_READ_SCOPE];
+  const scopes = requestedScopes(input.scopes, defaultScopes);
+  ensureScopesCanBeGranted(scopes, grantableScopes);
 
   return db.transaction(async (transaction) => {
     await transaction.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`integration-api-keys:user:${actor.id}`]);
@@ -209,6 +298,30 @@ export async function createIntegrationApiKey(
   });
 }
 
+export async function updateIntegrationApiKeyScopes(
+  db: StagingDatabase,
+  apiKeyId: string,
+  input: Record<string, unknown>,
+  grantableScopes: readonly string[]
+) {
+  return db.transaction(async () => {
+    const row = await db.database.prepare(`SELECT id, name, purpose, key_prefix, key_hash, scopes_json, status,
+        created_by_user_id, created_by_name, created_at, expires_at, last_used_at, revoked_at, revoked_by_name
+      FROM integration_api_keys WHERE id = ? AND removed_at IS NULL FOR UPDATE`).get(apiKeyId) as ApiKeyRow | undefined;
+    if (!row) throw new IntegrationApiKeyError(404, 'API_KEY_NOT_FOUND', '找不到这条 API 密钥。');
+    if (row.status !== 'active' || new Date(row.expires_at).getTime() <= Date.now()) {
+      throw new IntegrationApiKeyError(409, 'API_KEY_INACTIVE', '只有仍然有效的 API 密钥可以修改可读取数据。');
+    }
+    const previousScopes = scopesFromJson(row.scopes_json);
+    const nextScopes = requestedScopes(input.scopes, previousScopes);
+    const previousScopeSet = new Set(previousScopes);
+    ensureScopesCanBeGranted(nextScopes.filter((scope) => !previousScopeSet.has(scope)), grantableScopes);
+    await db.database.prepare('UPDATE integration_api_keys SET scopes_json = ? WHERE id = ?')
+      .run(JSON.stringify(nextScopes), apiKeyId);
+    return { apiKey: publicApiKey({ ...row, scopes_json: JSON.stringify(nextScopes) }), previousScopes };
+  });
+}
+
 export async function revokeIntegrationApiKey(
   db: StagingDatabase,
   apiKeyId: string,
@@ -217,7 +330,7 @@ export async function revokeIntegrationApiKey(
   return db.transaction(async () => {
     const row = await db.database.prepare(`SELECT id, name, purpose, key_prefix, key_hash, scopes_json, status,
         created_by_user_id, created_by_name, created_at, expires_at, last_used_at, revoked_at, revoked_by_name
-      FROM integration_api_keys WHERE id = ? FOR UPDATE`).get(apiKeyId) as ApiKeyRow | undefined;
+      FROM integration_api_keys WHERE id = ? AND removed_at IS NULL FOR UPDATE`).get(apiKeyId) as ApiKeyRow | undefined;
     if (!row) {
       throw new IntegrationApiKeyError(404, 'API_KEY_NOT_FOUND', '找不到这条 API 密钥。');
     }
@@ -228,7 +341,7 @@ export async function revokeIntegrationApiKey(
     }
     const updated = await db.database.prepare(`SELECT id, name, purpose, key_prefix, key_hash, scopes_json, status,
         created_by_user_id, created_by_name, created_at, expires_at, last_used_at, revoked_at, revoked_by_name
-      FROM integration_api_keys WHERE id = ?`).get(apiKeyId) as ApiKeyRow;
+      FROM integration_api_keys WHERE id = ? AND removed_at IS NULL`).get(apiKeyId) as ApiKeyRow;
     return publicApiKey(updated);
   });
 }
@@ -238,7 +351,7 @@ export async function authenticateIntegrationApiKey(db: StagingDatabase, secret:
   if (!keyPrefix) return undefined;
   const row = await db.database.prepare(`SELECT id, name, purpose, key_prefix, key_hash, scopes_json, status,
       created_by_user_id, created_by_name, created_at, expires_at, last_used_at, revoked_at, revoked_by_name
-    FROM integration_api_keys WHERE key_prefix = ?`).get(keyPrefix) as ApiKeyRow | undefined;
+    FROM integration_api_keys WHERE key_prefix = ? AND removed_at IS NULL`).get(keyPrefix) as ApiKeyRow | undefined;
   if (!row || row.status !== 'active' || new Date(row.expires_at).getTime() <= Date.now() || !secretMatches(secret, row.key_hash)) {
     return undefined;
   }

@@ -2673,6 +2673,20 @@ describe('app routing', () => {
       { id: 'WH-HN-CZ', code: 'WH-HN-CZ', name: '湖南郴州', status: '停用', region: '华中', type: '自营仓', productCount: 0 },
       { id: 'WH-UNKNOWN', code: 'WH-UNKNOWN', name: '未知状态仓', status: '异常状态', region: '华北', type: '三方仓', productCount: 0 }
     ];
+    const importTemplates = {
+      outbound: [
+        { id: 'IT-OUT-1', templateKey: 'IT-OUT', version: 1, name: '润佳出库模板', kind: 'outbound', status: 'active', sourceFilename: '润佳.xlsx', sheetName: '原档', headerRow: 1, columns: [], fields: {}, amountGranularity: 'line', createdAt: '2026-08-13', createdBy: '系统初始化' },
+        { id: 'IT-OUT-2', templateKey: 'IT-OUT-ALT', version: 1, name: '景发出库模板', kind: 'outbound', status: 'active', sourceFilename: '景发.xlsx', sheetName: '原档', headerRow: 1, columns: [], fields: {}, amountGranularity: 'package', createdAt: '2026-08-13', createdBy: '系统初始化' }
+      ],
+      inventory: [
+        { id: 'IT-INV-1', templateKey: 'IT-INV', version: 1, name: '标准库存模板', kind: 'inventory', status: 'active', sourceFilename: '标准.csv', sheetName: 'CSV', headerRow: 1, columns: [], fields: {}, createdAt: '2026-08-13', createdBy: '系统初始化' },
+        { id: 'IT-INV-2', templateKey: 'IT-INV-ALT', version: 1, name: '三方仓库存模板', kind: 'inventory', status: 'active', sourceFilename: '三方仓.csv', sheetName: 'CSV', headerRow: 1, columns: [], fields: {}, createdAt: '2026-08-13', createdBy: '系统初始化' }
+      ]
+    } as const;
+    let importBindings = {
+      outbound: { warehouseId: 'WH-AH-CZ', kind: 'outbound', templateId: 'IT-OUT-1', bindingVersion: 1, updatedAt: '2026-08-13', updatedBy: '系统初始化', template: importTemplates.outbound[0] },
+      inventory: { warehouseId: 'WH-AH-CZ', kind: 'inventory', templateId: 'IT-INV-1', bindingVersion: 1, updatedAt: '2026-08-13', updatedBy: '系统初始化', template: importTemplates.inventory[0] }
+    };
     let shopFieldRows = [
       {
         sourceShopValue: '润佳旗舰店-库存字段',
@@ -2706,6 +2720,20 @@ describe('app routing', () => {
       const method = init?.method ?? 'GET';
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
       requests.push({ method, url, body });
+      const templateKind = url.endsWith('?kind=outbound') ? 'outbound' : url.endsWith('?kind=inventory') ? 'inventory' : null;
+      if (url.includes('/import-templates?kind=') && method === 'GET' && templateKind) {
+        return jsonResponse({ data: importTemplates[templateKind] });
+      }
+      const bindingMatch = url.match(/\/inventory\/warehouses\/WH-AH-CZ\/import-template-bindings\/(outbound|inventory)$/);
+      if (bindingMatch && method === 'GET') {
+        return jsonResponse({ data: importBindings[bindingMatch[1] as 'outbound' | 'inventory'] });
+      }
+      if (bindingMatch && method === 'PUT') {
+        const kind = bindingMatch[1] as 'outbound' | 'inventory';
+        const template = importTemplates[kind].find((candidate) => candidate.id === body.templateId)!;
+        importBindings = { ...importBindings, [kind]: { ...importBindings[kind], templateId: template.id, template, bindingVersion: importBindings[kind].bindingVersion + 1, updatedBy: '测试管理员' } };
+        return jsonResponse({ data: importBindings[kind] });
+      }
       if (url.endsWith('/inventory/warehouses/WH-AH-CZ/shop-field-values') && method === 'GET') {
         return jsonResponse({ data: shopFieldRows });
       }
@@ -2835,81 +2863,32 @@ describe('app routing', () => {
 
     fireEvent.click(getTableRowByText('滁州润佳'));
     fireEvent.click(screen.getByRole('menuitem', { name: '出库导入设置' }));
-    const importSettingsDialog = await screen.findByRole('dialog', { name: '滁州润佳 · 出库导入设置' });
+    const importSettingsDialog = await screen.findByRole('dialog', { name: '滁州润佳 · 出库模板设置' });
     expect(importSettingsDialog).toHaveClass('ds-overlay-surface--modal-workspace');
-    expect(cssRule('.core-page__modal-shell.core-page__warehouse-import-settings')).toContain('max-height: none');
-    expect(cssRule('.core-page__warehouse-import-settings .core-page__modal-body')).toContain('display: flex');
-    expect(readFileSync('src/features/core/CorePages.css', 'utf8')).toContain(
-      '@media (max-width: 960px) {\n  .core-page__field-mapping-head'
-    );
-    const skuColumnSelect = within(importSettingsDialog).getByRole('combobox', { name: '货品编号对应列名' });
-    const productNameColumnSelect = within(importSettingsDialog).getByRole('combobox', { name: '货品名称对应列名' });
-    const presetSelect = within(importSettingsDialog).getByRole('combobox', { name: '列名预设' });
-    const combinedRegionSelect = within(importSettingsDialog).getByRole('combobox', { name: '合并地域对应列名' });
-    const provinceSelect = within(importSettingsDialog).getByRole('combobox', { name: '收货省份对应列名' });
-    const citySelect = within(importSettingsDialog).getByRole('combobox', { name: '收货城市对应列名' });
-    const districtSelect = within(importSettingsDialog).getByRole('combobox', { name: '收货区县对应列名' });
-    expect(within(importSettingsDialog).queryByRole('textbox', { name: /^货品编号对应列名/ })).not.toBeInTheDocument();
-
-    fireEvent.change(within(importSettingsDialog).getByRole('textbox', { name: '补充仓库表格列名' }), {
-      target: { value: '仓库商品编码' }
-    });
-    fireEvent.click(within(importSettingsDialog).getByRole('button', { name: '添加到下拉选单' }));
-    chooseSelectOption(presetSelect, '郴州景发 · 省市区分列 / 包裹金额');
-    expect(await within(importSettingsDialog).findByText('结构化地域模式')).toBeInTheDocument();
-    expect(provinceSelect).toHaveTextContent('收件人省份');
-    expect(citySelect).toHaveTextContent('收件人城市');
-    expect(districtSelect).toHaveTextContent('收件人区县');
-    expect(combinedRegionSelect).toHaveTextContent('不读取此列');
-    chooseSelectOption(presetSelect, '润佳 · 合并地域 / 行金额');
-    expect(await within(importSettingsDialog).findByText('合并地域模式')).toBeInTheDocument();
-    expect(combinedRegionSelect).toHaveTextContent('收货地区');
-
-    fireEvent.click(productNameColumnSelect);
-    fireEvent.click(screen.getByRole('option', { name: '不读取此列' }));
-    expect(productNameColumnSelect).toHaveTextContent('不读取此列');
-    fireEvent.click(skuColumnSelect);
-    expect(screen.queryByRole('option', { name: '不读取此列' })).not.toBeInTheDocument();
-    expect(screen.getByRole('option', { name: '店铺' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('option', { name: '仓库商品编码' }));
-    const ignoredColumns = importSettingsDialog.querySelector('.core-page__ignored-source-columns');
-    expect(ignoredColumns).toHaveTextContent('仓库');
-    expect(ignoredColumns).toHaveTextContent('货品编号');
-    expect(ignoredColumns).toHaveTextContent('货品名称');
-    expect(ignoredColumns).toHaveTextContent('收货地址');
-    fireEvent.click(within(importSettingsDialog).getByRole('button', { name: '保存出库导入设置' }));
-    await waitFor(() =>
-      expect(requests.find((request) =>
-        request.method === 'PATCH' &&
-        request.url.endsWith('/inventory/warehouses/WH-AH-CZ') &&
-        Boolean((request.body as { outboundImportSettings?: unknown } | undefined)?.outboundImportSettings)
-      )?.body).toMatchObject({
-        outboundImportSettings: {
-          templateType: 'runjia_chuzhou',
-          sheetName: '原档',
-          fields: {
-            productName: '',
-            skuCode: '仓库商品编码',
-            shippingAddress: '收货地区',
-            shippingProvince: '',
-            shippingCity: '',
-            shippingDistrict: ''
-          }
-        }
-      })
-    );
+    expect(within(importSettingsDialog).getByRole('combobox', { name: '出库模板设置默认模板' })).toHaveValue('IT-OUT-1');
+    chooseSelectOption(within(importSettingsDialog).getByRole('combobox', { name: '出库模板设置默认模板' }), '景发出库模板 · V1');
+    fireEvent.click(within(importSettingsDialog).getByRole('button', { name: '更改默认模板' }));
+    const outboundConfirm = await screen.findByRole('dialog', { name: '更改仓库默认模板' });
+    fireEvent.click(within(outboundConfirm).getByRole('button', { name: '确认更改默认模板' }));
+    await waitFor(() => expect(requests).toContainEqual({
+      method: 'PUT',
+      url: 'http://127.0.0.1:8787/api/inventory/warehouses/WH-AH-CZ/import-template-bindings/outbound',
+      body: { templateId: 'IT-OUT-2', expectedVersion: 1 }
+    }));
     expect(await screen.findByText('滁州润佳 的出库导入设置已保存。')).toBeInTheDocument();
 
     fireEvent.click(getTableRowByText('滁州润佳'));
     fireEvent.click(screen.getByRole('menuitem', { name: '库存导入设置' }));
-    const inventorySettingsDialog = await screen.findByRole('dialog', { name: '滁州润佳 · 库存导入设置' });
-    fireEvent.change(within(inventorySettingsDialog).getByRole('textbox', { name: '库存货品编号对应列名' }), { target: { value: '库存编码' } });
-    fireEvent.click(within(inventorySettingsDialog).getByRole('button', { name: '保存库存导入设置' }));
-    await waitFor(() => expect(requests.find((request) =>
-      request.method === 'PATCH' &&
-      request.url.endsWith('/inventory/warehouses/WH-AH-CZ') &&
-      Boolean((request.body as { inventoryImportSettings?: unknown } | undefined)?.inventoryImportSettings)
-    )?.body).toMatchObject({ inventoryImportSettings: { fields: { goodsCode: '库存编码', goodsName: '货品名称', quantity: '库存' } } }));
+    const inventorySettingsDialog = await screen.findByRole('dialog', { name: '滁州润佳 · 库存模板设置' });
+    chooseSelectOption(within(inventorySettingsDialog).getByRole('combobox', { name: '库存模板设置默认模板' }), '三方仓库存模板 · V1');
+    fireEvent.click(within(inventorySettingsDialog).getByRole('button', { name: '更改默认模板' }));
+    const inventoryConfirm = await screen.findByRole('dialog', { name: '更改仓库默认模板' });
+    fireEvent.click(within(inventoryConfirm).getByRole('button', { name: '确认更改默认模板' }));
+    await waitFor(() => expect(requests).toContainEqual({
+      method: 'PUT',
+      url: 'http://127.0.0.1:8787/api/inventory/warehouses/WH-AH-CZ/import-template-bindings/inventory',
+      body: { templateId: 'IT-INV-2', expectedVersion: 1 }
+    }));
 
     fireEvent.click(screen.getByRole('button', { name: '新增仓库' }));
     const createDialog = await screen.findByRole('dialog', { name: '新增仓库' });

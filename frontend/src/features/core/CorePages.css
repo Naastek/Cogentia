@@ -789,6 +789,21 @@
   gap: var(--space-4);
 }
 
+.core-page__integration-scope-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.core-page__integration-scope-list .ds-field {
+  align-content: start;
+  min-width: 0;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-sunken);
+  padding: var(--space-3);
+}
+
 .core-page__integration-review dl {
   display: grid;
   gap: 0;
@@ -1634,6 +1649,10 @@ label.core-page__write-field > span,
   .core-page__integration-review dl > div {
     grid-template-columns: 1fr;
     gap: var(--space-1);
+  }
+
+  .core-page__integration-scope-list {
+    grid-template-columns: 1fr;
   }
 
   .core-page__account-summary {

@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import readExcelFile from 'read-excel-file/browser';
-import { FileUp, PencilLine, Plus } from 'lucide-react';
+import { FileUp, LockKeyhole, PencilLine, Plus, UnlockKeyhole } from 'lucide-react';
 import {
   Button,
   Checkbox,
+  ConfirmDialog,
   DataTable,
   DatePicker,
   FeedbackNotice,
@@ -12,6 +13,13 @@ import {
   StatusBadge,
   type Column
 } from '@ds';
+import {
+  getWarehouseImportTemplateBinding,
+  inspectImportTemplateFile,
+  listImportTemplates,
+  type ImportTemplateRecord,
+  type WarehouseImportTemplateBinding
+} from '../../api/services/importTemplates';
 import {
   confirmGoodsInventorySnapshot,
   previewGoodsInventorySnapshot,
@@ -50,6 +58,13 @@ type GoodsEditorState = {
 };
 
 type InventoryFieldMapping = WarehouseInventoryImportSettings['fields'];
+type InventoryTemplateUsage = {
+  templateId: string;
+  templateBindingVersion?: number;
+  sourceColumns: string[];
+  fields: InventoryFieldMapping;
+  override: boolean;
+};
 
 const codeHeaders = ['货品编号', ['货品', '编码'].join(''), '库存编号', '库存编码', '商品编号', '商品编码'];
 const nameHeaders = ['货品名称', '库存名称', '商品名称', '品名'];
@@ -188,6 +203,12 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
   const [busy, setBusy] = useState<'preview' | 'confirm' | null>(null);
   const [goodsEditor, setGoodsEditor] = useState<GoodsEditorState | null>(null);
   const [goodsSaving, setGoodsSaving] = useState(false);
+  const [templates, setTemplates] = useState<ImportTemplateRecord[]>([]);
+  const [templateBinding, setTemplateBinding] = useState<WarehouseImportTemplateBinding | null>(null);
+  const [selectedTemplateId, setSelectedTemplateId] = useState('');
+  const [templateUnlocked, setTemplateUnlocked] = useState(false);
+  const [unlockConfirmOpen, setUnlockConfirmOpen] = useState(false);
+  const [templateLoading, setTemplateLoading] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -201,12 +222,43 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
     setPreviewRows([]);
     setMessage(null);
     setGoodsEditor(null);
+    setTemplateUnlocked(false);
+    setUnlockConfirmOpen(false);
   }, [cutoffDate, defaultWarehouseId, open]);
+
+  useEffect(() => {
+    if (!open || !warehouseId) {
+      setTemplateBinding(null);
+      setSelectedTemplateId('');
+      return;
+    }
+    let cancelled = false;
+    setTemplateLoading(true);
+    void Promise.all([
+      listImportTemplates('inventory'),
+      getWarehouseImportTemplateBinding(warehouseId, 'inventory')
+    ]).then(([templatesResponse, bindingResponse]) => {
+      if (cancelled) return;
+      setTemplates(templatesResponse.data);
+      setTemplateBinding(bindingResponse.data);
+      setSelectedTemplateId(bindingResponse.data?.templateId ?? '');
+      const mapping = bindingResponse.data?.template.fields;
+      if (mapping?.goodsCode && mapping.goodsName && mapping.quantity) {
+        setFieldMapping({ goodsCode: mapping.goodsCode, goodsName: mapping.goodsName, quantity: mapping.quantity });
+      }
+      setMessage(bindingResponse.data ? null : '该仓库尚未设置库存默认模板，请先到仓库设置中完成模板设置。');
+    }).catch((error) => {
+      if (!cancelled) setMessage(`模板加载失败：${getApiErrorMessage(error, '请稍后重试。')}`);
+    }).finally(() => {
+      if (!cancelled) setTemplateLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [open, warehouseId]);
 
   const warehouseOptions = warehouses
     .filter((warehouse) => warehouse.status !== 'archived' && warehouse.status !== '已归档')
     .map((warehouse) => ({ label: warehouse.name, value: warehouse.id }));
-  const selectedWarehouse = warehouses.find((warehouse) => warehouse.id === warehouseId);
+  const selectedTemplate = templates.find((template) => template.id === selectedTemplateId) ?? templateBinding?.template;
   const fieldOptions = fileHeaders.map((header) => ({ label: header, value: header }));
   const goodsOptions = useMemo(() => goods
     .filter((row) => row.status !== 'archived' && row.status !== '已归档')
@@ -231,7 +283,17 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
     })
     .map(({ row }) => row), [previewRows]);
 
-  async function preview(rows = sourceRows) {
+  function currentTemplateUsage(): InventoryTemplateUsage {
+    return {
+      templateId: selectedTemplateId,
+      ...(selectedTemplateId === templateBinding?.templateId ? { templateBindingVersion: templateBinding.bindingVersion } : {}),
+      sourceColumns: fileHeaders,
+      fields: fieldMapping,
+      override: templateUnlocked
+    };
+  }
+
+  async function preview(rows = sourceRows, importTemplate = currentTemplateUsage()) {
     if (!warehouseId) {
       setMessage('请先选择库存所属仓库。');
       return;
@@ -242,7 +304,7 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
     }
     setBusy('preview');
     try {
-      const response = await previewGoodsInventorySnapshot({ cutoffDate: inventoryDate, warehouseId, rows });
+      const response = await previewGoodsInventorySnapshot({ cutoffDate: inventoryDate, warehouseId, rows, importTemplate });
       const resultRows = Array.isArray(response.data.rows) ? response.data.rows : [];
       setPreviewRows(resultRows.map((row, index) => ({
         ...row,
@@ -268,12 +330,29 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
     setBusy('preview');
     setMessage('正在读取库存文件...');
     try {
+      let activeTemplate = selectedTemplate;
+      let activeBinding = templateBinding;
+      if (!activeTemplate && warehouseId) {
+        const response = await getWarehouseImportTemplateBinding(warehouseId, 'inventory');
+        activeTemplate = response.data?.template;
+        activeBinding = response.data;
+        if (response.data) {
+          setTemplateBinding(response.data);
+          setSelectedTemplateId(response.data.templateId);
+        }
+      }
+      if (!activeTemplate) throw new InventoryFileError('该仓库没有可用的库存模板，请先到仓库设置中配置默认模板。');
+      const inspection = await inspectImportTemplateFile({ kind: 'inventory', file, templateId: activeTemplate.id });
+      const validation = inspection.data.sheets.flatMap((sheet) => sheet.headerCandidates).find((candidate) => candidate.validation)?.validation;
+      if (validation && !validation.valid) {
+        throw new InventoryFileError(`缺少关键列：${validation.missing.map((item) => `“${item.label}”（模板列“${item.expectedColumn}”）`).join('、')}。请补齐后重新上传。`);
+      }
       const rows = await rowsFromFile(file);
       setFileName(file.name);
       setFileRows(rows);
       let parsed;
       try {
-        parsed = normalizedImportRows(rows, selectedWarehouse?.inventoryImportSettings?.fields);
+        parsed = normalizedImportRows(rows, activeTemplate.fields as InventoryFieldMapping);
       } catch (error) {
         if (!(error instanceof InventoryFileError)) throw error;
         const headerRow = rows
@@ -282,7 +361,7 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
           .sort((left, right) => right.filter((cell) => spreadsheetCellText(cell)).length - left.filter((cell) => spreadsheetCellText(cell)).length)[0] ?? [];
         const headers = headerRow.map(spreadsheetCellText).filter(Boolean);
         if (headers.length === 0) throw error;
-        const preferred = selectedWarehouse?.inventoryImportSettings?.fields;
+        const preferred = activeTemplate.fields as InventoryFieldMapping;
         const suggested = (value: string | undefined, aliases: string[]) => value && headers.includes(value)
           ? value
           : aliases.find((alias) => headers.includes(alias)) ?? '';
@@ -294,7 +373,7 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
         });
         setSourceRows([]);
         setPreviewRows([]);
-        setMessage('已读取文件表头，请选择货品编号、货品名称和库存数量对应列。');
+        setMessage(templateUnlocked ? '已读取文件表头，请选择货品编号、货品名称和库存数量对应列。' : '当前文件缺少默认模板要求的关键列；如需临时更换模板，请先解锁。');
         setBusy(null);
         return;
       }
@@ -302,7 +381,13 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
       setFieldMapping(parsed.mapping);
       setSourceRows(parsed.rows);
       setMessage(`已识别 ${parsed.rows.length} 行；库存来源列为“${parsed.sourceQuantityHeader}”。正在匹配货品...`);
-      await preview(parsed.rows);
+      await preview(parsed.rows, {
+        templateId: activeTemplate.id,
+        ...(activeBinding?.templateId === activeTemplate.id ? { templateBindingVersion: activeBinding.bindingVersion } : {}),
+        sourceColumns: parsed.headers,
+        fields: parsed.mapping,
+        override: templateUnlocked
+      });
     } catch (error) {
       setFileName(file.name);
       setSourceRows([]);
@@ -315,18 +400,39 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
   }
 
   async function updateFieldMapping(key: keyof InventoryFieldMapping, value: string) {
+    if (!templateUnlocked) return;
     const nextMapping = { ...fieldMapping, [key]: value };
     setFieldMapping(nextMapping);
     try {
       const parsed = normalizedImportRows(fileRows, nextMapping);
       setSourceRows(parsed.rows);
       setMessage(`已按新的字段对应识别 ${parsed.rows.length} 行，正在重新匹配货品...`);
-      await preview(parsed.rows);
+      await preview(parsed.rows, {
+        templateId: selectedTemplateId,
+        ...(selectedTemplateId === templateBinding?.templateId ? { templateBindingVersion: templateBinding.bindingVersion } : {}),
+        sourceColumns: parsed.headers,
+        fields: parsed.mapping,
+        override: true
+      });
     } catch (error) {
       setSourceRows([]);
       setPreviewRows([]);
       setMessage(`字段对应失败：${error instanceof InventoryFileError ? error.message : getApiErrorMessage(error, '请重新选择对应列。')}`);
     }
+  }
+
+  function changeTemplate(templateId: string) {
+    if (!templateUnlocked) return;
+    const template = templates.find((candidate) => candidate.id === templateId);
+    if (!template) return;
+    setSelectedTemplateId(templateId);
+    setFieldMapping(template.fields as InventoryFieldMapping);
+    setFileName('');
+    setFileRows([]);
+    setFileHeaders([]);
+    setSourceRows([]);
+    setPreviewRows([]);
+    setMessage(`本次导入已切换为“${template.name} V${template.version}”，请重新选择文件。仓库默认模板未改变。`);
   }
 
   function applyGoodsMatch(rowId: string, matched: ProductTableRow) {
@@ -434,7 +540,7 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
     }
     setBusy('confirm');
     try {
-      await confirmGoodsInventorySnapshot({ cutoffDate: inventoryDate, warehouseId, rows: previewRows });
+      await confirmGoodsInventorySnapshot({ cutoffDate: inventoryDate, warehouseId, rows: previewRows, importTemplate: currentTemplateUsage() });
     } catch (error) {
       setMessage(`库存导入失败：${getApiErrorMessage(error, '请检查匹配结果后重试。')}`);
       setBusy(null);
@@ -516,8 +622,10 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
     >
       <div className={`warehouse-inventory-import${previewRows.length === 0 ? ' warehouse-inventory-import--empty' : ''}`}>
         <div className="warehouse-inventory-import__controls">
-          <label className="warehouse-inventory-import__field"><span>仓库</span><Select ariaLabel="库存所属仓库" onValueChange={(value) => { setWarehouseId(value); setFileName(''); setFileRows([]); setFileHeaders([]); setSourceRows([]); setPreviewRows([]); setMessage(null); }} options={warehouseOptions} placeholder="请选择仓库" value={warehouseId} /></label>
+          <label className="warehouse-inventory-import__field"><span>仓库</span><Select ariaLabel="库存所属仓库" onValueChange={(value) => { setWarehouseId(value); setTemplateUnlocked(false); setFileName(''); setFileRows([]); setFileHeaders([]); setSourceRows([]); setPreviewRows([]); setMessage(null); }} options={warehouseOptions} placeholder="请选择仓库" value={warehouseId} /></label>
           <label className="warehouse-inventory-import__field"><span>库存日期</span><DatePicker ariaLabel="库存日期" onValueChange={(value) => { setInventoryDate(value); setPreviewRows([]); }} value={inventoryDate} /></label>
+          <label className="warehouse-inventory-import__field"><span>本次模板</span><Select ariaLabel="库存导入模板" disabled={!templateUnlocked || templateLoading} loading={templateLoading} loadingLabel="加载模板中" onValueChange={changeTemplate} options={templates.map((template) => ({ label: `${template.name} · V${template.version}`, value: template.id }))} placeholder="尚未设置默认模板" value={selectedTemplateId} /></label>
+          <div className="warehouse-inventory-import__field warehouse-inventory-import__file-field"><span>模板状态</span><div className="warehouse-inventory-import__file-control"><StatusBadge label={templateUnlocked ? '本次已解锁' : '默认模板已锁定'} status={templateUnlocked ? 'warning' : 'locked'} size="sm" />{selectedTemplateId ? <Button leadingIcon={templateUnlocked ? <LockKeyhole aria-hidden size={16} /> : <UnlockKeyhole aria-hidden size={16} />} onClick={() => templateUnlocked ? setTemplateUnlocked(false) : setUnlockConfirmOpen(true)} variant="secondary">{templateUnlocked ? '重新锁定' : '解锁本次模板'}</Button> : null}</div></div>
           <input
             accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             aria-label="选择库存文件"
@@ -533,7 +641,7 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
           <div className="warehouse-inventory-import__field warehouse-inventory-import__file-field">
             <span>库存文件</span>
             <div className="warehouse-inventory-import__file-control">
-              <Button disabled={!warehouseId} leadingIcon={<FileUp aria-hidden size={16} />} loading={busy === 'preview'} loadingLabel="正在检查" onClick={() => inputRef.current?.click()} variant="primary">
+              <Button disabled={!warehouseId || !selectedTemplateId || templateLoading} leadingIcon={<FileUp aria-hidden size={16} />} loading={busy === 'preview'} loadingLabel="正在检查" onClick={() => inputRef.current?.click()} variant="primary">
                 选择 CSV / XLSX
               </Button>
               <span className="ds-value ds-value--muted">{fileName || '尚未选择文件'}</span>
@@ -544,11 +652,11 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
           <section aria-label="库存文件字段对应" className="warehouse-inventory-import__field-mapping">
             <div className="warehouse-inventory-import__field-mapping-copy">
               <strong>库存文件字段对应</strong>
-              <span>系统已按该仓库设置识别；如本次文件列名不同，可直接调整。</span>
+              <span>{templateUnlocked ? '本次模板已解锁，可以临时调整字段；不会改变仓库默认模板。' : '系统已按仓库默认模板识别；需要修改时请先解锁确认。'}</span>
             </div>
-            <label className="warehouse-inventory-import__field"><span>货品编号</span><Select ariaLabel="货品编号对应列" onValueChange={(value) => void updateFieldMapping('goodsCode', value)} options={fieldOptions} value={fieldMapping.goodsCode} /></label>
-            <label className="warehouse-inventory-import__field"><span>货品名称</span><Select ariaLabel="货品名称对应列" onValueChange={(value) => void updateFieldMapping('goodsName', value)} options={fieldOptions} value={fieldMapping.goodsName} /></label>
-            <label className="warehouse-inventory-import__field"><span>库存数量</span><Select ariaLabel="库存数量对应列" onValueChange={(value) => void updateFieldMapping('quantity', value)} options={fieldOptions} value={fieldMapping.quantity} /></label>
+            <label className="warehouse-inventory-import__field"><span>货品编号</span><Select ariaLabel="货品编号对应列" disabled={!templateUnlocked} onValueChange={(value) => void updateFieldMapping('goodsCode', value)} options={fieldOptions} value={fieldMapping.goodsCode} /></label>
+            <label className="warehouse-inventory-import__field"><span>货品名称</span><Select ariaLabel="货品名称对应列" disabled={!templateUnlocked} onValueChange={(value) => void updateFieldMapping('goodsName', value)} options={fieldOptions} value={fieldMapping.goodsName} /></label>
+            <label className="warehouse-inventory-import__field"><span>库存数量</span><Select ariaLabel="库存数量对应列" disabled={!templateUnlocked} onValueChange={(value) => void updateFieldMapping('quantity', value)} options={fieldOptions} value={fieldMapping.quantity} /></label>
           </section>
         ) : null}
         <div className="warehouse-inventory-import__notice">
@@ -585,6 +693,24 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
           </div>
         ) : null}
       </Modal>
+      <ConfirmDialog
+        confirmText="确认解锁"
+        description="解锁后可以为本次导入临时更换模板或字段映射；当前文件和检查结果会被清空，仓库默认模板不会改变。"
+        onCancel={() => setUnlockConfirmOpen(false)}
+        onConfirm={() => {
+          setUnlockConfirmOpen(false);
+          setTemplateUnlocked(true);
+          setFileName('');
+          setFileRows([]);
+          setFileHeaders([]);
+          setSourceRows([]);
+          setPreviewRows([]);
+          setMessage('本次模板已解锁，请选择模板后重新上传文件。');
+        }}
+        open={unlockConfirmOpen}
+        risk="normal"
+        title="解锁本次库存模板"
+      />
     </Modal>
   );
 }

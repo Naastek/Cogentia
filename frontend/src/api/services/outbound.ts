@@ -241,6 +241,7 @@ export interface OutboundDashboardSummary extends Record<string, unknown> {
   warehousesCount: number;
   latestOutboundDate: string;
   latestConfirmedAt: string;
+  latestConfirmedBy: string;
 }
 
 export interface SalesDataAmountSummary extends Record<string, unknown> {
@@ -453,6 +454,9 @@ export async function previewOutboundImportFile(input: {
   headerRow?: number;
   fields?: Partial<Record<OutboundImportFieldKey, string>>;
   amountGranularity?: 'line' | 'package';
+  templateId?: string;
+  templateBindingVersion?: number;
+  templateOverride?: boolean;
   workbookFingerprint?: string;
   detectedAmountColumns?: string[];
   file: File;
@@ -472,6 +476,9 @@ export async function previewOutboundImportFile(input: {
   if (input.headerRow) params.set('headerRow', String(input.headerRow));
   if (input.fields && Object.keys(input.fields).length > 0) params.set('fields', JSON.stringify(input.fields));
   if (input.amountGranularity) params.set('amountGranularity', input.amountGranularity);
+  if (input.templateId) params.set('templateId', input.templateId);
+  if (input.templateBindingVersion !== undefined) params.set('templateBindingVersion', String(input.templateBindingVersion));
+  if (input.templateOverride) params.set('templateOverride', 'true');
   if (input.workbookFingerprint) params.set('workbookFingerprint', input.workbookFingerprint);
   if (input.detectedAmountColumns?.length) params.set('detectedAmountColumns', JSON.stringify(input.detectedAmountColumns));
   return apiPostBinary(
@@ -481,10 +488,11 @@ export async function previewOutboundImportFile(input: {
   );
 }
 
-export async function inspectOutboundImportFile(input: { sourceFilename: string; warehouseId?: string; file: File }): Promise<ApiResponse<OutboundWorkbookInspection>> {
+export async function inspectOutboundImportFile(input: { sourceFilename: string; warehouseId?: string; templateId?: string; file: File }): Promise<ApiResponse<OutboundWorkbookInspection>> {
   const body = await fileArrayBuffer(input.file);
   const params = new URLSearchParams({ sourceFilename: input.sourceFilename });
   if (input.warehouseId) params.set('warehouseId', input.warehouseId);
+  if (input.templateId) params.set('templateId', input.templateId);
   return apiPostBinary(`/outbound-import/inspect-file?${params.toString()}`, body, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 }
 

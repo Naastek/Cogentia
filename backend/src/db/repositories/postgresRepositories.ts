@@ -4750,7 +4750,8 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                         cutoffDate,
                         warehouseId,
                         sourceRowCount: normalizedRows.length,
-                        goodsCount: confirmedRows.length
+                        goodsCount: confirmedRows.length,
+                        importTemplate: plainRecord(input.importTemplateSnapshot)
                     });
                 });
                 return await listGoodsInventorySnapshotRows({ cutoffDate, warehouseId });

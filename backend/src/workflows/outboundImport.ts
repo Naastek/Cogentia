@@ -61,6 +61,10 @@ type PreviewValidation = {
     matched: PreviewMatched;
 };
 type ImportMappingSnapshot = {
+    templateId?: string;
+    templateVersion?: number;
+    templateBindingVersion?: number;
+    templateOverride?: boolean;
     sheetName?: string;
     headerRow?: number;
     fields?: Record<string, string>;
@@ -767,6 +771,10 @@ function importMappingSnapshotFromInput(input: Record<string, unknown>): ImportM
     const rawFields = plainRecord(raw.fields);
     const fields = rawFields ? Object.fromEntries(Object.entries(rawFields).map(([key, value]) => [key, text(value)]).filter(([, value]) => value)) : undefined;
     return {
+        ...(text(raw.templateId) ? { templateId: text(raw.templateId) } : {}),
+        ...(Number.isInteger(numberValue(raw.templateVersion)) && Number(raw.templateVersion) > 0 ? { templateVersion: Number(raw.templateVersion) } : {}),
+        ...(Number.isInteger(numberValue(raw.templateBindingVersion)) && Number(raw.templateBindingVersion) > 0 ? { templateBindingVersion: Number(raw.templateBindingVersion) } : {}),
+        ...(typeof raw.templateOverride === 'boolean' ? { templateOverride: raw.templateOverride } : {}),
         ...(text(raw.sheetName) ? { sheetName: text(raw.sheetName) } : {}),
         ...(Number.isInteger(numberValue(raw.headerRow)) && Number(raw.headerRow) > 0 ? { headerRow: Number(raw.headerRow) } : {}),
         ...(fields ? { fields } : {}),
@@ -2940,7 +2948,11 @@ export async function getOutboundDashboardSummary(db: StagingDatabase, query: Re
          COUNT(DISTINCT NULLIF(line.shop_id, '')) AS shops_count,
          COUNT(DISTINCT NULLIF(line.warehouse_id, '')) AS warehouses_count,
          COALESCE(MAX(line.outbound_date), '') AS latest_outbound_date,
-         COALESCE(MAX(batch.posted_at)::text, '') AS latest_confirmed_at
+         COALESCE(MAX(batch.posted_at)::text, '') AS latest_confirmed_at,
+         COALESCE((array_agg(
+           NULLIF(batch.data_json #>> '{summary,postedBy}', '')
+           ORDER BY batch.posted_at DESC NULLS LAST, batch.id DESC
+         ) FILTER (WHERE batch.posted_at IS NOT NULL))[1], '') AS latest_confirmed_by
        FROM warehouse_outbound_lines line
        LEFT JOIN warehouse_outbound_import_batches batch ON batch.id = line.batch_id
        ${sqlFilter.whereSql}`)
@@ -2951,6 +2963,7 @@ export async function getOutboundDashboardSummary(db: StagingDatabase, query: Re
         warehouses_count: number | string;
         latest_outbound_date: string | null;
         latest_confirmed_at: string | null;
+        latest_confirmed_by: string | null;
     };
     return {
         totalQuantity: Number(row.total_quantity),
@@ -2958,7 +2971,8 @@ export async function getOutboundDashboardSummary(db: StagingDatabase, query: Re
         shopsCount: Number(row.shops_count),
         warehousesCount: Number(row.warehouses_count),
         latestOutboundDate: text(row.latest_outbound_date),
-        latestConfirmedAt: text(row.latest_confirmed_at)
+        latestConfirmedAt: text(row.latest_confirmed_at),
+        latestConfirmedBy: text(row.latest_confirmed_by)
     };
 }
 function amountIssueId(type: NonNullable<OutboundDetailAmountState['issueType']>, identity: string) {

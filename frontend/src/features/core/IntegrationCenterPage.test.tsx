@@ -9,6 +9,15 @@ import { integrationSalesMetricsEndpoint } from '../../api/services/integrationA
 const originalFetch = globalThis.fetch;
 const originalClipboard = navigator.clipboard;
 const requestedUrls: string[] = [];
+const scopeCatalog = [
+  { id: 'users.read', label: '用户列表', description: '用户姓名、角色与启用状态。', sensitive: false, grantable: true },
+  { id: 'products.read', label: '产品档案', description: '产品基础档案。', sensitive: false, grantable: true },
+  { id: 'costs.read', label: '成本版本', description: '产品最新成本版本。', sensitive: true, grantable: true },
+  { id: 'goods.read', label: '货品档案', description: '货品基础档案。', sensitive: false, grantable: true },
+  { id: 'sales.metrics.read', label: '销售汇总', description: '销售额和销量。', sensitive: true, grantable: true },
+  { id: 'inventory.read', label: '库存与货值', description: '库存数量与货值。', sensitive: true, grantable: true },
+  { id: 'goods.sales.read', label: '货品销售', description: '货品销售汇总。', sensitive: true, grantable: true }
+];
 
 function jsonResponse(data: unknown, status = 200) {
   return new Response(JSON.stringify({ data }), { headers: { 'Content-Type': 'application/json' }, status });
@@ -21,6 +30,7 @@ describe('IntegrationCenterPage', () => {
     globalThis.fetch = (async (input) => {
       const url = new URL(String(input));
       requestedUrls.push(url.toString());
+      if (url.pathname.endsWith('/integration/api-key-scopes')) return jsonResponse(scopeCatalog);
       if (url.pathname.endsWith('/integration/api-keys')) return jsonResponse([]);
       if (url.pathname.endsWith('/integration/api-access-logs')) return jsonResponse([]);
       return jsonResponse([]);
@@ -51,7 +61,7 @@ describe('IntegrationCenterPage', () => {
     expect(start).toBeEnabled();
     fireEvent.click(start);
     expect(screen.getByText('第 1 步，共 3 步 · 确认数据范围')).toBeInTheDocument();
-    expect(screen.getByText('明确排除')).toBeInTheDocument();
+    expect(screen.getByText('始终排除')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
     expect(screen.getByRole('dialog')).toHaveTextContent('第 2 步，共 3 步 · 创建内部凭证');
     expect(await screen.findByLabelText('AI 工具名称')).toHaveValue('龙虾销售数据读取');
@@ -97,6 +107,7 @@ describe('IntegrationCenterPage', () => {
     setRuntimeUser({ id: 'U-ADMIN', roleId: 'system_admin', name: '管理员', label: '系统管理员', permissions: ['api.view'], source: 'real' });
     globalThis.fetch = (async (input, init) => {
       const url = new URL(String(input));
+      if (url.pathname.endsWith('/integration/api-key-scopes')) return jsonResponse(scopeCatalog);
       if (url.pathname.endsWith('/integration/api-keys') && init?.method === 'POST') {
         return jsonResponse({
           id: 'APIK-PROMPT',
@@ -160,9 +171,10 @@ describe('IntegrationCenterPage', () => {
     setRuntimeUser({ id: 'U-ADMIN', roleId: 'system_admin', name: '管理员', label: '系统管理员', permissions: ['api.view'], source: 'real' });
     globalThis.fetch = (async (input) => {
       const url = new URL(String(input));
+      if (url.pathname.endsWith('/integration/api-key-scopes')) return jsonResponse(scopeCatalog);
       if (url.pathname.endsWith('/integration/api-keys')) return jsonResponse([{
         id: 'APIK-LEGACY', name: '旧销售密钥', purpose: 'external_api', keyPrefix: 'cog_sk_legacy',
-        scopes: ['sales.metrics.read'], status: 'active', createdByUserId: 'U-ADMIN', createdByName: '管理员',
+        scopes: ['sales.metrics.read', 'future.data.read'], status: 'active', createdByUserId: 'U-ADMIN', createdByName: '管理员',
         createdAt: '2026-08-01T00:00:00.000Z', expiresAt: '2027-08-01T00:00:00.000Z', lastUsedAt: null,
         revokedAt: null, revokedByName: null
       }]);
@@ -170,7 +182,102 @@ describe('IntegrationCenterPage', () => {
       return jsonResponse([]);
     }) as typeof fetch;
     render(<ApiKeysPage route={route} />);
-    expect(await screen.findByText('销售汇总（旧密钥，需重建以读取库存与货品销售）')).toBeInTheDocument();
+    expect(await screen.findByText('销售汇总、未识别权限：future.data.read')).toBeInTheDocument();
+  });
+
+  it('explains readable API scopes and deletes a revoked key after confirmation', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'integration-external-api');
+    if (!route) throw new Error('integration-external-api route is missing');
+    setRuntimeUser({ id: 'U-ADMIN', roleId: 'system_admin', name: '管理员', label: '系统管理员', permissions: ['api.view'], source: 'real' });
+    globalThis.fetch = (async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/integration/api-key-scopes')) return jsonResponse(scopeCatalog);
+      if (url.pathname.endsWith('/integration/api-keys/APIK-REVOKED') && init?.method === 'DELETE') {
+        return jsonResponse({ id: 'APIK-REVOKED' });
+      }
+      if (url.pathname.endsWith('/integration/api-keys')) return jsonResponse([{
+        id: 'APIK-REVOKED', name: '已停用接入', purpose: 'external_api', keyPrefix: 'cog_sk_revoked',
+        scopes: ['sales.metrics.read', 'inventory.read', 'goods.sales.read'], status: 'revoked',
+        createdByUserId: 'U-ADMIN', createdByName: '管理员', createdAt: '2026-08-01T00:00:00.000Z',
+        expiresAt: '2027-08-01T00:00:00.000Z', lastUsedAt: null, revokedAt: '2026-08-02T00:00:00.000Z',
+        revokedByName: '管理员'
+      }]);
+      if (url.pathname.endsWith('/integration/api-access-logs')) return jsonResponse([]);
+      return jsonResponse([]);
+    }) as typeof fetch;
+
+    render(<ApiKeysPage route={route} />);
+    expect(await screen.findByText('销售汇总、库存与货值、货品销售（只读）')).toBeInTheDocument();
+    expect(screen.getByText(/系统管理员全局视图/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText('已停用接入'));
+    fireEvent.click(screen.getByRole('button', { name: '删除' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('历史访问记录仍会保留用于审计');
+    fireEvent.click(screen.getByRole('button', { name: '确认删除' }));
+    await waitFor(() => expect(screen.queryByText('已停用接入')).not.toBeInTheDocument());
+    expect(screen.getByText('已停用接入 已从密钥列表删除；历史访问记录仍保留。')).toBeInTheDocument();
+  });
+
+  it('shows every key to a system administrator and edits an active key scope in place', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'integration-external-api');
+    if (!route) throw new Error('integration-external-api route is missing');
+    setRuntimeUser({ id: 'U-ADMIN', roleId: 'system_admin', name: '管理员', label: '系统管理员', permissions: ['api.view'], source: 'real' });
+    const keys = [
+      {
+        id: 'APIK-EXTERNAL-EDIT', name: '外部仓库接入', purpose: 'external_api', keyPrefix: 'cog_sk_external',
+        scopes: ['inventory.read'], status: 'active', createdByUserId: 'U-ADMIN', createdByName: '管理员',
+        createdAt: '2026-08-01T00:00:00.000Z', expiresAt: '2027-08-01T00:00:00.000Z', lastUsedAt: null,
+        revokedAt: null, revokedByName: null
+      },
+      {
+        id: 'APIK-INTERNAL', name: '内部分析接入', purpose: 'internal_ai', keyPrefix: 'cog_sk_internal',
+        scopes: ['sales.metrics.read'], status: 'active', createdByUserId: 'U-ADMIN', createdByName: '管理员',
+        createdAt: '2026-08-01T00:00:00.000Z', expiresAt: '2027-08-01T00:00:00.000Z', lastUsedAt: null,
+        revokedAt: null, revokedByName: null
+      }
+    ];
+    globalThis.fetch = (async (input, init) => {
+      const url = new URL(String(input));
+      requestedUrls.push(url.toString());
+      if (url.pathname.endsWith('/integration/api-key-scopes')) return jsonResponse(scopeCatalog);
+      if (url.pathname.endsWith('/integration/api-keys/APIK-EXTERNAL-EDIT/scopes') && init?.method === 'PATCH') {
+        return jsonResponse({ ...keys[0], scopes: ['products.read', 'inventory.read'] });
+      }
+      if (url.pathname.endsWith('/integration/api-keys')) return jsonResponse(keys);
+      if (url.pathname.endsWith('/integration/api-access-logs')) return jsonResponse([]);
+      return jsonResponse([]);
+    }) as typeof fetch;
+
+    render(<ApiKeysPage route={route} />);
+    expect(await screen.findByRole('heading', { name: '全部 API 密钥' })).toBeInTheDocument();
+    expect(screen.getByText('外部仓库接入')).toBeInTheDocument();
+    expect(screen.getByText('内部分析接入')).toBeInTheDocument();
+    expect(requestedUrls.some((url) => url.includes('/integration/api-keys?purpose='))).toBe(false);
+
+    fireEvent.click(screen.getByText('外部仓库接入'));
+    fireEvent.click(await screen.findByRole('button', { name: '权限' }));
+    expect(await screen.findByRole('dialog', { name: '修改可读取数据' })).toBeInTheDocument();
+    const productsScope = await screen.findByLabelText(/产品档案/);
+    expect(productsScope).not.toBeChecked();
+    fireEvent.click(productsScope);
+    fireEvent.click(screen.getByRole('button', { name: '保存权限' }));
+    expect(await screen.findByText('外部仓库接入 的可读取数据已更新，后续请求立即按新权限执行。')).toBeInTheDocument();
+    expect(screen.getByText('产品档案、库存与货值（只读）')).toBeInTheDocument();
+  });
+
+  it('does not claim an all-key view when a system administrator is restricted to the external API page', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'integration-external-api');
+    if (!route) throw new Error('integration-external-api route is missing');
+    setRuntimeUser({
+      id: 'U-ADMIN', roleId: 'system_admin', name: '受限管理员', label: '系统管理员', permissions: ['api.view'],
+      visiblePages: ['integration.external-api'], source: 'real'
+    });
+    render(<ApiKeysPage route={route} />);
+    await waitFor(() => expect(requestedUrls).toEqual(expect.arrayContaining([
+      expect.stringContaining('/integration/api-keys?purpose=external_api'),
+      expect.stringContaining('/integration/api-access-logs?limit=100&purpose=external_api')
+    ])));
+    expect(screen.getByRole('heading', { name: '对外 API 密钥' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '全部 API 密钥' })).not.toBeInTheDocument();
   });
 
   it('shows service integration instructions instead of an AI prompt for an external API key', async () => {
@@ -179,6 +286,7 @@ describe('IntegrationCenterPage', () => {
     setRuntimeUser({ id: 'U-ADMIN', roleId: 'system_admin', name: '管理员', label: '系统管理员', permissions: ['api.view'], source: 'real' });
     globalThis.fetch = (async (input, init) => {
       const url = new URL(String(input), 'http://127.0.0.1');
+      if (url.pathname.endsWith('/integration/api-key-scopes')) return jsonResponse(scopeCatalog);
       if (url.pathname.endsWith('/integration/api-keys') && init?.method === 'POST') {
         return jsonResponse({
           id: 'APIK-EXTERNAL',

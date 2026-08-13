@@ -185,6 +185,13 @@ export type GoodsInventorySnapshotPayload = {
   cutoffDate: string;
   warehouseId: string;
   rows: Array<Record<string, unknown>>;
+  importTemplate: {
+    templateId: string;
+    templateBindingVersion?: number;
+    sourceColumns: string[];
+    fields: WarehouseInventoryImportSettings['fields'];
+    override: boolean;
+  };
 };
 
 export function listGoodsInventorySnapshots(filters: { cutoffDate?: string; warehouseId?: string } = {}): Promise<ApiResponse<GoodsInventorySnapshotRecord[]>> {
