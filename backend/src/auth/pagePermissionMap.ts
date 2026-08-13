@@ -2,6 +2,7 @@ export const pagePermissionMap = {
   'api.view': ['integration.ai-data-analysis', 'integration.external-api', 'integration.integration-import-templates', 'integration.integration-export-logs'],
   'api.manage': ['integration.ai-data-analysis', 'integration.external-api'],
   'api.salesAmount.field.view': ['integration.ai-data-analysis', 'integration.external-api'],
+  'api.inventoryValue.field.view': ['integration.ai-data-analysis', 'integration.external-api'],
   'integration.view': ['integration.integration-connectors'],
   'integration.manage': ['integration.integration-connectors'],
   'integration.credentials.manage': ['integration.integration-connectors'],
@@ -285,6 +286,10 @@ export const permissionMetadata = {
     label: 'API 销售金额查看',
     description: '允许外部只读 API 返回销售金额汇总；不开放订单、客户、成本或利润明细。'
   },
+  'api.inventoryValue.field.view': {
+    label: 'API 库存货值查看',
+    description: '允许外部只读 API 返回库存成本货值与销售价货值；未配置时只返回“没有配置”。'
+  },
   'integration.view': {
     label: '平台连接查看',
     description: '查看电商平台连接状态、数据能力和同步健康。'
@@ -339,7 +344,7 @@ export const permissionDependencies = {
   'commission.preview': ['performance.view'],
   'user.manage': ['system.view'],
   'role.manage': ['system.view'],
-  'api.manage': ['api.view', 'api.salesAmount.field.view'],
+  'api.manage': ['api.view', 'api.salesAmount.field.view', 'api.inventoryValue.field.view'],
   'integration.manage': ['integration.view'],
   'integration.credentials.manage': ['integration.view', 'integration.manage']
 } as const satisfies Record<string, readonly string[]>;

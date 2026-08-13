@@ -96,7 +96,7 @@ describe('grant integration roles maintenance script', () => {
       expect.arrayContaining(['integration.view', 'integration.manage'])
     );
     expect(JSON.parse(admin.permissions_json)).toEqual(
-      expect.arrayContaining(['integration.view', 'integration.manage', 'integration.credentials.manage', 'api.view', 'api.manage', 'api.salesAmount.field.view'])
+      expect.arrayContaining(['integration.view', 'integration.manage', 'integration.credentials.manage', 'api.view', 'api.manage', 'api.salesAmount.field.view', 'api.inventoryValue.field.view'])
     );
     expect(await afterFirst.database.prepare(
       "SELECT permissions_json, data_json FROM roles WHERE id = 'finance'"
@@ -112,7 +112,8 @@ describe('grant integration roles maintenance script', () => {
       'integration.credentials.manage',
       'api.view',
       'api.manage',
-      'api.salesAmount.field.view'
+      'api.salesAmount.field.view',
+      'api.inventoryValue.field.view'
     ]);
     await afterFirst.close();
 

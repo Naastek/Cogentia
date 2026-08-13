@@ -5673,7 +5673,9 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
     id: apiKey.id,
     name: apiKey.name,
     keyPrefix: `${apiKey.keyPrefix}…`,
-    scope: '销量与销售金额（只读）',
+    scope: apiKey.scopes.includes('inventory.read') && apiKey.scopes.includes('goods.sales.read')
+      ? '库存、货值与货品销售（只读）'
+      : '销售汇总（旧密钥，需重建以读取库存与货品销售）',
     owner: apiKey.createdByName,
     createdAt: formatIntegrationDate(apiKey.createdAt, '—'),
     expiresAt: formatIntegrationDate(apiKey.expiresAt, '—'),
@@ -5757,7 +5759,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
 
   const setupSteps = isInternalAi
     ? [
-        { title: '确认数据范围', description: '仅开放销量、销售金额汇总与趋势。' },
+        { title: '确认数据范围', description: '开放库存货值、货品销售及销售趋势。' },
         { title: '创建内部凭证', description: '设置凭证名称与到期时间。' },
         { title: '复核并创建', description: '确认用途、有效期与只读范围后创建。' }
       ]
@@ -5770,8 +5772,8 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
   return (
     <PageFrame
       description={isInternalAi
-        ? '让龙虾等内部 AI 在最小权限范围内读取经营指标，配置、管理和停用都在这里完成。'
-        : '为外部系统提供稳定、可撤销、可追踪的只读销售指标接口。'}
+        ? '让龙虾等内部 AI 在最小权限范围内读取库存与销售经营数据，配置、管理和停用都在这里完成。'
+        : '为外部系统提供稳定、可撤销、可追踪的只读库存与销售接口。'}
       route={route}
     >
       {message ? <FeedbackNotice tone={feedbackToneForText(message)}>{message}</FeedbackNotice> : null}
@@ -5808,11 +5810,11 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
         <div className="core-page__integration-boundary">
           <div>
             <ShieldCheck aria-hidden size={20} />
-            <span><strong>只读数据边界</strong><small>仅返回销量、销售金额汇总及趋势，不返回订单号、客户、快递、成本或利润。</small></span>
+            <span><strong>只读数据边界</strong><small>返回仓库库存、汇总货值、货品销量与销售金额；不返回订单号、客户、快递、单价或利润。</small></span>
           </div>
           <div>
             <KeyRound aria-hidden size={20} />
-            <span><strong>{isInternalAi ? '内部 AI 用途凭证' : '服务端 API 密钥'}</strong><small>两个模块都调用同一只读指标接口；用途分类用于隔离管理与访问记录。</small></span>
+            <span><strong>{isInternalAi ? '内部 AI 用途凭证' : '服务端 API 密钥'}</strong><small>两个模块使用同一组只读经营接口；用途分类用于隔离管理与访问记录。</small></span>
           </div>
         </div>
       </Section>
@@ -5909,10 +5911,10 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
               <div className="core-page__integration-review">
                 <FeedbackNotice tone="info">该接入固定为只读，不会创建、修改或删除 Cogentia 业务数据。</FeedbackNotice>
                 <dl>
-                  <div><dt>开放数据</dt><dd>销量、销售金额汇总与日/月趋势</dd></div>
-                  <div><dt>明确排除</dt><dd>订单号、客户资料、快递信息、成本、利润</dd></div>
+                  <div><dt>开放数据</dt><dd>仓库库存、汇总货值、货品销量与分类销售金额</dd></div>
+                  <div><dt>明确排除</dt><dd>订单号、客户资料、快递信息、产品单价、成本版本和利润</dd></div>
                   <div><dt>查询限制</dt><dd>单次最多 366 天；每个凭证每分钟最多 120 次</dd></div>
-                  <div><dt>调用接口</dt><dd>GET /api/external/v1/sales-metrics</dd></div>
+                  <div><dt>调用接口</dt><dd>先由 capabilities 自动发现，再调用销售、库存或货品销售接口</dd></div>
                 </dl>
               </div>
             ) : null}
@@ -5967,7 +5969,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
                   <div><dt>调用方</dt><dd>{callerName}</dd></div>
                   <div><dt>名称</dt><dd>{keyName.trim()}</dd></div>
                   <div><dt>有效期</dt><dd>{expiresInDays} 天</dd></div>
-                  <div><dt>权限范围</dt><dd>销量与销售金额只读</dd></div>
+                  <div><dt>权限范围</dt><dd>库存、汇总货值与货品销售只读</dd></div>
                 </dl>
               </div>
             ) : null}

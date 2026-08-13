@@ -121,7 +121,7 @@ export const cogentiaModules: CogentiaModule[] = [
   },
   {
     center: center('integration'),
-    permissions: ['integration.view', 'integration.manage', 'integration.credentials.manage', 'api.view', 'api.manage', 'api.salesAmount.field.view', 'system.view'],
+    permissions: ['integration.view', 'integration.manage', 'integration.credentials.manage', 'api.view', 'api.manage', 'api.salesAmount.field.view', 'api.inventoryValue.field.view', 'system.view'],
     pages: [
       { id: 'integration-connectors', path: '/integration/connectors', title: zhCN.nav.connectors, centerId: 'integration', pageId: 'integration-connectors', type: 'settings', permission: 'integration.view', releaseStatus: 'reserved' },
       { id: 'integration-ai-analysis', path: '/integration/ai-analysis', title: zhCN.nav.aiDataAnalysis, centerId: 'integration', pageId: 'ai-data-analysis', type: 'settings', permission: 'api.view', releaseStatus: 'released' },

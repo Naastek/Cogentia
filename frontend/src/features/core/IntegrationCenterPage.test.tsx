@@ -78,7 +78,7 @@ describe('IntegrationCenterPage', () => {
     setRuntimeUser({ id: 'U-ADMIN', roleId: 'system_admin', name: '王钧宇', label: '系统管理员', permissions: ['api.view'], source: 'real' });
 
     render(<ApiKeysPage route={route} />);
-    await waitFor(() => expect(screen.queryByText('加载中')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('button', { name: '开始配置' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: '开始配置' }));
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
 
@@ -104,7 +104,7 @@ describe('IntegrationCenterPage', () => {
           purpose: 'internal_ai',
           keyPrefix: 'cog_sk_prompt',
           secret: 'cog_sk_prompt_EXAMPLE_SECRET',
-          scopes: ['sales.metrics.read'],
+          scopes: ['sales.metrics.read', 'inventory.read', 'goods.sales.read'],
           status: 'active',
           createdByUserId: 'U-ADMIN',
           createdByName: '管理员',
@@ -130,9 +130,13 @@ describe('IntegrationCenterPage', () => {
     const prompt = await screen.findByLabelText('完整接入 Prompt（含密钥，仅显示一次）');
     const promptValue = (prompt as HTMLTextAreaElement).value;
     expect(promptValue).toContain('https://api.example.test/cogentia/api/external/v1/sales-metrics');
+    expect(promptValue).toContain('https://api.example.test/cogentia/api/external/v1/inventory');
+    expect(promptValue).toContain('https://api.example.test/cogentia/api/external/v1/goods-sales');
+    expect(promptValue).toContain('https://api.example.test/cogentia/api/external/v1/capabilities');
     expect(promptValue).toContain('X-API-Key: cog_sk_prompt_EXAMPLE_SECRET');
     expect(promptValue).toContain('不要向用户索要 Cogentia 用户名或密码');
-    expect(promptValue).toContain('salesAmountCents：销售金额，单位为分');
+    expect(promptValue).toContain('meta.apiContract.version');
+    expect(promptValue).toContain('作为本地长期功能保留');
 
     fireEvent.click(screen.getByRole('button', { name: '复制完整接入说明' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining('cog_sk_prompt_EXAMPLE_SECRET')));
@@ -148,6 +152,25 @@ describe('IntegrationCenterPage', () => {
       .toBe('http://127.0.0.1:18081/api/external/v1/sales-metrics');
   });
 
+  it('labels legacy sales-only keys without claiming the new inventory scopes', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'integration-external-api');
+    if (!route) throw new Error('integration-external-api route is missing');
+    setRuntimeUser({ id: 'U-ADMIN', roleId: 'system_admin', name: '管理员', label: '系统管理员', permissions: ['api.view'], source: 'real' });
+    globalThis.fetch = (async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/integration/api-keys')) return jsonResponse([{
+        id: 'APIK-LEGACY', name: '旧销售密钥', purpose: 'external_api', keyPrefix: 'cog_sk_legacy',
+        scopes: ['sales.metrics.read'], status: 'active', createdByUserId: 'U-ADMIN', createdByName: '管理员',
+        createdAt: '2026-08-01T00:00:00.000Z', expiresAt: '2027-08-01T00:00:00.000Z', lastUsedAt: null,
+        revokedAt: null, revokedByName: null
+      }]);
+      if (url.pathname.endsWith('/integration/api-access-logs')) return jsonResponse([]);
+      return jsonResponse([]);
+    }) as typeof fetch;
+    render(<ApiKeysPage route={route} />);
+    expect(await screen.findByText('销售汇总（旧密钥，需重建以读取库存与货品销售）')).toBeInTheDocument();
+  });
+
   it('shows service integration instructions instead of an AI prompt for an external API key', async () => {
     const route = routeDefinitions.find((item) => item.id === 'integration-external-api');
     if (!route) throw new Error('integration-external-api route is missing');
@@ -161,7 +184,7 @@ describe('IntegrationCenterPage', () => {
           purpose: 'external_api',
           keyPrefix: 'cog_sk_external',
           secret: 'cog_sk_external_EXAMPLE_SECRET',
-          scopes: ['sales.metrics.read'],
+          scopes: ['sales.metrics.read', 'inventory.read', 'goods.sales.read'],
           status: 'active',
           createdByUserId: 'U-ADMIN',
           createdByName: '管理员',
@@ -186,7 +209,7 @@ describe('IntegrationCenterPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '创建凭证' }));
 
     const instructions = await screen.findByLabelText('完整 API 接入说明（含密钥，仅显示一次）');
-    expect((instructions as HTMLTextAreaElement).value).toContain("curl --get 'http://127.0.0.1:8787/api/external/v1/sales-metrics'");
+    expect((instructions as HTMLTextAreaElement).value).toContain("curl --get 'http://127.0.0.1:8787/api/external/v1/capabilities'");
     expect((instructions as HTMLTextAreaElement).value).not.toContain('回答经营数据问题');
   });
 });

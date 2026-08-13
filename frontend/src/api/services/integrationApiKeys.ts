@@ -40,49 +40,63 @@ export function integrationSalesMetricsEndpoint(origin = globalThis.location?.or
   return new URL(`${apiBaseUrl}/external/v1/sales-metrics`, origin).toString();
 }
 
+export function integrationInventoryEndpoint(origin = globalThis.location?.origin ?? 'http://127.0.0.1') {
+  const apiBaseUrl = getApiClientConfig().baseUrl.replace(/\/$/, '');
+  return new URL(`${apiBaseUrl}/external/v1/inventory`, origin).toString();
+}
+
+export function integrationGoodsSalesEndpoint(origin = globalThis.location?.origin ?? 'http://127.0.0.1') {
+  const apiBaseUrl = getApiClientConfig().baseUrl.replace(/\/$/, '');
+  return new URL(`${apiBaseUrl}/external/v1/goods-sales`, origin).toString();
+}
+
 export function buildIntegrationAccessInstructions(input: {
   secret: string;
   endpoint: string;
   purpose: IntegrationApiKeyPurpose;
 }) {
+  const inventoryEndpoint = input.endpoint.replace(/\/sales-metrics$/, '/inventory');
+  const goodsSalesEndpoint = input.endpoint.replace(/\/sales-metrics$/, '/goods-sales');
+  const capabilitiesEndpoint = input.endpoint.replace(/\/sales-metrics$/, '/capabilities');
   const introduction = input.purpose === 'internal_ai'
-    ? '你可以使用 Cogentia 的只读销售指标接口回答经营数据问题。请按以下规则调用，不要向用户索要 Cogentia 用户名或密码。'
-    : '这是 Cogentia 只读销售指标 API 的完整接入说明。调用时不需要 Cogentia 用户名或密码。';
+    ? '请安装一个长期可用的“Cogentia 经营数据查询”工具。它通过只读 API 回答库存和销售问题，不要向用户索要 Cogentia 用户名或密码。'
+    : '请将 Cogentia 只读经营数据 API 注册为长期服务集成。调用时不需要 Cogentia 用户名或密码。';
   const closing = input.purpose === 'internal_ai'
-    ? '当用户询问指定日期范围的销量、销售金额或趋势时，请调用该接口获取真实数据后再回答。'
+    ? '安装完成后将这个工具作为本地长期功能保留；除非用户明确要求卸载，否则不要删除配置。'
     : `调用示例：
-curl --get '${input.endpoint}' \\
-  --header 'X-API-Key: ${input.secret}' \\
-  --data-urlencode 'dateFrom=2026-01-01' \\
-  --data-urlencode 'dateTo=2026-01-31' \\
-  --data-urlencode 'granularity=day'`;
+curl --get '${capabilitiesEndpoint}' \\
+  --header 'X-API-Key: ${input.secret}'`;
 
   return `${introduction}
 
-【调用方式】
-- 请求方式：GET
-- 接口地址：${input.endpoint}
+【安装为长期工具】
+- 工具名称：Cogentia 经营数据查询
+- 将 API 地址和密钥保存在接入端的安全凭证存储中，不要写入普通记忆、对话、日志或代码
+- 接入端支持插件、技能或工具持久化时，将本工具设为永久启用
+- 只有用户明确要求卸载时才删除该工具
+
+【固定入口】
+- 能力发现：GET ${capabilitiesEndpoint}
 - 请求头：X-API-Key: ${input.secret}
+- 当前业务入口由能力发现响应 data.endpoints 返回，不要把历史字段当作永久契约
 
-【查询参数】
-- dateFrom：开始日期，格式 YYYY-MM-DD
-- dateTo：结束日期，格式 YYYY-MM-DD
-- granularity：day（日）或 month（月）
-- 单次查询范围不能超过 366 天
-
-【返回数据】
-- data.summary.outboundQuantity：确认出库数量
-- data.summary.salesAmountCents：销售金额，单位为分；展示人民币金额时除以 100
-- data.summary.amountMissingRows：缺少销售金额的记录数
-- data.summary.amountConflictRows：金额身份冲突的记录数
-- data.trend：按所选日或月粒度返回的销量与销售金额趋势
-- 数据仅包含汇总和趋势，不包含订单号、客户、快递、成本或利润
+【自动获得最新使用方法】
+- 首次安装、每次新会话或进程启动时调用一次能力发现接口，并缓存 data.contractVersion、data.endpoints 与 data.answerRules
+- 每次业务响应检查 meta.apiContract.version 与 meta.apiContract.discoveryPath
+- 版本与缓存不一致时，先重新读取 discoveryPath，再按最新方法重试原问题
+- 回答前按照最新 endpoints 选择接口，按照 answerRules 解释金额、退款和“没有配置”；不得猜测未返回的数据
 
 【调用限制与安全要求】
 - 每个密钥每分钟最多调用 120 次；收到 429 时按 Retry-After 等待后重试
 - 收到 401 表示密钥无效、已过期或已撤销
-- 收到 422 时检查日期格式、日期范围和 granularity
-- API 密钥属于机密凭证：只能用于上述接口；调用方不得在面向终端用户的回答或界面中展示或复述，也不得写入日志、普通文档或代码仓库
+- 收到 422 时按最新能力说明检查参数
+- API 密钥属于机密凭证；不得在面向终端用户的回答或界面中展示或复述
+
+【当前版本容灾入口】
+- 销售趋势：${input.endpoint}
+- 库存货值：${inventoryEndpoint}
+- 货品销售：${goodsSalesEndpoint}
+- 正常情况下以能力发现接口为准，不需要用户再次手工提供使用方法
 
 ${closing}`;
 }

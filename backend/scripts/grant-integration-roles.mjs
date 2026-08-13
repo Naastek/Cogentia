@@ -5,7 +5,7 @@ import pg from 'pg';
 const { Client } = pg;
 const permissionGrants = new Map([
   ['ecommerce_manager', ['integration.view', 'integration.manage']],
-  ['system_admin', ['integration.view', 'integration.manage', 'integration.credentials.manage', 'api.view', 'api.manage', 'api.salesAmount.field.view']]
+  ['system_admin', ['integration.view', 'integration.manage', 'integration.credentials.manage', 'api.view', 'api.manage', 'api.salesAmount.field.view', 'api.inventoryValue.field.view']]
 ]);
 const targetRoleIds = Array.from(permissionGrants.keys()).sort();
 const databaseUrl = process.env.DATABASE_URL;

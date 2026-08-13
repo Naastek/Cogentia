@@ -95,7 +95,8 @@ describe('business access profile API', () => {
     expect(integrationManager.body.data.role.permissions).toEqual(expect.arrayContaining([
       'api.view',
       'api.manage',
-      'api.salesAmount.field.view'
+      'api.salesAmount.field.view',
+      'api.inventoryValue.field.view'
     ]));
 
     await request(app)

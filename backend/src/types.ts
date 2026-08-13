@@ -8,6 +8,7 @@ export interface ApiMeta {
   permissionPageMap?: Record<string, string[]>;
   deletedAliases?: number;
   referenceCounts?: Record<string, number>;
+  apiContract?: { version: string; discoveryPath: string };
 }
 
 export interface ApiResponse<T> {

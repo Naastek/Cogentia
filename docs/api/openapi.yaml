@@ -79,8 +79,8 @@ paths:
         '200': { description: API key metadata list }
         '403': { description: Missing api.view permission }
     post:
-      summary: Create a time-limited read-only sales metrics API key
-      x-required-permission: api.manage (depends on api.salesAmount.field.view)
+      summary: Create a time-limited read-only inventory and sales API key
+      x-required-permission: api.manage (depends on api.salesAmount.field.view and api.inventoryValue.field.view)
       requestBody:
         required: true
         content:
@@ -91,7 +91,7 @@ paths:
               required: [name, expiresInDays, purpose]
               properties:
                 name: { type: string, minLength: 2, maxLength: 80 }
-                expiresInDays: { type: integer, enum: [7, 30, 90] }
+                expiresInDays: { type: integer, enum: [7, 30, 90, 365] }
                 purpose: { type: string, enum: [internal_ai, external_api] }
       responses:
         '201': { description: Created metadata plus the full secret, returned once only }
@@ -152,6 +152,74 @@ paths:
             Retry-After:
               description: Seconds until the caller should retry
               schema: { type: integer, example: 60 }
+  /external/v1/capabilities:
+    get:
+      summary: Discover the current external API contract, endpoints, metric semantics, and answer rules
+      security:
+        - externalBearerAuth: []
+        - externalHeaderAuth: []
+      responses:
+        '200': { description: Versioned self-describing API contract; every business response links back through meta.apiContract }
+        '401': { description: Invalid, expired, or revoked API key }
+        '403': { description: API key lacks the base sales.metrics.read scope }
+        '429': { description: Source or API key rate limit exceeded }
+  /external/v1/inventory:
+    get:
+      summary: Read the latest warehouse inventory quantities and configured aggregate values
+      security:
+        - externalBearerAuth: []
+        - externalHeaderAuth: []
+      parameters:
+        - name: cutoffDate
+          in: query
+          schema: { type: string, format: date }
+          description: Exact snapshot date; omitted means each warehouse's latest snapshot.
+        - name: warehouseId
+          in: query
+          schema: { type: string }
+        - name: goodsId
+          in: query
+          schema: { type: string }
+      responses:
+        '200': { description: Warehouse and item quantities plus costValue and salesPriceValue; unconfigured values return amountCents null and message "没有配置" }
+        '401': { description: Invalid, expired, or revoked API key }
+        '403': { description: API key lacks inventory.read scope }
+        '422': { description: Invalid cutoffDate }
+        '429': { description: Source or API key rate limit exceeded }
+  /external/v1/goods-sales:
+    get:
+      summary: Read formally posted goods sales quantities and amounts, grouped by goods or category
+      security:
+        - externalBearerAuth: []
+        - externalHeaderAuth: []
+      parameters:
+        - name: dateFrom
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: dateTo
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: groupBy
+          in: query
+          schema: { type: string, enum: [goods, platform, shop, shopType, warehouse], default: goods }
+        - name: goodsId
+          in: query
+          schema: { type: string }
+          description: Optional goods filter used before category grouping.
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200': { description: Gross, returned, and net quantities and sales amounts in cents }
+        '401': { description: Invalid, expired, or revoked API key }
+        '403': { description: API key lacks goods.sales.read scope }
+        '422': { description: Invalid dates, range longer than 366 days, or unsupported groupBy }
+        '429': { description: Source or API key rate limit exceeded }
   /ai/status:
     get:
       summary: Read whether backend-only AI analysis is configured

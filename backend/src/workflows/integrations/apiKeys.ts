@@ -2,6 +2,34 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import type { StagingDatabase } from '../../db/connection.js';
 
 export const SALES_METRICS_READ_SCOPE = 'sales.metrics.read';
+export const INVENTORY_READ_SCOPE = 'inventory.read';
+export const GOODS_SALES_READ_SCOPE = 'goods.sales.read';
+export const EXTERNAL_API_CONTRACT_VERSION = '2026-08-13';
+export const EXTERNAL_API_DISCOVERY_PATH = '/api/external/v1/capabilities';
+
+export function externalApiContractMeta() {
+  return { version: EXTERNAL_API_CONTRACT_VERSION, discoveryPath: EXTERNAL_API_DISCOVERY_PATH };
+}
+
+export function externalApiCapabilities() {
+  return {
+    contractVersion: EXTERNAL_API_CONTRACT_VERSION,
+    refreshPolicy: '读取本接口后缓存；每次业务响应检查 meta.apiContract.version，版本变化时立即重新读取。',
+    authentication: { header: 'X-API-Key', alternative: 'Authorization: Bearer <API_KEY>' },
+    endpoints: [
+      { path: EXTERNAL_API_DISCOVERY_PATH, purpose: '获取当前 API 使用方法与版本', requiredScope: SALES_METRICS_READ_SCOPE },
+      { path: '/api/external/v1/sales-metrics', purpose: '销售汇总与日/月趋势', requiredScope: SALES_METRICS_READ_SCOPE, requiredQuery: ['dateFrom', 'dateTo', 'granularity'] },
+      { path: '/api/external/v1/inventory', purpose: '仓库库存数量与成本/销售价货值', requiredScope: INVENTORY_READ_SCOPE, optionalQuery: ['cutoffDate', 'warehouseId', 'goodsId'], missingValue: '没有配置' },
+      { path: '/api/external/v1/goods-sales', purpose: '货品净销量、净销售额及分类查看', requiredScope: GOODS_SALES_READ_SCOPE, requiredQuery: ['dateFrom', 'dateTo'], optionalQuery: ['groupBy', 'goodsId', 'page', 'pageSize'] }
+    ],
+    answerRules: [
+      '金额字段以分为单位，展示人民币时除以 100。',
+      '库存货值 status=not_configured 时回答“没有配置”，不得按 0 处理。',
+      '货品销售默认使用 netQuantity 与 netSalesCents；需要拆分时再展示毛销售与退款。',
+      '不得展示或复述 API 密钥。'
+    ]
+  };
+}
 const allowedExpiryDays = new Set([7, 30, 90, 365]);
 const defaultExpiryDays = 365;
 const activeKeyLimitPerUser = 3;
@@ -144,7 +172,7 @@ export async function createIntegrationApiKey(
   const secret = `${keyPrefix}_${randomSecret}`;
   const id = `APIK-${randomUUID().slice(0, 12).toUpperCase()}`;
   const expiresAt = new Date(Date.now() + expiryDays * 24 * 60 * 60 * 1000).toISOString();
-  const scopes = [SALES_METRICS_READ_SCOPE];
+  const scopes = [SALES_METRICS_READ_SCOPE, INVENTORY_READ_SCOPE, GOODS_SALES_READ_SCOPE];
 
   return db.transaction(async (transaction) => {
     await transaction.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`integration-api-keys:user:${actor.id}`]);

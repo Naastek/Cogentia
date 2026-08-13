@@ -32,7 +32,30 @@ describe('integration API keys and external sales metrics', () => {
     await db.database.prepare("INSERT INTO warehouses (id, name, status, data_json) VALUES ('WH-EXT', '外部接口仓', '启用', '{}')").run();
     await db.database.prepare("INSERT INTO platform_shops (id, channel, platform, shop, status, data_json) VALUES ('SHOP-EXT', '线上', '天猫', '外部接口店', '启用', '{}')").run();
     await db.database.prepare("INSERT INTO products (product_id, product_code, product_name, status, data_json) VALUES ('P-EXT', 'P-EXT', '接口产品', '启用', '{}')").run();
+    await db.database.prepare("INSERT INTO products (product_id, product_code, product_name, status, data_json) VALUES ('P-LEGACY', 'P-LEGACY', '历史组合产品', '启用', '{}')").run();
     await db.database.prepare("INSERT INTO sales_units (id, product_id, sales_unit_code, status, data_json) VALUES ('SU-EXT', 'P-EXT', 'SKU-EXT', '启用', '{\"name\":\"接口货品\"}')").run();
+    await db.database.prepare("INSERT INTO sales_units_optional (id, product_id, sales_unit_code, status, data_json) VALUES ('SU-NO-VALUE', NULL, 'SKU-NO-VALUE', '启用', '{\"name\":\"未配置货品\"}')").run();
+    await db.database.prepare("INSERT INTO sales_units_optional (id, product_id, sales_unit_code, status, data_json) VALUES ('SU-LEGACY', NULL, 'SKU-LEGACY', '启用', ?::jsonb)")
+      .run(JSON.stringify({ name: '历史组合货品', components: [{ productId: 'P-EXT', quantity: 2 }, { productId: 'P-LEGACY', quantity: 1 }] }));
+    await db.database.prepare(`INSERT INTO product_cost_versions
+      (id, product_id, version_no, status, effective_from, data_json)
+      VALUES ('PCV-EXT', 'P-EXT', 'V1', 'active', '2026-08-01', ?::jsonb)`).run(JSON.stringify({ snapshot: { factoryCost: 12.5 } }));
+    await db.database.prepare(`INSERT INTO product_price_versions
+      (id, product_id, version_no, status, effective_from, data_json)
+      VALUES ('PPV-EXT', 'P-EXT', 'V1', 'active', '2026-08-01', ?::jsonb)`).run(JSON.stringify({ snapshot: { standardPrice: 20 } }));
+    await db.database.prepare(`INSERT INTO product_cost_versions
+      (id, product_id, version_no, status, effective_from, data_json)
+      VALUES ('PCV-LEGACY', 'P-LEGACY', 'V1', 'active', '2026-08-01', ?::jsonb)`).run(JSON.stringify({ snapshot: { factoryCost: 5 } }));
+    await db.database.prepare(`INSERT INTO product_price_versions
+      (id, product_id, version_no, status, effective_from, data_json)
+      VALUES ('PPV-LEGACY', 'P-LEGACY', 'V1', 'active', '2026-08-01', ?::jsonb)`).run(JSON.stringify({ snapshot: { standardPrice: 10 } }));
+    await db.database.prepare(`INSERT INTO warehouse_goods_inventory_snapshots
+      (id, cutoff_date, warehouse_id, goods_id, goods_code, goods_name, quantity, status, data_json)
+      VALUES ('WGIS-EXT', '2026-08-10', 'WH-EXT', 'SU-EXT', 'SKU-EXT', '接口货品', 4, 'active', '{}'),
+             ('WGIS-NO-VALUE', '2026-08-10', 'WH-EXT', 'SU-NO-VALUE', 'SKU-NO-VALUE', '未配置货品', 3, 'active', '{}')`).run();
+    await db.database.prepare(`INSERT INTO warehouse_goods_inventory_snapshots
+      (id, cutoff_date, warehouse_id, goods_id, goods_code, goods_name, quantity, status, data_json)
+      VALUES ('WGIS-LEGACY', '2026-08-10', 'WH-EXT', 'SU-LEGACY', 'SKU-LEGACY', '历史组合货品', 2, '有效', '{}')`).run();
     await db.database.prepare(`INSERT INTO warehouse_outbound_import_batches
       (id, warehouse_id, source_filename, template_type, status, row_count, validation_json, data_json)
       VALUES ('OBI-EXT', 'WH-EXT', 'external.xlsx', 'test', 'confirmed', 2, '{}', '{}')`).run();
@@ -50,6 +73,16 @@ describe('integration API keys and external sales metrics', () => {
       sourceAmountField: '销售金额',
       amountGranularity: 'line'
     }));
+    await db.database.prepare(`INSERT INTO staged_sales_orders
+      (id, platform, shop_id, order_no, normalized_order_no, version_no, status, data_json)
+      VALUES ('SSO-EXT', '天猫', 'SHOP-EXT', 'SECRET-ORDER-1', 'secret-order-1', 1, 'posted', ?::jsonb)`).run(JSON.stringify({
+        shopName: '外部接口店', shopTypeSnapshot: 'self_operated', settlementMonth: '2026-08'
+      }));
+    await db.database.prepare(`INSERT INTO posted_sales_lines
+      (id, staged_order_id, sales_unit_id, settlement_month, version_no, status, data_json)
+      VALUES ('PSL-EXT', 'SSO-EXT', 'SU-EXT', '2026-08', 1, 'active', ?::jsonb)`).run(JSON.stringify({
+        quantity: 2, sourceAmountCents: 12000, warehouseId: 'WH-EXT', sourceOutboundLineIds: ['OUT-EXT-1'], shopTypeSnapshot: 'self_operated'
+      }));
     return app;
   }
 
@@ -65,7 +98,7 @@ describe('integration API keys and external sales metrics', () => {
     expect(created.body.data).toMatchObject({
       name: '龙虾销售读取',
       purpose: 'internal_ai',
-      scopes: ['sales.metrics.read'],
+      scopes: ['sales.metrics.read', 'inventory.read', 'goods.sales.read'],
       status: 'active'
     });
     expect(created.body.data.secret).toMatch(/^cog_sk_[A-Za-z0-9_-]{10}_[A-Za-z0-9_-]{32,}$/);
@@ -113,6 +146,77 @@ describe('integration API keys and external sales metrics', () => {
       })
     ]);
     expect(JSON.stringify(logs.body)).not.toContain(created.body.data.secret);
+  });
+
+  it('returns warehouse inventory values and goods-level categorized sales without sensitive order data', async () => {
+    const app = await setup();
+    const db = app.locals.stagingDatabase as StagingDatabase;
+    const admin = await login(app, 'junyu', 'Admin123321');
+    const created = await request(app).post('/api/integration/api-keys')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ name: '库存与货品销售读取', expiresInDays: 30, purpose: 'external_api' })
+      .expect(201);
+    const secret = created.body.data.secret as string;
+
+    const inventory = await request(app).get('/api/external/v1/inventory?warehouseId=WH-EXT')
+      .set('X-API-Key', secret).expect(200);
+    expect(inventory.body.meta.apiContract).toEqual({ version: '2026-08-13', discoveryPath: '/api/external/v1/capabilities' });
+    expect(inventory.body.data.summary).toMatchObject({
+      rowCount: 3,
+      totalQuantity: 9,
+      configuredCostValueCents: 11000,
+      costValueNotConfiguredRows: 1,
+      configuredSalesPriceValueCents: 18000,
+      salesPriceValueNotConfiguredRows: 1
+    });
+    expect(inventory.body.data.rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        warehouse: { id: 'WH-EXT', name: '外部接口仓' },
+        item: { type: 'goods', id: 'SU-EXT', code: 'SKU-EXT', name: '接口货品' },
+        quantity: 4,
+        costValue: { status: 'configured', amountCents: 5000, message: null },
+        salesPriceValue: { status: 'configured', amountCents: 8000, message: null }
+      }),
+      expect.objectContaining({
+        item: expect.objectContaining({ id: 'SU-NO-VALUE' }),
+        costValue: { status: 'not_configured', amountCents: null, message: '没有配置' },
+        salesPriceValue: { status: 'not_configured', amountCents: null, message: '没有配置' }
+      }),
+      expect.objectContaining({
+        item: expect.objectContaining({ id: 'SU-LEGACY' }),
+        quantity: 2,
+        costValue: { status: 'configured', amountCents: 6000, message: null },
+        salesPriceValue: { status: 'configured', amountCents: 10000, message: null }
+      })
+    ]));
+
+    const byGoods = await request(app)
+      .get('/api/external/v1/goods-sales?dateFrom=2026-08-01&dateTo=2026-08-31&groupBy=goods')
+      .set('Authorization', `Bearer ${secret}`).expect(200);
+    expect(byGoods.body.data).toMatchObject({
+      metricBasis: 'formal_posted_sales',
+      groupBy: 'goods',
+      rows: [{ id: 'SU-EXT', code: 'SKU-EXT', name: '接口货品', grossQuantity: 2, netQuantity: 2, grossSalesCents: 12000, netSalesCents: 12000 }]
+    });
+    const byWarehouse = await request(app)
+      .get('/api/external/v1/goods-sales?dateFrom=2026-08-01&dateTo=2026-08-31&groupBy=warehouse&goodsId=SU-EXT')
+      .set('X-API-Key', secret).expect(200);
+    expect(byWarehouse.body.data.rows[0]).toMatchObject({ id: 'WH-EXT', name: '外部接口仓', netQuantity: 2, netSalesCents: 12000 });
+    expect(JSON.stringify({ inventory: inventory.body, goodsSales: byGoods.body })).not.toContain('SECRET-ORDER');
+
+    const capabilities = await request(app).get('/api/external/v1/capabilities').set('X-API-Key', secret).expect(200);
+    expect(capabilities.body.data).toMatchObject({
+      contractVersion: '2026-08-13',
+      endpoints: expect.arrayContaining([
+        expect.objectContaining({ path: '/api/external/v1/inventory', requiredScope: 'inventory.read' }),
+        expect.objectContaining({ path: '/api/external/v1/goods-sales', requiredScope: 'goods.sales.read' })
+      ])
+    });
+
+    await db.database.prepare('UPDATE integration_api_keys SET scopes_json = ? WHERE id = ?')
+      .run(JSON.stringify(['sales.metrics.read']), created.body.data.id);
+    await request(app).get('/api/external/v1/inventory').set('X-API-Key', secret).expect(403)
+      .expect((response) => expect(response.body.error.code).toBe('API_KEY_SCOPE_FORBIDDEN'));
   });
 
   it('defaults keys to one year and enforces three active keys per user under concurrent creation', async () => {
@@ -253,7 +357,7 @@ describe('integration API keys and external sales metrics', () => {
     await request(app).get(metricsPath).set('X-API-Key', preExistingExternal.body.data.secret).expect(200);
     await request(app).get(metricsPath).set('X-API-Key', preExistingInternal.body.data.secret).expect(200);
 
-    const permissions = ['api.view', 'api.manage', 'api.salesAmount.field.view'];
+    const permissions = ['api.view', 'api.manage', 'api.salesAmount.field.view', 'api.inventoryValue.field.view'];
     await db.database.prepare(`INSERT INTO roles (id, label, name, permissions_json, data_json)
       VALUES ('external_api_manager', '对外接口管理员', 'external_api_manager', ?, ?::jsonb)`)
       .run(JSON.stringify(permissions), JSON.stringify({ permissions, visiblePages: ['integration.external-api'], status: '启用' }));

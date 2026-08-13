@@ -12,6 +12,7 @@ export type SalesDashboardDimension = 'platform' | 'shop' | 'shopType' | 'sku' |
 export interface NetSalesDimensionRow extends NetSalesSummary {
     key: string;
     label: string;
+    code?: string;
     dimension: SalesDashboardDimension;
     combination: boolean;
     unitPriceCents?: number | null;
@@ -347,6 +348,7 @@ export async function listNetSalesDimensions(db: StagingDatabase, filters: NetSa
         return {
             key,
             label: group.label,
+            ...(dimension === 'sku' || dimension === 'combination' ? { code: group.lines[0]?.salesUnitCode } : {}),
             dimension,
             combination,
             ...summaryFor(group.lines),

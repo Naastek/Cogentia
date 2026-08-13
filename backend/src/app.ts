@@ -51,10 +51,16 @@ import {
     listIntegrationApiKeys,
     recordIntegrationApiAccess,
     revokeIntegrationApiKey,
+    GOODS_SALES_READ_SCOPE,
+    INVENTORY_READ_SCOPE,
     SALES_METRICS_READ_SCOPE,
+    externalApiCapabilities,
+    externalApiContractMeta,
     type IntegrationApiKeyPurpose
 } from './workflows/integrations/apiKeys.js';
 import { ExternalSalesMetricsError, getExternalSalesMetrics } from './workflows/integrations/externalSalesMetrics.js';
+import { ExternalInventoryError, getExternalInventory } from './workflows/integrations/externalInventory.js';
+import { ExternalGoodsSalesError, getExternalGoodsSales } from './workflows/integrations/externalGoodsSales.js';
 import { AiAnalysisError, runBusinessAnalysis } from './workflows/ai/businessAnalysis.js';
 interface CreateAppOptions {
     repositories?: RepositoryBundle;
@@ -1635,7 +1641,7 @@ export async function createApp(options: CreateAppOptions = {}) {
                 requestId: response.locals.requestId
             });
             response.setHeader('Cache-Control', 'private, max-age=60');
-            sendData(response, metrics);
+            sendData(response, metrics, { apiContract: externalApiContractMeta() });
         }
         catch (error) {
             if (error instanceof ExternalSalesMetricsError) {
@@ -1653,6 +1659,90 @@ export async function createApp(options: CreateAppOptions = {}) {
             throw error;
         }
     });
+    const installExternalReadRoute = (
+        path: string,
+        scope: string,
+        scopeMessage: string,
+        loader: (database: StagingDatabase, query: Record<string, unknown>) => Promise<unknown>,
+        isValidationError: (error: unknown) => error is { code: string; publicMessage: string }
+    ) => {
+        app.get(path, async (request, response) => {
+            const database = requireDatabase(initialized.database, response);
+            if (!database) return;
+            const sourceRateLimit = await consumeIntegrationApiRateLimit(database, {
+                identity: request.ip || 'unknown', bucketKind: 'source', limit: externalApiSourceRateLimitPerMinute
+            });
+            if (!sourceRateLimit.allowed) {
+                response.setHeader('Retry-After', String(sourceRateLimit.retryAfterSeconds));
+                sendError(response, 429, 'EXTERNAL_API_SOURCE_RATE_LIMITED', '该来源调用过于频繁，请稍后重试。');
+                return;
+            }
+            const apiKey = await authenticateIntegrationApiKey(database, externalApiSecret(request));
+            if (!apiKey) {
+                sendError(response, 401, 'INVALID_API_KEY', 'API 密钥无效、已过期或已撤销。');
+                return;
+            }
+            const record = async (statusCode: number) => recordIntegrationApiAccess(database, apiKey, {
+                method: request.method,
+                path: request.path,
+                statusCode,
+                ip: request.ip,
+                userAgent: request.get('user-agent'),
+                requestId: response.locals.requestId
+            });
+            if (!apiKey.scopes.includes(scope)) {
+                await record(403);
+                sendError(response, 403, 'API_KEY_SCOPE_FORBIDDEN', scopeMessage);
+                return;
+            }
+            const apiKeyRateLimit = await consumeIntegrationApiRateLimit(database, {
+                identity: apiKey.id, bucketKind: 'api_key', limit: externalApiRateLimitPerMinute
+            });
+            if (!apiKeyRateLimit.allowed) {
+                await record(429);
+                response.setHeader('Retry-After', String(apiKeyRateLimit.retryAfterSeconds));
+                sendError(response, 429, 'EXTERNAL_API_RATE_LIMITED', '调用过于频繁，请稍后重试。');
+                return;
+            }
+            try {
+                const data = await loader(database, request.query as Record<string, unknown>);
+                await record(200);
+                response.setHeader('Cache-Control', 'private, max-age=60');
+                sendData(response, data, { apiContract: externalApiContractMeta() });
+            } catch (error) {
+                if (isValidationError(error)) {
+                    await record(422);
+                    sendError(response, 422, error.code, error.publicMessage);
+                    return;
+                }
+                throw error;
+            }
+        });
+    };
+    installExternalReadRoute(
+        '/api/external/v1/capabilities',
+        SALES_METRICS_READ_SCOPE,
+        '该密钥没有读取 API 能力说明的授权范围。',
+        async () => externalApiCapabilities(),
+        (error): error is never => {
+            void error;
+            return false;
+        }
+    );
+    installExternalReadRoute(
+        '/api/external/v1/inventory',
+        INVENTORY_READ_SCOPE,
+        '该密钥没有读取库存与货值的授权范围。',
+        getExternalInventory,
+        (error): error is ExternalInventoryError => error instanceof ExternalInventoryError
+    );
+    installExternalReadRoute(
+        '/api/external/v1/goods-sales',
+        GOODS_SALES_READ_SCOPE,
+        '该密钥没有读取货品销售数据的授权范围。',
+        getExternalGoodsSales,
+        (error): error is ExternalGoodsSalesError => error instanceof ExternalGoodsSalesError
+    );
     app.get('/api/ai/status', requireAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view', 'sales.view']), (_request, response) => {
         sendData(response, {
             enabled: Boolean(aiAnalysisConfig.apiKey),
