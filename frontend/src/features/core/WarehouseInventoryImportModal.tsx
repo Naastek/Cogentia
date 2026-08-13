@@ -4,7 +4,6 @@ import { FileUp } from 'lucide-react';
 import {
   Button,
   Checkbox,
-  Combobox,
   DataTable,
   DatePicker,
   FeedbackNotice,
@@ -180,10 +179,11 @@ export function WarehouseInventoryImportModal({ cutoffDate, defaultWarehouseId, 
     .map((warehouse) => ({ label: warehouse.name, value: warehouse.id }));
   const goodsOptions = useMemo(() => goods
     .filter((row) => row.status !== 'archived' && row.status !== '已归档')
-    .map((row) => ({
-      label: `${String(row.goodsName ?? row.name ?? '')} · ${String(row.goodsCode ?? row.salesUnitCode ?? '')}`,
-      value: String(row.goodsCode ?? row.salesUnitCode ?? '')
-    })), [goods]);
+    .map((row) => {
+      const goodsCode = String(row.goodsCode ?? row.salesUnitCode ?? '');
+      const goodsName = String(row.goodsName ?? row.name ?? '');
+      return { label: `${goodsCode} · ${goodsName}`, value: goodsCode };
+    }), [goods]);
   const unresolvedCount = previewRows.filter((row) => !row.skip && !row.goodsId).length;
   const includedCount = previewRows.filter((row) => !row.skip).length;
 
@@ -203,12 +203,15 @@ export function WarehouseInventoryImportModal({ cutoffDate, defaultWarehouseId, 
       setPreviewRows(resultRows.map((row, index) => ({
         ...row,
         previewRowId: `${index}-${row.importedGoodsCode}-${row.importedGoodsName}`,
-        goodsInput: row.goodsCode || row.importedGoodsCode || '',
+        goodsInput: row.goodsId ? row.goodsCode : '',
         matchLabel: matchLabel(row),
-        skip: false
+        skip: Number(row.quantity) === 0
       })));
-      const pending = resultRows.filter((row) => !row.goodsId).length;
-      setMessage(pending > 0 ? `已读取 ${resultRows.length} 行，还有 ${pending} 行需要通过下拉选单匹配。` : `已读取 ${resultRows.length} 行，全部货品已匹配，可确认导入。`);
+      const pending = resultRows.filter((row) => Number(row.quantity) !== 0 && !row.goodsId).length;
+      const skippedZero = resultRows.filter((row) => Number(row.quantity) === 0).length;
+      setMessage(pending > 0
+        ? `已读取 ${resultRows.length} 行；已默认排除 ${skippedZero} 行零库存，还有 ${pending} 行需要通过下拉选单匹配。`
+        : `已读取 ${resultRows.length} 行；已默认排除 ${skippedZero} 行零库存，其余货品已匹配，可确认导入。`);
     } catch (error) {
       setPreviewRows([]);
       setMessage(`库存检查失败：${getApiErrorMessage(error, '请检查文件内容。')}`);
@@ -239,7 +242,7 @@ export function WarehouseInventoryImportModal({ cutoffDate, defaultWarehouseId, 
     const matched = goods.find((row) => String(row.goodsCode ?? row.salesUnitCode ?? '') === value || String(row.goodsId ?? row.salesUnitId ?? '') === value);
     setPreviewRows((current) => current.map((row) => {
       if (row.previewRowId !== rowId) return row;
-      if (!matched) return { ...row, goodsInput: value, goodsId: '', goodsCode: '', goodsName: '', matchStatus: 'unmatched', matchLabel: '待匹配' };
+      if (!matched) return { ...row, goodsInput: '', goodsId: '', goodsCode: '', goodsName: '', matchStatus: 'unmatched', matchLabel: '待匹配' };
       const goodsId = String(matched.goodsId ?? matched.salesUnitId ?? '');
       const goodsCode = String(matched.goodsCode ?? matched.salesUnitCode ?? '');
       const goodsName = String(matched.goodsName ?? matched.name ?? goodsCode);
@@ -287,20 +290,30 @@ export function WarehouseInventoryImportModal({ cutoffDate, defaultWarehouseId, 
   }
 
   const columns: Column<ImportPreviewRow>[] = [
-    { key: 'importedGoodsCode', title: '原货品编号', width: 160 },
-    { key: 'importedGoodsName', title: '原货品名称', width: 220 },
+    { key: 'importedGoodsCode', title: '货品编号\n上传文件', width: 160 },
+    { key: 'importedGoodsName', title: '货品名称\n上传文件', width: 220 },
     { key: 'quantity', title: '库存', type: 'quantity', width: 100 },
     {
       key: 'goodsInput',
-      title: '匹配货品',
+      title: '货品编号\nCogentia',
       width: 300,
-      render: (row) => <Combobox ariaLabel={`${row.importedGoodsCode} 匹配货品`} disabled={row.skip} onChange={(value) => updateGoodsMatch(row.previewRowId, value)} options={goodsOptions} placeholder="搜索货品编号或名称" value={row.goodsInput} />
+      render: (row) => <Select ariaLabel={`${row.importedGoodsCode} 匹配货品`} disabled={row.skip} onValueChange={(value) => updateGoodsMatch(row.previewRowId, value)} options={goodsOptions} placeholder="请选择 Cogentia 货品" value={row.goodsInput} />
     },
     {
       key: 'matchLabel',
       title: '匹配状态',
-      width: 180,
-      render: (row) => <StatusBadge label={row.skip ? '不导入' : row.matchLabel} status={row.skip ? 'disabled' : (!row.goodsId || row.nameMismatch ? 'warning' : 'active')} size="sm" />
+      width: 280,
+      render: (row) => (
+        <div className="warehouse-inventory-import__match-status">
+          <StatusBadge label={row.matchLabel} status={!row.goodsId || row.nameMismatch ? 'warning' : 'active'} size="sm" />
+          {row.goodsId && row.nameMismatch ? (
+            <div className="warehouse-inventory-import__name-comparison">
+              <span><small>仓库里的名称</small>{row.importedGoodsName || '—'}</span>
+              <span><small>系统里的名称</small>{row.goodsName || '—'}</span>
+            </div>
+          ) : null}
+        </div>
+      )
     },
     {
       key: 'skip',
@@ -322,8 +335,8 @@ export function WarehouseInventoryImportModal({ cutoffDate, defaultWarehouseId, 
     >
       <div className="warehouse-inventory-import">
         <div className="warehouse-inventory-import__controls">
-          <label><span>仓库</span><Select ariaLabel="库存所属仓库" onValueChange={(value) => { setWarehouseId(value); setPreviewRows([]); }} options={warehouseOptions} placeholder="请选择仓库" value={warehouseId} /></label>
-          <label><span>库存日期</span><DatePicker ariaLabel="库存日期" onValueChange={(value) => { setInventoryDate(value); setPreviewRows([]); }} value={inventoryDate} /></label>
+          <label className="warehouse-inventory-import__field"><span>仓库</span><Select ariaLabel="库存所属仓库" onValueChange={(value) => { setWarehouseId(value); setPreviewRows([]); }} options={warehouseOptions} placeholder="请选择仓库" value={warehouseId} /></label>
+          <label className="warehouse-inventory-import__field"><span>库存日期</span><DatePicker ariaLabel="库存日期" onValueChange={(value) => { setInventoryDate(value); setPreviewRows([]); }} value={inventoryDate} /></label>
           <input
             accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             aria-label="选择库存文件"
@@ -336,10 +349,15 @@ export function WarehouseInventoryImportModal({ cutoffDate, defaultWarehouseId, 
             ref={inputRef}
             type="file"
           />
-          <Button disabled={!warehouseId} leadingIcon={<FileUp aria-hidden size={16} />} loading={busy === 'preview'} loadingLabel="正在检查" onClick={() => inputRef.current?.click()} variant="secondary">
-            选择 CSV / XLSX
-          </Button>
-          <span className="ds-value ds-value--muted">{fileName || '尚未选择文件'}</span>
+          <div className="warehouse-inventory-import__field warehouse-inventory-import__file-field">
+            <span>库存文件</span>
+            <div className="warehouse-inventory-import__file-control">
+              <Button disabled={!warehouseId} leadingIcon={<FileUp aria-hidden size={16} />} loading={busy === 'preview'} loadingLabel="正在检查" onClick={() => inputRef.current?.click()} variant="primary">
+                选择 CSV / XLSX
+              </Button>
+              <span className="ds-value ds-value--muted">{fileName || '尚未选择文件'}</span>
+            </div>
+          </div>
         </div>
         <div className="warehouse-inventory-import__notice">
           {message ? <FeedbackNotice tone={/失败|缺少|还有|未匹配/.test(message) ? 'warning' : 'info'}>{message}</FeedbackNotice> : null}
