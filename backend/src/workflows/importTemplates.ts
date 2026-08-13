@@ -155,9 +155,13 @@ export function validateImportFieldMapping(kind: ImportTemplateKind, fields: Rec
   }
   if (kind === 'outbound') {
     const hasCombinedRegion = Boolean(text(fields.shippingAddress));
-    const hasStructuredRegion = Boolean(text(fields.shippingProvince) && text(fields.shippingCity));
+    const hasAnyStructuredRegion = Boolean(text(fields.shippingProvince) || text(fields.shippingCity) || text(fields.shippingDistrict));
+    const hasStructuredRegion = Boolean(text(fields.shippingProvince) && text(fields.shippingCity) && text(fields.shippingDistrict));
+    if (hasCombinedRegion && hasAnyStructuredRegion) {
+      throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_REGION_MODE_CONFLICT', '完整地址与省、市、区分列只能选择一种。');
+    }
     if (!hasCombinedRegion && !hasStructuredRegion) {
-      throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_REGION_FIELDS_MISSING', '请匹配“合并地域”，或同时匹配“收货省份”和“收货城市”。');
+      throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_REGION_FIELDS_MISSING', '请选择包含省、市、区的完整地址列，或分别匹配省、市、区三列。');
     }
   }
 }

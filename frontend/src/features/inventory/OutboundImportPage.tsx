@@ -502,7 +502,10 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     ].slice(0, 8);
   }, [fields, selectedHeader]);
   const requiredMappingComplete = requiredImportFields.every((field) => Boolean(fields[field.key]));
-  const regionMappingComplete = Boolean(fields.shippingAddress || (fields.shippingProvince && fields.shippingCity));
+  const hasCombinedRegionMapping = Boolean(fields.shippingAddress);
+  const hasAnyStructuredRegionMapping = Boolean(fields.shippingProvince || fields.shippingCity || fields.shippingDistrict);
+  const hasStructuredRegionMapping = Boolean(fields.shippingProvince && fields.shippingCity && fields.shippingDistrict);
+  const regionMappingComplete = hasCombinedRegionMapping ? !hasAnyStructuredRegionMapping : hasStructuredRegionMapping;
   const hasDuplicateMapping = Object.values(fields).filter(Boolean).some((value, index, values) => values.indexOf(value) !== index);
   const amountMappingComplete = Boolean(fields.salesAmount && amountGranularity);
   const recognitionComplete = Boolean(inspection && selectedHeader && requiredMappingComplete && regionMappingComplete && !hasDuplicateMapping && amountMappingComplete);
@@ -781,7 +784,10 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       const nextRequiredComplete = importFieldDefinitions
         .filter((field) => field.required || (nextSourceIdentityRequired && sourceIdentityFieldKeys.includes(field.key)))
         .every((field) => Boolean(nextFields[field.key]));
-      const nextRegionComplete = Boolean(nextFields.shippingAddress || (nextFields.shippingProvince && nextFields.shippingCity));
+      const nextHasCombinedRegion = Boolean(nextFields.shippingAddress);
+      const nextHasAnyStructuredRegion = Boolean(nextFields.shippingProvince || nextFields.shippingCity || nextFields.shippingDistrict);
+      const nextHasStructuredRegion = Boolean(nextFields.shippingProvince && nextFields.shippingCity && nextFields.shippingDistrict);
+      const nextRegionComplete = nextHasCombinedRegion ? !nextHasAnyStructuredRegion : nextHasStructuredRegion;
       const nextValues = Object.values(nextFields).filter(Boolean);
       const nextDuplicate = nextValues.some((value, index) => nextValues.indexOf(value) !== index);
       const nextAmountComplete = Boolean(nextFields.salesAmount && (activeTemplate?.amountGranularity || firstHeader?.recommendedAmountGranularity));

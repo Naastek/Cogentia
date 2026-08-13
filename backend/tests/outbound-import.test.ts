@@ -1196,6 +1196,8 @@ describe('warehouse outbound import stage 1 backend', () => {
         const selection = await inspectOriginalWorkbook(app, token, 'invalid-mapping.xlsx', 'WH-RUNJIA', readFileSync(runjiaFixture));
         const cases: Array<[unknown, string]> = [
             [{ shopName: '店铺', skuCode: '货品编号', quantity: '货品数量', orderNo: '原始单号' }, '必填字段尚未映射'],
+            [{ shopName: '店铺', skuCode: '货品编号', quantity: '货品数量', orderNo: '原始单号', shippedAt: '发货时间', shippingProvince: '仓库', shippingCity: '收货地区' }, '分别匹配省、市、区列'],
+            [{ shopName: '店铺', skuCode: '货品编号', quantity: '货品数量', orderNo: '原始单号', shippedAt: '发货时间', shippingAddress: '收货地区', shippingProvince: '仓库', shippingCity: '收货地址', shippingDistrict: '收件人' }, '只能选择一种'],
             [{ shopName: '店铺', skuCode: '货品编号', quantity: '店铺', orderNo: '原始单号', shippedAt: '发货时间' }, '不能重复映射'],
             [{ shopName: '不存在的店铺列', skuCode: '货品编号', quantity: '货品数量', orderNo: '原始单号', shippedAt: '发货时间' }, '字段映射不存在于表头'],
             [{ shopName: '店铺', skuCode: '货品编号', quantity: '货品数量', orderNo: '原始单号', shippedAt: '发货时间', unknownSystemField: '货品名称' }, '字段映射格式无效'],

@@ -136,6 +136,31 @@ describe('import template validation', () => {
       })
     );
   });
+
+  it('requires either one complete address column or all three province, city, and district columns', () => {
+    const structuredFields = { ...outboundTemplate().fields };
+    delete structuredFields.shippingAddress;
+    structuredFields.shippingProvince = '省';
+    structuredFields.shippingCity = '市';
+
+    expect(() => validateImportFieldMapping('outbound', structuredFields)).toThrowError(
+      expect.objectContaining<Partial<ImportTemplateError>>({
+        code: 'IMPORT_TEMPLATE_REGION_FIELDS_MISSING',
+        publicMessage: expect.stringMatching(/省、市、区三列/)
+      })
+    );
+
+    structuredFields.shippingDistrict = '区';
+    expect(() => validateImportFieldMapping('outbound', structuredFields)).not.toThrow();
+
+    structuredFields.shippingAddress = '完整地址';
+    expect(() => validateImportFieldMapping('outbound', structuredFields)).toThrowError(
+      expect.objectContaining<Partial<ImportTemplateError>>({
+        code: 'IMPORT_TEMPLATE_REGION_MODE_CONFLICT',
+        publicMessage: expect.stringMatching(/只能选择一种/)
+      })
+    );
+  });
 });
 
 describe('import template API', () => {

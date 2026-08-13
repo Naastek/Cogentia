@@ -390,6 +390,12 @@
     grid-template-columns: 1fr;
     align-items: stretch;
   }
+
+  .core-page__template-meta-grid,
+  .core-page__region-mapping-grid,
+  .core-page__region-mapping-grid--structured {
+    grid-template-columns: 1fr;
+  }
 }
 
 .core-page__row-action-trigger {
@@ -540,6 +546,95 @@
 
 .core-page__warehouse-import-settings .core-page__field-mapping {
   flex: 0 0 auto;
+}
+
+.core-page__template-settings .core-page__modal-body {
+  gap: var(--space-6);
+  padding: var(--space-1) var(--space-2) var(--space-2) 0;
+}
+
+.core-page__template-section,
+.core-page__template-subsection {
+  display: grid;
+  min-width: 0;
+}
+
+.core-page__template-section {
+  gap: var(--space-5);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-card);
+  padding: var(--space-5);
+}
+
+.core-page__template-subsection {
+  gap: var(--space-4);
+}
+
+.core-page__template-subsection + .core-page__template-subsection {
+  border-top: 1px solid var(--color-border-subtle);
+  padding-top: var(--space-6);
+}
+
+.core-page__template-section-header,
+.core-page__template-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.core-page__template-section-header {
+  justify-content: space-between;
+}
+
+.core-page__template-section-header h3,
+.core-page__template-section-header h4 {
+  margin: 0;
+  color: var(--color-text-primary);
+  line-height: var(--line-height-tight);
+}
+
+.core-page__template-section-header h3 {
+  font-size: var(--font-size-lg);
+}
+
+.core-page__template-section-header h4 {
+  font-size: var(--font-size-md);
+}
+
+.core-page__template-section-header > span {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.core-page__template-actions {
+  justify-content: flex-end;
+}
+
+.core-page__template-meta-grid,
+.core-page__region-mapping-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(180px, 1fr));
+  gap: var(--space-4);
+}
+
+.core-page__region-mapping-grid:not(.core-page__region-mapping-grid--structured) {
+  grid-template-columns: minmax(240px, 1fr);
+}
+
+.core-page__mapping-purpose {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.core-page__template-amount-field {
+  max-width: 420px;
+}
+
+.core-page__template-amount-field em {
+  color: var(--color-status-danger-fg);
+  font-style: normal;
 }
 
 .core-page__modal-header,

@@ -4102,7 +4102,14 @@ export async function createApp(options: CreateAppOptions = {}) {
             const parserSelection = selection.fields ? effectiveSelection : { sheetName: effectiveSelection.sheetName, headerRow: effectiveSelection.headerRow };
             parsed = parseOutboundWorkbookBuffer(request.body, sourceFilename, OUTBOUND_WORKBOOK_UPLOAD_LIMITS, importSettings, parserSelection);
             const regionFieldKeys = ['shippingAddress', 'shippingProvince', 'shippingCity', 'shippingDistrict'] as const;
-            if (!regionFieldKeys.some((key) => text(effectiveSelection.fields?.[key]))) {
+            const hasCombinedRegion = Boolean(text(effectiveSelection.fields?.shippingAddress));
+            const hasAnyStructuredRegion = regionFieldKeys.slice(1).some((key) => text(effectiveSelection.fields?.[key]));
+            const hasStructuredRegion = regionFieldKeys.slice(1).every((key) => text(effectiveSelection.fields?.[key]));
+            if (hasCombinedRegion && hasAnyStructuredRegion) {
+                sendError(response, 422, 'OUTBOUND_IMPORT_REGION_MODE_CONFLICT', '完整地址与省、市、区分列只能选择一种。');
+                return;
+            }
+            if (!hasCombinedRegion && !hasStructuredRegion) {
                 sendError(response, 422, 'OUTBOUND_IMPORT_REGION_MAPPING_REQUIRED', '请在仓库导入设置中匹配合并地域列，或分别匹配省、市、区列。');
                 return;
             }
