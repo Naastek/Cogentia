@@ -16,6 +16,7 @@ import {
   confirmGoodsInventorySnapshot,
   previewGoodsInventorySnapshot,
   type GoodsInventorySnapshotRecord,
+  type WarehouseInventoryImportSettings,
   type WarehouseRecord
 } from '../../api/services/inventory';
 import { createGoods, updateGoods, type ProductTableRow } from '../../api/services/products';
@@ -48,9 +49,12 @@ type GoodsEditorState = {
   previewRowId: string;
 };
 
-const codeHeaders = ['货品编号', ['货品', '编码'].join('')];
-const nameHeaders = ['货品名称'];
+type InventoryFieldMapping = WarehouseInventoryImportSettings['fields'];
+
+const codeHeaders = ['货品编号', ['货品', '编码'].join(''), '库存编号', '库存编码', '商品编号', '商品编码'];
+const nameHeaders = ['货品名称', '库存名称', '商品名称', '品名'];
 const quantityHeaders = ['仓储库存', '正品库存', '库存'];
+const defaultFieldMapping: InventoryFieldMapping = { goodsCode: '货品编号', goodsName: '货品名称', quantity: '库存' };
 
 class InventoryFileError extends Error {}
 
@@ -113,10 +117,6 @@ async function rowsFromFile(file: File): Promise<unknown[][]> {
   return first && !Array.isArray(first) && Array.isArray(first.data) ? first.data : workbook as unknown[][];
 }
 
-function headerIndex(headers: string[], candidates: string[]) {
-  return candidates.map((candidate) => headers.indexOf(candidate)).find((index) => index >= 0) ?? -1;
-}
-
 function spreadsheetCellText(value: unknown) {
   const raw = String(value ?? '').trim();
   const formulaText = raw.match(/^="([\s\S]*)"$/);
@@ -134,14 +134,24 @@ function spreadsheetQuantity(value: unknown) {
   return Number(normalized);
 }
 
-function normalizedImportRows(rows: unknown[][]) {
-  const headerRowIndex = rows.findIndex((row) => row.some((cell) => codeHeaders.includes(String(cell ?? '').trim())));
-  if (headerRowIndex < 0) throw new InventoryFileError('缺少“货品编号”列。');
+function normalizedImportRows(rows: unknown[][], preferredMapping?: InventoryFieldMapping) {
+  const preferredHeaders = preferredMapping ? Object.values(preferredMapping).filter(Boolean) : [];
+  const knownHeaders = [...preferredHeaders, ...codeHeaders, ...nameHeaders, ...quantityHeaders];
+  const headerRowIndex = rows.findIndex((row) => row.some((cell) => knownHeaders.includes(spreadsheetCellText(cell))));
+  if (headerRowIndex < 0) throw new InventoryFileError('缺少可识别的库存表头，请在文件中保留列名。');
   const headers = rows[headerRowIndex].map(spreadsheetCellText);
-  const codeIndex = headerIndex(headers, codeHeaders);
-  const nameIndex = headerIndex(headers, nameHeaders);
-  const quantityIndex = headerIndex(headers, quantityHeaders);
-  if (nameIndex < 0 || quantityIndex < 0) throw new InventoryFileError('模板必须包含“货品编号、货品名称、库存”三列。');
+  const chooseHeader = (preferred: string | undefined, candidates: string[]) => preferred && headers.includes(preferred)
+    ? preferred
+    : candidates.find((candidate) => headers.includes(candidate)) ?? '';
+  const mapping: InventoryFieldMapping = {
+    goodsCode: chooseHeader(preferredMapping?.goodsCode, codeHeaders),
+    goodsName: chooseHeader(preferredMapping?.goodsName, nameHeaders),
+    quantity: chooseHeader(preferredMapping?.quantity, quantityHeaders)
+  };
+  const codeIndex = headers.indexOf(mapping.goodsCode);
+  const nameIndex = headers.indexOf(mapping.goodsName);
+  const quantityIndex = headers.indexOf(mapping.quantity);
+  if (codeIndex < 0 || nameIndex < 0 || quantityIndex < 0) throw new InventoryFileError('请为货品编号、货品名称和库存数量选择对应列。');
   const sourceQuantityHeader = headers[quantityIndex];
   const parsed = rows.slice(headerRowIndex + 1).flatMap((row, index) => {
     const goodsCode = spreadsheetCellText(row[codeIndex]);
@@ -155,7 +165,7 @@ function normalizedImportRows(rows: unknown[][]) {
     return [{ importedGoodsCode: goodsCode, importedGoodsName: goodsName, goodsCode, goodsName, quantity }];
   });
   if (parsed.length === 0) throw new InventoryFileError('模板中没有可导入的库存行。');
-  return { rows: parsed, sourceQuantityHeader };
+  return { headers: headers.filter(Boolean), mapping, rows: parsed, sourceQuantityHeader };
 }
 
 function matchLabel(row: GoodsInventorySnapshotRecord) {
@@ -170,6 +180,9 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
   const [inventoryDate, setInventoryDate] = useState(cutoffDate);
   const [fileName, setFileName] = useState('');
   const [sourceRows, setSourceRows] = useState<Array<Record<string, unknown>>>([]);
+  const [fileRows, setFileRows] = useState<unknown[][]>([]);
+  const [fileHeaders, setFileHeaders] = useState<string[]>([]);
+  const [fieldMapping, setFieldMapping] = useState<InventoryFieldMapping>(defaultFieldMapping);
   const [previewRows, setPreviewRows] = useState<ImportPreviewRow[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState<'preview' | 'confirm' | null>(null);
@@ -182,6 +195,9 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
     setInventoryDate(cutoffDate);
     setFileName('');
     setSourceRows([]);
+    setFileRows([]);
+    setFileHeaders([]);
+    setFieldMapping(defaultFieldMapping);
     setPreviewRows([]);
     setMessage(null);
     setGoodsEditor(null);
@@ -190,6 +206,8 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
   const warehouseOptions = warehouses
     .filter((warehouse) => warehouse.status !== 'archived' && warehouse.status !== '已归档')
     .map((warehouse) => ({ label: warehouse.name, value: warehouse.id }));
+  const selectedWarehouse = warehouses.find((warehouse) => warehouse.id === warehouseId);
+  const fieldOptions = fileHeaders.map((header) => ({ label: header, value: header }));
   const goodsOptions = useMemo(() => goods
     .filter((row) => row.status !== 'archived' && row.status !== '已归档')
     .map((row) => {
@@ -250,17 +268,64 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
     setBusy('preview');
     setMessage('正在读取库存文件...');
     try {
-      const parsed = normalizedImportRows(await rowsFromFile(file));
+      const rows = await rowsFromFile(file);
       setFileName(file.name);
+      setFileRows(rows);
+      let parsed;
+      try {
+        parsed = normalizedImportRows(rows, selectedWarehouse?.inventoryImportSettings?.fields);
+      } catch (error) {
+        if (!(error instanceof InventoryFileError)) throw error;
+        const headerRow = rows
+          .slice(0, 20)
+          .filter((row) => row.some((cell) => spreadsheetCellText(cell)))
+          .sort((left, right) => right.filter((cell) => spreadsheetCellText(cell)).length - left.filter((cell) => spreadsheetCellText(cell)).length)[0] ?? [];
+        const headers = headerRow.map(spreadsheetCellText).filter(Boolean);
+        if (headers.length === 0) throw error;
+        const preferred = selectedWarehouse?.inventoryImportSettings?.fields;
+        const suggested = (value: string | undefined, aliases: string[]) => value && headers.includes(value)
+          ? value
+          : aliases.find((alias) => headers.includes(alias)) ?? '';
+        setFileHeaders(headers);
+        setFieldMapping({
+          goodsCode: suggested(preferred?.goodsCode, codeHeaders),
+          goodsName: suggested(preferred?.goodsName, nameHeaders),
+          quantity: suggested(preferred?.quantity, quantityHeaders)
+        });
+        setSourceRows([]);
+        setPreviewRows([]);
+        setMessage('已读取文件表头，请选择货品编号、货品名称和库存数量对应列。');
+        setBusy(null);
+        return;
+      }
+      setFileHeaders(parsed.headers);
+      setFieldMapping(parsed.mapping);
       setSourceRows(parsed.rows);
       setMessage(`已识别 ${parsed.rows.length} 行；库存来源列为“${parsed.sourceQuantityHeader}”。正在匹配货品...`);
       await preview(parsed.rows);
     } catch (error) {
       setFileName(file.name);
       setSourceRows([]);
+      setFileRows([]);
+      setFileHeaders([]);
       setPreviewRows([]);
       setMessage(`文件读取失败：${error instanceof InventoryFileError ? error.message : getApiErrorMessage(error, '请使用 CSV 或 XLSX 文件。')}`);
       setBusy(null);
+    }
+  }
+
+  async function updateFieldMapping(key: keyof InventoryFieldMapping, value: string) {
+    const nextMapping = { ...fieldMapping, [key]: value };
+    setFieldMapping(nextMapping);
+    try {
+      const parsed = normalizedImportRows(fileRows, nextMapping);
+      setSourceRows(parsed.rows);
+      setMessage(`已按新的字段对应识别 ${parsed.rows.length} 行，正在重新匹配货品...`);
+      await preview(parsed.rows);
+    } catch (error) {
+      setSourceRows([]);
+      setPreviewRows([]);
+      setMessage(`字段对应失败：${error instanceof InventoryFileError ? error.message : getApiErrorMessage(error, '请重新选择对应列。')}`);
     }
   }
 
@@ -417,7 +482,7 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
       render: (row) => row.goodsId ? (
         <div className="warehouse-inventory-import__system-name">
           <span>{row.goodsName || '—'}</span>
-          {canEditGoods ? <Button aria-label={`修改 ${row.goodsCode} 货品名称`} leadingIcon={<PencilLine aria-hidden size={14} />} onClick={() => openEditGoods(row)} variant="ghost">修改</Button> : null}
+          {canEditGoods ? <Button aria-label={`编辑 Cogentia 货品名称 ${row.goodsCode}`} leadingIcon={<PencilLine aria-hidden size={14} />} onClick={() => openEditGoods(row)} variant="ghost">编辑名称</Button> : null}
         </div>
       ) : <span className="ds-value ds-value--muted">待匹配</span>
     },
@@ -446,12 +511,12 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
       description="上传包含货品编号、货品名称、库存的 CSV 或 XLSX。系统先自动匹配，任何一行都可以通过下拉选单重新指定货品。"
       onOpenChange={(nextOpen) => busy === null && onOpenChange(nextOpen)}
       open={open}
-      size="workspace"
+      size={previewRows.length > 0 ? 'workspace' : 'md'}
       title="导入仓库库存"
     >
-      <div className="warehouse-inventory-import">
+      <div className={`warehouse-inventory-import${previewRows.length === 0 ? ' warehouse-inventory-import--empty' : ''}`}>
         <div className="warehouse-inventory-import__controls">
-          <label className="warehouse-inventory-import__field"><span>仓库</span><Select ariaLabel="库存所属仓库" onValueChange={(value) => { setWarehouseId(value); setPreviewRows([]); }} options={warehouseOptions} placeholder="请选择仓库" value={warehouseId} /></label>
+          <label className="warehouse-inventory-import__field"><span>仓库</span><Select ariaLabel="库存所属仓库" onValueChange={(value) => { setWarehouseId(value); setFileName(''); setFileRows([]); setFileHeaders([]); setSourceRows([]); setPreviewRows([]); setMessage(null); }} options={warehouseOptions} placeholder="请选择仓库" value={warehouseId} /></label>
           <label className="warehouse-inventory-import__field"><span>库存日期</span><DatePicker ariaLabel="库存日期" onValueChange={(value) => { setInventoryDate(value); setPreviewRows([]); }} value={inventoryDate} /></label>
           <input
             accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -475,14 +540,25 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
             </div>
           </div>
         </div>
+        {fileHeaders.length > 0 ? (
+          <section aria-label="库存文件字段对应" className="warehouse-inventory-import__field-mapping">
+            <div className="warehouse-inventory-import__field-mapping-copy">
+              <strong>库存文件字段对应</strong>
+              <span>系统已按该仓库设置识别；如本次文件列名不同，可直接调整。</span>
+            </div>
+            <label className="warehouse-inventory-import__field"><span>货品编号</span><Select ariaLabel="货品编号对应列" onValueChange={(value) => void updateFieldMapping('goodsCode', value)} options={fieldOptions} value={fieldMapping.goodsCode} /></label>
+            <label className="warehouse-inventory-import__field"><span>货品名称</span><Select ariaLabel="货品名称对应列" onValueChange={(value) => void updateFieldMapping('goodsName', value)} options={fieldOptions} value={fieldMapping.goodsName} /></label>
+            <label className="warehouse-inventory-import__field"><span>库存数量</span><Select ariaLabel="库存数量对应列" onValueChange={(value) => void updateFieldMapping('quantity', value)} options={fieldOptions} value={fieldMapping.quantity} /></label>
+          </section>
+        ) : null}
         <div className="warehouse-inventory-import__notice">
           {message ? <FeedbackNotice tone={/失败|缺少|还有|未匹配/.test(message) ? 'warning' : 'info'}>{message}</FeedbackNotice> : null}
         </div>
         {previewRows.length > 0 ? (
           <div className="warehouse-inventory-import__preview ds-scrollarea">
-            <DataTable columns={columns} density="compact" emptyState={{ title: '暂无待导入行' }} preferenceKey="inventory.goods-import-preview" rowKey="previewRowId" rows={sortedPreviewRows} />
+            <DataTable columns={columns} density="compact" emptyState={{ title: '暂无待导入行' }} fit="content" preferenceKey="inventory.goods-import-preview" rowKey="previewRowId" rows={sortedPreviewRows} />
           </div>
-        ) : <div className="warehouse-inventory-import__preview" />}
+        ) : null}
         <div className="warehouse-inventory-import__actions">
           <span className="ds-value ds-value--muted">确认后将替换所选仓库在该日期的整份货品库存快照。</span>
           <Button disabled={includedCount === 0 || unresolvedCount > 0} loading={busy === 'confirm'} loadingLabel="正在导入" onClick={() => void submitImport()} variant="primary">

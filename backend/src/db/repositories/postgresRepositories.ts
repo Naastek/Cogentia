@@ -2183,6 +2183,25 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
         }
         return { templateType, sheetName, fields };
     }
+    function normalizeWarehouseInventoryImportSettings(value: unknown) {
+        const input = plainRecord(value) ?? {};
+        const inputFields = plainRecord(input.fields) ?? {};
+        const fields = {
+            goodsCode: text(inputFields.goodsCode),
+            goodsName: text(inputFields.goodsName),
+            quantity: text(inputFields.quantity)
+        };
+        if (Object.values(fields).some((header) => !header)) {
+            throw new Error('WAREHOUSE_INVENTORY_IMPORT_REQUIRED_FIELD_MISSING');
+        }
+        if (Object.values(fields).some((header) => header.length > 120)) {
+            throw new Error('WAREHOUSE_INVENTORY_IMPORT_FIELD_TOO_LONG');
+        }
+        if (new Set(Object.values(fields)).size !== Object.values(fields).length) {
+            throw new Error('WAREHOUSE_INVENTORY_IMPORT_FIELD_DUPLICATE');
+        }
+        return { fields };
+    }
     async function warehouseNameExists(name: string, excludeWarehouseId = '') {
         return Boolean(await db.database
             .prepare('SELECT id FROM warehouses WHERE name = ? AND id <> ? LIMIT 1')
@@ -4477,7 +4496,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     name,
                     status,
                     region: text(input.region),
-                    type: text(input.type, '履约仓')
+                    type: text(input.type, '履约仓库')
                 };
                 try {
                     await withTransaction(async () => {
@@ -4518,11 +4537,13 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                 const hasRegion = Object.prototype.hasOwnProperty.call(input, 'region');
                 const hasType = Object.prototype.hasOwnProperty.call(input, 'type');
                 const hasOutboundImportSettings = Object.prototype.hasOwnProperty.call(input, 'outboundImportSettings');
+                const hasInventoryImportSettings = Object.prototype.hasOwnProperty.call(input, 'inventoryImportSettings');
                 const name = hasName ? normalizeWarehouseName(input.name) : existing.name;
                 const status = hasStatus ? normalizeWarehouseStatus(input.status, existing.status) : existing.status;
                 const region = hasRegion ? text(input.region) : current.region;
                 const type = hasType ? text(input.type) : current.type;
                 const outboundImportSettings = hasOutboundImportSettings ? normalizeWarehouseImportSettings(input.outboundImportSettings) : current.outboundImportSettings;
+                const inventoryImportSettings = hasInventoryImportSettings ? normalizeWarehouseInventoryImportSettings(input.inventoryImportSettings) : current.inventoryImportSettings;
                 if (name !== existing.name && await warehouseNameExists(name, warehouseId)) {
                     throw new Error('WAREHOUSE_NAME_DUPLICATE');
                 }
@@ -4532,7 +4553,8 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     status,
                     region,
                     type,
-                    outboundImportSettings
+                    outboundImportSettings,
+                    inventoryImportSettings
                 };
                 let persistedWarehouse = nextWarehouse;
                 try {
@@ -4554,7 +4576,8 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                         status: hasStatus ? normalizeWarehouseStatus(input.status, lockedExisting.status) : lockedExisting.status,
                         region: hasRegion ? text(input.region) : lockedCurrent.region,
                         type: hasType ? text(input.type) : lockedCurrent.type,
-                        outboundImportSettings: hasOutboundImportSettings ? normalizeWarehouseImportSettings(input.outboundImportSettings) : lockedCurrent.outboundImportSettings
+                        outboundImportSettings: hasOutboundImportSettings ? normalizeWarehouseImportSettings(input.outboundImportSettings) : lockedCurrent.outboundImportSettings,
+                        inventoryImportSettings: hasInventoryImportSettings ? normalizeWarehouseInventoryImportSettings(input.inventoryImportSettings) : lockedCurrent.inventoryImportSettings
                     };
                     await db.database
                         .prepare(`UPDATE warehouses
@@ -4567,7 +4590,8 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                         status: persistedWarehouse.status,
                         region: persistedWarehouse.region,
                         type: persistedWarehouse.type,
-                        importSettingsUpdated: hasOutboundImportSettings
+                        importSettingsUpdated: hasOutboundImportSettings,
+                        inventoryImportSettingsUpdated: hasInventoryImportSettings
                     });
                     });
                 }

@@ -95,12 +95,18 @@
 
 .warehouse-inventory-import {
   display: grid;
-  grid-template-areas: "controls" "notice" "preview" "actions";
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-areas: "controls" "mapping" "notice" "preview" "actions";
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
   gap: var(--space-4);
   height: 100%;
   min-width: 0;
   min-height: 0;
+}
+
+.warehouse-inventory-import--empty {
+  grid-template-areas: "controls" "mapping" "notice" "actions";
+  grid-template-rows: auto auto auto auto;
+  height: auto;
 }
 
 .warehouse-inventory-import__controls {
@@ -112,6 +118,29 @@
 
 .warehouse-inventory-import__notice {
   grid-area: notice;
+}
+
+.warehouse-inventory-import__field-mapping {
+  display: grid;
+  grid-template-columns: minmax(240px, 1fr) repeat(3, minmax(180px, 0.7fr));
+  align-items: end;
+  gap: var(--space-3);
+  grid-area: mapping;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-subtle);
+}
+
+.warehouse-inventory-import__field-mapping-copy {
+  display: grid;
+  gap: var(--space-1);
+  align-self: center;
+}
+
+.warehouse-inventory-import__field-mapping-copy > span {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
 }
 
 .warehouse-inventory-import__preview {
@@ -201,6 +230,10 @@
 
 @media (max-width: 900px) {
   .warehouse-inventory-import__controls {
+    grid-template-columns: 1fr;
+  }
+
+  .warehouse-inventory-import__field-mapping {
     grid-template-columns: 1fr;
   }
 }

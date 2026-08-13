@@ -1719,6 +1719,19 @@ describe('design-system foundation', () => {
     expect(onFilteredRowsChange).toHaveBeenLastCalledWith([{ id: '3', name: '报价 C', channel: '抖音', status: '待确认' }]);
   });
 
+  it('keeps a quick-search-only table control compact instead of stretching it across the card', () => {
+    const { container } = render(
+      <DataTable
+        columns={[{ key: 'name', title: '名称' }]}
+        quickSearch
+        rowKey="id"
+        rows={[{ id: '1', name: '仓库 A' }]}
+      />
+    );
+
+    expect(container.querySelector('.ds-table-control-bar')).toHaveClass('ds-table-control-bar--compact');
+  });
+
   it('does not render an empty control bar before table filters are used', () => {
     const { container } = render(
       <DataTable

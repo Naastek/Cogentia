@@ -50,7 +50,7 @@ describe('FactoryInventoryPanel', () => {
     expect(screen.getByRole('columnheader', { name: /^成本货值/ })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: /^销售价货值/ })).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('工厂库存导入内容'), { target: { value: '燕麦粉\t原料\t50\tkg\tRM-2609\t2027-09-01\t待投产' } });
+    fireEvent.change(screen.getByLabelText('工厂仓库库存导入内容'), { target: { value: '燕麦粉\t原料\t50\tkg\tRM-2609\t2027-09-01\t待投产' } });
     fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
     expect(await screen.findByText('检查完成：共 1 行；未匹配产品需指定或跳过。')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '确认导入' }));

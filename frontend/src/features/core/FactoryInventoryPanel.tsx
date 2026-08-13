@@ -125,8 +125,8 @@ export function FactoryInventoryPanel({ products }: { products: ProductListRecor
   }), [rows]);
 
   const factoryColumns: Column<FactoryRecord>[] = [
-    { key: 'name', sortable: true, title: '工厂名称' },
-    { key: 'code', sortable: true, title: '工厂编号' },
+    { key: 'name', sortable: true, title: '工厂仓库名称' },
+    { key: 'code', sortable: true, title: '仓库编号' },
     { key: 'region', sortable: true, title: '区域' },
     { key: 'materialScope', sortable: true, title: '库存范围' },
     { key: 'productCount', sortable: true, title: '物料数', type: 'quantity' },
@@ -175,7 +175,7 @@ export function FactoryInventoryPanel({ products }: { products: ProductListRecor
       await reloadFactories();
       setSelectedFactoryId(response.data.id);
     } catch (error) {
-      setMessage(`工厂保存失败：${getApiErrorMessage(error, '请检查名称和编号。')}`);
+      setMessage(`工厂仓库保存失败：${getApiErrorMessage(error, '请检查名称和编号。')}`);
     } finally {
       setSaving(false);
     }
@@ -189,7 +189,7 @@ export function FactoryInventoryPanel({ products }: { products: ProductListRecor
       setMessage(`${factory.name} 已归档，历史库存仍可追溯。`);
       await reloadFactories();
     } catch (error) {
-      setMessage(`工厂归档失败：${getApiErrorMessage(error, '请稍后重试。')}`);
+      setMessage(`工厂仓库归档失败：${getApiErrorMessage(error, '请稍后重试。')}`);
     } finally {
       setSaving(false);
     }
@@ -213,8 +213,8 @@ export function FactoryInventoryPanel({ products }: { products: ProductListRecor
   }
 
   async function previewImport() {
-    if (!selectedFactoryId) return setMessage('请先选择工厂。');
-    if (!pasteText.trim()) return setMessage('请先粘贴工厂库存数据。');
+    if (!selectedFactoryId) return setMessage('请先选择工厂仓库。');
+    if (!pasteText.trim()) return setMessage('请先粘贴工厂仓库库存数据。');
     setSubmitting('preview');
     try {
       const response = await previewFactoryInventorySnapshot({ cutoffDate, rows: parsedRows() });
@@ -223,7 +223,7 @@ export function FactoryInventoryPanel({ products }: { products: ProductListRecor
       setMessage(`检查完成：共 ${nextRows.length} 行；未匹配产品需指定或跳过。`);
     } catch (error) {
       setPreviewRows([]);
-      setMessage(`工厂库存检查失败：${getApiErrorMessage(error, '请检查列格式。')}`);
+      setMessage(`工厂仓库库存检查失败：${getApiErrorMessage(error, '请检查列格式。')}`);
     } finally {
       setSubmitting(null);
     }
@@ -245,10 +245,10 @@ export function FactoryInventoryPanel({ products }: { products: ProductListRecor
       await confirmFactoryInventorySnapshot({ cutoffDate, rows: previewRows });
       setPreviewRows([]);
       setPasteText('');
-      setMessage(`${cutoffDate} 工厂库存已确认。`);
+      setMessage(`${cutoffDate} 工厂仓库库存已确认。`);
       await Promise.all([reloadSnapshots(), reloadFactories()]);
     } catch (error) {
-      setMessage(`工厂库存导入失败：${getApiErrorMessage(error, '请检查待导入行和权限。')}`);
+      setMessage(`工厂仓库库存导入失败：${getApiErrorMessage(error, '请检查待导入行和权限。')}`);
     } finally {
       setSubmitting(null);
     }
@@ -260,26 +260,26 @@ export function FactoryInventoryPanel({ products }: { products: ProductListRecor
       <section className="factory-inventory__section" aria-labelledby="factory-settings-title">
         <div className="factory-inventory__section-head">
           <div>
-            <h2 id="factory-settings-title"><Building2 aria-hidden size={18} /> 工厂设置</h2>
-            <p>维护不同工厂的区域、物料范围和库存状态。</p>
+            <h2 id="factory-settings-title"><Building2 aria-hidden size={18} /> 工厂仓库</h2>
+            <p>工厂作为仓库类型统一管理，这里保留原料、包材和成品库存能力。</p>
           </div>
           <div className="factory-inventory__toolbar">
             <label><input checked={showArchived} onChange={(event) => setShowArchived(event.target.checked)} type="checkbox" /> 显示已归档</label>
-            {canManage ? <Button leadingIcon={<Plus aria-hidden size={16} />} onClick={() => { setForm(emptyFactory); setFormMode('create'); }} variant="primary">新增工厂</Button> : null}
+            {canManage ? <Button leadingIcon={<Plus aria-hidden size={16} />} onClick={() => { setForm(emptyFactory); setFormMode('create'); }} variant="primary">新增工厂仓库</Button> : null}
           </div>
         </div>
-        <DataTable columns={factoryColumns} density="compact" emptyState={{ title: '暂无工厂', description: '新增工厂后即可导入原料、包材和成品库存。' }} onSortChange={setSort} preferenceKey="inventory.factories" quickSearch rowKey="id" rows={factories} sort={sort} toolbar={{ columnToggle: true, densityToggle: true }} />
+        <DataTable columns={factoryColumns} density="compact" emptyState={{ title: '暂无工厂仓库', description: '新增工厂仓库后即可导入原料、包材和成品库存。' }} onSortChange={setSort} preferenceKey="inventory.factories" quickSearch rowKey="id" rows={factories} sort={sort} toolbar={{ columnToggle: true, densityToggle: true }} />
       </section>
 
       <section className="factory-inventory__section" aria-labelledby="factory-stock-title">
         <div className="factory-inventory__section-head">
           <div>
-            <h2 id="factory-stock-title">工厂库存与货值</h2>
+            <h2 id="factory-stock-title">工厂仓库库存与货值</h2>
             <p>同一截止日期下，成本货值与销售价货值使用产品中心当前有效版本计算。</p>
           </div>
           <div className="factory-inventory__toolbar">
-            <Select ariaLabel="工厂" onValueChange={setSelectedFactoryId} options={factoryOptions} placeholder="选择工厂" value={selectedFactoryId} />
-            <DatePicker ariaLabel="工厂库存截止日期" onValueChange={setCutoffDate} value={cutoffDate} />
+            <Select ariaLabel="工厂仓库" onValueChange={setSelectedFactoryId} options={factoryOptions} placeholder="选择工厂仓库" value={selectedFactoryId} />
+            <DatePicker ariaLabel="工厂仓库库存截止日期" onValueChange={setCutoffDate} value={cutoffDate} />
           </div>
         </div>
         <div className="factory-inventory__summary">
@@ -288,15 +288,15 @@ export function FactoryInventoryPanel({ products }: { products: ProductListRecor
           <div><span>成本货值</span><strong>{canViewCost ? `¥${summary.costValue.toFixed(2)}` : '无权限'}</strong></div>
           <div><span>销售价货值</span><strong>{canViewPrice ? `¥${summary.salesValue.toFixed(2)}` : '无权限'}</strong></div>
         </div>
-        <DataTable columns={inventoryColumns} density="compact" emptyState={{ title: selectedFactory ? '暂无工厂库存' : '请选择工厂', description: selectedFactory ? '所选日期还没有库存快照，可在下方直接导入。' : '选择工厂后查看库存与货值。' }} loading={loading} onSortChange={setInventorySort} preferenceKey="inventory.factory-snapshots" quickSearch rowKey="factoryRowKey" rows={rows} sort={inventorySort} toolbar={{ columnToggle: true, densityToggle: true }} />
+        <DataTable columns={inventoryColumns} density="compact" emptyState={{ title: selectedFactory ? '暂无工厂仓库库存' : '请选择工厂仓库', description: selectedFactory ? '所选日期还没有库存快照，可在下方直接导入。' : '选择工厂仓库后查看库存与货值。' }} loading={loading} onSortChange={setInventorySort} preferenceKey="inventory.factory-snapshots" quickSearch rowKey="factoryRowKey" rows={rows} sort={inventorySort} toolbar={{ columnToggle: true, densityToggle: true }} />
       </section>
 
       {canManage ? (
         <section className="factory-inventory__section" aria-labelledby="factory-import-title">
           <div className="factory-inventory__section-head">
-            <div><h2 id="factory-import-title"><FileUp aria-hidden size={18} /> 直接导入工厂库存</h2><p>列顺序：产品/物料名称、物料类型、数量、单位、批次、有效期、备注。</p></div>
+            <div><h2 id="factory-import-title"><FileUp aria-hidden size={18} /> 导入工厂仓库库存</h2><p>列顺序：产品/物料名称、物料类型、数量、单位、批次、有效期、备注。</p></div>
           </div>
-          <textarea aria-label="工厂库存导入内容" className="ds-input factory-inventory__paste" onChange={(event) => setPasteText(event.target.value)} placeholder="燕麦粉\t原料\t1200\tkg\tRM-2608\t2027-08-01\t待投产" rows={5} value={pasteText} />
+          <textarea aria-label="工厂仓库库存导入内容" className="ds-input factory-inventory__paste" onChange={(event) => setPasteText(event.target.value)} placeholder="燕麦粉\t原料\t1200\tkg\tRM-2608\t2027-08-01\t待投产" rows={5} value={pasteText} />
           {previewRows.length ? (
             <DataTable columns={[
               { key: 'reportProductName', title: '导入名称' },
@@ -314,27 +314,27 @@ export function FactoryInventoryPanel({ products }: { products: ProductListRecor
         </section>
       ) : null}
 
-      <Modal onOpenChange={(open) => { if (!open && !saving) setFormMode(null); }} open={Boolean(formMode)} title={formMode === 'create' ? '新增工厂' : '编辑工厂'}>
+      <Modal onOpenChange={(open) => { if (!open && !saving) setFormMode(null); }} open={Boolean(formMode)} title={formMode === 'create' ? '新增工厂仓库' : '编辑工厂仓库'}>
         <div className="factory-inventory__modal-shell">
           <div className="factory-inventory__form ds-scrollarea">
-            <label><span>工厂名称</span><input aria-label="工厂名称" className="ds-input" onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} value={form.name} /></label>
-            <label><span>工厂编号</span><input aria-label="工厂编号" className="ds-input" disabled={formMode === 'edit'} onChange={(event) => setForm((current) => ({ ...current, code: event.target.value }))} value={form.code ?? ''} /></label>
+            <label><span>工厂仓库名称</span><input aria-label="工厂仓库名称" className="ds-input" onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} value={form.name} /></label>
+            <label><span>仓库编号</span><input aria-label="工厂仓库编号" className="ds-input" disabled={formMode === 'edit'} onChange={(event) => setForm((current) => ({ ...current, code: event.target.value }))} value={form.code ?? ''} /></label>
             <label><span>区域</span><input aria-label="工厂区域" className="ds-input" onChange={(event) => setForm((current) => ({ ...current, region: event.target.value }))} value={form.region ?? ''} /></label>
             <label><span>库存范围</span><input aria-label="工厂库存范围" className="ds-input" onChange={(event) => setForm((current) => ({ ...current, materialScope: event.target.value }))} value={form.materialScope ?? ''} /></label>
             <label><span>状态</span><Select ariaLabel="工厂状态" onValueChange={(value) => setForm((current) => ({ ...current, status: value as '启用' | '停用' }))} options={[{ label: '启用', value: '启用' }, { label: '停用', value: '停用' }]} value={String(form.status ?? '启用')} /></label>
           </div>
-          <div className="factory-inventory__modal-footer"><Button disabled={saving} onClick={() => setFormMode(null)} variant="secondary">取消</Button><Button disabled={!form.name.trim()} loading={saving} onClick={() => void saveFactory()} variant="primary">保存工厂</Button></div>
+          <div className="factory-inventory__modal-footer"><Button disabled={saving} onClick={() => setFormMode(null)} variant="secondary">取消</Button><Button disabled={!form.name.trim()} loading={saving} onClick={() => void saveFactory()} variant="primary">保存工厂仓库</Button></div>
         </div>
       </Modal>
       <ConfirmDialog
         confirmText="确认归档"
-        description={`归档工厂“${archiveTarget?.name ?? ''}”后不可继续导入，但历史库存和货值仍会保留。`}
+        description={`归档工厂仓库“${archiveTarget?.name ?? ''}”后不可继续导入，但历史库存和货值仍会保留。`}
         loading={saving}
         onCancel={() => setArchiveTarget(null)}
         onConfirm={() => { if (archiveTarget) void handleArchive(archiveTarget); }}
         open={Boolean(archiveTarget)}
         risk="danger"
-        title="归档工厂"
+        title="归档工厂仓库"
       />
     </div>
   );

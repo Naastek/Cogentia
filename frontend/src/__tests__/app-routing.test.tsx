@@ -2796,17 +2796,20 @@ describe('app routing', () => {
     await screen.findByText('库存状态总览');
     expect(screen.getByRole('tab', { name: '库存概览' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: '仓库设置' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: '工厂模块' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: '工厂模块' })).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: '仓库库存导入' })).not.toBeInTheDocument();
     expect(screen.queryByText('每日库存粘贴导入')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: '仓库设置' }));
     await screen.findByText('仓库管理');
+    expect(screen.getByRole('heading', { name: '工厂仓库' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '导入仓库库存' })).not.toBeInTheDocument();
     const unknownStatusRow = await findTableRowByText('未知状态仓');
     expect(within(unknownStatusRow).getByText('未知')).toBeInTheDocument();
     expect(within(unknownStatusRow).queryByText('启用')).not.toBeInTheDocument();
     const warehouseRow = await findTableRowByText('滁州润佳');
     fireEvent.click(warehouseRow);
+    expect(screen.getByRole('menu', { name: '滁州润佳 仓库操作' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('menuitem', { name: '店铺匹配' }));
     const shopMappingDialog = await screen.findByRole('dialog', { name: '滁州润佳 · 店铺字段匹配' });
     expect(within(shopMappingDialog).getByText('润佳旗舰店-库存字段')).toBeInTheDocument();
     expect(within(shopMappingDialog).getByText('润佳历史店')).toBeInTheDocument();
@@ -2822,15 +2825,17 @@ describe('app routing', () => {
     fireEvent.click(within(shopMappingDialog).getByRole('button', { name: '关闭' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '滁州润佳 · 店铺字段匹配' })).not.toBeInTheDocument());
 
-    fireEvent.click(within(getTableRowByText('滁州润佳')).getByRole('button', { name: '查看产品' }));
+    fireEvent.click(getTableRowByText('滁州润佳'));
+    fireEvent.click(screen.getByRole('menuitem', { name: '查看 / 拆解产品' }));
     expect((await screen.findAllByText('滁州库存产品')).length).toBeGreaterThan(0);
     expect(screen.getByText('货品编号映射')).toBeInTheDocument();
     expect(screen.getByText('SHIP-CODE-ONLY')).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: /^当前成本/ })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: /^成本货值/ })).toBeInTheDocument();
 
-    fireEvent.click(within(getTableRowByText('滁州润佳')).getByRole('button', { name: '导入设置' }));
-    const importSettingsDialog = await screen.findByRole('dialog', { name: '滁州润佳 · 导入设置' });
+    fireEvent.click(getTableRowByText('滁州润佳'));
+    fireEvent.click(screen.getByRole('menuitem', { name: '出库导入设置' }));
+    const importSettingsDialog = await screen.findByRole('dialog', { name: '滁州润佳 · 出库导入设置' });
     expect(importSettingsDialog).toHaveClass('ds-overlay-surface--modal-workspace');
     expect(cssRule('.core-page__modal-shell.core-page__warehouse-import-settings')).toContain('max-height: none');
     expect(cssRule('.core-page__warehouse-import-settings .core-page__modal-body')).toContain('display: flex');
@@ -2872,7 +2877,7 @@ describe('app routing', () => {
     expect(ignoredColumns).toHaveTextContent('货品编号');
     expect(ignoredColumns).toHaveTextContent('货品名称');
     expect(ignoredColumns).toHaveTextContent('收货地址');
-    fireEvent.click(within(importSettingsDialog).getByRole('button', { name: '保存导入设置' }));
+    fireEvent.click(within(importSettingsDialog).getByRole('button', { name: '保存出库导入设置' }));
     await waitFor(() =>
       expect(requests.find((request) =>
         request.method === 'PATCH' &&
@@ -2893,30 +2898,41 @@ describe('app routing', () => {
         }
       })
     );
-    expect(await screen.findByText('滁州润佳 的导入字段设置已保存。')).toBeInTheDocument();
+    expect(await screen.findByText('滁州润佳 的出库导入设置已保存。')).toBeInTheDocument();
+
+    fireEvent.click(getTableRowByText('滁州润佳'));
+    fireEvent.click(screen.getByRole('menuitem', { name: '库存导入设置' }));
+    const inventorySettingsDialog = await screen.findByRole('dialog', { name: '滁州润佳 · 库存导入设置' });
+    fireEvent.change(within(inventorySettingsDialog).getByRole('textbox', { name: '库存货品编号对应列名' }), { target: { value: '库存编码' } });
+    fireEvent.click(within(inventorySettingsDialog).getByRole('button', { name: '保存库存导入设置' }));
+    await waitFor(() => expect(requests.find((request) =>
+      request.method === 'PATCH' &&
+      request.url.endsWith('/inventory/warehouses/WH-AH-CZ') &&
+      Boolean((request.body as { inventoryImportSettings?: unknown } | undefined)?.inventoryImportSettings)
+    )?.body).toMatchObject({ inventoryImportSettings: { fields: { goodsCode: '库存编码', goodsName: '货品名称', quantity: '库存' } } }));
 
     fireEvent.click(screen.getByRole('button', { name: '新增仓库' }));
     const createDialog = await screen.findByRole('dialog', { name: '新增仓库' });
     fireEvent.change(within(createDialog).getByLabelText('仓库名称'), { target: { value: '新增测试仓' } });
     fireEvent.change(within(createDialog).getByLabelText('仓库编号'), { target: { value: 'WH-NEW' } });
     fireEvent.change(within(createDialog).getByLabelText('区域'), { target: { value: '华南' } });
-    fireEvent.change(within(createDialog).getByLabelText('类型'), { target: { value: '前置仓' } });
+    chooseSelectOption(within(createDialog).getByRole('combobox', { name: '类型' }), '前置仓库');
     fireEvent.click(within(createDialog).getByRole('button', { name: '保存仓库' }));
     await findTableRowByText('新增测试仓');
     expect(requests.some((request) => request.method === 'POST' && request.url.endsWith('/inventory/warehouses'))).toBe(true);
 
-    const updatedWarehouseRow = getTableRowByText('滁州润佳');
-    fireEvent.click(within(updatedWarehouseRow).getByRole('button', { name: '编辑' }));
+    fireEvent.click(getTableRowByText('滁州润佳'));
+    fireEvent.click(screen.getByRole('menuitem', { name: '编辑仓库' }));
     const editDialog = await screen.findByRole('dialog', { name: '编辑仓库' });
     expect(within(editDialog).getByLabelText('区域')).not.toBeDisabled();
     expect(within(editDialog).getByLabelText('类型')).not.toBeDisabled();
     fireEvent.change(within(editDialog).getByLabelText('仓库名称'), { target: { value: '安徽滁州润佳' } });
     fireEvent.change(within(editDialog).getByLabelText('区域'), { target: { value: '安徽滁州' } });
-    fireEvent.change(within(editDialog).getByLabelText('类型'), { target: { value: '履约仓' } });
+    chooseSelectOption(within(editDialog).getByRole('combobox', { name: '类型' }), '履约仓库');
     fireEvent.click(within(editDialog).getByRole('button', { name: '保存仓库' }));
     await findTableRowByText('安徽滁州润佳');
     expect(getTableRowByText('安徽滁州润佳')).toHaveTextContent('安徽滁州');
-    expect(getTableRowByText('安徽滁州润佳')).toHaveTextContent('履约仓');
+    expect(getTableRowByText('安徽滁州润佳')).toHaveTextContent('履约仓库');
     expect(requests.find((request) =>
       request.method === 'PATCH' &&
       request.url.endsWith('/inventory/warehouses/WH-AH-CZ') &&
@@ -2925,33 +2941,21 @@ describe('app routing', () => {
       name: '安徽滁州润佳',
       status: '启用',
       region: '安徽滁州',
-      type: '履约仓'
+      type: '履约仓库'
     });
 
-    fireEvent.click(within(getTableRowByText('安徽滁州润佳')).getByRole('button', { name: '编辑' }));
-    const clearDialog = await screen.findByRole('dialog', { name: '编辑仓库' });
-    fireEvent.change(within(clearDialog).getByLabelText('区域'), { target: { value: '' } });
-    fireEvent.change(within(clearDialog).getByLabelText('类型'), { target: { value: '' } });
-    fireEvent.click(within(clearDialog).getByRole('button', { name: '保存仓库' }));
-    await waitFor(() =>
-      expect(requests.filter((request) => request.method === 'PATCH' && request.url.endsWith('/inventory/warehouses/WH-AH-CZ')).at(-1)?.body).toMatchObject({
-        name: '安徽滁州润佳',
-        status: '启用',
-        region: '',
-        type: ''
-      })
-    );
-
     const archiveRow = getTableRowByText('安徽滁州润佳');
-    fireEvent.click(within(archiveRow).getByRole('button', { name: '归档' }));
+    fireEvent.click(archiveRow);
+    fireEvent.click(screen.getByRole('menuitem', { name: '归档仓库' }));
     const archiveDialog = await screen.findByRole('dialog', { name: '归档仓库' });
     expect(within(archiveDialog).getByText(/不会被彻底删除/)).toBeInTheDocument();
     fireEvent.click(within(archiveDialog).getByRole('button', { name: '确认归档' }));
-    await waitFor(() => expect(screen.getByLabelText('显示已归档')).toBeChecked());
+    await waitFor(() => expect(screen.getAllByLabelText('显示已归档')[0]).toBeChecked());
     const archivedRow = getTableRowByText('安徽滁州润佳');
     expect(within(archivedRow).getByText('已归档')).toBeInTheDocument();
     expect(requests.some((request) => request.method === 'DELETE' && request.url.endsWith('/inventory/warehouses/WH-AH-CZ'))).toBe(true);
     fireEvent.click(archivedRow);
+    fireEvent.click(screen.getByRole('menuitem', { name: '店铺匹配' }));
     const archivedMappingDialog = await screen.findByRole('dialog', { name: '安徽滁州润佳 · 店铺字段匹配' });
     expect(within(archivedMappingDialog).getByText('仓库已归档，仅可查看历史店铺字段匹配。')).toBeInTheDocument();
     expect(within(archivedMappingDialog).getByRole('combobox', { name: '润佳旗舰店-库存字段 对应系统店铺' })).toBeDisabled();
@@ -3003,7 +3007,10 @@ describe('app routing', () => {
     expect(within(warehouseRow).queryByRole('button', { name: '编辑' })).not.toBeInTheDocument();
     expect(within(warehouseRow).queryByRole('button', { name: '归档' })).not.toBeInTheDocument();
 
-    fireEvent.click(within(warehouseRow).getByRole('button', { name: '查看产品' }));
+    fireEvent.click(warehouseRow);
+    expect(screen.queryByRole('menuitem', { name: '编辑仓库' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: '归档仓库' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('menuitem', { name: '查看 / 拆解产品' }));
     expect(await screen.findByText('脱敏库存产品')).toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: '当前成本' })).not.toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: '成本货值' })).not.toBeInTheDocument();

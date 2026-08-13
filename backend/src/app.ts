@@ -3363,7 +3363,10 @@ export async function createApp(options: CreateAppOptions = {}) {
                 WAREHOUSE_IMPORT_REQUIRED_FIELD_MISSING: '店铺、货品编号、数量、订单号和出库日期必须完成字段匹配。',
                 WAREHOUSE_IMPORT_REGION_FIELD_MISSING: '请匹配合并地域列，或至少匹配省、市、区中的一个字段。',
                 WAREHOUSE_IMPORT_FIELD_TOO_LONG: '表格字段名不能超过 120 个字符。',
-                WAREHOUSE_IMPORT_FIELD_DUPLICATE: '同一个表格字段不能重复匹配到多个系统字段。'
+                WAREHOUSE_IMPORT_FIELD_DUPLICATE: '同一个表格字段不能重复匹配到多个系统字段。',
+                WAREHOUSE_INVENTORY_IMPORT_REQUIRED_FIELD_MISSING: '货品编号、货品名称和库存数量必须完成字段匹配。',
+                WAREHOUSE_INVENTORY_IMPORT_FIELD_TOO_LONG: '库存表格字段名不能超过 120 个字符。',
+                WAREHOUSE_INVENTORY_IMPORT_FIELD_DUPLICATE: '同一个库存表格字段不能重复匹配到多个系统字段。'
             };
             if (error instanceof Error && messages[error.message]) {
                 sendError(response, 400, error.message, messages[error.message]);

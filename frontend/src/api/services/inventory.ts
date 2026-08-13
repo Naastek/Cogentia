@@ -15,7 +15,16 @@ export interface WarehouseRecord extends Record<string, unknown> {
   archivedAt?: string;
   archivedBy?: string;
   outboundImportSettings?: WarehouseOutboundImportSettings;
+  inventoryImportSettings?: WarehouseInventoryImportSettings;
 }
+
+export type WarehouseInventoryImportSettings = {
+  fields: {
+    goodsCode: string;
+    goodsName: string;
+    quantity: string;
+  };
+};
 
 export type WarehouseOutboundImportFieldKey =
   | 'sourceDocumentNo'
@@ -54,6 +63,7 @@ export interface WarehouseUpdateInput extends Record<string, unknown> {
   region?: string;
   type?: string;
   outboundImportSettings?: WarehouseOutboundImportSettings;
+  inventoryImportSettings?: WarehouseInventoryImportSettings;
 }
 
 export interface WarehouseProductRecord extends Record<string, unknown> {

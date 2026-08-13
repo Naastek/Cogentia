@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TablePreferenceProvider } from '../../design-system';
 import { tablePreferenceAdapter } from '../../app/tablePreferenceAdapter';
 import { WarehouseInventoryImportModal } from './WarehouseInventoryImportModal';
+import type { WarehouseRecord } from '../../api/services/inventory';
 
 const { readExcelFile, previewGoodsInventorySnapshot, confirmGoodsInventorySnapshot, createGoods, updateGoods } = vi.hoisted(() => ({
   readExcelFile: vi.fn(),
@@ -26,7 +27,12 @@ vi.mock('../../api/services/products', async (importOriginal) => {
   return { ...actual, createGoods, updateGoods };
 });
 
-function renderModal(onConfirmed = vi.fn(), onGoodsChanged = vi.fn(), canEditGoods = true) {
+function renderModal(
+  onConfirmed = vi.fn(),
+  onGoodsChanged = vi.fn(),
+  canEditGoods = true,
+  warehouses: WarehouseRecord[] = [{ id: 'WH-AH-CZ', name: '安徽滁州润佳', status: '启用' }]
+) {
   render(
     <TablePreferenceProvider adapter={tablePreferenceAdapter}>
       <WarehouseInventoryImportModal
@@ -41,7 +47,7 @@ function renderModal(onConfirmed = vi.fn(), onGoodsChanged = vi.fn(), canEditGoo
         onGoodsChanged={onGoodsChanged}
         onOpenChange={vi.fn()}
         open
-        warehouses={[{ id: 'WH-AH-CZ', name: '安徽滁州润佳', status: '启用' }]}
+        warehouses={warehouses}
       />
     </TablePreferenceProvider>
   );
@@ -81,6 +87,58 @@ describe('WarehouseInventoryImportModal', () => {
       }
     });
     confirmGoodsInventorySnapshot.mockResolvedValue({ data: [] });
+  });
+
+  it('keeps the empty state compact and applies the selected warehouse inventory field mapping', async () => {
+    readExcelFile.mockResolvedValue([
+      ['库存编码', '库存名称', '可用库存'],
+      ['GOODS-001', '郴州文件名称', 12]
+    ]);
+    renderModal(vi.fn(), vi.fn(), true, [{
+      id: 'WH-AH-CZ',
+      name: '湖南郴州景发',
+      status: '启用',
+      inventoryImportSettings: {
+        fields: { goodsCode: '库存编码', goodsName: '库存名称', quantity: '可用库存' }
+      }
+    }]);
+
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(document.querySelector('.warehouse-inventory-import__preview')).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: '导入仓库库存' })).not.toHaveClass('ds-overlay-surface--modal-workspace');
+
+    const file = new File(['placeholder'], '郴州库存.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    fireEvent.change(screen.getByLabelText('选择库存文件'), { target: { files: [file] } });
+
+    await waitFor(() => expect(previewGoodsInventorySnapshot).toHaveBeenCalledWith(expect.objectContaining({
+      rows: expect.arrayContaining([expect.objectContaining({ goodsCode: 'GOODS-001', goodsName: '郴州文件名称', quantity: 12 })])
+    })));
+    expect(screen.getByRole('combobox', { name: '货品编号对应列' })).toHaveTextContent('库存编码');
+    expect(screen.getByRole('combobox', { name: '货品名称对应列' })).toHaveTextContent('库存名称');
+    expect(screen.getByRole('combobox', { name: '库存数量对应列' })).toHaveTextContent('可用库存');
+  });
+
+  it('lets users manually map an unfamiliar warehouse file header before matching', async () => {
+    readExcelFile.mockResolvedValue([
+      ['湖南郴州仓库库存报表'],
+      ['自定义编码列', '自定义名称列', '可售数量'],
+      ['GOODS-001', '自定义文件名称', 8]
+    ]);
+    renderModal();
+    const file = new File(['placeholder'], '自定义库存.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    fireEvent.change(screen.getByLabelText('选择库存文件'), { target: { files: [file] } });
+
+    expect(await screen.findByText('已读取文件表头，请选择货品编号、货品名称和库存数量对应列。')).toBeInTheDocument();
+    const code = screen.getByRole('combobox', { name: '货品编号对应列' });
+    const name = screen.getByRole('combobox', { name: '货品名称对应列' });
+    const quantity = screen.getByRole('combobox', { name: '库存数量对应列' });
+    fireEvent.click(code); fireEvent.click(screen.getByRole('option', { name: '自定义编码列' }));
+    fireEvent.click(name); fireEvent.click(screen.getByRole('option', { name: '自定义名称列' }));
+    fireEvent.click(quantity); fireEvent.click(screen.getByRole('option', { name: '可售数量' }));
+
+    await waitFor(() => expect(previewGoodsInventorySnapshot).toHaveBeenCalledWith(expect.objectContaining({
+      rows: expect.arrayContaining([expect.objectContaining({ goodsCode: 'GOODS-001', goodsName: '自定义文件名称', quantity: 8 })])
+    })));
   });
 
   it('prevents confirmation until an unmatched source code is mapped from the searchable dropdown', async () => {
@@ -187,7 +245,7 @@ describe('WarehouseInventoryImportModal', () => {
     fireEvent.click(combobox);
     expect(screen.getByText('需要货品编辑权限才能创建')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '创建货品 OLD-CODE' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '修改 GOODS-001 货品名称' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '编辑 Cogentia 货品名称 GOODS-001' })).not.toBeInTheDocument();
   });
 
   it('keeps the unmatched row recoverable when creating goods fails', async () => {
@@ -212,7 +270,7 @@ describe('WarehouseInventoryImportModal', () => {
     const file = new File(['placeholder'], '库存模板.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     fireEvent.change(screen.getByLabelText('选择库存文件'), { target: { files: [file] } });
 
-    fireEvent.click(await screen.findByRole('button', { name: '修改 GOODS-001 货品名称' }));
+    fireEvent.click(await screen.findByRole('button', { name: '编辑 Cogentia 货品名称 GOODS-001' }));
     const editor = await screen.findByRole('dialog', { name: '修改 Cogentia 货品名称' });
     fireEvent.change(within(editor).getByRole('textbox', { name: 'Cogentia 货品名称' }), { target: { value: '修改后名称' } });
     fireEvent.click(within(editor).getByRole('button', { name: '保存名称' }));

@@ -1311,6 +1311,24 @@ describe('warehouse outbound import stage 1 backend', () => {
                 });
         }
     });
+    it('persists and validates warehouse inventory import mappings independently from outbound settings', async () => {
+        const app = await appForTest();
+        const token = await adminToken(app);
+        const inventoryImportSettings = { fields: { goodsCode: '库存编码', goodsName: '库存名称', quantity: '正品库存' } };
+        const updated = await request(app)
+            .patch('/api/inventory/warehouses/WH-JINGFA')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ inventoryImportSettings })
+            .expect(200);
+        expect(updated.body.data.inventoryImportSettings).toEqual(inventoryImportSettings);
+
+        await request(app)
+            .patch('/api/inventory/warehouses/WH-JINGFA')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ inventoryImportSettings: { fields: { goodsCode: '库存编码', goodsName: '库存编码', quantity: '正品库存' } } })
+            .expect(400)
+            .expect((response) => expect(response.body.error.code).toBe('WAREHOUSE_INVENTORY_IMPORT_FIELD_DUPLICATE'));
+    });
     it('returns a client error for corrupt uploaded xlsx workbooks', async () => {
         const app = await appForTest();
         const token = await adminToken(app);

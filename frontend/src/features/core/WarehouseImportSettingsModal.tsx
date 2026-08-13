@@ -248,13 +248,13 @@ export function WarehouseImportSettingsModal({
       }}
       open={Boolean(warehouse)}
       size="workspace"
-      title={warehouse ? `${warehouse.name} · 导入设置` : '仓库导入设置'}
+      title={warehouse ? `${warehouse.name} · 出库导入设置` : '出库导入设置'}
     >
       {warehouse && settings ? (
         <div className="core-page__modal-shell core-page__warehouse-import-settings">
           <div className="core-page__modal-header">
             <div>
-              <h2>{warehouse.name} · 导入设置</h2>
+              <h2>{warehouse.name} · 出库导入设置</h2>
               <span className="ds-value ds-value--muted">不同仓库可以使用不同列名；系统字段及业务含义保持一致。</span>
             </div>
             <StatusBadge label={warehouse.outboundImportSettings ? '已配置' : '使用推荐值'} status={warehouse.outboundImportSettings ? 'active' : 'pending'} size="sm" />
@@ -349,7 +349,7 @@ export function WarehouseImportSettingsModal({
             <Button disabled={saving} onClick={onClose} variant="secondary">关闭</Button>
             {canManage ? (
               <Button disabled={Boolean(validationMessage)} loading={saving} loadingLabel="正在保存" onClick={() => void save()} variant="primary">
-                保存导入设置
+                保存出库导入设置
               </Button>
             ) : null}
           </div>

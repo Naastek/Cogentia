@@ -135,6 +135,7 @@ import { loadUiPreferences, saveUiPreferences, type UiDensityPreference, type Ui
 import { DealerPricePanel, GoodsCorrectionWorkspace, normalizedQuantityValue, OwnerSelect, ownerSubmitValue, QuantityStepper, skuOwnerOptions } from '@bc';
 import './CorePages.css';
 import { WarehouseImportSettingsModal } from './WarehouseImportSettingsModal';
+import { WarehouseInventorySettingsModal } from './WarehouseInventorySettingsModal';
 import { WarehouseShopMappingModal } from './WarehouseShopMappingModal';
 import { FactoryInventoryPanel } from './FactoryInventoryPanel';
 import { WarehouseInventoryImportModal } from './WarehouseInventoryImportModal';
@@ -2258,7 +2259,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
   const canEditGoods = usePermission('salesUnit.edit');
   const canViewCostValue = hasAnyPermission(['product.field.view', 'cost.field.view']);
   const canViewSalesPriceValue = hasAnyPermission(['product.field.view', 'price.field.view']);
-  const [inventoryWorkspace, setInventoryWorkspace] = useState<'overview' | 'warehouses' | 'factories'>('overview');
+  const [inventoryWorkspace, setInventoryWorkspace] = useState<'overview' | 'warehouses'>('overview');
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [sort, setSort] = useState<SortState>({ field: 'productCode', direction: 'asc' });
   const [warehouseSort, setWarehouseSort] = useState<SortState>({ field: 'name', direction: 'asc' });
@@ -2276,7 +2277,10 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
   const [warehouseSaving, setWarehouseSaving] = useState(false);
   const [warehouseArchiveTarget, setWarehouseArchiveTarget] = useState<WarehouseRecord | null>(null);
   const [warehouseImportSettingsTarget, setWarehouseImportSettingsTarget] = useState<WarehouseRecord | null>(null);
+  const [warehouseInventorySettingsTarget, setWarehouseInventorySettingsTarget] = useState<WarehouseRecord | null>(null);
   const [warehouseShopMappingTarget, setWarehouseShopMappingTarget] = useState<WarehouseRecord | null>(null);
+  const [warehouseActionTarget, setWarehouseActionTarget] = useState<WarehouseRecord | null>(null);
+  const warehouseActionAnchorRef = useRef<HTMLElement | null>(null);
   const [cutoffDate, setCutoffDate] = useState(() => todayDateInputValue());
   const [snapshotRows, setSnapshotRows] = useState<ProductTableRow[]>([]);
   const [goodsSnapshotRows, setGoodsSnapshotRows] = useState<ProductTableRow[]>([]);
@@ -2440,12 +2444,17 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
 
   function openEditWarehouse(warehouse: WarehouseRecord) {
     const statusLabel = warehouseStatusLabel(warehouse.status);
+    const normalizedType = warehouse.type === '履约仓'
+      ? '履约仓库'
+      : warehouse.type === '前置仓'
+        ? '前置仓库'
+        : warehouse.type ?? '';
     setWarehouseForm({
       name: warehouse.name,
       code: warehouse.code ?? '',
       status: statusLabel === '启用' ? '启用' : '停用',
       region: warehouse.region ?? '',
-      type: warehouse.type ?? ''
+      type: normalizedType
     });
     setWarehouseFormMode('edit');
     setSelectedManagedWarehouseId(String(warehouse.id));
@@ -2518,78 +2527,15 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
     { key: 'productCount', sortable: true, title: '产品数', type: 'quantity', width: 112 },
     {
       key: 'outboundImportSettings',
-      title: '导入映射',
-      width: 104,
+      title: '出库导入',
+      width: 112,
       render: (row) => <StatusBadge label={row.outboundImportSettings ? '已配置' : '推荐值'} status={row.outboundImportSettings ? 'active' : 'pending'} size="sm" />
     },
     {
-      key: 'warehouseOperations',
-      reorderable: false,
-      title: '快捷操作',
-      width: 420,
-      render: (row) => {
-        const archived = warehouseStatusLabel(row.status) === '已归档';
-        return (
-          <div className="core-page__row-actions">
-            <button
-              className="ds-button ds-button--secondary"
-              onClick={(event) => {
-                event.stopPropagation();
-                setWarehouseShopMappingTarget(row);
-              }}
-              type="button"
-            >
-              店铺匹配
-            </button>
-            <button
-              className="ds-button"
-              onClick={(event) => {
-                event.stopPropagation();
-                void openWarehouseProducts(row);
-              }}
-              type="button"
-            >
-              查看产品
-            </button>
-            {!archived ? (
-              <button
-                className="ds-button ds-button--secondary"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  setWarehouseImportSettingsTarget(row);
-                }}
-                type="button"
-              >
-                导入设置
-              </button>
-            ) : null}
-            {canManageInventory && !archived ? (
-              <>
-                <button
-                  className="ds-button ds-button--secondary"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    openEditWarehouse(row);
-                  }}
-                  type="button"
-                >
-                  编辑
-                </button>
-                <button
-                  className="ds-button ds-button--danger"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    setWarehouseArchiveTarget(row);
-                  }}
-                  type="button"
-                >
-                  归档
-                </button>
-              </>
-            ) : null}
-          </div>
-        );
-      }
+      key: 'inventoryImportSettings',
+      title: '库存导入',
+      width: 112,
+      render: (row) => <StatusBadge label={row.inventoryImportSettings ? '已配置' : '推荐值'} status={row.inventoryImportSettings ? 'active' : 'pending'} size="sm" />
     }
   ];
 
@@ -2626,10 +2572,9 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
         active={inventoryWorkspace}
         items={[
           { key: 'overview', label: '库存概览' },
-          { key: 'warehouses', label: '仓库设置' },
-          { key: 'factories', label: '工厂模块' }
+          { key: 'warehouses', label: '仓库设置' }
         ]}
-        onChange={(key) => setInventoryWorkspace(key as 'overview' | 'warehouses' | 'factories')}
+        onChange={(key) => setInventoryWorkspace(key as 'overview' | 'warehouses')}
       />
       {inventoryWorkspace === 'overview' ? (
       <>
@@ -2682,20 +2627,20 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
       >
         <DataTable
           columns={[
-            { key: 'sourceGoodsCode', sortable: true, title: '货品编号（上传文件）' },
-            { key: 'cogentiaGoodsCode', sortable: true, title: '货品编号（Cogentia）' },
-            { key: 'sourceGoodsName', sortable: true, title: '货品名称（上传文件）' },
-            { key: 'cogentiaGoodsName', sortable: true, title: '货品名称（Cogentia）' },
-            { key: 'warehouseName', sortable: true, title: '仓库' },
-            { key: 'pieceQuantity', sortable: true, title: '库存', type: 'quantity' },
-            { key: 'boxQuantity', sortable: true, title: '箱数', type: 'quantity' },
-            { key: 'unitsPerBox', sortable: true, title: '箱规', type: 'quantity' },
-            { key: 'expiryDate', sortable: true, title: '有效期' },
-            { key: 'productionDate', sortable: true, title: '生产日期' },
-            { key: 'costValue', sensitive: !canViewCostValue, sortable: true, title: '成本货值', type: 'money' },
-            { key: 'salesPriceValue', sensitive: !canViewSalesPriceValue, sortable: true, title: '销售价货值', type: 'money' },
-            { key: 'remark', title: '备注' },
-            { key: 'status', sortable: true, title: '状态', type: 'status' }
+            { key: 'sourceGoodsCode', sortable: true, title: '货品编号（上传文件）', width: 180 },
+            { key: 'cogentiaGoodsCode', sortable: true, title: '货品编号（Cogentia）', width: 180 },
+            { key: 'sourceGoodsName', sortable: true, title: '货品名称（上传文件）', width: 220 },
+            { key: 'cogentiaGoodsName', sortable: true, title: '货品名称（Cogentia）', width: 220 },
+            { key: 'warehouseName', sortable: true, title: '仓库', width: 160 },
+            { key: 'pieceQuantity', sortable: true, title: '库存', type: 'quantity', width: 104 },
+            { key: 'boxQuantity', sortable: true, title: '箱数', type: 'quantity', width: 104 },
+            { key: 'unitsPerBox', sortable: true, title: '箱规', type: 'quantity', width: 104 },
+            { key: 'expiryDate', sortable: true, title: '有效期', width: 120 },
+            { key: 'productionDate', sortable: true, title: '生产日期', width: 120 },
+            { key: 'costValue', sensitive: !canViewCostValue, sortable: true, title: '成本货值', type: 'money', width: 132 },
+            { key: 'salesPriceValue', sensitive: !canViewSalesPriceValue, sortable: true, title: '销售价货值', type: 'money', width: 144 },
+            { key: 'remark', title: '备注', width: 180 },
+            { key: 'status', sortable: true, title: '状态', type: 'status', width: 112 }
           ]}
           density="compact"
           emptyState={{ title: '暂无库存记录', description: '所选日期和仓库还没有库存快照。' }}
@@ -2718,6 +2663,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
             }
           ]}
           filterValue={filters}
+          fit="content"
           manualFiltering
           onFilterChange={setFilters}
           onSortChange={setSort}
@@ -2797,12 +2743,16 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
               type: 'select'
             }
           ]}
-          onRowClick={setWarehouseShopMappingTarget}
+          fit="content"
+          onRowClick={(row, event) => {
+            warehouseActionAnchorRef.current = event.currentTarget;
+            setWarehouseActionTarget(row);
+          }}
           onSortChange={setWarehouseSort}
           preferenceKey="inventory.warehouses"
           quickSearch
-          rowActivationDescription={(row) => `按 Enter 或空格打开 ${row.name} 店铺字段匹配`}
-          rowActivationHasPopup="dialog"
+          rowActivationDescription={(row) => `按 Enter 或空格打开 ${row.name} 仓库操作`}
+          rowActivationHasPopup="menu"
           rowKey="id"
           rowStatus={warehouseRowStatus}
           rows={visibleWarehouseRows}
@@ -2810,6 +2760,24 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
           toolbar={{ columnToggle: true, densityToggle: true }}
         />
       </Section>
+      {warehouseActionTarget ? (
+        <DropdownMenu
+          anchorRef={warehouseActionAnchorRef}
+          ariaLabel={`${warehouseActionTarget.name} 仓库操作`}
+          className="core-page__row-action-menu"
+          closeOnViewportChange
+          onOpenChange={(open) => !open && setWarehouseActionTarget(null)}
+          open
+          placement="bottom-end"
+        >
+          <button onClick={() => { setWarehouseShopMappingTarget(warehouseActionTarget); setWarehouseActionTarget(null); }} role="menuitem" type="button">店铺匹配</button>
+          <button onClick={() => { void openWarehouseProducts(warehouseActionTarget); setWarehouseActionTarget(null); }} role="menuitem" type="button">查看 / 拆解产品</button>
+          {warehouseStatusLabel(warehouseActionTarget.status) !== '已归档' ? <button onClick={() => { setWarehouseImportSettingsTarget(warehouseActionTarget); setWarehouseActionTarget(null); }} role="menuitem" type="button">出库导入设置</button> : null}
+          {warehouseStatusLabel(warehouseActionTarget.status) !== '已归档' ? <button onClick={() => { setWarehouseInventorySettingsTarget(warehouseActionTarget); setWarehouseActionTarget(null); }} role="menuitem" type="button">库存导入设置</button> : null}
+          {canManageInventory && warehouseStatusLabel(warehouseActionTarget.status) !== '已归档' ? <button onClick={() => { openEditWarehouse(warehouseActionTarget); setWarehouseActionTarget(null); }} role="menuitem" type="button">编辑仓库</button> : null}
+          {canManageInventory && warehouseStatusLabel(warehouseActionTarget.status) !== '已归档' ? <button className="core-page__row-action-menu-danger" onClick={() => { setWarehouseArchiveTarget(warehouseActionTarget); setWarehouseActionTarget(null); }} role="menuitem" type="button">归档仓库</button> : null}
+        </DropdownMenu>
+      ) : null}
       <Section
         action={selectedManagedWarehouse ? <StatusBadge label={warehouseStatusLabel(selectedManagedWarehouse.status)} status={warehouseStatusSemantic(selectedManagedWarehouse.status)} size="sm" /> : null}
         title={selectedManagedWarehouse ? `${selectedManagedWarehouse.name} 产品清单` : '仓库产品清单'}
@@ -2849,9 +2817,9 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
           toolbar={{ columnToggle: true, densityToggle: true }}
         />
       </Section>
+      <FactoryInventoryPanel products={productRows} />
       </>
       ) : null}
-      {inventoryWorkspace === 'factories' ? <FactoryInventoryPanel products={productRows} /> : null}
       <Modal
         closeOnBackdrop={!warehouseSaving}
         closeOnEscape={!warehouseSaving}
@@ -2898,10 +2866,15 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
               </label>
               <label className="core-page__write-field">
                 <span>类型</span>
-                <input
-                  className="ds-input"
-                  onChange={(event) => updateWarehouseForm('type', event.target.value)}
-                  placeholder="可选"
+                <Select
+                  ariaLabel="类型"
+                  onValueChange={(value) => updateWarehouseForm('type', value)}
+                  options={[
+                    { label: '履约仓库', value: '履约仓库' },
+                    { label: '工厂仓库', value: '工厂仓库' },
+                    { label: '前置仓库', value: '前置仓库' }
+                  ]}
+                  placeholder="请选择仓库类型"
                   value={warehouseForm.type ?? ''}
                 />
               </label>
