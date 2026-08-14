@@ -687,7 +687,6 @@ export function ProfitDashboardPage({ futureWriteApis = false }: { futureWriteAp
     <ProfitDashboardShell>
       <div className="profit-dashboard">
         <PageHeader
-          description="查看成本、费用与贡献利润；销售和产品运转可在工作台查看。"
           locked={Boolean(profitData.monthClose?.locked)}
           primaryAction={canExport ? { key: 'export', label: '导出数据', onClick: () => void exportProfitDashboardWorkbook(profitData) } : undefined}
           secondaryActions={[{

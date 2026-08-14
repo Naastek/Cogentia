@@ -3533,13 +3533,6 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   flex: none;
 }
 
-.ds-sidebar__account-button--identity {
-  color: var(--color-sidebar-fg);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-semibold);
-  text-decoration: none;
-}
-
 .ds-sidebar__account-button:hover,
 .ds-sidebar__account-button:focus-visible,
 .ds-sidebar__logout:hover,

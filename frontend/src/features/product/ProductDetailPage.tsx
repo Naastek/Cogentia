@@ -2610,7 +2610,6 @@ function ProductDetailStateLayout({ children, productId }: { children: ReactNode
       <div className="product-detail">
         <PageHeader
           code={productId}
-          description="读取产品基础资料、成本、价格与关联货品。"
           title="产品详情"
         />
         {children}

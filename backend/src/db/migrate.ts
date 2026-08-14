@@ -342,6 +342,10 @@ const migrations = [
     raw_shop_name TEXT,
     source_sku_code TEXT,
     source_product_name TEXT,
+    system_order_no TEXT,
+    normalized_system_order_no TEXT,
+    source_sub_order_no TEXT,
+    normalized_source_sub_order_no TEXT,
     source_document_no TEXT,
     normalized_source_document_no TEXT,
     source_line_key TEXT,
@@ -1216,6 +1220,11 @@ async function ensureAdditiveSchema(db: PostgresExecutor) {
   await db.query('ALTER TABLE warehouse_outbound_lines ADD COLUMN IF NOT EXISTS source_document_no TEXT');
   await db.query('ALTER TABLE warehouse_outbound_lines ADD COLUMN IF NOT EXISTS normalized_source_document_no TEXT');
   await db.query('ALTER TABLE warehouse_outbound_lines ADD COLUMN IF NOT EXISTS source_line_key TEXT');
+  await db.query('ALTER TABLE warehouse_outbound_lines ADD COLUMN IF NOT EXISTS system_order_no TEXT');
+  await db.query('ALTER TABLE warehouse_outbound_lines ADD COLUMN IF NOT EXISTS normalized_system_order_no TEXT');
+  await db.query('ALTER TABLE warehouse_outbound_lines ADD COLUMN IF NOT EXISTS source_sub_order_no TEXT');
+  await db.query('ALTER TABLE warehouse_outbound_lines ADD COLUMN IF NOT EXISTS normalized_source_sub_order_no TEXT');
+  await db.query('ALTER TABLE warehouse_outbound_lines ADD COLUMN IF NOT EXISTS normalized_source_sku_code TEXT');
   await db.query('ALTER TABLE platform_orders ADD COLUMN IF NOT EXISTS normalized_order_no TEXT');
   await db.query('ALTER TABLE staged_sales_orders ADD COLUMN IF NOT EXISTS normalized_order_no TEXT');
   await db.query('ALTER TABLE staged_sales_orders ADD COLUMN IF NOT EXISTS source_fingerprint TEXT');
@@ -1225,6 +1234,12 @@ async function ensureAdditiveSchema(db: PostgresExecutor) {
   await db.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_active_source_line_unique
     ON warehouse_outbound_lines(warehouse_id, normalized_source_document_no, source_line_key)
     WHERE status = 'active' AND normalized_source_document_no IS NOT NULL AND source_line_key IS NOT NULL`);
+  await db.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_active_business_identity_unique
+    ON warehouse_outbound_lines(warehouse_id, normalized_system_order_no, normalized_source_sub_order_no, normalized_source_sku_code)
+    WHERE status = 'active'
+      AND normalized_system_order_no IS NOT NULL
+      AND normalized_source_sub_order_no IS NOT NULL
+      AND normalized_source_sku_code IS NOT NULL`);
   await db.query("CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_region_province ON warehouse_outbound_lines ((data_json #>> '{region,provinceCode}'))");
   await db.query("CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_region_city ON warehouse_outbound_lines ((data_json #>> '{region,cityCode}'))");
   await db.query("CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_region_district ON warehouse_outbound_lines ((data_json #>> '{region,districtCode}'))");

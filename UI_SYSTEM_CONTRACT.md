@@ -184,6 +184,10 @@ Alignment is owned by the shared component:
 - Titles carry the primary message. Loading states use one progress label without a second sentence
   that restates the same work; empty states do not repeat “暂无” with “当前没有”. Descriptions remain
   only when they add a data source, business boundary, consequence, recovery action or next step.
+- Labels provide context once. Values do not repeat their label as a sentence: use `数据更新 / 2026-08-14`
+  instead of `更新状态 / 已更新至 2026-08-14`; grouped secondary metadata uses concise values such as
+  `18:08 · 王娇娇` instead of repeating `最后更新时间` and `更新人`. A page title is not followed by
+  “查看…” or “管理…” copy when the visible sections and actions already communicate the same scope.
 - Split navigation rows use the public `SectionNav` component: the label stays horizontally at
   the start, metadata stays at the end, and both share one vertically centered row. Compact hints
   use the shared hover/focus disclosure; persistent explanatory hints use the `detailed` variant's

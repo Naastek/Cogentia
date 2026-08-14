@@ -72,8 +72,9 @@ function outboundTemplate(): ImportTemplateRecord {
     sourceFilename: '空模板.xlsx',
     sheetName: '出库明细',
     headerRow: 1,
-    columns: ['出库单号', '子订单号', '店铺', '货品编号', '数量', '订单号', '快递单号', '出库日期', '金额', '地域'],
+    columns: ['系统单号', '出库单号', '子订单号', '店铺', '货品编号', '数量', '订单号', '快递单号', '出库日期', '金额', '地域'],
     fields: {
+      systemOrderNo: '系统单号',
       sourceDocumentNo: '出库单号',
       sourceSubOrderNo: '子订单号',
       shopName: '店铺',
@@ -94,12 +95,12 @@ function outboundTemplate(): ImportTemplateRecord {
 describe('import template validation', () => {
   it('allows extra columns while naming every missing configured column', () => {
     const result = validateImportColumns(outboundTemplate(), [
-      '出库单号', '店铺', '货品编号', '数量', '订单号', '出库日期', '金额', '地域', '仓库备注'
+      '系统单号', '出库单号', '店铺', '货品编号', '数量', '订单号', '出库日期', '金额', '地域', '仓库备注'
     ]);
 
     expect(result.valid).toBe(false);
     expect(result.missing).toEqual([
-      { field: 'sourceSubOrderNo', label: '子订单号', expectedColumn: '子订单号' },
+      { field: 'sourceSubOrderNo', label: '明细子单号', expectedColumn: '子订单号' },
       { field: 'expressNo', label: '快递单号', expectedColumn: '快递单号' }
     ]);
     expect(result.extraColumns).toEqual(['仓库备注']);
@@ -183,16 +184,35 @@ describe('import template validation', () => {
       }));
   });
 
-  it('requires CK, sub-order, express, amount, and geography mappings for outbound imports', () => {
+  it('requires detail sub-order and express mappings for outbound imports', () => {
     const fields = { ...outboundTemplate().fields };
-    delete fields.sourceDocumentNo;
     delete fields.sourceSubOrderNo;
     delete fields.expressNo;
 
     expect(() => validateImportFieldMapping('outbound', fields)).toThrowError(
       expect.objectContaining<Partial<ImportTemplateError>>({
         code: 'IMPORT_TEMPLATE_REQUIRED_FIELDS_MISSING',
-        publicMessage: expect.stringMatching(/出库单号.*子订单号.*快递单号/)
+        publicMessage: expect.stringMatching(/明细子单号.*快递单号/)
+      })
+    );
+  });
+
+  it('requires either a system-order or CK mapping while keeping legacy CK templates valid', () => {
+    const legacyFields = { ...outboundTemplate().fields };
+    delete legacyFields.systemOrderNo;
+    expect(() => validateImportFieldMapping('outbound', legacyFields)).not.toThrow();
+
+    const systemFields = { ...outboundTemplate().fields };
+    delete systemFields.sourceDocumentNo;
+    expect(() => validateImportFieldMapping('outbound', systemFields)).not.toThrow();
+
+    const missingIdentityFields = { ...outboundTemplate().fields };
+    delete missingIdentityFields.systemOrderNo;
+    delete missingIdentityFields.sourceDocumentNo;
+    expect(() => validateImportFieldMapping('outbound', missingIdentityFields)).toThrowError(
+      expect.objectContaining<Partial<ImportTemplateError>>({
+        code: 'IMPORT_TEMPLATE_REQUIRED_FIELDS_MISSING',
+        publicMessage: expect.stringMatching(/系统单号.*出库单号（CK）/)
       })
     );
   });
@@ -486,7 +506,7 @@ describe('import template API', () => {
       .expect(409);
     expect(stale.body.error.code).toBe('IMPORT_TEMPLATE_BINDING_CHANGED');
     const database = app.locals.stagingDatabase as StagingDatabase;
-    expect(await database.database.prepare('SELECT COUNT(*) AS count FROM import_template_versions WHERE template_key = ?').get(initial.body.data.template.templateKey)).toEqual({ count: 2 });
+    expect(await database.database.prepare('SELECT COUNT(*) AS count FROM import_template_versions WHERE template_key = ?').get(initial.body.data.template.templateKey)).toEqual({ count: 3 });
   });
 
   it('seeds warehouse defaults, validates actual columns, and rejects stale binding writes', async () => {

@@ -138,7 +138,7 @@ export function SalesExceptionPage({ route, futureWriteApis = false }: { route?:
   return (
     <AppShell activeCenter={route?.centerId ?? 'sales'} activePage={route?.pageId ?? 'sales-exceptions'} navModel={appNavCenters} permissions={getRuntimePermissions()}>
       <div className="sales-exception-page">
-        <PageHeader title={route?.title ?? '销售异常中心'} description="集中查看需要处理的销售数据问题；修正来源数据后，状态会自动更新。" meta={<StatusBadge label="系统自动更新" size="sm" status="active" />} />
+        <PageHeader title={route?.title ?? '销售异常中心'} description="修正来源数据后，状态会自动更新。" />
 
         <section aria-label="异常摘要" className="sales-exception-page__summary">
           <KpiCard format="quantity" title="全部异常" value={summary.total} />

@@ -29,6 +29,7 @@ export type WarehouseInventoryImportSettings = {
 };
 
 export type WarehouseOutboundImportFieldKey =
+  | 'systemOrderNo'
   | 'sourceDocumentNo'
   | 'sourceSubOrderNo'
   | 'shopName'

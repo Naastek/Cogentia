@@ -6,6 +6,7 @@ const DASHBOARD_FILTER_CACHE_TTL_MS = 5 * 60_000;
 
 export interface StandardOutboundImportRow extends Record<string, unknown> {
   rowNo: number;
+  systemOrderNo?: string;
   sourceDocumentNo?: string;
   sourceSubOrderNo?: string;
   shopName: string;
@@ -60,6 +61,7 @@ export interface OutboundImportPreview extends Record<string, unknown> {
   sourceType?: 'manual_order' | 'offline_shop' | string;
   sourceLabel?: string;
   settlementMonth?: string;
+  importScope?: { mode: 'month_range' | 'exact_date'; start: string; end: string };
   writeMode: 'incremental' | 'replace_month';
   templateType: string;
   warehouse: {
@@ -121,7 +123,7 @@ export interface OutboundImportPreview extends Record<string, unknown> {
   outboundDates?: string[];
 }
 
-export type OutboundImportFieldKey = 'sourceDocumentNo' | 'sourceSubOrderNo' | 'shopName' | 'skuCode' | 'productName' | 'quantity' | 'orderNo' | 'expressNo' | 'paidAt' | 'shippedAt' | 'salesAmount' | 'shippingAddress' | 'shippingProvince' | 'shippingCity' | 'shippingDistrict';
+export type OutboundImportFieldKey = 'systemOrderNo' | 'sourceDocumentNo' | 'sourceSubOrderNo' | 'shopName' | 'skuCode' | 'productName' | 'quantity' | 'orderNo' | 'expressNo' | 'paidAt' | 'shippedAt' | 'salesAmount' | 'shippingAddress' | 'shippingProvince' | 'shippingCity' | 'shippingDistrict';
 export interface OutboundWorkbookInspection extends Record<string, unknown> {
   sourceFilename: string;
   fingerprint: string;
@@ -422,6 +424,9 @@ export function previewOutboundImport(input: {
   sourceFilename: string;
   sourceType?: string;
   settlementMonth?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  scopeMode?: 'month_range' | 'exact_date';
   writeMode?: 'incremental' | 'replace_month';
   warehouseId?: string;
   templateType?: string;
@@ -452,6 +457,9 @@ export async function previewOutboundImportFile(input: {
   sourceFilename: string;
   sourceType?: string;
   settlementMonth?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  scopeMode?: 'month_range' | 'exact_date';
   writeMode?: 'incremental' | 'replace_month';
   warehouseId?: string;
   sheetName?: string;
@@ -473,6 +481,9 @@ export async function previewOutboundImportFile(input: {
   if (input.settlementMonth) {
     params.set('settlementMonth', input.settlementMonth);
   }
+  if (input.dateFrom) params.set('dateFrom', input.dateFrom);
+  if (input.dateTo) params.set('dateTo', input.dateTo);
+  if (input.scopeMode) params.set('scopeMode', input.scopeMode);
   if (input.writeMode) params.set('writeMode', input.writeMode);
   if (input.sourceType) {
     params.set('sourceType', input.sourceType);

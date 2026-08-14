@@ -269,7 +269,7 @@ export function SystemAuditLogsPage({ route }: { route: RouteDefinition }) {
 
   return (
     <AppShell activeCenter={route.centerId} activePage={route.pageId} navModel={appNavCenters}>
-      <PageHeader description="查看登录记录、账号切换和写操作审计。" title={route.title} />
+      <PageHeader title={route.title} />
       <Tabs
         active={view}
         items={[

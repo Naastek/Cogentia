@@ -9,6 +9,8 @@ export type OutboundTemplateType = 'runjia_chuzhou' | 'jingfa_chenzhou';
 
 export interface StandardOutboundImportRow {
   rowNo: number;
+  /** Warehouse system's stable order identity (not the CK outbound document number). */
+  systemOrderNo?: string;
   /** Warehouse-native outbound document identity (e.g. CK number). */
   sourceDocumentNo?: string;
   /** Warehouse-native child-line identity used with SKU inside one outbound document. */
@@ -38,6 +40,7 @@ export interface ParsedOutboundWorkbook {
 }
 
 export type OutboundImportFieldKey =
+  | 'systemOrderNo'
   | 'sourceDocumentNo'
   | 'sourceSubOrderNo'
   | 'shopName'
@@ -101,6 +104,7 @@ type TemplateConfig = {
   type: OutboundTemplateType;
   requiredHeaders: string[];
   mapping: {
+    systemOrderNo: string;
     sourceDocumentNo: string;
     sourceSubOrderNo: string;
     shopName: string;
@@ -132,8 +136,9 @@ const templateConfigs: TemplateConfig[] = [
     type: 'runjia_chuzhou',
     requiredHeaders: ['原始单号', '仓库', '店铺', '货品编号', '货品名称', '货品数量', '物流单号', '付款时间', '发货时间'],
     mapping: {
+      systemOrderNo: '订单编号',
       sourceDocumentNo: '出库单编号',
-      sourceSubOrderNo: '子单原始单号',
+      sourceSubOrderNo: '原始子订单号',
       shopName: '店铺',
       skuCode: '货品编号',
       productName: '货品名称',
@@ -153,6 +158,7 @@ const templateConfigs: TemplateConfig[] = [
     type: 'jingfa_chenzhou',
     requiredHeaders: ['序号', '店铺', '平台订单号', '付款时间', '发货时间', '快递单号', '货品编号', '规格名称', '货品数量'],
     mapping: {
+      systemOrderNo: '系统单号',
       sourceDocumentNo: '推单单号',
       sourceSubOrderNo: '平台子单号',
       shopName: '店铺',
@@ -475,8 +481,9 @@ function templateForHeaders(headers: string[]) {
 }
 
 const aliases: Record<OutboundImportFieldKey, string[]> = {
+  systemOrderNo: ['系统单号', '订单编号'],
   sourceDocumentNo: ['出库单编号', '推单单号', '出库单号', '仓库出库单号'],
-  sourceSubOrderNo: ['子单原始单号', '平台子单号', '原始子订单号', '明细单号'],
+  sourceSubOrderNo: ['原始子订单号', '平台子单号', '子单原始单号', '明细单号'],
   shopName: ['店铺', '店铺名称', '店铺名'],
   skuCode: ['货品编号', '商品编码', 'sku', 'sku编码', '货号'],
   productName: ['货品名称', '规格名称', '商品标题'],
@@ -503,7 +510,9 @@ function recommendedFields(headers: string[], importSettings?: WarehouseOutbound
           .map((alias) => headers.find((candidate) => candidate.trim().toLocaleLowerCase() === alias.toLocaleLowerCase()))
           .find(Boolean)
       : undefined;
-    const suggestedHeader = headers.find((candidate) => aliases[key].some((alias) => candidate.trim().toLocaleLowerCase() === alias.toLocaleLowerCase()));
+    const suggestedHeader = aliases[key]
+      .map((alias) => headers.find((candidate) => candidate.trim().toLocaleLowerCase() === alias.toLocaleLowerCase()))
+      .find(Boolean);
     const header = preferredRegionHeader ?? (configuredHeader && headers.includes(configuredHeader)
       ? configuredHeader
       : suggestedHeader);
@@ -610,10 +619,10 @@ export function parseOutboundWorkbookBuffer(
   const detectedTemplate = templateForHeaders(headers);
   const detectedConfig = templateConfigs.find((candidate) => candidate.type === detectedTemplate?.type);
   const officialIdentityMapping = detectedConfig
-    && headers.includes(detectedConfig.mapping.sourceDocumentNo)
+    && headers.includes(detectedConfig.mapping.systemOrderNo)
     && headers.includes(detectedConfig.mapping.sourceSubOrderNo)
     ? {
-        sourceDocumentNo: detectedConfig.mapping.sourceDocumentNo,
+        systemOrderNo: detectedConfig.mapping.systemOrderNo,
         sourceSubOrderNo: detectedConfig.mapping.sourceSubOrderNo
       }
     : undefined;
@@ -625,9 +634,9 @@ export function parseOutboundWorkbookBuffer(
       throw new Error(`XLSX 必填字段尚未映射：${missing.join('、')}`);
     }
     if (officialIdentityMapping
-      && (text(explicitFields.sourceDocumentNo) !== officialIdentityMapping.sourceDocumentNo
+      && (text(explicitFields.systemOrderNo) !== officialIdentityMapping.systemOrderNo
         || text(explicitFields.sourceSubOrderNo) !== officialIdentityMapping.sourceSubOrderNo)) {
-      throw new Error(`完整出库模板必须使用“${officialIdentityMapping.sourceDocumentNo}”和“${officialIdentityMapping.sourceSubOrderNo}”作为 CK 增量定位字段。`);
+      throw new Error(`完整出库模板的三字段明细身份必须使用“${officialIdentityMapping.systemOrderNo}”和“${officialIdentityMapping.sourceSubOrderNo}”。`);
     }
     const selected = Object.entries(explicitFields)
       .map(([key, value]) => ({ key, value: text(value) }))
@@ -684,11 +693,22 @@ export function parseOutboundWorkbookBuffer(
     }
   });
 
+  const identityCell = (row: WorksheetCell[], key: 'systemOrderNo' | 'sourceDocumentNo' | 'sourceSubOrderNo') => {
+    const configured = cellByHeader(row, headerIndexes, template.mapping[key]);
+    if (configured !== undefined || explicitFields) return configured;
+    for (const alias of aliases[key]) {
+      const value = cellByHeader(row, headerIndexes, alias);
+      if (value !== undefined) return value;
+    }
+    return undefined;
+  };
+
   const dataRows = rows.slice(headerRowIndex + 1).map((row) => {
     return {
       rowNo: row.rowNo,
-      sourceDocumentNo: text(cellByHeader(row.cells, headerIndexes, template.mapping.sourceDocumentNo)),
-      sourceSubOrderNo: text(cellByHeader(row.cells, headerIndexes, template.mapping.sourceSubOrderNo)),
+      systemOrderNo: text(identityCell(row.cells, 'systemOrderNo')),
+      sourceDocumentNo: text(identityCell(row.cells, 'sourceDocumentNo')),
+      sourceSubOrderNo: text(identityCell(row.cells, 'sourceSubOrderNo')),
       shopName: text(cellByHeader(row.cells, headerIndexes, template.mapping.shopName)),
       skuCode: text(cellByHeader(row.cells, headerIndexes, template.mapping.skuCode)),
       productName: text(cellByHeader(row.cells, headerIndexes, template.mapping.productName)),

@@ -3970,7 +3970,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             try {
                 const parsed = JSON.parse(fieldsJson);
                 if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || Object.keys(parsed).length === 0) throw new Error('invalid');
-                const allowed = new Set(['sourceDocumentNo', 'sourceSubOrderNo', 'shopName', 'skuCode', 'productName', 'quantity', 'orderNo', 'expressNo', 'paidAt', 'shippedAt', 'salesAmount', 'shippingAddress', 'shippingProvince', 'shippingCity', 'shippingDistrict']);
+                const allowed = new Set(['systemOrderNo', 'sourceDocumentNo', 'sourceSubOrderNo', 'shopName', 'skuCode', 'productName', 'quantity', 'orderNo', 'expressNo', 'paidAt', 'shippedAt', 'salesAmount', 'shippingAddress', 'shippingProvince', 'shippingCity', 'shippingDistrict']);
                 if (Object.keys(parsed).some((key) => !allowed.has(key)) || Object.values(parsed).some((value) => typeof value !== 'string')) throw new Error('invalid');
                 fields = parsed as OutboundWorkbookSelection['fields'];
             }
@@ -4154,6 +4154,9 @@ export async function createApp(options: CreateAppOptions = {}) {
                 templateType: parsed.templateType,
                 warehouseId: text(request.query.warehouseId ?? request.query.warehouse_id ?? request.header('x-warehouse-id')),
                 settlementMonth: text(request.query.settlementMonth ?? request.query.settlement_month ?? request.header('x-settlement-month')),
+                dateFrom: text(request.query.dateFrom ?? request.query.date_from),
+                dateTo: text(request.query.dateTo ?? request.query.date_to),
+                scopeMode: text(request.query.scopeMode ?? request.query.scope_mode),
                 writeMode: text(request.query.writeMode ?? request.query.write_mode ?? request.header('x-outbound-write-mode')),
                 sourceType: text(request.query.sourceType ?? request.query.source_type ?? request.header('x-source-type')),
                 rows: parsed.rows,

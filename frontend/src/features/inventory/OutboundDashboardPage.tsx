@@ -78,6 +78,7 @@ type WorkspaceResource = {
   loading: boolean;
   loaded: boolean;
   summaryLoaded: boolean;
+  summaryError: string | null;
   error: string | null;
   summary: OutboundDashboardSummary;
   trendRows: DashboardRow[];
@@ -115,6 +116,7 @@ const emptyResource: WorkspaceResource = {
   loading: true,
   loaded: false,
   summaryLoaded: false,
+  summaryError: null,
   error: null,
   summary: emptySummary,
   trendRows: [],
@@ -540,6 +542,7 @@ function SummaryBand({ summary, amounts, canViewAmounts, filters }: { summary: O
   const averageTo = averagePeriodEnd(filters.dateFrom, filters.dateTo, summary.latestOutboundDate);
   const days = inclusiveDayCount(filters.dateFrom, averageTo);
   const updateThrough = summary.latestOutboundDate;
+  const updateMeta = [formatUpdateDate(summary.latestConfirmedAt), summary.latestConfirmedBy].filter((value) => value && value !== '尚无更新');
   return (
     <section className="sales-volume__summary" aria-label="销售数据汇总">
       <div className="sales-volume__summary-primary sales-volume__summary-primary--amount">
@@ -557,12 +560,9 @@ function SummaryBand({ summary, amounts, canViewAmounts, filters }: { summary: O
         <small className="sales-volume__summary-caption">统计至 {averageTo || '当前'} · {days} 个自然日</small>
       </div>
       <div className="sales-volume__summary-primary sales-volume__summary-status">
-        <span>更新状态</span>
-        <strong>{updateThrough ? `已更新至 ${updateThrough}` : '尚无更新'}</strong>
-        <small className="sales-volume__summary-update-meta">
-          <span>最后更新时间 {formatUpdateDate(summary.latestConfirmedAt)}</span>
-          <span>更新人 {summary.latestConfirmedBy || '—'}</span>
-        </small>
+        <span>数据更新</span>
+        <strong>{updateThrough || '暂无数据'}</strong>
+        {updateMeta.length > 0 ? <small className="sales-volume__summary-update-meta">{updateMeta.join(' · ')}</small> : null}
       </div>
     </section>
   );
@@ -954,17 +954,28 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
       summary: emptySummary
     }));
     const summaryRequest = getOutboundDashboardSummary(filters);
-    void summaryRequest
+    const summarySucceeded = summaryRequest
       .then((summary) => {
-        if (!active) return;
+        if (!active) return false;
         setResource((current) => ({
           ...current,
           summary: summary.data,
           summaryLoaded: true,
+          summaryError: null,
           loaded: true
         }));
+        return true;
       })
-      .catch(() => undefined);
+      .catch((error) => {
+        if (!active) return false;
+        setResource((current) => ({
+          ...current,
+          loaded: true,
+          summaryError: '销售汇总加载失败，请稍后重试。'
+        }));
+        notifyApiError(error, '销售汇总加载失败，请稍后重试。', { dedupeKey: 'sales-volume-summary' });
+        return false;
+      });
     const resourceRequest = view === 'overview'
       ? (() => {
           const trendRequest = endpointForKind(currentAnalysisKind, selectedFilters);
@@ -976,9 +987,8 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
           const trendAmountsRequest = canViewAmounts && analysisSelection
             ? getSalesDataWorkspaceAmounts(selectedFilters)
             : amountsRequest;
-          return Promise.all([summaryRequest, trendRequest, rankingRequest, shopTrendRequest, shopRankingRequest, amountsRequest, trendAmountsRequest])
-            .then(([summary, trend, ranking, shopTrend, shopRanking, amountResponse, trendAmountResponse]) => ({
-              summary: summary.data,
+          return Promise.all([trendRequest, rankingRequest, shopTrendRequest, shopRankingRequest, amountsRequest, trendAmountsRequest])
+            .then(([trend, ranking, shopTrend, shopRanking, amountResponse, trendAmountResponse]) => ({
               trendRows: trend.data,
               rankingRows: ranking.data,
               shopTrendRows: shopTrend.data,
@@ -990,17 +1000,15 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
             }));
         })()
       : view === 'dimensions'
-        ? Promise.all([summaryRequest, endpointForKind(currentAnalysisKind, filters), amountsRequest])
-            .then(([summary, detail, amountResponse]) => ({
-              summary: summary.data,
+        ? Promise.all([endpointForKind(currentAnalysisKind, filters), amountsRequest])
+            .then(([detail, amountResponse]) => ({
               trendRows: [], rankingRows: [], shopTrendRows: [], shopRankingRows: [],
               detailRows: detail.data,
               amounts: amountResponse?.data ?? null,
               trendAmounts: null,
               dimensionAmounts: amountResponse?.data ?? null
             }))
-        : Promise.all([summaryRequest, amountsRequest]).then(([summary, amountResponse]) => ({
-            summary: summary.data,
+        : Promise.all([amountsRequest]).then(([amountResponse]) => ({
             trendRows: [], rankingRows: [], shopTrendRows: [], shopRankingRows: [], detailRows: [],
             amounts: amountResponse?.data ?? null,
             trendAmounts: null,
@@ -1008,15 +1016,19 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
           }));
     resourceRequest.then((next) => {
       if (!active) return;
-      setResource({
+      setResource((current) => ({
+        ...current,
         loading: false,
         loaded: true,
-        summaryLoaded: true,
         error: null,
         ...next
+      }));
+      void summarySucceeded.then((succeeded) => {
+        if (!active) return;
+        if (succeeded) refreshOperation.current?.update({ message: '销售数据已刷新。', tone: 'success' });
+        else refreshOperation.current?.dismiss();
+        refreshOperation.current = null;
       });
-      refreshOperation.current?.update({ message: '销售数据已刷新。', tone: 'success' });
-      refreshOperation.current = null;
     }).catch((error) => {
       if (!active) return;
       setResource((current) => ({ ...current, loading: false, loaded: true, error: '销售数据加载失败，请稍后重试。' }));
@@ -1386,7 +1398,6 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
     <DashboardShell>
       <div className="outbound-page sales-volume">
         <PageHeader
-          description="面向管理层统一查看销售金额、销量、核心贡献与数据完整性。"
           primaryAction={{ key: 'import', label: '导入出库数据', icon: <FileUp aria-hidden size={16} />, disabled: !canImport, disabledReason: !canImport ? writePermissionDisabledReason : undefined, onClick: openImport }}
           secondaryActions={[
             { key: 'mappings', label: '货品匹配', icon: <Eye aria-hidden size={16} />, onClick: () => navigateOutboundPage('/sales/volume/mappings') },
@@ -1407,6 +1418,8 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
                 {view === 'overview' && resource.summary.totalQuantity > 0 ? <ExecutiveSnapshot amounts={resource.amounts} canViewAmounts={canViewAmounts} metric={trendMetric} ranking={rankingData} shops={allShopSeries} unattributedRankingCount={unattributedRankingCount} /> : null}
                 {view === 'overview' ? <AiInsightsPanel filters={{ dateFrom: filters.dateFrom, dateTo: filters.dateTo, warehouseId: filters.warehouseId, shopId: filters.shopId, productId: filters.productId, salesUnitId: filters.salesUnitId }} surface="sales" title="AI 销售洞察" /> : null}
               </>
+            ) : resource.summaryError ? (
+              <FeedbackNotice tone="warning" title="销售汇总暂不可用">{resource.summaryError} 其他已返回的数据仍可继续查看。</FeedbackNotice>
             ) : <LoadingState label="正在更新销售汇总" skeleton={{ rows: 2, variant: 'kpi' }} />}
             {canViewAmounts && resource.amounts && (resource.amounts.summary.amountMissingRows > 0 || resource.amounts.summary.amountIdentityConflict > 0) ? (
               <FeedbackNotice action={{ label: '查看并处理', onClick: showAmountIssues }} tone="warning" title="部分金额未计入">

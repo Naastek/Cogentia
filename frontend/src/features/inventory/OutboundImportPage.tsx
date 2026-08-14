@@ -32,6 +32,14 @@ import './OutboundPages.css';
 type MappingTabKey = 'sku' | 'shop' | 'warehouse';
 type AmountGranularity = '' | 'line' | 'package';
 type ImportWriteMode = 'incremental' | 'replace_month';
+type ImportScopeMode = 'month_range' | 'exact_date';
+
+function monthEnd(month: string) {
+  if (!/^\d{4}-\d{2}$/.test(month)) return '';
+  const [year, monthNumber] = month.split('-').map(Number);
+  const day = new Date(Date.UTC(year!, monthNumber!, 0)).getUTCDate();
+  return `${month}-${String(day).padStart(2, '0')}`;
+}
 
 interface ShopMappingRow extends Record<string, unknown> {
   id: string;
@@ -55,8 +63,9 @@ const amountGranularityOptions = [
 ];
 
 const importFieldDefinitions: Array<{ key: OutboundImportFieldKey; label: string; description: string; required?: boolean }> = [
-  { key: 'sourceDocumentNo', label: 'CK 单号', description: '稳定识别一次仓库出库；补发的新 CK 会形成新的出库记录' },
-  { key: 'sourceSubOrderNo', label: '子单号', description: '与 CK、订单、快递和货品编号共同定位明细' },
+  { key: 'systemOrderNo', label: '系统单号', description: '新模板与明细子单号、货品编号共同定位唯一明细' },
+  { key: 'sourceSubOrderNo', label: '明细子单号', description: '与系统单号、货品编号共同定位唯一明细', required: true },
+  { key: 'sourceDocumentNo', label: 'CK 单号', description: '仅用于出库单分组与人工核对，不参与明细身份' },
   { key: 'shopName', label: '店铺', description: '用于匹配系统店铺', required: true },
   { key: 'skuCode', label: '货品编号', description: '用于匹配货品主数据', required: true },
   { key: 'quantity', label: '出库数量', description: '进入销量统计', required: true },
@@ -72,14 +81,19 @@ const importFieldDefinitions: Array<{ key: OutboundImportFieldKey; label: string
   { key: 'shippingDistrict', label: '收货区县', description: '结构化区县列，用于精确到区县' }
 ];
 
-const sampleFieldOrder: OutboundImportFieldKey[] = ['sourceDocumentNo', 'sourceSubOrderNo', 'orderNo', 'shopName', 'skuCode', 'productName', 'quantity', 'salesAmount', 'shippedAt'];
+const sampleFieldOrder: OutboundImportFieldKey[] = ['systemOrderNo', 'sourceSubOrderNo', 'skuCode', 'sourceDocumentNo', 'orderNo', 'shopName', 'productName', 'quantity', 'salesAmount', 'shippedAt'];
 const regionFieldOrder: OutboundImportFieldKey[] = ['shippingProvince', 'shippingCity', 'shippingDistrict', 'shippingAddress'];
-const sourceIdentityFieldKeys: OutboundImportFieldKey[] = ['sourceDocumentNo', 'sourceSubOrderNo', 'expressNo'];
+const sourceIdentityFieldKeys: OutboundImportFieldKey[] = ['systemOrderNo', 'sourceSubOrderNo'];
 
 function headerRequiresSourceIdentity(columns: string[] | undefined) {
   if (!columns) return false;
-  return (columns.includes('出库单编号') && columns.includes('子单原始单号'))
-    || (columns.includes('推单单号') && columns.includes('平台子单号'));
+  return (columns.includes('订单编号') && columns.includes('原始子订单号'))
+    || (columns.includes('系统单号') && columns.includes('平台子单号'));
+}
+
+function identityMappingComplete(fields: Partial<Record<OutboundImportFieldKey, string>>, officialIdentityRequired: boolean) {
+  if (!fields.sourceSubOrderNo) return false;
+  return officialIdentityRequired ? Boolean(fields.systemOrderNo) : Boolean(fields.systemOrderNo || fields.sourceDocumentNo);
 }
 
 
@@ -224,8 +238,8 @@ function ImportPreviewWindow({
           />
         </div>
         <dl className="outbound-page__check-details">
-          <div><dt>导入范围</dt><dd>{preview.warehouse.name} · {preview.settlementMonth ?? '未选择月份'} · {periodText(preview)}</dd></div>
-          <div><dt>写入方式</dt><dd>{preview.writeMode === 'replace_month' ? '覆盖本月：新文件作为整月唯一依据' : '增量导入：按 CK 更新明细'}</dd></div>
+          <div><dt>导入范围</dt><dd>{preview.warehouse.name} · {preview.importScope ? `${preview.importScope.start} 至 ${preview.importScope.end}` : preview.settlementMonth ?? '未选择月份'} · {periodText(preview)}</dd></div>
+          <div><dt>写入方式</dt><dd>{preview.writeMode === 'replace_month' ? '覆盖本月：新文件作为整月唯一依据' : '增量导入：按出库明细身份更新'}</dd></div>
           <div><dt>写入内容</dt><dd>{preview.rowCount} 行出库数量；{amountSummary?.title ?? '金额状态未保留'}</dd></div>
           {preview.overwriteImpact.totalRows > 0 ? <div className="outbound-page__check-attention"><dt>覆盖提醒</dt><dd>将替换 {preview.overwriteImpact.totalRows} 行、{preview.overwriteImpact.totalQuantity} 件原数据；确认前不会写入。</dd></div> : null}
           {preview.skippedRows.total > 0 || regionAttentionCount > 0 || (preview.mapping?.amount.missingRows ?? 0) > 0 ? <div className="outbound-page__check-attention"><dt>需关注</dt><dd>{[
@@ -464,6 +478,11 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   const templateRequestRevision = useRef(0);
   const previewOperationRef = useRef<{ revision: number; operation: ReturnType<typeof beginAppOperation> } | null>(null);
   const [settlementMonth, setSettlementMonth] = useState(() => restoreBatchId ? '' : businessDateInShanghai().slice(0, 7));
+  const initialMonth = restoreBatchId ? '' : businessDateInShanghai().slice(0, 7);
+  const [scopeMode, setScopeMode] = useState<ImportScopeMode>('month_range');
+  const [monthFrom, setMonthFrom] = useState(initialMonth);
+  const [monthTo, setMonthTo] = useState(initialMonth);
+  const [exactRange, setExactRange] = useState({ from: initialMonth ? `${initialMonth}-01` : '', to: initialMonth ? monthEnd(initialMonth) : '' });
   const [warehouseId, setWarehouseId] = useState('');
   const [warehouses, setWarehouses] = useState<WarehouseRecord[]>([]);
   const [warehouseLoading, setWarehouseLoading] = useState(false);
@@ -524,7 +543,8 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       ...mappedColumns.slice(2)
     ].slice(0, 8);
   }, [fields, selectedHeader]);
-  const requiredMappingComplete = requiredImportFields.every((field) => Boolean(fields[field.key]));
+  const requiredMappingComplete = requiredImportFields.every((field) => Boolean(fields[field.key]))
+    && identityMappingComplete(fields, sourceIdentityRequired);
   const hasCombinedRegionMapping = Boolean(fields.shippingAddress);
   const hasAnyStructuredRegionMapping = Boolean(fields.shippingProvince || fields.shippingCity || fields.shippingDistrict);
   const hasStructuredRegionMapping = Boolean(fields.shippingProvince && fields.shippingCity && fields.shippingDistrict);
@@ -532,7 +552,10 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   const hasDuplicateMapping = Object.values(fields).filter(Boolean).some((value, index, values) => values.indexOf(value) !== index);
   const amountMappingComplete = Boolean(fields.salesAmount && amountGranularity);
   const recognitionComplete = Boolean(inspection && selectedHeader && requiredMappingComplete && regionMappingComplete && !hasDuplicateMapping && amountMappingComplete);
-  const canGeneratePreview = Boolean(sourceFile && settlementMonth && warehouseId && recognitionComplete) && !loading;
+  const dateFrom = scopeMode === 'month_range' ? (monthFrom ? `${monthFrom}-01` : '') : exactRange.from;
+  const dateTo = scopeMode === 'month_range' ? monthEnd(monthTo) : exactRange.to;
+  const importRangeComplete = Boolean(dateFrom && dateTo && dateFrom <= dateTo);
+  const canGeneratePreview = Boolean(sourceFile && importRangeComplete && warehouseId && recognitionComplete) && !loading;
 
   function invalidatePreview() {
     requestRevision.current += 1;
@@ -666,6 +689,12 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         setPreview(restored);
         setAmountGranularity(restored.mapping?.amount.granularity ?? '');
         setSettlementMonth(restored.settlementMonth ?? '');
+        if (restored.importScope) {
+          setScopeMode(restored.importScope.mode);
+          setExactRange({ from: restored.importScope.start, to: restored.importScope.end });
+          setMonthFrom(restored.importScope.start.slice(0, 7));
+          setMonthTo(restored.importScope.end.slice(0, 7));
+        }
         setWarehouseId(restored.warehouse.id);
         setSourceFilename(restored.sourceFilename);
         if (!canImport) {
@@ -796,7 +825,8 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       const nextSourceIdentityRequired = headerRequiresSourceIdentity(firstHeader?.columns);
       const nextRequiredComplete = importFieldDefinitions
         .filter((field) => field.required || (nextSourceIdentityRequired && sourceIdentityFieldKeys.includes(field.key)))
-        .every((field) => Boolean(nextFields[field.key]));
+        .every((field) => Boolean(nextFields[field.key]))
+        && identityMappingComplete(nextFields, nextSourceIdentityRequired);
       const nextHasCombinedRegion = Boolean(nextFields.shippingAddress);
       const nextHasAnyStructuredRegion = Boolean(nextFields.shippingProvince || nextFields.shippingCity || nextFields.shippingDistrict);
       const nextHasStructuredRegion = Boolean(nextFields.shippingProvince && nextFields.shippingCity && nextFields.shippingDistrict);
@@ -826,9 +856,9 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   }
 
   async function runPreview() {
-    if (!settlementMonth) {
-      setMessage('请先选择数据月份。');
-      notification.warning('请先选择数据月份。', { dedupeKey: 'outbound-import-month-required' });
+    if (!importRangeComplete) {
+      setMessage('请先选择完整的导入日期范围。');
+      notification.warning('请先选择完整的导入日期范围。', { dedupeKey: 'outbound-import-range-required' });
       return;
     }
     if (!warehouseId) {
@@ -869,6 +899,9 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         file: sourceFile,
         warehouseId,
         settlementMonth,
+        dateFrom,
+        dateTo,
+        scopeMode,
         writeMode,
         workbookFingerprint: inspection?.fingerprint,
         detectedAmountColumns: selectedHeader?.detectedAmountColumns,
@@ -989,10 +1022,11 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       {canImport ? <section className="outbound-page__panel outbound-page__import-flow">
         <section className="outbound-page__flow-section" aria-label="选择导入范围和文件">
           <div className="outbound-page__batch-grid">
-            <label className="outbound-page__field"><span>数据月份</span><DatePicker ariaLabel="数据月份" mode="month" onValueChange={(value) => { setSettlementMonth(value); invalidatePreview(); }} value={settlementMonth} /></label>
+            <div className="outbound-page__field"><span>导入日期范围</span><div className="outbound-page__upload-row"><Button onClick={() => { setScopeMode('month_range'); setWriteMode('incremental'); setSettlementMonth(''); invalidatePreview(); }} variant={scopeMode === 'month_range' ? 'primary' : 'secondary'}>按月份选择</Button><Button onClick={() => { setScopeMode('exact_date'); setWriteMode('incremental'); setSettlementMonth(''); invalidatePreview(); }} variant={scopeMode === 'exact_date' ? 'primary' : 'secondary'}>精确日期</Button></div></div>
+            {scopeMode === 'month_range' ? <div className="outbound-page__field"><span>月份范围</span><div className="outbound-page__upload-row"><DatePicker ariaLabel="数据月份" mode="month" onValueChange={(value) => { const wasSingleMonth = monthFrom === monthTo; setMonthFrom(value); if (wasSingleMonth || value > monthTo) setMonthTo(value); setSettlementMonth(wasSingleMonth ? value : value === monthTo ? value : ''); if (writeMode === 'replace_month' && !wasSingleMonth && value !== monthTo) setWriteMode('incremental'); invalidatePreview(); }} value={monthFrom} /><span>至</span><DatePicker ariaLabel="结束月份" min={monthFrom} mode="month" onValueChange={(value) => { setMonthTo(value); setSettlementMonth(value === monthFrom ? value : ''); if (writeMode === 'replace_month' && value !== monthFrom) setWriteMode('incremental'); invalidatePreview(); }} value={monthTo} /></div></div> : <label className="outbound-page__field"><span>精确日期</span><DatePicker ariaLabel="精确导入日期" defaultView="exact" mode="range" onValueChange={(value) => { setExactRange(value); invalidatePreview(); }} value={exactRange} /></label>}
             <label className="outbound-page__field"><span>导入仓库</span><Select ariaLabel="导入仓库" loading={warehouseLoading} loadingLabel="加载仓库中" onValueChange={(value) => void changeWarehouse(value)} options={warehouseOptions} placeholder={warehouseError ? '仓库加载失败' : '选择导入仓库'} value={warehouseId} /></label>
             <div className="outbound-page__field"><span>当前模板</span><div className="outbound-page__upload-row"><StatusBadge label={templateLoading ? '正在加载' : templateBinding ? `${templateBinding.template.name} · V${templateBinding.template.version}` : '尚未设置'} status={templateBinding ? 'locked' : 'warning'} size="sm" /></div></div>
-            <div className="outbound-page__field"><span>写入方式</span><div className="outbound-page__upload-row"><StatusBadge label={writeMode === 'replace_month' ? '覆盖本月' : '增量导入'} status={writeMode === 'replace_month' ? 'warning' : 'active'} size="sm" /><Button disabled={!settlementMonth} onClick={() => { if (writeMode === 'replace_month') { setWriteMode('incremental'); invalidatePreview(); } else setOverwriteConfirmOpen(true); }} variant="secondary">{writeMode === 'replace_month' ? '改为增量导入' : '覆盖以前的记录'}</Button></div></div>
+            <div className="outbound-page__field"><span>写入方式</span><div className="outbound-page__upload-row"><StatusBadge label={writeMode === 'replace_month' ? '覆盖本月' : '增量导入'} status={writeMode === 'replace_month' ? 'warning' : 'active'} size="sm" /><Button disabled={scopeMode !== 'month_range' || !monthFrom || monthFrom !== monthTo} onClick={() => { if (writeMode === 'replace_month') { setWriteMode('incremental'); invalidatePreview(); } else { setSettlementMonth(monthFrom); setOverwriteConfirmOpen(true); } }} variant="secondary">{writeMode === 'replace_month' ? '改为增量导入' : '覆盖以前的记录'}</Button></div><small>多月或精确日期范围仅支持增量导入。</small></div>
           </div>
           <div className="outbound-page__file-card">
             <div><strong>{sourceFilename || '选择出库工作簿'}</strong><span>{sourceFilename ? loading ? '正在读取并识别工作簿。' : inspection ? '已自动读取。' : '等待选择导入仓库。' : '支持 .xlsx。'}</span></div>
@@ -1044,7 +1078,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
             </div>
           </section> : <FeedbackNotice tone="warning" title="当前模板未匹配">请到仓库设置更新该仓库的当前出库模板。</FeedbackNotice>}
           <div className="outbound-page__amount-decision" aria-label="金额设置">
-            <div><h3>金额设置</h3><p>{writeMode === 'replace_month' ? '本次文件作为整月依据，原有月份记录将在确认后被替换。' : '按 CK 增量写入；文件中未出现的其他出库单不会删除。'}</p></div>
+            <div><h3>金额设置</h3><p>{writeMode === 'replace_month' ? '本次文件作为整月依据，原有月份记录将在确认后被替换。' : '按系统单号、明细子单号和货品编号增量写入；范围内未出现的其他明细不会删除。'}</p></div>
             <label className="outbound-page__field"><span>金额口径</span><Select ariaLabel="金额口径" disabled onValueChange={() => undefined} options={amountGranularityOptions} placeholder="请选择金额口径" value={amountGranularity} /></label>
             {fields.salesAmount && amountGranularity
               ? (

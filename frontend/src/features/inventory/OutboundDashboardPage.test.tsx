@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApiClient } from '../../api/client';
+import { notification } from '../../design-system';
 import { setRuntimePermissions } from '../../lib/permission';
 import { OutboundDashboardPage } from './OutboundDashboardPage';
 import { COLOR_VISION_ACCESSIBLE_SHOP_SERIES_COLORS, trendTotalLabelStep, trendTotalLabelText, trendTooltipItemSortKey } from './salesTrendPresentation';
@@ -291,9 +292,9 @@ describe('OutboundDashboardPage', () => {
     expect(within(summary).queryByText('仓库数')).not.toBeInTheDocument();
     expect(within(summary).queryByText(/最近确认/)).not.toBeInTheDocument();
     expect(within(summary).queryByText('最近导入')).not.toBeInTheDocument();
-    expect(within(summary).getByText('更新状态').nextElementSibling).toHaveTextContent('已更新至 2026-07-06');
-    expect(within(summary).getByText('最后更新时间 26/07/07 16:30')).toBeInTheDocument();
-    expect(within(summary).getByText('更新人 王钧宇')).toBeInTheDocument();
+    expect(within(summary).getByText('数据更新').nextElementSibling).toHaveTextContent('2026-07-06');
+    expect(within(summary).getByText('26/07/07 16:30 · 王钧宇')).toBeInTheDocument();
+    expect(within(summary).queryByText(/已更新至|最后更新时间|更新人/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: '地域分析' }));
     expect(await screen.findByRole('heading', { name: '全国地域分布' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '打开地域修正' })).not.toBeInTheDocument();
@@ -306,7 +307,7 @@ describe('OutboundDashboardPage', () => {
     render(<OutboundDashboardPage />);
 
     const summary = await screen.findByRole('region', { name: '销售数据汇总' });
-    expect(summary.textContent).toMatch(/本期销售金额.*¥368,520.*36万8千.*本期销量（出库量）.*1,286.*日均销售额.*¥61,420.*6万1千.*更新状态.*已更新至 2026-07-06/s);
+    expect(summary.textContent).toMatch(/本期销售金额.*¥368,520.*36万8千.*本期销量（出库量）.*1,286.*日均销售额.*¥61,420.*6万1千.*数据更新.*2026-07-06/s);
     expect(within(summary).queryByText('按已确认出库记录统计')).not.toBeInTheDocument();
     expect(within(summary).queryByText('动销货品')).not.toBeInTheDocument();
     expect(within(summary).queryByText('活跃店铺')).not.toBeInTheDocument();
@@ -331,9 +332,8 @@ describe('OutboundDashboardPage', () => {
     render(<OutboundDashboardPage />);
 
     const summary = await screen.findByRole('region', { name: '销售数据汇总' });
-    expect(within(summary).getByText('更新状态').nextElementSibling).toHaveTextContent('尚无更新');
-    expect(within(summary).getByText('最后更新时间 尚无更新')).toBeInTheDocument();
-    expect(within(summary).getByText('更新人 —')).toBeInTheDocument();
+    expect(within(summary).getByText('数据更新').nextElementSibling).toHaveTextContent('暂无数据');
+    expect(within(summary).queryByText(/尚无更新|更新人/)).not.toBeInTheDocument();
   });
 
   it('keeps the page structure stable while the first dashboard request is pending', () => {
@@ -435,6 +435,58 @@ describe('OutboundDashboardPage', () => {
       releaseShopTrend();
     });
     await waitFor(() => expect(screen.queryByText('正在加载销售趋势')).not.toBeInTheDocument());
+  });
+
+  it('reveals filters and analysis while the sales summary request is still loading', async () => {
+    installOutboundDashboardFetch();
+    const installedFetch = globalThis.fetch;
+    globalThis.fetch = (async (input, init) => {
+      const url = new URL(String(input), window.location.origin);
+      if (url.pathname.endsWith('/outbound-dashboard/summary')) return new Promise<Response>(() => {});
+      return installedFetch(input, init);
+    }) as typeof fetch;
+
+    render(<OutboundDashboardPage />);
+
+    expect(await screen.findByRole('region', { name: '销售数据筛选' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '货品销量排行' })).toBeInTheDocument();
+    expect(screen.getByText('正在更新销售汇总')).toBeInTheDocument();
+    expect(screen.queryByText('正在加载销售数据')).not.toBeInTheDocument();
+  });
+
+  it('does not report a manual refresh as successful when only the sales summary fails', async () => {
+    installOutboundDashboardFetch();
+    const installedFetch = globalThis.fetch;
+    let summaryAttempts = 0;
+    let rejectSummary!: () => void;
+    const failedSummary = new Promise<Response>((resolve) => {
+      rejectSummary = () => resolve(jsonResponse({ message: 'summary unavailable' }, 503));
+    });
+    globalThis.fetch = (async (input, init) => {
+      const url = new URL(String(input), window.location.origin);
+      if (url.pathname.endsWith('/outbound-dashboard/summary')) {
+        summaryAttempts += 1;
+        if (summaryAttempts > 1) return failedSummary;
+      }
+      return installedFetch(input, init);
+    }) as typeof fetch;
+    const update = vi.fn();
+    const dismiss = vi.fn();
+    vi.spyOn(notification, 'loading').mockReturnValue({ id: 'refresh-operation', update, dismiss });
+
+    render(<OutboundDashboardPage />);
+    expect((await screen.findAllByText('1,286')).length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole('button', { name: '刷新' }));
+    await waitFor(() => expect(summaryAttempts).toBe(2));
+    expect(update).not.toHaveBeenCalled();
+
+    await act(async () => {
+      rejectSummary();
+    });
+    expect(await screen.findByText(/销售汇总加载失败，请稍后重试。.*其他已返回的数据仍可继续查看。/)).toBeInTheDocument();
+    expect(update).not.toHaveBeenCalled();
+    expect(dismiss).toHaveBeenCalledOnce();
   });
 
   it('hides the previous summary while a filtered summary is still loading', async () => {

@@ -130,8 +130,8 @@ describe('Sidebar', () => {
     expect(screen.getByRole('button', { name: '展开侧边栏' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '产品中心' })).toHaveAttribute('title', '产品中心');
     expect(screen.getByRole('link', { name: '货品中心' })).toHaveAttribute('title', '货品中心');
-    expect(screen.getByRole('link', { name: '个人账户' })).toHaveAttribute('href', '/account/me');
-    expect(screen.getByRole('link', { name: '个人账户' })).toHaveTextContent('王');
+    expect(screen.queryByRole('link', { name: '个人账户' })).not.toBeInTheDocument();
+    expect(screen.queryByText('王')).not.toBeInTheDocument();
   });
 
   it('uses the Cogentia logo beside the collapse control when expanded', () => {

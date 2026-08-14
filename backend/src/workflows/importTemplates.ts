@@ -82,8 +82,9 @@ const inventoryFieldLabels: Record<InventoryImportFieldKey, string> = {
 };
 
 const outboundFieldLabels: Record<OutboundImportFieldKey, string> = {
+  systemOrderNo: '系统单号',
   sourceDocumentNo: '出库单号（CK）',
-  sourceSubOrderNo: '子订单号',
+  sourceSubOrderNo: '明细子单号',
   shopName: '店铺',
   skuCode: '货品编号',
   productName: '货品名称',
@@ -101,7 +102,6 @@ const outboundFieldLabels: Record<OutboundImportFieldKey, string> = {
 
 const requiredInventoryFields: InventoryImportFieldKey[] = ['goodsCode', 'goodsName', 'quantity'];
 const requiredOutboundFields: OutboundImportFieldKey[] = [
-  'sourceDocumentNo',
   'sourceSubOrderNo',
   'shopName',
   'skuCode',
@@ -200,6 +200,9 @@ export function validateImportFieldMapping(kind: ImportTemplateKind, fields: Rec
     throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_REQUIRED_FIELDS_MISSING', `请完成关键字段匹配：${missingMappings.map((key) => labels[key as keyof typeof labels]).join('、')}。`);
   }
   if (kind === 'outbound') {
+    if (!text(fields.systemOrderNo) && !text(fields.sourceDocumentNo)) {
+      throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_REQUIRED_FIELDS_MISSING', '请完成关键字段匹配：系统单号或出库单号（CK）至少选择一项。');
+    }
     const hasCombinedRegion = Boolean(text(fields.shippingAddress));
     const hasAnyStructuredRegion = Boolean(text(fields.shippingProvince) || text(fields.shippingCity) || text(fields.shippingDistrict));
     const hasStructuredRegion = Boolean(text(fields.shippingProvince) && text(fields.shippingCity) && text(fields.shippingDistrict));
@@ -524,7 +527,12 @@ export function validateImportColumns(template: ImportTemplateRecord, actualColu
     throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_SELECTED_HEADER_DUPLICATE', `实际文件中已匹配的来源列存在重名：${Array.from(new Set(ambiguousSelectedHeaders)).join('、')}。未参与匹配的重复列可以保留；如需使用该列，请先让列名唯一。`);
   }
   const actual = new Set(actualColumns.map(normalizedHeader));
-  const requiredFields = template.kind === 'inventory' ? requiredInventoryFields : requiredOutboundFields;
+  const requiredFields = template.kind === 'inventory'
+    ? requiredInventoryFields
+    : [
+        ...requiredOutboundFields,
+        ...(['systemOrderNo', 'sourceDocumentNo'] as const).filter((field) => text(template.fields[field]))
+      ];
   const missing = requiredFields
     .map((field) => [field, template.fields[field]] as const)
     .filter(([, header]) => header && !actual.has(normalizedHeader(header)))

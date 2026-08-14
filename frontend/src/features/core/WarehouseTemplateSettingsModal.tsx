@@ -27,8 +27,7 @@ const inventoryFields: FieldDefinition[] = [
 ];
 
 const requiredOutboundFields: FieldDefinition[] = [
-  { key: 'sourceDocumentNo', label: '出库单号（CK）', required: true, description: '增量识别' },
-  { key: 'sourceSubOrderNo', label: '子订单号', required: true, description: '明细定位' },
+  { key: 'sourceSubOrderNo', label: '明细子单号', required: true, description: '明细身份第二段' },
   { key: 'shopName', label: '店铺', required: true, description: '匹配店铺' },
   { key: 'skuCode', label: '货品编号', required: true, description: '匹配货品' },
   { key: 'quantity', label: '出库数量', required: true, description: '计算销量' },
@@ -38,11 +37,16 @@ const requiredOutboundFields: FieldDefinition[] = [
   { key: 'salesAmount', label: '销售金额', required: true, description: '计算销售额' }
 ];
 
+const outboundIdentityFields: FieldDefinition[] = [
+  { key: 'systemOrderNo', label: '系统单号', required: false, description: '新模板明细身份第一段，与 CK 单号二选一' },
+  { key: 'sourceDocumentNo', label: 'CK 单号', required: false, description: '旧模板出库单身份，与系统单号二选一' }
+];
+
 const optionalOutboundFields: FieldDefinition[] = [
   { key: 'productName', label: '货品名称', required: false, description: '人工核对' },
   { key: 'paidAt', label: '付款日期', required: false, description: '销售时间核对' }
 ];
-const outboundFields = [...requiredOutboundFields, ...optionalOutboundFields];
+const outboundFields = [...outboundIdentityFields, ...requiredOutboundFields, ...optionalOutboundFields];
 
 type RegionMappingMode = 'combined' | 'structured';
 
@@ -154,6 +158,9 @@ export function WarehouseTemplateSettingsModal({
     if (templateName.trim().length < 2) return '请填写至少两个字符的模板名称。';
     const missing = definitions.filter((field) => field.required && !fields[field.key]);
     if (missing.length > 0) return `请完成关键字段匹配：${missing.map((field) => field.label).join('、')}。`;
+    if (kind === 'outbound' && !fields.systemOrderNo && !fields.sourceDocumentNo) {
+      return '系统单号或 CK 单号至少选择一项。';
+    }
     if (kind === 'outbound' && regionMode === 'combined' && !fields.shippingAddress) {
       return '请选择包含省、市、区的完整地址列。';
     }
@@ -323,8 +330,8 @@ export function WarehouseTemplateSettingsModal({
               {selectedHeader && kind === 'inventory' ? fieldMappingRows(inventoryFields) : null}
               {selectedHeader && kind === 'outbound' ? <>
                 <div className="core-page__template-subsection">
-                  <div className="core-page__template-section-header"><h4>必填字段</h4><span>9 项</span></div>
-                  {fieldMappingRows(requiredOutboundFields)}
+                  <div className="core-page__template-section-header"><h4>关键字段</h4><span>系统单号 / CK 单号二选一</span></div>
+                  {fieldMappingRows([...outboundIdentityFields, ...requiredOutboundFields])}
                   <label className="core-page__write-field core-page__template-amount-field"><span>金额口径 <em>必填</em></span><Select ariaLabel="模板金额口径" onValueChange={(value) => setAmountGranularity(value as ImportAmountGranularity)} options={amountGranularityOptions} placeholder="请选择" value={amountGranularity} /></label>
                 </div>
                 <div className="core-page__template-subsection">
@@ -341,7 +348,7 @@ export function WarehouseTemplateSettingsModal({
                   </div>}
                 </div>
                 <div className="core-page__template-subsection">
-                  <div className="core-page__template-section-header"><h4>选填字段</h4><Button onClick={() => setShowOptionalFields((current) => !current)} variant="ghost">{showOptionalFields ? '收起' : '显示 2 项'}</Button></div>
+                  <div className="core-page__template-section-header"><h4>选填字段</h4><Button onClick={() => setShowOptionalFields((current) => !current)} variant="ghost">{showOptionalFields ? '收起' : `显示 ${optionalOutboundFields.length} 项`}</Button></div>
                   {showOptionalFields ? fieldMappingRows(optionalOutboundFields) : null}
                 </div>
               </> : null}

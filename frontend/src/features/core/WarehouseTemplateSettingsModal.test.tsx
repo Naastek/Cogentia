@@ -16,13 +16,14 @@ vi.mock('../../api/services/importTemplates', () => ({
 }));
 
 const columns = [
-  '出库单编号', '子单原始单号', '店铺', '货品编号', '货品数量', '原始单号', '物流单号', '发货时间', '货品成交总价',
+  '订单编号', '出库单编号', '原始子订单号', '店铺', '货品编号', '货品数量', '原始单号', '物流单号', '发货时间', '货品成交总价',
   '收件人省份', '收件人城市', '收件人区县', '收件人地址（包含省市区）', '货品名称', '付款时间'
 ];
 
 const recommendedFields = {
+  systemOrderNo: '订单编号',
   sourceDocumentNo: '出库单编号',
-  sourceSubOrderNo: '子单原始单号',
+  sourceSubOrderNo: '原始子订单号',
   shopName: '店铺',
   skuCode: '货品编号',
   quantity: '货品数量',
@@ -83,15 +84,16 @@ describe('WarehouseTemplateSettingsModal', () => {
     expect(dialog).toHaveClass('ds-overlay-surface--modal-workspace');
   });
 
-  it('groups nine required mappings and keeps optional fields collapsed', async () => {
+  it('groups key mappings with system-order or CK compatibility and keeps optional fields collapsed', async () => {
     render(<WarehouseTemplateSettingsModal canManage kind="outbound" onClose={vi.fn()} onSaved={vi.fn()} warehouse={{ id: 'WH-RJ', name: '滁州润佳云仓', status: '启用' }} />);
 
     fireEvent.click(await screen.findByRole('button', { name: '上传模板' }));
     fireEvent.change(screen.getByLabelText('上传出库模板设置空模板'), { target: { files: [new File(['header'], '润佳出库表头.xlsx')] } });
 
-    expect(await screen.findByRole('heading', { name: '必填字段' })).toBeInTheDocument();
-    expect(screen.getByText('9 项')).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: '出库单号（CK）对应的表格列' })).toHaveValue('出库单编号');
+    expect(await screen.findByRole('heading', { name: '关键字段' })).toBeInTheDocument();
+    expect(screen.getByText('系统单号 / CK 单号二选一')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: '系统单号对应的表格列' })).toHaveValue('订单编号');
+    expect(screen.getByRole('combobox', { name: 'CK 单号对应的表格列' })).toHaveValue('出库单编号');
     expect(screen.getByRole('combobox', { name: '出库日期对应的表格列' })).toHaveValue('发货时间');
     expect(screen.queryByRole('combobox', { name: '货品名称对应的表格列' })).not.toBeInTheDocument();
     expect(screen.queryByText(/来源列/)).not.toBeInTheDocument();
@@ -99,6 +101,14 @@ describe('WarehouseTemplateSettingsModal', () => {
     fireEvent.click(screen.getByRole('button', { name: '显示 2 项' }));
     expect(screen.getByRole('combobox', { name: '货品名称对应的表格列' })).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: '付款日期对应的表格列' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('combobox', { name: '系统单号对应的表格列' }));
+    fireEvent.click(await screen.findByRole('option', { name: '不读取' }));
+    expect(screen.queryByText('系统单号或 CK 单号至少选择一项。')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('combobox', { name: 'CK 单号对应的表格列' }));
+    fireEvent.click(await screen.findByRole('option', { name: '不读取' }));
+    expect(screen.getByText('系统单号或 CK 单号至少选择一项。')).toBeInTheDocument();
   });
 
   it('keeps unused duplicate source columns out of field choices without blocking the template', async () => {

@@ -75,6 +75,39 @@ test('accepts specifically named persistent conditions in FeedbackNotice', async
   assert.deepEqual(result.violations, []);
 });
 
+test('rejects summary copy that repeats the update label in its value and metadata', async (t) => {
+  const root = await fixture({
+    'frontend/src/features/sales/Page.tsx':
+      'export const Page = () => <section><span>更新状态</span><strong>已更新至 2026-08-14</strong><small>最后更新时间 18:08 · 更新人 王娇娇</small></section>;\n'
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.deepEqual(result.violations.map((violation) => violation.rule), ['redundant-update-summary-copy']);
+});
+
+test('accepts independent update-status and updater fields without a repeated status value', async (t) => {
+  const root = await fixture({
+    'frontend/src/features/system/Page.tsx':
+      'export const Page = () => <><section><span>更新状态</span><strong>同步完成</strong></section><section><span>更新人</span><strong>王娇娇</strong></section></>;\n'
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.deepEqual(result.violations, []);
+});
+
+test('accepts update status and an independent updated-through value in separate summaries', async (t) => {
+  const root = await fixture({
+    'frontend/src/features/system/Page.tsx':
+      'export const Page = () => <><section><span>更新状态</span><strong>同步完成</strong></section><section><span>同步范围</span><strong>已更新至 2026-08-14</strong></section></>;\n'
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.deepEqual(result.violations, []);
+});
+
 test('rejects page-local operation feedback even in a formerly allowed legacy file', async (t) => {
   const notices = Array.from(
     { length: 13 },

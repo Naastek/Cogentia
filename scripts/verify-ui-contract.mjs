@@ -418,6 +418,11 @@ export async function scanUiContract({ root }) {  const files = (await listFiles
         id: 'inline-success-feedback',
         pattern: /<FeedbackNotice\b(?=[^>]*\btone\s*=\s*["']success["'])[^>]*>/g,
         message: 'A successful operation belongs in the floating notification layer. If this is a lasting current state, use StatusBadge with ordinary content instead of a success FeedbackNotice.'
+      },
+      {
+        id: 'redundant-update-summary-copy',
+        pattern: /<(?:span|small)\b[^>]*>\s*更新状态\s*<\/(?:span|small)>\s*<(?:strong|span)\b[^>]*>[^<]{0,160}已更新至/g,
+        message: 'State the update context once: pair a concise label with the date, then group timestamp and actor values without repeating update field prefixes.'
       }
     ];
 

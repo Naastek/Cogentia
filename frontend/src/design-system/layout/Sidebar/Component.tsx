@@ -637,17 +637,7 @@ export function Sidebar({
               <strong>{user.name}</strong>
               <span>{displayRoleLabel(user.role)}</span>
             </a>
-          ) : (
-            <a
-              aria-label="个人账户"
-              className="ds-sidebar__account-button ds-sidebar__account-button--identity"
-              href={resolveHref('/account/me')}
-              onClick={(event) => handleRouteClick(event, '/account/me')}
-              title={`个人账户 · ${user.name}`}
-            >
-              <span aria-hidden>{user.name.trim().slice(0, 1) || '我'}</span>
-            </a>
-          )}
+          ) : null}
           <div className="ds-sidebar__account-actions">
             <button
               aria-label={`切换主题，当前${themeLabels[themePreference]}`}

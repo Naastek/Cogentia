@@ -277,7 +277,7 @@ function CoreStatePage({ route }: { route: RouteDefinition }) {
   return null;
 }
 
-function PageFrame({ route, description, children }: { route: RouteDefinition; description: string; children: React.ReactNode }) {
+function PageFrame({ route, description, children }: { route: RouteDefinition; description?: string; children: React.ReactNode }) {
   const statePage = CoreStatePage({ route });
   if (statePage) {
     return statePage;
@@ -1292,7 +1292,7 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
   const availableTrendMetricOptions = dashboardTrendMetricOptions.filter((option) => option.value === 'outboundQuantity' ? canViewOutbound : canViewSales);
 
   return (
-    <PageFrame description="聚焦销售经营概况、可配置趋势、地域分布与最新库存。" route={route}>
+    <PageFrame route={route}>
       <Section
         action={
           <div className="core-page__section-actions">
@@ -2670,7 +2670,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
   ];
 
   return (
-    <PageFrame description="统一查看仓库与工厂库存，并按成本和销售价格核算货值。" route={route}>
+    <PageFrame route={route}>
       <Tabs
         active={inventoryWorkspace}
         items={[
@@ -3105,7 +3105,7 @@ export function MonthClosePage({ route, initialSettlementMonth }: { route: Route
   }
 
   return (
-    <PageFrame description="查看月结锁账状态和各类校正批次。" route={route}>
+    <PageFrame route={route}>
       <Section title="月结">
         <div className="core-page__write-grid">
           <label className="core-page__write-field">
@@ -3210,7 +3210,7 @@ export function PerformanceCommissionPage({ route }: { route: RouteDefinition })
   }
 
   return (
-    <PageFrame description="查看个人业绩、归因、提成规则和结算试算。" route={route}>
+    <PageFrame route={route}>
       <Section title="业绩归因试运行">
         <div className="core-page__write-grid">
           <label className="core-page__write-field"><span>归因人</span><input className="ds-input" value={attribution.owner} onChange={(event) => setAttribution((form) => ({ ...form, owner: event.target.value }))} /></label>
@@ -3302,7 +3302,7 @@ export function MyAccountPage({
   ];
 
   return (
-    <PageFrame description="管理自己的登录密码和界面偏好。" route={route}>
+    <PageFrame route={route}>
       <Section title="账号概览" description="这里只展示当前登录用户的基本身份，不开放他人账户的密码管理。">
         <div className="core-page__account-summary">
           <div className="core-page__template-card">
@@ -3822,7 +3822,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
   }
 
   return (
-    <PageFrame description={canManageUsers ? '账户管理区的用户入口，可新增、停用和分配可管理角色。' : '账户管理区的只读用户目录；需要 user.manage 才能新增、编辑或停用账户。'} route={route}>
+    <PageFrame description={canManageUsers ? undefined : '当前为只读；新增、编辑和停用账户需要管理权限。'} route={route}>
       <OperationNotification message={message} tone={feedbackToneForText(message ?? '')} />
       <Section title="账户管理总览">
         <div className="core-page__import-summary">
@@ -4449,7 +4449,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
   }
 
   return (
-    <PageFrame description="账户管理区的角色入口，用于维护角色、用户数和角色权限配置。" route={route}>
+    <PageFrame route={route}>
       <OperationNotification message={message} tone={feedbackToneForText(message ?? '')} />
       <Section title="角色管理总览">
         <div className="core-page__import-summary">
@@ -5391,7 +5391,7 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
   }
 
   return (
-    <PageFrame description="统一管理系统店铺档案、类型、平台与负责人。仓库来源字段匹配请到库存中心的仓库管理中设置。" route={route}>
+    <PageFrame description="仓库来源字段匹配在库存中心的仓库管理中设置。" route={route}>
       <OperationNotification message={message} tone={feedbackToneForText(message ?? '')} />
       {canManageShopProfiles ? <ShopOwnerOptionsNotice state={shopOwnerOptionsState} /> : null}
       <Section title="店铺管理总览">

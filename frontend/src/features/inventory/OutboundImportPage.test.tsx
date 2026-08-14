@@ -43,9 +43,9 @@ function workbookInspectionPayload(overrides: Record<string, unknown> = {}) {
             rowNo: 3,
             matchLevel: 'recommended',
             recommendedAmountGranularity: 'package',
-            columns: ['店铺名称', '货品编码', '货品数量', '订单编号', '发货日期', '实付金额', '收货地区', '收货地址'],
-            sampleRows: [{ 店铺名称: '原始抖音店', 货品编码: 'SKU-UNKNOWN', 货品数量: 1, 订单编号: 'SO-1', 发货日期: '2026-06-03', 实付金额: 99, 收货地区: '广东省 深圳市 南山区', 收货地址: '21' }],
-            recommendedFields: { shopName: '店铺名称', skuCode: '货品编码', quantity: '货品数量', orderNo: '订单编号', shippedAt: '发货日期', salesAmount: '实付金额', shippingAddress: '收货地区' },
+            columns: ['系统单号', '平台子单号', '店铺名称', '货品编码', '货品数量', '订单编号', '发货日期', '实付金额', '收货地区', '收货地址'],
+            sampleRows: [{ 系统单号: 'SYS-1', 平台子单号: 'SUB-1', 店铺名称: '原始抖音店', 货品编码: 'SKU-UNKNOWN', 货品数量: 1, 订单编号: 'SO-1', 发货日期: '2026-06-03', 实付金额: 99, 收货地区: '广东省 深圳市 南山区', 收货地址: '21' }],
+            recommendedFields: { systemOrderNo: '系统单号', sourceSubOrderNo: '平台子单号', shopName: '店铺名称', skuCode: '货品编码', quantity: '货品数量', orderNo: '订单编号', shippedAt: '发货日期', salesAmount: '实付金额', shippingAddress: '收货地区' },
             detectedAmountColumns: ['实付金额']
           },
           {
@@ -163,8 +163,8 @@ function installOutboundImportFetch(
   const outboundTemplate = {
     id: 'IT-OUTBOUND-V1', templateKey: 'IT-OUTBOUND', version: 1, name: '测试出库模板', kind: 'outbound', status: 'active',
     sourceFilename: '空模板.xlsx', sheetName: '出库明细', headerRow: 3,
-    columns: ['店铺名称', '货品编码', '货品数量', '订单编号', '发货日期', '实付金额', '收货地区'],
-    fields: { shopName: '店铺名称', skuCode: '货品编码', quantity: '货品数量', orderNo: '订单编号', shippedAt: '发货日期', salesAmount: '实付金额', shippingAddress: '收货地区' },
+    columns: ['系统单号', '平台子单号', '店铺名称', '货品编码', '货品数量', '订单编号', '发货日期', '实付金额', '收货地区'],
+    fields: { systemOrderNo: '系统单号', sourceSubOrderNo: '平台子单号', shopName: '店铺名称', skuCode: '货品编码', quantity: '货品数量', orderNo: '订单编号', shippedAt: '发货日期', salesAmount: '实付金额', shippingAddress: '收货地区' },
     amountGranularity: 'package', legacyTemplateType: 'jingfa_chenzhou', createdAt: '2026-08-13T00:00:00.000Z', createdBy: '测试管理员'
   };
   globalThis.fetch = (async (input, init) => {
@@ -677,6 +677,18 @@ describe('OutboundImportPage', () => {
     expect(previewParams?.get('templateId')).toBeTruthy();
     expect(previewParams?.get('templateBindingVersion')).toBe('1');
     expect(previewParams?.get('workbookFingerprint')).toBe('sha256:workbook-fixture');
+  });
+
+  it('opens the exact-date calendar directly and keeps range imports incremental', async () => {
+    installOutboundImportFetch([confirmablePreview()]);
+    render(<OutboundImportPage />);
+
+    fireEvent.click(screen.getByRole('button', { name: '精确日期' }));
+
+    expect(screen.queryByRole('button', { name: /数据月份/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /精确导入日期/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '覆盖以前的记录' })).toBeDisabled();
+    expect(screen.getByText('多月或精确日期范围仅支持增量导入。')).toBeInTheDocument();
   });
 
   it('reads the workbook automatically and keeps the field mapping selectors visible before checking', async () => {

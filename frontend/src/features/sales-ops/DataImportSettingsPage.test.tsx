@@ -22,8 +22,9 @@ describe('DataImportSettingsPage', () => {
     );
 
     expect(screen.getByRole('heading', { name: '数据导入设置' })).toBeInTheDocument();
-    expect(screen.getByText(/说明销售数据导入使用的数据来源和字段规范/)).toBeInTheDocument();
-    expect(screen.getAllByText('只读说明').length).toBeGreaterThan(0);
+    expect(screen.getByText('字段边界')).toBeInTheDocument();
+    expect(screen.getByText(/本页不会保存配置/)).toBeInTheDocument();
+    expect(screen.queryByText('只读说明')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '字段规范' })).toBeInTheDocument();
     expect(screen.getByText('货品编号（源文件可能标为 SKU）')).toBeInTheDocument();
     expect(screen.getByText('platform_sku / item_code / outer_id / sku_id')).toBeInTheDocument();

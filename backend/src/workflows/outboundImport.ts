@@ -16,6 +16,7 @@ type WarehouseResolution = {
 type OutboundSourceType = 'manual_order' | 'offline_shop';
 type MatchedOutboundRow = {
     rowNo: number;
+    systemOrderNo: string;
     sourceDocumentNo: string;
     sourceSubOrderNo: string;
     sourceLineKey: string;
@@ -116,6 +117,7 @@ type OverwriteImpact = {
     scopes: OverwriteImpactScope[];
 };
 type OutboundImportWriteMode = 'incremental' | 'replace_month';
+type OutboundImportScope = { mode: 'month_range' | 'exact_date'; start: string; end: string };
 export type OutboundImportBatchPublic = {
     batchId: string;
     status: string;
@@ -123,6 +125,7 @@ export type OutboundImportBatchPublic = {
     sourceType?: string;
     sourceLabel?: string;
     settlementMonth?: string;
+    importScope?: OutboundImportScope;
     writeMode: OutboundImportWriteMode;
     overwriteConfirmationRequired?: boolean;
     templateType: string;
@@ -352,7 +355,10 @@ function normalizedOrderIdentity(value: unknown) {
 function normalizedSourceDocumentIdentity(value: unknown) {
     return normalizedOrderIdentity(value);
 }
-function sourceLineIdentity(orderNo: unknown, sourceSubOrderNo: unknown, expressNo: unknown, skuCode: unknown) {
+function sourceLineIdentity(systemOrderNo: unknown, sourceSubOrderNo: unknown, skuCode: unknown) {
+    return [systemOrderNo, sourceSubOrderNo, skuCode].map(normalizedOrderIdentity).join('\u001f');
+}
+function legacySourceLineIdentity(orderNo: unknown, sourceSubOrderNo: unknown, expressNo: unknown, skuCode: unknown) {
     return [orderNo, sourceSubOrderNo, expressNo, skuCode].map(normalizedOrderIdentity).join('\u001f');
 }
 function legacyOutboundLineIdentity(row: Pick<MatchedOutboundRow, 'shopId' | 'orderNo' | 'expressNo' | 'skuCode'>) {
@@ -384,6 +390,21 @@ function settlementMonthFromInput(input: Record<string, unknown>) {
         return value;
     }
     fail(400, 'OUTBOUND_IMPORT_SETTLEMENT_MONTH_INVALID', '数据月份格式必须是 YYYY-MM。');
+}
+function importScopeFromInput(input: Record<string, unknown>, settlementMonth: string): OutboundImportScope | undefined {
+    const start = text(input.dateFrom ?? input.date_from);
+    const end = text(input.dateTo ?? input.date_to);
+    if (!start && !end && settlementMonth) {
+        const lastDay = new Date(Date.UTC(Number(settlementMonth.slice(0, 4)), Number(settlementMonth.slice(5, 7)), 0)).getUTCDate();
+        return { mode: 'month_range', start: `${settlementMonth}-01`, end: `${settlementMonth}-${String(lastDay).padStart(2, '0')}` };
+    }
+    if (!start && !end) return undefined;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end) || !dateValue(start) || !dateValue(end)) {
+        fail(400, 'OUTBOUND_IMPORT_DATE_RANGE_INVALID', '导入日期范围必须是有效的 YYYY-MM-DD 日期。');
+    }
+    if (start > end) fail(422, 'OUTBOUND_IMPORT_DATE_RANGE_REVERSED', '导入开始日期不能晚于结束日期。');
+    const mode = text(input.scopeMode ?? input.scope_mode) === 'exact_date' ? 'exact_date' : 'month_range';
+    return { mode, start, end };
 }
 function uniqueSorted(values: string[]) {
     return Array.from(new Set(values.filter(Boolean))).sort((left, right) => left.localeCompare(right, 'zh-Hans-CN'));
@@ -820,6 +841,7 @@ function sourceRowsFromInput(input: Record<string, unknown>): StandardOutboundIm
         const row = plainRecord(rawRow) ?? {};
         return {
             rowNo: Math.max(Math.trunc(numberValue(row.rowNo) ?? index + 1), 1),
+            systemOrderNo: text(row.systemOrderNo),
             sourceDocumentNo: text(row.sourceDocumentNo),
             sourceSubOrderNo: text(row.sourceSubOrderNo),
             shopName: text(row.shopName),
@@ -842,6 +864,7 @@ function sourceRowsFromInput(input: Record<string, unknown>): StandardOutboundIm
 function sanitizedSourceRows(rows: StandardOutboundImportRow[]) {
     return rows.map((row) => ({
         rowNo: row.rowNo,
+        systemOrderNo: row.systemOrderNo,
         sourceDocumentNo: row.sourceDocumentNo,
         sourceSubOrderNo: row.sourceSubOrderNo,
         shopName: row.shopName,
@@ -913,7 +936,7 @@ function dataRowsFromSourceRows(sourceRows: StandardOutboundImportRow[]) {
     }
     return { rows, skipped };
 }
-async function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOutboundImportRow[], warehouseId: string, settlementMonth = '', templateType?: OutboundTemplateType, mappingSnapshot?: ImportMappingSnapshot) {
+async function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOutboundImportRow[], warehouseId: string, settlementMonth = '', templateType?: OutboundTemplateType, mappingSnapshot?: ImportMappingSnapshot, importScope?: OutboundImportScope) {
     const validationErrors: ValidationError[] = [];
     const matchedRows: MatchedOutboundRow[] = [];
     const unmatchedSkuCodes: string[] = [];
@@ -930,6 +953,7 @@ async function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOut
     const amountSelected = Boolean(mappingSnapshot?.fields?.salesAmount) && !mappingSnapshot?.quantityOnly;
     for (const row of sourceRows) {
         const rowNo = row.rowNo;
+        const systemOrderNo = text(row.systemOrderNo);
         const sourceDocumentNo = text(row.sourceDocumentNo);
         const sourceSubOrderNo = text(row.sourceSubOrderNo);
         const shopName = text(row.shopName);
@@ -987,7 +1011,15 @@ async function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOut
         if (!skuCode) {
             validationErrors.push({ rowNo, field: 'skuCode', code: 'SKU_REQUIRED', message: '货品编号不能为空。' });
         }
-        else if (!salesUnitId) {
+        const hasBusinessIdentity = Boolean(systemOrderNo || sourceSubOrderNo);
+        const hasLegacyIdentity = Boolean(sourceDocumentNo || sourceSubOrderNo);
+        if (systemOrderNo && !sourceSubOrderNo) {
+            validationErrors.push({ rowNo, field: 'sourceSubOrderNo', code: 'SOURCE_SUB_ORDER_NO_REQUIRED', message: '已有系统单号时，明细子单号不能为空。' });
+        }
+        if (!systemOrderNo && hasLegacyIdentity && (!sourceDocumentNo || !sourceSubOrderNo)) {
+            validationErrors.push({ rowNo, field: sourceDocumentNo ? 'sourceSubOrderNo' : 'sourceDocumentNo', code: sourceDocumentNo ? 'SOURCE_SUB_ORDER_NO_REQUIRED' : 'SOURCE_DOCUMENT_NO_REQUIRED', message: '旧版增量身份必须同时包含出库单定位编号和子单定位编号。' });
+        }
+        if (!salesUnitId) {
             unmatchedSkuCodes.push(skuCode);
             unmatchedSkuMappings.push({ skuCode, productName: text(row.productName, skuCode) });
             if (lookupContext.knownSkuCodes.has(skuCode.toLocaleUpperCase())) {
@@ -1006,7 +1038,25 @@ async function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOut
         if (!outboundDate) {
             validationErrors.push({ rowNo, field: 'shippedAt', code: 'SHIPPED_AT_INVALID', message: '发货时间必须是可解析日期。', value: row.shippedAt });
         }
-        else if (settlementMonth && !outboundDate.startsWith(`${settlementMonth}-`)) {
+        else if (importScope && settlementMonth && importScope.start === `${settlementMonth}-01` && importScope.end.startsWith(`${settlementMonth}-`) && !outboundDate.startsWith(`${settlementMonth}-`)) {
+            validationErrors.push({
+                rowNo,
+                field: 'settlementMonth',
+                code: 'OUTBOUND_MONTH_MISMATCH',
+                message: `发货日期不属于所选数据月份 ${settlementMonth}。`,
+                value: outboundDate
+            });
+        }
+        else if (importScope && (outboundDate < importScope.start || outboundDate > importScope.end)) {
+            validationErrors.push({
+                rowNo,
+                field: 'importScope',
+                code: 'OUTBOUND_DATE_OUT_OF_RANGE',
+                message: `发货日期不属于所选导入范围 ${importScope.start} 至 ${importScope.end}。`,
+                value: outboundDate
+            });
+        }
+        else if (!importScope && settlementMonth && !outboundDate.startsWith(`${settlementMonth}-`)) {
             validationErrors.push({
                 rowNo,
                 field: 'settlementMonth',
@@ -1024,17 +1074,14 @@ async function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOut
         if (!expressNo) {
             validationErrors.push({ rowNo, field: 'expressNo', code: 'EXPRESS_NO_REQUIRED', message: '出库单号/快递单号不能为空。' });
         }
-        if (sourceDocumentNo && !sourceSubOrderNo) {
-            validationErrors.push({ rowNo, field: 'sourceSubOrderNo', code: 'SOURCE_SUB_ORDER_NO_REQUIRED', message: '已有出库单定位编号时，子单定位编号不能为空。' });
-        }
-        if (!sourceDocumentNo && sourceSubOrderNo) {
-            validationErrors.push({ rowNo, field: 'sourceDocumentNo', code: 'SOURCE_DOCUMENT_NO_REQUIRED', message: '已有子单定位编号时，出库单定位编号不能为空。' });
-        }
         matchedRows.push({
             rowNo,
+            systemOrderNo,
             sourceDocumentNo,
             sourceSubOrderNo,
-            sourceLineKey: sourceLineIdentity(orderNo, sourceSubOrderNo, expressNo, skuCode),
+            sourceLineKey: hasBusinessIdentity && systemOrderNo
+                ? sourceLineIdentity(systemOrderNo, sourceSubOrderNo, skuCode)
+                : legacySourceLineIdentity(orderNo, sourceSubOrderNo, expressNo, skuCode),
             shopName,
             skuCode,
             productName: text(row.productName),
@@ -1049,26 +1096,40 @@ async function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOut
             ...amountSnapshot
         });
     }
-    const incrementallyIdentifiedRows = matchedRows.filter((row) => row.sourceDocumentNo || row.sourceSubOrderNo);
+    const incrementallyIdentifiedRows = matchedRows.filter((row) => row.systemOrderNo || row.sourceDocumentNo || row.sourceSubOrderNo);
     if (incrementallyIdentifiedRows.length > 0 && incrementallyIdentifiedRows.length !== matchedRows.length) {
         validationErrors.push({
             rowNo: mappingSnapshot?.headerRow ?? 1,
-            field: 'sourceDocumentNo',
-            code: 'SOURCE_DOCUMENT_IDENTITY_INCOMPLETE',
-            message: '同一次增量导入中的每条有效明细都必须包含出库单定位编号和子单定位编号。'
+            field: 'sourceSubOrderNo',
+            code: 'SOURCE_BUSINESS_IDENTITY_INCOMPLETE',
+            message: '同一次增量导入中的每条有效明细都必须使用完整的新身份（系统单号、子单号）或旧身份（CK、子单号）。'
+        });
+    }
+    const businessIdentityRows = matchedRows.filter((row) => Boolean(row.systemOrderNo && row.sourceSubOrderNo));
+    const legacyIdentityRows = matchedRows.filter((row) => Boolean(!row.systemOrderNo && row.sourceDocumentNo && row.sourceSubOrderNo));
+    if (businessIdentityRows.length > 0 && legacyIdentityRows.length > 0) {
+        validationErrors.push({
+            rowNo: mappingSnapshot?.headerRow ?? 1,
+            field: 'systemOrderNo',
+            code: 'SOURCE_IDENTITY_MODE_MIXED',
+            message: '同一次导入不能混用系统单号身份与旧 CK 身份，请统一模板字段后重新检查。'
         });
     }
     const sourceLineRows = new Map<string, number>();
     for (const row of incrementallyIdentifiedRows) {
-        if (!row.sourceDocumentNo || !row.sourceSubOrderNo || !row.skuCode) continue;
-        const key = `${normalizedSourceDocumentIdentity(row.sourceDocumentNo)}\u001f${row.sourceLineKey}`;
+        if (!row.sourceSubOrderNo || !row.skuCode || (!row.systemOrderNo && !row.sourceDocumentNo)) continue;
+        const key = row.systemOrderNo
+            ? `business\u001f${row.sourceLineKey}`
+            : `legacy\u001f${normalizedSourceDocumentIdentity(row.sourceDocumentNo)}\u001f${row.sourceLineKey}`;
         const firstRowNo = sourceLineRows.get(key);
         if (firstRowNo !== undefined) {
             validationErrors.push({
                 rowNo: row.rowNo,
                 field: 'sourceSubOrderNo',
                 code: 'SOURCE_LINE_IDENTITY_DUPLICATE',
-                message: `与第 ${firstRowNo} 行的出库单、订单、子单、快递和货品编号完全相同，不能重复导入。`
+                message: row.systemOrderNo
+                    ? `与第 ${firstRowNo} 行的系统单号、明细子单号和货品编号完全相同，不能重复导入。`
+                    : `与第 ${firstRowNo} 行的出库单、订单、子单、快递和货品编号完全相同，不能重复导入。`
             });
         }
         else {
@@ -1268,7 +1329,14 @@ async function affectedOrdersForConfirmation(db: StagingDatabase, rows: MatchedO
         orderNo: text(row.orderNo)
     }));
     const sourceDocuments = uniqueSorted(rows.map((row) => normalizedSourceDocumentIdentity(row.sourceDocumentNo)).filter(Boolean));
-    const replaced = hasIncrementalSourceIdentity(rows)
+    const systemOrders = uniqueSorted(rows.map((row) => normalizedOrderIdentity(row.systemOrderNo)).filter(Boolean));
+    const replaced = systemOrders.length > 0
+        ? await db.database.prepare(`SELECT DISTINCT shop.platform, line.shop_id AS "shopId", line.order_no AS "orderNo"
+          FROM warehouse_outbound_lines line
+          JOIN platform_shops shop ON shop.id = line.shop_id
+          WHERE line.warehouse_id = ? AND line.normalized_system_order_no IN (${placeholders(systemOrders)}) AND line.status = 'active'
+            AND line.order_no IS NOT NULL AND TRIM(line.order_no) <> ''`).all(warehouseId, ...systemOrders) as AffectedOutboundOrder[]
+        : sourceDocuments.length > 0
         ? await db.database.prepare(`SELECT DISTINCT shop.platform, line.shop_id AS "shopId", line.order_no AS "orderNo"
           FROM warehouse_outbound_lines line
           JOIN platform_shops shop ON shop.id = line.shop_id
@@ -1329,6 +1397,7 @@ function compactedBatchAuditSummary(batch: OutboundImportBatchPublic, input: {
 }
 function outboundLineData(row: MatchedOutboundRow) {
     return {
+        ...(row.systemOrderNo ? { systemOrderNo: row.systemOrderNo } : {}),
         ...(row.sourceAmountCents !== undefined ? { sourceAmountCents: row.sourceAmountCents } : {}),
         ...(row.sourceAmountDecimal !== undefined ? { sourceAmountDecimal: row.sourceAmountDecimal } : {}),
         ...(row.sourceAmountField ? { sourceAmountField: row.sourceAmountField } : {}),
@@ -1336,7 +1405,7 @@ function outboundLineData(row: MatchedOutboundRow) {
         ...(row.warehouseSalesRuleId ? { warehouseSalesRuleId: row.warehouseSalesRuleId } : {}),
         ...(row.sourceDocumentNo ? { sourceDocumentNo: row.sourceDocumentNo } : {}),
         ...(row.sourceSubOrderNo ? { sourceSubOrderNo: row.sourceSubOrderNo } : {}),
-        ...(row.sourceDocumentNo && row.sourceSubOrderNo ? { sourceLineKey: row.sourceLineKey } : {}),
+        ...((row.systemOrderNo || row.sourceDocumentNo) && row.sourceSubOrderNo ? { sourceLineKey: row.sourceLineKey } : {}),
         region: row.region
     };
 }
@@ -1348,7 +1417,7 @@ type IncrementalWriteResult = {
     removedRows: number;
     replacedBatchCount: number;
 };
-async function legacyRowsForIncrementalAdoption(db: StagingDatabase, warehouseId: string, rows: MatchedOutboundRow[]) {
+async function legacyRowsForIncrementalAdoption(db: StagingDatabase, warehouseId: string, rows: MatchedOutboundRow[], businessIdentity: boolean) {
     const incomingByLegacyIdentity = new Map<string, MatchedOutboundRow[]>();
     for (const row of rows) {
         const identity = legacyOutboundLineIdentity(row);
@@ -1361,14 +1430,15 @@ async function legacyRowsForIncrementalAdoption(db: StagingDatabase, warehouseId
     const candidates = await db.database.prepare(`WITH incoming(shop_id, normalized_order_no, express_no, source_sku_code) AS (
         VALUES ${valuesSql}
       )
-      SELECT line.id, line.source_line_key, line.outbound_date, line.shop_id, line.normalized_order_no, line.express_no, line.source_sku_code
+      SELECT line.id, line.source_line_key, line.outbound_date, line.shop_id, line.normalized_order_no, line.express_no, line.source_sku_code,
+             COALESCE(line.source_sub_order_no, line.data_json ->> 'sourceSubOrderNo', '') AS source_sub_order_no
       FROM warehouse_outbound_lines line
       JOIN incoming ON incoming.shop_id = line.shop_id
         AND incoming.normalized_order_no = line.normalized_order_no
         AND incoming.express_no = TRIM(COALESCE(line.express_no, ''))
         AND incoming.source_sku_code = TRIM(COALESCE(line.source_sku_code, ''))
       WHERE line.warehouse_id = ? AND line.status = 'active'
-        AND COALESCE(TRIM(line.normalized_source_document_no), '') = ''
+        AND ${businessIdentity ? "COALESCE(TRIM(line.normalized_system_order_no), '') = ''" : "COALESCE(TRIM(line.normalized_source_document_no), '') = ''"}
       FOR UPDATE OF line`).all(...parameters, warehouseId) as Array<{
         id: string;
         source_line_key: string | null;
@@ -1377,6 +1447,7 @@ async function legacyRowsForIncrementalAdoption(db: StagingDatabase, warehouseId
         normalized_order_no: string;
         express_no: string;
         source_sku_code: string;
+        source_sub_order_no: string;
     }>;
     const candidatesByLegacyIdentity = new Map<string, typeof candidates>();
     for (const candidate of candidates) {
@@ -1386,12 +1457,20 @@ async function legacyRowsForIncrementalAdoption(db: StagingDatabase, warehouseId
     const adoptions = new Map<string, { id: string; source_line_key: string | null; outbound_date: string }>();
     for (const [legacyIdentity, legacyCandidates] of candidatesByLegacyIdentity) {
         const incomingRows = incomingByLegacyIdentity.get(legacyIdentity) ?? [];
-        if (legacyCandidates.length !== 1 || incomingRows.length !== 1) {
-            fail(409, 'OUTBOUND_INCREMENTAL_LEGACY_IDENTITY_AMBIGUOUS', '已有出库明细无法唯一接入 CK 增量定位，请先核对同店铺、订单、快递和货品编号的重复记录。');
+        const remainingCandidates = [...legacyCandidates];
+        for (const incoming of incomingRows) {
+            const expectedSubOrder = normalizedOrderIdentity(incoming.sourceSubOrderNo);
+            const matches = remainingCandidates.filter((candidate) => normalizedOrderIdentity(candidate.source_sub_order_no) === expectedSubOrder);
+            const candidate = matches.length === 1 ? matches[0] : legacyCandidates.length === 1 && incomingRows.length === 1 ? legacyCandidates[0] : undefined;
+            if (!candidate) {
+                fail(409, 'OUTBOUND_INCREMENTAL_LEGACY_IDENTITY_AMBIGUOUS', '已有出库明细无法按明细子单号唯一接入新的三字段身份，请核对同店铺、订单、快递和货品编号下的重复记录。');
+            }
+            const groupIdentity = businessIdentity
+                ? normalizedOrderIdentity(incoming.systemOrderNo)
+                : normalizedSourceDocumentIdentity(incoming.sourceDocumentNo);
+            adoptions.set(`${groupIdentity}\u001f${incoming.sourceLineKey}`, candidate);
+            remainingCandidates.splice(remainingCandidates.indexOf(candidate), 1);
         }
-        const incoming = incomingRows[0];
-        if (!incoming) continue;
-        adoptions.set(`${normalizedSourceDocumentIdentity(incoming.sourceDocumentNo)}\u001f${incoming.sourceLineKey}`, legacyCandidates[0]!);
     }
     return adoptions;
 }
@@ -1400,11 +1479,14 @@ async function applyIncrementalOutboundDetails(
     warehouseId: string,
     rows: MatchedOutboundRow[],
     replacementBatchId: string,
-    replacedAt: string
+    _replacedAt: string
 ): Promise<IncrementalWriteResult> {
+    const businessIdentity = rows.every((row) => Boolean(row.systemOrderNo && row.sourceSubOrderNo));
     const grouped = new Map<string, MatchedOutboundRow[]>();
     for (const row of rows) {
-        const identity = normalizedSourceDocumentIdentity(row.sourceDocumentNo);
+        const identity = businessIdentity
+            ? normalizedOrderIdentity(row.systemOrderNo)
+            : normalizedSourceDocumentIdentity(row.sourceDocumentNo);
         grouped.set(identity, [...(grouped.get(identity) ?? []), row]);
     }
     let insertedRows = 0;
@@ -1412,35 +1494,42 @@ async function applyIncrementalOutboundDetails(
     let unchangedRows = 0;
     let supersededRows = 0;
     const insert = db.database.prepare(`INSERT INTO warehouse_outbound_lines
-      (id, batch_id, warehouse_id, shop_id, sales_unit_id, raw_shop_name, source_sku_code, source_product_name,
+      (id, batch_id, warehouse_id, shop_id, sales_unit_id, raw_shop_name, source_sku_code, normalized_source_sku_code, source_product_name,
+       system_order_no, normalized_system_order_no, source_sub_order_no, normalized_source_sub_order_no,
        source_document_no, normalized_source_document_no, source_line_key,
        quantity, outbound_date, paid_date, order_no, normalized_order_no, express_no, status, data_json)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`);
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`);
     const update = db.database.prepare(`UPDATE warehouse_outbound_lines
-      SET batch_id = ?, shop_id = ?, sales_unit_id = ?, raw_shop_name = ?, source_sku_code = ?, source_product_name = ?,
+      SET batch_id = ?, shop_id = ?, sales_unit_id = ?, raw_shop_name = ?, source_sku_code = ?, normalized_source_sku_code = ?, source_product_name = ?,
+          system_order_no = ?, normalized_system_order_no = ?, source_sub_order_no = ?, normalized_source_sub_order_no = ?,
           source_document_no = ?, normalized_source_document_no = ?, source_line_key = ?, quantity = ?, outbound_date = ?,
           paid_date = ?, order_no = ?, normalized_order_no = ?, express_no = ?, data_json = ?
       WHERE id = ?
         AND (shop_id IS DISTINCT FROM ? OR sales_unit_id IS DISTINCT FROM ? OR raw_shop_name IS DISTINCT FROM ?
-          OR source_sku_code IS DISTINCT FROM ? OR source_product_name IS DISTINCT FROM ? OR source_document_no IS DISTINCT FROM ?
+          OR source_sku_code IS DISTINCT FROM ? OR normalized_source_sku_code IS DISTINCT FROM ? OR source_product_name IS DISTINCT FROM ? OR source_document_no IS DISTINCT FROM ?
+          OR system_order_no IS DISTINCT FROM ? OR normalized_system_order_no IS DISTINCT FROM ?
+          OR source_sub_order_no IS DISTINCT FROM ? OR normalized_source_sub_order_no IS DISTINCT FROM ?
           OR normalized_source_document_no IS DISTINCT FROM ? OR source_line_key IS DISTINCT FROM ? OR quantity IS DISTINCT FROM ?
           OR outbound_date IS DISTINCT FROM ? OR paid_date IS DISTINCT FROM ? OR order_no IS DISTINCT FROM ?
           OR normalized_order_no IS DISTINCT FROM ? OR express_no IS DISTINCT FROM ? OR data_json IS DISTINCT FROM ?::jsonb)`);
     const supersede = db.database.prepare(`UPDATE warehouse_outbound_lines
       SET status = 'superseded', superseded_by_batch_id = ?, superseded_at = ?
       WHERE id = ? AND status = 'active'`);
-    const legacyAdoptions = await legacyRowsForIncrementalAdoption(db, warehouseId, rows);
-    for (const [normalizedSourceDocumentNo, incomingRows] of [...grouped].sort(([left], [right]) => left.localeCompare(right))) {
-        const existingRows = await db.database.prepare(`SELECT id, source_line_key, outbound_date, order_no, express_no, source_sku_code, data_json
+    const legacyAdoptions = await legacyRowsForIncrementalAdoption(db, warehouseId, rows, businessIdentity);
+    for (const [groupIdentity, incomingRows] of [...grouped].sort(([left], [right]) => left.localeCompare(right))) {
+        const existingRows = await db.database.prepare(`SELECT id, source_line_key, outbound_date, order_no, express_no, source_sku_code,
+            system_order_no, source_sub_order_no, data_json
           FROM warehouse_outbound_lines
-          WHERE warehouse_id = ? AND normalized_source_document_no = ? AND status = 'active'
-          FOR UPDATE`).all(warehouseId, normalizedSourceDocumentNo) as Array<{
+          WHERE warehouse_id = ? AND ${businessIdentity ? 'normalized_system_order_no' : 'normalized_source_document_no'} = ? AND status = 'active'
+          FOR UPDATE`).all(warehouseId, groupIdentity) as Array<{
             id: string;
             source_line_key: string | null;
             outbound_date: string;
             order_no: string | null;
             express_no: string | null;
             source_sku_code: string | null;
+            system_order_no: string | null;
+            source_sub_order_no: string | null;
             data_json: unknown;
         }>;
         for (const month of uniqueSorted(existingRows.map((row) => text(row.outbound_date).slice(0, 7)).filter(Boolean))) {
@@ -1449,19 +1538,31 @@ async function applyIncrementalOutboundDetails(
         const existingByLineKey = new Map(existingRows.map((row) => [text(row.source_line_key), row]));
         const existingByBusinessIdentity = new Map<string, typeof existingRows>();
         for (const existing of existingRows) {
-            const sourceSubOrderNo = text(plainRecord(jsonValue(existing.data_json))?.sourceSubOrderNo);
-            const identity = sourceLineIdentity(existing.order_no, sourceSubOrderNo, existing.express_no, existing.source_sku_code);
+            const storedData = plainRecord(jsonValue(existing.data_json));
+            const sourceSubOrderNo = text(existing.source_sub_order_no ?? storedData?.sourceSubOrderNo);
+            const systemOrderNo = text(existing.system_order_no ?? storedData?.systemOrderNo);
+            const identity = businessIdentity
+                ? sourceLineIdentity(systemOrderNo, sourceSubOrderNo, existing.source_sku_code)
+                : legacySourceLineIdentity(existing.order_no, sourceSubOrderNo, existing.express_no, existing.source_sku_code);
             existingByBusinessIdentity.set(identity, [...(existingByBusinessIdentity.get(identity) ?? []), existing]);
         }
-        const incomingKeys = new Set(incomingRows.map((row) => row.sourceLineKey));
-        for (const existing of existingRows) {
-            const sourceSubOrderNo = text(plainRecord(jsonValue(existing.data_json))?.sourceSubOrderNo);
-            const currentBusinessIdentity = sourceLineIdentity(existing.order_no, sourceSubOrderNo, existing.express_no, existing.source_sku_code);
-            if (incomingKeys.has(text(existing.source_line_key)) || incomingKeys.has(currentBusinessIdentity)) continue;
-            const result = await supersede.run(replacementBatchId, replacedAt, existing.id) as { changes?: number };
-            supersededRows += result.changes ?? 0;
+        // Incremental imports only upsert identities present in this file. A file
+        // may cover a precise or multi-month range, so absence is never treated
+        // as a deletion signal; full-month replacement remains the explicit path.
+        if (!businessIdentity) {
+            const incomingKeys = new Set(incomingRows.map((row) => row.sourceLineKey));
+            for (const existing of existingRows) {
+                const storedData = plainRecord(jsonValue(existing.data_json));
+                const sourceSubOrderNo = text(existing.source_sub_order_no ?? storedData?.sourceSubOrderNo);
+                const currentIdentity = legacySourceLineIdentity(existing.order_no, sourceSubOrderNo, existing.express_no, existing.source_sku_code);
+                if (incomingKeys.has(text(existing.source_line_key)) || incomingKeys.has(currentIdentity)) continue;
+                const result = await supersede.run(replacementBatchId, _replacedAt, existing.id) as { changes?: number };
+                supersededRows += result.changes ?? 0;
+            }
         }
         for (const row of incomingRows.sort((left, right) => left.sourceLineKey.localeCompare(right.sourceLineKey))) {
+            const normalizedSystemOrderNo = businessIdentity ? normalizedOrderIdentity(row.systemOrderNo) : null;
+            const normalizedSourceDocumentNo = normalizedSourceDocumentIdentity(row.sourceDocumentNo);
             const data = json(outboundLineData(row));
             const businessIdentityMatches = existingByBusinessIdentity.get(row.sourceLineKey) ?? [];
             if (businessIdentityMatches.length > 1) {
@@ -1469,10 +1570,11 @@ async function applyIncrementalOutboundDetails(
             }
             const existing = existingByLineKey.get(row.sourceLineKey)
                 ?? businessIdentityMatches[0]
-                ?? legacyAdoptions.get(`${normalizedSourceDocumentNo}\u001f${row.sourceLineKey}`);
+                ?? legacyAdoptions.get(`${groupIdentity}\u001f${row.sourceLineKey}`);
             if (!existing) {
                 await insert.run(
-                    lineId(), replacementBatchId, warehouseId, row.shopId, row.salesUnitId, row.shopName, row.skuCode, row.productName,
+                    lineId(), replacementBatchId, warehouseId, row.shopId, row.salesUnitId, row.shopName, row.skuCode, normalizedOrderIdentity(row.skuCode), row.productName,
+                    row.systemOrderNo || null, normalizedSystemOrderNo, row.sourceSubOrderNo || null, row.sourceSubOrderNo ? normalizedOrderIdentity(row.sourceSubOrderNo) : null,
                     row.sourceDocumentNo, normalizedSourceDocumentNo, row.sourceLineKey, row.quantity, row.outboundDate, row.paidDate,
                     row.orderNo, normalizedOrderIdentity(row.orderNo), row.expressNo, data
                 );
@@ -1480,10 +1582,12 @@ async function applyIncrementalOutboundDetails(
                 continue;
             }
             const args = [
-                replacementBatchId, row.shopId, row.salesUnitId, row.shopName, row.skuCode, row.productName,
+                replacementBatchId, row.shopId, row.salesUnitId, row.shopName, row.skuCode, normalizedOrderIdentity(row.skuCode), row.productName,
+                row.systemOrderNo || null, normalizedSystemOrderNo, row.sourceSubOrderNo || null, row.sourceSubOrderNo ? normalizedOrderIdentity(row.sourceSubOrderNo) : null,
                 row.sourceDocumentNo, normalizedSourceDocumentNo, row.sourceLineKey, row.quantity, row.outboundDate, row.paidDate,
                 row.orderNo, normalizedOrderIdentity(row.orderNo), row.expressNo, data, existing.id,
-                row.shopId, row.salesUnitId, row.shopName, row.skuCode, row.productName, row.sourceDocumentNo,
+                row.shopId, row.salesUnitId, row.shopName, row.skuCode, normalizedOrderIdentity(row.skuCode), row.productName, row.sourceDocumentNo,
+                row.systemOrderNo || null, normalizedSystemOrderNo, row.sourceSubOrderNo || null, row.sourceSubOrderNo ? normalizedOrderIdentity(row.sourceSubOrderNo) : null,
                 normalizedSourceDocumentNo, row.sourceLineKey, row.quantity, row.outboundDate, row.paidDate, row.orderNo,
                 normalizedOrderIdentity(row.orderNo), row.expressNo, data
             ];
@@ -1587,17 +1691,23 @@ function replacementDatesForRows(rows: MatchedOutboundRow[]) {
     return uniqueSorted(rows.map((row) => text(row.outboundDate)).filter(Boolean));
 }
 function hasIncrementalSourceIdentity(rows: MatchedOutboundRow[]) {
-    return rows.length > 0 && rows.every((row) => Boolean(row.sourceDocumentNo && row.sourceSubOrderNo && row.sourceLineKey));
+    if (rows.length === 0) return false;
+    const businessIdentity = rows.every((row) => Boolean(row.systemOrderNo && row.sourceSubOrderNo && row.skuCode && row.sourceLineKey));
+    const legacyIdentity = rows.every((row) => Boolean(row.sourceDocumentNo && row.sourceSubOrderNo && row.skuCode && row.sourceLineKey));
+    return businessIdentity || legacyIdentity;
 }
 async function incrementalReplacementScopes(db: StagingDatabase, warehouseId: string, rows: MatchedOutboundRow[]) {
+    const systemOrders = uniqueSorted(rows.map((row) => normalizedOrderIdentity(row.systemOrderNo)).filter(Boolean));
     const sourceDocuments = uniqueSorted(rows.map((row) => normalizedSourceDocumentIdentity(row.sourceDocumentNo)).filter(Boolean));
-    if (sourceDocuments.length === 0) return [];
+    if (systemOrders.length === 0 && sourceDocuments.length === 0) return [];
+    const identityColumn = systemOrders.length > 0 ? 'normalized_system_order_no' : 'normalized_source_document_no';
+    const identities = systemOrders.length > 0 ? systemOrders : sourceDocuments;
     const existingRows = await db.database.prepare(`SELECT source_document_no AS "sourceDocumentNo", outbound_date AS "outboundDate",
         order_no AS "orderNo", express_no AS "expressNo", COUNT(*) AS "rowCount", COALESCE(SUM(quantity), 0) AS quantity
       FROM warehouse_outbound_lines
-      WHERE warehouse_id = ? AND normalized_source_document_no IN (${placeholders(sourceDocuments)}) AND status = 'active'
+      WHERE warehouse_id = ? AND ${identityColumn} IN (${placeholders(identities)}) AND status = 'active'
       GROUP BY source_document_no, outbound_date, order_no, express_no
-      ORDER BY source_document_no, outbound_date`).all(warehouseId, ...sourceDocuments) as Array<{
+      ORDER BY source_document_no, outbound_date`).all(warehouseId, ...identities) as Array<{
         sourceDocumentNo: string; outboundDate: string; orderNo: string | null; expressNo: string | null; rowCount: number; quantity: number | null;
     }>;
     return existingRows.map((row) => ({
@@ -1707,7 +1817,7 @@ function outboundImportBatchSummary(storedData: Record<string, unknown>): Outbou
             ? storedData.rows.map((row) => plainRecord(row)).filter((row): row is Record<string, unknown> => Boolean(row))
             : [];
         const hasIncrementalIdentity = storedRows.length > 0 && storedRows.every((row) => Boolean(
-            text(row.sourceDocumentNo) && text(row.sourceSubOrderNo) && text(row.sourceLineKey)
+            (text(row.systemOrderNo) || text(row.sourceDocumentNo)) && text(row.sourceSubOrderNo) && text(row.sourceLineKey)
         ));
         summary.writeMode = text(summary.settlementMonth) && !hasIncrementalIdentity ? 'replace_month' : 'incremental';
         if (summary.writeMode === 'replace_month') summary.overwriteConfirmationRequired = true;
@@ -1797,6 +1907,10 @@ function publicBatchFromStored(stored: StoredOutboundImportBatch): OutboundImpor
     const sourceType = text(summary.sourceType);
     const sourceLabel = text(summary.sourceLabel);
     const settlementMonth = text(summary.settlementMonth);
+    const storedImportScope = plainRecord(summary.importScope);
+    const importScope = storedImportScope && text(storedImportScope.start) && text(storedImportScope.end)
+        ? { mode: text(storedImportScope.mode) === 'exact_date' ? 'exact_date' as const : 'month_range' as const, start: text(storedImportScope.start), end: text(storedImportScope.end) }
+        : undefined;
     const normalizedSummary = outboundImportBatchSummary(storedData);
     const writeMode = normalizedSummary.writeMode;
     const overwriteConfirmationRequired = normalizedSummary.overwriteConfirmationRequired === true;
@@ -1811,6 +1925,7 @@ function publicBatchFromStored(stored: StoredOutboundImportBatch): OutboundImpor
         ...(sourceType ? { sourceType } : {}),
         ...(sourceLabel ? { sourceLabel } : {}),
         ...(settlementMonth ? { settlementMonth } : {}),
+        ...(importScope ? { importScope } : {}),
         writeMode,
         ...(overwriteConfirmationRequired ? { overwriteConfirmationRequired: true } : {}),
         templateType: stored.template_type,
@@ -1874,12 +1989,20 @@ export async function previewOutboundImport(db: StagingDatabase, input: Record<s
     }
     const sourceType = sourceTypeFromInput(input);
     const settlementMonth = settlementMonthFromInput(input);
+    const importScope = importScopeFromInput(input, settlementMonth);
     const requestedWriteMode = text(input.writeMode ?? input.write_mode);
     if (requestedWriteMode && requestedWriteMode !== 'incremental' && requestedWriteMode !== 'replace_month') {
         fail(422, 'OUTBOUND_IMPORT_WRITE_MODE_INVALID', '写入方式必须选择增量导入或覆盖本月。');
     }
     if (requestedWriteMode === 'replace_month' && !settlementMonth) {
         fail(422, 'OUTBOUND_IMPORT_REPLACE_MONTH_REQUIRED', '覆盖本月必须先选择数据月份。');
+    }
+    const settlementMonthLastDay = settlementMonth
+        ? new Date(Date.UTC(Number(settlementMonth.slice(0, 4)), Number(settlementMonth.slice(5, 7)), 0)).getUTCDate()
+        : 0;
+    const settlementMonthEnd = settlementMonth ? `${settlementMonth}-${String(settlementMonthLastDay).padStart(2, '0')}` : '';
+    if (requestedWriteMode === 'replace_month' && importScope && (importScope.start !== `${settlementMonth}-01` || importScope.end !== settlementMonthEnd)) {
+        fail(422, 'OUTBOUND_IMPORT_REPLACE_RANGE_UNSUPPORTED', '覆盖以前的记录只支持完整单月；多月或精确日期请使用增量导入。');
     }
     const resolvedWarehouse = await resolveWarehouse(db, input, sourceFilename);
     const sourceRows = sourceRowsFromInput(input);
@@ -1922,7 +2045,7 @@ export async function previewOutboundImport(db: StagingDatabase, input: Record<s
         fail(400, 'OUTBOUND_IMPORT_ROWS_REQUIRED', '导入行不能为空。');
     }
     const { rows, skipped } = dataRowsFromSourceRows(sourceRows);
-    const { matchedRows, validation } = await validateAndMatchRows(db, rows, warehouse.warehouseId, settlementMonth, warehouse.templateType, mappingSnapshot);
+    const { matchedRows, validation } = await validateAndMatchRows(db, rows, warehouse.warehouseId, settlementMonth, warehouse.templateType, mappingSnapshot, importScope);
     // Requests made before write modes existed keep their prior behavior: CK-capable
     // files merge incrementally, while legacy monthly files replace that month.
     const writeMode: OutboundImportWriteMode = requestedWriteMode
@@ -1946,6 +2069,7 @@ export async function previewOutboundImport(db: StagingDatabase, input: Record<s
         sourceFilename,
         ...(sourceType ? { sourceType, sourceLabel } : {}),
         settlementMonth: settlementMonth || undefined,
+        ...(importScope ? { importScope } : {}),
         writeMode,
         ...(overwriteConfirmationRequired ? { overwriteConfirmationRequired: true } : {}),
         templateType: warehouse.templateType,
@@ -2002,6 +2126,7 @@ export async function previewOutboundImport(db: StagingDatabase, input: Record<s
             overwriteConfirmationRequired,
             ...(sourceType ? { sourceType } : {}),
             settlementMonth: settlementMonth || undefined,
+            importScope,
             mappingSnapshot
         });
     });
@@ -2130,7 +2255,7 @@ export async function recheckOutboundImport(db: StagingDatabase, id: string, ope
     });
     const { rows, skipped } = dataRowsFromSourceRows(sourceRows);
     const previous = publicBatchFromStored(stored);
-    const { matchedRows, validation } = await validateAndMatchRows(db, rows, stored.warehouse_id, previous.settlementMonth, stored.template_type as OutboundTemplateType, mappingSnapshot);
+    const { matchedRows, validation } = await validateAndMatchRows(db, rows, stored.warehouse_id, previous.settlementMonth, stored.template_type as OutboundTemplateType, mappingSnapshot, previous.importScope);
     const { periodStart, periodEnd } = periodFromRows(matchedRows);
     const overwriteImpact = await overwriteImpactForRows(db, stored.warehouse_id, matchedRows, text(previous.settlementMonth), previous.writeMode ?? 'incremental');
     const summary: OutboundImportBatchPublic = {
@@ -2305,7 +2430,7 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
             fail(422, 'OUTBOUND_IMPORT_REPLACE_CONFIRMATION_REQUIRED', '覆盖本月需要再次确认后才能写入。');
         }
         await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`warehouse-outbound:${stored.warehouse_id}`]);
-        let current = await validateAndMatchRows(db, sourceDataRows, stored.warehouse_id, text(previewSummary.settlementMonth), stored.template_type as OutboundTemplateType, mappingSnapshot);
+        let current = await validateAndMatchRows(db, sourceDataRows, stored.warehouse_id, text(previewSummary.settlementMonth), stored.template_type as OutboundTemplateType, mappingSnapshot, previewSummary.importScope);
         if (current.validation.unmatchedSkuMappings.length > 0) {
             const staleUnmatchedCodes = current.validation.unmatchedSkuCodes.filter((code) => !confirmedGoodsCodes.has(code.toLocaleUpperCase()));
             if (staleUnmatchedCodes.length > 0) {
@@ -2318,7 +2443,7 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
                 current.validation.unmatchedSkuMappings.filter((mapping) => confirmedGoodsCodes.has(mapping.skuCode.toLocaleUpperCase())),
                 operator
             );
-            current = await validateAndMatchRows(db, sourceDataRows, stored.warehouse_id, text(previewSummary.settlementMonth), stored.template_type as OutboundTemplateType, mappingSnapshot);
+            current = await validateAndMatchRows(db, sourceDataRows, stored.warehouse_id, text(previewSummary.settlementMonth), stored.template_type as OutboundTemplateType, mappingSnapshot, previewSummary.importScope);
         }
         if (!confirmable(current.validation)) {
             fail(422, 'OUTBOUND_IMPORT_STALE', staleImportMessage(current.validation));
@@ -3055,20 +3180,37 @@ export async function listOutboundDashboardShopProduct(db: StagingDatabase, quer
 export async function getOutboundDashboardSummary(db: StagingDatabase, query: Record<string, unknown>) {
     const filters = filtersFromQuery(query);
     const sqlFilter = lineFilters(filters);
-    const row = await db.database.prepare(`SELECT
-         COALESCE(SUM(line.quantity), 0) AS total_quantity,
-         COUNT(DISTINCT NULLIF(line.sales_unit_id, '')) AS goods_count,
-         COUNT(DISTINCT NULLIF(line.shop_id, '')) AS shops_count,
-         COUNT(DISTINCT NULLIF(line.warehouse_id, '')) AS warehouses_count,
-         COALESCE(MAX(line.outbound_date), '') AS latest_outbound_date,
-         COALESCE(MAX(batch.posted_at)::text, '') AS latest_confirmed_at,
-         COALESCE((array_agg(
-           NULLIF(batch.data_json #>> '{summary,postedBy}', '')
-           ORDER BY batch.posted_at DESC NULLS LAST, batch.id DESC
-         ) FILTER (WHERE batch.posted_at IS NOT NULL))[1], '') AS latest_confirmed_by
-       FROM warehouse_outbound_lines line
-       LEFT JOIN warehouse_outbound_import_batches batch ON batch.id = line.batch_id
-       ${sqlFilter.whereSql}`)
+    const row = await db.database.prepare(`WITH filtered_lines AS MATERIALIZED (
+         SELECT line.quantity, line.sales_unit_id, line.shop_id, line.warehouse_id, line.outbound_date, line.batch_id
+         FROM warehouse_outbound_lines line
+         ${sqlFilter.whereSql}
+       ),
+       summary AS (
+         SELECT
+           COALESCE(SUM(quantity), 0) AS total_quantity,
+           COUNT(DISTINCT NULLIF(sales_unit_id, '')) AS goods_count,
+           COUNT(DISTINCT NULLIF(shop_id, '')) AS shops_count,
+           COUNT(DISTINCT NULLIF(warehouse_id, '')) AS warehouses_count,
+           COALESCE(MAX(outbound_date), '') AS latest_outbound_date
+         FROM filtered_lines
+       ),
+       latest_batch AS (
+         SELECT
+           batch.posted_at,
+           NULLIF(batch.data_json #>> '{summary,postedBy}', '') AS posted_by
+         FROM warehouse_outbound_import_batches batch
+         JOIN (SELECT DISTINCT batch_id FROM filtered_lines WHERE batch_id IS NOT NULL) filtered_batch
+           ON filtered_batch.batch_id = batch.id
+         WHERE batch.posted_at IS NOT NULL
+         ORDER BY batch.posted_at DESC, batch.id DESC
+         LIMIT 1
+       )
+       SELECT
+         summary.*,
+         COALESCE(latest_batch.posted_at::text, '') AS latest_confirmed_at,
+         COALESCE(latest_batch.posted_by, '') AS latest_confirmed_by
+       FROM summary
+       LEFT JOIN latest_batch ON TRUE`)
         .get(...sqlFilter.params) as {
         total_quantity: number | string;
         goods_count: number | string;

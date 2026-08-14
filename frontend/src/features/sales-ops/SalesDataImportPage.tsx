@@ -250,8 +250,6 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
     >
       <div className="sales-data-import-page">
         <PageHeader
-          description="统一承接平台订单和仓库出库数据，查看检查、待入账、已入账和阻断异常状态。"
-          meta={<StatusBadge label="销售数据导入" size="sm" status="active" />}
           title={route?.title ?? '销售数据导入中心'}
         />
 
