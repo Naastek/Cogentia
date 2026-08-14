@@ -16,6 +16,7 @@ import {
   MoneyText,
   NoPermissionState,
   OperationButton,
+  OperationNotification,
   PageHeader,
   PercentText,
   Select,
@@ -423,7 +424,7 @@ function QuoteWritePanel({
       {belowFloor ? (
         <FeedbackNotice tone="warning" title="当前报价低于最低允许价">保存后会保留高风险标记。</FeedbackNotice>
       ) : null}
-      {formError ? <FeedbackNotice tone="warning">{formError}</FeedbackNotice> : null}
+      <OperationNotification message={formError} tone="warning" />
       <div className="channel-quotes__inline">
         <Button loading={saving} loadingLabel="正在保存" onClick={() => void saveQuote()} variant="primary">保存店铺报价</Button>
       </div>

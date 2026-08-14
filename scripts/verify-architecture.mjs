@@ -130,9 +130,7 @@ function inspectImport(importer, specifier, target, line, usedExceptions) {
     add('backend-frontend-import', 'Backend source must not import frontend implementation.');
   }
 
-  const designSystemProduction =
-    importer.startsWith('frontend/src/design-system/') &&
-    !importer.startsWith('frontend/src/design-system/preview/');
+  const designSystemProduction = importer.startsWith('frontend/src/design-system/');
   if (designSystemProduction && target?.startsWith('frontend/src/features/')) {
     add('design-system-feature-import', 'Design System must not depend on a business feature.');
   }

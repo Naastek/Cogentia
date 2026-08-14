@@ -1,15 +1,16 @@
 import { cloneElement, isValidElement, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
-import { GripVertical, ListFilter, Pin, PinOff, Search, X } from 'lucide-react';
+import { Columns3, GripVertical, ListFilter, Pin, PinOff, Search, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import writeExcelFile from 'write-excel-file/browser';
 import { hasPermission } from '@lib/permission';
-import { DatePicker, DateText, MoneyText, MultiSelect, PercentText, QuantityText, Select, StatusBadge, type DateRangeValue } from '../../primitives';
+import { Checkbox, DatePicker, DateText, MoneyText, MultiSelect, PercentText, QuantityText, Select, StatusBadge, type DateRangeValue } from '../../primitives';
+import { Popover } from '../../overlays';
 import { EmptyState } from '../EmptyState';
 import { ErrorState } from '../ErrorState';
 import { LoadingState } from '../LoadingState';
 import { NoPermissionState } from '../NoPermissionState';
 import { displayStatus } from '../../tokens/status-map';
-import { isColumnReorderable, normalizeColumnOrder, type Column, type DataTableFilterDef, type DataTableFilterValue, type DataTableProps, type SortState } from './types';
+import { isColumnHideable, isColumnReorderable, normalizeColumnOrder, normalizeHiddenColumnKeys, type Column, type DataTableFilterDef, type DataTableFilterValue, type DataTableProps, type SortState } from './types';
 import { useTablePreferences } from './useTablePreferences';
 import './DataTable.css';
 
@@ -1012,6 +1013,9 @@ export function DataTable<T extends Record<string, unknown>>({
   columnOrder,
   defaultColumnOrder,
   onColumnOrderChange,
+  hiddenColumnKeys,
+  defaultHiddenColumnKeys,
+  onHiddenColumnKeysChange,
   rows,
   rowKey,
   density = 'standard',
@@ -1046,6 +1050,7 @@ export function DataTable<T extends Record<string, unknown>>({
 }: DataTableProps<T>) {
   const [internalSorts, setInternalSorts] = useState<SortState[]>(sorts ?? (sort ? [sort] : []));
   const [internalColumnOrder, setInternalColumnOrder] = useState<string[]>(() => normalizeColumnOrder(columns, defaultColumnOrder));
+  const [internalHiddenColumnKeys, setInternalHiddenColumnKeys] = useState<string[]>(() => normalizeHiddenColumnKeys(columns, defaultHiddenColumnKeys));
   const [columnWidths, setColumnWidths] = useState<Record<string, number>>({});
   const [renderedColumnWidths, setRenderedColumnWidths] = useState<Record<string, number>>({});
   const [internalFilterValue, setInternalFilterValue] = useState<DataTableFilterValue>(defaultFilterValue);
@@ -1054,6 +1059,7 @@ export function DataTable<T extends Record<string, unknown>>({
   const [filterLayerPosition, setFilterLayerPosition] = useState<FilterLayerPosition | null>(null);
   const [filterPriority, setFilterPriority] = useState<string[]>([]);
   const [quickSearchOpen, setQuickSearchOpen] = useState(false);
+  const [columnSettingsOpen, setColumnSettingsOpen] = useState(false);
   const [sortSummaryVisible, setSortSummaryVisible] = useState(false);
   const normalizedColumnOrder = useMemo(() => normalizeColumnOrder(columns, columnOrder ?? internalColumnOrder), [columnOrder, columns, internalColumnOrder]);
   const actionColumn = useMemo(() => columns.find(isOperationColumn), [columns]);
@@ -1064,8 +1070,17 @@ export function DataTable<T extends Record<string, unknown>>({
       return column ? [column] : [];
     });
   }, [columns, normalizedColumnOrder]);
-  const displayColumns = useMemo(() => orderedColumns.filter((column) => !isOperationColumn(column)), [orderedColumns]);
-  const reorderableColumnKeys = useMemo(() => new Set(orderedColumns.filter(isColumnReorderable).map((column) => column.key)), [orderedColumns]);
+  const normalizedHiddenColumnKeys = useMemo(
+    () => normalizeHiddenColumnKeys(columns, hiddenColumnKeys ?? internalHiddenColumnKeys),
+    [columns, hiddenColumnKeys, internalHiddenColumnKeys]
+  );
+  const hiddenColumnKeySet = useMemo(() => new Set(normalizedHiddenColumnKeys), [normalizedHiddenColumnKeys]);
+  const configurableColumns = useMemo(() => orderedColumns.filter((column) => !isOperationColumn(column)), [orderedColumns]);
+  const displayColumns = useMemo(
+    () => configurableColumns.filter((column) => !hiddenColumnKeySet.has(column.key)),
+    [configurableColumns, hiddenColumnKeySet]
+  );
+  const reorderableColumnKeys = useMemo(() => new Set(displayColumns.filter(isColumnReorderable).map((column) => column.key)), [displayColumns]);
   const [customFrozenColumns, setCustomFrozenColumns] = useState<FrozenColumnSelection[]>(() => defaultFrozenColumns(displayColumns, frozenLeft, frozenRight));
   const [rowActionMenu, setRowActionMenu] = useState<RowActionMenuState<T> | null>(null);
   const tableShellRef = useRef<HTMLDivElement | null>(null);
@@ -1092,13 +1107,16 @@ export function DataTable<T extends Record<string, unknown>>({
     columns,
     currentColumnOrder: normalizedColumnOrder,
     currentColumnWidths: columnWidths,
+    currentHiddenColumnKeys: normalizedHiddenColumnKeys,
     currentSorts: activeSorts,
     defaultColumnOrder: normalizeColumnOrder(columns, defaultColumnOrder ?? columnOrder),
     defaultColumnWidths: {},
+    defaultHiddenColumnKeys: normalizeHiddenColumnKeys(columns, defaultHiddenColumnKeys ?? hiddenColumnKeys),
     defaultSorts: sorts ?? (sort ? [sort] : []),
     enabled: !noPermission,
     onApplyColumnOrder: commitColumnOrder,
     onApplyColumnWidths: setColumnWidths,
+    onApplyHiddenColumnKeys: commitHiddenColumnKeys,
     onApplySorts: commitSorts,
     preferenceKey,
     rowKey,
@@ -1107,7 +1125,7 @@ export function DataTable<T extends Record<string, unknown>>({
   const activeFilterValue = filterValue ?? internalFilterValue;
   const controlFilterValue = filterMode === 'apply' ? draftFilterValue : activeFilterValue;
   const hasQuickSearchValue = !isEmptyFilterValue(controlFilterValue.keyword);
-  const resolvedFilters = useMemo(() => resolveFilters(displayColumns, rows, filters), [displayColumns, filters, rows]);
+  const resolvedFilters = useMemo(() => resolveFilters(configurableColumns, rows, filters), [configurableColumns, filters, rows]);
   const explicitFilterKeys = useMemo(() => new Set(filters.map((filter) => filter.key)), [filters]);
   const filtersForInternalRows = useMemo(
     () => orderByPriority(manualFiltering ? resolvedFilters.filter((filter) => !explicitFilterKeys.has(filter.key)) : resolvedFilters, filterPriority, (filter) => filter.key),
@@ -1117,8 +1135,8 @@ export function DataTable<T extends Record<string, unknown>>({
   const reorderableColumnCount = reorderableColumnKeys.size;
   const columnReorderingEnabled = reorderableColumnCount > 1;
   const filteredRows = useMemo(
-    () => filterRows(rows, displayColumns, filtersForInternalRows, activeFilterValue, manualFiltering ? undefined : filterPredicate),
-    [activeFilterValue, displayColumns, filterPredicate, filtersForInternalRows, manualFiltering, rows]
+    () => filterRows(rows, configurableColumns, filtersForInternalRows, activeFilterValue, manualFiltering ? undefined : filterPredicate),
+    [activeFilterValue, configurableColumns, filterPredicate, filtersForInternalRows, manualFiltering, rows]
   );
   const visibleRows = useMemo(() => sortRows(filteredRows, activeSorts), [activeSorts, filteredRows]);
   const columnSizings = useMemo(
@@ -1128,7 +1146,7 @@ export function DataTable<T extends Record<string, unknown>>({
     )),
     [columnWidths, displayColumns, freezePinsEnabled, resolvedFilters, visibleRows]
   );
-  const defaultFrozenColumnSignature = useMemo(() => frozenColumnSelectionSignature(defaultFrozenColumns(displayColumns, frozenLeft, frozenRight)), [displayColumns, frozenLeft, frozenRight]);
+  const defaultFrozenColumnSignature = useMemo(() => frozenColumnSelectionSignature(defaultFrozenColumns(configurableColumns, frozenLeft, frozenRight)), [configurableColumns, frozenLeft, frozenRight]);
   const defaultFrozenColumnSelection = useMemo(() => JSON.parse(defaultFrozenColumnSignature) as FrozenColumnSelection[], [defaultFrozenColumnSignature]);
   const activeFrozenColumnSides = useMemo(() => (freezePinsEnabled ? new Map(customFrozenColumns.map((selection) => [selection.key, selection.side])) : undefined), [customFrozenColumns, freezePinsEnabled]);
   const frozenPlacements = useMemo(
@@ -1486,6 +1504,22 @@ export function DataTable<T extends Record<string, unknown>>({
     onColumnOrderChange?.(normalizedNextOrder);
   }
 
+  function commitHiddenColumnKeys(nextHiddenColumnKeys: string[]) {
+    const normalizedNextKeys = normalizeHiddenColumnKeys(columns, nextHiddenColumnKeys);
+    if (hiddenColumnKeys === undefined) {
+      setInternalHiddenColumnKeys(normalizedNextKeys);
+    }
+    onHiddenColumnKeysChange?.(normalizedNextKeys);
+  }
+
+  function setColumnVisible(columnKey: string, visible: boolean) {
+    commitHiddenColumnKeys(
+      visible
+        ? normalizedHiddenColumnKeys.filter((key) => key !== columnKey)
+        : [...normalizedHiddenColumnKeys, columnKey]
+    );
+  }
+
   function reorderColumns(sourceKey: string, targetKey: string) {
     if (!reorderableColumnKeys.has(sourceKey) || !reorderableColumnKeys.has(targetKey)) {
       return;
@@ -1665,7 +1699,7 @@ export function DataTable<T extends Record<string, unknown>>({
     if (!exportConfig) {
       return;
     }
-    const payload = { columns: orderedColumns, rows: visibleRows, scope: exportConfig.scope };
+    const payload = { columns: displayColumns, rows: visibleRows, scope: exportConfig.scope };
     if (exportConfig.onExport) {
       void exportConfig.onExport(payload);
       return;
@@ -1948,6 +1982,46 @@ export function DataTable<T extends Record<string, unknown>>({
             <div className="ds-table-toolbar__actions">
               {quickSearchControl}
               {toolbar?.accessory}
+              {toolbar?.columnToggle ? (
+                <Popover
+                  ariaLabel="列设置"
+                  contentClassName="ds-table-column-settings"
+                  onOpenChange={setColumnSettingsOpen}
+                  open={columnSettingsOpen}
+                  placement="bottom-end"
+                  trigger={(
+                    <button className="ds-button" type="button">
+                      <Columns3 aria-hidden size={16} strokeWidth={2} />
+                      列设置
+                    </button>
+                  )}
+                >
+                  <div className="ds-table-column-settings__header">
+                    <strong>显示列</strong>
+                    <span className="ds-value ds-value--muted">{displayColumns.length}/{configurableColumns.length} 列</span>
+                  </div>
+                  <div className="ds-table-column-settings__list ds-scrollarea">
+                    {configurableColumns.map((column) => {
+                      const visible = !hiddenColumnKeySet.has(column.key);
+                      const fixed = !isColumnHideable(column);
+                      const isLastVisibleColumn = visible && displayColumns.length === 1;
+                      return (
+                        <div className="ds-table-column-settings__item" key={column.key}>
+                          <Checkbox
+                            checked={visible}
+                            disabled={fixed || isLastVisibleColumn}
+                            id={`table-column-${tablePreferences.tableKey}-${column.key}`}
+                            label={column.title}
+                            onChange={(event) => setColumnVisible(column.key, event.target.checked)}
+                          />
+                          {fixed ? <span className="ds-value ds-value--muted">固定显示</span> : null}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <p className="ds-table-column-settings__hint">选择会立即生效；点击“保存视图”后，下次进入仍保持当前显示方式。</p>
+                </Popover>
+              ) : null}
               {tablePreferences.canWrite ? (
                 <>
                   <button className="ds-button" disabled={tablePreferences.pending} onClick={() => void tablePreferences.savePersonal()} type="button">

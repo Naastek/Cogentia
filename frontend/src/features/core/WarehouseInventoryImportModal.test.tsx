@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { TablePreferenceProvider } from '../../design-system';
+import { getNotifications, resetNotificationsForTests, TablePreferenceProvider } from '../../design-system';
 import { tablePreferenceAdapter } from '../../app/tablePreferenceAdapter';
 import { ApiError } from '../../api/client';
 import { WarehouseInventoryImportModal } from './WarehouseInventoryImportModal';
@@ -15,6 +15,10 @@ const { previewGoodsInventorySnapshot, confirmGoodsInventorySnapshot, createGood
   inspectImportTemplateFile: vi.fn(),
   listImportTemplates: vi.fn()
 }));
+
+async function expectFloatingNotification(text: string) {
+  await waitFor(() => expect(getNotifications().some((notice) => String(notice.message).includes(text))).toBe(true));
+}
 
 vi.mock('../../api/services/inventory', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/services/inventory')>();
@@ -81,6 +85,7 @@ function renderModal(
 
 describe('WarehouseInventoryImportModal', () => {
   beforeEach(() => {
+    resetNotificationsForTests();
     previewGoodsInventorySnapshot.mockReset();
     confirmGoodsInventorySnapshot.mockReset();
     createGoods.mockReset();
@@ -157,7 +162,7 @@ describe('WarehouseInventoryImportModal', () => {
     const file = new File(['placeholder'], '自定义库存.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     fireEvent.change(screen.getByLabelText('选择库存文件'), { target: { files: [file] } });
 
-    expect(await screen.findByText(/缺少关键列/)).toBeInTheDocument();
+    await expectFloatingNotification('缺少关键列');
     expect(screen.queryByRole('button', { name: '解锁本次模板' })).not.toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: '货品编号对应列' })).not.toBeInTheDocument();
     expect(previewGoodsInventorySnapshot).not.toHaveBeenCalled();
@@ -170,7 +175,7 @@ describe('WarehouseInventoryImportModal', () => {
     const file = new File(['placeholder'], '库存模板.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     fireEvent.change(screen.getByLabelText('选择库存文件'), { target: { files: [file] } });
 
-    expect(await screen.findByText('已读取 2 行；已默认排除 0 行零库存，还有 1 行需要通过下拉选单匹配。')).toBeInTheDocument();
+    await expectFloatingNotification('已读取 2 行；已默认排除 0 行零库存，还有 1 行需要通过下拉选单匹配。');
     expect(screen.getByRole('button', { name: '还有 1 行待匹配' })).toBeDisabled();
     const previewRegion = screen.getByRole('table').closest('.warehouse-inventory-import__preview');
     expect(previewRegion).toHaveClass('ds-scrollarea');
@@ -197,6 +202,7 @@ describe('WarehouseInventoryImportModal', () => {
       ])
     }));
     expect(onConfirmed).toHaveBeenCalledWith('WH-AH-CZ', '2026-08-12');
+    expect(screen.queryByText(/库存已导入：/)).not.toBeInTheDocument();
   });
 
   it('shows warehouse and Cogentia names in separate columns when an automatic code match has a different name', async () => {
@@ -281,7 +287,7 @@ describe('WarehouseInventoryImportModal', () => {
     fireEvent.click(screen.getByRole('button', { name: '创建货品 OLD-CODE' }));
     fireEvent.click(await screen.findByRole('button', { name: '创建并匹配' }));
 
-    expect(await screen.findByText(/货品保存失败/)).toBeInTheDocument();
+    await expectFloatingNotification('货品保存失败');
     expect(screen.getByRole('dialog', { name: '创建 Cogentia 货品' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '还有 1 行待匹配' })).toBeDisabled();
   });
@@ -342,7 +348,7 @@ describe('WarehouseInventoryImportModal', () => {
         expect.objectContaining({ goodsCode: 'OLD-CODE', quantity: 0 })
       ])
     })));
-    expect(await screen.findByText('已读取 2 行；已默认排除 1 行零库存，其余货品已匹配，可确认导入。')).toBeInTheDocument();
+    await expectFloatingNotification('已读取 2 行；已默认排除 1 行零库存，其余货品已匹配，可确认导入。');
     expect(screen.getByRole('checkbox', { name: 'OLD-CODE 不导入' })).toBeChecked();
     expect(screen.getAllByText('待匹配')).toHaveLength(2);
     fireEvent.click(screen.getByRole('button', { name: '确认导入 1 行' }));
@@ -389,12 +395,12 @@ describe('WarehouseInventoryImportModal', () => {
     renderModal(onConfirmed);
     const file = new File(['placeholder'], '库存模板.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     fireEvent.change(screen.getByLabelText('选择库存文件'), { target: { files: [file] } });
-    expect(await screen.findByText('已读取 2 行；已默认排除 0 行零库存，还有 1 行需要通过下拉选单匹配。')).toBeInTheDocument();
+    await expectFloatingNotification('已读取 2 行；已默认排除 0 行零库存，还有 1 行需要通过下拉选单匹配。');
     const combobox = screen.getByRole('combobox', { name: 'OLD-CODE 匹配货品' });
     fireEvent.click(combobox);
     fireEvent.click(screen.getByRole('option', { name: 'GOODS-002 · 人工匹配货品' }));
     fireEvent.click(screen.getByRole('button', { name: '确认导入 2 行' }));
-    expect(await screen.findByText(/库存已成功写入，但明细刷新失败/)).toBeInTheDocument();
+    await expectFloatingNotification('库存已成功写入，但明细刷新失败');
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 });

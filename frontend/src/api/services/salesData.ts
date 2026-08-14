@@ -1,6 +1,9 @@
 import { apiGet, apiPatch, apiPost, apiPostBinary } from '../client';
 import type { ApiResponse } from '../types';
 
+const DASHBOARD_READ_CACHE_TTL_MS = 5 * 60_000;
+const DASHBOARD_FILTER_CACHE_TTL_MS = 5 * 60_000;
+
 export interface SalesDataReadiness extends Record<string, unknown> {
   platformOrders: number;
   stagedOrders: number;
@@ -515,11 +518,11 @@ function dashboardQuery(filters: Record<string, string | number | undefined>) {
 }
 
 export function getSalesDashboardV2Summary(filters: SalesDashboardV2Filters = {}): Promise<ApiResponse<NetSalesSummary>> {
-  return apiGet(`/sales-dashboard-v2/summary${dashboardQuery(filters)}`);
+  return apiGet(`/sales-dashboard-v2/summary${dashboardQuery(filters)}`, { cacheTtlMs: DASHBOARD_READ_CACHE_TTL_MS, cacheWarmDomain: 'sales-dashboard' });
 }
 
 export function getSalesDashboardV2FilterOptions(): Promise<ApiResponse<NetSalesFilterOptions>> {
-  return apiGet('/sales-dashboard-v2/filter-options');
+  return apiGet('/sales-dashboard-v2/filter-options', { cacheTtlMs: DASHBOARD_FILTER_CACHE_TTL_MS });
 }
 
 export function getSalesExceptionFilterOptions(): Promise<ApiResponse<SalesExceptionFilterOptions>> {
@@ -527,7 +530,7 @@ export function getSalesExceptionFilterOptions(): Promise<ApiResponse<SalesExcep
 }
 
 export function listSalesDashboardV2Trend(filters: SalesDashboardV2Filters = {}): Promise<ApiResponse<NetSalesTrendRow[]>> {
-  return apiGet(`/sales-dashboard-v2/trend${dashboardQuery({ ...filters, granularity: 'day' })}`);
+  return apiGet(`/sales-dashboard-v2/trend${dashboardQuery({ ...filters, granularity: 'day' })}`, { cacheTtlMs: DASHBOARD_READ_CACHE_TTL_MS, cacheWarmDomain: 'sales-dashboard' });
 }
 
 export function listSalesDashboardV2Dimensions(query: SalesDashboardDimensionQuery): Promise<ApiResponse<NetSalesDimensionRow[]>> {

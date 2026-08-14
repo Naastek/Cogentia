@@ -21,7 +21,6 @@ export function StatusBadge({ status, label, size = 'md', withIcon = true, hint,
   const className = `ds-status-badge${size === 'sm' ? ' ds-status-badge--sm' : ''}`;
   const content = (
     <>
-      <span aria-hidden className="ds-status-badge__dot" />
       {withIcon ? <CriticalIcon status={semantic} /> : null}
       <span>{text}</span>
     </>

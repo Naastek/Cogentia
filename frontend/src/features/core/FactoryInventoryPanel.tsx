@@ -6,8 +6,8 @@ import {
   ConfirmDialog,
   DataTable,
   DatePicker,
-  FeedbackNotice,
   Modal,
+  OperationNotification,
   Select,
   StatusBadge,
   type Column,
@@ -256,7 +256,7 @@ export function FactoryInventoryPanel({ products }: { products: ProductListRecor
 
   return (
     <div className="factory-inventory">
-      {message ? <FeedbackNotice tone={tone(message)}>{message}</FeedbackNotice> : null}
+      <OperationNotification message={message} tone={tone(message ?? '')} />
       <section className="factory-inventory__section" aria-labelledby="factory-settings-title">
         <div className="factory-inventory__section-head">
           <div>

@@ -197,8 +197,18 @@ function validatedTablePreferenceValue(value: unknown): TablePreferenceValue {
     if (new Set(sorts.map((sort) => sort.field)).size !== sorts.length) {
         throw new Error('INVALID_TABLE_PREFERENCE');
     }
+    const rawHiddenColumnKeys = record.hiddenColumnKeys ?? [];
+    if (!Array.isArray(rawHiddenColumnKeys) || rawHiddenColumnKeys.length > 200) {
+        throw new Error('INVALID_TABLE_PREFERENCE');
+    }
+    const hiddenColumnKeys = rawHiddenColumnKeys.filter((column): column is string => typeof column === 'string');
+    if (hiddenColumnKeys.length !== rawHiddenColumnKeys.length ||
+        hiddenColumnKeys.some((column) => !tableColumnKeyPattern.test(column) || column === 'action') ||
+        new Set(hiddenColumnKeys).size !== hiddenColumnKeys.length) {
+        throw new Error('INVALID_TABLE_PREFERENCE');
+    }
     if (record.columnWidths === undefined) {
-        return { columnOrder, sorts };
+        return record.hiddenColumnKeys === undefined ? { columnOrder, sorts } : { columnOrder, hiddenColumnKeys, sorts };
     }
     const rawColumnWidths = plainRecord(record.columnWidths);
     if (!rawColumnWidths || Object.keys(rawColumnWidths).length > 200) {
@@ -210,7 +220,9 @@ function validatedTablePreferenceValue(value: unknown): TablePreferenceValue {
         }
         return [column, Math.round(width)];
     }));
-    return { columnOrder, columnWidths, sorts };
+    return record.hiddenColumnKeys === undefined
+        ? { columnOrder, columnWidths, sorts }
+        : { columnOrder, columnWidths, hiddenColumnKeys, sorts };
 }
 function parseStoredTablePreference(valueJson: string) {
     try {

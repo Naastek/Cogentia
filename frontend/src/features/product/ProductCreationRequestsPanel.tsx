@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ClipboardCheck, CornerUpLeft } from 'lucide-react';
-import { Button, ConfirmDialog, DataTable, DetailDrawer, EmptyState, FeedbackNotice, LoadingState, Select, StatusBadge } from '@ds';
+import { Button, ConfirmDialog, DataTable, DetailDrawer, EmptyState, FeedbackNotice, LoadingState, OperationNotification, Select, StatusBadge } from '@ds';
 import type { Column } from '@ds';
 import { OwnerSelect } from '@bc';
 import { beginAppOperation } from '../../app/feedbackAdapter';
@@ -178,7 +178,7 @@ export function ProductCreationRequestsPanel({ onResolved }: { onResolved?: () =
       <div className="product-correction-requests__heading">
         <div><h2>{`待校正产品 (${requests.length})`}</h2><p>电商经理在货品校正中确认缺少产品后，申请才会进入这里；由产品经理补全正式产品资料。</p></div>
       </div>
-      {message ? <FeedbackNotice tone={message.includes('失败') ? 'error' : 'info'}>{message}</FeedbackNotice> : null}
+      <OperationNotification message={message} tone={message?.includes('失败') ? 'error' : 'info'} />
       {loading ? <LoadingState label="正在加载待校正产品" skeleton={{ rows: 4, variant: 'table' }} /> : requests.length === 0 ? (
         <EmptyState description="电商经理从货品中心提交创建申请后，会出现在这里。" title="没有待校正产品" />
       ) : (

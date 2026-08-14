@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApiClient } from '../../api/client';
 import { routeDefinitions } from '../../app/routes';
+import { getNotifications, resetNotificationsForTests } from '../../design-system';
 import { setRuntimeUser } from '../../lib/permission';
 import { ApiKeysPage } from './CorePages';
 import { integrationSalesMetricsEndpoint } from '../../api/services/integrationApiKeys';
@@ -9,6 +10,10 @@ import { integrationSalesMetricsEndpoint } from '../../api/services/integrationA
 const originalFetch = globalThis.fetch;
 const originalClipboard = navigator.clipboard;
 const requestedUrls: string[] = [];
+
+async function expectFloatingNotification(text: string) {
+  await waitFor(() => expect(getNotifications().some((notice) => String(notice.message).includes(text))).toBe(true));
+}
 const scopeCatalog = [
   { id: 'users.read', label: '用户列表', description: '用户姓名、角色与启用状态。', sensitive: false, grantable: true },
   { id: 'products.read', label: '产品档案', description: '产品基础档案。', sensitive: false, grantable: true },
@@ -25,6 +30,7 @@ function jsonResponse(data: unknown, status = 200) {
 
 describe('IntegrationCenterPage', () => {
   beforeEach(() => {
+    resetNotificationsForTests();
     requestedUrls.length = 0;
     configureApiClient({ baseUrl: 'http://127.0.0.1:8787/api' });
     globalThis.fetch = (async (input) => {
@@ -56,7 +62,7 @@ describe('IntegrationCenterPage', () => {
     ]));
 
     expect(screen.getByRole('heading', { name: '配置内部 AI 数据分析' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'AI 数据分析（内部）' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'AI 集成' })).toBeInTheDocument();
     const start = screen.getByRole('button', { name: '开始配置' });
     expect(start).toBeEnabled();
     fireEvent.click(start);
@@ -153,7 +159,7 @@ describe('IntegrationCenterPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '复制完整接入说明' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining('cog_sk_prompt_EXAMPLE_SECRET')));
-    expect(screen.getByText('完整接入说明已复制，可直接发送给已授权调用方。')).toBeInTheDocument();
+    await expectFloatingNotification('完整接入说明已复制，可直接发送给已授权调用方。');
   });
 
   it('uses the configured public API base for both deployed and local endpoints', () => {
@@ -214,7 +220,7 @@ describe('IntegrationCenterPage', () => {
     expect(screen.getByRole('dialog')).toHaveTextContent('历史访问记录仍会保留用于审计');
     fireEvent.click(screen.getByRole('button', { name: '确认删除' }));
     await waitFor(() => expect(screen.queryByText('已停用接入')).not.toBeInTheDocument());
-    expect(screen.getByText('已停用接入 已从密钥列表删除；历史访问记录仍保留。')).toBeInTheDocument();
+    await expectFloatingNotification('已停用接入 已从密钥列表删除；历史访问记录仍保留。');
   });
 
   it('shows every key to a system administrator and edits an active key scope in place', async () => {
@@ -260,7 +266,7 @@ describe('IntegrationCenterPage', () => {
     expect(productsScope).not.toBeChecked();
     fireEvent.click(productsScope);
     fireEvent.click(screen.getByRole('button', { name: '保存权限' }));
-    expect(await screen.findByText('外部仓库接入 的可读取数据已更新，后续请求立即按新权限执行。')).toBeInTheDocument();
+    await expectFloatingNotification('外部仓库接入 的可读取数据已更新，后续请求立即按新权限执行。');
     expect(screen.getByText('产品档案、库存与货值（只读）')).toBeInTheDocument();
   });
 

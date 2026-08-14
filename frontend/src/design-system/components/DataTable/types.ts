@@ -10,6 +10,7 @@ export interface Column<T = Record<string, unknown>> {
   align?: 'left' | 'right' | 'center';
   frozen?: 'left' | 'right' | boolean;
   reorderable?: boolean;
+  hideable?: boolean;
   sortable?: boolean;
   type?: 'text' | 'money' | 'percent' | 'date' | 'quantity' | 'status';
   sensitive?: boolean;
@@ -18,6 +19,20 @@ export interface Column<T = Record<string, unknown>> {
 
 export function isColumnReorderable<T>(column: Column<T>) {
   return column.reorderable !== false && column.title !== '操作';
+}
+
+export function isColumnHideable<T>(column: Column<T>) {
+  return column.hideable !== false && column.title !== '操作';
+}
+
+export function normalizeHiddenColumnKeys<T>(columns: Column<T>[], requestedKeys: readonly string[] = []) {
+  const hideableKeys = new Set<string>(columns.filter(isColumnHideable).map((column) => column.key));
+  const normalized = requestedKeys.filter((key, index) => hideableKeys.has(key) && requestedKeys.indexOf(key) === index);
+  const businessColumns = columns.filter((column) => column.title !== '操作');
+  if (businessColumns.length > 0 && businessColumns.every((column) => normalized.includes(column.key))) {
+    return normalized.filter((key) => key !== businessColumns[0]?.key);
+  }
+  return normalized;
 }
 
 export function normalizeColumnOrder<T>(columns: Column<T>[], requestedOrder: readonly string[] = []) {
@@ -90,6 +105,9 @@ export interface DataTableProps<T = Record<string, unknown>> {
   columnOrder?: string[];
   defaultColumnOrder?: string[];
   onColumnOrderChange?: (columnOrder: string[]) => void;
+  hiddenColumnKeys?: string[];
+  defaultHiddenColumnKeys?: string[];
+  onHiddenColumnKeysChange?: (hiddenColumnKeys: string[]) => void;
   rows: T[];
   rowKey: keyof T & string;
   density?: TableDensity | 'default';

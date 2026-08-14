@@ -225,11 +225,13 @@ describe('SQLite staging persistence', () => {
         const systemValue = {
             columnOrder: ['productCode', 'productName', 'createdAt', 'action'],
             columnWidths: { productCode: 168, productName: 280 },
+            hiddenColumnKeys: ['createdAt'],
             sorts: [{ field: 'createdAt', direction: 'asc' as const }]
         };
         const personalValue = {
             columnOrder: ['productName', 'productCode', 'createdAt', 'action'],
             columnWidths: { productName: 320 },
+            hiddenColumnKeys: ['productCode'],
             sorts: [
                 { field: 'productName', direction: 'asc' as const },
                 { field: 'createdAt', direction: 'desc' as const }

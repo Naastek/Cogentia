@@ -232,11 +232,13 @@ describe('backend API foundation', () => {
         const systemValue = {
             columnOrder: ['productCode', 'productName', 'createdAt', 'action'],
             columnWidths: { productCode: 168, productName: 280 },
+            hiddenColumnKeys: ['createdAt'],
             sorts: [{ field: 'createdAt', direction: 'asc' }]
         };
         const personalValue = {
             columnOrder: ['productName', 'productCode', 'createdAt', 'action'],
             columnWidths: { productName: 320 },
+            hiddenColumnKeys: ['productCode'],
             sorts: [
                 { field: 'productName', direction: 'asc' },
                 { field: 'createdAt', direction: 'desc' }
@@ -298,6 +300,12 @@ describe('backend API foundation', () => {
             .expect(400);
         expect(invalidWidth.body.error.code).toBe('INVALID_TABLE_PREFERENCE');
         expect(invalidWidth.body.error.message).toContain('列宽');
+        const invalidHiddenColumn = await request(app)
+            .put('/api/table-preferences/products.main')
+            .set('Authorization', `Bearer ${productManager}`)
+            .send({ ...value, hiddenColumnKeys: ['action'] })
+            .expect(400);
+        expect(invalidHiddenColumn.body.error.code).toBe('INVALID_TABLE_PREFERENCE');
         const switched = await request(app)
             .post('/api/auth/switch-user')
             .set('Authorization', `Bearer ${admin}`)

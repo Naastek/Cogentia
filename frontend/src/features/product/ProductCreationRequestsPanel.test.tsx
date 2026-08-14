@@ -1,16 +1,24 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApiClient } from '../../api/client';
+import { getNotifications, resetNotificationsForTests } from '../../design-system';
 import { ProductCreationRequestsPanel } from './ProductCreationRequestsPanel';
 
 const originalFetch = globalThis.fetch;
+
+async function expectFloatingNotification(text: string) {
+  await waitFor(() => expect(getNotifications().some((notice) => String(notice.message).includes(text))).toBe(true));
+}
 
 function jsonResponse(data: unknown) {
   return new Response(JSON.stringify({ data }), { headers: { 'Content-Type': 'application/json' }, status: 200 });
 }
 
 describe('ProductCreationRequestsPanel', () => {
-  beforeEach(() => configureApiClient({ baseUrl: 'http://127.0.0.1:8787/api' }));
+  beforeEach(() => {
+    resetNotificationsForTests();
+    configureApiClient({ baseUrl: 'http://127.0.0.1:8787/api' });
+  });
   afterEach(() => {
     globalThis.fetch = originalFetch;
     vi.restoreAllMocks();
@@ -50,7 +58,7 @@ describe('ProductCreationRequestsPanel', () => {
     expect(screen.queryByText('待维护')).not.toBeInTheDocument();
     expect(screen.getByText('申请编号不是产品编码')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '创建正式产品' }));
-    expect(screen.getByText('请先分配正式产品编码。')).toBeInTheDocument();
+    await expectFloatingNotification('请先分配正式产品编码。');
     fireEvent.change(screen.getByLabelText('正式产品编码'), { target: { value: 'FZ-YMSY-001' } });
     fireEvent.click(screen.getByRole('button', { name: '创建正式产品' }));
     await waitFor(() => expect(calls.some((call) => call.method === 'POST' && call.body?.productCode === 'FZ-YMSY-001')).toBe(true));
@@ -90,6 +98,6 @@ describe('ProductCreationRequestsPanel', () => {
 
     await waitFor(() => expect(calls.some((call) => call.method === 'DELETE' && call.url.endsWith('/PCR-DELETE'))).toBe(true));
     expect(await screen.findByText('没有待校正产品')).toBeInTheDocument();
-    expect(screen.getByText('待校正产品申请已删除。')).toBeInTheDocument();
+    await expectFloatingNotification('待校正产品申请已删除。');
   });
 });

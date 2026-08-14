@@ -6,7 +6,7 @@ import { appNavCenters, matchRoute, routeDefinitions } from '../app/routes';
 import { tablePreferenceAdapter } from '../app/tablePreferenceAdapter';
 import { clearApiAuthToken, getStoredAuthToken, setApiAuthToken } from '../api/services/auth';
 import { configureApiClient } from '../api/client';
-import { NotificationProvider } from '../design-system';
+import { getNotifications, NotificationProvider, resetNotificationsForTests } from '../design-system';
 import { TablePreferenceProvider } from '../design-system/components/DataTable';
 import { InventoryFulfillmentPage, MonthClosePage, PlatformBrandPage, SkuChannelPage } from '../features/core/CorePages';
 import { setRuntimePermissions, setRuntimeUser } from '../lib/permission';
@@ -25,6 +25,10 @@ vi.mock('write-excel-file/browser', () => ({
 
 const originalFetch = globalThis.fetch;
 const preferenceStorage = new Map<string, string>();
+
+async function expectFloatingNotification(text: string) {
+  await waitFor(() => expect(getNotifications().some((notice) => String(notice.message).includes(text))).toBe(true));
+}
 const preferenceLocalStorage = {
   getItem: (key: string) => preferenceStorage.get(key) ?? null,
   setItem: (key: string, value: string) => {
@@ -128,6 +132,7 @@ function chooseSelectOption(select: HTMLElement, optionName: string) {
 
 describe('app routing', () => {
   beforeEach(() => {
+    resetNotificationsForTests();
     clearApiAuthToken();
     setRuntimePermissions([]);
     setRuntimeUser(undefined);
@@ -976,7 +981,7 @@ describe('app routing', () => {
 
     render(<App />);
 
-    expect(await screen.findByText('未找到货品 SU-MISSING-99')).toBeInTheDocument();
+    await expectFloatingNotification('未找到货品 SU-MISSING-99');
 
     act(() => {
       window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href: '/goods' } }));
@@ -1022,7 +1027,7 @@ describe('app routing', () => {
 
     render(<SkuChannelPage initialSalesUnitId="SU-MISSING-99" route={route} />);
 
-    expect(await screen.findByText('未找到货品 SU-MISSING-99')).toBeInTheDocument();
+    await expectFloatingNotification('未找到货品 SU-MISSING-99');
     fireEvent.click(screen.getAllByRole('row').at(-1)!);
     fireEvent.click(within(screen.getByRole('menu', { name: 'SU-BACKEND-01 操作选单' })).getByRole('menuitem', { name: '查看货品' }));
 
@@ -1254,7 +1259,7 @@ describe('app routing', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: '确认月结' }));
 
     await waitFor(() => expect(requests.some((request) => request.method === 'POST' && request.url.endsWith('/month-close/2026-07/lock'))).toBe(true));
-    expect(await screen.findByText('月份已锁账。')).toBeInTheDocument();
+    await expectFloatingNotification('月份已锁账。');
   });
 
   it('applies source route role gating after source pages move under sales operations', async () => {
@@ -3192,7 +3197,7 @@ describe('app routing', () => {
     fireEvent.change(screen.getByLabelText('确认新密码'), { target: { value: 'Personal123!' } });
     fireEvent.click(screen.getByRole('button', { name: '保存密码' }));
 
-    await screen.findByText('密码已更新');
+    await expectFloatingNotification('密码已更新');
     expect(getStoredAuthToken()).toBe('changed-password-token');
     expect(requests).toContainEqual(
       expect.objectContaining({
@@ -4080,7 +4085,7 @@ describe('app routing', () => {
     expect(minimumUnitButton).toBeTruthy();
     expect(minimumUnitCell).toBeTruthy();
     fireEvent.click(minimumUnitButton as HTMLButtonElement);
-    expect(within(costDialog).getByText('总最小单位成本为公式单元格，请先解锁本行后再修改。')).toBeInTheDocument();
+    await expectFloatingNotification('总最小单位成本为公式单元格，请先解锁本行后再修改。');
     fireEvent.click(within(minimumUnitCell as HTMLElement).getByRole('button', { name: '解锁鹰嘴豆奶总最小单位成本公式' }));
     fireEvent.click(minimumUnitButton as HTMLButtonElement);
     const rowMinimumFormulaInput = await within(minimumUnitCell as HTMLElement).findByDisplayValue('=E+F+G+H');
@@ -4145,7 +4150,7 @@ describe('app routing', () => {
     expect(expectedDealCell).toBeTruthy();
     expect(expectedDealButton).toBeTruthy();
     fireEvent.click(expectedDealButton as HTMLButtonElement);
-    expect(within(priceDialog).getByText('线上预计成交价为公式单元格，请先解锁本行后再修改。')).toBeInTheDocument();
+    await expectFloatingNotification('线上预计成交价为公式单元格，请先解锁本行后再修改。');
     fireEvent.click(within(expectedDealCell as HTMLElement).getByRole('button', { name: '解锁鹰嘴豆奶线上预计成交价公式' }));
     fireEvent.click(expectedDealButton as HTMLButtonElement);
     const expectedDealRowInput = await within(expectedDealCell as HTMLElement).findByDisplayValue('=ROUND(F*G,2)');
@@ -4625,7 +4630,7 @@ describe('app routing', () => {
     expect(minimumUnitCell).toBeTruthy();
     fireEvent.click(minimumUnitButton as HTMLButtonElement);
     expect((minimumUnitCell as HTMLTableCellElement).querySelector('.product-detail__sheet-input--formula')).not.toBeInTheDocument();
-    expect(within(costDialog).getByText('总最小单位成本为公式单元格，请先解锁本行后再修改。')).toBeInTheDocument();
+    await expectFloatingNotification('总最小单位成本为公式单元格，请先解锁本行后再修改。');
     fireEvent.click(within(minimumUnitCell as HTMLTableCellElement).getByRole('button', { name: '解锁五黑红枣饮总最小单位成本公式' }));
     fireEvent.click(minimumUnitButton as HTMLButtonElement);
     const minimumUnitInput = await within(minimumUnitCell as HTMLTableCellElement).findByDisplayValue('=E+F+G+H');

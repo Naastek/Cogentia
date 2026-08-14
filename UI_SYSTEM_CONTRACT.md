@@ -25,7 +25,7 @@ All new UI must belong to exactly one layer before implementation starts.
 | Foundations | Design constants and global primitives | tokens, typography, spacing, radius, shadow, z-index, motion roles | Page-specific CSS constants |
 | Interaction Infrastructure | Shared behavior for overlays, feedback and animation | Portal, Presence, FocusTrap, OverlayManager, FeedbackProvider, reduced-motion helpers | Business-specific copy, API errors or workflows |
 | UI Primitives | Small reusable controls | Button, Input, Select, DatePicker, Checkbox, Switch, SegmentedControl, Panel, Chip | Feature-specific data loading |
-| Design System Components | Cross-page UI blocks | DataTable, FilterBar, Tabs, SectionNav, Modal, Drawer, Popover, DropdownMenu, FeedbackNotice, LoadingState, ConfirmDialog | Feature-only table/modal/notification variants |
+| Design System Components | Cross-page UI blocks | DataTable, FilterBar, Tabs, SectionNav, Modal, Drawer, Popover, DropdownMenu, FeedbackNotice, OperationNotification, LoadingState, ConfirmDialog | Feature-only table/modal/notification variants |
 | Business Components | Domain semantics reused across pages | MoneyText, PercentText, QuantityText, DateText, StatusBadge, PermissionMask, ImportWizard, PermissionMatrix, ProfitWaterfall | Generic styling without business meaning |
 | Page Patterns | Approved page skeletons | ListPage, ObjectDetailPage, AnalyticsPage, WorkflowPage, SettingsPage | Endpoint-specific implementation details |
 | Feature Screens | Business assembly | Product, Sales Unit, Sales Import, Month Close, Profit, Inventory, System | New visual language, custom overlays, custom value formatting |
@@ -47,6 +47,9 @@ The authenticated application uses a thin shell plus declarative route and navig
 - A nested Sidebar page uses its highlighted row, foreground and focus ring as the complete
   current-page signal. Do not add a second dot, luminous point, rail or other competing active
   marker inside the highlighted row.
+- A multi-page Sidebar module stays on the Sidebar surface instead of introducing a bordered,
+  padded or shadowed group card. Its disclosure arrow remains visible when either the module row
+  or the disclosure control is hovered, and keyboard focus uses the shared focus ring.
 
 Current public shape (simplified; source of truth is `frontend/src/app/routes.ts`):
 
@@ -169,6 +172,12 @@ Filter bars and toolbars compose controls, they do not stretch them:
 Alignment is owned by the shared component:
 
 - Buttons, button icons, tabs and segmented options center their content without page-local fixes.
+- Buttons share the standard field height and an 8px icon-to-label gap. Secondary buttons gain a
+  brand-tinted border on hover, primary and danger buttons use their semantic active fills, and
+  ghost buttons remain borderless instead of turning into nested cards. Pressed states change
+  tone and inset shadow without shifting layout; focus-visible always uses the shared focus ring.
+- Action groups preserve DOM and visual order: supporting actions precede the single primary action,
+  destructive actions remain semantically separate, and the primary action sits at the trailing edge.
 - Contained tabs communicate selection with their shared border, tonal background, foreground and
   weight only. They must not stack a bottom underline or rail onto that contained selected state;
   one component uses one selection metaphor so the highlight does not visually compete with itself.
@@ -189,6 +198,11 @@ Alignment is owned by the shared component:
 - Every DataTable header exposes the shared column-width resizer. Pointer drag and keyboard arrows
   set a manual width, double-click or Home restores that column's automatic width, and authenticated
   table personalization persists manual widths together with column order and sorting.
+- A DataTable with `toolbar.columnToggle` exposes the shared keyboard-accessible column-settings
+  Popover. Visibility changes apply immediately and are persisted with column order, widths and
+  sorting when the user saves the view. `hideable: false` keeps a business-key column visible;
+  operation columns and the final visible business column cannot be hidden. Restoring the default
+  applies the resolved system view, or the code defaults when no system view exists.
 - DataTable quick search belongs in the record toolbar beside view/export actions; a lone search
   trigger must never create a full-width control row. Column reorder handles and unfrozen pin
   controls are visually quiet until their header is hovered, focused, dragged, or shown on a
@@ -310,6 +324,7 @@ surface by how long the information must remain visible and where the user can r
 | Situation | Required surface | Lifetime and behavior |
 |---|---|---|
 | Brief operation result that does not block the next action | `notification.*` / `useNotification` | Top-right floating stack; newest item is placed first and terminal tones auto-dismiss |
+| Existing workflow whose operation result is still held in React message state | `OperationNotification` | Declarative migration adapter into the same top-right stack; renders no page-flow box; new event handlers still use `notification.*` |
 | Result or warning the user must explicitly know before continuing | `acknowledgement.*` / `AcknowledgementDialog` | Centered floating `alertdialog`; never auto-dismisses and closes only by confirm, close, Escape or backdrop |
 | Long operation that may complete after navigation | app `beginAppOperation(...)`, then handle `update` / `dismiss` | Persistent until updated or dismissed; one stable ID/dedupe key |
 | Page or workflow condition that remains true after the operation | `FeedbackNotice` | Inline and persistent; may include one contextual action; never used only to announce a completed operation |
@@ -337,6 +352,10 @@ The public feedback tones are `success`, `error`, `warning`, `info`, and `loadin
   when missing the message can cause a wrong next action, data overwrite, irreversible consequence,
   or when a modal-local failure has to be read before retrying. Do not use `FeedbackNotice` as a
   substitute for either floating surface.
+- `OperationNotification` is the only permitted bridge for legacy mixed-purpose message state. It
+  owns no visual box and exists to remove state-driven operation feedback from page layout while an
+  owning workflow is separated into event-driven `notification` calls and specifically named
+  persistent conditions.
 - API errors are normalized in `app` through an Adapter before they enter Design System. Design
   System must not import `api`, understand `ApiError`, expose backend messages by default, or own
   navigation.
@@ -371,7 +390,10 @@ These rules are non-negotiable because they protect business meaning:
 - Money, cost, price, profit, commission, and fee values use `MoneyText` or a business component wrapping it.
 - Percent and ratios use `PercentText`; growth/trend coloring must not be applied to neutral share-of-total ratios.
 - Quantity uses `QuantityText`; date/time uses `DateText`.
-- Business status uses `StatusBadge`; page-local color badges are not allowed.
+- Business status uses `StatusBadge`; page-local color badges are not allowed. Status badges are
+  pill-shaped and communicate ordinary state through semantic text, foreground and a soft
+  background rather than a redundant leading dot. Their border is a low-contrast contour, not a
+  control-strength outline. Only warning, danger and locked states may add a semantic icon.
 - Sensitive fields use masking (`••••` or domain-specific masked primitive) unless the current viewer has the matching field-view permission.
 - Month-close locked state disables write entry points in UI, but backend 409 remains the authoritative guard.
 - Dangerous actions use `ConfirmDialog`; high-risk actions include typed confirmation and audit copy.

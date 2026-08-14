@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AppShell, Button, ConfirmDialog, DataTable, ErrorState, FeedbackNotice, KpiCard, LoadingState, Modal, NoPermissionState, PageHeader, SegmentedControl, Select, StatusBadge } from '@ds';
+import { AppShell, Button, ConfirmDialog, DataTable, ErrorState, FeedbackNotice, KpiCard, LoadingState, Modal, NoPermissionState, OperationNotification, PageHeader, SegmentedControl, Select, StatusBadge } from '@ds';
 import type { Column } from '@ds';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
@@ -567,7 +567,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
             下方店铺值来自文件“{batch.sourceFilename}”的店铺字段；绑定到系统店铺后，只用于 {batch.warehouse.name} 的来源数据识别。
           </FeedbackNotice>
         ) : null}
-        {actionError && dialog?.kind !== 'shop-create' ? <FeedbackNotice tone="warning" title="需要处理">{actionError}</FeedbackNotice> : null}
+        <OperationNotification message={dialog?.kind !== 'shop-create' ? actionError : null} title="需要处理" tone="warning" />
         <div className="outbound-page__kpis">
           <KpiCard format="quantity" title="待处理冲突" unit="项" value={rows.length} />
           <KpiCard format="quantity" title="货品编号" unit="项" value={rows.filter((row) => row.kind === 'sku').length} />
@@ -642,7 +642,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
             <h2>新建店铺档案</h2>
             <span className="ds-value ds-value--muted">基础资料确认后再创建，不会直接使用导入原值落库。</span>
           </div>
-          {actionError ? <FeedbackNotice tone="error" title="无法创建店铺">{actionError}</FeedbackNotice> : null}
+          <OperationNotification message={actionError} title="无法创建店铺" tone="error" />
           <div className="outbound-conflict-page__shop-form">
             <label className="outbound-conflict-page__shop-field">
               <span>店铺编码</span>

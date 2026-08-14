@@ -15,17 +15,7 @@ const tableAllowances = new Map([
     }
   ]
 ]);
-const pageLocalOperationFeedbackAllowances = new Map([
-  ['frontend/src/business-components/GoodsCorrectionWorkspace/Component.tsx', 1],
-  ['frontend/src/features/core/CorePages.tsx', 6],
-  ['frontend/src/features/core/FactoryInventoryPanel.tsx', 1],
-  ['frontend/src/features/core/WarehouseInventoryImportModal.tsx', 1],
-  ['frontend/src/features/inventory/OutboundImportPage.tsx', 1],
-  ['frontend/src/features/inventory/RegionCorrectionDrawer.tsx', 1],
-  ['frontend/src/features/product/ProductCreationRequestsPanel.tsx', 1],
-  ['frontend/src/features/product/ProductDetailPage.tsx', 4],
-  ['frontend/src/features/sales-ops/SalesAttributionPage.tsx', 1]
-]);
+const pageLocalOperationFeedbackAllowances = new Map();
 
 function slash(value) {
   return value.split(path.sep).join('/');
@@ -423,6 +413,11 @@ export async function scanUiContract({ root }) {  const files = (await listFiles
         id: 'feature-owned-navigation-item',
         pattern: /<button\b[^>]*\bclassName\s*=\s*["'][^"']*__[A-Za-z0-9_-]*nav-item(?:\s|["'])[^>]*>/g,
         message: 'Use SectionNav through the public Design System interface so navigation alignment, selection and focus behavior stay centralized.'
+      },
+      {
+        id: 'inline-success-feedback',
+        pattern: /<FeedbackNotice\b(?=[^>]*\btone\s*=\s*["']success["'])[^>]*>/g,
+        message: 'A successful operation belongs in the floating notification layer. If this is a lasting current state, use StatusBadge with ordinary content instead of a success FeedbackNotice.'
       }
     ];
 
@@ -439,8 +434,14 @@ export async function scanUiContract({ root }) {  const files = (await listFiles
 
     const pageLocalOperationFeedback = matches(
       source,
-      /<FeedbackNotice\b[^>]*>\s*\{(?:message|pageMessage)\}\s*<\/FeedbackNotice>/g
-    );
+      /<FeedbackNotice\b[^>]*>\s*\{([A-Za-z_$][A-Za-z0-9_$]*)\}\s*<\/FeedbackNotice>/g
+    ).filter((match) => {
+      const stateName = match[1];
+      const hasGenericFeedbackName = stateName === 'message'
+        || /(?:Message|Error|Notice|Feedback|Alert|Banner|Status|Result)$/.test(stateName);
+      const explicitlyPersistent = /(?:persistent|condition|validation|readOnly|blocker|issue|reason)/i.test(stateName);
+      return hasGenericFeedbackName && !explicitlyPersistent;
+    });
     if (pageLocalOperationFeedback.length > 0) {
       const allowance = pageLocalOperationFeedbackAllowances.get(relativePath) ?? 0;
       if (allowance > 0) {
@@ -460,6 +461,16 @@ export async function scanUiContract({ root }) {  const files = (await listFiles
           rule: 'page-local-operation-feedback'
         });
       }
+    }
+
+    for (const match of matches(source, /<FeedbackNotice\b[^>]*>[\s\S]{0,1200}?<\/FeedbackNotice>/g)) {
+      if (!/===\s*["'](?:saved|saving|success|completed)["']/.test(match[0])) continue;
+      violations.push({
+        file: relativePath,
+        line: lineNumber(source, match.index ?? 0),
+        message: 'Do not switch a page-local FeedbackNotice between saving/saved/completed states. Drive one floating notification through its loading and terminal states, and keep only persistent recovery conditions inline.',
+        rule: 'mixed-operation-feedback-state'
+      });
     }
 
     const rawTables = matches(source, /<table(?:\s|>)/g);

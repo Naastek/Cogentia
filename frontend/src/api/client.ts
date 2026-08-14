@@ -16,6 +16,7 @@ export interface ApiClientConfig {
 
 export interface ApiGetOptions {
   cacheTtlMs?: number;
+  cacheWarmDomain?: 'sales-dashboard' | 'inventory-dashboard';
 }
 
 const defaultApiClientConfig: ApiClientConfig = {
@@ -27,7 +28,10 @@ let memoryAuthToken: string | undefined;
 let authCacheIdentity = 0;
 let lastSessionExtendedAt = 0;
 const apiGetCache = new Map<string, { expiresAt: number; request: Promise<ApiResponse<unknown>> }>();
+const apiGetWarmTargets = new Map<string, { cacheTtlMs: number; domain: NonNullable<ApiGetOptions['cacheWarmDomain']> }>();
 const MAX_API_GET_CACHE_ENTRIES = 200;
+const MAX_API_GET_WARM_TARGETS = 8;
+const API_GET_WARM_CONCURRENCY = 2;
 
 const RENEWED_AUTH_TOKEN_HEADER = 'x-renewed-auth-token';
 const SESSION_LOGOUT_EVENT = 'rbos:logout';
@@ -78,6 +82,53 @@ export function getApiClientConfig() {
 
 export function clearApiGetCache() {
   apiGetCache.clear();
+  apiGetWarmTargets.clear();
+}
+
+function invalidateApiGetCache() {
+  apiGetCache.clear();
+}
+
+function rememberApiGetWarmTarget(path: string, cacheTtlMs: number, domain: NonNullable<ApiGetOptions['cacheWarmDomain']>) {
+  apiGetWarmTargets.delete(path);
+  apiGetWarmTargets.set(path, { cacheTtlMs, domain });
+  while (apiGetWarmTargets.size > MAX_API_GET_WARM_TARGETS) {
+    const oldestPath = apiGetWarmTargets.keys().next().value as string | undefined;
+    if (!oldestPath) break;
+    apiGetWarmTargets.delete(oldestPath);
+  }
+}
+
+function cacheWarmDomainsForWrite(path: string) {
+  const normalizedPath = path.split('?')[0] ?? path;
+  const domains = new Set<NonNullable<ApiGetOptions['cacheWarmDomain']>>();
+  if (/\/(outbound|sales|refund|month-close)/.test(normalizedPath)) domains.add('sales-dashboard');
+  if (/\/inventory\//.test(normalizedPath)) domains.add('inventory-dashboard');
+  return domains;
+}
+
+async function warmRecentApiGetCache(writePath: string) {
+  const domains = cacheWarmDomainsForWrite(writePath);
+  if (domains.size === 0) return;
+  const targets = [...apiGetWarmTargets.entries()].filter(([, target]) => domains.has(target.domain));
+  let nextIndex = 0;
+  async function worker() {
+    while (nextIndex < targets.length) {
+      const [path, target] = targets[nextIndex] ?? [];
+      nextIndex += 1;
+      if (path && target) await apiGet(path, { cacheTtlMs: target.cacheTtlMs, cacheWarmDomain: target.domain }).catch(() => undefined);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(API_GET_WARM_CONCURRENCY, targets.length) }, () => worker()));
+}
+
+function refreshCacheAfterWrite(path: string) {
+  invalidateApiGetCache();
+  if (isTokenReplacingAuthPath(path)) {
+    apiGetWarmTargets.clear();
+    return;
+  }
+  void warmRecentApiGetCache(path);
 }
 
 function pruneApiGetCache(now: number) {
@@ -250,6 +301,7 @@ export function apiGet<T>(path: string, options: ApiGetOptions = {}): Promise<Ap
   if (cached && cached.expiresAt > Date.now()) {
     apiGetCache.delete(cacheKey);
     apiGetCache.set(cacheKey, cached);
+    if (options.cacheWarmDomain) rememberApiGetWarmTarget(path, cacheTtlMs, options.cacheWarmDomain);
     return cached.request as Promise<ApiResponse<T>>;
   }
 
@@ -259,6 +311,7 @@ export function apiGet<T>(path: string, options: ApiGetOptions = {}): Promise<Ap
       if (current?.request === request) {
         current.expiresAt = Date.now() + cacheTtlMs;
       }
+      if (options.cacheWarmDomain) rememberApiGetWarmTarget(path, cacheTtlMs, options.cacheWarmDomain);
       return response;
     })
     .catch((error: unknown) => {
@@ -280,7 +333,7 @@ export async function apiPost<TResponse, TBody extends Record<string, unknown> =
   path: string,
   body: TBody
 ): Promise<ApiResponse<TResponse>> {
-  clearApiGetCache();
+  invalidateApiGetCache();
   const requestToken = getStoredAuthToken();
   const response = await fetch(joinUrl(apiClientConfig.baseUrl, path), {
     method: 'POST',
@@ -293,12 +346,13 @@ export async function apiPost<TResponse, TBody extends Record<string, unknown> =
     await throwApiError(response, requestToken);
   }
 
-  clearApiGetCache();
-  return (await response.json()) as ApiResponse<TResponse>;
+  const payload = (await response.json()) as ApiResponse<TResponse>;
+  refreshCacheAfterWrite(path);
+  return payload;
 }
 
 export async function apiPostBinary<TResponse>(path: string, body: BodyInit, contentType: string): Promise<ApiResponse<TResponse>> {
-  clearApiGetCache();
+  invalidateApiGetCache();
   const requestToken = getStoredAuthToken();
   const response = await fetch(joinUrl(apiClientConfig.baseUrl, path), {
     method: 'POST',
@@ -311,15 +365,16 @@ export async function apiPostBinary<TResponse>(path: string, body: BodyInit, con
     await throwApiError(response, requestToken);
   }
 
-  clearApiGetCache();
-  return (await response.json()) as ApiResponse<TResponse>;
+  const payload = (await response.json()) as ApiResponse<TResponse>;
+  refreshCacheAfterWrite(path);
+  return payload;
 }
 
 export async function apiPatch<TResponse, TBody extends Record<string, unknown> = Record<string, unknown>>(
   path: string,
   body: TBody
 ): Promise<ApiResponse<TResponse>> {
-  clearApiGetCache();
+  invalidateApiGetCache();
   const requestToken = getStoredAuthToken();
   const response = await fetch(joinUrl(apiClientConfig.baseUrl, path), {
     method: 'PATCH',
@@ -332,15 +387,16 @@ export async function apiPatch<TResponse, TBody extends Record<string, unknown> 
     await throwApiError(response, requestToken);
   }
 
-  clearApiGetCache();
-  return (await response.json()) as ApiResponse<TResponse>;
+  const payload = (await response.json()) as ApiResponse<TResponse>;
+  refreshCacheAfterWrite(path);
+  return payload;
 }
 
 export async function apiPut<TResponse, TBody extends Record<string, unknown> = Record<string, unknown>>(
   path: string,
   body: TBody
 ): Promise<ApiResponse<TResponse>> {
-  clearApiGetCache();
+  invalidateApiGetCache();
   const requestToken = getStoredAuthToken();
   const response = await fetch(joinUrl(apiClientConfig.baseUrl, path), {
     method: 'PUT',
@@ -353,12 +409,13 @@ export async function apiPut<TResponse, TBody extends Record<string, unknown> = 
     await throwApiError(response, requestToken);
   }
 
-  clearApiGetCache();
-  return (await response.json()) as ApiResponse<TResponse>;
+  const payload = (await response.json()) as ApiResponse<TResponse>;
+  refreshCacheAfterWrite(path);
+  return payload;
 }
 
 export async function apiDelete<TResponse>(path: string): Promise<ApiResponse<TResponse>> {
-  clearApiGetCache();
+  invalidateApiGetCache();
   const requestToken = getStoredAuthToken();
   const response = await fetch(joinUrl(apiClientConfig.baseUrl, path), {
     method: 'DELETE',
@@ -370,6 +427,7 @@ export async function apiDelete<TResponse>(path: string): Promise<ApiResponse<TR
     await throwApiError(response, requestToken);
   }
 
-  clearApiGetCache();
-  return (await response.json()) as ApiResponse<TResponse>;
+  const payload = (await response.json()) as ApiResponse<TResponse>;
+  refreshCacheAfterWrite(path);
+  return payload;
 }

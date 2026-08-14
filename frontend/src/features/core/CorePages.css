@@ -1338,6 +1338,14 @@
   padding: var(--space-4);
 }
 
+.core-page__dashboard-trend-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
 .core-page__dashboard-trend-series-editor {
   display: grid;
   grid-template-columns: minmax(88px, auto) minmax(160px, 0.7fr) minmax(320px, 1.6fr) auto;
@@ -1747,6 +1755,12 @@ label.core-page__write-field > span,
   .core-page__dashboard-trend-builder-footer {
     align-items: stretch;
     flex-direction: column;
+  }
+
+  .core-page__dashboard-trend-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    width: 100%;
   }
 
   .core-page__section-actions {

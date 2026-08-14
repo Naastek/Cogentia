@@ -198,9 +198,16 @@ describe('design-system foundation', () => {
   });
 
   it('renders status badge semantics with text', () => {
-    render(<StatusBadge status="已锁账" withIcon />);
+    const { container } = render(<StatusBadge status="已锁账" withIcon />);
     expect(screen.getByText('已锁账')).toBeInTheDocument();
     expect(screen.getByTestId('status-badge')).toHaveAttribute('data-status', 'locked');
+    expect(container.querySelector('.ds-status-badge__dot')).not.toBeInTheDocument();
+    expect(container.querySelector('.ds-status-badge__icon')).toBeInTheDocument();
+    expect(cssRule('.ds-status-badge')).toContain('border-radius: var(--radius-pill)');
+    expect(cssRule('.ds-status-badge')).toContain('var(--status-badge-border) 42%');
+    expect(cssRule('.ds-status-badge')).toContain('var(--motion-duration-base)');
+    expect(cssRule('button.ds-status-badge:hover:not(:disabled)')).toContain('var(--status-badge-border) 72%');
+    expect(cssRule('button.ds-status-badge:focus-visible:not(:disabled)')).toContain('box-shadow: var(--shadow-focus)');
   });
 
   it('renders semantic status and audit sources in Chinese', () => {
@@ -239,20 +246,42 @@ describe('design-system foundation', () => {
   });
 
   it('keeps button hover and focus states visibly distinct', () => {
+    const baseRule = cssRule('.ds-button');
     const defaultHoverRule = cssRule('.ds-button:hover:not(:disabled)');
     const defaultFocusRule = cssRule('.ds-button:focus-visible:not(:disabled)');
+    const defaultActiveRule = cssRule('.ds-button:active:not(:disabled)');
     const primaryHoverRule = cssRule('.ds-button--primary:hover:not(:disabled)');
     const primaryFocusRule = cssRule('.ds-button--primary:focus-visible:not(:disabled)');
+    const primaryActiveRule = cssRule('.ds-button--primary:active:not(:disabled)');
+    const dangerHoverRule = cssRule('.ds-button--danger:hover:not(:disabled)');
+    const ghostHoverRule = cssRule('.ds-button--ghost:hover:not(:disabled)');
+    const ghostActiveRule = cssRule('.ds-button--ghost:active:not(:disabled)');
+    const compactChipButtonRule = cssRule('.ds-chip .ds-button');
+    const compactChipFocusRule = cssRule('.ds-chip .ds-button:focus-visible:not(:disabled)');
 
-    expect(defaultHoverRule).toContain('border-color: var(--color-border-strong)');
+    expect(baseRule).toContain('min-height: var(--space-9)');
+    expect(baseRule).toContain('gap: var(--space-3)');
+    expect(baseRule).toContain('background-color var(--motion-duration-base)');
+    expect(defaultHoverRule).toContain('border-color: var(--color-brand-primary-border)');
     expect(defaultHoverRule).toContain('box-shadow: var(--shadow-xs)');
     expect(defaultFocusRule).toContain('box-shadow: var(--shadow-focus)');
+    expect(defaultActiveRule).toContain('background: var(--color-surface-selected)');
+    expect(defaultActiveRule).toContain('box-shadow: inset');
     expect(primaryHoverRule).toContain('background: var(--color-brand-primary-hover)');
     expect(primaryHoverRule).toContain('box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-brand-primary) 20%, transparent), var(--shadow-xs)');
     expect(primaryHoverRule).toContain('color: var(--color-brand-on-primary)');
     expect(primaryFocusRule).toContain('background: var(--color-brand-primary-hover)');
     expect(primaryFocusRule).toContain('box-shadow: var(--shadow-focus)');
     expect(primaryFocusRule).toContain('color: var(--color-brand-on-primary)');
+    expect(primaryActiveRule).toContain('background: var(--color-brand-primary-active)');
+    expect(dangerHoverRule).toContain('border-color: var(--color-status-danger-fg)');
+    expect(dangerHoverRule).toContain('background: color-mix(in srgb, var(--color-status-danger-fg) 12%, var(--color-status-danger-bg))');
+    expect(ghostHoverRule).toContain('border-color: transparent');
+    expect(ghostHoverRule).toContain('box-shadow: none');
+    expect(ghostActiveRule).toContain('background: var(--color-surface-selected)');
+    expect(compactChipButtonRule).toContain('min-height: 0');
+    expect(compactChipButtonRule).toContain('border-radius: var(--radius-pill)');
+    expect(compactChipFocusRule).toContain('box-shadow: var(--shadow-focus)');
   });
 
   it('wires complete motion coverage through shared duration and easing tokens', () => {
@@ -760,16 +789,12 @@ describe('design-system foundation', () => {
       '.refund-workbench-page input, .refund-workbench-page select, .refund-workbench-page textarea',
       'src/features/sales-ops/RefundWorkbenchPage.css'
     );
-    const ownerCheckboxRule = cssRule('.sales-owner-rules__checkbox', 'src/features/sales-ops/SalesOwnerRulesPage.css');
-    const ownerActionsRule = cssRule('.sales-owner-rules__form-actions', 'src/features/sales-ops/SalesOwnerRulesPage.css');
 
     expect(sharedControlRule).toContain('min-height: var(--space-9)');
     expect(sharedControlRule).toContain('border-radius: var(--radius-md)');
     expect(datePickerLayoutRule).not.toContain('min-height:');
     expect(datePickerLayoutRule).not.toContain('border-radius:');
     expect(refundControlRule).toContain('min-height: var(--space-9)');
-    expect(ownerCheckboxRule).toContain('min-height: var(--space-9)');
-    expect(ownerActionsRule).toContain('min-height: var(--space-9)');
   });
 
   it('keeps the documented and runtime modern-card tokens synchronized', () => {

@@ -698,6 +698,10 @@ export function PlatformConnectorsPage({
     setupDraftSavingRef.current = saveGeneration;
     setSetupDraftSaveState('saving');
     setSetupDraftError(null);
+    const saveOperation = beginAppOperation('正在自动保存配置草稿…', {
+      dedupeKey: `integration-setup-draft:${connectorId}`
+    });
+    let saveOperationSettled = false;
     try {
       while (
         setupDraftDesiredRef.current
@@ -715,7 +719,10 @@ export function PlatformConnectorsPage({
           activeAuthorizationConnectorRef.current !== connectorId
           || setupDraftSaveGenerationRef.current !== saveGeneration
           || setupDraftSavingRef.current !== saveGeneration
-        ) return;
+        ) {
+          saveOperation.dismiss();
+          return;
+        }
         const normalized = normalizeAuthorization(response.data);
         setupDraftRevisionRef.current = normalized.setupDraft.revision;
         const latestDesired = setupDraftDesiredRef.current;
@@ -728,6 +735,11 @@ export function PlatformConnectorsPage({
           );
           setSetupDraftSaveState('saved');
           setSetupDraftError(null);
+          saveOperation.update({
+            message: '配置草稿已自动保存。',
+            tone: 'success'
+          });
+          saveOperationSettled = true;
           if (authorizationClosePendingRef.current) {
             finishCloseAuthorization();
           }
@@ -739,12 +751,16 @@ export function PlatformConnectorsPage({
             : current
         );
       }
+      if (!saveOperationSettled) saveOperation.dismiss();
     } catch (failure) {
       if (
         activeAuthorizationConnectorRef.current !== connectorId
         || setupDraftSaveGenerationRef.current !== saveGeneration
         || setupDraftSavingRef.current !== saveGeneration
-      ) return;
+      ) {
+        saveOperation.dismiss();
+        return;
+      }
       const detail = failure instanceof Error ? failure.message : '草稿保存失败。';
       const isConflict = failure instanceof ApiError
         ? failure.code === 'INTEGRATION_SETUP_DRAFT_STALE' || failure.status === 409
@@ -752,7 +768,15 @@ export function PlatformConnectorsPage({
       authorizationClosePendingRef.current = false;
       setAuthorizationClosePending(false);
       setSetupDraftSaveState(isConflict ? 'conflict' : 'error');
-      setSetupDraftError(getApiErrorMessage(failure, '草稿保存失败，请稍后重试。'));
+      const saveError = getApiErrorMessage(failure, '草稿保存失败，请稍后重试。');
+      setSetupDraftError(saveError);
+      saveOperation.update({
+        action: { label: '重试保存', onClick: () => void retrySetupDraftSave() },
+        durationMs: null,
+        message: isConflict ? '草稿已被其他窗口更新，请刷新后重试。' : saveError,
+        tone: 'warning'
+      });
+      saveOperationSettled = true;
     } finally {
       if (setupDraftSavingRef.current === saveGeneration) {
         setupDraftSavingRef.current = null;
@@ -1421,31 +1445,31 @@ export function PlatformConnectorsPage({
                     </div>
                     <span>{authorization.steps.filter((step) => step.status === 'completed').length} / {authorization.steps.length}</span>
                   </div>
-                  <FeedbackNotice
-                    action={(setupDraftSaveState === 'error' || setupDraftSaveState === 'conflict')
-                      ? { label: '重试保存', onClick: () => void retrySetupDraftSave() }
-                      : undefined}
-                    tone={setupDraftSaveState === 'saving'
-                      ? 'loading'
-                      : setupDraftSaveState === 'saved'
-                        ? 'success'
-                        : setupDraftSaveState === 'error' || setupDraftSaveState === 'conflict'
-                          ? 'warning'
-                          : 'info'}
-                  >
-                    {setupDraftSaveState === 'saving'
-                      ? authorizationClosePending
-                        ? '正在保存最后修改，完成后将自动关闭…'
-                        : '正在自动保存草稿…'
-                      : setupDraftSaveState === 'saved'
-                        ? `已自动保存 · ${formatSyncTime(authorization.setupDraft.lastSavedAt)}`
-                        : setupDraftSaveState === 'conflict'
-                          ? '草稿已被其他窗口更新，请刷新后重试。'
-                          : setupDraftSaveState === 'error'
-                          ? '草稿未保存，请重试。'
-                            : '配置进度会自动保存。'}
-                    {setupDraftError ? ` ${setupDraftError}` : null}
-                  </FeedbackNotice>
+                  {setupDraftSaveState === 'error' || setupDraftSaveState === 'conflict' ? (
+                    <FeedbackNotice
+                      action={{ label: '重试保存', onClick: () => void retrySetupDraftSave() }}
+                      tone="warning"
+                    >
+                      {setupDraftSaveState === 'conflict'
+                        ? '草稿已被其他窗口更新，请刷新后重试。'
+                        : '草稿未保存，请重试。'}
+                      {setupDraftError ? ` ${setupDraftError}` : null}
+                    </FeedbackNotice>
+                  ) : (
+                    <p className="platform-connectors__step-note">
+                      <StatusBadge
+                        label={setupDraftSaveState === 'saving' ? '正在保存' : setupDraftSaveState === 'saved' ? '已自动保存' : '自动保存'}
+                        status={setupDraftSaveState === 'saved' ? 'success' : 'pending'}
+                      />{' '}
+                      {setupDraftSaveState === 'saving'
+                        ? authorizationClosePending
+                          ? '正在保存最后修改，完成后将自动关闭…'
+                          : '正在自动保存草稿…'
+                        : setupDraftSaveState === 'saved'
+                          ? formatSyncTime(authorization.setupDraft.lastSavedAt)
+                          : '配置进度会自动保存。'}
+                    </p>
+                  )}
                   <div className="platform-connectors__setup-layout">
                     <ol aria-label="配置步骤" className="platform-connectors__step-rail">
                       {authorization.steps.map((step, index) => {

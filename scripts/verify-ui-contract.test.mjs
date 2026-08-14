@@ -31,12 +31,63 @@ test('accepts feedback and overlay use through the public Design System seam', a
 test('rejects generic page-local operation results rendered through FeedbackNotice', async (t) => {
   const root = await fixture({
     'frontend/src/features/orders/Page.tsx':
-      "import { FeedbackNotice } from '@ds';\nexport const Page = ({ message }) => message ? <FeedbackNotice tone=\"success\">{message}</FeedbackNotice> : null;\n"
+      "import { FeedbackNotice } from '@ds';\nexport const Page = ({ message }) => message ? <FeedbackNotice tone=\"info\">{message}</FeedbackNotice> : null;\n"
   });
   t.after(() => rm(root, { recursive: true, force: true }));
 
   const result = await scanUiContract({ root });
   assert.deepEqual(result.violations.map((violation) => violation.rule), ['page-local-operation-feedback']);
+});
+
+test('rejects domain-prefixed operation results rendered through FeedbackNotice', async (t) => {
+  const root = await fixture({
+    'frontend/src/features/inventory/Page.tsx':
+      "import { FeedbackNotice } from '@ds';\nexport const Page = ({ inventoryMessage }) => inventoryMessage ? <FeedbackNotice tone=\"info\">{inventoryMessage}</FeedbackNotice> : null;\n"
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.deepEqual(result.violations.map((violation) => violation.rule), ['page-local-operation-feedback']);
+});
+
+test('rejects inline success feedback and mixed saving/saved FeedbackNotice state', async (t) => {
+  const root = await fixture({
+    'frontend/src/features/integration/Page.tsx':
+      "import { FeedbackNotice } from '@ds';\nexport const Page = ({ saveState }) => <><FeedbackNotice tone=\"success\">已保存</FeedbackNotice><FeedbackNotice>{saveState === 'saving' ? '正在保存' : saveState === 'saved' ? '已保存' : '等待修改'}</FeedbackNotice></>;\n"
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.deepEqual(
+    result.violations.map((violation) => violation.rule).sort(),
+    ['inline-success-feedback', 'mixed-operation-feedback-state']
+  );
+});
+
+test('accepts specifically named persistent conditions in FeedbackNotice', async (t) => {
+  const root = await fixture({
+    'frontend/src/features/inventory/Page.tsx':
+      "import { FeedbackNotice } from '@ds';\nexport const Page = ({ inventoryPersistentNotice, formValidationMessage }) => <><FeedbackNotice>{inventoryPersistentNotice}</FeedbackNotice><FeedbackNotice>{formValidationMessage}</FeedbackNotice></>;\n"
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.deepEqual(result.violations, []);
+});
+
+test('rejects page-local operation feedback even in a formerly allowed legacy file', async (t) => {
+  const notices = Array.from(
+    { length: 13 },
+    (_, index) => `<FeedbackNotice>{inventory${index}Message}</FeedbackNotice>`
+  ).join('\n');
+  const root = await fixture({
+    'frontend/src/features/core/CorePages.tsx': `import { FeedbackNotice } from '@ds';\nexport const Page = () => <>${notices}</>;\n`
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.equal(result.violations.length, 13);
+  assert.equal(result.violations.every((violation) => violation.rule === 'page-local-operation-feedback'), true);
 });
 
 test('rejects native dialogs, feature portals, deep ToastStore imports and raw business tables', async (t) => {

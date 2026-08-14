@@ -77,7 +77,7 @@ export const reservedCenters: NavCenter[] = [
     developmentStage: '1.0',
     developmentOrder: 6,
     permission: 'monthClose.view',
-    pages: [{ id: 'month-close', label: zhCN.nav.monthClose, href: '/month-close', permission: 'monthClose.view', releaseStatus: 'released' }]
+    pages: [{ id: 'month-close', label: zhCN.nav.monthClose, href: '/month-close', permission: 'monthClose.view', releaseStatus: 'reserved' }]
   },
   {
     id: 'integration',

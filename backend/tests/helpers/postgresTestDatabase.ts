@@ -1,7 +1,33 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Client } from 'pg';
+import { afterAll } from 'vitest';
 
 const databases = new Map<string, Promise<string>>();
+const testDatabaseNamePattern = /^test_[a-f0-9]{24}$/;
+
+afterAll(async () => {
+  const adminUrl = process.env.TEST_POSTGRES_ADMIN_URL;
+  if (!adminUrl || databases.size === 0) return;
+
+  await Promise.allSettled(databases.values());
+  const client = new Client({ connectionString: adminUrl });
+  await client.connect();
+  try {
+    for (const databaseName of databases.keys()) {
+      if (!testDatabaseNamePattern.test(databaseName)) {
+        throw new Error(`Refusing to clean an unexpected test database name: ${databaseName}`);
+      }
+      await client.query(
+        'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()',
+        [databaseName]
+      );
+      await client.query(`DROP DATABASE IF EXISTS "${databaseName}"`);
+    }
+  } finally {
+    databases.clear();
+    await client.end();
+  }
+});
 
 export function testDatabaseUrl(logicalName: string = randomUUID()) {
   const adminUrl = process.env.TEST_POSTGRES_ADMIN_URL;

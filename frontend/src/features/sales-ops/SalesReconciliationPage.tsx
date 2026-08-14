@@ -10,6 +10,7 @@ import {
   Input,
   ListPagePattern,
   MoneyText,
+  OperationNotification,
   Select,
   StatusBadge,
   type Column,
@@ -450,7 +451,7 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
 
   const notices = optionsError || !canEdit ? (
     <div className="sales-reconciliation__notices">
-      {optionsError ? <FeedbackNotice title="筛选项暂不可用" tone="warning">{optionsError}</FeedbackNotice> : null}
+      <OperationNotification message={optionsError} title="筛选项暂不可用" tone="warning" />
       {!canEdit ? <FeedbackNotice title="只读模式" tone="info">当前账号可以查看{canExport ? '和导出' : ''}对账明细，不能修改对账项目。</FeedbackNotice> : null}
     </div>
   ) : undefined;

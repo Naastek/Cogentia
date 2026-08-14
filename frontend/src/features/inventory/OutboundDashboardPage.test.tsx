@@ -13,7 +13,7 @@ function jsonResponse(payload: unknown, status = 200) {
   return new Response(JSON.stringify(payload), { headers: { 'Content-Type': 'application/json' }, status });
 }
 
-function installOutboundDashboardFetch() {
+function installOutboundDashboardFetch(summaryOverride: Record<string, unknown> = {}) {
   const calls: FetchCall[] = [];
   const amountSummary = { salesAmountCents: 36852000, amountMissingRows: 0, amountIdentityConflict: 0 };
   globalThis.fetch = (async (input, init) => {
@@ -45,7 +45,8 @@ function installOutboundDashboardFetch() {
     if (parsed.pathname.endsWith('/outbound-dashboard/summary')) {
       return jsonResponse({ data: {
         totalQuantity: 1286, goodsCount: 8, shopsCount: 3, warehousesCount: 2,
-        latestOutboundDate: '2026-07-06', latestConfirmedAt: '2026-07-07T08:30:00.000Z', latestConfirmedBy: '王钧宇'
+        latestOutboundDate: '2026-07-06', latestConfirmedAt: '2026-07-07T08:30:00.000Z', latestConfirmedBy: '王钧宇',
+        ...summaryOverride
       } });
     }
     if (parsed.pathname.endsWith('/outbound-dashboard/regions')) {
@@ -236,7 +237,8 @@ describe('OutboundDashboardPage', () => {
     expect(css).not.toContain('grid-template-columns: repeat(6, minmax(max-content, 1fr));');
     expect(css).not.toMatch(/\.sales-volume__granularity-control\s*\{[^}]*overflow-x\s*:/);
     expect(css).toMatch(/\.sales-volume__trend-panel\s*\{[^}]*align-content:\s*start/);
-    expect(css).toMatch(/@media \(max-width: 1280px\)[\s\S]*?\.sales-volume__summary-primary\s*\{[^}]*grid-column:\s*span 2/);
+    expect(css).toMatch(/\.sales-volume__summary\s*\{[^}]*grid-template-columns:\s*repeat\(3, minmax\(180px, 1fr\)\) minmax\(240px, 0\.9fr\)/);
+    expect(css).toMatch(/@media \(max-width: 1280px\)[\s\S]*?\.sales-volume__summary\s*\{[^}]*grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\)/);
     expect(css).toMatch(/\.sales-volume__executive-grid\s*\{[^}]*grid-template-columns:\s*repeat\(3/);
   });
 
@@ -280,17 +282,18 @@ describe('OutboundDashboardPage', () => {
     const summary = screen.getByRole('region', { name: '销售数据汇总' });
     expect(within(summary).getByText('本期销售金额').nextElementSibling).toHaveTextContent('¥368,52036万8千');
     expect(within(summary).getByText('本期销售金额').nextElementSibling).toHaveAccessibleName('¥368,520.00');
-    expect(within(summary).getByText('日均销售金额').nextElementSibling).toHaveTextContent('¥61,4206万1千');
-    expect(within(summary).getByText('日均销售金额').nextElementSibling).toHaveAccessibleName('¥61,420.00');
-    expect(within(summary).getByText('按已导入至 2026-07-06 的 6 个自然日计算')).toBeInTheDocument();
-    expect(within(summary).getByText('日均销量').nextElementSibling).toHaveTextContent('214.3 件');
+    expect(within(summary).getByText('日均销售额').nextElementSibling).toHaveTextContent('¥61,4206万1千');
+    expect(within(summary).getByText('日均销售额').nextElementSibling).toHaveAccessibleName('¥61,420.00');
+    expect(within(summary).getByText('统计至 2026-07-06 · 6 个自然日')).toBeInTheDocument();
+    expect(within(summary).queryByText('日均销量')).not.toBeInTheDocument();
     expect(within(summary).getByText('1,286').closest('strong')).toHaveTextContent('1,286件');
     expect(within(summary).getByText('件')).toHaveClass('sales-volume__summary-unit');
     expect(within(summary).queryByText('仓库数')).not.toBeInTheDocument();
     expect(within(summary).queryByText(/最近确认/)).not.toBeInTheDocument();
     expect(within(summary).queryByText('最近导入')).not.toBeInTheDocument();
-    expect(within(summary).getByText('更新时间').nextElementSibling).toHaveTextContent('26/07/07 16:30');
-    expect(within(summary).getByText('更新人').nextElementSibling).toHaveTextContent('王钧宇');
+    expect(within(summary).getByText('更新状态').nextElementSibling).toHaveTextContent('已更新至 2026-07-06');
+    expect(within(summary).getByText('最后更新时间 26/07/07 16:30')).toBeInTheDocument();
+    expect(within(summary).getByText('更新人 王钧宇')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: '地域分析' }));
     expect(await screen.findByRole('heading', { name: '全国地域分布' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '打开地域修正' })).not.toBeInTheDocument();
@@ -303,7 +306,7 @@ describe('OutboundDashboardPage', () => {
     render(<OutboundDashboardPage />);
 
     const summary = await screen.findByRole('region', { name: '销售数据汇总' });
-    expect(summary.textContent).toMatch(/本期销售金额.*¥368,520.*36万8千.*本期销量（出库量）.*1,286.*日均销售金额.*¥61,420.*6万1千/s);
+    expect(summary.textContent).toMatch(/本期销售金额.*¥368,520.*36万8千.*本期销量（出库量）.*1,286.*日均销售额.*¥61,420.*6万1千.*更新状态.*已更新至 2026-07-06/s);
     expect(within(summary).queryByText('按已确认出库记录统计')).not.toBeInTheDocument();
     expect(within(summary).queryByText('动销货品')).not.toBeInTheDocument();
     expect(within(summary).queryByText('活跃店铺')).not.toBeInTheDocument();
@@ -320,6 +323,17 @@ describe('OutboundDashboardPage', () => {
     const filters = screen.getByRole('region', { name: '销售数据筛选' });
     expect(summary.compareDocumentPosition(executive) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(executive.compareDocumentPosition(filters) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('does not mistake the selected period end for an update date when no outbound data exists', async () => {
+    installOutboundDashboardFetch({ totalQuantity: 0, latestOutboundDate: '', latestConfirmedAt: '', latestConfirmedBy: '' });
+    setRuntimePermissions(['sales.view']);
+    render(<OutboundDashboardPage />);
+
+    const summary = await screen.findByRole('region', { name: '销售数据汇总' });
+    expect(within(summary).getByText('更新状态').nextElementSibling).toHaveTextContent('尚无更新');
+    expect(within(summary).getByText('最后更新时间 尚无更新')).toBeInTheDocument();
+    expect(within(summary).getByText('更新人 —')).toBeInTheDocument();
   });
 
   it('keeps the page structure stable while the first dashboard request is pending', () => {

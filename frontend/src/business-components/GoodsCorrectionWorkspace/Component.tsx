@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CirclePlus, PencilLine, Send } from 'lucide-react';
-import { Button, Combobox, DataTable, DetailDrawer, EmptyState, FeedbackNotice, KpiCard, LoadingState, StatusBadge } from '@ds';
+import { Button, Combobox, DataTable, DetailDrawer, EmptyState, FeedbackNotice, KpiCard, LoadingState, OperationNotification, StatusBadge } from '@ds';
 import type { Column } from '@ds';
 import { QuantityStepper } from '../SalesUnitFormControls';
 import { beginAppOperation } from '../../app/feedbackAdapter';
@@ -190,7 +190,7 @@ export function GoodsCorrectionWorkspace({ onCompleted, onOpenGoodsCenter, surfa
 
   return (
     <div className="goods-correction">
-      {message ? <FeedbackNotice tone={message.includes('失败') || message.includes('未能') ? 'error' : 'info'}>{message}</FeedbackNotice> : null}
+      <OperationNotification message={message} tone={message?.includes('失败') || message?.includes('未能') ? 'error' : 'info'} />
       {surface === 'sales' ? (
         <FeedbackNotice action={onOpenGoodsCenter ? { label: '前往货品中心', onClick: onOpenGoodsCenter } : undefined} title="待校正货品由货品中心处理" tone="warning">
           导入已经保留货品编号和销量；待校正记录会进入货品中心，由电商经理补全货品名称和组成。确实缺少产品时，再由电商经理提交产品中心。

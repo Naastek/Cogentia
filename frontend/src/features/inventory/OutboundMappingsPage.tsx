@@ -12,6 +12,7 @@ import {
   LoadingState,
   Modal,
   NoPermissionState,
+  OperationNotification,
   PageHeader,
   Select,
   StatusBadge
@@ -333,7 +334,7 @@ export function OutboundMappingsPage({ route }: { route?: RouteDefinition }) {
             <FeedbackNotice tone="warning" title="此次保存不会改写历史销量">
               保存后只更新后续导入识别规则。历史绑定不同的记录仍按原确认结果统计；如需更正锁账或历史数据，应走独立的审核更正流程。
             </FeedbackNotice>
-            {saveError ? <FeedbackNotice tone="error">{saveError}</FeedbackNotice> : null}
+            <OperationNotification message={saveError} tone="error" />
             <footer className="ds-modal__footer">
               <Button disabled={saving} onClick={() => setEditing(null)}>取消</Button>
               <Button disabled={!selectedGoodsId || selectedGoodsId === editing.salesUnitId} loading={saving} loadingLabel="正在保存" onClick={() => void saveMapping()} variant="primary">保存匹配</Button>

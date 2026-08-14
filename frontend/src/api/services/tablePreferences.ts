@@ -9,6 +9,7 @@ export interface TablePreferenceSort {
 export interface TablePreferenceValue extends Record<string, unknown> {
   columnOrder: string[];
   columnWidths?: Record<string, number>;
+  hiddenColumnKeys?: string[];
   sorts: TablePreferenceSort[];
 }
 

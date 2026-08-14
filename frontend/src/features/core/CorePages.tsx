@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
-import { Ban, BrainCircuit, Braces, CheckCircle2, ChevronLeft, ChevronRight, CirclePlus, Copy, Eye, KeyRound, Laptop, Moon, MoreHorizontal, PencilLine, ShieldCheck, Sun, Trash2, UserCircle, UsersRound } from 'lucide-react';
+import { Ban, BrainCircuit, Braces, CheckCircle2, ChevronLeft, ChevronRight, CirclePlus, Copy, Eye, KeyRound, Laptop, Moon, MoreHorizontal, PencilLine, RefreshCw, ShieldCheck, Sun, Trash2, UserCircle, UsersRound } from 'lucide-react';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
   AppShell,
@@ -19,10 +19,12 @@ import {
   LoadingState,
   Modal,
   NoPermissionState,
+  OperationNotification,
   PageHeader,
   SegmentedControl,
   Select,
   SectionNav,
+  acknowledgement,
   notification,
   StatusBadge,
   Tabs,
@@ -788,10 +790,14 @@ type OperatingDashboardSnapshot = {
   outboundSummary: OutboundDashboardSummary | null;
   regions: OutboundRegionDashboard | null;
   regionError: string | null;
+  regionLoading: boolean;
   inventoryRows: InventorySnapshotRecord[];
   inventoryError: string | null;
-  loading: boolean;
-  error: string | null;
+  inventoryLoading: boolean;
+  salesLoading: boolean;
+  salesError: string | null;
+  outboundLoading: boolean;
+  outboundError: string | null;
 };
 
 const emptyOperatingDashboard: OperatingDashboardSnapshot = {
@@ -799,10 +805,14 @@ const emptyOperatingDashboard: OperatingDashboardSnapshot = {
   outboundSummary: null,
   regions: null,
   regionError: null,
+  regionLoading: false,
   inventoryRows: [],
   inventoryError: null,
-  loading: false,
-  error: null
+  inventoryLoading: false,
+  salesLoading: false,
+  salesError: null,
+  outboundLoading: false,
+  outboundError: null
 };
 
 type DashboardTrendMetric = 'outboundQuantity' | 'netSalesCents' | 'grossSalesCents' | 'confirmedRefundCents' | 'netQuantity' | 'grossQuantity' | 'returnedQuantity';
@@ -1027,7 +1037,8 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
   const canViewSales = usePermission('sales.view');
   const canViewInventory = usePermission('inventory.view');
   const canViewOutbound = hasAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view']);
-  const [dashboardPeriod, setDashboardPeriod] = useState<DashboardPeriod>('month');
+  const [overviewPeriod, setOverviewPeriod] = useState<DashboardPeriod>('month');
+  const [trendPeriod, setTrendPeriod] = useState<DashboardPeriod>('month');
   const [operating, setOperating] = useState<OperatingDashboardSnapshot>(emptyOperatingDashboard);
   const [trendOptions, setTrendOptions] = useState<NetSalesFilterOptions>(emptyDashboardTrendOptions);
   const [trendOptionsLoading, setTrendOptionsLoading] = useState(false);
@@ -1040,48 +1051,83 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
   const [reloadVersion, setReloadVersion] = useState(0);
 
   useEffect(() => {
-    if (!canViewSales && !canViewOutbound) {
-      setOperating(emptyOperatingDashboard);
+    if (!canViewSales) {
+      setOperating((current) => ({ ...current, summary: null, salesLoading: false, salesError: null }));
       return undefined;
     }
     let active = true;
-    const range = dashboardPeriodRange(dashboardPeriod);
-    setOperating((current) => ({ ...current, loading: true, error: null }));
-    const salesRequest = canViewSales ? getSalesDashboardV2Summary(range) : Promise.resolve(null);
-    const outboundRequest = canViewOutbound ? getOutboundDashboardSummary(range) : Promise.resolve(null);
-    const regionRequest = canViewOutbound
-      ? listOutboundDashboardRegions({ ...range, granularity: 'total', level: 'province', includeAmounts: false })
-          .then((response) => ({ response, error: null }))
-          .catch((error) => ({ response: null, error: getApiErrorMessage(error, '销售地域加载失败，请稍后重试。') }))
-      : Promise.resolve({ response: null, error: null });
-    const inventoryRequest = canViewInventory
-      ? listInventorySnapshots()
-          .then((response) => ({ response, error: null }))
-          .catch((error) => ({ response: null, error: getApiErrorMessage(error, '库存概况加载失败，请稍后重试。') }))
-      : Promise.resolve({ response: null, error: null });
-    Promise.all([salesRequest, outboundRequest, regionRequest, inventoryRequest])
-      .then(([sales, outbound, region, inventory]) => {
-        if (!active) return;
-        setOperating({
-          summary: sales?.data ?? null,
-          outboundSummary: outbound?.data ?? null,
-          regions: region.response?.data ?? null,
-          regionError: region.error,
-          inventoryRows: inventory.response?.data ?? [],
-          inventoryError: inventory.error,
-          loading: false,
-          error: null
-        });
+    const range = dashboardPeriodRange(overviewPeriod);
+    setOperating((current) => ({ ...current, summary: null, salesLoading: true, salesError: null }));
+    void getSalesDashboardV2Summary(range)
+      .then((response) => {
+        if (active) setOperating((current) => ({ ...current, summary: response.data, salesLoading: false, salesError: null }));
       })
       .catch((error) => {
-        if (active) {
-          setOperating({ ...emptyOperatingDashboard, error: getApiErrorMessage(error, '经营指标加载失败，请稍后重试。') });
-        }
+        if (active) setOperating((current) => ({ ...current, summary: null, salesLoading: false, salesError: getApiErrorMessage(error, '销售金额汇总失败，请稍后重试。') }));
       });
     return () => {
       active = false;
     };
-  }, [canViewInventory, canViewOutbound, canViewSales, dashboardPeriod, reloadVersion]);
+  }, [canViewSales, overviewPeriod, reloadVersion]);
+
+  useEffect(() => {
+    if (!canViewOutbound) {
+      setOperating((current) => ({ ...current, outboundSummary: null, outboundLoading: false, outboundError: null }));
+      return undefined;
+    }
+    let active = true;
+    const range = dashboardPeriodRange(overviewPeriod);
+    setOperating((current) => ({ ...current, outboundSummary: null, outboundLoading: true, outboundError: null }));
+    void getOutboundDashboardSummary(range)
+      .then((response) => {
+        if (active) setOperating((current) => ({ ...current, outboundSummary: response.data, outboundLoading: false, outboundError: null }));
+      })
+      .catch((error) => {
+        if (active) setOperating((current) => ({ ...current, outboundSummary: null, outboundLoading: false, outboundError: getApiErrorMessage(error, '出库量汇总失败，请稍后重试。') }));
+      });
+    return () => {
+      active = false;
+    };
+  }, [canViewOutbound, overviewPeriod, reloadVersion]);
+
+  useEffect(() => {
+    if (!canViewOutbound) {
+      setOperating((current) => ({ ...current, regions: null, regionError: null, regionLoading: false }));
+      return undefined;
+    }
+    let active = true;
+    const range = dashboardPeriodRange(overviewPeriod);
+    setOperating((current) => ({ ...current, regions: null, regionError: null, regionLoading: true }));
+    void listOutboundDashboardRegions({ ...range, granularity: 'total', level: 'province', includeAmounts: false })
+      .then((response) => {
+        if (active) setOperating((current) => ({ ...current, regions: response.data, regionError: null, regionLoading: false }));
+      })
+      .catch((error) => {
+        if (active) setOperating((current) => ({ ...current, regions: null, regionError: getApiErrorMessage(error, '销售地域加载失败，请稍后重试。'), regionLoading: false }));
+      });
+    return () => {
+      active = false;
+    };
+  }, [canViewOutbound, overviewPeriod, reloadVersion]);
+
+  useEffect(() => {
+    if (!canViewInventory) {
+      setOperating((current) => ({ ...current, inventoryRows: [], inventoryError: null, inventoryLoading: false }));
+      return undefined;
+    }
+    let active = true;
+    setOperating((current) => ({ ...current, inventoryError: null, inventoryLoading: true }));
+    void listInventorySnapshots()
+      .then((response) => {
+        if (active) setOperating((current) => ({ ...current, inventoryRows: response.data, inventoryError: null, inventoryLoading: false }));
+      })
+      .catch((error) => {
+        if (active) setOperating((current) => ({ ...current, inventoryRows: [], inventoryError: getApiErrorMessage(error, '库存概况加载失败，请稍后重试。'), inventoryLoading: false }));
+      });
+    return () => {
+      active = false;
+    };
+  }, [canViewInventory, reloadVersion]);
 
   useEffect(() => {
     if (!canViewSales && !canViewOutbound) {
@@ -1118,7 +1164,7 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
     }
     const validSeries = trendSeries.filter((series) => Object.values(series.filters).every(Boolean));
     let active = true;
-    const range = dashboardPeriodRange(dashboardPeriod);
+    const range = dashboardPeriodRange(trendPeriod);
     setTrendResults([]);
     setTrendLoading(true);
     Promise.all(validSeries.map(async (config): Promise<DashboardTrendSeriesResult> => {
@@ -1141,7 +1187,34 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
     return () => {
       active = false;
     };
-  }, [canViewOutbound, canViewSales, dashboardPeriod, trendSeries]);
+  }, [canViewOutbound, canViewSales, trendPeriod, trendSeries]);
+
+  useEffect(() => {
+    const periodOrder: DashboardPeriod[] = ['day', 'week', 'month', 'quarter', 'year'];
+    const adjacentPeriods = (period: DashboardPeriod) => {
+      const index = periodOrder.indexOf(period);
+      return [periodOrder[index - 1], periodOrder[index + 1]].filter((value): value is DashboardPeriod => Boolean(value));
+    };
+    const preload = () => {
+      for (const period of adjacentPeriods(overviewPeriod)) {
+        const range = dashboardPeriodRange(period);
+        if (canViewSales) void getSalesDashboardV2Summary(range).catch(() => undefined);
+        if (canViewOutbound) void getOutboundDashboardSummary(range).catch(() => undefined);
+      }
+      for (const period of adjacentPeriods(trendPeriod)) {
+        const range = dashboardPeriodRange(period);
+        if (canViewOutbound) void loadOutboundTrend({ id: 'trend-preload', metric: 'outboundQuantity', filters: {} }, range).catch(() => undefined);
+        else if (canViewSales) void listSalesDashboardV2Trend(dashboardTrendFilters({ id: 'trend-preload', metric: 'netSalesCents', filters: {} }, range)).catch(() => undefined);
+      }
+    };
+    const idleWindow = window as Window & { requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
+    if (idleWindow.requestIdleCallback) {
+      const idleId = idleWindow.requestIdleCallback(preload, { timeout: 2_500 });
+      return () => idleWindow.cancelIdleCallback?.(idleId);
+    }
+    const timeoutId = window.setTimeout(preload, 2_000);
+    return () => window.clearTimeout(timeoutId);
+  }, [canViewOutbound, canViewSales, overviewPeriod, trendPeriod]);
 
   function updateTrendSeries(seriesId: string, patch: Partial<DashboardTrendSeriesConfig>) {
     setTrendSeries((current) => current.map((series) => {
@@ -1222,37 +1295,49 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
     <PageFrame description="聚焦销售经营概况、可配置趋势、地域分布与最新库存。" route={route}>
       <Section
         action={
-          <Select
-            ariaLabel="仪表盘时间周期"
-            onValueChange={(value) => setDashboardPeriod(value as DashboardPeriod)}
-            options={[
-              { label: '今天', value: 'day' },
-              { label: '本周', value: 'week' },
-              { label: '本月', value: 'month' },
-              { label: '本季度', value: 'quarter' },
-              { label: '本年', value: 'year' }
-            ]}
-            value={dashboardPeriod}
-          />
+          <div className="core-page__section-actions">
+            <Select
+              ariaLabel="销售概况时间周期"
+              onValueChange={(value) => setOverviewPeriod(value as DashboardPeriod)}
+              options={[
+                { label: '今天', value: 'day' },
+                { label: '本周', value: 'week' },
+                { label: '本月', value: 'month' },
+                { label: '本季度', value: 'quarter' },
+                { label: '本年', value: 'year' }
+              ]}
+              value={overviewPeriod}
+            />
+            <Button aria-label="刷新销售概况" leadingIcon={<RefreshCw size={16} />} onClick={() => setReloadVersion((value) => value + 1)} variant="ghost">刷新</Button>
+          </div>
         }
         description="展示当前周期净销售额、退款金额与已确认出库量。"
         title="销售概况"
       >
-        {operating.loading ? <LoadingState label="正在汇总经营数据" skeleton={{ rows: 4, variant: 'kpi' }} /> : null}
-        {operating.error ? <ErrorState description={operating.error} errorCode="OPERATING_DASHBOARD_LOAD_FAILED" onRetry={() => setReloadVersion((value) => value + 1)} /> : null}
-        {!operating.loading && !operating.error ? (
-          <>
-            <div className="core-page__kpis">
-              <KpiCard format="money" noData={!canViewSales || !operating.summary} title="净销售额" value={operating.summary ? Number(operating.summary.netSalesCents ?? 0) / 100 : null} />
-              <KpiCard format="quantity" noData={!canViewOutbound || !outboundHasData} title="出库量" unit="件" value={outboundHasData ? Number(operating.outboundSummary?.totalQuantity ?? 0) : null} />
-              <KpiCard format="money" noData={!canViewSales || !operating.summary} status={Number(operating.summary?.confirmedRefundCents ?? 0) > 0 ? 'warning' : 'normal'} title="退款金额" value={operating.summary ? Number(operating.summary.confirmedRefundCents ?? 0) / 100 : null} />
-            </div>
-          </>
-        ) : null}
+        <div className="core-page__kpis">
+          <KpiCard error={operating.salesError ? { message: operating.salesError } : null} format="money" loading={operating.salesLoading} noPermission={!canViewSales} noData={canViewSales && !operating.summary} title="净销售额" value={operating.summary ? Number(operating.summary.netSalesCents ?? 0) / 100 : null} />
+          <KpiCard error={operating.outboundError ? { message: operating.outboundError } : null} format="quantity" loading={operating.outboundLoading} noPermission={!canViewOutbound} noData={canViewOutbound && !outboundHasData} title="出库量" unit="件" value={outboundHasData ? Number(operating.outboundSummary?.totalQuantity ?? 0) : null} />
+          <KpiCard error={operating.salesError ? { message: operating.salesError } : null} format="money" loading={operating.salesLoading} noPermission={!canViewSales} noData={canViewSales && !operating.summary} status={Number(operating.summary?.confirmedRefundCents ?? 0) > 0 ? 'warning' : 'normal'} title="退款金额" value={operating.summary ? Number(operating.summary.confirmedRefundCents ?? 0) / 100 : null} />
+        </div>
       </Section>
-      {canViewSales || canViewOutbound ? <AiInsightsPanel filters={dashboardPeriodRange(dashboardPeriod)} surface="workbench" /> : null}
+      {canViewSales || canViewOutbound ? <AiInsightsPanel filters={dashboardPeriodRange(overviewPeriod)} surface="workbench" /> : null}
       {canViewSales || canViewOutbound ? (
         <Section
+          action={<div className="core-page__dashboard-trend-actions">
+            <Select
+              ariaLabel="销售趋势时间周期"
+              onValueChange={(value) => setTrendPeriod(value as DashboardPeriod)}
+              options={[
+                { label: '今天', value: 'day' },
+                { label: '本周', value: 'week' },
+                { label: '本月', value: 'month' },
+                { label: '本季度', value: 'quarter' },
+                { label: '本年', value: 'year' }
+              ]}
+              value={trendPeriod}
+            />
+            <Button disabled={trendSeries.length >= dashboardTrendColors.length} leadingIcon={<CirclePlus size={16} />} onClick={addTrendSeries} variant="secondary">添加折线</Button>
+          </div>}
           description="每条折线都可以独立选择指标和业务对象；图例可点击显示或隐藏。"
           title="销售趋势"
         >
@@ -1277,12 +1362,9 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
                 <Button aria-label={`移除折线 ${index + 1}`} disabled={trendSeries.length === 1} leadingIcon={<Trash2 size={16} />} onClick={() => removeTrendSeries(series.id)} variant="ghost">移除</Button>
               </div>;
             })}
-            <div className="core-page__dashboard-trend-builder-footer">
-              <Button disabled={trendSeries.length >= dashboardTrendColors.length} leadingIcon={<CirclePlus size={16} />} onClick={addTrendSeries} variant="secondary">添加折线</Button>
-              <span className="ds-value ds-value--muted">最多同时对比 {dashboardTrendColors.length} 条折线</span>
-            </div>
+            <span className="ds-value ds-value--muted">最多同时对比 {dashboardTrendColors.length} 条折线</span>
           </div>
-          {trendOptionsError ? <FeedbackNotice title="部分筛选暂不可用" tone="warning">{trendOptionsError}</FeedbackNotice> : null}
+          <OperationNotification message={trendOptionsError} title="部分筛选暂不可用" tone="warning" />
           {trendErrors.length > 0 ? <FeedbackNotice title="部分折线加载失败" tone="warning">{trendErrors.join('；')}</FeedbackNotice> : null}
           {trendLoading ? <LoadingState label="正在加载销售趋势" skeleton={{ rows: 4, variant: 'table' }} /> : null}
           {!trendLoading && trendResults.length === 0 ? <EmptyState description="请选择完整的筛选条件；出库销量按已确认出库日期展示，销售额按正式销售单展示。" title="暂无销售趋势" /> : null}
@@ -1290,8 +1372,9 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
         </Section>
       ) : null}
       {canViewOutbound ? <Section description="复用销量数据中已确认出库记录的省级地域统计。" title="销售地域">
+        {operating.regionLoading ? <LoadingState label="正在加载销售地域" skeleton={{ rows: 3, variant: 'table' }} /> : null}
         {operating.regionError ? <FeedbackNotice title="销售地域暂不可用" tone="warning">{operating.regionError}</FeedbackNotice> : null}
-        {!operating.loading && !operating.regionError && operating.regions?.groups.length === 0 ? <EmptyState description="导入含收货地域的出库数据后，这里会自动形成分布。" title="暂无销售地域数据" /> : null}
+        {!operating.regionLoading && !operating.regionError && operating.regions?.groups.length === 0 ? <EmptyState description="导入含收货地域的出库数据后，这里会自动形成分布。" title="暂无销售地域数据" /> : null}
         {operating.regions && operating.regions.groups.length > 0 ? <div className="core-page__dashboard-region-grid">
           <RegionMap groups={operating.regions.groups} level="province" metric="quantity" onSelect={() => window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href: '/sales/volume?view=regions' } }))} />
           <ol className="core-page__dashboard-region-ranking" aria-label="销售地域排行">
@@ -1300,8 +1383,9 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
         </div> : null}
       </Section> : null}
       {canViewInventory ? <Section description="展示最新库存快照，不以销售或出库数据推算库存。" title="库存概况">
+        {operating.inventoryLoading ? <LoadingState label="正在加载库存概况" skeleton={{ rows: 4, variant: 'kpi' }} /> : null}
         {operating.inventoryError ? <FeedbackNotice title="库存概况暂不可用" tone="warning">{operating.inventoryError}</FeedbackNotice> : null}
-        {!operating.loading && !operating.inventoryError && latestInventoryRows.length === 0 ? <EmptyState description="形成库存快照后，这里会展示最新库存规模。" title="暂无库存快照" /> : null}
+        {!operating.inventoryLoading && !operating.inventoryError && latestInventoryRows.length === 0 ? <EmptyState description="形成库存快照后，这里会展示最新库存规模。" title="暂无库存快照" /> : null}
         {latestInventoryRows.length > 0 ? <>
           <div className="core-page__kpis">
             <KpiCard format="quantity" title="库存散件" unit="件" value={inventoryPieceQuantity} />
@@ -1878,7 +1962,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
 
   return (
     <PageFrame description="货品中心维护货品编号及其组成产品；出库导入自动建立的新货品进入待校正，由电商经理处理。" route={route}>
-      {skuMessage ? <FeedbackNotice tone={feedbackToneForText(skuMessage)}>{skuMessage}</FeedbackNotice> : null}
+          <OperationNotification message={skuMessage} tone={feedbackToneForText(skuMessage ?? '')} />
       <Section title="货品资料面板">
         <div className="core-page__import-summary">
           <div className="core-page__template-card">
@@ -2291,10 +2375,13 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
   const [snapshotRows, setSnapshotRows] = useState<ProductTableRow[]>([]);
   const [goodsSnapshotRows, setGoodsSnapshotRows] = useState<ProductTableRow[]>([]);
   const [inventoryImportOpen, setInventoryImportOpen] = useState(false);
-  const [inventoryMessage, setInventoryMessage] = useState<string | null>(null);
+  const [warehouseLoadIssue, setWarehouseLoadIssue] = useState<string | null>(null);
+  const [productLoadIssue, setProductLoadIssue] = useState<string | null>(null);
+  const [goodsLoadIssue, setGoodsLoadIssue] = useState<string | null>(null);
   const [inventoryLoadError, setInventoryLoadError] = useState<string | null>(null);
   const [warehouseMessage, setWarehouseMessage] = useState<string | null>(null);
   const selectedWarehouseName = warehouseId === 'all' ? '全部仓库' : String(warehouses.find((warehouse) => warehouse.id === warehouseId)?.name ?? warehouseId);
+  const inventoryPersistentNotice = [warehouseLoadIssue, productLoadIssue, goodsLoadIssue].filter(Boolean).join(' ') || null;
   const selectedManagedWarehouse = selectedManagedWarehouseId ? warehouses.find((warehouse) => warehouse.id === selectedManagedWarehouseId) : null;
   const goodsSnapshotWarehouseIds = new Set(goodsSnapshotRows.map((row) => String(row.warehouseId ?? '')).filter(Boolean));
   // A goods-level import is the authoritative snapshot for its warehouse and day.
@@ -2366,6 +2453,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
   const reloadWarehouses = useCallback(async () => {
     const response = await listWarehouses({ includeArchived: showArchivedWarehouses });
     setWarehouses(response.data);
+    setWarehouseLoadIssue(null);
   }, [showArchivedWarehouses]);
 
   const reloadInventory = useCallback(async () => {
@@ -2381,27 +2469,35 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
 
   useEffect(() => {
     void reloadWarehouses()
-      .catch(() => setInventoryMessage('仓库主数据加载失败，请检查权限。'));
+      .catch(() => setWarehouseLoadIssue('仓库主数据加载失败，请检查权限。'));
   }, [reloadWarehouses]);
 
   useEffect(() => {
     if (!canManageInventory) {
       setProductRows([]);
+      setProductLoadIssue(null);
       return;
     }
     void listProducts()
-      .then((response) => setProductRows(response.data))
-      .catch(() => setInventoryMessage('产品主数据加载失败，工厂库存导入暂不能选择产品。'));
+      .then((response) => {
+        setProductRows(response.data);
+        setProductLoadIssue(null);
+      })
+      .catch(() => setProductLoadIssue('产品主数据加载失败，工厂库存导入暂不能选择产品。'));
   }, [canManageInventory]);
 
   useEffect(() => {
     if (!canManageInventory) {
       setGoodsMasterRows([]);
+      setGoodsLoadIssue(null);
       return;
     }
     void listGoods()
-      .then((response) => setGoodsMasterRows(response.data))
-      .catch(() => setInventoryMessage('货品主数据加载失败，暂不能进行库存匹配。'));
+      .then((response) => {
+        setGoodsMasterRows(response.data);
+        setGoodsLoadIssue(null);
+      })
+      .catch(() => setGoodsLoadIssue('货品主数据加载失败，暂不能进行库存匹配。'));
   }, [canManageInventory]);
 
   useEffect(() => {
@@ -2626,8 +2722,8 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
               <span className="ds-value ds-value--muted">仓库</span>
               <Select ariaLabel="仓库" onValueChange={setWarehouseId} options={warehouseOptions} value={warehouseId} />
             </label>
-            {inventoryMessage ? <FeedbackNotice tone={feedbackToneForText(inventoryMessage)}>{inventoryMessage}</FeedbackNotice> : null}
-            {inventoryLoadError ? <FeedbackNotice tone="error">{inventoryLoadError}</FeedbackNotice> : null}
+            {inventoryPersistentNotice ? <FeedbackNotice tone={feedbackToneForText(inventoryPersistentNotice)}>{inventoryPersistentNotice}</FeedbackNotice> : null}
+            <OperationNotification message={inventoryLoadError} tone="error" />
           </div>
         }
         title="库存明细"
@@ -2700,7 +2796,10 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
             setSnapshotRows(productResponse.data);
             setGoodsSnapshotRows(goodsResponse.data);
             setInventoryLoadError(null);
-            setInventoryMessage('仓库库存已导入，可在库存明细中查看。');
+            acknowledgement.success('仓库库存已导入，可在库存明细中查看。', {
+              dedupeKey: `warehouse-inventory-imported:${confirmedWarehouseId}:${confirmedCutoffDate}`,
+              title: '仓库库存已导入'
+            });
           } catch (error) {
             setSnapshotRows([]);
             setGoodsSnapshotRows([]);
@@ -2899,7 +2998,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
                 />
               </label>
             </div>
-            {warehouseMessage ? <FeedbackNotice tone={feedbackToneForText(warehouseMessage)}>{warehouseMessage}</FeedbackNotice> : null}
+            <OperationNotification message={warehouseMessage} tone={feedbackToneForText(warehouseMessage ?? '')} />
           </div>
           <div className="core-page__modal-footer">
             <button className="ds-button" disabled={warehouseSaving} onClick={() => setWarehouseFormMode(null)} type="button">
@@ -3023,7 +3122,7 @@ export function MonthClosePage({ route, initialSettlementMonth }: { route: Route
             <span>{String(monthCloseResult.settlementMonth)} · {String(monthCloseResult.status)}</span>
           </div>
         ) : null}
-        {message ? <FeedbackNotice tone={feedbackToneForText(message)}>{message}</FeedbackNotice> : null}
+        <OperationNotification message={message} tone={feedbackToneForText(message ?? '')} />
       </Section>
       <Section title="月结前检查">
         {preflightLoading ? <FeedbackNotice tone="loading">正在检查本月销售数据和销售归属…</FeedbackNotice> : preflight ? (
@@ -3032,7 +3131,12 @@ export function MonthClosePage({ route, initialSettlementMonth }: { route: Route
               <StatusBadge status={preflight.locked ? '已锁账' : preflight.canClose ? '校验通过' : '待复核'} />
               <span>已确认导入 {preflight.confirmedImportBatches} 个 · 订单 {preflight.totalOrders} 个 · 已归属 {preflight.assignedOrders} 个 · 未归属 {preflight.unassignedOrders} 个</span>
             </div>
-            {preflight.blockers.length > 0 ? <FeedbackNotice tone="warning">{preflight.blockers.join('；')}。</FeedbackNotice> : <FeedbackNotice tone="success">本月销售数据已完成导入，所有订单均已设置销售归属，可以月结。</FeedbackNotice>}
+            {preflight.blockers.length > 0 ? <FeedbackNotice tone="warning">{preflight.blockers.join('；')}。</FeedbackNotice> : (
+              <div className="core-page__inline">
+                <StatusBadge status="success" />
+                <span>本月销售数据已完成导入，所有订单均已设置销售归属，可以月结。</span>
+              </div>
+            )}
           </div>
         ) : null}
       </Section>
@@ -3118,7 +3222,7 @@ export function PerformanceCommissionPage({ route }: { route: RouteDefinition })
       </Section>
       <Section title="提成试算">
         <EmptyState description="提成方案尚未配置，当前不能进行试算或生成结算快照。" title="提成试算暂未开放" />
-        {message ? <FeedbackNotice tone={feedbackToneForText(message)}>{message}</FeedbackNotice> : null}
+        <OperationNotification message={message} tone={feedbackToneForText(message ?? '')} />
       </Section>
       <Section title="个人业绩">{table('commission.personal-performance', personalPerformanceRows, [{ key: 'owner', title: '人员' }, { key: 'role', title: '角色' }, { key: 'netSales', title: '净销售额', type: 'money' }, { key: 'contributionProfit', title: '店铺贡献利润', type: 'money' }, { key: 'commissionEstimate', title: '预估提成', type: 'money' }, statusColumn])}</Section>
       <Section title="归因表">{table('commission.attribution', attributionRows, [{ key: 'orderNo', title: '订单' }, { key: 'owner', title: '归因人' }, { key: 'source', title: '来源' }, { key: 'attributionRate', title: '归因比例', type: 'percent' }, statusColumn])}</Section>
@@ -3261,8 +3365,8 @@ export function MyAccountPage({
             >
               保存密码
             </Button>
-            {passwordMessage ? <FeedbackNotice tone={feedbackToneForText(passwordMessage)}>{passwordMessage}</FeedbackNotice> : null}
-            {passwordError ? <FeedbackNotice tone="error">{passwordError}</FeedbackNotice> : null}
+            <OperationNotification message={passwordMessage} tone={feedbackToneForText(passwordMessage ?? '')} />
+            <OperationNotification message={passwordError} tone="error" />
           </div>
         </form>
       </Section>
@@ -3719,7 +3823,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
 
   return (
     <PageFrame description={canManageUsers ? '账户管理区的用户入口，可新增、停用和分配可管理角色。' : '账户管理区的只读用户目录；需要 user.manage 才能新增、编辑或停用账户。'} route={route}>
-      {message ? <FeedbackNotice tone={feedbackToneForText(message)}>{message}</FeedbackNotice> : null}
+      <OperationNotification message={message} tone={feedbackToneForText(message ?? '')} />
       <Section title="账户管理总览">
         <div className="core-page__import-summary">
           <div className="core-page__template-card">
@@ -4346,7 +4450,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
 
   return (
     <PageFrame description="账户管理区的角色入口，用于维护角色、用户数和角色权限配置。" route={route}>
-      {message ? <FeedbackNotice tone={feedbackToneForText(message)}>{message}</FeedbackNotice> : null}
+      <OperationNotification message={message} tone={feedbackToneForText(message ?? '')} />
       <Section title="角色管理总览">
         <div className="core-page__import-summary">
           <div className="core-page__template-card">
@@ -5288,7 +5392,7 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
 
   return (
     <PageFrame description="统一管理系统店铺档案、类型、平台与负责人。仓库来源字段匹配请到库存中心的仓库管理中设置。" route={route}>
-      {message ? <FeedbackNotice tone={feedbackToneForText(message)}>{message}</FeedbackNotice> : null}
+      <OperationNotification message={message} tone={feedbackToneForText(message ?? '')} />
       {canManageShopProfiles ? <ShopOwnerOptionsNotice state={shopOwnerOptionsState} /> : null}
       <Section title="店铺管理总览">
         <div className="core-page__import-summary">
@@ -5831,7 +5935,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
         : '为外部系统提供稳定、可撤销、可追踪的只读库存与销售接口。'}
       route={route}
     >
-      {message ? <FeedbackNotice tone={feedbackToneForText(message)}>{message}</FeedbackNotice> : null}
+      <OperationNotification message={message} tone={feedbackToneForText(message ?? '')} />
       {!canManageApiKeys ? (
         <div className="core-page__visibility-impact" role="note">
           <strong>当前账号只有查看权限</strong>

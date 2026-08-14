@@ -35,6 +35,7 @@ export interface AuthenticatedUser {
 export type TablePreferenceValue = {
     columnOrder: string[];
     columnWidths?: Record<string, number>;
+    hiddenColumnKeys?: string[];
     sorts: Array<{
         field: string;
         direction: 'asc' | 'desc';

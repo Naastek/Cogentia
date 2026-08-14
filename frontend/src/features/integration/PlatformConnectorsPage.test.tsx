@@ -383,7 +383,7 @@ describe('PlatformConnectorsPage', () => {
 
     const dialog = await screen.findByRole('dialog', { name: '淘宝配置工作台' });
     expect(within(dialog).getByText(/已自动保存/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/已自动保存/).closest('.ds-feedback-notice')).not.toBeNull();
+    expect(within(dialog).getByText(/已自动保存/).closest('.ds-feedback-notice')).toBeNull();
     expect(within(dialog).getAllByText('确认接入资格与应用类型')).toHaveLength(2);
     expect(screen.getByLabelText('已确认店铺主体和应用类型（必需）')).not.toBeChecked();
     fireEvent.click(screen.getByLabelText('已确认店铺主体和应用类型（必需）'));
@@ -400,6 +400,9 @@ describe('PlatformConnectorsPage', () => {
         revision: 3
       });
     });
+    await waitFor(() => expect(getNotifications()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ message: '配置草稿已自动保存。', tone: 'success' })
+    ])));
   });
 
   it('flushes the latest queued draft before closing and opening another connector', async () => {

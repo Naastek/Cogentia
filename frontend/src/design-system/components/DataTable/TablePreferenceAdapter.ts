@@ -4,6 +4,7 @@ import type { SortState } from './types';
 export interface TablePreferenceValue extends Record<string, unknown> {
   columnOrder: string[];
   columnWidths?: Record<string, number>;
+  hiddenColumnKeys?: string[];
   sorts: SortState[];
 }
 

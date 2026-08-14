@@ -161,6 +161,88 @@ describe('CoreDashboardPage', () => {
     expect(screen.getByRole('group', { name: '销售趋势折线图，共 2 个日期点、1 条可见折线' })).toBeInTheDocument();
   });
 
+  it('keeps overview and trend periods independent and places add-line in the trend header', async () => {
+    if (!dashboardRoute) throw new Error('workbench route is missing');
+    setRuntimeUser({ id: 'U-SA-01', roleId: 'sales_assistant', name: '销售助理', label: '销售助理', permissions: ['dashboard.view', 'sales.view', 'outbound.view'], source: 'real' });
+    const summaryRequests: string[] = [];
+    const trendRequests: string[] = [];
+    globalThis.fetch = (async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/sales-dashboard-v2/summary')) {
+        summaryRequests.push(url.toString());
+        return jsonResponse({ data: { lineCount: 1, grossSalesCents: 10000, grossQuantity: 1, confirmedRefundCents: 0, returnedQuantity: 0, netSalesCents: 10000, netQuantity: 1 } });
+      }
+      if (url.pathname.endsWith('/outbound-dashboard/shop-sku')) {
+        trendRequests.push(url.toString());
+        return jsonResponse({ data: [{ periodStart: '2026-08-10', shopId: 'SHOP-DY', shop: '馥植抖音店', platform: 'douyin', salesUnitId: 'SU-01', salesUnitCode: 'SU-01', quantity: 1 }] });
+      }
+      if (url.pathname.endsWith('/sales-dashboard-v2/filter-options')) return jsonResponse({ data: { platforms: [], shops: [], salesUnits: [], combinations: [], warehouses: [] } });
+      if (url.pathname.endsWith('/outbound-dashboard/summary')) return jsonResponse({ data: { totalQuantity: 1 } });
+      if (url.pathname.endsWith('/outbound-dashboard/regions')) return jsonResponse({ data: { groups: [], summary: {} } });
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<DashboardPage route={dashboardRoute} />);
+    await screen.findByRole('group', { name: '销售趋势折线图，共 1 个日期点、1 条可见折线' });
+
+    const trendHeading = screen.getByRole('heading', { name: '销售趋势' });
+    expect(within(trendHeading.closest('.core-page__section-header') as HTMLElement).getByRole('button', { name: '添加折线' })).toBeInTheDocument();
+
+    const initialTrendRequestCount = trendRequests.length;
+    fireEvent.click(screen.getByLabelText('销售概况时间周期'));
+    fireEvent.click(screen.getByRole('option', { name: '本季度' }));
+    await waitFor(() => expect(summaryRequests.length).toBeGreaterThan(1));
+    expect(trendRequests).toHaveLength(initialTrendRequestCount);
+
+    const summaryRequestCountAfterOverviewChange = summaryRequests.length;
+    fireEvent.click(screen.getByLabelText('销售趋势时间周期'));
+    fireEvent.click(screen.getByRole('option', { name: '本年' }));
+    await waitFor(() => expect(trendRequests.length).toBeGreaterThan(initialTrendRequestCount));
+    expect(summaryRequests).toHaveLength(summaryRequestCountAfterOverviewChange);
+  });
+
+  it('renders sales KPIs without waiting for slow secondary dashboard requests', async () => {
+    if (!dashboardRoute) throw new Error('workbench route is missing');
+    setRuntimeUser({ id: 'U-SA-01', roleId: 'sales_assistant', name: '销售助理', label: '销售助理', permissions: ['dashboard.view', 'sales.view', 'outbound.view', 'inventory.view'], source: 'real' });
+    const never = new Promise<Response>(() => undefined);
+    globalThis.fetch = (async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/sales-dashboard-v2/summary')) return jsonResponse({ data: { lineCount: 1, grossSalesCents: 10000, grossQuantity: 1, confirmedRefundCents: 0, returnedQuantity: 0, netSalesCents: 10000, netQuantity: 1 } });
+      if (url.pathname.endsWith('/outbound-dashboard/summary')) return jsonResponse({ data: { totalQuantity: 1 } });
+      if (url.pathname.endsWith('/outbound-dashboard/shop-sku')) return jsonResponse({ data: [] });
+      if (url.pathname.endsWith('/sales-dashboard-v2/filter-options')) return jsonResponse({ data: { platforms: [], shops: [], salesUnits: [], combinations: [], warehouses: [] } });
+      if (url.pathname.endsWith('/outbound-dashboard/regions') || url.pathname.endsWith('/inventory/snapshots')) return never;
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<DashboardPage route={dashboardRoute} />);
+
+    expect(await screen.findByText('¥100.00')).toBeInTheDocument();
+    expect(getKpiCard('出库量')).toHaveTextContent('1 件');
+    expect(screen.queryByText('正在汇总经营数据')).not.toBeInTheDocument();
+  });
+
+  it('renders sales amount KPIs while the outbound summary is still loading', async () => {
+    if (!dashboardRoute) throw new Error('workbench route is missing');
+    setRuntimeUser({ id: 'U-SA-01', roleId: 'sales_assistant', name: '销售助理', label: '销售助理', permissions: ['dashboard.view', 'sales.view', 'outbound.view'], source: 'real' });
+    const never = new Promise<Response>(() => undefined);
+    globalThis.fetch = (async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/sales-dashboard-v2/summary')) return jsonResponse({ data: { lineCount: 1, grossSalesCents: 10000, grossQuantity: 1, confirmedRefundCents: 0, returnedQuantity: 0, netSalesCents: 10000, netQuantity: 1 } });
+      if (url.pathname.endsWith('/outbound-dashboard/summary')) return never;
+      if (url.pathname.endsWith('/outbound-dashboard/shop-sku')) return jsonResponse({ data: [] });
+      if (url.pathname.endsWith('/sales-dashboard-v2/filter-options')) return jsonResponse({ data: { platforms: [], shops: [], salesUnits: [], combinations: [], warehouses: [] } });
+      if (url.pathname.endsWith('/outbound-dashboard/regions')) return jsonResponse({ data: { groups: [], summary: {} } });
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<DashboardPage route={dashboardRoute} />);
+
+    expect(await screen.findByText('¥100.00')).toBeInTheDocument();
+    expect(screen.getByLabelText('正在加载出库量')).toBeInTheDocument();
+    expect(screen.queryByLabelText('正在加载净销售额')).not.toBeInTheDocument();
+  });
+
   it('does not call product-domain APIs when a dashboard-only user lacks their permissions', async () => {
     if (!dashboardRoute) {
       throw new Error('workbench route is missing');

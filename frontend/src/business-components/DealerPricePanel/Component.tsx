@@ -396,7 +396,9 @@ export function DealerPricePanel({ shopId, shopType, futureWriteApis = false }: 
                     rows={importIssueRows}
                   />
                 </>
-              ) : <FeedbackNotice tone="success">服务器检查通过，可以确认导入。</FeedbackNotice>}
+              ) : (
+                <StatusBadge label="服务器检查通过" status="success" />
+              )}
             </div>
           ) : null}
           <div className="dealer-price-panel__import-actions">

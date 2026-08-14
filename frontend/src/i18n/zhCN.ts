@@ -47,8 +47,8 @@ export const zhCN = {
     monthCloseWorkspace: '月结校正工作台',
     dataIntegration: '集成中心',
     apiKeys: 'API 密钥',
-    aiDataAnalysis: 'AI 数据分析（内部）',
-    externalApi: '对外 API',
+    aiDataAnalysis: 'AI 集成',
+    externalApi: 'API 集成',
     importTemplates: '数据导入设置',
     connectors: '平台连接中心',
     exportLogs: '导出记录',
@@ -66,9 +66,7 @@ export const zhCN = {
     platformBrands: '平台店铺',
     operations: '经营管理',
     usersRoles: '用户与角色',
-    usersRolesPermissions: '用户、角色与权限',
-    designSystem: '设计系统',
-    designSystemPreview: '设计系统预览'
+    usersRolesPermissions: '用户、角色与权限'
   },
   roles: {
     product_manager: '产品经理',

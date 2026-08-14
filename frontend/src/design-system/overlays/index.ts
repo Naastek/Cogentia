@@ -6,6 +6,7 @@ export * from './FocusTrap';
 export * from './FloatingLayer';
 export * from './Modal';
 export * from './NotificationProvider';
+export * from './OperationNotification';
 export { NotificationProvider as ToastProvider } from './NotificationProvider';
 export * from './NotificationStore';
 export * from './OverlayManager';

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AppShell, Button, ConfirmDialog, DataTable, DatePicker, FeedbackNotice, FormField, LoadingState, MoneyText, PageHeader, Select, StatusBadge, type Column } from '@ds';
+import { AppShell, Button, ConfirmDialog, DataTable, DatePicker, FeedbackNotice, FormField, LoadingState, MoneyText, OperationNotification, PageHeader, Select, StatusBadge, type Column } from '@ds';
 import { appNavCenters } from '../../app/routes';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import { assignSalesAttributions, listSalesAttributions, listSalesAttributionUsers, previewSalesAttributions, type SalesAttributionList, type SalesAttributionPreview, type SalesAttributionRow, type SalesAttributionUser } from '../../api/services/salesAttribution';
@@ -139,7 +139,7 @@ export function SalesAttributionPage() {
                 {preview.rows.map((row) => <div className="sales-attribution__preview-row" key={`${row.orderNo}-${row.shopId ?? row.status}`}><span>{row.orderNo}</span><span>{row.shopName ?? '—'}</span><StatusBadge size="sm" status={previewStatus[row.status]} /></div>)}
               </div>
             ) : null}
-            {message ? <FeedbackNotice tone={message.includes('失败') ? 'error' : 'success'}>{message}</FeedbackNotice> : null}
+            <OperationNotification message={message} tone={message?.includes('失败') ? 'error' : 'success'} />
           </div>
         </section>
         {userSummary.length ? <section className="sales-attribution__panel"><div className="sales-attribution__heading"><div><h2>{month} 用户销售汇总</h2><p>按销售归属汇总当月订单数、出库量和权限范围内的销售金额。</p></div></div><DataTable columns={userSummaryColumns} density="compact" emptyState={{ title: '暂无汇总', description: '设置销售归属后显示。' }} preferenceKey="sales-attribution.users" rowKey="userId" rows={userSummary} /></section> : null}

@@ -26,6 +26,7 @@ import {
   MoneyText,
   NoPermissionState,
   OperationButton,
+  OperationNotification,
   PageHeader,
   PercentText,
   Popover,
@@ -1790,7 +1791,7 @@ function ProductWritePanel({
               </button>
             ) : null}
           </div>
-          {message ? <FeedbackNotice tone={productFeedbackTone(message)}>{message}</FeedbackNotice> : null}
+          <OperationNotification message={message} tone={productFeedbackTone(message ?? '')} />
         </section>
       ) : null}
       <DetailDrawer
@@ -5036,7 +5037,7 @@ function formulaCellId(productId: string, key: string) {
           }}
           type="file"
         />
-        {inlineMessage ? <FeedbackNotice tone={productFeedbackTone(inlineMessage)}>{inlineMessage}</FeedbackNotice> : null}
+        <OperationNotification message={inlineMessage} tone={productFeedbackTone(inlineMessage ?? '')} />
         {productImportDetailErrors.length > 0 ? (
           <FeedbackNotice className="product-detail__import-errors ds-scrollarea" title="导入错误明细" tone="error">
             <ul>
@@ -5141,7 +5142,7 @@ function formulaCellId(productId: string, key: string) {
         width="xl"
       >
         <div className="product-detail__drawer-body">
-          {inlineMessage ? <FeedbackNotice tone={productFeedbackTone(inlineMessage)}>{inlineMessage}</FeedbackNotice> : null}
+          <OperationNotification message={inlineMessage} tone={productFeedbackTone(inlineMessage ?? '')} />
           <div className="product-detail__sheet-shell ds-scrollarea" role="region" aria-label="测算成本模型可编辑表格">
             <table className="product-detail__sheet-table" style={{ width: costSheetTableWidth }}>
               <colgroup>
@@ -5227,7 +5228,7 @@ function formulaCellId(productId: string, key: string) {
         width="xl"
       >
         <div className="product-detail__drawer-body">
-          {inlineMessage ? <FeedbackNotice tone={productFeedbackTone(inlineMessage)}>{inlineMessage}</FeedbackNotice> : null}
+          <OperationNotification message={inlineMessage} tone={productFeedbackTone(inlineMessage ?? '')} />
           <div className="product-detail__sheet-toolbar">
             <PriceDisplayModeSwitch label="价格体系价格口径" value={priceDisplayMode} onChange={setPriceDisplayMode} />
           </div>
@@ -6091,7 +6092,7 @@ function OverviewTab({
             </Button>
           ) : null}
         </div>
-        {relationMessage ? <FeedbackNotice tone={productFeedbackTone(relationMessage)}>{relationMessage}</FeedbackNotice> : null}
+        <OperationNotification message={relationMessage} tone={productFeedbackTone(relationMessage ?? '')} />
         {relationRows.length > 0 ? (
           <div className="product-detail__relation-list">
             {relationRows.map((product) => (
@@ -6374,7 +6375,7 @@ function PriceTab({
               ) : null}
             </div>
           </div>
-          {message ? <FeedbackNotice tone={productFeedbackTone(message)}>{message}</FeedbackNotice> : null}
+          <OperationNotification message={message} tone={productFeedbackTone(message ?? '')} />
           <DataTable<ProductTableRow>
             columns={[
               { key: 'label', sortable: true, title: '价格项' },
@@ -6782,7 +6783,7 @@ function SalesUnitDrawerContent({
             </Button>
           ) : null}
         </div>
-        {message ? <FeedbackNotice tone={productFeedbackTone(message)}>{message}</FeedbackNotice> : null}
+        <OperationNotification message={message} tone={productFeedbackTone(message ?? '')} />
         <div className="product-detail__write-grid">
           <label className="product-detail__write-field">
             <span>货品名称</span>
@@ -7258,7 +7259,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
           tabs={{ active: activeTab, items: tabs, onChange: (tab) => setActiveTab(tab as ProductTabKey), syncUrl: true }}
           title={detail.product.productName}
         />
-        {pageMessage ? <FeedbackNotice tone={productFeedbackTone(pageMessage)}>{pageMessage}</FeedbackNotice> : null}
+        <OperationNotification message={pageMessage} tone={productFeedbackTone(pageMessage ?? '')} />
         {activeTab === 'overview' ? (
           <ProductKpis
             canViewInventory={canViewInventory}

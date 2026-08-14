@@ -36,9 +36,8 @@ const forbiddenUserFacingPhrases = [
 function businessSourceFiles(directory = sourceRoot): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const absolutePath = resolve(directory, entry.name);
-    const relativePath = relative(sourceRoot, absolutePath);
     if (entry.isDirectory()) {
-      if (entry.name === '__tests__' || relativePath === 'design-system/preview') {
+      if (entry.name === '__tests__') {
         return [];
       }
       return businessSourceFiles(absolutePath);
@@ -82,7 +81,6 @@ describe('business interface language', () => {
     );
 
     expect(files.some((filePath) => relative(sourceRoot, filePath).startsWith('features/'))).toBe(true);
-    expect(files.every((filePath) => !relative(sourceRoot, filePath).startsWith('design-system/preview'))).toBe(true);
     expect(offenders).toEqual([]);
   });
 

@@ -121,21 +121,32 @@ describe('API client session handling', () => {
     expect(getStoredAuthToken()).toBe('renewed-token');
   });
 
-  it('deduplicates opted-in GET requests within their TTL and invalidates them after writes', async () => {
+  it('deduplicates opted-in GET requests and automatically rebuilds hot cache entries after writes', async () => {
     const calls = installFetch(() => jsonResponse({ data: { ok: true } }));
 
     await Promise.all([
-      apiGet('/cached-center', { cacheTtlMs: 10_000 }),
-      apiGet('/cached-center', { cacheTtlMs: 10_000 })
+      apiGet('/cached-center', { cacheTtlMs: 10_000, cacheWarmDomain: 'sales-dashboard' }),
+      apiGet('/cached-center', { cacheTtlMs: 10_000, cacheWarmDomain: 'sales-dashboard' })
     ]);
-    await apiGet('/cached-center', { cacheTtlMs: 10_000 });
+    await apiGet('/cached-center', { cacheTtlMs: 10_000, cacheWarmDomain: 'sales-dashboard' });
 
     expect(calls).toHaveLength(1);
 
-    await apiPost('/cached-center/refresh', {});
-    await apiGet('/cached-center', { cacheTtlMs: 10_000 });
+    await apiPost('/sales-data/refresh', {});
+    expect(calls).toHaveLength(3);
+    await apiGet('/cached-center', { cacheTtlMs: 10_000, cacheWarmDomain: 'sales-dashboard' });
 
     expect(calls).toHaveLength(3);
+  });
+
+  it('does not replay protected warm targets with an old identity after token-replacing auth writes', async () => {
+    setApiAuthToken('old-token');
+    const calls = installFetch(() => jsonResponse({ data: { ok: true } }));
+
+    await apiGet('/sales-dashboard-v2/summary', { cacheTtlMs: 10_000, cacheWarmDomain: 'sales-dashboard' });
+    await apiPost('/auth/logout', {});
+
+    expect(calls).toHaveLength(2);
   });
 
   it('keeps opted-in GET cache entries across sliding token renewal for the same session', async () => {

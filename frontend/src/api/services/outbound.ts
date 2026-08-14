@@ -1,7 +1,7 @@
 import { apiGet, apiPatch, apiPost, apiPostBinary } from '../client';
 import type { ApiResponse } from '../types';
 
-const DASHBOARD_READ_CACHE_TTL_MS = 15_000;
+const DASHBOARD_READ_CACHE_TTL_MS = 5 * 60_000;
 const DASHBOARD_FILTER_CACHE_TTL_MS = 5 * 60_000;
 
 export interface StandardOutboundImportRow extends Record<string, unknown> {
@@ -519,7 +519,7 @@ export function recheckOutboundImport(batchId: string): Promise<ApiResponse<Outb
 }
 
 export function listOutboundDashboardShopSku(filters: OutboundDashboardFilters): Promise<ApiResponse<OutboundShopSkuRow[]>> {
-  return apiGet(`/outbound-dashboard/shop-sku${queryString(filters)}`, { cacheTtlMs: DASHBOARD_READ_CACHE_TTL_MS });
+  return apiGet(`/outbound-dashboard/shop-sku${queryString(filters)}`, { cacheTtlMs: DASHBOARD_READ_CACHE_TTL_MS, cacheWarmDomain: 'sales-dashboard' });
 }
 
 export function listOutboundDashboardSku(filters: OutboundDashboardFilters): Promise<ApiResponse<OutboundSkuRow[]>> {
@@ -527,7 +527,7 @@ export function listOutboundDashboardSku(filters: OutboundDashboardFilters): Pro
 }
 
 export function getOutboundDashboardSummary(filters: OutboundDashboardFilters): Promise<ApiResponse<OutboundDashboardSummary>> {
-  return apiGet(`/outbound-dashboard/summary${queryString(filters)}`, { cacheTtlMs: DASHBOARD_READ_CACHE_TTL_MS });
+  return apiGet(`/outbound-dashboard/summary${queryString(filters)}`, { cacheTtlMs: DASHBOARD_READ_CACHE_TTL_MS, cacheWarmDomain: 'sales-dashboard' });
 }
 
 export function listOutboundDashboardRegions(filters: OutboundDashboardFilters & { level?: OutboundRegionLevel; parentCode?: string; includeAmounts?: boolean }): Promise<ApiResponse<OutboundRegionDashboard>> {
@@ -536,7 +536,7 @@ export function listOutboundDashboardRegions(filters: OutboundDashboardFilters &
   if (filters.parentCode) params.set('parentCode', filters.parentCode);
   if (filters.includeAmounts === false) params.set('includeAmounts', 'false');
   const query = params.toString();
-  return apiGet(`/outbound-dashboard/regions${query ? `?${query}` : ''}`);
+  return apiGet(`/outbound-dashboard/regions${query ? `?${query}` : ''}`, { cacheTtlMs: DASHBOARD_READ_CACHE_TTL_MS, cacheWarmDomain: 'sales-dashboard' });
 }
 
 export function listOutboundRegionCorrections(filters: OutboundDashboardFilters & { level?: OutboundRegionLevel; parentCode?: string }): Promise<ApiResponse<OutboundRegionCorrection[]>> {

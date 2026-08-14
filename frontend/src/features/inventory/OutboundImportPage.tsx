@@ -1,8 +1,9 @@
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Eye, FileUp, RefreshCw } from 'lucide-react';
-import { AppShell, Button, Checkbox, ConfirmDialog, DataTable, DatePicker, DetailDrawer, EmptyState, ErrorState, FeedbackNotice, LoadingState, NoPermissionState, PageHeader, Select, SegmentedControl, StatusBadge, notification } from '@ds';
+import { AppShell, Button, Checkbox, ConfirmDialog, DataTable, DatePicker, DetailDrawer, EmptyState, ErrorState, FeedbackNotice, LoadingState, NoPermissionState, OperationNotification, PageHeader, Select, SegmentedControl, StatusBadge, notification } from '@ds';
 import type { Column } from '@ds';
 import { getRuntimePermissions, hasAnyPermission } from '@lib/permission';
+import { businessDateInShanghai } from '@lib/businessDate';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
 import { ApiError } from '../../api/client';
@@ -460,8 +461,9 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   const canView = canImport || hasAnyPermission(['outbound.view', 'inventory.view', 'salesData.view']);
   const inputRef = useRef<HTMLInputElement>(null);
   const requestRevision = useRef(0);
+  const templateRequestRevision = useRef(0);
   const previewOperationRef = useRef<{ revision: number; operation: ReturnType<typeof beginAppOperation> } | null>(null);
-  const [settlementMonth, setSettlementMonth] = useState('');
+  const [settlementMonth, setSettlementMonth] = useState(() => restoreBatchId ? '' : businessDateInShanghai().slice(0, 7));
   const [warehouseId, setWarehouseId] = useState('');
   const [warehouses, setWarehouses] = useState<WarehouseRecord[]>([]);
   const [warehouseLoading, setWarehouseLoading] = useState(false);
@@ -547,6 +549,8 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   }
 
   async function changeWarehouse(value: string) {
+    const templateRevision = templateRequestRevision.current + 1;
+    templateRequestRevision.current = templateRevision;
     setWarehouseId(value);
     setWriteMode('incremental');
     setTemplateBinding(null);
@@ -560,6 +564,9 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     setTemplateLoading(true);
     try {
       const bindingResponse = await getWarehouseImportTemplateBinding(value, 'outbound');
+      if (templateRevision !== templateRequestRevision.current) {
+        return;
+      }
       setTemplateBinding(bindingResponse.data);
       setSelectedTemplateId(bindingResponse.data?.templateId ?? '');
       if (!bindingResponse.data) {
@@ -571,10 +578,14 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       }
     }
     catch (error) {
-      setMessage(getApiErrorMessage(error, '仓库默认模板加载失败，请稍后重试。'));
+      if (templateRevision === templateRequestRevision.current) {
+        setMessage(getApiErrorMessage(error, '仓库默认模板加载失败，请稍后重试。'));
+      }
     }
     finally {
-      setTemplateLoading(false);
+      if (templateRevision === templateRequestRevision.current) {
+        setTemplateLoading(false);
+      }
     }
   }
 
@@ -591,6 +602,37 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
           return;
         }
         setWarehouses(response.data);
+        const defaultWarehouse = restoreBatchId
+          ? undefined
+          : response.data.find((warehouse) => warehouse.status !== '已归档' && warehouse.status !== 'archived');
+        if (!defaultWarehouse) {
+          return;
+        }
+        const templateRevision = templateRequestRevision.current + 1;
+        templateRequestRevision.current = templateRevision;
+        setWarehouseId(defaultWarehouse.id);
+        setTemplateLoading(true);
+        void getWarehouseImportTemplateBinding(defaultWarehouse.id, 'outbound')
+          .then((bindingResponse) => {
+            if (!isMounted || templateRevision !== templateRequestRevision.current) {
+              return;
+            }
+            setTemplateBinding(bindingResponse.data);
+            setSelectedTemplateId(bindingResponse.data?.templateId ?? '');
+            if (!bindingResponse.data) {
+              setMessage('该仓库尚未设置出库默认模板，请先到库存中心的仓库设置中完成模板设置。');
+            }
+          })
+          .catch((error) => {
+            if (isMounted && templateRevision === templateRequestRevision.current) {
+              setMessage(getApiErrorMessage(error, '仓库默认模板加载失败，请稍后重试。'));
+            }
+          })
+          .finally(() => {
+            if (isMounted && templateRevision === templateRequestRevision.current) {
+              setTemplateLoading(false);
+            }
+          });
       })
       .catch(() => {
         if (!isMounted) {
@@ -606,7 +648,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     return () => {
       isMounted = false;
     };
-  }, [canImport]);
+  }, [canImport, restoreBatchId]);
 
   useEffect(() => {
     if (!canView || !restoreBatchId) {
@@ -763,7 +805,16 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       const nextDuplicate = nextValues.some((value, index) => nextValues.indexOf(value) !== index);
       const nextAmountComplete = Boolean(nextFields.salesAmount && (activeTemplate?.amountGranularity || firstHeader?.recommendedAmountGranularity));
       const needsAdjustment = !firstHeader || !nextRequiredComplete || !nextRegionComplete || nextDuplicate || !nextAmountComplete;
-      setMessage(firstHeader ? needsAdjustment ? '工作簿已读取，请补充未识别的设置。' : '工作簿已自动识别，可以检查数据。' : '工作簿中没有可识别的表头行，请更换文件。');
+      if (!firstHeader) {
+        setMessage('工作簿中没有可识别的表头行，请更换文件。');
+      } else if (needsAdjustment) {
+        setMessage('工作簿已读取，请补充未识别的设置。');
+      } else {
+        setMessage(null);
+        notification.success('工作簿已自动识别，可以检查数据。', {
+          dedupeKey: `outbound-import-workbook-recognized:${filename}`
+        });
+      }
     } catch (error) {
       if (revision !== requestRevision.current) return;
       const errorMessage = getApiErrorMessage(error, '工作簿读取失败，请确认文件为有效 xlsx。');
@@ -933,8 +984,8 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
           title={route?.title ?? '仓库出库导入'}
         />
       )}
-      {message ? <FeedbackNotice tone={loading || confirming ? 'loading' : 'info'}>{message}</FeedbackNotice> : null}
-      {warehouseError ? <FeedbackNotice tone="warning" title="仓库列表暂不可用">{warehouseError}</FeedbackNotice> : null}
+      <OperationNotification message={message} tone={loading || confirming ? 'loading' : 'info'} />
+      <OperationNotification message={warehouseError} title="仓库列表暂不可用" tone="warning" />
       {canImport ? <section className="outbound-page__panel outbound-page__import-flow">
         <section className="outbound-page__flow-section" aria-label="选择导入范围和文件">
           <div className="outbound-page__batch-grid">
@@ -996,7 +1047,12 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
             <div><h3>金额设置</h3><p>{writeMode === 'replace_month' ? '本次文件作为整月依据，原有月份记录将在确认后被替换。' : '按 CK 增量写入；文件中未出现的其他出库单不会删除。'}</p></div>
             <label className="outbound-page__field"><span>金额口径</span><Select ariaLabel="金额口径" disabled onValueChange={() => undefined} options={amountGranularityOptions} placeholder="请选择金额口径" value={amountGranularity} /></label>
             {fields.salesAmount && amountGranularity
-              ? <FeedbackNotice tone="success" title="金额已设置">“{fields.salesAmount}”{amountGranularity === 'package' ? '按包裹计入' : '按行计入'}。</FeedbackNotice>
+              ? (
+                <div className="outbound-page__status-line">
+                  <StatusBadge label="金额已设置" status="success" />
+                  <span>“{fields.salesAmount}”{amountGranularity === 'package' ? '按包裹计入' : '按行计入'}。</span>
+                </div>
+              )
               : <FeedbackNotice tone="warning" title="金额未设置">选择来源列与口径后继续。</FeedbackNotice>}
           </div>
           {selectedHeader?.sampleRows.length ? <section className="outbound-page__mapping-section" aria-label="工作表样例">

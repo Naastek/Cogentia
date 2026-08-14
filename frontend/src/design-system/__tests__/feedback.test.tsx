@@ -5,6 +5,7 @@ import { NotificationProvider } from '../overlays/NotificationProvider';
 import { acknowledgement, resetAcknowledgementsForTests } from '../overlays/AcknowledgementStore';
 import { getNotifications, notification, notify, resetNotificationsForTests } from '../overlays/NotificationStore';
 import { useNotification } from '../overlays/useNotification';
+import { OperationNotification } from '../overlays/OperationNotification';
 import { FeedbackNotice } from '../components/FeedbackNotice';
 
 afterEach(() => {
@@ -26,6 +27,21 @@ function NotificationTrigger() {
 }
 
 describe('unified feedback notifications', () => {
+  it('moves legacy state-driven operation feedback into the floating notification store', () => {
+    const { rerender } = render(<OperationNotification dedupeKey="legacy-save" message="正在保存" tone="loading" />);
+
+    expect(getNotifications()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ dedupeKey: 'legacy-save', message: '正在保存', tone: 'loading' })
+    ]));
+
+    rerender(<OperationNotification dedupeKey="legacy-save" message="保存完成" tone="success" />);
+    expect(getNotifications().filter((item) => item.dedupeKey === 'legacy-save')).toHaveLength(1);
+    expect(getNotifications()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ message: '保存完成', tone: 'success' })
+    ]));
+    expect(screen.queryByText('保存完成')).not.toBeInTheDocument();
+  });
+
   it('anchors the transient notification stack to the top-right viewport edge', () => {
     const styles = readFileSync(`${process.cwd()}/src/design-system/styles.css`, 'utf8');
     const regionRule = styles.match(/\.ds-toast-region\s*\{[^}]+\}/)?.[0] ?? '';

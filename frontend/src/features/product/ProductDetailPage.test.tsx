@@ -4,12 +4,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactElement } from 'react';
 import { tablePreferenceAdapter } from '../../app/tablePreferenceAdapter';
 import { configureApiClient } from '../../api/client';
-import { TablePreferenceProvider } from '../../design-system';
+import { getNotifications, resetNotificationsForTests, TablePreferenceProvider } from '../../design-system';
 import { ProductDetailPage, ProductListPage } from './ProductDetailPage';
 import { setRuntimePermissions, setRuntimeUser } from '../../lib/permission';
 import { productCostExportHeaders, productExportHeaders, productPriceExportHeaders } from './productBulkMaintenance';
 
 const readExcelFileMock = vi.hoisted(() => vi.fn());
+
+async function expectFloatingNotification(text: string) {
+  await waitFor(() => expect(getNotifications().some((notice) => String(notice.message).includes(text))).toBe(true));
+}
 const writeExcelFileMocks = vi.hoisted(() => {
   const toFile = vi.fn(() => Promise.resolve());
   return {
@@ -406,6 +410,7 @@ function installProductFetch(
 
 describe('ProductListPage price display modes', () => {
   beforeEach(() => {
+    resetNotificationsForTests();
     configureApiClient({ baseUrl: 'http://127.0.0.1:8787/api' });
     setRuntimePermissions(['product.view', 'product.field.view', 'product.create', 'product.edit', 'cost.edit', 'price.edit', 'salesUnit.view', 'export.excel']);
     writeExcelFileMocks.writeExcelFile.mockClear();
@@ -771,7 +776,7 @@ describe('ProductListPage price display modes', () => {
     fireEvent.change(within(drawer).getByLabelText('规格'), { target: { value: '标准规格' } });
     fireEvent.click(within(drawer).getByRole('button', { name: '新增产品' }));
 
-    expect(await screen.findByText('后端提示：产品编码已存在，请更换后再保存。')).toBeInTheDocument();
+    await expectFloatingNotification('后端提示：产品编码已存在，请更换后再保存。');
   });
 
   it('imports cost and price rows for products created earlier in the same workbook', async () => {
@@ -827,7 +832,7 @@ describe('ProductListPage price display modes', () => {
     );
     expect(state.requests.some((request) => request.method === 'POST' && request.url.endsWith('/cost-versions'))).toBe(false);
     expect(state.requests.some((request) => request.method === 'POST' && request.url.endsWith('/price-versions'))).toBe(false);
-    expect(await screen.findByText(/新增成本版本 1 条，新增价格版本 1 条。/)).toBeInTheDocument();
+    await expectFloatingNotification('新增成本版本 1 条，新增价格版本 1 条。');
   });
 
   it('disables product import cancellation once the write request starts', async () => {
@@ -907,7 +912,7 @@ describe('ProductListPage price display modes', () => {
         })
       )
     );
-    expect(await screen.findByText(/新增 1 条，更新 0 条/)).toBeInTheDocument();
+    await expectFloatingNotification('新增 1 条，更新 0 条');
   });
 
   it('uses the backend limit copy when product update and financial import operations are above 1000', async () => {
@@ -978,7 +983,7 @@ describe('ProductListPage price display modes', () => {
       target: { files: [new File(['workbook'], 'products.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
     });
 
-    expect(await screen.findByText('导入失败：单次产品导入最多支持 1000 行。')).toBeInTheDocument();
+    await expectFloatingNotification('导入失败：单次产品导入最多支持 1000 行。');
     expect(state.requests.some((request) => request.method === 'POST' && request.url.endsWith('/products/import-workbook'))).toBe(false);
   });
 
@@ -1014,7 +1019,7 @@ describe('ProductListPage price display modes', () => {
     });
     await confirmProductImport();
 
-    expect(await screen.findByText('导入失败：单次产品导入最多支持 1000 行。')).toBeInTheDocument();
+    await expectFloatingNotification('导入失败：单次产品导入最多支持 1000 行。');
   });
 
   it('shows product code errors from workbook imports', async () => {
@@ -1037,7 +1042,7 @@ describe('ProductListPage price display modes', () => {
     });
     await confirmProductImport();
 
-    expect(await screen.findByText('导入失败：产品资料 第 2 行 产品编码：产品编码已存在，请更换后再导入。')).toBeInTheDocument();
+    await expectFloatingNotification('导入失败：产品资料 第 2 行 产品编码：产品编码已存在，请更换后再导入。');
     expect(await screen.findByText('价格体系 第 4 行 建议零售价：必须是有效金额。')).toBeInTheDocument();
   });
 
@@ -1178,7 +1183,7 @@ describe('ProductListPage price display modes', () => {
     fireEvent.click(within(drawer).getByRole('checkbox', { name: /价格口径测试产品.*TB-TC-PRICE-001/i }));
     fireEvent.click(within(drawer).getByRole('button', { name: '新增货品' }));
 
-    expect(await screen.findByText('至少选择一个组成产品。')).toBeInTheDocument();
+    await expectFloatingNotification('至少选择一个组成产品。');
     expect(state.requests.some((request) => request.method === 'POST' && request.url.endsWith('/sales-units'))).toBe(false);
   });
 

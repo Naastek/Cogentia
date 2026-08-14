@@ -119,7 +119,7 @@ describe('Cogentia module registry', () => {
     expect(routeDefinitions.find((route) => route.id === 'outbound-dashboard-shop-sku')).toBeUndefined();
     expect(routeDefinitions.find((route) => route.id === 'outbound-dashboard-sku')).toBeUndefined();
     expect(routeDefinitions.find((route) => route.id === 'outbound-dashboard-product')).toBeUndefined();
-    expect(routeDefinitions.find((route) => route.id === 'month-close')?.releaseStatus).toBe('released');
+    expect(routeDefinitions.find((route) => route.id === 'month-close')?.releaseStatus).toBe('reserved');
     expect(routeDefinitions.find((route) => route.id === 'workbench-alerts')?.releaseStatus).toBe('reserved');
     expect(cogentiaModules.find((module) => module.center.id === 'goods')?.pages).toHaveLength(2);
     expect(routeDefinitions.find((route) => route.id === 'sales-unit-external-codes')).toBeUndefined();
@@ -129,10 +129,10 @@ describe('Cogentia module registry', () => {
     expect(matchRoute('/system/business-rules')).toBeNull();
     expect(matchRoute('/dev/design-system')).toBeNull();
     expect(routeDefinitions.find((route) => route.id === 'integration-ai-analysis')).toEqual(
-      expect.objectContaining({ path: '/integration/ai-analysis', centerId: 'integration', permission: 'api.view', type: 'settings', releaseStatus: 'released' })
+      expect.objectContaining({ path: '/integration/ai-analysis', title: 'AI 集成', centerId: 'integration', permission: 'api.view', type: 'settings', releaseStatus: 'released' })
     );
     expect(routeDefinitions.find((route) => route.id === 'integration-external-api')).toEqual(
-      expect.objectContaining({ path: '/integration/external-api', centerId: 'integration', permission: 'api.view', type: 'settings', releaseStatus: 'released' })
+      expect.objectContaining({ path: '/integration/external-api', title: 'API 集成', centerId: 'integration', permission: 'api.view', type: 'settings', releaseStatus: 'released' })
     );
     expect(routeDefinitions.find((route) => route.id === 'integration-import-templates')).toEqual(
       expect.objectContaining({ path: '/integration/import-templates', centerId: 'integration', permission: 'api.view', type: 'settings', releaseStatus: 'preview' })
@@ -200,7 +200,7 @@ describe('Cogentia module registry', () => {
 
   it('keeps released, preview, and reserved routes addressable with accurate navigation status', () => {
     expect(matchRoute('/profit')).toEqual(expect.objectContaining({ id: 'profit-dashboard', releaseStatus: 'released' }));
-    expect(matchRoute('/month-close')).toEqual(expect.objectContaining({ id: 'month-close', releaseStatus: 'released' }));
+    expect(matchRoute('/month-close')).toEqual(expect.objectContaining({ id: 'month-close', releaseStatus: 'reserved' }));
     expect(matchRoute('/integration/ai-analysis')).toEqual(expect.objectContaining({ id: 'integration-ai-analysis', releaseStatus: 'released' }));
     expect(matchRoute('/integration/external-api')).toEqual(expect.objectContaining({ id: 'integration-external-api', releaseStatus: 'released' }));
     expect(matchRoute('/workbench/alerts')).toEqual(expect.objectContaining({ id: 'workbench-alerts', releaseStatus: 'reserved' }));

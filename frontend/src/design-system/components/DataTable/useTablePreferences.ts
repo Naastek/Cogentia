@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { getRuntimeUser } from '@lib/permission';
 import { notification } from '../../overlays';
 import { useTablePreferenceAdapter, type TablePreferenceValue } from './TablePreferenceAdapter';
-import { normalizeColumnOrder, type Column, type SortState } from './types';
+import { normalizeColumnOrder, normalizeHiddenColumnKeys, type Column, type SortState } from './types';
 
 const validTableKeyPattern = /^(?=.{1,200}$)(?=.*[A-Za-z0-9])[A-Za-z0-9._:/,|=-]+$/;
 
@@ -70,13 +70,16 @@ interface UseTablePreferencesOptions<T> {
   columns: Column<T>[];
   currentColumnOrder: string[];
   currentColumnWidths: Record<string, number>;
+  currentHiddenColumnKeys: string[];
   currentSorts: SortState[];
   defaultColumnOrder: string[];
   defaultColumnWidths: Record<string, number>;
+  defaultHiddenColumnKeys: string[];
   defaultSorts: SortState[];
   enabled?: boolean;
   onApplyColumnOrder: (columnOrder: string[]) => void;
   onApplyColumnWidths: (columnWidths: Record<string, number>) => void;
+  onApplyHiddenColumnKeys: (hiddenColumnKeys: string[]) => void;
   onApplySorts: (sorts: SortState[]) => void;
   preferenceKey?: string;
   rowKey: string;
@@ -100,6 +103,7 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
       value: {
         columnOrder: normalizeColumnOrder(options.columns, options.defaultColumnOrder),
         columnWidths: normalizeColumnWidths(options.columns, options.defaultColumnWidths),
+        hiddenColumnKeys: normalizeHiddenColumnKeys(options.columns, options.defaultHiddenColumnKeys),
         sorts: normalizeSorts(options.columns, options.defaultSorts, options.sortMode)
       }
     };
@@ -118,6 +122,8 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
     const activeColumnOrder = normalizeColumnOrder(current.columns, current.currentColumnOrder);
     const nextColumnWidths = normalizeColumnWidths(current.columns, value.columnWidths);
     const activeColumnWidths = normalizeColumnWidths(current.columns, current.currentColumnWidths);
+    const nextHiddenColumnKeys = normalizeHiddenColumnKeys(current.columns, value.hiddenColumnKeys);
+    const activeHiddenColumnKeys = normalizeHiddenColumnKeys(current.columns, current.currentHiddenColumnKeys);
     const nextSorts = normalizeSorts(current.columns, value.sorts, current.sortMode);
     const activeSorts = normalizeSorts(current.columns, current.currentSorts, current.sortMode);
     if (!sameColumnOrder(activeColumnOrder, nextColumnOrder)) {
@@ -125,6 +131,9 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
     }
     if (!sameColumnWidths(activeColumnWidths, nextColumnWidths)) {
       current.onApplyColumnWidths(nextColumnWidths);
+    }
+    if (!sameColumnOrder(activeHiddenColumnKeys, nextHiddenColumnKeys)) {
+      current.onApplyHiddenColumnKeys(nextHiddenColumnKeys);
     }
     if (!sameSorts(activeSorts, nextSorts)) {
       current.onApplySorts(nextSorts);
@@ -136,6 +145,7 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
     return {
       columnOrder: normalizeColumnOrder(current.columns, current.currentColumnOrder),
       columnWidths: normalizeColumnWidths(current.columns, current.currentColumnWidths),
+      hiddenColumnKeys: normalizeHiddenColumnKeys(current.columns, current.currentHiddenColumnKeys),
       sorts: normalizeSorts(current.columns, current.currentSorts, current.sortMode)
     };
   }
@@ -144,7 +154,7 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
     const generation = requestGenerationRef.current + 1;
     requestGenerationRef.current = generation;
     setPending(false);
-    const codeDefaults = defaultsRef.current?.tableKey === tableKey ? defaultsRef.current.value : { columnOrder: [], columnWidths: {}, sorts: [] };
+    const codeDefaults = defaultsRef.current?.tableKey === tableKey ? defaultsRef.current.value : { columnOrder: [], columnWidths: {}, hiddenColumnKeys: [], sorts: [] };
     const preferenceContext = `${enabled ? 'enabled' : 'disabled'}:${runtimeUserId ?? 'anonymous'}:${tableKey}`;
     const contextChanged = preferenceContextRef.current !== null && preferenceContextRef.current !== preferenceContext;
     preferenceContextRef.current = preferenceContext;
@@ -181,7 +191,7 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
     try {
       await adapter.save(tableKey, currentValue(), 'personal');
       if (requestGenerationRef.current === generation) {
-        notification.success('本表个性化设置已保存。');
+        notification.success('已保存为你的默认视图。');
       }
     } catch {
       if (requestGenerationRef.current === generation) {
@@ -204,7 +214,7 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
     try {
       const value = await adapter.reset(tableKey);
       if (requestGenerationRef.current === generation) {
-        const codeDefaults = defaultsRef.current?.tableKey === tableKey ? defaultsRef.current.value : { columnOrder: [], columnWidths: {}, sorts: [] };
+        const codeDefaults = defaultsRef.current?.tableKey === tableKey ? defaultsRef.current.value : { columnOrder: [], columnWidths: {}, hiddenColumnKeys: [], sorts: [] };
         applyValue(value ?? codeDefaults);
         notification.success('已恢复系统默认。');
       }

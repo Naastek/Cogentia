@@ -117,7 +117,7 @@ export const cogentiaModules: CogentiaModule[] = [
   {
     center: center('month-close'),
     permissions: ['monthClose.view'],
-    pages: [{ id: 'month-close', path: '/month-close', title: zhCN.nav.monthClose, centerId: 'month-close', pageId: 'month-close', type: 'workflow', permission: 'monthClose.view', releaseStatus: 'released' }]
+    pages: [{ id: 'month-close', path: '/month-close', title: zhCN.nav.monthClose, centerId: 'month-close', pageId: 'month-close', type: 'workflow', permission: 'monthClose.view', releaseStatus: 'reserved' }]
   },
   {
     center: center('integration'),

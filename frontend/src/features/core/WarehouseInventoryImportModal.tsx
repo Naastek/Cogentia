@@ -5,8 +5,8 @@ import {
   Checkbox,
   DataTable,
   DatePicker,
-  FeedbackNotice,
   Modal,
+  OperationNotification,
   Select,
   StatusBadge,
   type Column
@@ -359,7 +359,6 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
     }
     try {
       await onConfirmed(warehouseId, inventoryDate);
-      setMessage(`库存已导入：${includedCount} 个来源行已写入 ${warehouses.find((item) => item.id === warehouseId)?.name ?? '所选仓库'}。`);
       onOpenChange(false);
     } catch {
       setMessage('库存已成功写入，但明细刷新失败。请关闭后重新打开库存页面，勿重复导入。');
@@ -470,7 +469,7 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
           </section>
         ) : null}
         <div className="warehouse-inventory-import__notice">
-          {message ? <FeedbackNotice tone={/失败|缺少|还有|未匹配/.test(message) ? 'warning' : 'info'}>{message}</FeedbackNotice> : null}
+          <OperationNotification message={message} tone={message && /失败|缺少|还有|未匹配/.test(message) ? 'warning' : 'info'} />
         </div>
         {previewRows.length > 0 ? (
           <div className="warehouse-inventory-import__preview ds-scrollarea">

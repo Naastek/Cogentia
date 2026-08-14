@@ -3,6 +3,7 @@ import { App } from '../App';
 import { clearApiAuthToken, setApiAuthToken } from '../api/services/auth';
 import { configureApiClient } from '../api/client';
 import { routeDefinitions } from '../app/routes';
+import { getNotifications, resetNotificationsForTests } from '../design-system';
 import { PlatformBrandPage, RoleManagementPage, UserListPage } from '../features/core/CorePages';
 import { setRuntimeUser } from '../lib/permission';
 
@@ -10,6 +11,10 @@ const originalFetch = globalThis.fetch;
 const originalClipboard = navigator.clipboard;
 const originalClipboardItem = globalThis.ClipboardItem;
 const originalExecCommand = document.execCommand;
+
+async function expectFloatingNotification(text: string) {
+  await waitFor(() => expect(getNotifications().some((notice) => String(notice.message).includes(text))).toBe(true));
+}
 
 function jsonResponse(payload: unknown, status = 200) {
   return new Response(JSON.stringify(payload), {
@@ -72,6 +77,7 @@ function accessCapabilityFixtures() {
 
 describe('admin interaction shell', () => {
   beforeEach(() => {
+    resetNotificationsForTests();
     clearApiAuthToken();
     configureApiClient({ baseUrl: 'http://127.0.0.1:8787/api' });
     setRuntimeUser({
@@ -624,7 +630,7 @@ describe('admin interaction shell', () => {
     fireEvent.click(screen.getByRole('option', { name: '经销商店铺' }));
     fireEvent.click(within(dialog).getByRole('button', { name: '保存店铺档案' }));
 
-    await screen.findByText('已新增店铺 新增测试店铺');
+    await expectFloatingNotification('已新增店铺 新增测试店铺');
     expect(screen.getAllByText('SHOP-NEW-REAL').length).toBeGreaterThan(0);
     expect(screen.getAllByText('经销商店铺').length).toBeGreaterThan(0);
     expect(requests).toContainEqual(
@@ -933,7 +939,7 @@ describe('admin interaction shell', () => {
 
     expect(await screen.findByText(generatedPassword)).toBeInTheDocument();
     await waitFor(() => expect(clipboard.writeText).toHaveBeenCalledWith(`登录账号: copy-user\n初始密码: ${generatedPassword}`));
-    expect(await screen.findByText('新成员 已新增，初始密码已保存并复制')).toBeInTheDocument();
+    await expectFloatingNotification('新成员 已新增，初始密码已保存并复制');
     const createRequest = requests.find((request) => request.method === 'POST' && request.url.endsWith('/users'));
     expect(createRequest?.body).toEqual(expect.objectContaining({ initialPassword: generatedPassword }));
   });
@@ -992,7 +998,7 @@ describe('admin interaction shell', () => {
     fireEvent.change(within(dialog).getByLabelText('登录账号'), { target: { value: 'prearm-user' } });
     fireEvent.click(within(dialog).getByRole('button', { name: '新增并复制' }));
 
-    await screen.findByText('新成员 已新增，初始密码已保存并复制');
+    await expectFloatingNotification('新成员 已新增，初始密码已保存并复制');
     expect(operations.slice(0, 2)).toEqual(['clipboard.write', 'fetch.create']);
     expect(clipboard.writeText).not.toHaveBeenCalled();
   });
@@ -1134,7 +1140,7 @@ describe('admin interaction shell', () => {
 
     await waitFor(() => expect(requests.some((request) => request.method === 'POST' && request.url.endsWith('/users'))).toBe(true));
     expect(await screen.findByText(generatedPassword)).toBeInTheDocument();
-    expect(await screen.findByText('新成员 已新增，初始密码已保存；无法自动复制，请手动复制。')).toBeInTheDocument();
+    await expectFloatingNotification('新成员 已新增，初始密码已保存；无法自动复制，请手动复制。');
   });
 
   it('keeps initial password reset out of the edit user drawer and uses a separate action', async () => {
@@ -1212,7 +1218,7 @@ describe('admin interaction shell', () => {
     expect(await screen.findByText(generatedPassword)).toBeInTheDocument();
     await waitFor(() => expect(clipboard.writeText).toHaveBeenCalledWith(`登录账号: tina\n初始密码: ${generatedPassword}`));
     expect(execCommand).toHaveBeenCalledWith('copy');
-    expect(await screen.findByText('田娜 的初始密码已保存并复制')).toBeInTheDocument();
+    await expectFloatingNotification('田娜 的初始密码已保存并复制');
   });
 
   it('keeps a reset initial password visible when automatic copy is unavailable', async () => {
@@ -1278,7 +1284,7 @@ describe('admin interaction shell', () => {
 
     await waitFor(() => expect(requests.some((request) => request.body?.initialPassword === generatedPassword)).toBe(true));
     expect(await screen.findByText(generatedPassword)).toBeInTheDocument();
-    expect(await screen.findByText('田娜 的初始密码已保存；无法自动复制，请手动复制。')).toBeInTheDocument();
+    await expectFloatingNotification('田娜 的初始密码已保存；无法自动复制，请手动复制。');
   });
 
   it('cancels a prearmed reset copy when the password save response is invalid', async () => {
@@ -1343,7 +1349,7 @@ describe('admin interaction shell', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: '设置初始密码' }));
     fireEvent.click(within(screen.getByRole('dialog', { name: '设置初始密码' })).getByRole('button', { name: '保存并复制' }));
 
-    expect(await screen.findByText('田娜 的初始密码设置失败：请检查登录状态和权限。')).toBeInTheDocument();
+    await expectFloatingNotification('田娜 的初始密码设置失败：请检查登录状态和权限。');
     await waitFor(() => expect(operations).toContain('clipboard.cancelled'));
     expect(operations).not.toContain('clipboard.completed');
   });

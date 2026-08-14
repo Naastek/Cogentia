@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { PencilLine } from 'lucide-react';
-import { Button, DataTable, DetailDrawer, EmptyState, FeedbackNotice, FormField, Input, LoadingState, Select, StatusBadge } from '@ds';
+import { Button, DataTable, DetailDrawer, EmptyState, FeedbackNotice, FormField, Input, LoadingState, OperationNotification, Select, StatusBadge } from '@ds';
 import type { Column } from '@ds';
 import { beginAppOperation } from '../../app/feedbackAdapter';
 import { getApiErrorMessage } from '../../api/errorGuidance';
@@ -181,7 +181,7 @@ export function RegionCorrectionDrawer({
       width="xl"
     >
       <div className="region-correction">
-        {message ? <FeedbackNotice tone="error">{message}</FeedbackNotice> : null}
+        <OperationNotification message={message} tone="error" />
         {selected ? (
           <div className="region-correction__editor">
             <FeedbackNotice title={selected.reason} tone="warning">

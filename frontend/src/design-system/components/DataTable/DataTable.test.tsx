@@ -7,7 +7,7 @@ import { tablePreferenceAdapter } from '../../../app/tablePreferenceAdapter';
 import { setRuntimeUser, type RuntimeUser } from '../../../lib/permission';
 import { getNotifications, resetNotificationsForTests } from '../../overlays';
 import { DataTable } from './Component';
-import { normalizeColumnOrder, type Column, type DataTableFilterDef, type DataTableFilterValue } from './types';
+import { normalizeColumnOrder, normalizeHiddenColumnKeys, type Column, type DataTableFilterDef, type DataTableFilterValue } from './types';
 import { deriveTablePreferenceKey } from './useTablePreferences';
 import { TablePreferenceProvider } from './TablePreferenceProvider';
 
@@ -212,6 +212,12 @@ describe('DataTable column ordering', () => {
   it('normalizes missing, duplicate, new, and action column keys', () => {
     expect(normalizeColumnOrder(columns, ['status', 'removed', 'name', 'status', 'action'])).toEqual(['status', 'name', 'amount', 'action']);
     expect(normalizeColumnOrder(columns, ['action', 'amount'])).toEqual(['amount', 'name', 'status', 'action']);
+  });
+
+  it('normalizes hidden columns while preserving fixed and at least one business column', () => {
+    expect(normalizeHiddenColumnKeys(columns, ['amount', 'missing', 'amount', 'action'])).toEqual(['amount']);
+    expect(normalizeHiddenColumnKeys(columns, ['name', 'amount', 'status'])).toEqual(['amount', 'status']);
+    expect(normalizeHiddenColumnKeys([{ ...columns[0], hideable: false }, ...columns.slice(1)], ['name', 'amount'])).toEqual(['amount']);
   });
 
   it('uses operation semantics instead of reserved keys when deciding which columns can move', () => {
@@ -543,6 +549,7 @@ describe('DataTable column ordering', () => {
       <DataTable
         columns={columns}
         defaultColumnOrder={['status', 'name']}
+        defaultHiddenColumnKeys={['amount']}
         rowKey="id"
         rows={rows}
         toolbar={{ export: { onExport, scope: 'quotes' } }}
@@ -551,7 +558,41 @@ describe('DataTable column ordering', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '导出' }));
 
-    expect(onExport.mock.calls[0]?.[0].columns.map((column: Column<(typeof rows)[number]>) => column.key)).toEqual(['status', 'name', 'amount', 'action']);
+    expect(onExport.mock.calls[0]?.[0].columns.map((column: Column<(typeof rows)[number]>) => column.key)).toEqual(['status', 'name']);
+  });
+
+  it('keeps hidden columns searchable without rendering them', () => {
+    const searchRows = [
+      { id: '1', name: '报价 A', amount: 69, status: '已生效', action: '查看' },
+      { id: '2', name: '报价 B', amount: 120, status: '已失效', action: '查看' }
+    ];
+    const { container } = render(
+      <DataTable
+        columns={columns}
+        defaultFilterValue={{ keyword: '已失效' }}
+        defaultHiddenColumnKeys={['status']}
+        quickSearch
+        rowKey="id"
+        rows={searchRows}
+        toolbar={{ columnToggle: true }}
+      />
+    );
+
+    expect(renderedColumnKeys(container).header).toEqual(['name', 'amount']);
+    expect(container.querySelector('tbody')).toHaveTextContent('报价 B');
+    expect(container.querySelector('tbody')).not.toHaveTextContent('报价 A');
+    expect(container.querySelector('tbody')).not.toHaveTextContent('已失效');
+  });
+
+  it('preserves a manual frozen column while other columns are hidden', () => {
+    render(<DataTable columns={columns} rowKey="id" rows={rows} toolbar={{ columnToggle: true }} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '冻结名称列' }));
+    expect(screen.getByRole('button', { name: '取消冻结名称列' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '列设置' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '金额' }));
+
+    expect(screen.getByRole('button', { name: '取消冻结名称列' })).toBeInTheDocument();
   });
 });
 
@@ -594,6 +635,7 @@ describe('DataTable account-backed preferences', () => {
           value: {
             columnOrder: ['status', 'name', 'amount', 'action'],
             columnWidths: { name: 360 },
+            hiddenColumnKeys: ['amount'],
             sorts: [{ field: 'amount', direction: 'desc' }]
           }
         }
@@ -604,7 +646,7 @@ describe('DataTable account-backed preferences', () => {
       <DataTable columns={columns} defaultColumnOrder={['name', 'amount', 'status', 'action']} preferenceKey="quotes-table" rowKey="id" rows={rows} />
     );
 
-    await waitFor(() => expect(headerKeys(container)).toEqual(['status', 'name', 'amount']));
+    await waitFor(() => expect(headerKeys(container)).toEqual(['status', 'name']));
     expect(container.querySelector('col[data-column-key="name"]')).toHaveStyle({ width: '360px' });
     expect(rowTexts(container)[0]).toContain('报价 B');
   });
@@ -644,6 +686,7 @@ describe('DataTable account-backed preferences', () => {
         body: JSON.stringify({
           columnOrder: ['status', 'name', 'amount', 'action'],
           columnWidths: { name: savedNameWidth },
+          hiddenColumnKeys: [],
           sorts: [
             { field: 'name', direction: 'asc' },
             { field: 'amount', direction: 'asc' }
@@ -652,6 +695,49 @@ describe('DataTable account-backed preferences', () => {
         method: 'PUT'
       })
     ]);
+  });
+
+  it('changes visible columns immediately and persists them with the current view', async () => {
+    setRuntimeUser(runtimeUser());
+    const calls = installFetch((_input, init) =>
+      init?.method === 'GET'
+        ? jsonResponse({ data: { source: 'code', tableKey: 'quotes-table', value: null } })
+        : jsonResponse({ data: { source: 'personal', tableKey: 'quotes-table', value: JSON.parse(String(init?.body)) } })
+    );
+    const { container } = render(
+      <DataTable columns={columns} preferenceKey="quotes-table" rowKey="id" rows={rows} toolbar={{ columnToggle: true }} />
+    );
+    await waitFor(() => expect(calls).toHaveLength(1));
+
+    fireEvent.click(screen.getByRole('button', { name: '列设置' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '金额' }));
+
+    expect(headerKeys(container)).toEqual(['name', 'status']);
+    expect(screen.getByText('2/3 列')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '保存视图' }));
+
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(JSON.parse(String(calls[1]?.[1]?.body))).toEqual(expect.objectContaining({ hiddenColumnKeys: ['amount'] }));
+  });
+
+  it('keeps fixed columns visible while allowing other columns to stay hidden', async () => {
+    setRuntimeUser(runtimeUser());
+    installFetch(() => jsonResponse({ data: { source: 'code', tableKey: 'quotes-table', value: null } }));
+    render(
+      <DataTable
+        columns={[{ ...columns[0], hideable: false }, ...columns.slice(1)]}
+        defaultHiddenColumnKeys={['amount', 'status']}
+        preferenceKey="quotes-table"
+        rowKey="id"
+        rows={rows}
+        toolbar={{ columnToggle: true }}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '列设置' }));
+    expect(screen.getByRole('checkbox', { name: '名称' })).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: '金额' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: '状态' })).not.toBeChecked();
   });
 
   it('restores the resolved system value immediately after deleting the personal value', async () => {

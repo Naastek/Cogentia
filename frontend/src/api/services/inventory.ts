@@ -1,6 +1,8 @@
 import { apiDelete, apiGet, apiPatch, apiPost } from '../client';
 import type { ApiResponse } from '../types';
 
+const INVENTORY_SNAPSHOT_CACHE_TTL_MS = 5 * 60_000;
+
 export type WarehouseWritableStatus = '启用' | '停用';
 export type WarehouseStatus = WarehouseWritableStatus | 'archived' | string;
 
@@ -149,7 +151,7 @@ export function listInventorySnapshots(filters: { cutoffDate?: string; warehouse
     params.set('warehouseId', filters.warehouseId);
   }
   const query = params.toString();
-  return apiGet(`/inventory/snapshots${query ? `?${query}` : ''}`);
+  return apiGet(`/inventory/snapshots${query ? `?${query}` : ''}`, { cacheTtlMs: INVENTORY_SNAPSHOT_CACHE_TTL_MS, cacheWarmDomain: 'inventory-dashboard' });
 }
 
 export function previewInventorySnapshot(input: InventorySnapshotPayload): Promise<ApiResponse<InventorySnapshotPreview>> {

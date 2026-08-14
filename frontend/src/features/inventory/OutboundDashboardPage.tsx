@@ -25,6 +25,7 @@ import {
   MoneyText,
   MultiSelect,
   NoPermissionState,
+  OperationNotification,
   PageHeader,
   Popover,
   SegmentedControl,
@@ -260,10 +261,6 @@ function textValue(value: unknown, fallback = '未关联') {
 
 function formatQuantity(value: number) {
   return value.toLocaleString('zh-CN');
-}
-
-function formatAverageQuantity(value: number) {
-  return value.toLocaleString('zh-CN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 }
 
 function formatCurrency(valueCents: number) {
@@ -542,11 +539,7 @@ function SummaryBand({ summary, amounts, canViewAmounts, filters }: { summary: O
   const salesAmountCents = amounts?.summary.salesAmountCents ?? 0;
   const averageTo = averagePeriodEnd(filters.dateFrom, filters.dateTo, summary.latestOutboundDate);
   const days = inclusiveDayCount(filters.dateFrom, averageTo);
-  const items = [
-    { label: '日均销量', value: `${formatAverageQuantity(summary.totalQuantity / days)} 件` },
-    { label: '更新时间', value: formatUpdateDate(summary.latestConfirmedAt) },
-    { label: '更新人', value: summary.latestConfirmedBy || '—' }
-  ];
+  const updateThrough = summary.latestOutboundDate;
   return (
     <section className="sales-volume__summary" aria-label="销售数据汇总">
       <div className="sales-volume__summary-primary sales-volume__summary-primary--amount">
@@ -559,11 +552,18 @@ function SummaryBand({ summary, amounts, canViewAmounts, filters }: { summary: O
         <strong>{formatQuantity(summary.totalQuantity)}<span className="sales-volume__summary-unit">件</span></strong>
       </div>
       <div className="sales-volume__summary-primary sales-volume__summary-primary--average">
-        <span>日均销售金额</span>
+        <span>日均销售额</span>
         <SummaryCurrencyValue canViewAmounts={canViewAmounts} valueCents={amounts ? salesAmountCents / days : null} />
-        <small>按已导入至 {averageTo || '当前'} 的 {days} 个自然日计算</small>
+        <small className="sales-volume__summary-caption">统计至 {averageTo || '当前'} · {days} 个自然日</small>
       </div>
-      {items.map((item) => <div className="sales-volume__summary-item" key={item.label}><span>{item.label}</span><strong>{item.value}</strong></div>)}
+      <div className="sales-volume__summary-primary sales-volume__summary-status">
+        <span>更新状态</span>
+        <strong>{updateThrough ? `已更新至 ${updateThrough}` : '尚无更新'}</strong>
+        <small className="sales-volume__summary-update-meta">
+          <span>最后更新时间 {formatUpdateDate(summary.latestConfirmedAt)}</span>
+          <span>更新人 {summary.latestConfirmedBy || '—'}</span>
+        </small>
+      </div>
     </section>
   );
 }
@@ -1399,7 +1399,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
           canCorrectGoods ? <GoodsCorrectionWorkspace onOpenGoodsCenter={() => navigateOutboundPage('/goods')} surface="sales" /> : <NoPermissionState description="当前角色不能查看待校正货品" requiredPermission="salesUnit.view" />
         ) : (
           <>
-            {optionsError ? <FeedbackNotice tone="warning" title="部分筛选暂不可用">{optionsError}</FeedbackNotice> : null}
+            <OperationNotification message={optionsError} title="部分筛选暂不可用" tone="warning" />
             {!resource.loaded && resource.loading ? <LoadingState label="正在加载销售数据" skeleton={{ rows: 8, variant: 'table' }} /> : <>
             {resource.summaryLoaded ? (
               <>
@@ -1510,7 +1510,12 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
                 <FeedbackNotice tone="warning" title={selectedLine.amountStatus === 'conflict' ? '这条金额需要处理' : '这条记录缺少金额'}>
                   {selectedLine.amountIssueMessage ?? '该行金额暂未计入。'} 每一条出库记录都会继续保留并参与数量统计。
                 </FeedbackNotice>
-              ) : <FeedbackNotice tone="success" title="金额处理正常">{selectedLine.amountStatus === 'package_shared' ? '该金额按包裹只计入一次，包裹内各行数量分别保留。' : '该行金额和数量均已计入。'}</FeedbackNotice>}
+              ) : (
+                <div className="sales-volume__line-status">
+                  <StatusBadge status="success" />
+                  <span>{selectedLine.amountStatus === 'package_shared' ? '该金额按包裹只计入一次，包裹内各行数量分别保留。' : '该行金额和数量均已计入。'}</span>
+                </div>
+              )}
               <dl className="sales-volume__line-fields">
                 <div><dt>CK 单号</dt><dd>{textValue(selectedLine.sourceDocumentNo, '未填写')}</dd></div>
                 <div><dt>订单号</dt><dd>{textValue(selectedLine.orderNo, '未填写')}</dd></div>

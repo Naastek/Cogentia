@@ -1144,7 +1144,7 @@ function sendTablePreferenceError(response: Response, error: unknown) {
         return true;
     }
     if (error.message === 'INVALID_TABLE_PREFERENCE') {
-        sendError(response, 400, 'INVALID_TABLE_PREFERENCE', '列顺序、列宽或排序规则格式无效。');
+        sendError(response, 400, 'INVALID_TABLE_PREFERENCE', '列顺序、列宽、列显示或排序规则格式无效。');
         return true;
     }
     return false;

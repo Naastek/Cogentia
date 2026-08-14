@@ -1,10 +1,15 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { configureApiClient } from '../../api/client';
+import { getNotifications, resetNotificationsForTests } from '../../design-system';
 import { setRuntimePermissions } from '../../lib/permission';
 import { FactoryInventoryPanel } from './FactoryInventoryPanel';
 
 const originalFetch = globalThis.fetch;
+
+async function expectFloatingNotification(text: string) {
+  await waitFor(() => expect(getNotifications().some((notice) => String(notice.message).includes(text))).toBe(true));
+}
 
 function response(payload: unknown, status = 200) {
   return new Response(JSON.stringify(payload), { headers: { 'Content-Type': 'application/json' }, status });
@@ -12,6 +17,7 @@ function response(payload: unknown, status = 200) {
 
 describe('FactoryInventoryPanel', () => {
   beforeEach(() => {
+    resetNotificationsForTests();
     configureApiClient({ baseUrl: 'http://127.0.0.1:8787/api' });
     setRuntimePermissions(['inventory.view', 'inventory.manage', 'cost.field.view', 'price.field.view']);
   });
@@ -52,7 +58,7 @@ describe('FactoryInventoryPanel', () => {
 
     fireEvent.change(screen.getByLabelText('工厂仓库库存导入内容'), { target: { value: '燕麦粉\t原料\t50\tkg\tRM-2609\t2027-09-01\t待投产' } });
     fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
-    expect(await screen.findByText('检查完成：共 1 行；未匹配产品需指定或跳过。')).toBeInTheDocument();
+    await expectFloatingNotification('检查完成：共 1 行；未匹配产品需指定或跳过。');
     fireEvent.click(screen.getByRole('button', { name: '确认导入' }));
     await waitFor(() => expect(requests.some((request) => request.method === 'POST' && request.url.endsWith('/inventory/factory-snapshots/confirm'))).toBe(true));
     expect(requests.find((request) => request.url.endsWith('/inventory/factory-snapshots/confirm'))?.body).toMatchObject({ cutoffDate: expect.any(String), rows: [expect.objectContaining({ factoryId: 'FA-CZ-01', productId: 'P-OAT', materialType: '原料', quantity: 50 })] });

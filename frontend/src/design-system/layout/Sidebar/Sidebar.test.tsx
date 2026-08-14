@@ -93,12 +93,14 @@ describe('Sidebar', () => {
       '货品中心',
       '销售运营中心',
       '库存中心',
-      '月结与校正',
       '集成中心',
       '系统管理'
     ]);
+    expect(screen.queryByRole('link', { name: '月结与校正' })).not.toBeInTheDocument();
     expect(screen.queryByText(/(?:1\.0|development|2\.0|3\.0|4\.0) 版本/)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: '集成中心' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '展开集成中心页面' }));
+    expect(screen.getAllByRole('link').filter((link) => ['AI 集成', 'API 集成'].includes(link.textContent?.trim() ?? '')).map((link) => link.textContent?.trim())).toEqual(['AI 集成', 'API 集成']);
   });
 
   it('hides operation logs from non-admin roles even when audit.view is assigned', () => {
@@ -282,7 +284,7 @@ describe('Sidebar', () => {
       />
     );
 
-    expect(container.querySelectorAll('.ds-nav__icon')).toHaveLength(8);
+    expect(container.querySelectorAll('.ds-nav__icon')).toHaveLength(7);
     expect(container.querySelectorAll('.ds-nav__icon.lucide')).toHaveLength(0);
     expect(container.querySelectorAll('.ds-sidebar__account-actions svg')).toHaveLength(3);
     expect(container.querySelectorAll('.ds-sidebar__account-actions svg.lucide')).toHaveLength(3);
@@ -374,6 +376,27 @@ describe('Sidebar', () => {
     expect(styles).not.toMatch(/\.ds-nav__page(?:(?!\{).)*::before/);
   });
 
+  it('keeps nested navigation flat and the disclosure arrow visible in every interactive state', () => {
+    const styles = readFileSync('src/design-system/styles.css', 'utf8');
+    const groupRule = styles.match(/\.ds-nav__group\s*\{(?<body>[^}]+)\}/)?.groups?.body ?? '';
+    const expandRule = styles.match(/\.ds-nav__expand\s*\{(?<body>[^}]+)\}/)?.groups?.body ?? '';
+    const moduleHoverRule = styles.match(/\.ds-nav__module:hover \.ds-nav__expand\s*\{(?<body>[^}]+)\}/)?.groups?.body ?? '';
+    const expandInteractiveRule = styles.match(/\.ds-nav__expand:hover,\s*\.ds-nav__expand:focus-visible\s*\{(?<body>[^}]+)\}/)?.groups?.body ?? '';
+    const expandFocusRule = Array.from(styles.matchAll(/\.ds-nav__expand:focus-visible\s*\{(?<body>[^}]+)\}/g)).at(-1)?.groups?.body ?? '';
+
+    expect(groupRule).toContain('border: 0');
+    expect(groupRule).toContain('background: transparent');
+    expect(groupRule).toContain('padding: 0');
+    expect(groupRule).not.toContain('border-radius');
+    expect(styles).not.toMatch(/\.ds-nav__group::before/);
+    expect(expandRule).toContain('color: var(--color-text-tertiary)');
+    expect(expandRule).toContain('cursor: pointer');
+    expect(moduleHoverRule).toContain('color: var(--color-sidebar-secondary)');
+    expect(expandInteractiveRule).toContain('color: var(--color-sidebar-fg)');
+    expect(expandInteractiveRule).toContain('background: color-mix(in srgb, var(--color-sidebar-fg) 10%, transparent)');
+    expect(expandFocusRule).toContain('box-shadow: var(--shadow-focus)');
+  });
+
   it('keeps active multi-page centers expanded when their first page is active', () => {
     for (const center of reservedCenters.filter((item) => (item.pages?.filter((page) => page.releaseStatus === 'released').length ?? 0) > 1)) {
       const releasedPages = center.pages?.filter((page) => page.releaseStatus === 'released') ?? [];
@@ -407,8 +430,8 @@ describe('Sidebar', () => {
 
     expect(screen.queryByRole('link', { name: '集成中心' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '外部系统映射' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'AI 数据分析（内部）' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: '对外 API' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'AI 集成' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'API 集成' })).not.toBeInTheDocument();
   });
 
   it('keeps inventory separate while placing outbound volume inside sales operations', () => {
