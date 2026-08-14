@@ -183,6 +183,12 @@ Alignment is owned by the shared component:
 - Every DataTable header exposes the shared column-width resizer. Pointer drag and keyboard arrows
   set a manual width, double-click or Home restores that column's automatic width, and authenticated
   table personalization persists manual widths together with column order and sorting.
+- DataTable quick search belongs in the record toolbar beside view/export actions; a lone search
+  trigger must never create a full-width control row. Column reorder handles and unfrozen pin
+  controls are visually quiet until their header is hovered, focused, dragged, or shown on a
+  non-hover device. They remain keyboard reachable and active frozen pins remain visible.
+- Contextual table menus opened by pointer use the pointer coordinate as their floating anchor;
+  keyboard activation uses the focused row or trigger as the anchor and restores focus on close.
 - Frozen DataTable offsets follow the columns' rendered border-box widths, including browser layout,
   manual resizing and viewport changes; consecutive frozen columns must never overlap or leave gaps.
 - At 720px and below, PageHeader actions stack to equal-width rows. At 640px and below, an odd
@@ -215,6 +221,12 @@ Every semantic foreground/background pair used for normal-size text must meet WC
 both themes. Disabled controls remain readable: use native `disabled`/`aria-disabled`, cursor and
 behavior to communicate unavailability; do not lower copy opacity. Status text and status
 background tokens are a tested pair and must not be mixed independently.
+
+The product palette is operational rather than decorative: ink navy owns shell and primary-action
+surfaces, interaction blue owns focus and selection, yellow is reserved for pending/recommended
+attention, and red is reserved for danger or destructive meaning. Navigation, tabs, options and
+selected table rows use the shared blue selection family; they must not borrow danger red. Status
+badges always combine text, dot/icon and a tested tonal background so color is never the only cue.
 
 Foreground ownership stops at component boundaries. Feature and page styles must not use broad
 descendant element selectors such as `.feature-card span` or `.feature-actions svg` to set

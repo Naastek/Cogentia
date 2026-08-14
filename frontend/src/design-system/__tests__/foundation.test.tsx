@@ -609,18 +609,18 @@ describe('design-system foundation', () => {
     const currentRowRule = cssRule(".ds-table tbody tr[data-selected='true']");
     const mobileRule = cssAtRule('@media (max-width: 640px)');
 
-    expect(lightTokenRule).toContain('--color-workspace-bg: #F3F1ED');
-    expect(lightTokenRule).toContain('--color-sidebar-bg: #14202B');
-    expect(lightTokenRule).toContain('--color-nav-current-bg: #493238');
-    expect(lightTokenRule).toContain('--color-option-current-bg: #FFF0ED');
+    expect(lightTokenRule).toContain('--color-workspace-bg: #EEF2F6');
+    expect(lightTokenRule).toContain('--color-sidebar-bg: #0B1F33');
+    expect(lightTokenRule).toContain('--color-nav-current-bg: #1A4265');
+    expect(lightTokenRule).toContain('--color-option-current-bg: #EAF2F8');
     expect(lightTokenRule).toContain('--radius-xs: 4px');
     expect(lightTokenRule).toContain('--radius-sm: 12px');
     expect(lightTokenRule).toContain('--radius-md: 14px');
     expect(lightTokenRule).toContain('--radius-lg: 16px');
     expect(lightTokenRule).toContain('--radius-xl: 20px');
     expect(lightTokenRule).toContain('--shadow-card: 0 10px 28px');
-    expect(darkTokenRule).toContain('--color-nav-current-rail: #FF7A70');
-    expect(darkTokenRule).toContain('--color-segmented-current-bg: #3A2528');
+    expect(darkTokenRule).toContain('--color-nav-current-rail: #F2C94C');
+    expect(darkTokenRule).toContain('--color-segmented-current-bg: #172E4D');
     expect(cssRule('.ds-app-shell')).toContain('background: var(--color-workspace-bg)');
     expect(cssRule('.ds-sidebar')).toContain('background: var(--color-sidebar-bg)');
     expect(currentNavRule).toContain('background: var(--color-nav-current-bg)');
@@ -1710,7 +1710,10 @@ describe('design-system foundation', () => {
     chooseSelectOption('状态', '待确认');
     expect(screen.queryByRole('button', { name: '重置' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('表格关键词搜索')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '打开表格搜索' }));
+    const quickSearchButton = screen.getByRole('button', { name: '打开表格搜索' });
+    expect(quickSearchButton.closest('.ds-table-toolbar')).toBeInTheDocument();
+    expect(quickSearchButton.closest('.ds-table-control-bar')).not.toBeInTheDocument();
+    fireEvent.click(quickSearchButton);
     fireEvent.change(screen.getByLabelText('表格关键词搜索'), { target: { value: '报价' } });
 
     expect(screen.queryByText('报价 A')).not.toBeInTheDocument();
@@ -1719,7 +1722,7 @@ describe('design-system foundation', () => {
     expect(onFilteredRowsChange).toHaveBeenLastCalledWith([{ id: '3', name: '报价 C', channel: '抖音', status: '待确认' }]);
   });
 
-  it('keeps a quick-search-only table control compact instead of stretching it across the card', () => {
+  it('keeps a quick-search-only control inside the record toolbar instead of creating a full-width row', () => {
     const { container } = render(
       <DataTable
         columns={[{ key: 'name', title: '名称' }]}
@@ -1729,7 +1732,8 @@ describe('design-system foundation', () => {
       />
     );
 
-    expect(container.querySelector('.ds-table-control-bar')).toHaveClass('ds-table-control-bar--compact');
+    expect(container.querySelector('.ds-table-control-bar')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '打开表格搜索' }).closest('.ds-table-toolbar')).toBeInTheDocument();
   });
 
   it('does not render an empty control bar before table filters are used', () => {
@@ -2450,14 +2454,17 @@ describe('design-system foundation', () => {
   });
 
   it('keeps the DataTable column drag grip compact and visibly draggable', () => {
+    const dragStyles = readFileSync('src/design-system/components/DataTable/DataTable.css', 'utf8');
     const dragHandleRule = cssRule('.ds-table-column-reorder-handle', 'src/design-system/components/DataTable/DataTable.css');
-    const activeDragHandleRule = cssRule(".ds-table-column-reorder-handle[data-dragging='true']", 'src/design-system/components/DataTable/DataTable.css');
 
     expect(dragHandleRule).toContain('cursor: grab');
     expect(dragHandleRule).toContain('width: var(--space-6)');
     expect(dragHandleRule).toContain('height: var(--space-7)');
-    expect(activeDragHandleRule).toContain('cursor: grabbing');
-    expect(activeDragHandleRule).toContain('color: var(--color-brand-primary)');
+    expect(dragHandleRule).toContain('opacity: 0');
+    expect(dragHandleRule).toContain('pointer-events: none');
+    expect(dragStyles).toMatch(/\.ds-table-column-reorder-handle\[data-dragging='true'\]\s*\{[^}]*color: var\(--color-brand-primary\);[^}]*cursor: grabbing;/);
+    expect(cssRule(".ds-table-freeze-button")).toContain('opacity: 0');
+    expect(cssRule(".ds-table-freeze-button[data-active='true']")).toContain('opacity: 1');
   });
 
   it('lets the product list table scroll without clipping page-bottom content', () => {

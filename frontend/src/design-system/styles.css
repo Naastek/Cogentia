@@ -1173,8 +1173,9 @@ button:disabled {
   color: var(--color-text-tertiary);
   cursor: pointer;
   flex: none;
-  opacity: 0.68;
+  opacity: 0;
   padding: 0;
+  pointer-events: none;
   transition: background-color var(--motion-duration-fast) var(--motion-easing-standard), color var(--motion-duration-fast) var(--motion-easing-standard), opacity var(--motion-duration-fast) var(--motion-easing-standard);
 }
 
@@ -1197,6 +1198,20 @@ button:disabled {
   background: transparent;
   color: var(--color-text-link);
   opacity: 1;
+  pointer-events: auto;
+}
+
+.ds-table th:hover .ds-table-freeze-button,
+.ds-table th:focus-within .ds-table-freeze-button {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: none) {
+  .ds-table-freeze-button {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
 .ds-table-filter-layer {

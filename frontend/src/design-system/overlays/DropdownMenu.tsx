@@ -12,7 +12,7 @@ import {
   type RefObject
 } from 'react';
 import { FloatingLayer } from './FloatingLayer';
-import type { FloatingPlacement } from './useFloatingLayer';
+import type { FloatingAnchorPoint, FloatingPlacement } from './useFloatingLayer';
 
 type TriggerProps = {
   'aria-controls'?: string;
@@ -25,6 +25,8 @@ type TriggerProps = {
 
 export type DropdownMenuProps = {
   anchorRef?: RefObject<HTMLElement | null>;
+  /** Pointer coordinates for contextual menus. Keyboard activation still falls back to anchorRef. */
+  anchorPoint?: FloatingAnchorPoint;
   ariaLabel?: string;
   children: ReactNode;
   className?: string;
@@ -66,6 +68,7 @@ function mergeRefs<T>(...refs: Array<Ref<T> | undefined>) {
 
 export function DropdownMenu({
   anchorRef: externalAnchorRef,
+  anchorPoint,
   ariaLabel,
   children,
   className,
@@ -209,6 +212,7 @@ export function DropdownMenu({
       {enhancedTrigger}
       <FloatingLayer
         anchorRef={anchorRef}
+        anchorPoint={anchorPoint}
         aria-label={ariaLabel}
         aria-orientation="vertical"
         className={className}

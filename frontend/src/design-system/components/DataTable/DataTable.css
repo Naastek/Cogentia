@@ -10,7 +10,20 @@
   color: var(--color-text-tertiary);
   cursor: grab;
   flex: none;
+  opacity: 0;
   padding: 0;
+  pointer-events: none;
+  transition:
+    background-color var(--motion-duration-fast) var(--motion-easing-standard),
+    color var(--motion-duration-fast) var(--motion-easing-standard),
+    opacity var(--motion-duration-fast) var(--motion-easing-standard);
+}
+
+.ds-table th:hover .ds-table-column-reorder-handle,
+.ds-table th:focus-within .ds-table-column-reorder-handle,
+.ds-table-column-reorder-handle[data-dragging='true'] {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .ds-table-column-reorder-handle:hover,
@@ -28,6 +41,13 @@
   background: var(--color-brand-primary-subtle);
   color: var(--color-brand-primary);
   cursor: grabbing;
+}
+
+@media (hover: none) {
+  .ds-table-column-reorder-handle {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
 .ds-table [data-column-dragging='true'] {

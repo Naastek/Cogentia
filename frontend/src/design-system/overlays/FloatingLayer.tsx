@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, type HTMLAttributes, type ReactNode, type RefObject } from 'react';
 import { Portal } from './Portal';
 import { Presence } from './Presence';
-import { useFloatingLayer, type FloatingPlacement } from './useFloatingLayer';
+import { useFloatingLayer, type FloatingAnchorPoint, type FloatingPlacement } from './useFloatingLayer';
 
 export type FloatingLayerProps = Omit<HTMLAttributes<HTMLDivElement>, 'children'> & {
   anchorRef: RefObject<HTMLElement | null>;
+  anchorPoint?: FloatingAnchorPoint;
   children: ReactNode;
   contentClassName?: string;
   contentRef?: RefObject<HTMLDivElement | null>;
@@ -29,6 +30,7 @@ function assignRef<T>(ref: RefObject<T | null> | undefined, value: T | null) {
 
 export function FloatingLayer({
   anchorRef,
+  anchorPoint,
   children,
   className,
   closeOnEscape = true,
@@ -45,6 +47,7 @@ export function FloatingLayer({
   const localContentRef = useRef<HTMLDivElement>(null);
   const { dataPlacement, floatingStyle, updatePosition } = useFloatingLayer({
     anchorRef,
+    anchorPoint,
     contentRef: localContentRef,
     enabled: open,
     offset,

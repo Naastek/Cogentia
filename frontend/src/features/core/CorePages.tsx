@@ -2285,6 +2285,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
   const [warehouseInventorySettingsTarget, setWarehouseInventorySettingsTarget] = useState<WarehouseRecord | null>(null);
   const [warehouseShopMappingTarget, setWarehouseShopMappingTarget] = useState<WarehouseRecord | null>(null);
   const [warehouseActionTarget, setWarehouseActionTarget] = useState<WarehouseRecord | null>(null);
+  const [warehouseActionPoint, setWarehouseActionPoint] = useState<{ x: number; y: number }>();
   const warehouseActionAnchorRef = useRef<HTMLElement | null>(null);
   const [cutoffDate, setCutoffDate] = useState(() => todayDateInputValue());
   const [snapshotRows, setSnapshotRows] = useState<ProductTableRow[]>([]);
@@ -2415,7 +2416,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
     const id = String(warehouse.id);
     setSelectedManagedWarehouseId(id);
     setWarehouseProductsLoading(true);
-    setWarehouseMessage(`正在加载 ${warehouse.name} 的产品清单...`);
+    setWarehouseMessage(null);
     try {
       const response = await listWarehouseProducts(id);
       setWarehouseProducts(
@@ -2432,10 +2433,10 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
           shippingCodesText: Array.isArray(row.shippingCodes) && row.shippingCodes.length > 0 ? row.shippingCodes.join('、') : ''
         }))
       );
-      setWarehouseMessage(`${warehouse.name} 产品清单已加载。`);
+      notification.success(`${warehouse.name} 产品清单已加载。`);
     } catch (error) {
       setWarehouseProducts([]);
-      setWarehouseMessage(`仓库产品清单加载失败：${getApiErrorMessage(error, '请检查权限。')}`);
+      notification.error(`仓库产品清单加载失败：${getApiErrorMessage(error, '请检查权限。')}`);
     } finally {
       setWarehouseProductsLoading(false);
     }
@@ -2490,7 +2491,8 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
           : await createWarehouse(payload);
       await reloadWarehouses();
       setWarehouseFormMode(null);
-      setWarehouseMessage(`${response.data.name} 已保存。`);
+      setWarehouseMessage(null);
+      notification.success(`${response.data.name} 已保存。`);
     } catch (error) {
       setWarehouseMessage(warehouseErrorMessage(error));
     } finally {
@@ -2509,9 +2511,9 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
       setShowArchivedWarehouses(true);
       setWarehouses(warehousesResponse.data);
       setWarehouseArchiveTarget(null);
-      setWarehouseMessage(`${response.data.name} 已归档，不会被物理删除。`);
+      notification.success(`${response.data.name} 已归档，不会被物理删除。`);
     } catch (error) {
-      setWarehouseMessage(warehouseErrorMessage(error));
+      notification.error(warehouseErrorMessage(error));
     } finally {
       setWarehouseSaving(false);
     }
@@ -2726,7 +2728,6 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
               <span>显示已归档</span>
             </label>
             {canManageInventory ? <Button onClick={openCreateWarehouse} variant="primary">新增仓库</Button> : null}
-            {warehouseMessage ? <FeedbackNotice tone={feedbackToneForText(warehouseMessage)}>{warehouseMessage}</FeedbackNotice> : null}
           </div>
         }
         title="仓库管理"
@@ -2751,6 +2752,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
           fit="content"
           onRowClick={(row, event) => {
             warehouseActionAnchorRef.current = event.currentTarget;
+            setWarehouseActionPoint('clientX' in event && event.clientX > 0 ? { x: event.clientX, y: event.clientY } : undefined);
             setWarehouseActionTarget(row);
           }}
           onSortChange={setWarehouseSort}
@@ -2768,6 +2770,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
       {warehouseActionTarget ? (
         <DropdownMenu
           anchorRef={warehouseActionAnchorRef}
+          anchorPoint={warehouseActionPoint}
           ariaLabel={`${warehouseActionTarget.name} 仓库操作`}
           className="core-page__row-action-menu"
           closeOnViewportChange
@@ -2914,7 +2917,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
         onSaved={(savedWarehouse) => {
           setWarehouses((current) => current.map((warehouse) => warehouse.id === savedWarehouse.id ? savedWarehouse : warehouse));
           setWarehouseImportSettingsTarget(null);
-          setWarehouseMessage(`${savedWarehouse.name} 的出库导入设置已保存。`);
+          notification.success(`${savedWarehouse.name} 的出库导入设置已保存。`);
         }}
         warehouse={warehouseImportSettingsTarget}
       />
@@ -2924,14 +2927,14 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
         onSaved={(savedWarehouse) => {
           setWarehouses((current) => current.map((warehouse) => warehouse.id === savedWarehouse.id ? savedWarehouse : warehouse));
           setWarehouseInventorySettingsTarget(null);
-          setWarehouseMessage(`${savedWarehouse.name} 的库存导入设置已保存。`);
+          notification.success(`${savedWarehouse.name} 的库存导入设置已保存。`);
         }}
         warehouse={warehouseInventorySettingsTarget}
       />
       <WarehouseShopMappingModal
         canManage={canManageInventory && warehouseStatusLabel(warehouseShopMappingTarget?.status ?? '') !== '已归档'}
         onClose={() => setWarehouseShopMappingTarget(null)}
-        onSaved={(savedCount) => setWarehouseMessage(`${warehouseShopMappingTarget?.name ?? '仓库'} 已保存 ${savedCount} 个店铺字段匹配。`)}
+        onSaved={(savedCount) => notification.success(`${warehouseShopMappingTarget?.name ?? '仓库'} 已保存 ${savedCount} 个店铺字段匹配。`)}
         readOnlyReason={warehouseStatusLabel(warehouseShopMappingTarget?.status ?? '') === '已归档' ? '仓库已归档，仅可查看历史店铺字段匹配。' : undefined}
         warehouse={warehouseShopMappingTarget}
       />

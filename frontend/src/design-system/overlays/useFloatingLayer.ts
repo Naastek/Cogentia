@@ -16,10 +16,16 @@ export type FloatingPlacement =
 
 export type UseFloatingLayerOptions = {
   anchorRef: RefObject<HTMLElement | null>;
+  anchorPoint?: FloatingAnchorPoint;
   contentRef: RefObject<HTMLElement | null>;
   enabled: boolean;
   offset?: number;
   placement?: FloatingPlacement;
+};
+
+export type FloatingAnchorPoint = {
+  x: number;
+  y: number;
 };
 
 type FloatingPosition = {
@@ -129,6 +135,7 @@ function calculatePosition(
 
 export function useFloatingLayer({
   anchorRef,
+  anchorPoint,
   contentRef,
   enabled,
   offset = 8,
@@ -140,14 +147,16 @@ export function useFloatingLayer({
   }));
 
   const updatePosition = useCallback(() => {
-    const anchor = anchorRef.current;
     const content = contentRef.current;
-    if (!anchor || !content || typeof window === 'undefined') {
+    if ((!anchorRef.current && !anchorPoint) || !content || typeof window === 'undefined') {
       return;
     }
 
-    setPosition(calculatePosition(anchor.getBoundingClientRect(), content.getBoundingClientRect(), placement, offset));
-  }, [anchorRef, contentRef, offset, placement]);
+    const anchorRect = anchorPoint
+      ? new DOMRect(anchorPoint.x, anchorPoint.y, 0, 0)
+      : anchorRef.current!.getBoundingClientRect();
+    setPosition(calculatePosition(anchorRect, content.getBoundingClientRect(), placement, offset));
+  }, [anchorPoint, anchorRef, contentRef, offset, placement]);
 
   useLayoutEffect(() => {
     if (!enabled || typeof window === 'undefined') {

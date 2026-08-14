@@ -1690,18 +1690,50 @@ export function DataTable<T extends Record<string, unknown>>({
   }
 
   const hasNoSourceRows = rows.length === 0 && activeFilterChips.length === 0;
-  const showControlBar = quickSearch || sortSummaryVisible || activeFilterChips.length > 0 || filterMode === 'apply';
-  const compactControlBar = Boolean(quickSearch && !sortSummaryVisible && activeFilterChips.length === 0 && filterMode !== 'apply');
+  const showControlBar = sortSummaryVisible || activeFilterChips.length > 0 || filterMode === 'apply';
   if (hasNoSourceRows && !tablePreferences.canWrite) {
     return <EmptyState title={emptyState?.title ?? '暂无数据'} description={emptyState?.description} action={emptyState?.action} />;
   }
 
   const selectedKeys = selection?.selectedKeys ?? [];
+  const quickSearchControl = quickSearch ? (
+    <div className="ds-table-quick-search" ref={quickSearchRef}>
+      <button
+        aria-expanded={quickSearchOpen}
+        aria-label={quickSearchOpen ? '收起表格搜索' : hasQuickSearchValue ? '打开表格搜索，已搜索' : '打开表格搜索'}
+        className="ds-table-quick-search__trigger"
+        data-active={quickSearchOpen || hasQuickSearchValue || undefined}
+        onClick={() => setQuickSearchOpen((current) => !current)}
+        title="搜索"
+        type="button"
+      >
+        <Search aria-hidden size={15} strokeWidth={2.2} />
+      </button>
+      {quickSearchOpen ? (
+        <label className="ds-table-quick-search__panel">
+          <Search aria-hidden className="ds-table-quick-search__icon" size={15} />
+          <input
+            aria-label="表格关键词搜索"
+            className="ds-input"
+            onChange={(event) => updateFilterItem('keyword', event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                setQuickSearchOpen(false);
+              }
+            }}
+            placeholder="搜索"
+            ref={quickSearchInputRef}
+            value={String(controlFilterValue.keyword ?? '')}
+          />
+        </label>
+      ) : null}
+    </div>
+  ) : null;
 
   return (
     <div className="ds-data-table">
       {hasFilters && showControlBar ? (
-        <div className={`ds-table-control-bar${compactControlBar ? ' ds-table-control-bar--compact' : ''}`}>
+        <div className="ds-table-control-bar">
           <div className="ds-table-control-main">
             {sortSummaryVisible || activeFilterChips.length > 0 ? (
             <div className="ds-table-control-summary" aria-label="表格筛选摘要">
@@ -1901,39 +1933,6 @@ export function DataTable<T extends Record<string, unknown>>({
             ) : null}
           </div>
           <div className="ds-table-control-actions">
-            {quickSearch ? (
-              <div className="ds-table-quick-search" ref={quickSearchRef}>
-                <button
-                  aria-expanded={quickSearchOpen}
-                  aria-label={quickSearchOpen ? '收起表格搜索' : hasQuickSearchValue ? '打开表格搜索，已搜索' : '打开表格搜索'}
-                  className="ds-table-quick-search__trigger"
-                  data-active={quickSearchOpen || hasQuickSearchValue || undefined}
-                  onClick={() => setQuickSearchOpen((current) => !current)}
-                  title="搜索"
-                  type="button"
-                >
-                  <Search aria-hidden size={15} strokeWidth={2.2} />
-                </button>
-                {quickSearchOpen ? (
-                  <label className="ds-table-quick-search__panel">
-                    <Search aria-hidden className="ds-table-quick-search__icon" size={15} />
-                    <input
-                      aria-label="表格关键词搜索"
-                      className="ds-input"
-                      onChange={(event) => updateFilterItem('keyword', event.target.value)}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Escape') {
-                          setQuickSearchOpen(false);
-                        }
-                      }}
-                      placeholder="搜索"
-                      ref={quickSearchInputRef}
-                      value={String(controlFilterValue.keyword ?? '')}
-                    />
-                  </label>
-                ) : null}
-              </div>
-            ) : null}
             {filterMode === 'apply' ? (
               <button className="ds-button ds-button--primary" onClick={applyFilterDraft} type="button">
                 应用
@@ -1943,10 +1942,11 @@ export function DataTable<T extends Record<string, unknown>>({
         </div>
       ) : null}
       <div className={`ds-table-shell ds-table-density-${density}`} ref={tableShellRef}>
-        {toolbar || tablePreferences.canWrite ? (
+        {toolbar || tablePreferences.canWrite || quickSearch ? (
           <div className="ds-table-toolbar">
             <span className="ds-value ds-value--muted">{visibleRows.length} 条记录</span>
             <div className="ds-table-toolbar__actions">
+              {quickSearchControl}
               {toolbar?.accessory}
               {tablePreferences.canWrite ? (
                 <>

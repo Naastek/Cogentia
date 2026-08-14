@@ -98,6 +98,18 @@ function ExternalAnchorMenuHarness() {
   );
 }
 
+function PointerAnchoredMenuHarness() {
+  const anchorRef = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <button ref={anchorRef} type="button">行</button>
+      <DropdownMenu anchorPoint={{ x: 40, y: 50 }} anchorRef={anchorRef} ariaLabel="鼠标位置选单" open>
+        <button role="menuitem" type="button">查看</button>
+      </DropdownMenu>
+    </>
+  );
+}
+
 describe('design-system floating layers', () => {
   it('gives dropdown menus a controlled trigger and complete roving menu keyboard behavior', async () => {
     render(<MenuHarness />);
@@ -194,6 +206,23 @@ describe('design-system floating layers', () => {
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getAllByRole('button')).toHaveLength(1);
     await waitFor(() => expect(screen.getByRole('menuitem', { name: '查看' })).toHaveFocus());
+  });
+
+  it('positions contextual menus from the pointer while retaining a focus-return anchor', async () => {
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('ds-floating-layer')
+        ? new DOMRect(0, 0, 120, 80)
+        : new DOMRect(300, 300, 200, 40);
+    });
+
+    try {
+      render(<PointerAnchoredMenuHarness />);
+      const menu = screen.getByRole('menu', { name: '鼠标位置选单' });
+      await waitFor(() => expect(menu.style.left).toBe('40px'));
+      expect(menu.style.top).toBe('58px');
+    } finally {
+      rectSpy.mockRestore();
+    }
   });
 
   it('flips, clamps, and repositions layers from viewport changes', () => {
