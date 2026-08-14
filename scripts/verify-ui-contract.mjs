@@ -15,6 +15,17 @@ const tableAllowances = new Map([
     }
   ]
 ]);
+const pageLocalOperationFeedbackAllowances = new Map([
+  ['frontend/src/business-components/GoodsCorrectionWorkspace/Component.tsx', 1],
+  ['frontend/src/features/core/CorePages.tsx', 6],
+  ['frontend/src/features/core/FactoryInventoryPanel.tsx', 1],
+  ['frontend/src/features/core/WarehouseInventoryImportModal.tsx', 1],
+  ['frontend/src/features/inventory/OutboundImportPage.tsx', 1],
+  ['frontend/src/features/inventory/RegionCorrectionDrawer.tsx', 1],
+  ['frontend/src/features/product/ProductCreationRequestsPanel.tsx', 1],
+  ['frontend/src/features/product/ProductDetailPage.tsx', 4],
+  ['frontend/src/features/sales-ops/SalesAttributionPage.tsx', 1]
+]);
 
 function slash(value) {
   return value.split(path.sep).join('/');
@@ -426,6 +437,31 @@ export async function scanUiContract({ root }) {  const files = (await listFiles
       }
     }
 
+    const pageLocalOperationFeedback = matches(
+      source,
+      /<FeedbackNotice\b[^>]*>\s*\{(?:message|pageMessage)\}\s*<\/FeedbackNotice>/g
+    );
+    if (pageLocalOperationFeedback.length > 0) {
+      const allowance = pageLocalOperationFeedbackAllowances.get(relativePath) ?? 0;
+      if (allowance > 0) {
+        trackedDebt.push({
+          file: relativePath,
+          count: Math.min(pageLocalOperationFeedback.length, allowance),
+          maximum: allowance,
+          reason: 'Legacy mixed-purpose message state must be separated into notification, acknowledgement, or a named persistent condition.',
+          rule: 'page-local-operation-feedback'
+        });
+      }
+      for (const match of pageLocalOperationFeedback.slice(allowance)) {
+        violations.push({
+          file: relativePath,
+          line: lineNumber(source, match.index ?? 0),
+          message: 'Do not render generic operation message state through FeedbackNotice. Use notification for brief results, acknowledgement for must-read outcomes, or a specifically named persistent condition for inline recovery.',
+          rule: 'page-local-operation-feedback'
+        });
+      }
+    }
+
     const rawTables = matches(source, /<table(?:\s|>)/g);
     if (rawTables.length === 0) {
       continue;
@@ -464,7 +500,7 @@ function print(result) {
   }
 
   console.log(
-    `UI contract verification passed: ${result.filesScanned} production frontend files, ${result.trackedDebt.length} bounded specialized-grid allowance(s).`
+    `UI contract verification passed: ${result.filesScanned} production frontend files, ${result.trackedDebt.length} bounded debt allowance(s).`
   );
 }
 

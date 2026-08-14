@@ -1,4 +1,12 @@
-import { useCallback, useMemo, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
+import { AcknowledgementDialog } from './AcknowledgementDialog';
+import {
+  dismissAcknowledgement,
+  getAcknowledgements,
+  removeAcknowledgement,
+  subscribeAcknowledgements,
+  type AcknowledgementRecord
+} from './AcknowledgementStore';
 import {
   dismissAllNotifications,
   dismissNotification,
@@ -12,6 +20,8 @@ import {
 import { NotificationContext, type NotificationContextValue } from './NotificationContext';
 import { Portal } from './Portal';
 import { Toast } from './Toast';
+import { MOTION_PRESETS } from './motion';
+import { useReducedMotion } from './useReducedMotion';
 
 const notificationContextValue: NotificationContextValue = {
   notify,
@@ -41,8 +51,33 @@ function NotificationItem({ item }: { item: NotificationRecord }) {
   );
 }
 
+function AcknowledgementItem({ item }: { item: AcknowledgementRecord }) {
+  const reducedMotion = useReducedMotion();
+  useEffect(() => {
+    if (item.open) return undefined;
+    const timer = window.setTimeout(
+      () => removeAcknowledgement(item.id),
+      reducedMotion ? 0 : MOTION_PRESETS.overlay.exit
+    );
+    return () => window.clearTimeout(timer);
+  }, [item.id, item.open, reducedMotion]);
+
+  return (
+    <AcknowledgementDialog
+      confirmLabel={item.confirmLabel}
+      message={item.message}
+      onClose={() => dismissAcknowledgement(item.id, 'close')}
+      onConfirm={() => dismissAcknowledgement(item.id, 'confirm')}
+      open={item.open}
+      title={item.title ?? '请知悉'}
+      tone={item.tone}
+    />
+  );
+}
+
 export function NotificationProvider({ children }: { children: ReactNode }) {
   const notifications = useSyncExternalStore(subscribeNotifications, getNotifications, getNotifications);
+  const acknowledgements = useSyncExternalStore(subscribeAcknowledgements, getAcknowledgements, getAcknowledgements);
   const value = useMemo(() => notificationContextValue, []);
 
   return (
@@ -50,11 +85,12 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       {children}
       <Portal>
         <div aria-label="通知" className="ds-toast-region">
-          {notifications.map((item) => (
+          {[...notifications].reverse().map((item) => (
             <NotificationItem item={item} key={item.id} />
           ))}
         </div>
       </Portal>
+      {acknowledgements[0] ? <AcknowledgementItem item={acknowledgements[0]} /> : null}
     </NotificationContext.Provider>
   );
 }

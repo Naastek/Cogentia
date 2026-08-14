@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Button, DataTable, ErrorState, FeedbackNotice, LoadingState, Modal, Select, StatusBadge } from '@ds';
+import { acknowledgement, Button, DataTable, ErrorState, FeedbackNotice, LoadingState, Modal, Select, StatusBadge } from '@ds';
 import type { Column } from '@ds';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import {
@@ -14,7 +14,6 @@ import type { WarehouseRecord } from '../../api/services/inventory';
 type Props = {
   canManage: boolean;
   onClose: () => void;
-  onSaved: (savedCount: number) => void;
   readOnlyReason?: string;
   warehouse: WarehouseRecord | null;
 };
@@ -29,14 +28,13 @@ function seenDate(value: string | null) {
   return value ? value.slice(0, 10) : '历史匹配保留';
 }
 
-export function WarehouseShopMappingModal({ canManage, onClose, onSaved, readOnlyReason, warehouse }: Props) {
+export function WarehouseShopMappingModal({ canManage, onClose, readOnlyReason, warehouse }: Props) {
   const [rows, setRows] = useState<WarehouseShopFieldValueRecord[]>([]);
   const [shops, setShops] = useState<PlatformShopRecord[]>([]);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
 
   const shopOptions = useMemo(() => activeShopOptions(shops), [shops]);
   const dirtyRows = useMemo(() => rows.filter((row) => {
@@ -50,13 +48,11 @@ export function WarehouseShopMappingModal({ canManage, onClose, onSaved, readOnl
       setShops([]);
       setDrafts({});
       setError(null);
-      setMessage(null);
       return undefined;
     }
     let active = true;
     setLoading(true);
     setError(null);
-    setMessage(null);
     void Promise.all([listWarehouseShopFieldValues(warehouse.id), listPlatformShops()])
       .then(([fieldValuesResponse, shopsResponse]) => {
         if (!active) return;
@@ -78,7 +74,6 @@ export function WarehouseShopMappingModal({ canManage, onClose, onSaved, readOnl
   async function save() {
     if (!warehouse || dirtyRows.length === 0) return;
     setSaving(true);
-    setMessage(null);
     try {
       const response = await saveWarehouseShopFieldMappings(warehouse.id, dirtyRows.map((row) => ({
         sourceShopValue: row.sourceShopValue,
@@ -86,10 +81,15 @@ export function WarehouseShopMappingModal({ canManage, onClose, onSaved, readOnl
       })));
       setRows(response.data);
       setDrafts(Object.fromEntries(response.data.map((row) => [row.normalizedSourceShopValue, row.shopId ?? ''])));
-      setMessage(`已保存 ${dirtyRows.length} 个店铺字段匹配。`);
-      onSaved(dirtyRows.length);
+      acknowledgement.success(`已保存 ${dirtyRows.length} 个店铺字段匹配。`, {
+        dedupeKey: `warehouse-shop-mappings-saved:${warehouse.id}`,
+        title: '店铺字段匹配已保存'
+      });
     } catch (saveError) {
-      setMessage(getApiErrorMessage(saveError, '店铺字段匹配保存失败，请刷新后重试。'));
+      acknowledgement.error(getApiErrorMessage(saveError, '店铺字段匹配保存失败，请刷新后重试。'), {
+        dedupeKey: `warehouse-shop-mappings-save-error:${warehouse.id}`,
+        title: '店铺字段匹配未能保存'
+      });
     } finally {
       setSaving(false);
     }
@@ -134,7 +134,6 @@ export function WarehouseShopMappingModal({ canManage, onClose, onSaved, readOnl
           disabled={!canManage || saving || shopOptions.length === 0}
           onValueChange={(shopId) => {
             setDrafts((current) => ({ ...current, [row.normalizedSourceShopValue]: shopId }));
-            setMessage(null);
           }}
           options={shopOptions}
           placeholder="选择对应店铺"
@@ -181,7 +180,6 @@ export function WarehouseShopMappingModal({ canManage, onClose, onSaved, readOnl
                 toolbar={{ densityToggle: true }}
               />
             ) : null}
-            {message ? <FeedbackNotice tone={message.startsWith('已保存') ? 'success' : 'error'}>{message}</FeedbackNotice> : null}
             {!canManage ? <FeedbackNotice tone="info">{readOnlyReason ?? '当前账号可以查看历史字段，但没有仓库管理权限，不能修改匹配。'}</FeedbackNotice> : null}
           </div>
           <div className="core-page__modal-footer">

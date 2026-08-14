@@ -2917,7 +2917,6 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
         onSaved={(savedWarehouse) => {
           setWarehouses((current) => current.map((warehouse) => warehouse.id === savedWarehouse.id ? savedWarehouse : warehouse));
           setWarehouseImportSettingsTarget(null);
-          notification.success(`${savedWarehouse.name} 的出库导入设置已保存。`);
         }}
         warehouse={warehouseImportSettingsTarget}
       />
@@ -2927,14 +2926,12 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
         onSaved={(savedWarehouse) => {
           setWarehouses((current) => current.map((warehouse) => warehouse.id === savedWarehouse.id ? savedWarehouse : warehouse));
           setWarehouseInventorySettingsTarget(null);
-          notification.success(`${savedWarehouse.name} 的库存导入设置已保存。`);
         }}
         warehouse={warehouseInventorySettingsTarget}
       />
       <WarehouseShopMappingModal
         canManage={canManageInventory && warehouseStatusLabel(warehouseShopMappingTarget?.status ?? '') !== '已归档'}
         onClose={() => setWarehouseShopMappingTarget(null)}
-        onSaved={(savedCount) => notification.success(`${warehouseShopMappingTarget?.name ?? '仓库'} 已保存 ${savedCount} 个店铺字段匹配。`)}
         readOnlyReason={warehouseStatusLabel(warehouseShopMappingTarget?.status ?? '') === '已归档' ? '仓库已归档，仅可查看历史店铺字段匹配。' : undefined}
         warehouse={warehouseShopMappingTarget}
       />

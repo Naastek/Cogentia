@@ -29,7 +29,7 @@ function settlementMonthValue(row: Record<string, unknown>, fallback: string) {
     return isValidSettlementMonth(month) ? month : '';
 }
 export class WorkflowError extends Error {
-    constructor(public readonly statusCode: number, public readonly code: string, public readonly publicMessage: string) {
+    constructor(public readonly statusCode: number, public readonly code: string, public readonly publicMessage: string, public readonly details?: unknown) {
         super(publicMessage);
     }
 }

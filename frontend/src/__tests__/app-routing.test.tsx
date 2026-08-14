@@ -6,6 +6,7 @@ import { appNavCenters, matchRoute, routeDefinitions } from '../app/routes';
 import { tablePreferenceAdapter } from '../app/tablePreferenceAdapter';
 import { clearApiAuthToken, getStoredAuthToken, setApiAuthToken } from '../api/services/auth';
 import { configureApiClient } from '../api/client';
+import { NotificationProvider } from '../design-system';
 import { TablePreferenceProvider } from '../design-system/components/DataTable';
 import { InventoryFulfillmentPage, MonthClosePage, PlatformBrandPage, SkuChannelPage } from '../features/core/CorePages';
 import { setRuntimePermissions, setRuntimeUser } from '../lib/permission';
@@ -2819,7 +2820,11 @@ describe('app routing', () => {
       return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
     }) as typeof fetch;
 
-    render(<InventoryFulfillmentPage route={route} />);
+    render(
+      <NotificationProvider>
+        <InventoryFulfillmentPage route={route} />
+      </NotificationProvider>
+    );
 
     await screen.findByText('库存状态总览');
     expect(screen.getByRole('tab', { name: '库存概览' })).toBeInTheDocument();
@@ -2849,7 +2854,9 @@ describe('app routing', () => {
       url: 'http://127.0.0.1:8787/api/inventory/warehouses/WH-AH-CZ/shop-field-mappings',
       body: { assignments: [{ sourceShopValue: '润佳旗舰店-库存字段', shopId: 'SHOP-DY-FZGH' }] }
     }));
-    expect(await within(shopMappingDialog).findByText('已保存 1 个店铺字段匹配。')).toBeInTheDocument();
+    const savedAcknowledgement = await screen.findByRole('alertdialog', { name: '店铺字段匹配已保存' });
+    expect(savedAcknowledgement).toHaveTextContent('已保存 1 个店铺字段匹配。');
+    fireEvent.click(within(savedAcknowledgement).getByRole('button', { name: '知道了' }));
     fireEvent.click(within(shopMappingDialog).getByRole('button', { name: '关闭' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '滁州润佳 · 店铺字段匹配' })).not.toBeInTheDocument());
 
@@ -2925,7 +2932,7 @@ describe('app routing', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: '店铺匹配' }));
     const archivedMappingDialog = await screen.findByRole('dialog', { name: '安徽滁州润佳 · 店铺字段匹配' });
     expect(within(archivedMappingDialog).getByText('仓库已归档，仅可查看历史店铺字段匹配。')).toBeInTheDocument();
-    expect(within(archivedMappingDialog).getByRole('combobox', { name: '润佳旗舰店-库存字段 对应系统店铺' })).toBeDisabled();
+    expect(await within(archivedMappingDialog).findByRole('combobox', { name: '润佳旗舰店-库存字段 对应系统店铺' })).toBeDisabled();
     expect(within(archivedMappingDialog).queryByRole('button', { name: /保存匹配/ })).not.toBeInTheDocument();
   });
 

@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NotificationProvider } from '../overlays/NotificationProvider';
+import { acknowledgement, resetAcknowledgementsForTests } from '../overlays/AcknowledgementStore';
 import { getNotifications, notification, notify, resetNotificationsForTests } from '../overlays/NotificationStore';
 import { useNotification } from '../overlays/useNotification';
 import { FeedbackNotice } from '../components/FeedbackNotice';
@@ -8,6 +10,7 @@ import { FeedbackNotice } from '../components/FeedbackNotice';
 afterEach(() => {
   vi.useRealTimers();
   act(() => resetNotificationsForTests());
+  act(() => resetAcknowledgementsForTests());
 });
 
 function NotificationTrigger() {
@@ -23,6 +26,84 @@ function NotificationTrigger() {
 }
 
 describe('unified feedback notifications', () => {
+  it('anchors the transient notification stack to the top-right viewport edge', () => {
+    const styles = readFileSync(`${process.cwd()}/src/design-system/styles.css`, 'utf8');
+    const regionRule = styles.match(/\.ds-toast-region\s*\{[^}]+\}/)?.[0] ?? '';
+    expect(regionRule).toContain('top: var(--space-5);');
+    expect(regionRule).toContain('right: var(--space-5);');
+    expect(regionRule).not.toContain('left: 50%');
+  });
+
+  it('keeps acknowledgement feedback centered until the user confirms it', () => {
+    vi.useFakeTimers();
+    const onAcknowledge = vi.fn();
+    render(<NotificationProvider>{null}</NotificationProvider>);
+
+    act(() => {
+      acknowledgement.warning('覆盖后旧模板不再用于后续导入。', {
+        onAcknowledge,
+        title: '模板将被覆盖'
+      });
+    });
+
+    const dialog = screen.getByRole('alertdialog', { name: '模板将被覆盖' });
+    expect(dialog).toHaveTextContent('覆盖后旧模板不再用于后续导入。');
+    const descriptionId = dialog.getAttribute('aria-describedby');
+    expect(descriptionId).toBeTruthy();
+    expect(document.getElementById(descriptionId!)).toHaveTextContent('覆盖后旧模板不再用于后续导入。');
+    expect(screen.getByRole('button', { name: '知道了' })).toHaveFocus();
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(dialog).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '知道了' }));
+    expect(onAcknowledge).toHaveBeenCalledWith('confirm');
+    expect(dialog).toHaveAttribute('data-state', 'closing');
+    act(() => vi.advanceTimersByTime(200));
+    expect(screen.queryByRole('alertdialog', { name: '模板将被覆盖' })).not.toBeInTheDocument();
+  });
+
+  it('keeps acknowledgement layers above interactive transient notifications', () => {
+    const styles = readFileSync(`${process.cwd()}/src/design-system/styles.css`, 'utf8');
+    expect(styles).toContain('.ds-overlay-layer--acknowledgement > .ds-overlay-backdrop');
+    expect(styles).toContain('z-index: calc(var(--z-toast) + 10 + var(--overlay-stack-offset, 0));');
+    expect(styles).toContain('.ds-overlay-layer--acknowledgement > .ds-overlay-surface');
+    expect(styles).toContain('z-index: calc(var(--z-toast) + 20 + var(--overlay-stack-offset, 0));');
+  });
+
+  it('does not swallow a matching acknowledgement triggered while the previous one closes', () => {
+    render(<NotificationProvider>{null}</NotificationProvider>);
+
+    act(() => {
+      acknowledgement.info('第一步已完成', {
+        dedupeKey: 'same-workflow',
+        onAcknowledge: () => acknowledgement.error('后续步骤失败', {
+          dedupeKey: 'same-workflow',
+          title: '仍需处理'
+        }),
+        title: '第一步'
+      });
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '知道了' }));
+    expect(screen.getByRole('alertdialog', { name: '仍需处理' })).toHaveTextContent('后续步骤失败');
+  });
+
+  it('queues acknowledgement feedback and displays one centered surface at a time', () => {
+    vi.useFakeTimers();
+    render(<NotificationProvider>{null}</NotificationProvider>);
+
+    act(() => {
+      acknowledgement.info('第一条内容', { title: '第一条' });
+      acknowledgement.error('第二条内容', { title: '第二条' });
+    });
+
+    expect(screen.getByRole('alertdialog', { name: '第一条' })).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog', { name: '第二条' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '关闭通知' }));
+    act(() => vi.advanceTimersByTime(200));
+    expect(screen.getByRole('alertdialog', { name: '第二条' })).toBeInTheDocument();
+  });
+
   it('provides an accessible notification API through context and dedupes repeated work', () => {
     render(
       <NotificationProvider>

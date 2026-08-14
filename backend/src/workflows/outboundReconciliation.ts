@@ -79,12 +79,22 @@ export async function saveOutboundLineRemark(db: StagingDatabase, lineIdValue: s
     const optionId = text(input.optionId ?? input.option_id);
     if (!lineId) fail(422, 'OUTBOUND_REMARK_LINE_REQUIRED', '请选择需要备注的出库行。');
     return await db.transaction(async () => {
+        const candidate = await db.database.prepare(`SELECT id, outbound_date
+          FROM warehouse_outbound_lines
+          WHERE id = ? AND status = 'active'`).get<{ id: string; outbound_date: string }>(lineId);
+        if (!candidate) fail(404, 'OUTBOUND_REMARK_LINE_NOT_FOUND', '需要备注的出库行不存在或已被替换。');
+        const settlementMonth = candidate.outbound_date.slice(0, 7);
+        // Keep the global lock order aligned with outbound replacement: settlement month before outbound rows.
+        // Locking the row first can deadlock with a replacement that already owns the month lock.
+        await lockOpenSettlementMonth(db, settlementMonth);
         const line = await db.database.prepare(`SELECT id, outbound_date
           FROM warehouse_outbound_lines
           WHERE id = ? AND status = 'active'
           FOR UPDATE`).get<{ id: string; outbound_date: string }>(lineId);
         if (!line) fail(404, 'OUTBOUND_REMARK_LINE_NOT_FOUND', '需要备注的出库行不存在或已被替换。');
-        await lockOpenSettlementMonth(db, line.outbound_date.slice(0, 7));
+        if (line.outbound_date.slice(0, 7) !== settlementMonth) {
+            fail(409, 'OUTBOUND_REMARK_LINE_CHANGED', '出库日期已变化，请刷新后重新维护备注。');
+        }
         const previous = await db.database.prepare(`SELECT option_id, option_label_snapshot
           FROM outbound_line_remarks WHERE line_id = ? FOR UPDATE`).get<{ option_id: string | null; option_label_snapshot: string | null }>(line.id);
         const option = optionId
@@ -103,7 +113,7 @@ export async function saveOutboundLineRemark(db: StagingDatabase, lineIdValue: s
         );
         await insertAuditLog(db, operator, label ? '更新出库行备注' : '清除出库行备注', `出库行 ${line.id}`, {
             lineId: line.id,
-            settlementMonth: line.outbound_date.slice(0, 7),
+            settlementMonth,
             fromOptionId: previous?.option_id ?? null,
             fromLabel: previous?.option_label_snapshot ?? null,
             optionId: option?.id ?? null,

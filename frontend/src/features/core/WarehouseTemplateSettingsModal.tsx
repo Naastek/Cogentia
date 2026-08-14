@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileUp } from 'lucide-react';
-import { Button, FeedbackNotice, Modal, SegmentedControl, Select } from '@ds';
+import { acknowledgement, Button, FeedbackNotice, Modal, notification, SegmentedControl, Select } from '@ds';
 import { appApiErrorMessage } from '../../app/feedbackAdapter';
 import {
   getWarehouseImportTemplateBinding,
@@ -72,7 +72,7 @@ export function WarehouseTemplateSettingsModal({
   const [binding, setBinding] = useState<WarehouseImportTemplateBinding | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [persistentNotice, setPersistentNotice] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [inspection, setInspection] = useState<ImportTemplateInspection | null>(null);
   const [sheetName, setSheetName] = useState('');
@@ -135,12 +135,12 @@ export function WarehouseTemplateSettingsModal({
     if (!warehouse) return;
     let cancelled = false;
     setLoading(true);
-    setMessage(null);
+    setPersistentNotice(null);
     void getWarehouseImportTemplateBinding(warehouse.id, kind).then((bindingResponse) => {
       if (cancelled) return;
       setBinding(bindingResponse.data);
     }).catch((error) => {
-      if (!cancelled) setMessage(appApiErrorMessage(error, '模板设置加载失败，请稍后重试。'));
+      if (!cancelled) setPersistentNotice(appApiErrorMessage(error, '模板设置加载失败，请稍后重试。'));
     }).finally(() => {
       if (!cancelled) setLoading(false);
     });
@@ -175,7 +175,7 @@ export function WarehouseTemplateSettingsModal({
     setAmountGranularity('');
     setRegionMode('combined');
     setShowOptionalFields(false);
-    setMessage(null);
+    setPersistentNotice(null);
   }
 
   function applyCandidate(nextInspection: ImportTemplateInspection, nextSheetName: string, nextHeaderRow: number) {
@@ -205,7 +205,7 @@ export function WarehouseTemplateSettingsModal({
 
   async function inspectFile(file: File) {
     setSaving(true);
-    setMessage('正在读取空模板表头...');
+    setPersistentNotice(null);
     try {
       const response = await inspectImportTemplateFile({ kind, file });
       const firstSheet = response.data.sheets.find((sheet) => sheet.headerCandidates.length > 0);
@@ -214,11 +214,19 @@ export function WarehouseTemplateSettingsModal({
       setInspection(response.data);
       setTemplateName(file.name.replace(/\.(csv|xlsx)$/i, ''));
       applyCandidate(response.data, firstSheet.name, firstCandidate.rowNo);
-      setMessage(response.data.containsData ? '检测到表头下方存在业务数据，请改用空模板。' : `已读取 ${firstCandidate.columns.length} 个列名，多余列会保留但不会写入系统字段。`);
+      if (response.data.containsData) {
+        setPersistentNotice('检测到表头下方存在业务数据，请改用空模板。');
+      } else {
+        notification.info(`已读取 ${firstCandidate.columns.length} 个列名，多余列会保留但不会写入系统字段。`, {
+          dedupeKey: `warehouse-template-inspected:${warehouse?.id ?? 'unknown'}:${kind}`
+        });
+      }
     }
     catch (error) {
       resetDraft();
-      setMessage(appApiErrorMessage(error, '空模板读取失败，请确认文件格式正确并且只包含字段表头。'));
+      notification.error(appApiErrorMessage(error, '空模板读取失败，请确认文件格式正确并且只包含字段表头。'), {
+        dedupeKey: `warehouse-template-inspect-error:${warehouse?.id ?? 'unknown'}:${kind}`
+      });
     }
     finally {
       setSaving(false);
@@ -228,7 +236,7 @@ export function WarehouseTemplateSettingsModal({
   async function saveTemplate() {
     if (!warehouse || !selectedHeader || createValidation) return;
     setSaving(true);
-    setMessage(null);
+    setPersistentNotice(null);
     try {
       const response = await updateWarehouseImportTemplate(warehouse.id, kind, {
         expectedBindingVersion: binding?.bindingVersion ?? 0,
@@ -243,11 +251,17 @@ export function WarehouseTemplateSettingsModal({
       setBinding(response.data);
       setCreating(false);
       resetDraft();
-      setMessage(`当前模板已更新为“${response.data.template.name} V${response.data.template.version}”；后续导入只使用这个版本。`);
+      acknowledgement.success(`当前模板已更新为“${response.data.template.name} V${response.data.template.version}”；后续导入只使用这个版本。`, {
+        dedupeKey: `warehouse-template-saved:${warehouse.id}:${kind}`,
+        title: '模板已更新'
+      });
       onSaved(warehouse);
     }
     catch (error) {
-      setMessage(appApiErrorMessage(error, '模板保存失败，请检查字段匹配。'));
+      acknowledgement.error(appApiErrorMessage(error, '模板保存失败，请检查字段匹配。'), {
+        dedupeKey: `warehouse-template-save-error:${warehouse.id}:${kind}`,
+        title: '模板未能保存'
+      });
     }
     finally {
       setSaving(false);
@@ -269,7 +283,7 @@ export function WarehouseTemplateSettingsModal({
             <span className="ds-value">{binding ? `当前 V${binding.template.version}` : '尚未设置'}</span>
           </div>
           <div className="core-page__modal-body ds-scrollarea">
-            {message ? <FeedbackNotice tone={/失败|存在业务数据|请/.test(message) ? 'warning' : 'info'}>{message}</FeedbackNotice> : null}
+            {persistentNotice ? <FeedbackNotice tone={/失败|存在业务数据|请/.test(persistentNotice) ? 'warning' : 'info'}>{persistentNotice}</FeedbackNotice> : null}
             <section className="core-page__template-section">
               <div className="core-page__template-section-header">
                 <h3>当前模板</h3>

@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import readExcelFile from 'read-excel-file/browser';
 import { FileUp, PencilLine, Plus } from 'lucide-react';
 import {
   Button,
@@ -63,122 +62,9 @@ type InventoryTemplateUsage = {
   override: boolean;
 };
 
-const codeHeaders = ['货品编号', ['货品', '编码'].join(''), '库存编号', '库存编码', '商品编号', '商品编码'];
-const nameHeaders = ['货品名称', '库存名称', '商品名称', '品名'];
-const quantityHeaders = ['仓储库存', '正品库存', '库存'];
 const defaultFieldMapping: InventoryFieldMapping = { goodsCode: '货品编号', goodsName: '货品名称', quantity: '库存' };
 
 class InventoryFileError extends Error {}
-
-function fileArrayBuffer(file: File) {
-  if (typeof file.arrayBuffer === 'function') return file.arrayBuffer();
-  return new Promise<ArrayBuffer>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.addEventListener('load', () => reader.result instanceof ArrayBuffer ? resolve(reader.result) : reject(new Error('文件读取失败。')));
-    reader.addEventListener('error', () => reject(reader.error ?? new Error('文件读取失败。')));
-    reader.readAsArrayBuffer(file);
-  });
-}
-
-function parseCsv(text: string) {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let cell = '';
-  let quoted = false;
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index];
-    if (char === '"') {
-      if (quoted && text[index + 1] === '"') {
-        cell += '"';
-        index += 1;
-      } else {
-        quoted = !quoted;
-      }
-    } else if (char === ',' && !quoted) {
-      row.push(cell);
-      cell = '';
-    } else if ((char === '\n' || char === '\r') && !quoted) {
-      if (char === '\r' && text[index + 1] === '\n') index += 1;
-      row.push(cell);
-      if (row.some((value) => value.trim())) rows.push(row);
-      row = [];
-      cell = '';
-    } else {
-      cell += char;
-    }
-  }
-  row.push(cell);
-  if (row.some((value) => value.trim())) rows.push(row);
-  return rows;
-}
-
-async function rowsFromFile(file: File): Promise<unknown[][]> {
-  if (/\.csv$/i.test(file.name)) {
-    const bytes = await fileArrayBuffer(file);
-    let text: string;
-    try {
-      text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-    } catch {
-      text = new TextDecoder('gb18030').decode(bytes);
-    }
-    return parseCsv(text.replace(/^\uFEFF/, ''));
-  }
-  const workbook = await readExcelFile(file) as unknown;
-  if (!Array.isArray(workbook)) return [];
-  const first = workbook[0] as { data?: unknown[][] } | unknown[] | undefined;
-  return first && !Array.isArray(first) && Array.isArray(first.data) ? first.data : workbook as unknown[][];
-}
-
-function spreadsheetCellText(value: unknown) {
-  const raw = String(value ?? '').trim();
-  const formulaText = raw.match(/^="([\s\S]*)"$/);
-  if (formulaText) return formulaText[1].replace(/""/g, '"').trim();
-  const numericFormula = raw.match(/^=\s*([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*$/);
-  return numericFormula ? numericFormula[1] : raw;
-}
-
-function spreadsheetQuantity(value: unknown) {
-  if (typeof value === 'number') return value;
-  const text = spreadsheetCellText(value);
-  const normalized = /^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/.test(text)
-    ? text.replaceAll(',', '')
-    : text;
-  return Number(normalized);
-}
-
-function normalizedImportRows(rows: unknown[][], preferredMapping?: InventoryFieldMapping) {
-  const preferredHeaders = preferredMapping ? Object.values(preferredMapping).filter(Boolean) : [];
-  const knownHeaders = [...preferredHeaders, ...codeHeaders, ...nameHeaders, ...quantityHeaders];
-  const headerRowIndex = rows.findIndex((row) => row.some((cell) => knownHeaders.includes(spreadsheetCellText(cell))));
-  if (headerRowIndex < 0) throw new InventoryFileError('缺少可识别的库存表头，请在文件中保留列名。');
-  const headers = rows[headerRowIndex].map(spreadsheetCellText);
-  const chooseHeader = (preferred: string | undefined, candidates: string[]) => preferred && headers.includes(preferred)
-    ? preferred
-    : candidates.find((candidate) => headers.includes(candidate)) ?? '';
-  const mapping: InventoryFieldMapping = {
-    goodsCode: chooseHeader(preferredMapping?.goodsCode, codeHeaders),
-    goodsName: chooseHeader(preferredMapping?.goodsName, nameHeaders),
-    quantity: chooseHeader(preferredMapping?.quantity, quantityHeaders)
-  };
-  const codeIndex = headers.indexOf(mapping.goodsCode);
-  const nameIndex = headers.indexOf(mapping.goodsName);
-  const quantityIndex = headers.indexOf(mapping.quantity);
-  if (codeIndex < 0 || nameIndex < 0 || quantityIndex < 0) throw new InventoryFileError('请为货品编号、货品名称和库存数量选择对应列。');
-  const sourceQuantityHeader = headers[quantityIndex];
-  const parsed = rows.slice(headerRowIndex + 1).flatMap((row, index) => {
-    const goodsCode = spreadsheetCellText(row[codeIndex]);
-    const goodsName = spreadsheetCellText(row[nameIndex]);
-    const rawQuantity = row[quantityIndex];
-    const quantityText = spreadsheetCellText(rawQuantity);
-    if (!goodsCode && !goodsName && !quantityText) return [];
-    const quantity = spreadsheetQuantity(rawQuantity);
-    if (!goodsCode || !goodsName) throw new InventoryFileError(`第 ${headerRowIndex + index + 2} 行缺少货品编号或货品名称。`);
-    if (!Number.isInteger(quantity) || quantity < 0) throw new InventoryFileError(`第 ${headerRowIndex + index + 2} 行库存必须是非负整数。`);
-    return [{ importedGoodsCode: goodsCode, importedGoodsName: goodsName, goodsCode, goodsName, quantity }];
-  });
-  if (parsed.length === 0) throw new InventoryFileError('模板中没有可导入的库存行。');
-  return { headers: headers.filter(Boolean), mapping, rows: parsed, sourceQuantityHeader };
-}
 
 function matchLabel(row: GoodsInventorySnapshotRecord) {
   if (!row.goodsId) return '待匹配';
@@ -329,48 +215,25 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
       }
       if (!activeTemplate) throw new InventoryFileError('该仓库没有可用的库存模板，请先到仓库设置中配置默认模板。');
       const inspection = await inspectImportTemplateFile({ kind: 'inventory', file, templateId: activeTemplate.id });
-      const validation = inspection.data.sheets.flatMap((sheet) => sheet.headerCandidates).find((candidate) => candidate.validation)?.validation;
-      if (validation && !validation.valid) {
-        throw new InventoryFileError(`缺少关键列：${validation.missing.map((item) => `“${item.label}”（模板列“${item.expectedColumn}”）`).join('、')}。请补齐后重新上传。`);
+      const parsed = inspection.data.inventoryData;
+      if (!parsed) {
+        throw new InventoryFileError('系统未能按仓库当前模板读取库存文件，请确认工作表和表头行与模板一致。');
       }
-      const rows = await rowsFromFile(file);
+      const mapping: InventoryFieldMapping = {
+        goodsCode: parsed.fields.goodsCode,
+        goodsName: parsed.fields.goodsName,
+        quantity: parsed.fields.quantity
+      };
       setFileName(file.name);
-      let parsed;
-      try {
-        parsed = normalizedImportRows(rows, activeTemplate.fields as InventoryFieldMapping);
-      } catch (error) {
-        if (!(error instanceof InventoryFileError)) throw error;
-        const headerRow = rows
-          .slice(0, 20)
-          .filter((row) => row.some((cell) => spreadsheetCellText(cell)))
-          .sort((left, right) => right.filter((cell) => spreadsheetCellText(cell)).length - left.filter((cell) => spreadsheetCellText(cell)).length)[0] ?? [];
-        const headers = headerRow.map(spreadsheetCellText).filter(Boolean);
-        if (headers.length === 0) throw error;
-        const preferred = activeTemplate.fields as InventoryFieldMapping;
-        const suggested = (value: string | undefined, aliases: string[]) => value && headers.includes(value)
-          ? value
-          : aliases.find((alias) => headers.includes(alias)) ?? '';
-        setFileHeaders(headers);
-        setFieldMapping({
-          goodsCode: suggested(preferred?.goodsCode, codeHeaders),
-          goodsName: suggested(preferred?.goodsName, nameHeaders),
-          quantity: suggested(preferred?.quantity, quantityHeaders)
-        });
-        setSourceRows([]);
-        setPreviewRows([]);
-        setMessage('当前文件与仓库当前模板不一致，请到仓库设置更新模板后重新上传。');
-        setBusy(null);
-        return;
-      }
-      setFileHeaders(parsed.headers);
-      setFieldMapping(parsed.mapping);
+      setFileHeaders(parsed.columns);
+      setFieldMapping(mapping);
       setSourceRows(parsed.rows);
-      setMessage(`已识别 ${parsed.rows.length} 行；库存来源列为“${parsed.sourceQuantityHeader}”。正在匹配货品...`);
+      setMessage(`已按当前模板识别 ${parsed.rows.length} 行；库存来源列为“${mapping.quantity}”。正在匹配货品...`);
       await preview(parsed.rows, {
         templateId: activeTemplate.id,
         ...(activeBinding?.templateId === activeTemplate.id ? { templateBindingVersion: activeBinding.bindingVersion } : {}),
-        sourceColumns: parsed.headers,
-        fields: parsed.mapping,
+        sourceColumns: parsed.columns,
+        fields: mapping,
         override: false
       });
     } catch (error) {

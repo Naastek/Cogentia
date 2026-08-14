@@ -129,24 +129,24 @@ button:disabled {
 @keyframes ds-toast-slide-enter {
   from {
     opacity: 0;
-    transform: translate(-50%, calc(var(--motion-distance-toast) * -1));
+    transform: translateX(var(--motion-distance-toast));
   }
 
   to {
     opacity: 1;
-    transform: translate(-50%, 0);
+    transform: translateX(0);
   }
 }
 
 @keyframes ds-toast-slide-exit {
   from {
     opacity: 1;
-    transform: translate(-50%, 0);
+    transform: translateX(0);
   }
 
   to {
     opacity: 0;
-    transform: translate(-50%, calc(var(--motion-distance-toast) * -1));
+    transform: translateX(var(--motion-distance-toast));
   }
 }
 
@@ -2493,6 +2493,14 @@ button:disabled {
   pointer-events: auto;
 }
 
+.ds-overlay-layer--acknowledgement > .ds-overlay-backdrop {
+  z-index: calc(var(--z-toast) + 10 + var(--overlay-stack-offset, 0));
+}
+
+.ds-overlay-layer--acknowledgement > .ds-overlay-surface {
+  z-index: calc(var(--z-toast) + 20 + var(--overlay-stack-offset, 0));
+}
+
 .ds-overlay-backdrop[data-state='opening'],
 .ds-overlay-backdrop[data-state='open'] {
   opacity: 1;
@@ -3786,7 +3794,7 @@ button:disabled {
 .ds-toast-region {
   position: fixed;
   top: var(--space-5);
-  left: 50%;
+  right: var(--space-5);
   z-index: var(--z-toast);
   display: grid;
   gap: var(--space-2);
@@ -3808,7 +3816,6 @@ button:disabled {
   box-shadow: var(--shadow-lg);
   color: var(--color-text-primary);
   pointer-events: auto;
-  transform: translateX(-50%);
 }
 
 .ds-toast--success {
@@ -3937,6 +3944,77 @@ button:disabled {
 .ds-toast__close:hover {
   background: var(--color-bg-subtle);
   color: var(--color-text-primary);
+}
+
+.ds-acknowledgement {
+  --acknowledgement-accent: var(--color-brand-primary);
+  display: grid;
+  gap: var(--space-5);
+  min-width: min(420px, calc(100vw - var(--space-10)));
+  max-width: 560px;
+  padding: var(--space-6);
+}
+
+.ds-acknowledgement--success {
+  --acknowledgement-accent: var(--color-status-success-fg);
+}
+
+.ds-acknowledgement--error {
+  --acknowledgement-accent: var(--color-status-danger-fg);
+}
+
+.ds-acknowledgement--warning {
+  --acknowledgement-accent: var(--color-status-warning-fg);
+}
+
+.ds-acknowledgement__header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.ds-acknowledgement__header h2 {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-lg);
+  line-height: var(--line-height-tight);
+}
+
+.ds-acknowledgement__icon {
+  display: inline-grid;
+  place-items: center;
+  color: var(--acknowledgement-accent);
+}
+
+.ds-acknowledgement__message {
+  color: var(--color-text-secondary);
+  line-height: var(--line-height-relaxed);
+  overflow-wrap: anywhere;
+}
+
+.ds-acknowledgement__close {
+  display: inline-grid;
+  place-items: center;
+  width: var(--space-8);
+  height: var(--space-8);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.ds-acknowledgement__close:hover,
+.ds-acknowledgement__close:focus-visible {
+  background: var(--color-surface-hover);
+  color: var(--color-text-primary);
+}
+
+.ds-acknowledgement__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-3);
 }
 
 .ds-feedback-notice {

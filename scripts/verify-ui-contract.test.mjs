@@ -20,12 +20,23 @@ test('accepts feedback and overlay use through the public Design System seam', a
   const root = await fixture({
     'frontend/src/design-system/overlays/Portal.tsx': "createPortal(children, document.body);\n",
     'frontend/src/features/orders/Page.tsx':
-      "import { ConfirmDialog, DataTable, notification } from '@ds';\nexport const Page = () => <DataTable rows={[]} />;\n"
+      "import { acknowledgement, ConfirmDialog, DataTable, notification } from '@ds';\nexport const Page = () => <DataTable rows={[]} />;\n"
   });
   t.after(() => rm(root, { recursive: true, force: true }));
 
   const result = await scanUiContract({ root });
   assert.deepEqual(result.violations, []);
+});
+
+test('rejects generic page-local operation results rendered through FeedbackNotice', async (t) => {
+  const root = await fixture({
+    'frontend/src/features/orders/Page.tsx':
+      "import { FeedbackNotice } from '@ds';\nexport const Page = ({ message }) => message ? <FeedbackNotice tone=\"success\">{message}</FeedbackNotice> : null;\n"
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.deepEqual(result.violations.map((violation) => violation.rule), ['page-local-operation-feedback']);
 });
 
 test('rejects native dialogs, feature portals, deep ToastStore imports and raw business tables', async (t) => {

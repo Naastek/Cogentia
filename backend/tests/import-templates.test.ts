@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { strToU8, zipSync } from 'fflate';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import type { StagingDatabase } from '../src/db/connection.js';
@@ -8,6 +9,7 @@ import { seedStagingDatabase } from '../src/db/seed.js';
 import {
   ImportTemplateError,
   inspectImportTemplateFile,
+  parseInventoryImportData,
   validateImportColumns,
   validateImportFieldMapping,
   type ImportTemplateRecord
@@ -34,6 +36,29 @@ async function appForTest() {
 async function adminToken(app: TestApp) {
   const login = await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200);
   return login.body.data.token as string;
+}
+
+function malformedDimensionInventoryWorkbook() {
+  const files: Record<string, Uint8Array> = {
+    '[Content_Types].xml': strToU8(`<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`),
+    '_rels/.rels': strToU8(`<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`),
+    'xl/workbook.xml': strToU8(`<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="sheet" sheetId="1" r:id="rId1"/></sheets></workbook>`),
+    'xl/_rels/workbook.xml.rels': strToU8(`<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`),
+    'xl/worksheets/sheet1.xml': strToU8(`<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:A2"/><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>货品编号</t></is></c><c r="B1" t="inlineStr"><is><t>货品名称</t></is></c><c r="C1" t="inlineStr"><is><t>库存数量</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>SKU-DIMENSION-1</t></is></c><c r="B2" t="inlineStr"><is><t>错误范围仍可导入</t></is></c><c r="C2"><v>7</v></c></row></sheetData></worksheet>`)
+  };
+  return Buffer.from(zipSync(files));
+}
+
+function multiSheetInventoryWorkbookWithUnusedDuplicateHeader() {
+  const files: Record<string, Uint8Array> = {
+    '[Content_Types].xml': strToU8(`<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`),
+    '_rels/.rels': strToU8(`<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`),
+    'xl/workbook.xml': strToU8(`<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="说明" sheetId="1" r:id="rId1"/><sheet name="库存" sheetId="2" r:id="rId2"/></sheets></workbook>`),
+    'xl/_rels/workbook.xml.rels': strToU8(`<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/></Relationships>`),
+    'xl/worksheets/sheet1.xml': strToU8(`<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>说明一</t></is></c><c r="B1" t="inlineStr"><is><t>说明二</t></is></c><c r="C1" t="inlineStr"><is><t>说明三</t></is></c></row></sheetData></worksheet>`),
+    'xl/worksheets/sheet2.xml': strToU8(`<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:A32"/><sheetData><row r="31"><c r="A31" t="inlineStr"><is><t>自定义货号</t></is></c><c r="B31" t="inlineStr"><is><t>自定义品名</t></is></c><c r="C31" t="inlineStr"><is><t>可用数</t></is></c><c r="D31" t="inlineStr"><is><t>商品零售价</t></is></c><c r="E31" t="inlineStr"><is><t>商品零售价</t></is></c></row><row r="32"><c r="A32" t="inlineStr"><is><t>SKU-TEMPLATE-ONLY</t></is></c><c r="B32" t="inlineStr"><is><t>只按模板读取</t></is></c><c r="C32"><v>11</v></c><c r="D32"><v>9.9</v></c><c r="E32"><v>8.8</v></c></row></sheetData></worksheet>`)
+  };
+  return Buffer.from(zipSync(files));
 }
 
 function outboundTemplate(): ImportTemplateRecord {
@@ -129,6 +154,27 @@ describe('import template validation', () => {
     });
   });
 
+  it('parses formula-wrapped inventory CSV values from the template-selected columns', () => {
+    const template: ImportTemplateRecord = {
+      id: 'IT-INVENTORY-CSV-V1', templateKey: 'IT-INVENTORY-CSV', version: 1, name: '润佳库存模板',
+      kind: 'inventory', status: 'active', sourceFilename: '润佳库存表头.csv', sheetName: 'CSV', headerRow: 1,
+      columns: ['货品编号', '货品名称', '仓储库存'],
+      fields: { goodsCode: '货品编号', goodsName: '货品名称', quantity: '仓储库存' },
+      createdAt: '2026-08-14T00:00:00.000Z', createdBy: '测试管理员'
+    };
+
+    const parsed = parseInventoryImportData(
+      Buffer.from('\uFEFF货品编号,货品名称,仓储库存\r\n"=""LRTCZWDBYL""","=""零乳糖纯甄我滴包邮啦""","=""2,823"""\r\n'),
+      '润佳库存.csv',
+      template
+    );
+
+    expect(parsed.rows).toEqual([{
+      importedGoodsCode: 'LRTCZWDBYL', importedGoodsName: '零乳糖纯甄我滴包邮啦',
+      goodsCode: 'LRTCZWDBYL', goodsName: '零乳糖纯甄我滴包邮啦', quantity: 2823
+    }]);
+  });
+
   it('rejects CSV as an outbound template with a stable public error', () => {
     expect(() => inspectImportTemplateFile(Buffer.from('订单号,金额,地域\n'), '出库.csv', 'outbound'))
       .toThrowError(expect.objectContaining<Partial<ImportTemplateError>>({
@@ -205,6 +251,93 @@ describe('import template validation', () => {
 });
 
 describe('import template API', () => {
+  it('uses the exact inventory template sheet and row without heuristic candidate gating', async () => {
+    const app = await appForTest();
+    const token = await adminToken(app);
+    const authorization = { Authorization: `Bearer ${token}` };
+    const current = await request(app)
+      .get('/api/inventory/warehouses/WH-AH-CZ/import-template-bindings/inventory')
+      .set(authorization)
+      .expect(200);
+    const configured = await request(app)
+      .put('/api/inventory/warehouses/WH-AH-CZ/import-templates/inventory/current')
+      .set(authorization)
+      .send({
+        expectedBindingVersion: current.body.data.bindingVersion,
+        name: '仅按模板解析',
+        sourceFilename: 'template-only.xlsx',
+        sheetName: '库存',
+        headerRow: 31,
+        columns: ['自定义货号', '自定义品名', '可用数', '商品零售价', '商品零售价'],
+        fields: { goodsCode: '自定义货号', goodsName: '自定义品名', quantity: '可用数' }
+      })
+      .expect(200);
+    const template = configured.body.data.template;
+
+    const inspection = await request(app)
+      .post(`/api/import-templates/inspect-file?kind=inventory&sourceFilename=template-only.xlsx&templateId=${encodeURIComponent(template.id)}`)
+      .set(authorization)
+      .set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .send(multiSheetInventoryWorkbookWithUnusedDuplicateHeader())
+      .expect(200);
+
+    expect(inspection.body.data.inventoryData).toEqual({
+      sheetName: '库存',
+      headerRow: 31,
+      columns: ['自定义货号', '自定义品名', '可用数', '商品零售价', '商品零售价'],
+      fields: template.fields,
+      rows: [{
+        importedGoodsCode: 'SKU-TEMPLATE-ONLY', importedGoodsName: '只按模板读取',
+        goodsCode: 'SKU-TEMPLATE-ONLY', goodsName: '只按模板读取', quantity: 11
+      }]
+    });
+  });
+
+  it('parses inventory rows by the selected template even when XLSX dimension metadata hides real columns', async () => {
+    const app = await appForTest();
+    const token = await adminToken(app);
+    const authorization = { Authorization: `Bearer ${token}` };
+    const current = await request(app)
+      .get('/api/inventory/warehouses/WH-AH-CZ/import-template-bindings/inventory')
+      .set(authorization)
+      .expect(200);
+    const configured = await request(app)
+      .put('/api/inventory/warehouses/WH-AH-CZ/import-templates/inventory/current')
+      .set(authorization)
+      .send({
+        expectedBindingVersion: current.body.data.bindingVersion,
+        name: '错误范围库存模板',
+        sourceFilename: 'dimension-template.xlsx',
+        sheetName: 'sheet',
+        headerRow: 1,
+        columns: ['货品编号', '货品名称', '库存数量'],
+        fields: { goodsCode: '货品编号', goodsName: '货品名称', quantity: '库存数量' }
+      })
+      .expect(200);
+    const template = configured.body.data.template;
+
+    const inspection = await request(app)
+      .post(`/api/import-templates/inspect-file?kind=inventory&sourceFilename=dimension.xlsx&templateId=${encodeURIComponent(template.id)}`)
+      .set(authorization)
+      .set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .send(malformedDimensionInventoryWorkbook())
+      .expect(200);
+
+    expect(inspection.body.data.inventoryData).toEqual({
+      sheetName: 'sheet',
+      headerRow: 1,
+      columns: ['货品编号', '货品名称', '库存数量'],
+      fields: template.fields,
+      rows: [{
+        importedGoodsCode: 'SKU-DIMENSION-1',
+        importedGoodsName: '错误范围仍可导入',
+        goodsCode: 'SKU-DIMENSION-1',
+        goodsName: '错误范围仍可导入',
+        quantity: 7
+      }]
+    });
+  });
+
   it('allows duplicate headers that are not mapped and rejects only an ambiguous selected source column', async () => {
     const app = await appForTest();
     const token = await adminToken(app);
@@ -378,17 +511,16 @@ describe('import template API', () => {
       bindingVersion: 1
     });
 
-    const inspection = await request(app)
+    await request(app)
       .post('/api/import-templates/inspect-file?kind=inventory&sourceFilename=missing.csv&templateId=IT-INVENTORY-STANDARD-V1')
       .set(authorization)
       .set('Content-Type', 'text/csv')
       .send(Buffer.from('货品编号,货品名称,仓库备注\n'))
-      .expect(200);
-    expect(inspection.body.data.sheets[0].headerCandidates[0].validation).toMatchObject({
-      valid: false,
-      missing: [{ field: 'quantity', label: '库存数量', expectedColumn: '库存数量' }],
-      extraColumns: ['仓库备注']
-    });
+      .expect(422)
+      .expect((response) => expect(response.body.error).toMatchObject({
+        code: 'IMPORT_TEMPLATE_COLUMNS_MISMATCH',
+        message: expect.stringContaining('模板列“库存数量”')
+      }));
 
     const created = await request(app)
       .post('/api/import-templates')

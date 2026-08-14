@@ -5,6 +5,7 @@ import type { Column } from '@ds';
 import { getRuntimePermissions, hasAnyPermission } from '@lib/permission';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
+import { ApiError } from '../../api/client';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import {
   getWarehouseImportTemplateBinding,
@@ -483,6 +484,11 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   const [templateLoading, setTemplateLoading] = useState(false);
   const [writeMode, setWriteMode] = useState<ImportWriteMode>('incremental');
   const [overwriteConfirmOpen, setOverwriteConfirmOpen] = useState(false);
+  const [remarkDeletionConfirmation, setRemarkDeletionConfirmation] = useState<{
+    remarkCount: number;
+    confirmedPendingGoodsCodes: string[];
+    confirmMonthlyOverwrite: boolean;
+  } | null>(null);
   const warehouseOptions = useMemo(
     () =>
       warehouses
@@ -861,7 +867,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     }
   }
 
-  async function runConfirm(confirmedPendingGoodsCodes: string[], confirmMonthlyOverwrite: boolean) {
+  async function runConfirm(confirmedPendingGoodsCodes: string[], confirmMonthlyOverwrite: boolean, confirmRemarkDeletionCount?: number) {
     if (!preview?.confirmable) {
       setMessage(preview ? `先解决 ${unresolvedCount(preview)} 个未匹配。` : '请先检查文件并完成检查。');
       notification.warning(preview ? `先解决 ${unresolvedCount(preview)} 个未匹配。` : '请先检查文件并完成检查。', { dedupeKey: 'outbound-import-confirm-blocked' });
@@ -872,7 +878,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     const operation = beginAppOperation('正在确认出库导入', { dedupeKey: 'outbound-import-confirm' });
     let confirmedPreview: OutboundImportPreview | null = null;
     try {
-      const response = await confirmOutboundImport(preview.batchId, confirmedPendingGoodsCodes, confirmMonthlyOverwrite);
+      const response = await confirmOutboundImport(preview.batchId, confirmedPendingGoodsCodes, confirmMonthlyOverwrite, confirmRemarkDeletionCount);
       setPreview(response.data);
       const receipt = amountReceipt(response.data);
       const incremental = response.data.writeMode !== 'replace_month';
@@ -883,6 +889,20 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       operation.update({ message: completedMessage, tone: 'success' });
       confirmedPreview = response.data;
     } catch (error) {
+      const details = error instanceof ApiError && error.details && typeof error.details === 'object' && !Array.isArray(error.details)
+        ? error.details as Record<string, unknown>
+        : undefined;
+      const remarkCount = details?.remarkCount;
+      if (error instanceof ApiError
+        && error.code === 'OUTBOUND_IMPORT_REMARK_DELETE_CONFIRMATION_REQUIRED'
+        && typeof remarkCount === 'number'
+        && Number.isInteger(remarkCount)
+        && remarkCount > 0) {
+        setRemarkDeletionConfirmation({ remarkCount, confirmedPendingGoodsCodes, confirmMonthlyOverwrite });
+        setMessage(error.message);
+        operation.dismiss();
+        return;
+      }
       const errorMessage = getApiErrorMessage(error, '确认导入失败，请检查批次状态或锁账状态。');
       setMessage(errorMessage);
       operation.dismiss();
@@ -1031,6 +1051,26 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         open={overwriteConfirmOpen}
         risk="danger"
         title="确认覆盖以前的记录"
+      />
+      <ConfirmDialog
+        confirmText="删除备注并继续覆盖"
+        description={remarkDeletionConfirmation
+          ? `将删除 ${remarkDeletionConfirmation.remarkCount} 条人工维护的出库备注，并继续覆盖 ${settlementMonth || '所选月份'} 的原记录。该操作完成后不能从当前数据中恢复这些备注。`
+          : undefined}
+        onCancel={() => {
+          setRemarkDeletionConfirmation(null);
+          setMessage('已取消删除人工备注，原有记录保持不变。');
+        }}
+        onConfirm={() => {
+          const confirmation = remarkDeletionConfirmation;
+          setRemarkDeletionConfirmation(null);
+          if (confirmation) {
+            void runConfirm(confirmation.confirmedPendingGoodsCodes, confirmation.confirmMonthlyOverwrite, confirmation.remarkCount);
+          }
+        }}
+        open={remarkDeletionConfirmation !== null}
+        risk="danger"
+        title="确认删除人工备注"
       />
     </div>
   ) : (

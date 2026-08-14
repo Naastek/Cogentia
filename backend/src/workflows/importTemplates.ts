@@ -3,6 +3,7 @@ import type { StagingDatabase } from '../db/connection.js';
 import {
   inspectOutboundWorkbookBuffer,
   OUTBOUND_WORKBOOK_UPLOAD_LIMITS,
+  parseXlsxWorksheetRows,
   type OutboundImportFieldKey,
   type OutboundImportFieldMapping
 } from './outboundXlsx.js';
@@ -48,6 +49,20 @@ export interface ImportTemplateUsageSnapshot extends Record<string, unknown> {
   override: boolean;
   sourceColumns: string[];
   fields: Record<string, string>;
+}
+
+export interface ParsedInventoryImportData extends Record<string, unknown> {
+  sheetName: string;
+  headerRow: number;
+  columns: string[];
+  fields: Record<string, string>;
+  rows: Array<{
+    importedGoodsCode: string;
+    importedGoodsName: string;
+    goodsCode: string;
+    goodsName: string;
+    quantity: number;
+  }>;
 }
 
 export class ImportTemplateError extends Error {
@@ -119,6 +134,23 @@ function jsonValue<T>(value: unknown): T {
 
 function normalizedHeader(value: string) {
   return value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+}
+
+function spreadsheetText(value: unknown) {
+  const raw = text(value);
+  const formulaText = raw.match(/^="([\s\S]*)"$/);
+  if (formulaText) return formulaText[1].replace(/""/g, '"').trim();
+  const numericFormula = raw.match(/^=\s*([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*$/);
+  return numericFormula ? numericFormula[1] : raw;
+}
+
+function inventoryQuantity(value: unknown) {
+  if (typeof value === 'number') return value;
+  const valueText = spreadsheetText(value);
+  const normalized = /^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/.test(valueText)
+    ? valueText.replaceAll(',', '')
+    : valueText;
+  return Number(normalized);
 }
 
 function normalizedHeaderCounts(columns: string[]) {
@@ -534,6 +566,74 @@ export function validateImportColumns(template: ImportTemplateRecord, actualColu
     valid: missing.length === 0,
     missing,
     extraColumns: actualColumns.filter((column) => !Object.values(template.fields).some((header) => normalizedHeader(header) === normalizedHeader(column)))
+  };
+}
+
+export function parseInventoryImportData(
+  buffer: Buffer | Uint8Array,
+  sourceFilename: string,
+  template: ImportTemplateRecord
+): ParsedInventoryImportData {
+  if (template.kind !== 'inventory') {
+    throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_KIND_MISMATCH', '所选模板不是库存模板。');
+  }
+  const rows = /\.csv$/i.test(sourceFilename)
+    ? parseCsvRows(buffer).map((cells, index) => ({ rowNo: index + 1, cells }))
+    : parseXlsxWorksheetRows(buffer, template.sheetName, OUTBOUND_WORKBOOK_UPLOAD_LIMITS);
+  const headerRowIndex = rows.findIndex((row) => row.rowNo === template.headerRow);
+  if (headerRowIndex < 0) {
+    throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_HEADER_ROW_MISSING', `实际文件中没有模板指定的第 ${template.headerRow} 行表头。`);
+  }
+  const headerCells = rows[headerRowIndex]?.cells ?? [];
+  const positionalHeaders = headerCells.map(spreadsheetText);
+  const columns = positionalHeaders.filter(Boolean);
+  const validation = validateImportColumns(template, columns);
+  if (!validation.valid) {
+    throw new ImportTemplateError(
+      422,
+      'IMPORT_TEMPLATE_COLUMNS_MISMATCH',
+      `缺少关键列：${validation.missing.map((item) => `“${item.label}”（模板列“${item.expectedColumn}”）`).join('、')}。`
+    );
+  }
+  const indexForField = (field: InventoryImportFieldKey) => positionalHeaders.findIndex(
+    (header) => normalizedHeader(header) === normalizedHeader(template.fields[field] ?? '')
+  );
+  const codeIndex = indexForField('goodsCode');
+  const nameIndex = indexForField('goodsName');
+  const quantityIndex = indexForField('quantity');
+  const parsedRows = rows.slice(headerRowIndex + 1).flatMap((row) => {
+    const goodsCode = spreadsheetText(row.cells[codeIndex]);
+    const goodsName = spreadsheetText(row.cells[nameIndex]);
+    const quantityText = spreadsheetText(row.cells[quantityIndex]);
+    if (!goodsCode && !goodsName && !quantityText) return [];
+    const quantity = inventoryQuantity(row.cells[quantityIndex]);
+    if (!goodsCode || !goodsName) {
+      throw new ImportTemplateError(422, 'WAREHOUSE_INVENTORY_FILE_ROW_INVALID', `第 ${row.rowNo} 行缺少货品编号或货品名称。`);
+    }
+    if (!Number.isInteger(quantity) || quantity < 0) {
+      throw new ImportTemplateError(422, 'WAREHOUSE_INVENTORY_FILE_ROW_INVALID', `第 ${row.rowNo} 行库存必须是非负整数。`);
+    }
+    return [{
+      importedGoodsCode: goodsCode,
+      importedGoodsName: goodsName,
+      goodsCode,
+      goodsName,
+      quantity
+    }];
+  });
+  if (parsedRows.length === 0) {
+    throw new ImportTemplateError(422, 'WAREHOUSE_INVENTORY_FILE_EMPTY', '模板中没有可导入的库存行。');
+  }
+  return {
+    sheetName: template.sheetName,
+    headerRow: template.headerRow,
+    columns,
+    fields: {
+      goodsCode: template.fields.goodsCode,
+      goodsName: template.fields.goodsName,
+      quantity: template.fields.quantity
+    },
+    rows: parsedRows
   };
 }
 

@@ -40,6 +40,23 @@ export interface ImportTemplateInspection extends Record<string, unknown> {
       };
     }>;
   }>;
+  inventoryData?: {
+    sheetName: string;
+    headerRow: number;
+    columns: string[];
+    fields: {
+      goodsCode: string;
+      goodsName: string;
+      quantity: string;
+    };
+    rows: Array<{
+      importedGoodsCode: string;
+      importedGoodsName: string;
+      goodsCode: string;
+      goodsName: string;
+      quantity: number;
+    }>;
+  };
 }
 
 export interface WarehouseImportTemplateBinding extends Record<string, unknown> {

@@ -815,6 +815,55 @@ describe('warehouse outbound import stage 1 backend', () => {
             { order_no: 'ORDER-NEW', quantity: 9 }
         ]);
     });
+    it('asks before deleting manually maintained remarks during monthly replacement', async () => {
+        const app = await appForTest();
+        const token = await adminToken(app);
+        const salesAssistantToken = await activatedTokenFor(app, 'wangjiaojiao', 'ReplaceRemark123!');
+        const db = app.locals.stagingDatabase.database;
+        const base = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0];
+        const original = await request(app).post('/api/outbound-import/preview').set('Authorization', `Bearer ${token}`)
+            .send({
+                source_filename: '润佳-original-with-remark.xlsx',
+                settlementMonth: '2026-06',
+                writeMode: 'incremental',
+                rows: [{ ...base, rowNo: 1, sourceDocumentNo: 'CK-REMARK-OLD', sourceSubOrderNo: 'SUB-OLD', orderNo: 'ORDER-REMARK-OLD', expressNo: 'EXP-REMARK-OLD', shippedAt: '2026-06-03', quantity: 2 }]
+            }).expect(201);
+        await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
+            .send({ batchId: original.body.data.batchId }).expect(200);
+        const originalLine = await db.prepare("SELECT id FROM warehouse_outbound_lines WHERE order_no = 'ORDER-REMARK-OLD'").get() as { id: string };
+        const remark = await request(app).post('/api/outbound-dashboard/remark-options')
+            .set('Authorization', `Bearer ${salesAssistantToken}`).send({ label: '人工复核' }).expect(200);
+        await request(app).patch(`/api/outbound-dashboard/lines/${originalLine.id}/remark`)
+            .set('Authorization', `Bearer ${salesAssistantToken}`).send({ optionId: remark.body.data.id }).expect(200);
+
+        const replacement = await request(app).post('/api/outbound-import/preview').set('Authorization', `Bearer ${token}`)
+            .send({
+                source_filename: '润佳-replacement-after-remark.xlsx',
+                settlementMonth: '2026-06',
+                writeMode: 'replace_month',
+                rows: [{ ...base, rowNo: 1, sourceDocumentNo: 'CK-REMARK-NEW', sourceSubOrderNo: 'SUB-NEW', orderNo: 'ORDER-REMARK-NEW', expressNo: 'EXP-REMARK-NEW', shippedAt: '2026-06-08', quantity: 9 }]
+            }).expect(201);
+
+        await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
+            .send({ batchId: replacement.body.data.batchId, confirmMonthlyOverwrite: true }).expect(409)
+            .expect((response) => expect(response.body.error).toMatchObject({
+                code: 'OUTBOUND_IMPORT_REMARK_DELETE_CONFIRMATION_REQUIRED',
+                details: { remarkCount: 1 }
+            }));
+        expect(await db.prepare('SELECT status FROM warehouse_outbound_import_batches WHERE id = ?').get(replacement.body.data.batchId)).toEqual({ status: 'previewed' });
+        expect(await db.prepare('SELECT order_no FROM warehouse_outbound_lines WHERE status = ?').all('active')).toEqual([
+            { order_no: 'ORDER-REMARK-OLD' }
+        ]);
+        expect(await db.prepare('SELECT option_label_snapshot FROM outbound_line_remarks WHERE line_id = ?').get(originalLine.id)).toEqual({ option_label_snapshot: '人工复核' });
+
+        const confirmedReplacement = await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
+            .send({ batchId: replacement.body.data.batchId, confirmMonthlyOverwrite: true, confirmRemarkDeletionCount: 1 }).expect(200);
+        expect(confirmedReplacement.body.data.deletedRemarkCount).toBe(1);
+        expect(await db.prepare('SELECT order_no FROM warehouse_outbound_lines WHERE status = ?').all('active')).toEqual([
+            { order_no: 'ORDER-REMARK-NEW' }
+        ]);
+        expect(await db.prepare('SELECT COUNT(*) AS count FROM outbound_line_remarks WHERE line_id = ?').get(originalLine.id)).toEqual({ count: 0 });
+    });
     it('infers monthly replacement and requires confirmation for a legacy preview batch without write mode', async () => {
         const app = await appForTest();
         const token = await adminToken(app);

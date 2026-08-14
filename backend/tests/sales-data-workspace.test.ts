@@ -272,6 +272,40 @@ describe('sales data workspace amounts', () => {
         expect(await db.database.prepare('SELECT option_label_snapshot FROM outbound_line_remarks WHERE line_id = ?').get('OUT-LINE')).toEqual({ option_label_snapshot: '破损' });
     });
 
+    it('takes the settlement-month lock before the outbound row when saving a remark', async () => {
+        const app = await setup();
+        const db = app.locals.stagingDatabase as StagingDatabase;
+        const admin = await login(app, 'junyu', 'Admin123321');
+        const created = await request(app).post('/api/outbound-dashboard/remark-options')
+            .set('Authorization', `Bearer ${admin}`).send({ label: '并发验收备注' }).expect(200);
+        const blocker = await db.pool.connect();
+        const originalQuery = db.query;
+        let reachedMonthLock!: () => void;
+        const monthLockReached = new Promise<void>((resolve) => { reachedMonthLock = resolve; });
+        db.query = (sql, values) => {
+            if (sql.includes('pg_advisory_xact_lock') && values?.[0] === 'settlement-month:2026-07') reachedMonthLock();
+            return originalQuery(sql, values);
+        };
+        try {
+            await blocker.query('BEGIN');
+            await blocker.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', ['settlement-month:2026-07']);
+            const saveRemark = request(app).patch('/api/outbound-dashboard/lines/OUT-LINE/remark')
+                .set('Authorization', `Bearer ${admin}`).send({ optionId: created.body.data.id })
+                .then((response) => response);
+            await monthLockReached;
+            // This is the replacement lock order. It must not wait on a row already held by the remark writer.
+            await blocker.query("SELECT id FROM warehouse_outbound_lines WHERE id = 'OUT-LINE' FOR UPDATE");
+            await blocker.query('COMMIT');
+            expect((await saveRemark).status).toBe(200);
+            expect(await db.database.prepare('SELECT option_label_snapshot FROM outbound_line_remarks WHERE line_id = ?').get('OUT-LINE'))
+                .toEqual({ option_label_snapshot: '并发验收备注' });
+        } finally {
+            db.query = originalQuery;
+            await blocker.query('ROLLBACK').catch(() => undefined);
+            blocker.release();
+        }
+    });
+
     it('bounds the all-issues review batch to one hundred rows', async () => {
         const app = await setup();
         const db = app.locals.stagingDatabase as StagingDatabase;

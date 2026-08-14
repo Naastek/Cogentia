@@ -88,6 +88,8 @@ HTTP composition (app.ts)
 - 权限必须由后端 `requirePermission` / `requireAnyPermission` 强制。
 - 多表写入必须在同一事务中完成；并发写使用行锁、advisory lock 或受测的重试策略。
 - 月结锁、敏感字段脱敏和 `ENABLE_FUTURE_WRITE_APIS` 均是后端边界，前端只能同步展示。
+- CSV/XLSX 业务导入必须以后端保存的仓库当前模板（工作表、表头行、字段映射和版本）为唯一解析依据；
+  前端不得用另一套解析器重新猜测或覆盖映射。XLSX 的 `dimension` 只可作为提示，真实单元格超出声明范围时仍须按模板读取并校验。
 
 `app.ts` 与 `postgresRepositories.ts` 仍是较大的组合热点。后续拆分应围绕稳定业务接口
 逐步下沉到 Workflow/Repository，而不是把 Express request/response 或数据库细节扩散到更多文件。

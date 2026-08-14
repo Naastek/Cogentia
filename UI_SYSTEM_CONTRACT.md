@@ -309,9 +309,10 @@ surface by how long the information must remain visible and where the user can r
 
 | Situation | Required surface | Lifetime and behavior |
 |---|---|---|
-| Cross-page operation result | `notification.*` / `useNotification` | Temporary success, error, warning or info notification |
+| Brief operation result that does not block the next action | `notification.*` / `useNotification` | Top-right floating stack; newest item is placed first and terminal tones auto-dismiss |
+| Result or warning the user must explicitly know before continuing | `acknowledgement.*` / `AcknowledgementDialog` | Centered floating `alertdialog`; never auto-dismisses and closes only by confirm, close, Escape or backdrop |
 | Long operation that may complete after navigation | app `beginAppOperation(...)`, then handle `update` / `dismiss` | Persistent until updated or dismissed; one stable ID/dedupe key |
-| Page or workflow condition that must remain visible | `FeedbackNotice` | Inline and persistent; may include one contextual action |
+| Page or workflow condition that remains true after the operation | `FeedbackNotice` | Inline and persistent; may include one contextual action; never used only to announce a completed operation |
 | Page, panel or resource loading | `LoadingState` | Visible loading label, `aria-busy`, skeleton or progress |
 | Page or resource loading failure | `ErrorState` | Inline error plus retry or recovery action |
 | Field validation | `FormField` | Adjacent error, `aria-invalid`, `aria-errormessage`; never Toast-only |
@@ -327,6 +328,15 @@ The public feedback tones are `success`, `error`, `warning`, `info`, and `loadin
   determinate or indeterminate progress.
 - The visible region is bounded. Queueing, deduplication, timers and exit presence belong to the
   feedback controller/provider, not to a page.
+- Transient notifications are fixed to the top-right viewport edge. Feature and business code must
+  not choose another position, add a local notification container or render them inside page flow.
+- Acknowledgements are queued and shown one at a time above the active window or component overlay.
+  They trap focus, default focus to the acknowledgement action, use `role="alertdialog"`, and must
+  never start a timer. Confirm, close button, Escape and backdrop are all explicit acknowledgement.
+- Choose `notification` for ordinary saved/copied/refreshed results. Choose `acknowledgement` only
+  when missing the message can cause a wrong next action, data overwrite, irreversible consequence,
+  or when a modal-local failure has to be read before retrying. Do not use `FeedbackNotice` as a
+  substitute for either floating surface.
 - API errors are normalized in `app` through an Adapter before they enter Design System. Design
   System must not import `api`, understand `ApiError`, expose backend messages by default, or own
   navigation.
@@ -377,7 +387,7 @@ change touches the owning area and focused regression coverage can be added.
 | Page-local modal/drawer/popover/dropdown/tooltip CSS and event listeners | Overlay infrastructure + Modal/Drawer/Popover/DropdownMenu/Tooltip | When the owning screen changes |
 | `open ? <Dialog/> : null` without closing state | `Presence` + `data-state` exit animation | When the owning overlay changes |
 | `window.alert`, `window.confirm` or `window.prompt` | Feedback, ConfirmDialog or PromptDialog | Immediately |
-| Page-local operation success/error/loading notices | Notification or FeedbackNotice | When the owning workflow changes |
+| Page-local operation success/error/loading notices | `notification`, `acknowledgement`, or a specifically named persistent condition | When the owning workflow changes |
 | Bare skeleton, disabled-only or Chip-only loading | LoadingState, Progress or Button loading | When the owning async state changes |
 | Direct feature import of ToastStore, `createPortal`, or low-level `Portal` | Feedback public API or Design System overlay | Immediately |
 | Page-local segmented controls or mode switches | `SegmentedControl` primitive | When the owning form changes |
@@ -443,8 +453,9 @@ A change is not done unless all applicable items are true:
 - Motion uses declared `--motion-*` tokens and respects reduced motion.
 - Every touched asynchronous state has a visible loading label and uses LoadingState, Progress or
   Button loading according to the state matrix.
-- Operation notifications use the shared feedback controller; persistent page conditions use
-  FeedbackNotice; field and resource errors retain their local recovery context.
+- Brief operation results use the top-right notification stack; must-read outcomes use the centered
+  acknowledgement surface; persistent page conditions use FeedbackNotice; field and resource
+  errors retain their local recovery context.
 - Keyboard access exists for overlays, menus, tabs, dialogs, and high-frequency workflows touched by the change.
 - Sensitive values remain masked unless matching permissions exist.
 - Month-close locked writes are disabled in UI, with backend 409 still untouched.

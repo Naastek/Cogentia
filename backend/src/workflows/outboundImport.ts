@@ -159,6 +159,7 @@ export type OutboundImportBatchPublic = {
     supersededRows?: number;
     removedRows?: number;
     replacedBatchCount?: number;
+    deletedRemarkCount?: number;
     replacedByBatchId?: string;
     replacedAt?: string;
     postedAt?: string;
@@ -336,8 +337,8 @@ function nonDataRowReason(row: StandardOutboundImportRow): keyof SkippedRows['by
 function plainRecord(value: unknown) {
     return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
-function fail(statusCode: number, code: string, publicMessage: string): never {
-    throw new WorkflowError(statusCode, code, publicMessage);
+function fail(statusCode: number, code: string, publicMessage: string, details?: unknown): never {
+    throw new WorkflowError(statusCode, code, publicMessage, details);
 }
 function normalizeLookupValue(value: unknown) {
     return text(value)
@@ -1493,13 +1494,22 @@ async function applyIncrementalOutboundDetails(
     }
     return { insertedRows, updatedRows, unchangedRows, supersededRows, removedRows: 0, replacedBatchCount: 0 };
 }
-async function replaceMonthlyOutboundDetails(db: StagingDatabase, warehouseId: string, settlementMonth: string, replacementBatchId: string, replacedAt: string) {
+async function replaceMonthlyOutboundDetails(db: StagingDatabase, warehouseId: string, settlementMonth: string, replacementBatchId: string, replacedAt: string, confirmedRemarkDeletionCount?: number) {
     const obsolete = await db.database.prepare(`SELECT id, batch_id, status
       FROM warehouse_outbound_lines
       WHERE warehouse_id = ? AND outbound_date LIKE ?
       FOR UPDATE`).all(warehouseId, `${settlementMonth}-%`) as Array<{ id: string; batch_id: string; status: string }>;
     if (obsolete.length === 0) {
-        return { supersededRows: 0, removedRows: 0, replacedBatchCount: 0 };
+        return { supersededRows: 0, removedRows: 0, replacedBatchCount: 0, deletedRemarkCount: 0 };
+    }
+    const remarkRows = await db.database.prepare(`SELECT remark.line_id
+      FROM outbound_line_remarks remark
+      JOIN warehouse_outbound_lines line ON line.id = remark.line_id
+      WHERE line.warehouse_id = ? AND line.outbound_date LIKE ?
+      FOR UPDATE OF remark`).all(warehouseId, `${settlementMonth}-%`) as Array<{ line_id: string }>;
+    const remarkCount = remarkRows.length;
+    if (remarkCount > 0 && confirmedRemarkDeletionCount !== remarkCount) {
+        fail(409, 'OUTBOUND_IMPORT_REMARK_DELETE_CONFIRMATION_REQUIRED', `覆盖本月将删除 ${remarkCount} 条人工维护的出库备注，请确认后继续。`, { remarkCount });
     }
     await db.database.prepare(`DELETE FROM outbound_line_duplicate_resolutions resolution
       WHERE EXISTS (
@@ -1508,6 +1518,13 @@ async function replaceMonthlyOutboundDetails(db: StagingDatabase, warehouseId: s
         JOIN warehouse_outbound_lines line ON line.id = line_id.value
         WHERE line.warehouse_id = ? AND line.outbound_date LIKE ?
       )`).run(warehouseId, `${settlementMonth}-%`);
+    if (remarkCount > 0) {
+        await db.database.prepare(`DELETE FROM outbound_line_remarks remark
+          USING warehouse_outbound_lines line
+          WHERE remark.line_id = line.id
+            AND line.warehouse_id = ?
+            AND line.outbound_date LIKE ?`).run(warehouseId, `${settlementMonth}-%`);
+    }
     await db.database.prepare('DELETE FROM warehouse_outbound_lines WHERE warehouse_id = ? AND outbound_date LIKE ?').run(warehouseId, `${settlementMonth}-%`);
     let replacedBatchCount = 0;
     for (const batchId of uniqueSorted(obsolete.map((row) => row.batch_id).filter((batchId) => batchId !== replacementBatchId))) {
@@ -1539,7 +1556,8 @@ async function replaceMonthlyOutboundDetails(db: StagingDatabase, warehouseId: s
     return {
         supersededRows: obsolete.filter((row) => row.status === 'active').length,
         removedRows: obsolete.length,
-        replacedBatchCount
+        replacedBatchCount,
+        deletedRemarkCount: remarkCount
     };
 }
 function replacementKeysForRows(warehouseId: string, rows: MatchedOutboundRow[]) {
@@ -1772,6 +1790,7 @@ function publicBatchFromStored(stored: StoredOutboundImportBatch): OutboundImpor
     const supersededRows = numberValue(summary.supersededRows);
     const removedRows = numberValue(summary.removedRows);
     const replacedBatchCount = numberValue(summary.replacedBatchCount);
+    const deletedRemarkCount = numberValue(summary.deletedRemarkCount);
     const replacedByBatchId = text(summary.replacedByBatchId);
     const replacedAt = text(summary.replacedAt);
     const outboundDates = stringValues(summary.outboundDates);
@@ -1825,6 +1844,7 @@ function publicBatchFromStored(stored: StoredOutboundImportBatch): OutboundImpor
         ...(supersededRows !== undefined ? { supersededRows } : {}),
         ...(removedRows !== undefined ? { removedRows } : {}),
         ...(replacedBatchCount !== undefined ? { replacedBatchCount } : {}),
+        ...(deletedRemarkCount !== undefined ? { deletedRemarkCount } : {}),
         ...(replacedByBatchId ? { replacedByBatchId } : {}),
         ...(replacedAt ? { replacedAt } : {}),
         ...(outboundDates.length > 0 ? { outboundDates } : {})
@@ -2231,6 +2251,7 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
     let supersededRows = 0;
     let removedRows = 0;
     let replacedBatchCount = 0;
+    let deletedRemarkCount = 0;
     let insertedRows = 0;
     let updatedRows = 0;
     let unchangedRows = 0;
@@ -2326,10 +2347,15 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
             if (!settlementMonth) {
                 fail(422, 'OUTBOUND_IMPORT_REPLACE_MONTH_REQUIRED', '覆盖本月必须先选择数据月份。');
             }
-            const replacement = await replaceMonthlyOutboundDetails(db, stored.warehouse_id, settlementMonth, id, confirmedAt);
+            const requestedRemarkDeletionCount = numberValue(input.confirmRemarkDeletionCount);
+            const confirmedRemarkDeletionCount = Number.isInteger(requestedRemarkDeletionCount) && Number(requestedRemarkDeletionCount) >= 0
+                ? Number(requestedRemarkDeletionCount)
+                : undefined;
+            const replacement = await replaceMonthlyOutboundDetails(db, stored.warehouse_id, settlementMonth, id, confirmedAt, confirmedRemarkDeletionCount);
             supersededRows = replacement.supersededRows;
             removedRows = replacement.removedRows;
             replacedBatchCount = replacement.replacedBatchCount;
+            deletedRemarkCount = replacement.deletedRemarkCount;
         }
         else if (incrementalIdentity) {
             const result = await applyIncrementalOutboundDetails(db, stored.warehouse_id, rows, id, confirmedAt);
@@ -2394,6 +2420,7 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
             supersededRows,
             removedRows,
             replacedBatchCount,
+            deletedRemarkCount,
             outboundDates,
             affectedOrders
         };
@@ -2411,6 +2438,7 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
             overwrittenRows: supersededRows,
             removedRows,
             replacedBatchCount,
+            deletedRemarkCount,
             overwrittenQuantity: overwriteImpact.totalQuantity,
             insertedRows,
             updatedRows,
@@ -2436,6 +2464,7 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
         supersededRows,
         removedRows,
         replacedBatchCount,
+        deletedRemarkCount,
         outboundDates,
         affectedOrders
     };

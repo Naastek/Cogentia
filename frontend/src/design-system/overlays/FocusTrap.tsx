@@ -30,7 +30,8 @@ export function FocusTrap({ active = true, children, onEscapeKeyDown, onKeyDown,
 
     const previousActiveElement = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const focusableElements = getFocusableElements(ref.current);
-    const nextFocus = focusableElements[0] ?? ref.current;
+    const requestedFocus = ref.current.querySelector<HTMLElement>('[data-autofocus="true"]');
+    const nextFocus = requestedFocus && focusableElements.includes(requestedFocus) ? requestedFocus : (focusableElements[0] ?? ref.current);
     nextFocus.focus();
 
     return () => {

@@ -2,11 +2,11 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TablePreferenceProvider } from '../../design-system';
 import { tablePreferenceAdapter } from '../../app/tablePreferenceAdapter';
+import { ApiError } from '../../api/client';
 import { WarehouseInventoryImportModal } from './WarehouseInventoryImportModal';
 import type { WarehouseRecord } from '../../api/services/inventory';
 
-const { readExcelFile, previewGoodsInventorySnapshot, confirmGoodsInventorySnapshot, createGoods, updateGoods, getWarehouseImportTemplateBinding, inspectImportTemplateFile, listImportTemplates } = vi.hoisted(() => ({
-  readExcelFile: vi.fn(),
+const { previewGoodsInventorySnapshot, confirmGoodsInventorySnapshot, createGoods, updateGoods, getWarehouseImportTemplateBinding, inspectImportTemplateFile, listImportTemplates } = vi.hoisted(() => ({
   previewGoodsInventorySnapshot: vi.fn(),
   confirmGoodsInventorySnapshot: vi.fn(),
   createGoods: vi.fn(),
@@ -16,7 +16,6 @@ const { readExcelFile, previewGoodsInventorySnapshot, confirmGoodsInventorySnaps
   listImportTemplates: vi.fn()
 }));
 
-vi.mock('read-excel-file/browser', () => ({ default: readExcelFile }));
 vi.mock('../../api/services/inventory', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/services/inventory')>();
   return {
@@ -44,7 +43,22 @@ function renderModal(
   const template = { id: 'IT-INVENTORY-V1', templateKey: 'IT-INVENTORY', version: 1, name: '测试库存模板', kind: 'inventory', status: 'active', sourceFilename: '空模板.xlsx', sheetName: 'Sheet1', headerRow: 1, columns: Object.values(mapping), fields: mapping, createdAt: '2026-08-13T00:00:00.000Z', createdBy: '测试管理员' };
   listImportTemplates.mockResolvedValue({ data: [template] });
   getWarehouseImportTemplateBinding.mockResolvedValue({ data: { warehouseId: warehouses[0]?.id ?? 'WH-AH-CZ', kind: 'inventory', templateId: template.id, bindingVersion: 1, updatedAt: '2026-08-13T00:00:00.000Z', updatedBy: '测试管理员', template } });
-  inspectImportTemplateFile.mockResolvedValue({ data: { sourceFilename: '库存.xlsx', fingerprint: 'fixture', containsData: true, sheets: [{ name: 'Sheet1', headerCandidates: [{ rowNo: 1, columns: Object.values(mapping), recommendedFields: mapping, validation: { valid: true, missing: [], extraColumns: [] } }] }] } });
+  inspectImportTemplateFile.mockResolvedValue({ data: {
+    sourceFilename: '库存.xlsx',
+    fingerprint: 'fixture',
+    containsData: true,
+    sheets: [{ name: 'Sheet1', headerCandidates: [{ rowNo: 1, columns: Object.values(mapping), recommendedFields: mapping, validation: { valid: true, missing: [], extraColumns: [] } }] }],
+    inventoryData: {
+      sheetName: 'Sheet1',
+      headerRow: 1,
+      columns: Object.values(mapping),
+      fields: mapping,
+      rows: [
+        { importedGoodsCode: 'GOODS-001', importedGoodsName: '自动匹配货品', goodsCode: 'GOODS-001', goodsName: '自动匹配货品', quantity: 10 },
+        { importedGoodsCode: 'OLD-CODE', importedGoodsName: '旧系统货品', goodsCode: 'OLD-CODE', goodsName: '旧系统货品', quantity: 4 }
+      ]
+    }
+  } });
   render(
     <TablePreferenceProvider adapter={tablePreferenceAdapter}>
       <WarehouseInventoryImportModal
@@ -67,7 +81,6 @@ function renderModal(
 
 describe('WarehouseInventoryImportModal', () => {
   beforeEach(() => {
-    readExcelFile.mockReset();
     previewGoodsInventorySnapshot.mockReset();
     confirmGoodsInventorySnapshot.mockReset();
     createGoods.mockReset();
@@ -77,11 +90,6 @@ describe('WarehouseInventoryImportModal', () => {
     listImportTemplates.mockReset();
     createGoods.mockResolvedValue({ data: { goodsId: 'GOODS-CREATED', goodsCode: 'OLD-CODE', goodsName: '新建货品', status: '启用' } });
     updateGoods.mockResolvedValue({ data: { goodsId: 'GOODS-1', goodsCode: 'GOODS-001', goodsName: '修改后名称', status: '启用' } });
-    readExcelFile.mockResolvedValue([
-      ['货品编号', '货品名称', '库存'],
-      ['GOODS-001', '自动匹配货品', 10],
-      ['OLD-CODE', '旧系统货品', 4]
-    ]);
     previewGoodsInventorySnapshot.mockResolvedValue({
       data: {
         cutoffDate: '2026-08-12',
@@ -105,10 +113,6 @@ describe('WarehouseInventoryImportModal', () => {
   });
 
   it('keeps the inventory form large before preview and applies the selected warehouse inventory field mapping', async () => {
-    readExcelFile.mockResolvedValue([
-      ['库存编码', '库存名称', '可用库存'],
-      ['GOODS-001', '郴州文件名称', 12]
-    ]);
     renderModal(vi.fn(), vi.fn(), true, [{
       id: 'WH-AH-CZ',
       name: '湖南郴州景发',
@@ -117,6 +121,15 @@ describe('WarehouseInventoryImportModal', () => {
         fields: { goodsCode: '库存编码', goodsName: '库存名称', quantity: '可用库存' }
       }
     }]);
+    inspectImportTemplateFile.mockResolvedValue({ data: {
+      sourceFilename: '郴州库存.xlsx', fingerprint: 'fixture', containsData: true,
+      sheets: [{ name: 'Sheet1', headerCandidates: [{ rowNo: 1, columns: ['库存编码', '库存名称', '可用库存'], recommendedFields: {}, validation: { valid: true, missing: [], extraColumns: [] } }] }],
+      inventoryData: {
+        sheetName: 'Sheet1', headerRow: 1, columns: ['库存编码', '库存名称', '可用库存'],
+        fields: { goodsCode: '库存编码', goodsName: '库存名称', quantity: '可用库存' },
+        rows: [{ importedGoodsCode: 'GOODS-001', importedGoodsName: '郴州文件名称', goodsCode: 'GOODS-001', goodsName: '郴州文件名称', quantity: 12 }]
+      }
+    } });
 
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(document.querySelector('.warehouse-inventory-import__preview')).not.toBeInTheDocument();
@@ -135,20 +148,18 @@ describe('WarehouseInventoryImportModal', () => {
   });
 
   it('rejects unfamiliar headers until the warehouse current template is updated', async () => {
-    readExcelFile.mockResolvedValue([
-      ['湖南郴州仓库库存报表'],
-      ['自定义编码列', '自定义名称列', '可售数量'],
-      ['GOODS-001', '自定义文件名称', 8]
-    ]);
     renderModal();
+    inspectImportTemplateFile.mockRejectedValue(new ApiError(
+      422,
+      'IMPORT_TEMPLATE_COLUMNS_MISMATCH',
+      '缺少关键列：“货品编号”（模板列“货品编号”）、“货品名称”（模板列“货品名称”）、“库存数量”（模板列“库存”）。'
+    ));
     const file = new File(['placeholder'], '自定义库存.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     fireEvent.change(screen.getByLabelText('选择库存文件'), { target: { files: [file] } });
 
-    expect(await screen.findByText('当前文件与仓库当前模板不一致，请到仓库设置更新模板后重新上传。')).toBeInTheDocument();
+    expect(await screen.findByText(/缺少关键列/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '解锁本次模板' })).not.toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: '货品编号对应列' })).toBeDisabled();
-    expect(screen.getByRole('combobox', { name: '货品名称对应列' })).toBeDisabled();
-    expect(screen.getByRole('combobox', { name: '库存数量对应列' })).toBeDisabled();
+    expect(screen.queryByRole('combobox', { name: '货品编号对应列' })).not.toBeInTheDocument();
     expect(previewGoodsInventorySnapshot).not.toHaveBeenCalled();
   });
 
@@ -292,11 +303,6 @@ describe('WarehouseInventoryImportModal', () => {
   });
 
   it('excludes an unmatched zero-inventory formula row by default and allows importing the matched rows', async () => {
-    readExcelFile.mockResolvedValue([
-      ['货品编号', '货品名称', '库存'],
-      ['GOODS-001', '自动匹配货品', '="2,823"'],
-      ['OLD-CODE', '旧系统零库存货品', '=0']
-    ]);
     previewGoodsInventorySnapshot.mockResolvedValue({
       data: {
         rows: [
@@ -314,6 +320,18 @@ describe('WarehouseInventoryImportModal', () => {
       }
     });
     renderModal();
+    inspectImportTemplateFile.mockResolvedValue({ data: {
+      sourceFilename: '库存公式.xlsx', fingerprint: 'fixture', containsData: true,
+      sheets: [{ name: 'Sheet1', headerCandidates: [{ rowNo: 1, columns: ['货品编号', '货品名称', '库存'], recommendedFields: {}, validation: { valid: true, missing: [], extraColumns: [] } }] }],
+      inventoryData: {
+        sheetName: 'Sheet1', headerRow: 1, columns: ['货品编号', '货品名称', '库存'],
+        fields: { goodsCode: '货品编号', goodsName: '货品名称', quantity: '库存' },
+        rows: [
+          { importedGoodsCode: 'GOODS-001', importedGoodsName: '自动匹配货品', goodsCode: 'GOODS-001', goodsName: '自动匹配货品', quantity: 2823 },
+          { importedGoodsCode: 'OLD-CODE', importedGoodsName: '旧系统零库存货品', goodsCode: 'OLD-CODE', goodsName: '旧系统零库存货品', quantity: 0 }
+        ]
+      }
+    } });
 
     const file = new File(['placeholder'], '库存公式.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     fireEvent.change(screen.getByLabelText('选择库存文件'), { target: { files: [file] } });
@@ -340,6 +358,15 @@ describe('WarehouseInventoryImportModal', () => {
   it('unwraps Excel formula text used by the supplied Runjia CSV before preview matching', async () => {
     previewGoodsInventorySnapshot.mockResolvedValue({ data: { rows: [] } });
     renderModal();
+    inspectImportTemplateFile.mockResolvedValue({ data: {
+      sourceFilename: '润佳库存.csv', fingerprint: 'fixture', containsData: true,
+      sheets: [{ name: 'CSV', headerCandidates: [{ rowNo: 1, columns: ['货品编号', '货品名称', '仓储库存'], recommendedFields: {}, validation: { valid: true, missing: [], extraColumns: [] } }] }],
+      inventoryData: {
+        sheetName: 'CSV', headerRow: 1, columns: ['货品编号', '货品名称', '仓储库存'],
+        fields: { goodsCode: '货品编号', goodsName: '货品名称', quantity: '仓储库存' },
+        rows: [{ importedGoodsCode: 'LRTCZWDBYL', importedGoodsName: '零乳糖纯甄我滴包邮啦', goodsCode: 'LRTCZWDBYL', goodsName: '零乳糖纯甄我滴包邮啦', quantity: 9 }]
+      }
+    } });
     const runjiaCsv = '\uFEFF货品编号,货品名称,仓储库存\r\n"=""LRTCZWDBYL""","=""零乳糖纯甄我滴包邮啦""",9\r\n';
     const file = new File([runjiaCsv], '润佳库存.csv', { type: 'text/csv' });
 

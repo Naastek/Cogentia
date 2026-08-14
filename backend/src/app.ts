@@ -25,7 +25,7 @@ import { createOutboundRemarkOption, listOutboundRemarkOptions, saveOutboundLine
 import { listSalesRegionOptions } from './workflows/salesRegions.js';
 import { completeProductCreationRequest, createProductCreationRequest, deleteProductCreationRequest, listGoodsCorrectionTasks, listProductCreationRequests, rejectProductCreationRequest, saveGoodsCorrectionTask } from './workflows/masterDataCorrections.js';
 import { OUTBOUND_WORKBOOK_UPLOAD_LIMITS, inspectOutboundWorkbookBuffer, parseOutboundWorkbookBuffer, type OutboundWorkbookSelection } from './workflows/outboundXlsx.js';
-import { bindWarehouseImportTemplate, createImportTemplate, getImportTemplate, getWarehouseImportTemplateBinding, ImportTemplateError, inspectImportTemplateFile, listImportTemplates, outboundSettingsFromTemplate, updateWarehouseImportTemplate, validateImportColumns, validateImportFieldMapping, validateWarehouseImportTemplateUsage } from './workflows/importTemplates.js';
+import { bindWarehouseImportTemplate, createImportTemplate, getImportTemplate, getWarehouseImportTemplateBinding, ImportTemplateError, inspectImportTemplateFile, listImportTemplates, outboundSettingsFromTemplate, parseInventoryImportData, updateWarehouseImportTemplate, validateImportColumns, validateImportFieldMapping, validateWarehouseImportTemplateUsage } from './workflows/importTemplates.js';
 import { archiveDealerPriceVersion, checkDealerPriceImport, confirmDealerPriceImport, createDealerPriceVersion, DealerPriceError, listDealerPrices, parseDealerPriceWorkbookBuffer, type CreateDealerPriceInput, type DealerPriceRecord } from './workflows/salesData/dealerPrices.js';
 import { checkPlatformOrderImport, confirmPlatformOrderImport, getPlatformOrder, listPlatformOrderBatches, parsePlatformOrderWorkbookBuffer, PlatformOrderImportError } from './workflows/salesData/platformOrders.js';
 import { listSalesReconciliationHistory, listSalesReconciliationOrders, reaggregateAffectedOrders, reconcileSalesOrder, SalesReconciliationError, sanitizeSalesReconciliationOrder } from './workflows/salesData/reconciliation.js';
@@ -1078,7 +1078,7 @@ function requireIntegrationWriteApi(response: Response, enabled: boolean) {
 }
 function sendWorkflowError(response: Response, error: unknown) {
     if (error instanceof WorkflowError) {
-        sendError(response, error.statusCode, error.code, error.publicMessage);
+        sendError(response, error.statusCode, error.code, error.publicMessage, error.details);
         return true;
     }
     if (error instanceof SalesOperationError) {
@@ -3557,16 +3557,23 @@ export async function createApp(options: CreateAppOptions = {}) {
             const template = templateId ? await getImportTemplate(database, templateId) : undefined;
             if (templateId && !template) throw new ImportTemplateError(404, 'IMPORT_TEMPLATE_NOT_FOUND', '所选模板不存在或已经归档。');
             if (template && template.kind !== request.query.kind) throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_KIND_MISMATCH', '所选模板与当前导入类型不一致。');
-            sendData(response, template ? {
+            const inventoryData = template?.kind === 'inventory'
+                ? parseInventoryImportData(request.body, sourceFilename, template)
+                : undefined;
+            const validatedInspection = template ? {
                 ...inspection,
                 sheets: inspection.sheets.map((sheet) => ({
                     ...sheet,
-                    headerCandidates: sheet.headerCandidates.map((candidate) => ({
-                        ...candidate,
-                        validation: validateImportColumns(template, candidate.columns)
-                    }))
+                    headerCandidates: sheet.headerCandidates.map((candidate) => template.kind === 'inventory'
+                        && (sheet.name !== template.sheetName || candidate.rowNo !== template.headerRow)
+                        ? candidate
+                        : {
+                            ...candidate,
+                            validation: validateImportColumns(template, candidate.columns)
+                        })
                 }))
-            } : inspection);
+            } : inspection;
+            sendData(response, inventoryData ? { ...validatedInspection, inventoryData } : validatedInspection);
         }
         catch (error) {
             if (sendImportTemplateError(response, error)) return;

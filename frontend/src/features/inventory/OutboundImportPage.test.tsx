@@ -149,6 +149,7 @@ function installOutboundImportFetch(
     warehouseCodePreview?: WarehouseCodePreviewFactory;
     inspection?: Record<string, unknown>;
     inspectionResponse?: Promise<Response>;
+    confirmResponses?: Array<{ status: number; payload: unknown }>;
   } = {}
 ) {
   const calls: FetchCall[] = [];
@@ -227,6 +228,8 @@ function installOutboundImportFetch(
     }
 
     if (url.endsWith('/outbound-import/confirm')) {
+      const configured = options.confirmResponses?.shift();
+      if (configured) return jsonResponse(configured.payload, configured.status);
       return jsonResponse({
         data: previewPayload({
           confirmable: false,
@@ -803,6 +806,46 @@ describe('OutboundImportPage', () => {
     await waitFor(() => expect(calls.some((call) => call.url.includes('writeMode=replace_month'))).toBe(true));
     const confirmCall = calls.find((call) => call.url.endsWith('/outbound-import/confirm'));
     expect(confirmCall?.body).toMatchObject({ confirmMonthlyOverwrite: true });
+  });
+
+  it('asks before deleting manually maintained remarks and confirms the exact count', async () => {
+    const calls = installOutboundImportFetch([confirmablePreview({
+      settlementMonth: '2026-06',
+      writeMode: 'replace_month',
+      overwriteImpact: { totalRows: 12, totalQuantity: 40, scopes: [] }
+    })], {
+      confirmResponses: [{
+        status: 409,
+        payload: {
+          error: {
+            code: 'OUTBOUND_IMPORT_REMARK_DELETE_CONFIRMATION_REQUIRED',
+            message: '覆盖本月将删除 1 条人工维护的出库备注，请确认后继续。',
+            details: { remarkCount: 1 }
+          }
+        }
+      }]
+    });
+    render(<OutboundImportPage />);
+    await fillBatchContext();
+    await selectFileAndInspect();
+
+    fireEvent.click(screen.getByRole('button', { name: '覆盖以前的记录' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: '确认覆盖以前的记录' })).getByRole('button', { name: '继续使用覆盖模式' }));
+    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
+    const previewDialog = await screen.findByRole('dialog', { name: '出库导入确认' });
+    fireEvent.click(within(previewDialog).getByRole('checkbox', { name: /我确认以本次文件覆盖 2026-06/ }));
+    fireEvent.click(within(previewDialog).getByRole('button', { name: '确认覆盖本月并导入' }));
+
+    const remarkDialog = await screen.findByRole('dialog', { name: '确认删除人工备注' });
+    expect(remarkDialog).toHaveTextContent('将删除 1 条人工维护的出库备注');
+    fireEvent.click(within(remarkDialog).getByRole('button', { name: '删除备注并继续覆盖' }));
+
+    await waitFor(() => expect(calls.filter((call) => call.url.endsWith('/outbound-import/confirm'))).toHaveLength(2));
+    const confirmCalls = calls.filter((call) => call.url.endsWith('/outbound-import/confirm'));
+    expect(confirmCalls[1]?.body).toMatchObject({
+      confirmMonthlyOverwrite: true,
+      confirmRemarkDeletionCount: 1
+    });
   });
 
   it('keeps a sanitized amount snapshot useful without rendering an undefined source column', async () => {

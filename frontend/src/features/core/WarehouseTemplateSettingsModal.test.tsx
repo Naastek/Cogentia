@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { NotificationProvider } from '@ds';
 import { WarehouseTemplateSettingsModal } from './WarehouseTemplateSettingsModal';
 
 const importTemplateMocks = vi.hoisted(() => ({
@@ -179,5 +180,30 @@ describe('WarehouseTemplateSettingsModal', () => {
         shippingDistrict: ''
       })
     })));
+  });
+
+  it('presents the completed save as a centered acknowledgement instead of an inline notice', async () => {
+    render(
+      <NotificationProvider>
+        <WarehouseTemplateSettingsModal
+          canManage
+          kind="outbound"
+          onClose={vi.fn()}
+          onSaved={vi.fn()}
+          warehouse={{ id: 'WH-RJ', name: '滁州润佳云仓', status: '启用' }}
+        />
+      </NotificationProvider>
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: '上传模板' }));
+    fireEvent.change(screen.getByLabelText('上传出库模板设置空模板'), {
+      target: { files: [new File(['header'], '润佳出库表头.xlsx')] }
+    });
+    fireEvent.click(await screen.findByRole('button', { name: '设置当前模板' }));
+
+    const acknowledgement = await screen.findByRole('alertdialog', { name: '模板已更新' });
+    expect(acknowledgement).toHaveTextContent('当前模板已更新为“润佳出库表头 V1”；后续导入只使用这个版本。');
+    expect(screen.getByRole('button', { name: '知道了' })).toHaveFocus();
+    expect(screen.queryByText('当前模板已更新为“润佳出库表头 V1”；后续导入只使用这个版本。')?.closest('.ds-feedback-notice')).toBeNull();
   });
 });

@@ -1,3 +1,5 @@
+export * from './AcknowledgementDialog';
+export * from './AcknowledgementStore';
 export * from './Drawer';
 export * from './DropdownMenu';
 export * from './FocusTrap';

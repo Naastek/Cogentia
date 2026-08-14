@@ -364,7 +364,7 @@ describe('design-system foundation', () => {
     );
     expect(cssRule('.ds-feedback,\n.ds-feedback-notice,\n.auth-error')).toContain('animation: ds-feedback-enter var(--motion-duration-feedback) var(--motion-easing-entrance)');
     expect(cssRule('.ds-toast')).not.toContain('ds-feedback-enter');
-    expect(cssAtRule('@keyframes ds-toast-slide-enter')).toContain('calc(var(--motion-distance-toast) * -1)');
+    expect(cssAtRule('@keyframes ds-toast-slide-enter')).toContain('translateX(var(--motion-distance-toast))');
     expect(styles).not.toContain('ds-chart-enter');
     expect(overlayMotion).toContain("export type MotionPreset = 'floating' | 'overlay' | 'drawer' | 'feedback'");
     expect(presenceHook).toContain('MOTION_PRESETS[preset]');

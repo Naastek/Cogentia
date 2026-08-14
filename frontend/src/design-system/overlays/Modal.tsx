@@ -14,6 +14,9 @@ export type ModalProps = {
   size?: 'md' | 'lg' | 'workspace';
   closeOnBackdrop?: boolean;
   closeOnEscape?: boolean;
+  ariaDescribedBy?: string;
+  layer?: 'default' | 'acknowledgement';
+  role?: 'dialog' | 'alertdialog';
 };
 
 export function Modal({
@@ -24,7 +27,10 @@ export function Modal({
   children,
   size = 'md',
   closeOnBackdrop = true,
-  closeOnEscape = true
+  closeOnEscape = true,
+  ariaDescribedBy,
+  layer = 'default',
+  role = 'dialog'
 }: ModalProps) {
   const descriptionId = useId();
   const { mounted, state } = usePresence(open, { preset: 'overlay' });
@@ -43,7 +49,7 @@ export function Modal({
 
   return (
     <Portal>
-      <div className="ds-overlay-layer" data-state={state} style={stackStyle}>
+      <div className={`ds-overlay-layer${layer === 'acknowledgement' ? ' ds-overlay-layer--acknowledgement' : ''}`} data-state={state} style={stackStyle}>
         <div
           aria-hidden="true"
           className="ds-overlay-backdrop"
@@ -54,14 +60,14 @@ export function Modal({
           style={stackStyle}
         />
         <FocusTrap
-          aria-describedby={description ? descriptionId : undefined}
+          aria-describedby={ariaDescribedBy ?? (description ? descriptionId : undefined)}
           aria-label={title}
           aria-modal="true"
           className={`ds-overlay-surface ds-overlay-surface--modal ds-scrollarea${size === 'lg' ? ' ds-overlay-surface--modal-lg' : ''}${size === 'workspace' ? ` ds-overlay-surface--modal-workspace${description ? ' ds-overlay-surface--modal-with-description' : ''}` : ''}`}
           data-overlay-surface="modal"
           data-state={state}
           onEscapeKeyDown={() => closeOnEscape && onOpenChange(false)}
-          role="dialog"
+          role={role}
           style={stackStyle}
         >
           {description ? <p id={descriptionId}>{description}</p> : null}
