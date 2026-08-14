@@ -2532,6 +2532,10 @@ button:disabled {
   transform: scale(var(--motion-scale-overlay-enter));
 }
 
+.ds-overlay-surface--modal-lg {
+  width: min(960px, calc(100vw - var(--space-8)));
+}
+
 .ds-overlay-surface--modal-workspace {
   display: grid;
   grid-template-rows: minmax(0, 1fr);

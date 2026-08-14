@@ -104,7 +104,7 @@ describe('WarehouseInventoryImportModal', () => {
     confirmGoodsInventorySnapshot.mockResolvedValue({ data: [] });
   });
 
-  it('keeps the empty state compact and applies the selected warehouse inventory field mapping', async () => {
+  it('keeps the inventory form large before preview and applies the selected warehouse inventory field mapping', async () => {
     readExcelFile.mockResolvedValue([
       ['库存编码', '库存名称', '可用库存'],
       ['GOODS-001', '郴州文件名称', 12]
@@ -120,6 +120,7 @@ describe('WarehouseInventoryImportModal', () => {
 
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(document.querySelector('.warehouse-inventory-import__preview')).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: '导入仓库库存' })).toHaveClass('ds-overlay-surface--modal-lg');
     expect(screen.getByRole('dialog', { name: '导入仓库库存' })).not.toHaveClass('ds-overlay-surface--modal-workspace');
 
     const file = new File(['placeholder'], '郴州库存.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });

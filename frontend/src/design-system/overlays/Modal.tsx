@@ -11,7 +11,7 @@ export type ModalProps = {
   title: string;
   description?: string;
   children: ReactNode;
-  size?: 'md' | 'workspace';
+  size?: 'md' | 'lg' | 'workspace';
   closeOnBackdrop?: boolean;
   closeOnEscape?: boolean;
 };
@@ -57,7 +57,7 @@ export function Modal({
           aria-describedby={description ? descriptionId : undefined}
           aria-label={title}
           aria-modal="true"
-          className={`ds-overlay-surface ds-overlay-surface--modal ds-scrollarea${size === 'workspace' ? ` ds-overlay-surface--modal-workspace${description ? ' ds-overlay-surface--modal-with-description' : ''}` : ''}`}
+          className={`ds-overlay-surface ds-overlay-surface--modal ds-scrollarea${size === 'lg' ? ' ds-overlay-surface--modal-lg' : ''}${size === 'workspace' ? ` ds-overlay-surface--modal-workspace${description ? ' ds-overlay-surface--modal-with-description' : ''}` : ''}`}
           data-overlay-surface="modal"
           data-state={state}
           onEscapeKeyDown={() => closeOnEscape && onOpenChange(false)}

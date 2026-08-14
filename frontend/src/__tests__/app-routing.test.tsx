@@ -2864,7 +2864,7 @@ describe('app routing', () => {
     fireEvent.click(getTableRowByText('滁州润佳'));
     fireEvent.click(screen.getByRole('menuitem', { name: '出库导入设置' }));
     const importSettingsDialog = await screen.findByRole('dialog', { name: '滁州润佳 · 出库模板设置' });
-    expect(importSettingsDialog).toHaveClass('ds-overlay-surface--modal-workspace');
+    expect(importSettingsDialog).not.toHaveClass('ds-overlay-surface--modal-workspace');
     expect(within(importSettingsDialog).getByLabelText('出库模板设置当前模板')).toHaveTextContent('润佳出库模板V1');
     expect(within(importSettingsDialog).queryByRole('combobox', { name: /默认模板/ })).not.toBeInTheDocument();
     expect(within(importSettingsDialog).getByRole('button', { name: '更新模板' })).toBeInTheDocument();

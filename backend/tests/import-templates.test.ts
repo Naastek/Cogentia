@@ -115,6 +115,20 @@ describe('import template validation', () => {
     expect(withData.containsData).toBe(true);
   });
 
+  it('decodes legacy GB18030 CSV headers before matching inventory fields', () => {
+    const gb18030Csv = Buffer.from('bbf5c6b7b1e0bac52cbbf5c6b7c3fbb3c62cbfe2b4e60a412cc9ccc6b72c310a', 'hex');
+
+    const inspection = inspectImportTemplateFile(gb18030Csv, '润佳库存.csv', 'inventory');
+    const header = inspection.sheets[0]?.headerCandidates[0];
+
+    expect(header?.columns).toEqual(['货品编号', '货品名称', '库存']);
+    expect(header?.recommendedFields).toEqual({
+      goodsCode: '货品编号',
+      goodsName: '货品名称',
+      quantity: '库存'
+    });
+  });
+
   it('rejects CSV as an outbound template with a stable public error', () => {
     expect(() => inspectImportTemplateFile(Buffer.from('订单号,金额,地域\n'), '出库.csv', 'outbound'))
       .toThrowError(expect.objectContaining<Partial<ImportTemplateError>>({
@@ -172,9 +186,74 @@ describe('import template validation', () => {
       })
     );
   });
+
+  it('allows duplicate unused columns in an actual file but rejects a duplicated mapped column', () => {
+    const template = outboundTemplate();
+
+    expect(validateImportColumns(template, [...template.columns, '商品零售价', '商品零售价'])).toMatchObject({
+      valid: true,
+      missing: []
+    });
+
+    expect(() => validateImportColumns(template, [...template.columns, '金额'])).toThrowError(
+      expect.objectContaining<Partial<ImportTemplateError>>({
+        code: 'IMPORT_TEMPLATE_SELECTED_HEADER_DUPLICATE',
+        publicMessage: expect.stringMatching(/实际文件.*金额.*未参与匹配的重复列可以保留/)
+      })
+    );
+  });
 });
 
 describe('import template API', () => {
+  it('allows duplicate headers that are not mapped and rejects only an ambiguous selected source column', async () => {
+    const app = await appForTest();
+    const token = await adminToken(app);
+    const authorization = { Authorization: `Bearer ${token}` };
+    const current = await request(app)
+      .get('/api/inventory/warehouses/WH-AH-CZ/import-template-bindings/outbound')
+      .set(authorization)
+      .expect(200);
+    const definition = outboundTemplate();
+    const duplicateColumns = [...definition.columns, '商品零售价', '商品零售价'];
+
+    const accepted = await request(app)
+      .put('/api/inventory/warehouses/WH-AH-CZ/import-templates/outbound/current')
+      .set(authorization)
+      .send({
+        expectedBindingVersion: current.body.data.bindingVersion,
+        name: '含未使用重复列的模板',
+        sourceFilename: definition.sourceFilename,
+        sheetName: definition.sheetName,
+        headerRow: definition.headerRow,
+        columns: duplicateColumns,
+        fields: definition.fields,
+        amountGranularity: definition.amountGranularity
+      })
+      .expect(200);
+    expect(accepted.body.data.template.columns.filter((column: string) => column === '商品零售价')).toHaveLength(2);
+
+    await request(app)
+      .put('/api/inventory/warehouses/WH-AH-CZ/import-templates/outbound/current')
+      .set(authorization)
+      .send({
+        expectedBindingVersion: accepted.body.data.bindingVersion,
+        name: '错误选择重复列的模板',
+        sourceFilename: definition.sourceFilename,
+        sheetName: definition.sheetName,
+        headerRow: definition.headerRow,
+        columns: duplicateColumns,
+        fields: { ...definition.fields, salesAmount: '商品零售价' },
+        amountGranularity: definition.amountGranularity
+      })
+      .expect(422)
+      .expect((response) => {
+        expect(response.body.error).toMatchObject({
+          code: 'IMPORT_TEMPLATE_SELECTED_HEADER_DUPLICATE',
+          message: expect.stringMatching(/未参与匹配的重复列可以保留/)
+        });
+      });
+  });
+
   it('updates one warehouse current template atomically while retaining its prior version', async () => {
     const app = await appForTest();
     const token = await adminToken(app);

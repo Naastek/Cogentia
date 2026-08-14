@@ -565,7 +565,7 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
       description="上传包含货品编号、货品名称、库存的 CSV 或 XLSX。系统先自动匹配，任何一行都可以通过下拉选单重新指定货品。"
       onOpenChange={(nextOpen) => busy === null && onOpenChange(nextOpen)}
       open={open}
-      size={previewRows.length > 0 ? 'workspace' : 'md'}
+      size={previewRows.length > 0 ? 'workspace' : 'lg'}
       title="导入仓库库存"
     >
       <div className={`warehouse-inventory-import${previewRows.length === 0 ? ' warehouse-inventory-import--empty' : ''}`}>

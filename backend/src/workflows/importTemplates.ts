@@ -121,6 +121,20 @@ function normalizedHeader(value: string) {
   return value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
 }
 
+function normalizedHeaderCounts(columns: string[]) {
+  const counts = new Map<string, number>();
+  for (const column of columns) {
+    const normalized = normalizedHeader(column);
+    counts.set(normalized, (counts.get(normalized) ?? 0) + 1);
+  }
+  return counts;
+}
+
+function withoutAmbiguousRecommendations(columns: string[], recommendations: Record<string, string>) {
+  const counts = normalizedHeaderCounts(columns);
+  return Object.fromEntries(Object.entries(recommendations).filter(([, header]) => counts.get(normalizedHeader(header)) === 1));
+}
+
 function importKind(value: unknown): ImportTemplateKind {
   const kind = text(value);
   if (kind !== 'inventory' && kind !== 'outbound') {
@@ -167,18 +181,18 @@ export function validateImportFieldMapping(kind: ImportTemplateKind, fields: Rec
 }
 
 function validateTemplateDefinition(kind: ImportTemplateKind, columns: string[], fields: Record<string, string>) {
-  const duplicateHeaders = columns
-    .map((column) => ({ column, normalized: normalizedHeader(column) }))
-    .filter((item, index, items) => items.findIndex((candidate) => candidate.normalized === item.normalized) !== index)
-    .map((item) => item.column);
-  if (duplicateHeaders.length > 0) {
-    throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_DUPLICATE_HEADERS', `模板存在重复列名：${Array.from(new Set(duplicateHeaders)).join('、')}。请确保每一列名称唯一。`);
-  }
   validateImportFieldMapping(kind, fields);
   const selected = Object.entries(fields).filter(([, header]) => text(header));
   const duplicateMapping = selected.find((item, index) => selected.findIndex((candidate) => normalizedHeader(candidate[1]) === normalizedHeader(item[1])) !== index);
   if (duplicateMapping) {
     throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_FIELD_MAPPING_DUPLICATE', `来源列“${duplicateMapping[1]}”不能同时对应多个系统字段。`);
+  }
+  const headerCounts = normalizedHeaderCounts(columns);
+  const ambiguousSelectedHeaders = selected
+    .map(([, header]) => header)
+    .filter((header) => (headerCounts.get(normalizedHeader(header)) ?? 0) > 1);
+  if (ambiguousSelectedHeaders.length > 0) {
+    throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_SELECTED_HEADER_DUPLICATE', `已匹配的来源列存在重名：${Array.from(new Set(ambiguousSelectedHeaders)).join('、')}。未参与匹配的重复列可以保留；如需使用该列，请先让列名唯一。`);
   }
   const normalizedColumns = new Set(columns.map(normalizedHeader));
   const unknownHeaders = selected.map(([, header]) => header).filter((header) => !normalizedColumns.has(normalizedHeader(header)));
@@ -188,7 +202,14 @@ function validateTemplateDefinition(kind: ImportTemplateKind, columns: string[],
 }
 
 function parseCsvRows(buffer: Buffer | Uint8Array) {
-  const source = Buffer.from(buffer).toString('utf8').replace(/^\uFEFF/, '');
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  let source: string;
+  try {
+    source = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    source = new TextDecoder('gb18030').decode(bytes);
+  }
+  source = source.replace(/^\uFEFF/, '');
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = '';
@@ -251,7 +272,7 @@ export function inspectImportTemplateFile(buffer: Buffer | Uint8Array, sourceFil
         headerCandidates: [{
           rowNo: 1,
           columns,
-          recommendedFields: inventoryRecommendations(columns)
+          recommendedFields: withoutAmbiguousRecommendations(columns, inventoryRecommendations(columns))
         }]
       }]
     };
@@ -270,7 +291,10 @@ export function inspectImportTemplateFile(buffer: Buffer | Uint8Array, sourceFil
         headerCandidates: sheet.headerCandidates.map((candidate) => ({
           rowNo: candidate.rowNo,
           columns: candidate.columns,
-          recommendedFields: kind === 'inventory' ? inventoryRecommendations(candidate.columns) : candidate.recommendedFields,
+          recommendedFields: withoutAmbiguousRecommendations(
+            candidate.columns,
+            kind === 'inventory' ? inventoryRecommendations(candidate.columns) : candidate.recommendedFields
+          ),
           ...(candidate.recommendedAmountGranularity ? { recommendedAmountGranularity: candidate.recommendedAmountGranularity } : {})
         }))
       }))
@@ -460,6 +484,13 @@ export async function bindWarehouseImportTemplate(
 }
 
 export function validateImportColumns(template: ImportTemplateRecord, actualColumns: string[]) {
+  const actualHeaderCounts = normalizedHeaderCounts(actualColumns);
+  const ambiguousSelectedHeaders = Object.values(template.fields)
+    .map((header) => text(header))
+    .filter((header) => header && (actualHeaderCounts.get(normalizedHeader(header)) ?? 0) > 1);
+  if (ambiguousSelectedHeaders.length > 0) {
+    throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_SELECTED_HEADER_DUPLICATE', `实际文件中已匹配的来源列存在重名：${Array.from(new Set(ambiguousSelectedHeaders)).join('、')}。未参与匹配的重复列可以保留；如需使用该列，请先让列名唯一。`);
+  }
   const actual = new Set(actualColumns.map(normalizedHeader));
   const requiredFields = template.kind === 'inventory' ? requiredInventoryFields : requiredOutboundFields;
   const missing = requiredFields

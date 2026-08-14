@@ -45,6 +45,20 @@ describe('overlay primitives', () => {
     expect(styles).toContain('.ds-overlay-surface__workspace-content');
   });
 
+  it('supports a large auto-height modal for multi-field forms without a dense workspace', () => {
+    const styles = readFileSync(`${process.cwd()}/src/design-system/styles.css`, 'utf8');
+    render(
+      <Modal open onOpenChange={() => undefined} size="lg" title="Inventory import">
+        import controls
+      </Modal>
+    );
+
+    const dialog = screen.getByRole('dialog', { name: 'Inventory import' });
+    expect(dialog).toHaveClass('ds-overlay-surface--modal-lg');
+    expect(dialog).not.toHaveClass('ds-overlay-surface--modal-workspace');
+    expect(styles).toContain('width: min(960px, calc(100vw - var(--space-8)));');
+  });
+
   it('keeps modal mounted through opening, open, and closing states before delayed unmount', () => {
     vi.useFakeTimers();
 

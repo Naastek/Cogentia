@@ -86,13 +86,50 @@ export function WarehouseTemplateSettingsModal({
   const definitions = kind === 'inventory' ? inventoryFields : outboundFields;
   const selectedSheet = inspection?.sheets.find((sheet) => sheet.name === sheetName);
   const selectedHeader = selectedSheet?.headerCandidates.find((candidate) => candidate.rowNo === headerRow);
-  const fieldOptions = selectedHeader?.columns.map((column) => ({ label: column, value: column })) ?? [];
+  const fieldOptions = useMemo(() => {
+    const columns = selectedHeader?.columns ?? [];
+    const normalized = columns.map((column) => column.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase());
+    return columns.flatMap((column, index) => normalized.filter((candidate) => candidate === normalized[index]).length === 1
+      ? [{ label: column, value: column }]
+      : []);
+  }, [selectedHeader]);
   const effectiveFields = useMemo(() => {
     if (kind !== 'outbound') return fields;
     return regionMode === 'combined'
       ? { ...fields, shippingProvince: '', shippingCity: '', shippingDistrict: '' }
       : { ...fields, shippingAddress: '' };
   }, [fields, kind, regionMode]);
+  const currentMappingRows = useMemo(() => {
+    if (!binding) return [];
+    const currentFields = binding.template.fields;
+    const rows = definitions.flatMap((field) => {
+      const sourceColumn = currentFields[field.key];
+      return sourceColumn ? [{ key: field.key, label: field.label, sourceColumn }] : [];
+    });
+    if (kind === 'outbound') {
+      if (currentFields.shippingAddress) {
+        rows.push({ key: 'region', label: '地区识别', sourceColumn: `完整地址：${currentFields.shippingAddress}` });
+      } else if (currentFields.shippingProvince || currentFields.shippingCity || currentFields.shippingDistrict) {
+        rows.push({
+          key: 'region',
+          label: '地区识别',
+          sourceColumn: [
+            currentFields.shippingProvince ? `省：${currentFields.shippingProvince}` : '',
+            currentFields.shippingCity ? `市：${currentFields.shippingCity}` : '',
+            currentFields.shippingDistrict ? `区：${currentFields.shippingDistrict}` : ''
+          ].filter(Boolean).join(' / ')
+        });
+      }
+      if (binding.template.amountGranularity) {
+        rows.push({
+          key: 'amountGranularity',
+          label: '金额口径',
+          sourceColumn: binding.template.amountGranularity === 'package' ? '同一订单 / 包裹只计算一次' : '每一行独立计算'
+        });
+      }
+    }
+    return rows;
+  }, [binding, definitions, kind]);
 
   useEffect(() => {
     if (!warehouse) return;
@@ -223,7 +260,7 @@ export function WarehouseTemplateSettingsModal({
         closeOnEscape={!saving}
         onOpenChange={(open) => !open && !saving && onClose()}
         open={Boolean(warehouse)}
-        size="workspace"
+        size={creating ? 'workspace' : 'md'}
         title={warehouse ? `${warehouse.name} · ${titleForKind(kind)}` : titleForKind(kind)}
       >
         {warehouse ? <div className="core-page__modal-shell core-page__warehouse-import-settings core-page__template-settings">
@@ -242,6 +279,20 @@ export function WarehouseTemplateSettingsModal({
                 <strong className="ds-value">{loading ? '正在加载' : binding ? binding.template.name : '尚未设置'}</strong>
                 {binding ? <span className="ds-value ds-value--muted">V{binding.template.version} · {binding.template.sourceFilename}</span> : <span className="ds-value ds-value--muted">上传空模板后即可开始导入。</span>}
               </div>
+              {binding ? <section aria-label="当前字段匹配" className="core-page__current-template-mapping">
+                <div className="core-page__template-section-header">
+                  <h4>当前字段匹配</h4>
+                  <span className="ds-value ds-value--muted">{binding.template.sheetName} · 第 {binding.template.headerRow} 行</span>
+                </div>
+                <div className="core-page__current-template-mapping-grid">
+                  <span className="core-page__current-template-mapping-head">系统字段</span>
+                  <span className="core-page__current-template-mapping-head">文件列 / 口径</span>
+                  {currentMappingRows.map((row) => <div className="core-page__current-template-mapping-row" key={row.key}>
+                    <span>{row.label}</span>
+                    <strong>{row.sourceColumn}</strong>
+                  </div>)}
+                </div>
+              </section> : null}
               <div className="core-page__template-actions">
                 <Button disabled={!canManage || saving} onClick={() => { setCreating((current) => !current); resetDraft(); }} variant="secondary">{creating ? '取消更新' : binding ? '更新模板' : '上传模板'}</Button>
               </div>

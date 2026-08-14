@@ -50,6 +50,38 @@ describe('WarehouseTemplateSettingsModal', () => {
     });
   });
 
+  it('shows the saved field mapping in a compact dialog until the user starts updating it', async () => {
+    importTemplateMocks.getBinding.mockResolvedValueOnce({
+      data: {
+        warehouseId: 'WH-RJ',
+        kind: 'inventory',
+        templateId: 'TPL-INVENTORY-1',
+        bindingVersion: 2,
+        updatedAt: '2026-08-14T00:00:00.000Z',
+        updatedBy: '测试管理员',
+        template: {
+          id: 'TPL-INVENTORY-1',
+          name: '润佳库存表头',
+          version: 2,
+          sourceFilename: '润佳库存表头.csv',
+          sheetName: 'CSV',
+          headerRow: 1,
+          fields: { goodsCode: '货品编号', goodsName: '货品名称', quantity: '库存' }
+        }
+      }
+    });
+    render(<WarehouseTemplateSettingsModal canManage kind="inventory" onClose={vi.fn()} onSaved={vi.fn()} warehouse={{ id: 'WH-RJ', name: '滁州润佳云仓', status: '启用' }} />);
+
+    const dialog = screen.getByRole('dialog', { name: '滁州润佳云仓 · 库存模板设置' });
+    expect(dialog).not.toHaveClass('ds-overlay-surface--modal-workspace');
+    expect(await screen.findByRole('region', { name: '当前字段匹配' })).toHaveTextContent('货品编号货品编号');
+    expect(screen.getByRole('region', { name: '当前字段匹配' })).toHaveTextContent('货品名称货品名称');
+    expect(screen.getByRole('region', { name: '当前字段匹配' })).toHaveTextContent('库存数量库存');
+
+    fireEvent.click(screen.getByRole('button', { name: '更新模板' }));
+    expect(dialog).toHaveClass('ds-overlay-surface--modal-workspace');
+  });
+
   it('groups nine required mappings and keeps optional fields collapsed', async () => {
     render(<WarehouseTemplateSettingsModal canManage kind="outbound" onClose={vi.fn()} onSaved={vi.fn()} warehouse={{ id: 'WH-RJ', name: '滁州润佳云仓', status: '启用' }} />);
 
@@ -66,6 +98,34 @@ describe('WarehouseTemplateSettingsModal', () => {
     fireEvent.click(screen.getByRole('button', { name: '显示 2 项' }));
     expect(screen.getByRole('combobox', { name: '货品名称对应的表格列' })).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: '付款日期对应的表格列' })).toBeInTheDocument();
+  });
+
+  it('keeps unused duplicate source columns out of field choices without blocking the template', async () => {
+    importTemplateMocks.inspect.mockResolvedValueOnce({
+      data: {
+        sourceFilename: '景发郴州云仓表头.xlsx',
+        fingerprint: 'sha256:jingfa',
+        containsData: false,
+        sheets: [{
+          name: 'sheet',
+          headerCandidates: [{
+            rowNo: 1,
+            columns: [...columns, '商品零售价', '商品零售价'],
+            recommendedFields,
+            recommendedAmountGranularity: 'package'
+          }]
+        }]
+      }
+    });
+    render(<WarehouseTemplateSettingsModal canManage kind="outbound" onClose={vi.fn()} onSaved={vi.fn()} warehouse={{ id: 'WH-JF', name: '景发郴州云仓', status: '启用' }} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: '上传模板' }));
+    fireEvent.change(screen.getByLabelText('上传出库模板设置空模板'), { target: { files: [new File(['header'], '景发郴州云仓表头.xlsx')] } });
+
+    const amountField = await screen.findByRole('combobox', { name: '销售金额对应的表格列' });
+    fireEvent.click(amountField);
+    expect(screen.queryByRole('option', { name: '商品零售价' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '设置当前模板' })).toBeEnabled();
   });
 
   it('switches between complete-address recognition and province-city-district columns', async () => {
