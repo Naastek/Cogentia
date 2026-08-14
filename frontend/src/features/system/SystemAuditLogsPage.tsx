@@ -295,7 +295,7 @@ export function SystemAuditLogsPage({ route }: { route: RouteDefinition }) {
             </label>
           </div>
           {loginError ? <ErrorState description={loginError} onRetry={() => setLoginReloadToken((value) => value + 1)} title="无法加载登录记录" /> : null}
-          {loginLoading ? <LoadingState label="正在加载登录记录" description="正在读取登录、账号切换和会话写操作摘要。" skeleton={{ rows: 5, variant: 'table' }} /> : null}
+          {loginLoading ? <LoadingState label="正在加载登录记录" skeleton={{ rows: 5, variant: 'table' }} /> : null}
           {!loginLoading && !loginError ? (
             <>
               <DataTable<LoginRecordDto>
@@ -375,7 +375,7 @@ export function SystemAuditLogsPage({ route }: { route: RouteDefinition }) {
             </label>
           </div>
           {auditError ? <ErrorState description={auditError} onRetry={() => setAuditReloadToken((value) => value + 1)} title="无法加载操作日志" /> : null}
-          {auditLoading ? <LoadingState label="正在加载操作日志" description="正在按当前筛选条件读取写操作记录。" skeleton={{ rows: 5, variant: 'table' }} /> : null}
+          {auditLoading ? <LoadingState label="正在加载操作日志" skeleton={{ rows: 5, variant: 'table' }} /> : null}
           {!auditLoading && !auditError ? (
             <>
               <DataTable<AuditLogDto>

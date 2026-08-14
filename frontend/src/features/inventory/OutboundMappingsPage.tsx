@@ -230,7 +230,7 @@ export function OutboundMappingsPage({ route }: { route?: RouteDefinition }) {
     return shell(<NoPermissionState description="当前角色不能查看销量货品匹配" requiredPermission="outbound.view" />);
   }
   if (loading) {
-    return shell(<div className="outbound-page"><LoadingState label="正在加载货品匹配" description="正在汇集导入编号、货品中心和历史销量绑定。" skeleton={{ rows: 8, variant: 'table' }} /></div>);
+    return shell(<div className="outbound-page"><LoadingState label="正在加载货品匹配" skeleton={{ rows: 8, variant: 'table' }} /></div>);
   }
   if (error) {
     return shell(<div className="outbound-page"><ErrorState description={error} errorCode="OUTBOUND_MAPPING_LOAD_FAILED" onRetry={() => setReloadToken((value) => value + 1)} /></div>);

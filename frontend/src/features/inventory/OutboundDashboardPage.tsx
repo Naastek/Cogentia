@@ -459,10 +459,10 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
 
 function StatePage({ state }: { state: string | null }) {
   if (state === 'loading') {
-    return <DashboardShell><div className="outbound-page"><LoadingState label="正在加载销售数据" description="正在读取销量与导入金额。" skeleton={{ rows: 8, variant: 'table' }} /></div></DashboardShell>;
+    return <DashboardShell><div className="outbound-page"><LoadingState label="正在加载销售数据" skeleton={{ rows: 8, variant: 'table' }} /></div></DashboardShell>;
   }
   if (state === 'error') return <DashboardShell><ErrorState description="销售数据加载失败" errorCode="OUTBOUND_DASHBOARD_ERROR" /></DashboardShell>;
-  if (state === 'empty') return <DashboardShell><EmptyState description="当前筛选条件下没有仓库出库记录。" title="暂无销售数据" /></DashboardShell>;
+  if (state === 'empty') return <DashboardShell><EmptyState title="暂无销售数据" /></DashboardShell>;
   return null;
 }
 
@@ -1400,14 +1400,14 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
         ) : (
           <>
             {optionsError ? <FeedbackNotice tone="warning" title="部分筛选暂不可用">{optionsError}</FeedbackNotice> : null}
-            {!resource.loaded && resource.loading ? <LoadingState label="正在加载销售数据" description="正在汇总销量、金额与明细。页面结构会保持稳定。" skeleton={{ rows: 8, variant: 'table' }} /> : <>
+            {!resource.loaded && resource.loading ? <LoadingState label="正在加载销售数据" skeleton={{ rows: 8, variant: 'table' }} /> : <>
             {resource.summaryLoaded ? (
               <>
                 <SummaryBand amounts={resource.amounts} canViewAmounts={canViewAmounts} filters={filters} summary={resource.summary} />
                 {view === 'overview' && resource.summary.totalQuantity > 0 ? <ExecutiveSnapshot amounts={resource.amounts} canViewAmounts={canViewAmounts} metric={trendMetric} ranking={rankingData} shops={allShopSeries} unattributedRankingCount={unattributedRankingCount} /> : null}
                 {view === 'overview' ? <AiInsightsPanel filters={{ dateFrom: filters.dateFrom, dateTo: filters.dateTo, warehouseId: filters.warehouseId, shopId: filters.shopId, productId: filters.productId, salesUnitId: filters.salesUnitId }} surface="sales" title="AI 销售洞察" /> : null}
               </>
-            ) : <LoadingState label="正在更新销售汇总" description="正在计算当前筛选范围内的销量与金额。" skeleton={{ rows: 2, variant: 'kpi' }} />}
+            ) : <LoadingState label="正在更新销售汇总" skeleton={{ rows: 2, variant: 'kpi' }} />}
             {canViewAmounts && resource.amounts && (resource.amounts.summary.amountMissingRows > 0 || resource.amounts.summary.amountIdentityConflict > 0) ? (
               <FeedbackNotice action={{ label: '查看并处理', onClick: showAmountIssues }} tone="warning" title="部分金额未计入">
                 {resource.amounts.summary.amountMissingRows > 0 ? `${resource.amounts.summary.amountMissingRows} 条缺少有效金额。` : ''}
@@ -1433,7 +1433,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
             )}
             {view === 'regions' ? <RegionAnalysisPanel canCorrect={canImport} canViewAmounts={canViewAmounts} filters={filters} reloadToken={reloadToken} /> : view === 'overview' ? (
               <>
-                {resource.summaryLoaded && resource.summary.totalQuantity === 0 ? <EmptyState description="当前筛选范围内没有仓库出库记录。" title="暂无销售数据" /> : (
+                {resource.summaryLoaded && resource.summary.totalQuantity === 0 ? <EmptyState title="暂无销售数据" /> : (
                     <section className="sales-volume__panel sales-volume__analysis" aria-label="销售趋势分析">
                       <div className="sales-volume__analysis-grid">
                       <SalesTrend

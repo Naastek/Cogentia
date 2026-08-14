@@ -208,7 +208,7 @@ function ImportPreviewWindow({
   }
   const previewContent = preview ? (
     <div className={`outbound-page__preview${repreviewing ? ' outbound-page__preview--loading' : ''}`}>
-      {repreviewing ? <LoadingState className="outbound-page__preview-loading" label="正在重新检查" description="系统正在使用当前设定重新校验原始文件。" /> : null}
+      {repreviewing ? <LoadingState className="outbound-page__preview-loading" label="正在重新检查原始文件" /> : null}
       <section className="outbound-page__check-card" aria-label="出库导入检查结果">
         <div className="outbound-page__check-card-heading">
           <div>
@@ -385,7 +385,7 @@ function MatchedMappingsDrawer({ open, onClose }: { open: boolean; onClose: () =
       title="已匹配映射"
       width="xl"
     >
-      {loading ? <LoadingState label="正在加载已匹配映射" description="正在汇集货品编号、店铺和仓库的识别依据。" skeleton={{ rows: 6, variant: 'table' }} /> : error ? (
+      {loading ? <LoadingState label="正在加载已匹配映射" skeleton={{ rows: 6, variant: 'table' }} /> : error ? (
         <ErrorState description={error} errorCode="OUTBOUND_MAPPING_LOAD_FAILED" onRetry={() => setLoadVersion((value) => value + 1)} title="已匹配映射加载失败" />
       ) : <div className="outbound-page__mapping-drawer">
         <div className="outbound-page__mapping-toolbar">

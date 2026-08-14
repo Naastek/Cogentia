@@ -548,7 +548,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
     content = (
       <div className="outbound-page outbound-conflict-page">
         {pageHeader}
-        <LoadingState label="正在加载导入" description="正在读取导入状态、冲突项和可处理权限。" skeleton={{ rows: 6, variant: 'table' }} />
+        <LoadingState label="正在加载导入" skeleton={{ rows: 6, variant: 'table' }} />
       </div>
     );
   } else {

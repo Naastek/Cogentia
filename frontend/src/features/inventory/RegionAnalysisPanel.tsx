@@ -88,7 +88,7 @@ export function RegionAnalysisPanel({ canCorrect, canViewAmounts, filters, reloa
         <KpiCard format="percent" status={matchRate < 0.9 ? 'warning' : 'normal'} title="地域识别率" value={matchRate * 100} />
       </div>
       {resource.data.summary.unknownRows > 0 ? <FeedbackNotice action={canCorrect ? { label: '打开地域修正', onClick: () => setCorrectionOpen(true) } : undefined} tone="warning" title={`${resource.data.summary.unknownRows} 行暂未识别到当前层级`}>每一行独立统计；相同订单号、快递号或拆单发货不会自动合并。这些行仍计入总销量和记录数，并集中显示在表格的“待识别地域”。</FeedbackNotice> : null}
-      {resource.loading ? <LoadingState description="正在根据当前筛选重新汇总。" label="正在更新地域统计" /> : null}
+      {resource.loading ? <LoadingState label="正在更新地域统计" /> : null}
       {!resource.loading && resource.data.groups.length === 0 ? <EmptyState description="导入含收货地址的订单后，这里会自动生成省市区统计。" icon={<MapPinned aria-hidden size={24} />} title="当前范围没有地域数据" /> : (
         <div className="sales-region__visual-grid">
           <section className="sales-volume__panel">
@@ -108,7 +108,7 @@ export function RegionAnalysisPanel({ canCorrect, canViewAmounts, filters, reloa
       )}
       <section className="sales-volume__panel">
         <div className="sales-volume__panel-header"><div><h2>地域明细</h2><p>地图的等价数据表，可排序、搜索并通过地域名称下钻。</p></div></div>
-        <DataTable columns={columns} density="compact" emptyState={{ title: '暂无地域统计', description: '当前筛选范围没有可汇总的出库记录。' }} preferenceKey={`sales-region.${current.level}`} quickSearch rowKey="code" rows={resource.data.groups} toolbar={{ densityToggle: true }} />
+        <DataTable columns={columns} density="compact" emptyState={{ title: '暂无地域统计' }} preferenceKey={`sales-region.${current.level}`} quickSearch rowKey="code" rows={resource.data.groups} toolbar={{ densityToggle: true }} />
       </section>
       <p className="sales-region__source">行政区划匹配：民政部地名服务 2026（cn-division）；地图边界：国家地理信息公共服务平台相关公开数据，经依赖包标准化。地域数据版本：{resource.data.datasetVersion || '加载中'}。</p>
       <RegionCorrectionDrawer filters={filters} level={current.level} onClose={() => setCorrectionOpen(false)} onSaved={() => setLocalReloadToken((value) => value + 1)} open={correctionOpen} parentCode={current.code} />

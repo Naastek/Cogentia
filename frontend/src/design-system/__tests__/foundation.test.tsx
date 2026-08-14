@@ -597,6 +597,7 @@ describe('design-system foundation', () => {
   });
 
   it('uses the modern editorial-workstation hierarchy and soft selection states', () => {
+    const designSystemStyles = readFileSync('src/design-system/styles.css', 'utf8');
     const lightTokenRule = cssRule(':root', 'src/design-system/tokens/tokens.css');
     const darkTokenRule = cssRule(":root[data-theme='dark']", 'src/design-system/tokens/tokens.css');
     const currentNavRule = cssRule(".ds-nav__item[aria-current='page'],\n.ds-nav__page[aria-current='page']");
@@ -634,7 +635,8 @@ describe('design-system foundation', () => {
     expect(tabRule).toContain('justify-content: center');
     expect(tabRule).toContain('gap: var(--space-2)');
     expect(tabRule).toContain('flex: 0 0 auto');
-    expect(cssRule(".ds-tab[aria-selected='true']::after")).toContain('transform: scaleX(1)');
+    expect(designSystemStyles).not.toContain('.ds-tab::after');
+    expect(designSystemStyles).not.toContain(".ds-tab[aria-selected='true']::after");
     expect(currentTabRule).toContain('background: var(--color-tab-current-bg)');
     expect(currentTabRule).toContain('border-color: var(--color-tab-indicator)');
     expect(currentTabRule).toContain('box-shadow: var(--shadow-sm)');

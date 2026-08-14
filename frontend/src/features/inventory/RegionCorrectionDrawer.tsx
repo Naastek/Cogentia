@@ -208,7 +208,7 @@ export function RegionCorrectionDrawer({
               </FormField>
             </div>
           </div>
-        ) : loading ? <LoadingState description="正在读取当前筛选范围内需要补全的地域行。" label="地域待修正记录加载中" skeleton={{ rows: 6, variant: 'table' }} /> : rows.length === 0 ? (
+        ) : loading ? <LoadingState label="正在加载地域待修正记录" skeleton={{ rows: 6, variant: 'table' }} /> : rows.length === 0 ? (
           <EmptyState description="当前筛选范围与地域层级没有需要人工修正的行。" title="地域已经完整识别" />
         ) : (
           <DataTable columns={columns} emptyState={{ title: '没有待修正地域' }} preferenceKey={`sales-region.corrections.v2.${level}`} quickSearch rowKey="lineId" rows={rows} toolbar={{ densityToggle: true }} />

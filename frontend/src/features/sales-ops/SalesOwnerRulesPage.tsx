@@ -409,7 +409,7 @@ export function SalesOwnerRulesPage() {
         </section>
 
         <section className="sales-owner-rules__panel">
-          <PanelHeader description="列表来自 GET /api/sales-owner-rules；状态按钮只 PATCH enabled 字段。" title="规则列表" />
+          <PanelHeader title="规则列表" />
           <DataTable<SalesOwnerRuleRow>
             columns={columns}
             density="compact"

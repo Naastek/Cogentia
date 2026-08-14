@@ -336,7 +336,7 @@ function ProfitDashboardStatePage({ state }: { state: string | null }) {
       <ProfitDashboardShell>
         <div className="profit-dashboard">
           <span className="ds-chip">利润看板加载中</span>
-          <LoadingState description="正在获取汇总、店铺、货品与费用台账。" label="正在加载利润看板" skeleton={{ rows: 2, variant: 'detail' }} />
+          <LoadingState label="正在加载利润看板" skeleton={{ rows: 2, variant: 'detail' }} />
           <LoadingState className="profit-dashboard__kpis" label="正在加载利润指标" skeleton={{ rows: 8, variant: 'kpi' }} />
           <LoadingState label="正在加载利润明细" skeleton={{ rows: 8, variant: 'table' }} />
         </div>
@@ -355,7 +355,7 @@ function ProfitDashboardStatePage({ state }: { state: string | null }) {
   if (state === 'empty') {
     return (
       <ProfitDashboardShell>
-        <EmptyState description="当前筛选下没有利润和费用归因记录。" title="暂无利润看板数据" />
+        <EmptyState title="暂无利润看板数据" />
       </ProfitDashboardShell>
     );
   }
@@ -667,7 +667,7 @@ export function ProfitDashboardPage({ futureWriteApis = false }: { futureWriteAp
       <ProfitDashboardShell>
         <div className="profit-dashboard">
           <span className="ds-chip">利润看板加载中</span>
-          <LoadingState description="正在获取汇总、店铺、货品与费用台账。" label="正在加载利润看板" skeleton={{ rows: 2, variant: 'detail' }} />
+          <LoadingState label="正在加载利润看板" skeleton={{ rows: 2, variant: 'detail' }} />
           <LoadingState className="profit-dashboard__kpis" label="正在加载利润指标" skeleton={{ rows: 8, variant: 'kpi' }} />
           <LoadingState label="正在加载利润明细" skeleton={{ rows: 8, variant: 'table' }} />
         </div>
@@ -746,7 +746,7 @@ export function ProfitDashboardPage({ futureWriteApis = false }: { futureWriteAp
         </section>
 
         <section className="profit-dashboard__panel">
-          <SectionHeader description="按货品维度展示销量、产品毛利、履约后利润与店铺贡献利润。" title="货品贡献" />
+          <SectionHeader title="货品贡献" />
           <SalesUnitTable canViewSensitive={canViewSensitive} rows={profitData.salesUnits} />
         </section>
 

@@ -179,7 +179,7 @@ export function ProductCreationRequestsPanel({ onResolved }: { onResolved?: () =
         <div><h2>{`待校正产品 (${requests.length})`}</h2><p>电商经理在货品校正中确认缺少产品后，申请才会进入这里；由产品经理补全正式产品资料。</p></div>
       </div>
       {message ? <FeedbackNotice tone={message.includes('失败') ? 'error' : 'info'}>{message}</FeedbackNotice> : null}
-      {loading ? <LoadingState description="正在汇总货品中心提交的产品创建申请。" label="待校正产品加载中" skeleton={{ rows: 4, variant: 'table' }} /> : requests.length === 0 ? (
+      {loading ? <LoadingState label="正在加载待校正产品" skeleton={{ rows: 4, variant: 'table' }} /> : requests.length === 0 ? (
         <EmptyState description="电商经理从货品中心提交创建申请后，会出现在这里。" title="没有待校正产品" />
       ) : (
         <DataTable columns={columns} onRowClick={openRequest} preferenceKey="products.correction-requests" rowKey="requestId" rows={requests} />

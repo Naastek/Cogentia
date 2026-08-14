@@ -18,7 +18,7 @@ export function ProfitWaterfall({
   onStepClick
 }: ProfitWaterfallProps) {
   if (loading) {
-    return <LoadingState description="正在汇总收入、成本与费用归因。" label="正在加载利润瀑布" skeleton={{ rows: 1, variant: 'chart' }} />;
+    return <LoadingState label="正在加载利润瀑布" skeleton={{ rows: 1, variant: 'chart' }} />;
   }
   if (error) {
     return <ErrorState description={error} />;

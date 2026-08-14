@@ -318,7 +318,7 @@ export function SalesDashboardPage() {
   if (!canView) return <SalesDashboardShell><NoPermissionState description="当前角色不能进入销售看板" requiredPermission="sales.view" /></SalesDashboardShell>;
   if (previewState === 'loading') return <SalesDashboardShell><LoadingState label="正在加载销售看板" skeleton={{ rows: 8, variant: 'table' }} /></SalesDashboardShell>;
   if (previewState === 'error') return <SalesDashboardShell><ErrorState description="销售看板数据加载失败" errorCode="SALES_DASHBOARD_V2_PREVIEW" onRetry={() => undefined} /></SalesDashboardShell>;
-  if (previewState === 'empty') return <SalesDashboardShell><EmptyState description="当前筛选下没有正式销售数据。" title="暂无销售看板数据" /></SalesDashboardShell>;
+  if (previewState === 'empty') return <SalesDashboardShell><EmptyState title="暂无销售看板数据" /></SalesDashboardShell>;
 
   function updateFilter(key: keyof DashboardFilters, value: string) {
     setPage(1);

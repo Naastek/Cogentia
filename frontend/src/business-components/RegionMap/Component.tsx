@@ -86,7 +86,7 @@ export function RegionMap({
   }, [visible]);
 
   if (error) return <ErrorState description="地图边界数据未能加载，排行和明细表仍可正常使用。" errorCode="REGION_MAP_DATA_ERROR" />;
-  if (!visible || !path) return <LoadingState description="正在读取本地行政区边界。" label="正在加载地域地图" />;
+  if (!visible || !path) return <LoadingState label="正在加载地域地图" />;
 
   return (
     <div className="region-map">

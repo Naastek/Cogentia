@@ -711,7 +711,7 @@ function SkuVersionCoverage({ quotes, history }: { quotes: ChannelQuoteRecord[];
           { key: 'status', sortable: true, title: '状态', type: 'status', width: 104 }
         ]}
         density="compact"
-        emptyState={{ title: '暂无货品覆盖关系', description: '当前筛选下没有匹配的货品店铺报价关系。' }}
+        emptyState={{ title: '暂无货品覆盖关系' }}
         filters={[
           { key: 'channel', field: 'channelLabel', label: '平台', options: filterOptions.channels, type: 'select' },
           { key: 'salesUnit', field: 'salesUnitCode', label: '货品', options: filterOptions.salesUnits, type: 'select' },
@@ -853,7 +853,7 @@ function CurrentQuoteTable({
     <DataTable
       columns={columns}
       density="compact"
-      emptyState={{ title: '无当前报价', description: '当前筛选没有命中的生效或待生效报价。' }}
+      emptyState={{ title: '无当前报价' }}
       filters={[
         { key: 'channel', field: 'channelLabel', label: '平台', options: filterOptions.channels, type: 'select' },
         { key: 'salesUnit', field: 'salesUnitCode', label: '货品', options: filterOptions.salesUnits, type: 'select' },
@@ -933,7 +933,7 @@ function QuoteHistoryTable({ rows, canViewSensitive }: { rows: QuoteHistoryRecor
       <DataTable
         columns={columns}
         density="compact"
-        emptyState={{ title: '暂无报价历史', description: '当前筛选下没有匹配的历史报价。' }}
+        emptyState={{ title: '暂无报价历史' }}
         filters={[
           { key: 'channel', field: 'channelLabel', label: '平台', options: filterOptions.channels, type: 'select' },
           { key: 'salesUnit', field: 'salesUnitCode', label: '货品', options: filterOptions.salesUnits, type: 'select' },
@@ -981,7 +981,7 @@ function InfluencerCommissionTable({
     <DataTable
       columns={columns}
       density="compact"
-      emptyState={{ title: '暂无达人佣金规则', description: '当前还没有可查看的达人佣金规则。' }}
+      emptyState={{ title: '暂无达人佣金规则' }}
       preferenceKey="channel-quotes.influencer-commissions"
       rowKey="id"
       rowStatus={(row) => (row.status === '已生效' ? 'active' : 'pending')}
@@ -1087,11 +1087,11 @@ function QuoteDrawerContent({
       </div>
 
       <div className="channel-quotes__panel channel-quotes__panel--flat">
-        <SectionHeader description="展示报价的审批与变更记录。" title="操作记录" />
+        <SectionHeader title="操作记录" />
         {quote.auditLog ? (
           <AuditLogTimeline entries={quote.auditLog} />
         ) : (
-          <EmptyState description="当前还没有可查看的报价操作记录。" title="暂无操作记录" />
+          <EmptyState title="暂无操作记录" />
         )}
       </div>
     </div>

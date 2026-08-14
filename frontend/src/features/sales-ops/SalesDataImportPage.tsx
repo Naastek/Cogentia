@@ -363,7 +363,7 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
             <DataTable
               columns={taskHistoryColumns}
               density="compact"
-              emptyState={{ title: '暂无历史导入', description: '当前还没有可展示的销售数据导入。' }}
+              emptyState={{ title: '暂无历史导入' }}
               preferenceKey="sales-ops.sales-data-import.tasks"
               rowKey="batchId"
               rows={tasks}

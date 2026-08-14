@@ -2661,7 +2661,7 @@ function ProductStatePage({ productId }: { productId: string }) {
   if (productId === 'P-EMPTY') {
     return (
       <ProductDetailStateLayout productId={productId}>
-        <EmptyState description="当前产品资料 ID 没有可展示的明细" title="暂无产品资料明细" />
+        <EmptyState title="暂无产品资料明细" />
       </ProductDetailStateLayout>
     );
   }
@@ -5335,7 +5335,7 @@ function formulaCellId(productId: string, key: string) {
               }
             ]}
             density="compact"
-            emptyState={{ title: '暂无关联货品', description: '当前筛选没有命中该产品资料的货品。' }}
+            emptyState={{ title: '暂无关联货品' }}
             filters={[
               {
                 key: 'salesDisplayStatus',
@@ -6383,7 +6383,7 @@ function PriceTab({
               { key: 'status', sortable: true, title: '状态', type: 'status' }
             ]}
             density="compact"
-            emptyState={{ title: '暂无价格项', description: '当前筛选条件下没有匹配的价格项。' }}
+            emptyState={{ title: '暂无价格项' }}
             filters={[
               {
                 key: 'visibility',
@@ -6482,7 +6482,7 @@ function SalesUnitsTab({
       <DataTable
         columns={columns}
         density="standard"
-        emptyState={{ title: '暂无关联货品', description: '当前筛选下没有匹配的货品。' }}
+        emptyState={{ title: '暂无关联货品' }}
         filters={[
           { key: 'salesDisplayStatus', label: '销售状态', options: filterOptions.salesDisplayStatuses, type: 'select' }
         ]}
@@ -6545,8 +6545,8 @@ function InventoryTab({ canView, rows }: { canView: boolean; rows: ProductInvent
   if (rows.length === 0) {
     return (
       <div className="product-detail__panel">
-        <PanelHeader description="按最新仓库快照展示；当前产品没有库存记录。" title="分仓库存" />
-        <EmptyState description="该产品暂无分仓库存。" title="暂无库存数据" />
+        <PanelHeader description="按最新仓库快照展示。" title="分仓库存" />
+        <EmptyState title="暂无库存数据" />
       </div>
     );
   }
@@ -6557,7 +6557,7 @@ function InventoryTab({ canView, rows }: { canView: boolean; rows: ProductInvent
       <DataTable
         columns={columns}
         density="compact"
-        emptyState={{ title: '暂无库存数据', description: '该产品暂无分仓库存。' }}
+        emptyState={{ title: '暂无库存数据' }}
         filters={[
           {
             key: 'warehouse',
@@ -6593,7 +6593,7 @@ function SalesTrendChart({ points }: { points: ProductSalesTrendPoint[] }) {
   const maxQuantity = Math.max(...points.map((point) => point.quantity), 1);
 
   if (points.length === 0) {
-    return <EmptyState description="该产品近期暂无销售趋势点。" title="暂无销售趋势" />;
+    return <EmptyState title="暂无销售趋势" />;
   }
 
   return (
@@ -6615,7 +6615,7 @@ function SalesTrendChart({ points }: { points: ProductSalesTrendPoint[] }) {
 function SalesTrendTab({ detail, canViewSensitive }: { detail: ProductDetail; canViewSensitive: boolean }) {
   const [filters, setFilters] = useState<Record<string, unknown>>({ channel: 'all', range: 'last-6-months' });
   if (!detail.salesTrend || !detail.profitSteps) {
-    return <EmptyState description="当前还没有可展示的产品销售趋势和利润拆解数据。" title="暂无销售趋势" />;
+    return <EmptyState title="暂无销售趋势与利润数据" />;
   }
   return (
     <div className="product-detail__panel">
@@ -6653,7 +6653,7 @@ function SalesTrendTab({ detail, canViewSensitive }: { detail: ProductDetail; ca
 
 function AuditTab({ detail }: { detail: ProductDetail }) {
   if (!detail.auditLog) {
-    return <EmptyState description="当前还没有可查看的产品操作记录。" title="暂无操作记录" />;
+    return <EmptyState title="暂无操作记录" />;
   }
   return (
     <div className="product-detail__panel">
@@ -7054,7 +7054,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
   if (!detail) {
     return (
       <ProductDetailStateLayout productId={productId}>
-        <EmptyState description="当前产品 ID 没有可展示的产品明细" title="暂无产品明细" />
+        <EmptyState title="暂无产品明细" />
       </ProductDetailStateLayout>
     );
   }

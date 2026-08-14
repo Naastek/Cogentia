@@ -254,7 +254,7 @@ function CoreStatePage({ route }: { route: RouteDefinition }) {
   if (state === 'empty') {
     return (
       <CoreShell route={route}>
-        <EmptyState description="当前筛选没有命中记录。" title={`暂无 ${route.title} 数据`} />
+        <EmptyState title={`暂无 ${route.title} 数据`} />
       </CoreShell>
     );
   }
@@ -2735,7 +2735,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
         <DataTable
           columns={warehouseColumns}
           density="compact"
-          emptyState={{ title: '暂无仓库', description: '当前还没有可查看的仓库资料。' }}
+          emptyState={{ title: '暂无仓库' }}
           filters={[
             {
               key: 'status',
@@ -3783,7 +3783,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
               statusColumn
             ]}
             density="compact"
-            emptyState={{ title: '暂无用户', description: '当前筛选条件下没有匹配的账户。' }}
+            emptyState={{ title: '暂无用户' }}
             filters={[
               {
                 key: 'role',
@@ -4423,7 +4423,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
               }
             ]}
             density="compact"
-            emptyState={{ title: '暂无角色', description: '当前没有可管理的角色。' }}
+            emptyState={{ title: '暂无角色' }}
             loading={rolesLoading}
             onRowClick={openRoleActionMenu}
             onSortChange={setRoleSort}
@@ -5361,7 +5361,7 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
               }
             ]}
             density="compact"
-            emptyState={{ title: '暂无店铺平台', description: '当前筛选条件下没有匹配的店铺平台。' }}
+            emptyState={{ title: '暂无店铺平台' }}
             filters={[
               {
                 key: 'platform',

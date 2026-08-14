@@ -169,6 +169,12 @@ Filter bars and toolbars compose controls, they do not stretch them:
 Alignment is owned by the shared component:
 
 - Buttons, button icons, tabs and segmented options center their content without page-local fixes.
+- Contained tabs communicate selection with their shared border, tonal background, foreground and
+  weight only. They must not stack a bottom underline or rail onto that contained selected state;
+  one component uses one selection metaphor so the highlight does not visually compete with itself.
+- Titles carry the primary message. Loading states use one progress label without a second sentence
+  that restates the same work; empty states do not repeat “暂无” with “当前没有”. Descriptions remain
+  only when they add a data source, business boundary, consequence, recovery action or next step.
 - Split navigation rows use the public `SectionNav` component: the label stays horizontally at
   the start, metadata stays at the end, and both share one vertically centered row. Compact hints
   use the shared hover/focus disclosure; persistent explanatory hints use the `detailed` variant's

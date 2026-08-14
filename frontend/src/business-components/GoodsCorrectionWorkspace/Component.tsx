@@ -186,7 +186,7 @@ export function GoodsCorrectionWorkspace({ onCompleted, onOpenGoodsCenter, surfa
     }
   ];
 
-  if (loading && tasks.length === 0) return <LoadingState description="正在汇总由出库导入产生的待校正货品。" label="待校正任务加载中" skeleton={{ rows: 6, variant: 'table' }} />;
+  if (loading && tasks.length === 0) return <LoadingState label="正在加载待校正任务" skeleton={{ rows: 6, variant: 'table' }} />;
 
   return (
     <div className="goods-correction">
