@@ -828,8 +828,17 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       setInspection(nextInspection);
       setSheetName(firstSheet?.name ?? '');
       setHeaderRow(firstHeader?.rowNo);
-      setFields(activeTemplate.fields);
-      const nextFields = activeTemplate.fields;
+      const recognizedIdentityFields: Partial<Record<OutboundImportFieldKey, string>> = firstHeader
+        && headerRequiresSourceIdentity(firstHeader.columns)
+        && firstHeader.recommendedFields.systemOrderNo
+        && firstHeader.recommendedFields.sourceSubOrderNo
+        ? {
+            systemOrderNo: firstHeader.recommendedFields.systemOrderNo,
+            sourceSubOrderNo: firstHeader.recommendedFields.sourceSubOrderNo
+          }
+        : {};
+      const nextFields: Partial<Record<OutboundImportFieldKey, string>> = { ...activeTemplate.fields, ...recognizedIdentityFields };
+      setFields(nextFields);
       const nextSourceIdentityRequired = headerRequiresSourceIdentity(firstHeader?.columns);
       const nextRequiredComplete = importFieldDefinitions
         .filter((field) => field.required || (nextSourceIdentityRequired && sourceIdentityFieldKeys.includes(field.key)))
@@ -1148,13 +1157,14 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
                 const required = Boolean(field.required || (sourceIdentityRequired && sourceIdentityFieldKeys.includes(field.key)));
                 const lockedIdentityMapping = sourceIdentityRequired && sourceIdentityFieldKeys.includes(field.key);
                 const templateValue = templateBinding?.template.fields[field.key] ?? '';
+                const systemRecognized = !templateUnlocked && Boolean(value) && value !== templateValue && lockedIdentityMapping;
                 const mappingStatus = !templateUnlocked
-                  ? value ? '模板选择' : required ? '模板缺少选择' : '模板不读取'
+                  ? systemRecognized ? '系统识别' : value ? '模板选择' : required ? '模板缺少选择' : '模板不读取'
                   : value === templateValue ? value ? '当前模板' : '不读取' : value ? '待保存修改' : required ? '需要选择' : '待保存：不读取';
                 return <div className="outbound-page__field-mapping-row" key={field.key}>
                   <div><strong>{field.label}{required || field.key === 'salesAmount' ? <span aria-hidden className="outbound-page__required"> *</span> : null}</strong><small>{field.description}</small></div>
                   <Select ariaLabel={field.label} disabled={!templateUnlocked || templateSaving} onValueChange={(nextValue) => changeField(field.key, nextValue)} options={[...(lockedIdentityMapping ? [] : [{ label: '不匹配', value: '' }]), ...selectedHeader.columns.map((column) => ({ label: column, value: column }))]} placeholder="请选择来源列" value={value} />
-                  <StatusBadge label={mappingStatus} status={templateUnlocked && value !== templateValue ? required && !value ? 'warning' : 'active' : value ? 'success' : required ? 'warning' : 'disabled'} size="sm" />
+                  <StatusBadge label={mappingStatus} status={systemRecognized ? 'active' : templateUnlocked && value !== templateValue ? required && !value ? 'warning' : 'active' : value ? 'success' : required ? 'warning' : 'disabled'} size="sm" />
                 </div>;
               })}
             </div>

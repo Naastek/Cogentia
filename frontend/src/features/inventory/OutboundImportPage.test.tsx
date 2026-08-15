@@ -155,6 +155,7 @@ function installOutboundImportFetch(
     inspection?: Record<string, unknown>;
     inspectionResponse?: Promise<Response>;
     confirmResponses?: Array<{ status: number; payload: unknown }>;
+    templateFields?: Record<string, string>;
   } = {}
 ) {
   const calls: FetchCall[] = [];
@@ -164,7 +165,7 @@ function installOutboundImportFetch(
     id: 'IT-OUTBOUND-V1', templateKey: 'IT-OUTBOUND', version: 1, name: '测试出库模板', kind: 'outbound', status: 'active',
     sourceFilename: '空模板.xlsx', sheetName: '出库明细', headerRow: 3,
     columns: ['系统单号', '平台子单号', '店铺名称', '货品编码', '货品数量', '订单编号', '发货日期', '实付金额', '收货地区'],
-    fields: { systemOrderNo: '系统单号', sourceSubOrderNo: '平台子单号', shopName: '店铺名称', skuCode: '货品编码', quantity: '货品数量', orderNo: '订单编号', shippedAt: '发货日期', salesAmount: '实付金额', shippingAddress: '收货地区' },
+    fields: options.templateFields ?? { systemOrderNo: '系统单号', sourceSubOrderNo: '平台子单号', shopName: '店铺名称', skuCode: '货品编码', quantity: '货品数量', orderNo: '订单编号', shippedAt: '发货日期', salesAmount: '实付金额', shippingAddress: '收货地区' },
     amountGranularity: 'package', legacyTemplateType: 'jingfa_chenzhou', createdAt: '2026-08-13T00:00:00.000Z', createdBy: '测试管理员'
   };
   let outboundBindingVersion = 1;
@@ -799,6 +800,33 @@ describe('OutboundImportPage', () => {
     fireEvent.click(saveButton);
 
     await expectFloatingNotification('请先完成必填字段、销售金额和收货地域的映射，并清除重复选择。');
+  });
+
+  it('automatically accepts exact system identity columns without unlocking a legacy template', async () => {
+    const calls = installOutboundImportFetch([confirmablePreview()], {
+      templateFields: {
+        sourceDocumentNo: '收货地址',
+        shopName: '店铺名称',
+        skuCode: '货品编码',
+        quantity: '货品数量',
+        orderNo: '订单编号',
+        shippedAt: '发货日期',
+        salesAmount: '实付金额',
+        shippingAddress: '收货地区'
+      }
+    });
+    render(<OutboundImportPage />);
+    await fillBatchContext();
+    await selectFileAndInspect('旧模板新文件.xlsx');
+
+    expect(screen.getByRole('combobox', { name: '系统单号' })).toHaveValue('系统单号');
+    expect(screen.getByRole('combobox', { name: '明细子单号' })).toHaveValue('平台子单号');
+    expect(screen.getAllByText('系统识别')).toHaveLength(2);
+    expect(screen.getByRole('button', { name: '检查数据' })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
+    await screen.findByRole('dialog', { name: '出库导入确认' });
+    expect(calls.some((call) => new URL(call.url).pathname.endsWith('/import-templates/outbound/current'))).toBe(false);
   });
 
   it('lets template managers unlock a workbook whose sheet no longer matches the current template', async () => {

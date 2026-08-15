@@ -71,6 +71,9 @@ function worksheetXml(rows: WorksheetFixtureCell[][]) {
 }
 function writeWorkbook(path: string, rows: WorksheetFixtureCell[][], options: {
     date1904?: boolean;
+    singleQuotedWorksheet?: boolean;
+    worksheetBeforeSheetData?: string;
+    worksheetPaddingBytes?: number;
 } = {}) {
     mkdirSync(dirname(path), { recursive: true });
     const workbookProperties = options.date1904 ? '<workbookPr date1904="1"/>' : '';
@@ -95,7 +98,7 @@ function writeWorkbook(path: string, rows: WorksheetFixtureCell[][], options: {
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
 </Relationships>`),
-        'xl/worksheets/sheet1.xml': strToU8(worksheetXml(rows))
+        'xl/worksheets/sheet1.xml': strToU8(`${(options.singleQuotedWorksheet ? worksheetXml(rows).replace(/="([^"]*)"/g, "='$1'") : worksheetXml(rows)).replace('<sheetData>', `${options.worksheetBeforeSheetData ?? ''}<sheetData>`)}${' '.repeat(options.worksheetPaddingBytes ?? 0)}`)
     };
     writeFileSync(path, zipSync(files));
 }
@@ -161,6 +164,19 @@ function zipWithDeclaredInflatedSize(uncompressedSize: number) {
     endOfCentralDirectory.writeUInt32LE(centralDirectory.length, 12);
     endOfCentralDirectory.writeUInt32LE(localHeader.length, 16);
     return Buffer.concat([localHeader, centralDirectory, endOfCentralDirectory]);
+}
+function understateCentralDirectoryInflatedSize(bytes: Uint8Array, declaredSize: number) {
+    const tampered = Buffer.from(bytes);
+    const endOfCentralDirectory = tampered.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+    const centralDirectoryOffset = tampered.readUInt32LE(endOfCentralDirectory + 16);
+    const entryCount = tampered.readUInt16LE(endOfCentralDirectory + 10);
+    let offset = centralDirectoryOffset;
+    for (let index = 0; index < entryCount; index += 1) {
+        if (tampered.readUInt32LE(offset) !== 0x02014b50) throw new Error('invalid test zip');
+        tampered.writeUInt32LE(declaredSize, offset + 24);
+        offset += 46 + tampered.readUInt16LE(offset + 28) + tampered.readUInt16LE(offset + 30) + tampered.readUInt16LE(offset + 32);
+    }
+    return tampered;
 }
 function zipWithMismatchedEntryCounts() {
     const filename = Buffer.from('xl/workbook.xml');
@@ -418,14 +434,16 @@ describe('warehouse outbound import stage 1 backend', () => {
         expect(parseOutboundWorkbookFile(chenzhouIdentityFixture, '郴州完整出库.xlsx').rows[0]).toMatchObject({
             systemOrderNo: 'SYSTEM-CHENZHOU-001', sourceDocumentNo: 'CK-CHENZHOU-001', sourceSubOrderNo: 'SUB-CHENZHOU-001'
         });
-        expect(() => parseOutboundWorkbookBuffer(readFileSync(runjiaIdentityFixture), '润佳完整出库.xlsx', {}, undefined, {
+        expect(parseOutboundWorkbookBuffer(readFileSync(runjiaIdentityFixture), '润佳完整出库.xlsx', {}, undefined, {
             sheetName: '原档',
             headerRow: 1,
             fields: {
                 shopName: '店铺', skuCode: '货品编号', productName: '货品名称', quantity: '货品数量',
                 orderNo: '原始单号', expressNo: '物流单号', paidAt: '付款时间', shippedAt: '发货时间'
             }
-        })).toThrow(/三字段明细身份/);
+        }).rows[0]).toMatchObject({
+            systemOrderNo: 'SYSTEM-RUNJIA-001', sourceSubOrderNo: 'SUB-RUNJIA-001'
+        });
     });
     it('applies the warehouse template to inspection and names every missing critical column', async () => {
         const app = await appForTest();
@@ -1639,9 +1657,72 @@ describe('warehouse outbound import stage 1 backend', () => {
             .expect((response) => {
             expect(response.body.error).toMatchObject({
                 code: 'OUTBOUND_IMPORT_XLSX_INVALID',
-                message: 'XLSX 解压后体积超过 64 MB，请拆分或精简后再上传。'
+                message: 'XLSX 解压后体积超过 192 MB，请拆分或精简后再上传。'
             });
         });
+    });
+    it('streams a valid outbound workbook whose inflated worksheet exceeds the legacy 64 MB limit', () => {
+        const file = join(fixtureDir, `large-valid-${randomUUID()}.xlsx`);
+        writeWorkbook(file, [
+            ['系统单号', '平台子单号', '店铺', '货品编号', '货品数量', '平台订单号', '发货时间', '买家实付', '收件人省份', '收件人城市', '收件人区县'],
+            ['SYS-1', 'SUB-1', '测试店铺', 'SKU-1', 1, 'ORDER-1', '2026-08-01', 99, '广东省', '深圳市', '南山区']
+        ], { worksheetPaddingBytes: 64 * 1024 * 1024 });
+
+        const inspection = inspectOutboundWorkbookBuffer(readFileSync(file), 'large-valid.xlsx', OUTBOUND_WORKBOOK_UPLOAD_LIMITS);
+
+        expect(inspection.sheets[0]).toMatchObject({
+            name: '原档',
+            headerCandidates: [expect.objectContaining({
+                rowNo: 1,
+                recommendedFields: expect.objectContaining({ systemOrderNo: '系统单号', sourceSubOrderNo: '平台子单号' })
+            })]
+        });
+        expect(parseOutboundWorkbookBuffer(readFileSync(file), 'large-valid.xlsx', OUTBOUND_WORKBOOK_UPLOAD_LIMITS, undefined, {
+            sheetName: '原档',
+            headerRow: 1,
+            fields: {
+                shopName: '店铺', skuCode: '货品编号', quantity: '货品数量', orderNo: '平台订单号',
+                shippedAt: '发货时间', systemOrderNo: '系统单号', sourceSubOrderNo: '平台子单号'
+            }
+        }).rows[0]).toMatchObject({
+            systemOrderNo: 'SYS-1', sourceSubOrderNo: 'SUB-1', shopName: '测试店铺', skuCode: 'SKU-1', quantity: 1
+        });
+    });
+    it('reads valid worksheet XML that uses single-quoted attributes', () => {
+        const file = join(fixtureDir, `single-quoted-${randomUUID()}.xlsx`);
+        writeWorkbook(file, [
+            ['系统单号', '平台子单号', '店铺', '货品编号', '货品数量', '平台订单号', '发货时间'],
+            ['SYS-1', 'SUB-1', '测试店铺', 'SKU-1', 1, 'ORDER-1', '2026-08-01']
+        ], { singleQuotedWorksheet: true });
+
+        expect(inspectOutboundWorkbookBuffer(readFileSync(file), 'single-quoted.xlsx', OUTBOUND_WORKBOOK_UPLOAD_LIMITS).sheets[0])
+            .toMatchObject({ headerCandidates: [expect.objectContaining({ rowNo: 1 })] });
+    });
+    it('ignores row-shaped text inside valid worksheet comments and CDATA', () => {
+        const file = join(fixtureDir, `non-structural-row-${randomUUID()}.xlsx`);
+        const fakeRow = '<row r="99"><c r="A99" t="inlineStr"><is><t>伪造表头</t></is></c></row>';
+        writeWorkbook(file, [
+            ['系统单号', '平台子单号', '店铺', '货品编号', '货品数量', '平台订单号', '发货时间'],
+            ['SYS-1', 'SUB-1', '测试店铺', 'SKU-1', 1, 'ORDER-1', '2026-08-01']
+        ], { worksheetBeforeSheetData: `<!-- ${fakeRow} --><![CDATA[${fakeRow}]]>` });
+
+        const inspection = inspectOutboundWorkbookBuffer(readFileSync(file), 'non-structural-row.xlsx', OUTBOUND_WORKBOOK_UPLOAD_LIMITS);
+
+        expect(inspection.sheets[0]?.headerCandidates[0]).toMatchObject({ rowNo: 1 });
+        expect(inspection.sheets[0]?.headerCandidates).not.toEqual(expect.arrayContaining([expect.objectContaining({ rowNo: 99 })]));
+    });
+    it('rejects a workbook when actual inflated bytes exceed the limit despite understated central directory sizes', () => {
+        const file = join(fixtureDir, `understated-large-${randomUUID()}.xlsx`);
+        writeWorkbook(file, [
+            ['系统单号', '平台子单号', '店铺', '货品编号', '货品数量', '平台订单号', '发货时间'],
+            ['SYS-1', 'SUB-1', '测试店铺', 'SKU-1', 1, 'ORDER-1', '2026-08-01']
+        ], { worksheetPaddingBytes: 2 * 1024 * 1024 });
+        const tampered = understateCentralDirectoryInflatedSize(readFileSync(file), 1);
+
+        expect(() => inspectOutboundWorkbookBuffer(tampered, 'understated-large.xlsx', {
+            maxInflatedBytes: 1024 * 1024,
+            maxEntries: OUTBOUND_WORKBOOK_UPLOAD_LIMITS.maxEntries
+        })).toThrow('XLSX 解压后体积超过 1 MB，请拆分或精简后再上传。');
     });
     it('rejects uploaded xlsx archives before unzip when central directory counts disagree', async () => {
         const app = await appForTest();

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, posix } from 'node:path';
-import { strFromU8, unzipSync } from 'fflate';
+import { strFromU8, Unzip, UnzipInflate } from 'fflate';
 import { XMLParser } from 'fast-xml-parser';
 import type { SalesRegionMatch } from './salesRegions.js';
 
@@ -93,7 +93,7 @@ export type OutboundWorkbookParseOptions = {
 };
 
 export const OUTBOUND_WORKBOOK_UPLOAD_LIMITS = {
-  maxInflatedBytes: 64 * 1024 * 1024,
+  maxInflatedBytes: 192 * 1024 * 1024,
   maxEntries: 128
 } satisfies Required<OutboundWorkbookParseOptions>;
 
@@ -414,49 +414,232 @@ function workbookUsesDate1904(files: Record<string, Uint8Array>) {
   return date1904 === '1' || date1904 === 'true';
 }
 
-function cellValue(cell: Record<string, unknown>, shared: string[]): WorksheetCell {
-  const type = text(cell['@_t']);
-  if (type === 'inlineStr') {
-    return sharedStringText(cell.is);
-  }
-  const raw = cell.v;
-  if (type === 's') {
-    return shared[Number(raw)] ?? '';
-  }
-  if (type === 'b') {
-    return raw === 1 || raw === '1';
-  }
-  if (raw === undefined || raw === null) {
-    return undefined;
-  }
-  const asText = text(raw);
-  if (!asText) {
-    return '';
-  }
-  return asText;
+function decodeXmlText(value: string) {
+  return value.replace(/&(?:#(\d+)|#x([\da-f]+)|amp|lt|gt|quot|apos);/gi, (entity, decimal: string | undefined, hexadecimal: string | undefined) => {
+    if (decimal) return String.fromCodePoint(Number(decimal));
+    if (hexadecimal) return String.fromCodePoint(Number.parseInt(hexadecimal, 16));
+    if (entity === '&amp;') return '&';
+    if (entity === '&lt;') return '<';
+    if (entity === '&gt;') return '>';
+    if (entity === '&quot;') return '"';
+    if (entity === '&apos;') return "'";
+    return entity;
+  });
 }
 
-function worksheetRows(files: Record<string, Uint8Array>, sheetName: string) {
-  const sheetPath = worksheetPathForSheet(files, sheetName);
-  const worksheet = readXml(files, sheetPath);
-  const shared = sharedStrings(files);
-  const rows = asArray(
-    ((worksheet.worksheet as Record<string, unknown>).sheetData as Record<string, unknown> | undefined)?.row as unknown[] | unknown
-  );
-  return rows.map((rowNode) => {
-    const row = rowNode as Record<string, unknown>;
-    const cells: WorksheetCell[] = [];
-    for (const rawCell of asArray(row.c as unknown[] | unknown)) {
-      const cell = rawCell as Record<string, unknown>;
-      const ref = text(cell['@_r']);
-      const columnIndex = ref ? columnIndexFromCellRef(ref) : cells.length;
-      cells[columnIndex] = cellValue(cell, shared);
+function xmlAttribute(attributes: string, name: string) {
+  const escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = new RegExp(`(?:^|\\s)${escapedName}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`).exec(attributes);
+  return match?.[1] ?? match?.[2] ?? '';
+}
+
+function encodeXmlText(value: string) {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function sanitizeWorksheetXml(value: string, final: boolean) {
+  const sections = [
+    { open: '<!--', close: '-->', preserveText: false },
+    { open: '<![CDATA[', close: ']]>', preserveText: true },
+    { open: '<?', close: '?>', preserveText: false }
+  ] as const;
+  let cursor = 0;
+  let output = '';
+  while (cursor < value.length) {
+    const next = sections
+      .map((section) => ({ section, index: value.indexOf(section.open, cursor) }))
+      .filter((candidate) => candidate.index >= 0)
+      .sort((left, right) => left.index - right.index)[0];
+    const doctypeIndex = value.indexOf('<!DOCTYPE', cursor);
+    if (doctypeIndex >= 0 && (!next || doctypeIndex < next.index)) {
+      throw new Error('XLSX 工作表不支持 DOCTYPE 声明。');
     }
-    return {
-      rowNo: Number(row['@_r']) || 0,
-      cells
+    if (!next) {
+      if (final) return { text: output + value.slice(cursor), remainder: '' };
+      const tail = value.slice(cursor);
+      const retainedLength = Math.max(0, ...sections.map(({ open }) => {
+        for (let length = Math.min(open.length - 1, tail.length); length > 0; length -= 1) {
+          if (tail.endsWith(open.slice(0, length))) return length;
+        }
+        return 0;
+      }), ...['<!DOCTYPE'].map((open) => {
+        for (let length = Math.min(open.length - 1, tail.length); length > 0; length -= 1) {
+          if (tail.endsWith(open.slice(0, length))) return length;
+        }
+        return 0;
+      }));
+      return {
+        text: output + tail.slice(0, tail.length - retainedLength),
+        remainder: tail.slice(tail.length - retainedLength)
+      };
+    }
+    output += value.slice(cursor, next.index);
+    const contentStart = next.index + next.section.open.length;
+    const closeIndex = value.indexOf(next.section.close, contentStart);
+    if (closeIndex < 0) {
+      return { text: output, remainder: value.slice(next.index) };
+    }
+    if (next.section.preserveText) output += encodeXmlText(value.slice(contentStart, closeIndex));
+    cursor = closeIndex + next.section.close.length;
+  }
+  return { text: output, remainder: '' };
+}
+
+function worksheetRowFromXml(rowXml: string, shared: string[], includedColumns?: ReadonlySet<number>) {
+  const openingTagEnd = rowXml.indexOf('>');
+  const openingTag = openingTagEnd >= 0 ? rowXml.slice(0, openingTagEnd + 1) : rowXml;
+  const rowNo = Number(xmlAttribute(openingTag, 'r')) || 0;
+  const cells: WorksheetCell[] = [];
+  const cellPattern = /<(?:[A-Za-z_][\w.-]*:)?c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?c\s*>)/g;
+  let match: RegExpExecArray | null;
+  while ((match = cellPattern.exec(rowXml)) !== null) {
+    const attributes = match[1] ?? '';
+    const content = match[2] ?? '';
+    const ref = xmlAttribute(attributes, 'r');
+    const type = xmlAttribute(attributes, 't');
+    const columnIndex = ref ? columnIndexFromCellRef(ref) : cells.length;
+    if (includedColumns && !includedColumns.has(columnIndex)) continue;
+    if (type === 'inlineStr') {
+      const parts = Array.from(content.matchAll(/<(?:[A-Za-z_][\w.-]*:)?t\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?t\s*>/g), (part) => decodeXmlText(part[1] ?? ''));
+      cells[columnIndex] = parts.join('');
+      continue;
+    }
+    const raw = /<(?:[A-Za-z_][\w.-]*:)?v\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?v\s*>/.exec(content)?.[1];
+    if (raw === undefined) continue;
+    const decoded = decodeXmlText(raw);
+    if (type === 's') {
+      cells[columnIndex] = shared[Number(decoded)] ?? '';
+    } else if (type === 'b') {
+      cells[columnIndex] = decoded === '1';
+    } else {
+      cells[columnIndex] = decoded.trim();
+    }
+  }
+  return { rowNo, cells };
+}
+
+function workbookMetadataFiles(bytes: Uint8Array, options: OutboundWorkbookParseOptions) {
+  const files: Record<string, Uint8Array> = {};
+  const unzipper = new Unzip();
+  unzipper.register(UnzipInflate);
+  let inflatedBytes = 0;
+  let entryCount = 0;
+
+  unzipper.onfile = (file) => {
+    entryCount += 1;
+    if (options.maxEntries && entryCount > options.maxEntries) {
+      throw new Error(`XLSX 文件条目超过 ${options.maxEntries} 个，请精简后再上传。`);
+    }
+    const keep = !file.name.startsWith('xl/worksheets/');
+    const chunks: Uint8Array[] = [];
+    let fileBytes = 0;
+    file.ondata = (error, chunk, final) => {
+      if (error) throw error;
+      inflatedBytes += chunk.length;
+      if (options.maxInflatedBytes && inflatedBytes > options.maxInflatedBytes) {
+        const limitMb = Math.floor(options.maxInflatedBytes / 1024 / 1024);
+        throw new Error(`XLSX 解压后体积超过 ${limitMb} MB，请拆分或精简后再上传。`);
+      }
+      if (!keep) return;
+      chunks.push(chunk);
+      fileBytes += chunk.length;
+      if (final) {
+        const contents = new Uint8Array(fileBytes);
+        let offset = 0;
+        for (const part of chunks) {
+          contents.set(part, offset);
+          offset += part.length;
+        }
+        files[file.name] = contents;
+      }
     };
+    file.start();
+  };
+
+  const archiveChunkSize = 64 * 1024;
+  for (let offset = 0; offset < bytes.length; offset += archiveChunkSize) {
+    unzipper.push(bytes.subarray(offset, Math.min(offset + archiveChunkSize, bytes.length)), offset + archiveChunkSize >= bytes.length);
+  }
+  return files;
+}
+
+function streamWorksheetRows(
+  bytes: Uint8Array,
+  files: Record<string, Uint8Array>,
+  sheetName: string,
+  onRow: (row: { rowNo: number; cells: WorksheetCell[] }) => boolean | void,
+  includedColumns?: ReadonlySet<number>
+) {
+  const sheetPath = worksheetPathForSheet(files, sheetName);
+  const shared = sharedStrings(files);
+  const decoder = new TextDecoder();
+  const unzipper = new Unzip();
+  unzipper.register(UnzipInflate);
+  let found = false;
+  let acceptingRows = true;
+  let carry = '';
+  let lexicalCarry = '';
+  let failure: unknown;
+
+  const consume = (chunk: Uint8Array, final: boolean) => {
+    if (!acceptingRows) return;
+    const sanitized = sanitizeWorksheetXml(lexicalCarry + decoder.decode(chunk, { stream: !final }), final);
+    lexicalCarry = sanitized.remainder;
+    carry += sanitized.text;
+    while (acceptingRows) {
+      const startMatch = /<(?:[A-Za-z_][\w.-]*:)?row(?:\s|>)/.exec(carry);
+      if (!startMatch || startMatch.index === undefined) {
+        carry = carry.slice(-5);
+        return;
+      }
+      const start = startMatch.index;
+      const endMatch = /<\/(?:[A-Za-z_][\w.-]*:)?row\s*>/.exec(carry.slice(start));
+      if (!endMatch || endMatch.index === undefined) {
+        carry = carry.slice(start);
+        return;
+      }
+      const end = start + endMatch.index + endMatch[0].length;
+      const row = worksheetRowFromXml(carry.slice(start, end), shared, includedColumns);
+      carry = carry.slice(end);
+      acceptingRows = onRow(row) !== false;
+    }
+  };
+
+  unzipper.onfile = (file) => {
+    if (file.name !== sheetPath) return;
+    found = true;
+    file.ondata = (error, chunk, final) => {
+      if (error) {
+        failure = error;
+        return;
+      }
+      if (failure) return;
+      try {
+        consume(chunk, final);
+      } catch (error) {
+        failure = error;
+      }
+    };
+    file.start();
+  };
+
+  const archiveChunkSize = 64 * 1024;
+  for (let offset = 0; offset < bytes.length; offset += archiveChunkSize) {
+    unzipper.push(bytes.subarray(offset, Math.min(offset + archiveChunkSize, bytes.length)), offset + archiveChunkSize >= bytes.length);
+    if (failure) throw failure;
+  }
+  if (!found) {
+    throw new Error(`XLSX 文件中工作表"${sheetName}"的内容不存在`);
+  }
+}
+
+function streamedWorksheetRows(bytes: Uint8Array, files: Record<string, Uint8Array>, sheetName: string, maxRows?: number) {
+  const rows: Array<{ rowNo: number; cells: WorksheetCell[] }> = [];
+  streamWorksheetRows(bytes, files, sheetName, (row) => {
+    rows.push(row);
+    return maxRows === undefined || rows.length < maxRows;
   });
+  return rows;
 }
 
 export function parseXlsxWorksheet(
@@ -466,8 +649,8 @@ export function parseXlsxWorksheet(
 ) {
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
   assertZipInflatedSize(bytes, options);
-  const files = unzipSync(bytes);
-  return { rows: worksheetRows(files, sheetName), date1904: workbookUsesDate1904(files) };
+  const files = workbookMetadataFiles(bytes, options);
+  return { rows: streamedWorksheetRows(bytes, files, sheetName), date1904: workbookUsesDate1904(files) };
 }
 
 export function parseXlsxWorksheetRows(buffer: Buffer | Uint8Array, sheetName: string, options: OutboundWorkbookParseOptions = {}) {
@@ -542,12 +725,12 @@ export function inspectOutboundWorkbookBuffer(
 ): OutboundWorkbookInspection {
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
   assertZipInflatedSize(bytes, options);
-  const files = unzipSync(bytes);
+  const files = workbookMetadataFiles(bytes, options);
   return {
     sourceFilename,
     fingerprint: createHash('sha256').update(bytes).digest('hex'),
     sheets: worksheetNames(files).map((name) => {
-      const rows = worksheetRows(files, name);
+      const rows = streamedWorksheetRows(bytes, files, name, 33);
       const headerCandidates = rows.slice(0, 30)
         .filter((row) => row.cells.filter((cell) => text(cell)).length >= 3)
         .map((headerRow) => {
@@ -596,18 +779,23 @@ export function parseOutboundWorkbookBuffer(
 ): ParsedOutboundWorkbook {
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
   assertZipInflatedSize(bytes, options);
-  const files = unzipSync(bytes);
+  const files = workbookMetadataFiles(bytes, options);
   const date1904 = workbookUsesDate1904(files);
   const sheetName = selection.sheetName || importSettings?.sheetName || '原档';
-  const rows = worksheetRows(files, sheetName);
-  const headerRowIndex = selection.headerRow
-    ? rows.findIndex((row) => row.rowNo === selection.headerRow)
-    : rows.findIndex((row) => row.cells.some((cell) => text(cell)));
-  if (headerRowIndex < 0) {
+  let headerRow: { rowNo: number; cells: WorksheetCell[] } | undefined;
+  streamWorksheetRows(bytes, files, sheetName, (row) => {
+    const selected = selection.headerRow
+      ? row.rowNo === selection.headerRow
+      : row.cells.some((cell) => text(cell));
+    if (!selected) return true;
+    headerRow = row;
+    return false;
+  });
+  if (!headerRow) {
     throw new Error(`XLSX 文件中的"${sheetName}"工作表为空`);
   }
-  const headerRow = rows[headerRowIndex];
-  const headers = headerRow.cells.map((cell) => text(cell));
+  const selectedHeaderRow = headerRow;
+  const headers = selectedHeaderRow.cells.map((cell) => text(cell));
   const detectedTemplate = templateForHeaders(headers);
   const detectedConfig = templateConfigs.find((candidate) => candidate.type === detectedTemplate?.type);
   const officialIdentityMapping = detectedConfig
@@ -618,17 +806,14 @@ export function parseOutboundWorkbookBuffer(
         sourceSubOrderNo: detectedConfig.mapping.sourceSubOrderNo
       }
     : undefined;
-  const explicitFields = selection.fields;
+  const explicitFields = selection.fields
+    ? { ...selection.fields, ...(officialIdentityMapping ?? {}) }
+    : undefined;
   if (explicitFields) {
     const required = ['shopName', 'skuCode', 'quantity', 'orderNo', 'shippedAt'] as const;
     const missing = required.filter((key) => !text(explicitFields[key]));
     if (missing.length > 0) {
       throw new Error(`XLSX 必填字段尚未映射：${missing.join('、')}`);
-    }
-    if (officialIdentityMapping
-      && (text(explicitFields.systemOrderNo) !== officialIdentityMapping.systemOrderNo
-        || text(explicitFields.sourceSubOrderNo) !== officialIdentityMapping.sourceSubOrderNo)) {
-      throw new Error(`完整出库模板的三字段明细身份必须使用“${officialIdentityMapping.systemOrderNo}”和“${officialIdentityMapping.sourceSubOrderNo}”。`);
     }
     const selected = Object.entries(explicitFields)
       .map(([key, value]) => ({ key, value: text(value) }))
@@ -695,8 +880,25 @@ export function parseOutboundWorkbookBuffer(
     return undefined;
   };
 
-  const dataRows = rows.slice(headerRowIndex + 1).map((row) => {
-    return {
+  const dataRows: StandardOutboundImportRow[] = [];
+  const includedColumns = new Set<number>();
+  for (const header of Object.values(template.mapping)) {
+    const index = headerIndexes.get(header);
+    if (index !== undefined) includedColumns.add(index);
+  }
+  for (const key of ['systemOrderNo', 'sourceDocumentNo', 'sourceSubOrderNo'] as const) {
+    for (const alias of aliases[key]) {
+      const index = headerIndexes.get(alias);
+      if (index !== undefined) includedColumns.add(index);
+    }
+  }
+  let afterHeader = false;
+  streamWorksheetRows(bytes, files, sheetName, (row) => {
+    if (!afterHeader) {
+      afterHeader = row.rowNo === selectedHeaderRow.rowNo;
+      return true;
+    }
+    dataRows.push({
       rowNo: row.rowNo,
       systemOrderNo: text(identityCell(row.cells, 'systemOrderNo')),
       sourceDocumentNo: text(identityCell(row.cells, 'sourceDocumentNo')),
@@ -714,8 +916,9 @@ export function parseOutboundWorkbookBuffer(
       shippingProvince: cellByHeader(row.cells, headerIndexes, template.mapping.shippingProvince),
       shippingCity: cellByHeader(row.cells, headerIndexes, template.mapping.shippingCity),
       shippingDistrict: cellByHeader(row.cells, headerIndexes, template.mapping.shippingDistrict)
-    } satisfies StandardOutboundImportRow;
-  });
+    });
+    return true;
+  }, includedColumns);
 
   return {
     sourceFilename,
