@@ -29,6 +29,12 @@ export interface AiConversationEntry {
   content: string;
 }
 
+export interface AiAnalysisPageContext {
+  title: string;
+  path: string;
+  contextLabel?: string;
+}
+
 export function getAiAnalysisStatus(): Promise<ApiResponse<AiAnalysisStatus>> {
   return apiGet('/ai/status', { cacheTtlMs: 60_000 });
 }
@@ -36,6 +42,7 @@ export function getAiAnalysisStatus(): Promise<ApiResponse<AiAnalysisStatus>> {
 export function analyzeBusinessData(input: {
   surface: AiAnalysisSurface;
   filters: Record<string, string | undefined>;
+  pageContext?: AiAnalysisPageContext;
   question?: string;
   history?: AiConversationEntry[];
 }): Promise<ApiResponse<AiAnalysisResult>> {

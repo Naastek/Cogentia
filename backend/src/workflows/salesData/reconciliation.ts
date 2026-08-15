@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { insertAuditLog } from '../../audit/requestAuditContext.js';
+import { OUTBOUND_AMOUNT_GRANULARITY } from '../../data/salesAmountPolicy.js';
 import type { StagingDatabase } from '../../db/connection.js';
 export type SalesReconciliationState = 'waiting_platform' | 'waiting_outbound' | 'amount_short' | 'amount_over' | 'identity_conflict' | 'amount_attribution_pending' | 'historical_adjustment_pending' | 'price_missing' | 'reference_amount_warning' | 'ready' | 'posted';
 export type DealerPricingDateSource = 'platform_payment_date' | 'earliest_outbound_date';
@@ -97,7 +98,7 @@ type SalesLineCandidate = {
     outbound: OutboundSource[];
     packageAmountCents: number | null;
     sourceAmountCents: number | null;
-    amountGranularity: 'line' | 'package';
+    amountGranularity: 'line' | typeof OUTBOUND_AMOUNT_GRANULARITY;
     componentQuantities?: Array<{
         productId: string;
         quantity: number;
@@ -304,27 +305,38 @@ function outboundAggregate(rows: OutboundSource[]) {
         });
     }
     duplicateSourceGroups.sort((left, right) => left.sourceOutboundLineIds.join('\u001f').localeCompare(right.sourceOutboundLineIds.join('\u001f')));
-    const countedSourceIdentities = new Set<string>();
+    const granularitiesByPackage = new Map<string, Set<string>>();
     for (const row of rows) {
-        if (!row.shopId || !row.salesUnitId || !row.expressNo || !row.orderNo ||
+        if (!row.shopId || !row.orderNo || !row.expressNo) continue;
+        if (row.amountGranularity !== 'line' && row.amountGranularity !== OUTBOUND_AMOUNT_GRANULARITY) continue;
+        const packageKey = [row.warehouseId, row.shopId, normalizedIdentity(row.orderNo), normalizedIdentity(row.expressNo)].join('\u001f');
+        const granularities = granularitiesByPackage.get(packageKey) ?? new Set<string>();
+        granularities.add(row.amountGranularity);
+        granularitiesByPackage.set(packageKey, granularities);
+    }
+    const mixedGranularityPackages = new Set(
+        [...granularitiesByPackage]
+            .filter(([, granularities]) => granularities.has('line') && granularities.has(OUTBOUND_AMOUNT_GRANULARITY))
+            .map(([packageKey]) => packageKey)
+    );
+    if (mixedGranularityPackages.size > 0) identityConflict = true;
+    for (const row of rows) {
+        // Amount de-duplication deliberately uses only the four-part package identity,
+        // but posting still requires a complete goods attribution for every source line.
+        if (!row.salesUnitId || !row.sourceSkuCode) {
+            identityConflict = true;
+        }
+        if (!row.shopId || !row.expressNo || !row.orderNo ||
             !Number.isFinite(row.quantity) || row.quantity < 0 || row.sourceAmountCents === null || row.sourceAmountCents < 0 ||
-            (row.amountGranularity !== 'line' && row.amountGranularity !== 'package') ||
+            (row.amountGranularity !== 'line' && row.amountGranularity !== OUTBOUND_AMOUNT_GRANULARITY) ||
             !row.sourceAmountField) {
             identityConflict = true;
             continue;
         }
-        const sourceIdentity = [
-            row.warehouseId,
-            row.shopId,
-            normalizedIdentity(row.orderNo),
-            normalizedIdentity(row.expressNo),
-            normalizedIdentity(row.sourceSkuCode)
-        ].join('\u001f');
-        if (countedSourceIdentities.has(sourceIdentity)) {
-            identityConflict = true;
+        const packageKey = [row.warehouseId, row.shopId, normalizedIdentity(row.orderNo), normalizedIdentity(row.expressNo)].join('\u001f');
+        if (mixedGranularityPackages.has(packageKey)) {
             continue;
         }
-        countedSourceIdentities.add(sourceIdentity);
         if (row.amountGranularity === 'line') {
             const nextAmount: number | undefined = amountCents === null ? undefined : checkedAdd(amountCents, row.sourceAmountCents);
             if (nextAmount === undefined) {
@@ -336,7 +348,6 @@ function outboundAggregate(rows: OutboundSource[]) {
             }
             continue;
         }
-        const packageKey = [row.warehouseId, row.shopId, normalizedIdentity(row.orderNo), normalizedIdentity(row.expressNo)].join('\u001f');
         const previous = packageAmounts.get(packageKey);
         if (previous !== undefined && previous !== row.sourceAmountCents) {
             identityConflict = true;
@@ -1024,7 +1035,7 @@ export async function reconcileSalesOrder(db: StagingDatabase, key: SalesOrderKe
         let calculatedStatus: SalesReconciliationState;
         let hasReferenceAmountWarning = false;
         if (isDealer) {
-            if (hasBaseIdentityConflict || aggregate.duplicateSourceGroups.length > 0)
+            if (hasBaseIdentityConflict || aggregate.identityConflict || aggregate.duplicateSourceGroups.length > 0)
                 calculatedStatus = 'identity_conflict';
             else if (outbound.length === 0)
                 calculatedStatus = 'waiting_outbound';

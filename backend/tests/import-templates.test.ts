@@ -473,7 +473,8 @@ describe('import template API', () => {
       template: {
         templateKey: initial.body.data.template.templateKey,
         version: initial.body.data.template.version + 1,
-        name: '润佳当前出库模板'
+        name: '润佳当前出库模板',
+        legacyTemplateType: initial.body.data.template.legacyTemplateType
       }
     });
     expect((await request(app)

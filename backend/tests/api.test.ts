@@ -1454,6 +1454,41 @@ describe('backend API foundation', () => {
             importedGoodsNames: ['旧系统货品名称', '旧系统货品名称'],
             goodsName: '人工匹配货品'
         });
+        const carriedForward = await request(app)
+            .get('/api/inventory/goods-snapshots?cutoffDate=2026-07-09&warehouseId=WH-AH-CZ')
+            .set('Authorization', `Bearer ${admin}`)
+            .expect(200);
+        expect(carriedForward.body.data).toHaveLength(2);
+        expect(carriedForward.body.data).toEqual(expect.arrayContaining([
+            expect.objectContaining({ goodsId: firstGoods.body.data.goodsId, cutoffDate: '2026-07-08', quantity: 12 }),
+            expect.objectContaining({ goodsId: secondGoods.body.data.goodsId, cutoffDate: '2026-07-08', quantity: 12 })
+        ]));
+        expect(snapshots.body.data.every((row: { updatedAt?: string }) => Boolean(row.updatedAt))).toBe(true);
+        await app.locals.stagingDatabase.database.prepare(`INSERT INTO warehouse_goods_inventory_snapshots
+          (id, cutoff_date, warehouse_id, goods_id, goods_code, goods_name, quantity, status, data_json)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+            .run(
+                'GINV-AS-OF-HN',
+                '2026-07-09',
+                'WH-HN-CZ',
+                firstGoods.body.data.goodsId,
+                'GOODS-INV-001',
+                '自动匹配货品',
+                4,
+                '有效',
+                JSON.stringify({
+                    id: 'GINV-AS-OF-HN', cutoffDate: '2026-07-09', warehouseId: 'WH-HN-CZ', warehouseName: '湖南郴州景发',
+                    goodsId: firstGoods.body.data.goodsId, goodsCode: 'GOODS-INV-001', goodsName: '自动匹配货品', quantity: 4, status: '有效'
+                })
+            );
+        const allWarehousesAsOf = await request(app)
+            .get('/api/inventory/goods-snapshots?cutoffDate=2026-07-09')
+            .set('Authorization', `Bearer ${admin}`)
+            .expect(200);
+        expect(allWarehousesAsOf.body.data).toEqual(expect.arrayContaining([
+            expect.objectContaining({ warehouseId: 'WH-AH-CZ', cutoffDate: '2026-07-08' }),
+            expect.objectContaining({ warehouseId: 'WH-HN-CZ', cutoffDate: '2026-07-09', quantity: 4, updatedAt: expect.any(String) })
+        ]));
         await request(app)
             .post('/api/inventory/goods-snapshots/confirm')
             .set('Authorization', `Bearer ${supplyChainToken}`)
@@ -1564,15 +1599,26 @@ describe('backend API foundation', () => {
             .set('Authorization', `Bearer ${supplyChainToken}`)
             .send({
             cutoffDate: '2026-07-03',
-            rows: [
-                { warehouseId: 'WH-AH-CZ', warehouseName: '安徽滁州润佳', productId: product.productId, productName: product.productName, pieceQuantity: 7 },
-                { warehouseId: 'WH-HN-CZ', warehouseName: '湖南郴州景发', productId: product.productId, productName: product.productName, pieceQuantity: 11 }
-            ]
+            rows: [{ warehouseId: 'WH-AH-CZ', warehouseName: '安徽滁州润佳', productId: product.productId, productName: product.productName, pieceQuantity: 7 }]
+        })
+            .expect(201);
+        await request(app)
+            .post('/api/inventory/snapshots/confirm')
+            .set('Authorization', `Bearer ${supplyChainToken}`)
+            .send({
+            cutoffDate: '2026-07-04',
+            rows: [{ warehouseId: 'WH-HN-CZ', warehouseName: '湖南郴州景发', productId: product.productId, productName: product.productName, pieceQuantity: 11 }]
         })
             .expect(201);
         const filtered = await request(app).get('/api/inventory/snapshots?warehouseId=WH-AH-CZ').set('Authorization', `Bearer ${admin}`).expect(200);
         expect(filtered.body.data).toHaveLength(1);
-        expect(filtered.body.data[0]).toMatchObject({ warehouseId: 'WH-AH-CZ', pieceQuantity: 7 });
+        expect(filtered.body.data[0]).toMatchObject({ warehouseId: 'WH-AH-CZ', cutoffDate: '2026-07-03', pieceQuantity: 7 });
+        expect(filtered.body.data[0].updatedAt).toBeTruthy();
+        const carriedForward = await request(app).get('/api/inventory/snapshots?cutoffDate=2026-07-04').set('Authorization', `Bearer ${admin}`).expect(200);
+        expect(carriedForward.body.data).toEqual(expect.arrayContaining([
+            expect.objectContaining({ warehouseId: 'WH-AH-CZ', cutoffDate: '2026-07-03', pieceQuantity: 7 }),
+            expect.objectContaining({ warehouseId: 'WH-HN-CZ', cutoffDate: '2026-07-04', pieceQuantity: 11, updatedAt: expect.any(String) })
+        ]));
     });
     it('rejects non-numeric inventory quantities at preview time', async () => {
         const app = await appForTest();

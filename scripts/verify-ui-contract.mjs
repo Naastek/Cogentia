@@ -415,6 +415,11 @@ export async function scanUiContract({ root }) {  const files = (await listFiles
         message: 'Use SectionNav through the public Design System interface so navigation alignment, selection and focus behavior stay centralized.'
       },
       {
+        id: 'feature-button-mode-switch',
+        pattern: /<Button\b(?=[^>]*\bvariant\s*=\s*\{[^}]*\?\s*["'](?:primary|secondary)["']\s*:\s*["'](?:primary|secondary)["'][^}]*\})[^>]*>[\s\S]{0,240}?<\/Button>\s*<Button\b(?=[^>]*\bvariant\s*=\s*\{[^}]*\?\s*["'](?:primary|secondary)["']\s*:\s*["'](?:primary|secondary)["'][^}]*\})[^>]*>/g,
+        message: 'Use SegmentedControl for adjacent mutually exclusive modes instead of changing paired Button primary/secondary variants from selection state.'
+      },
+      {
         id: 'inline-success-feedback',
         pattern: /<FeedbackNotice\b(?=[^>]*\btone\s*=\s*["']success["'])[^>]*>/g,
         message: 'A successful operation belongs in the floating notification layer. If this is a lasting current state, use StatusBadge with ordinary content instead of a success FeedbackNotice.'

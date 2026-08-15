@@ -98,7 +98,7 @@ export interface OutboundImportPreview extends Record<string, unknown> {
     amount: {
       mapped: boolean;
       sourceColumn?: string;
-      granularity?: 'line' | 'package';
+      granularity?: 'package';
       snapshotRows: number;
       missingRows: number;
     };
@@ -136,7 +136,6 @@ export interface OutboundWorkbookInspection extends Record<string, unknown> {
       recommendedFields: Partial<Record<OutboundImportFieldKey, string>>;
       detectedAmountColumns: string[];
       matchLevel: 'recommended' | 'manual';
-      recommendedAmountGranularity?: 'line' | 'package';
     }>;
   }>;
 }
@@ -185,7 +184,7 @@ export interface OutboundDashboardLine extends Record<string, unknown> {
   amountCents?: number;
   amountStatus?: OutboundAmountStatus;
   amountIssueId?: string;
-  amountIssueType?: 'missing_amount' | 'missing_identity' | 'invalid_granularity' | 'package_amount_mismatch';
+  amountIssueType?: 'missing_amount' | 'missing_identity' | 'package_amount_mismatch';
   amountIssueMessage?: string;
   amountIssuePeers?: Array<{
     id: string;
@@ -465,7 +464,6 @@ export async function previewOutboundImportFile(input: {
   sheetName?: string;
   headerRow?: number;
   fields?: Partial<Record<OutboundImportFieldKey, string>>;
-  amountGranularity?: 'line' | 'package';
   templateId?: string;
   templateBindingVersion?: number;
   templateOverride?: boolean;
@@ -491,7 +489,6 @@ export async function previewOutboundImportFile(input: {
   if (input.sheetName) params.set('sheetName', input.sheetName);
   if (input.headerRow) params.set('headerRow', String(input.headerRow));
   if (input.fields && Object.keys(input.fields).length > 0) params.set('fields', JSON.stringify(input.fields));
-  if (input.amountGranularity) params.set('amountGranularity', input.amountGranularity);
   if (input.templateId) params.set('templateId', input.templateId);
   if (input.templateBindingVersion !== undefined) params.set('templateBindingVersion', String(input.templateBindingVersion));
   if (input.templateOverride) params.set('templateOverride', 'true');

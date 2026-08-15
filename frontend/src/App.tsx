@@ -59,6 +59,7 @@ import { SystemAuditLogsPage } from './features/system/SystemAuditLogsPage';
 import { zhCN } from './i18n/zhCN';
 import { resolveRuntimePermissions, setRuntimeUser } from './lib/permission';
 import { tablePreferenceAdapter } from './app/tablePreferenceAdapter';
+import { AiInsightsAssistant, AiInsightsProvider, type AiInsightsPageContext } from './business-components';
 
 const appNavigationAdapter = {
   resolveHref: (path: string) => withAppBasePath(path) ?? path
@@ -66,6 +67,13 @@ const appNavigationAdapter = {
 
 function currentPath() {
   return stripAppBasePath(window.location.pathname);
+}
+
+function currentMonthAnalysisRange() {
+  const now = new Date();
+  const start = new Date(now.getFullYear(), now.getMonth(), 1);
+  const format = (value: Date) => new Date(value.getTime() - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+  return { dateFrom: format(start), dateTo: format(now) };
 }
 
 const roleLandingPaths: Record<string, string> = {
@@ -771,20 +779,33 @@ function AppContent() {
       </>
     );
 
+    const canUseAiInsights = ['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view', 'sales.view']
+      .some((permission) => currentUserPermissions.includes(permission));
+    const aiContext: AiInsightsPageContext = {
+      surface: route?.centerId === 'sales' ? 'sales' : 'workbench',
+      filters: currentMonthAnalysisRange(),
+      pageTitle: route?.title ?? '当前页面',
+      pagePath: route?.path ?? path,
+      contextLabel: '已识别当前页面；默认使用本月销售数据'
+    };
+
     return (
-      <AuthenticatedShell key={currentUser.id} dialogs={dialogs} onExitImpersonation={() => void handleExitAccountSwitch()} user={currentUser}>
-        <AppShell
-          activeCenter={route?.centerId ?? 'workbench'}
-          activePage={route?.pageId ?? 'not-found'}
-          navModel={appNavCenters}
-          permissions={currentUserPermissions}
-          user={{ id: currentUser.id, name: currentUser.name, role: currentUser.roleLabel, roleId: currentUser.roleId, visiblePages: currentUser.visiblePages ?? null }}
-        >
-          <div className="ds-route-surface" data-route={route?.id ?? 'not-found'} key={path}>
-            {page}
-          </div>
-        </AppShell>
-      </AuthenticatedShell>
+      <AiInsightsProvider baseContext={aiContext}>
+        <AuthenticatedShell key={currentUser.id} dialogs={dialogs} onExitImpersonation={() => void handleExitAccountSwitch()} user={currentUser}>
+          <AppShell
+            activeCenter={route?.centerId ?? 'workbench'}
+            activePage={route?.pageId ?? 'not-found'}
+            navModel={appNavCenters}
+            permissions={currentUserPermissions}
+            user={{ id: currentUser.id, name: currentUser.name, role: currentUser.roleLabel, roleId: currentUser.roleId, visiblePages: currentUser.visiblePages ?? null }}
+          >
+            <div className="ds-route-surface" data-route={route?.id ?? 'not-found'} key={path}>
+              {page}
+            </div>
+            {canUseAiInsights ? <AiInsightsAssistant /> : null}
+          </AppShell>
+        </AuthenticatedShell>
+      </AiInsightsProvider>
     );
   }
 

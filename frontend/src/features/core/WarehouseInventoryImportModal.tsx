@@ -118,7 +118,7 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
       if (mapping?.goodsCode && mapping.goodsName && mapping.quantity) {
         setFieldMapping({ goodsCode: mapping.goodsCode, goodsName: mapping.goodsName, quantity: mapping.quantity });
       }
-      setMessage(bindingResponse.data ? null : '该仓库尚未设置库存默认模板，请先到仓库设置中完成模板设置。');
+      setMessage(bindingResponse.data ? null : '该仓库尚未设置当前库存模板，请先到仓库设置中完成模板设置。');
     }).catch((error) => {
       if (!cancelled) setMessage(`模板加载失败：${getApiErrorMessage(error, '请稍后重试。')}`);
     }).finally(() => {
@@ -213,7 +213,7 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
           setSelectedTemplateId(response.data.templateId);
         }
       }
-      if (!activeTemplate) throw new InventoryFileError('该仓库没有可用的库存模板，请先到仓库设置中配置默认模板。');
+      if (!activeTemplate) throw new InventoryFileError('该仓库没有可用的当前库存模板，请先到仓库设置中完成模板设置。');
       const inspection = await inspectImportTemplateFile({ kind: 'inventory', file, templateId: activeTemplate.id });
       const parsed = inspection.data.inventoryData;
       if (!parsed) {

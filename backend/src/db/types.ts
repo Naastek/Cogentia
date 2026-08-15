@@ -1,4 +1,5 @@
 import type { ProductDetailRecord, ProductRecord, ProductRelationRecord, RoleRecord, VersionRecord } from '../data/seed.js';
+import type { OutboundAmountGranularity } from '../data/salesAmountPolicy.js';
 export type DeleteMode = 'archived' | 'hard_deleted';
 export type DeletionMetadata = {
     canHardDelete?: boolean;
@@ -275,7 +276,7 @@ export interface PlatformShopRepository {
     updateShop: (shopId: string, input: Record<string, unknown>, operator: string) => Promise<PlatformShopRecord | undefined>;
     updateShopSettlementType: (shopId: string, shopType: PlatformShopType, operator: string) => Promise<PlatformShopRecord | undefined>;
 }
-export type WarehouseSalesAmountGranularity = 'line' | 'package';
+export type WarehouseSalesAmountGranularity = OutboundAmountGranularity;
 export type WarehouseSalesRuleStatus = 'active' | 'archived';
 export interface WarehouseSalesRuleRecord extends Record<string, unknown> {
     id: string;

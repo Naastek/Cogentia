@@ -259,7 +259,7 @@ describe('design-system foundation', () => {
     const compactChipButtonRule = cssRule('.ds-chip .ds-button');
     const compactChipFocusRule = cssRule('.ds-chip .ds-button:focus-visible:not(:disabled)');
 
-    expect(baseRule).toContain('min-height: var(--space-9)');
+    expect(baseRule).toContain('min-height: var(--control-height)');
     expect(baseRule).toContain('gap: var(--space-3)');
     expect(baseRule).toContain('background-color var(--motion-duration-base)');
     expect(defaultHoverRule).toContain('border-color: var(--color-brand-primary-border)');
@@ -634,6 +634,7 @@ describe('design-system foundation', () => {
     const tabRule = cssRule('.ds-tab');
     const currentTabRule = cssRule(".ds-tab[aria-selected='true']");
     const currentSegmentRule = cssRule(".ds-segmented-control__item[aria-pressed='true']");
+    const segmentIndicatorRule = cssRule('.ds-segmented-control__indicator');
     const activeOptionRule = cssRule(".ds-select__option:hover,\n.ds-select__option[data-active='true']");
     const currentOptionRule = cssRule(".ds-select__option[aria-selected='true']");
     const currentRowRule = cssRule(".ds-table tbody tr[data-selected='true']");
@@ -669,15 +670,17 @@ describe('design-system foundation', () => {
     expect(currentTabRule).toContain('background: var(--color-tab-current-bg)');
     expect(currentTabRule).toContain('border-color: var(--color-tab-indicator)');
     expect(currentTabRule).toContain('box-shadow: var(--shadow-sm)');
-    expect(currentSegmentRule).toContain('background: var(--color-segmented-current-bg)');
+    expect(segmentIndicatorRule).toContain('background: var(--color-segmented-current-bg)');
+    expect(currentSegmentRule).toContain('color: var(--color-segmented-current-fg)');
     expect(activeOptionRule).toContain('background: var(--color-option-hover-bg)');
     expect(currentOptionRule).toContain('background: var(--color-option-current-bg)');
     expect(currentOptionRule).toContain('box-shadow: inset 0 0 0 1px var(--color-brand-primary-border)');
     expect(currentRowRule).toContain('--table-row-bg: var(--color-row-selected-bg)');
     expect(currentRowRule).toContain('box-shadow: inset 0 0 0 1px var(--color-brand-primary-border)');
     expect(mobileRule).toContain('.ds-segmented-control');
-    expect(mobileRule).toContain('display: inline-flex');
-    expect(mobileRule).toContain('overflow-x: auto');
+    expect(mobileRule).toContain('display: inline-grid');
+    expect(mobileRule).toContain('width: 100%');
+    expect(mobileRule).toContain('text-overflow: ellipsis');
   });
 
   it('owns split navigation alignment and selection behavior in SectionNav', () => {
@@ -715,7 +718,6 @@ describe('design-system foundation', () => {
       '.ds-table-shell',
       '.ds-table-control-bar',
       '.ds-filter-bar',
-      '.ds-segmented-control',
       '.ds-tabs'
     ];
     const compactLayers = [
@@ -737,11 +739,12 @@ describe('design-system foundation', () => {
       '.ds-combobox__toggle:disabled'
     ];
     const mobileTableStyles = cssAtRule('@media (max-width: 640px)');
-    const compactHeaderStyles = cssAtRule('@media (max-width: 720px)', 'src/design-system/styles.css', -1);
+    const compactHeaderStyles = cssAtRule('@media (max-width: 1024px)');
     const modalChrome = cssRule('.ds-modal__header,\n.ds-modal__footer,\n.ds-dialog__header,\n.ds-dialog__footer');
     const styles = readFileSync('src/design-system/styles.css', 'utf8');
 
     compactContainers.forEach((selector) => expect(cssRule(selector)).toContain('border-radius: var(--radius-md)'));
+    expect(cssRule('.ds-segmented-control')).toContain('border-radius: var(--radius-pill)');
     expect(cssRule('.ds-button')).toContain('border-radius: var(--radius-md)');
     expect(cssRule('.ds-sidebar__account-actions')).not.toContain('border-radius');
     compactLayers.forEach((selector) => expect(cssRule(selector)).toContain('border-radius: var(--radius-sm)'));
@@ -783,6 +786,9 @@ describe('design-system foundation', () => {
 
   it('keeps single-line form controls and aligned form-row companions on one height contract', () => {
     const styles = readFileSync('src/design-system/styles.css', 'utf8');
+    const rootDensityRule = cssRule(':root', 'src/design-system/tokens/tokens.css');
+    const compactDensityRule = cssRule(":root[data-density='compact']", 'src/design-system/tokens/tokens.css');
+    const comfortableDensityRule = cssRule(":root[data-density='comfortable']", 'src/design-system/tokens/tokens.css');
     const sharedControlRule = cssRule('.ds-input,\n.ds-select,\n.ds-datepicker');
     const datePickerLayoutRule = styles.match(/\n\n\.ds-datepicker\s*\{(?<body>[^}]+)\}/)?.groups?.body ?? '';
     const refundControlRule = cssRule(
@@ -790,11 +796,14 @@ describe('design-system foundation', () => {
       'src/features/sales-ops/RefundWorkbenchPage.css'
     );
 
-    expect(sharedControlRule).toContain('min-height: var(--space-9)');
+    expect(sharedControlRule).toContain('min-height: var(--control-height)');
     expect(sharedControlRule).toContain('border-radius: var(--radius-md)');
+    expect(rootDensityRule).toContain('--control-height: 34px');
+    expect(compactDensityRule).toContain('--control-height: 30px');
+    expect(comfortableDensityRule).toContain('--control-height: var(--space-9)');
     expect(datePickerLayoutRule).not.toContain('min-height:');
     expect(datePickerLayoutRule).not.toContain('border-radius:');
-    expect(refundControlRule).toContain('min-height: var(--space-9)');
+    expect(refundControlRule).toContain('min-height: var(--control-height)');
   });
 
   it('keeps the documented and runtime modern-card tokens synchronized', () => {
@@ -2380,6 +2389,7 @@ describe('design-system foundation', () => {
     const scrollAreaScrollbarRule = cssRule('.ds-scrollarea::-webkit-scrollbar');
     const navRule = cssRule('.ds-nav');
     const navHoverRule = cssRule('.ds-nav:hover,\n.ds-nav:focus-within,\n.ds-nav.ds-nav--scrolling');
+    const sidebarRule = cssRule('.ds-sidebar');
     const collapsedSidebarRule = cssRule(".ds-sidebar[data-collapsed='true']");
     const collapsedBrandRule = cssRule(".ds-sidebar[data-collapsed='true'] .ds-sidebar__brand");
     const collapsedAccountRule = cssRule(".ds-sidebar[data-collapsed='true'] .ds-sidebar__account");
@@ -2399,12 +2409,18 @@ describe('design-system foundation', () => {
     expect(cssRule('.ds-app-shell--collapsed')).toContain('--sidebar-width: 64px');
     expect(cssRule(".ds-app-shell[data-sidebar-resizing='true']")).toContain('transition: none');
     expect(cssRule(".ds-sidebar[data-resizing='true']")).toContain('transition: none');
+    expect(sidebarRule).toContain('top: 0');
+    expect(sidebarRule).toContain('height: 100dvh');
+    expect(sidebarRule).toContain('margin: 0');
+    expect(sidebarRule).toContain('border-radius: 0');
+    expect(sidebarRule).toContain('box-shadow: none');
     expect(scrollAreaRule).toContain('scrollbar-gutter: stable');
     expect(scrollAreaRule).toContain('scrollbar-width: thin');
     expect(scrollAreaScrollbarRule).toContain('width: 8px');
     expect(scrollAreaScrollbarRule).toContain('height: 8px');
     expect(navRule).toContain('padding-right: var(--space-3)');
     expect(navRule).toContain('scrollbar-gutter: stable');
+    expect(navRule).toContain('overscroll-behavior: none');
     expect(collapsedSidebarRule).toContain('justify-items: center');
     expect(collapsedBrandRule).toContain('grid-template-rows: repeat(2, var(--space-8))');
     expect(collapsedBrandRule).toContain('justify-items: center');
@@ -2433,15 +2449,48 @@ describe('design-system foundation', () => {
     expect(corePagesSource).toContain('className="core-page__modal-body ds-scrollarea"');
   });
 
+  it('keeps shared mobile controls at the minimum touch target size', () => {
+    const mobileTouchStyles = cssAtRule('@media (max-width: 1024px), (pointer: coarse)');
+
+    expect(mobileTouchStyles).toContain('.ds-button');
+    expect(mobileTouchStyles).toContain('.ds-input');
+    expect(mobileTouchStyles).toContain('.ds-segmented-control__item');
+    expect(mobileTouchStyles).toContain('.ds-info-tooltip__trigger');
+    expect(mobileTouchStyles).toContain('.ds-table-quick-search__trigger');
+    expect(mobileTouchStyles).toContain('min-height: 44px');
+    expect(mobileTouchStyles).toContain('width: 44px');
+    expect(mobileTouchStyles).toContain('--control-height: var(--control-touch-height)');
+    expect(mobileTouchStyles).toContain('--table-row-height: var(--control-touch-height)');
+  });
+
+  it('adapts shared layouts to foldable content panes and viewport segments', () => {
+    const appContentRule = cssRule('.ds-app-content');
+    const compactPaneStyles = cssAtRule('@container app-content (max-width: 640px)');
+    const dualFoldStyles = cssAtRule('@media (horizontal-viewport-segments: 2)');
+    const triFoldStyles = cssAtRule('@media (horizontal-viewport-segments: 3)');
+
+    expect(appContentRule).toContain('container-name: app-content');
+    expect(appContentRule).toContain('container-type: inline-size');
+    expect(compactPaneStyles).toContain('.ds-table-toolbar');
+    expect(compactPaneStyles).toContain('.ds-filter-bar__controls');
+    expect(dualFoldStyles).toContain('env(viewport-segment-width 0 0)');
+    expect(dualFoldStyles).toContain('env(viewport-segment-width 1 0)');
+    expect(dualFoldStyles).toContain('.ds-app-content');
+    expect(dualFoldStyles).toContain('grid-column: 3');
+    expect(triFoldStyles).toContain('env(viewport-segment-width 2 0)');
+    expect(triFoldStyles).toContain('.ds-page-header__actions');
+    expect(triFoldStyles).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))');
+  });
+
   it('keeps DataTable chrome spacious and card-aligned around the table body', () => {
     const mobileStyles = cssAtRule('@media (max-width: 640px)');
     const tableStyles = readFileSync('src/design-system/styles.css', 'utf8');
 
     expect(cssRule('.ds-data-table')).toContain('gap: var(--space-3)');
-    expect(cssRule('.ds-table-control-bar')).toContain('padding: var(--space-3) var(--space-4)');
-    expect(cssRule('.ds-table-control-bar')).toContain('min-height: var(--space-10)');
-    expect(cssRule('.ds-table-toolbar')).toContain('padding: var(--space-3) var(--space-5)');
-    expect(cssRule('.ds-table-toolbar')).toContain('min-height: var(--space-10)');
+    expect(cssRule('.ds-table-control-bar')).toContain('padding: var(--space-2) var(--space-3)');
+    expect(cssRule('.ds-table-control-bar')).toContain('min-height: calc(var(--control-height) + var(--space-3))');
+    expect(cssRule('.ds-table-toolbar')).toContain('padding: var(--space-2) var(--space-4)');
+    expect(cssRule('.ds-table-toolbar')).toContain('min-height: calc(var(--control-height) + var(--space-3))');
     expect(mobileStyles).toContain('.ds-table-toolbar');
     expect(mobileStyles).toContain('flex-direction: column');
     expect(mobileStyles).toContain('.ds-table-toolbar__actions');

@@ -2579,6 +2579,7 @@ describe('app routing', () => {
           goodsCode: 'GOODS-001',
           goodsName: 'Cogentia 货品名称',
           quantity: 8,
+          updatedAt: '2026-08-15T02:20:00.000Z',
           status: '启用'
         }] });
       }
@@ -2600,6 +2601,10 @@ describe('app routing', () => {
     expect(row).toHaveTextContent('WH-GOODS-ALIAS');
     expect(row).toHaveTextContent('GOODS-001');
     expect(row).toHaveTextContent('仓库文件名称、仓库文件名称');
+    expect(screen.getByText('最后更新时间')).toBeInTheDocument();
+    expect(screen.getByText('2026-08-15 10:20')).toBeInTheDocument();
+    expect(screen.queryByText('覆盖货品')).not.toBeInTheDocument();
+    expect(screen.queryByText('散件 / 箱数')).not.toBeInTheDocument();
   });
 
   it('defaults the inventory cutoff date to the current browser date', async () => {
@@ -2681,7 +2686,7 @@ describe('app routing', () => {
     ];
     const importTemplates = {
       outbound: [
-        { id: 'IT-OUT-1', templateKey: 'IT-OUT', version: 1, name: '润佳出库模板', kind: 'outbound', status: 'active', sourceFilename: '润佳.xlsx', sheetName: '原档', headerRow: 1, columns: [], fields: {}, amountGranularity: 'line', createdAt: '2026-08-13', createdBy: '系统初始化' },
+        { id: 'IT-OUT-1', templateKey: 'IT-OUT', version: 1, name: '润佳出库模板', kind: 'outbound', status: 'active', sourceFilename: '润佳.xlsx', sheetName: '原档', headerRow: 1, columns: [], fields: {}, amountGranularity: 'package', createdAt: '2026-08-13', createdBy: '系统初始化' },
         { id: 'IT-OUT-2', templateKey: 'IT-OUT-ALT', version: 1, name: '景发出库模板', kind: 'outbound', status: 'active', sourceFilename: '景发.xlsx', sheetName: '原档', headerRow: 1, columns: [], fields: {}, amountGranularity: 'package', createdAt: '2026-08-13', createdBy: '系统初始化' }
       ],
       inventory: [

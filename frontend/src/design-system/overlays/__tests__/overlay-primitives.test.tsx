@@ -190,6 +190,16 @@ describe('overlay primitives', () => {
     vi.useRealTimers();
   });
 
+  it('supports left-side drawers for adaptive navigation', () => {
+    render(
+      <Drawer open onOpenChange={() => undefined} side="left" title="Primary navigation">
+        navigation
+      </Drawer>
+    );
+
+    expect(screen.getByRole('dialog', { name: 'Primary navigation' })).toHaveAttribute('data-side', 'left');
+  });
+
   it('stacks newer overlay backdrops above lower overlay surfaces', () => {
     render(
       <>

@@ -38,7 +38,7 @@ const foundationImportTemplates = [
     sheetName: '原档', headerRow: 1,
     columns: ['出库单编号', '子单原始单号', '店铺', '货品编号', '货品名称', '货品数量', '原始单号', '物流单号', '付款时间', '发货时间', '货品成交总价', '收货地区'],
     fields: { sourceDocumentNo: '出库单编号', sourceSubOrderNo: '子单原始单号', shopName: '店铺', skuCode: '货品编号', productName: '货品名称', quantity: '货品数量', orderNo: '原始单号', expressNo: '物流单号', paidAt: '付款时间', shippedAt: '发货时间', salesAmount: '货品成交总价', shippingAddress: '收货地区', shippingProvince: '', shippingCity: '', shippingDistrict: '' },
-    amountGranularity: 'line', legacyTemplateType: 'runjia_chuzhou',
+    amountGranularity: 'package', legacyTemplateType: 'runjia_chuzhou',
     createdAt: '2026-08-13T00:00:00.000Z', createdBy: '系统初始化'
   },
   {
@@ -56,7 +56,7 @@ const foundationImportTemplates = [
     sheetName: '原档', headerRow: 1,
     columns: ['订单编号', '出库单编号', '原始子订单号', '店铺', '货品编号', '货品名称', '货品数量', '原始单号', '物流单号', '付款时间', '发货时间', '货品成交总价', '收货地区'],
     fields: { systemOrderNo: '订单编号', sourceDocumentNo: '出库单编号', sourceSubOrderNo: '原始子订单号', shopName: '店铺', skuCode: '货品编号', productName: '货品名称', quantity: '货品数量', orderNo: '原始单号', expressNo: '物流单号', paidAt: '付款时间', shippedAt: '发货时间', salesAmount: '货品成交总价', shippingAddress: '收货地区', shippingProvince: '', shippingCity: '', shippingDistrict: '' },
-    amountGranularity: 'line', legacyTemplateType: 'runjia_chuzhou',
+    amountGranularity: 'package', legacyTemplateType: 'runjia_chuzhou',
     createdAt: '2026-08-14T00:00:00.000Z', createdBy: '系统初始化'
   },
   {

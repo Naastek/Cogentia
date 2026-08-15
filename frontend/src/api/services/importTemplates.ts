@@ -2,7 +2,7 @@ import { apiGet, apiPost, apiPut, apiPostBinary } from '../client';
 import type { ApiResponse } from '../types';
 
 export type ImportTemplateKind = 'inventory' | 'outbound';
-export type ImportAmountGranularity = 'line' | 'package';
+export type ImportAmountGranularity = 'package';
 
 export interface ImportTemplateRecord extends Record<string, unknown> {
   id: string;
@@ -16,7 +16,6 @@ export interface ImportTemplateRecord extends Record<string, unknown> {
   headerRow: number;
   columns: string[];
   fields: Record<string, string>;
-  amountGranularity?: ImportAmountGranularity;
   legacyTemplateType?: 'runjia_chuzhou' | 'jingfa_chenzhou';
   createdAt: string;
   createdBy: string;
@@ -32,7 +31,6 @@ export interface ImportTemplateInspection extends Record<string, unknown> {
       rowNo: number;
       columns: string[];
       recommendedFields: Record<string, string>;
-      recommendedAmountGranularity?: ImportAmountGranularity;
       validation?: {
         valid: boolean;
         missing: Array<{ field: string; label: string; expectedColumn: string }>;
@@ -102,7 +100,6 @@ export function createImportTemplate(input: {
   headerRow: number;
   columns: string[];
   fields: Record<string, string>;
-  amountGranularity?: ImportAmountGranularity;
 }): Promise<ApiResponse<ImportTemplateRecord>> {
   return apiPost('/import-templates', input);
 }
@@ -133,7 +130,6 @@ export function updateWarehouseImportTemplate(
     headerRow: number;
     columns: string[];
     fields: Record<string, string>;
-    amountGranularity?: ImportAmountGranularity;
   }
 ): Promise<ApiResponse<WarehouseImportTemplateBinding>> {
   return apiPut(`/inventory/warehouses/${encodeURIComponent(warehouseId)}/import-templates/${kind}/current`, input);

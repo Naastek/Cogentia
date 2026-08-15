@@ -26,7 +26,7 @@ export interface PlatformShopRecord extends Record<string, unknown> {
 
 export type PlatformShopType = 'self_operated' | 'dealer' | 'unclassified';
 
-export type WarehouseSalesAmountGranularity = 'line' | 'package';
+export type WarehouseSalesAmountGranularity = 'package';
 
 export interface WarehouseSalesRuleRecord extends Record<string, unknown> {
   id: string;
@@ -154,7 +154,6 @@ export function createWarehouseSalesRule(input: {
   warehouseId: string;
   templateType: string;
   amountField: string;
-  amountGranularity: WarehouseSalesAmountGranularity;
   effectiveFrom: string;
   status: 'active' | 'archived';
 }): Promise<ApiResponse<WarehouseSalesRuleRecord>> {
@@ -163,7 +162,7 @@ export function createWarehouseSalesRule(input: {
 
 export function updateWarehouseSalesRule(
   ruleId: string,
-  input: Partial<Pick<WarehouseSalesRuleRecord, 'amountField' | 'amountGranularity' | 'effectiveFrom' | 'status'>>
+  input: Partial<Pick<WarehouseSalesRuleRecord, 'amountField' | 'effectiveFrom' | 'status'>>
 ): Promise<ApiResponse<WarehouseSalesRuleRecord>> {
   return apiPatch('/warehouse-sales-rules', { ruleId, ...input });
 }

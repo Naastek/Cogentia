@@ -30,7 +30,7 @@ import {
   Tabs,
   writePermissionDisabledReason
 } from '@ds';
-import { AiInsightsPanel, PermissionMatrix, RegionMap, type AccessProfile } from '@bc';
+import { PermissionMatrix, RegionMap, useProvideAiInsightsContext, type AccessProfile } from '@bc';
 import type { Column, SortState } from '@ds';
 import { getRuntimeUser, hasAnyPermission, setRuntimeUser, usePermission, type RuntimeUser } from '@lib/permission';
 import { useMonthCloseLock } from '@lib/month-close';
@@ -1049,6 +1049,22 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
   const [hiddenTrendSeriesIds, setHiddenTrendSeriesIds] = useState<string[]>([]);
   const nextTrendSeriesId = useRef(1);
   const [reloadVersion, setReloadVersion] = useState(0);
+  const primaryTrendFilters = trendSeries[0]?.filters ?? {};
+  useProvideAiInsightsContext({
+    surface: 'workbench',
+    filters: {
+      ...dashboardPeriodRange(trendPeriod),
+      platform: primaryTrendFilters.platform,
+      shopId: primaryTrendFilters.shopId,
+      shopType: primaryTrendFilters.shopType,
+      sku: primaryTrendFilters.sku,
+      combination: primaryTrendFilters.combination,
+      warehouse: primaryTrendFilters.warehouse
+    },
+    pageTitle: route.title,
+    pagePath: route.path,
+    contextLabel: '已采用销售趋势当前周期与第 1 条折线筛选'
+  });
 
   useEffect(() => {
     if (!canViewSales) {
@@ -1320,7 +1336,6 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
           <KpiCard error={operating.salesError ? { message: operating.salesError } : null} format="money" loading={operating.salesLoading} noPermission={!canViewSales} noData={canViewSales && !operating.summary} status={Number(operating.summary?.confirmedRefundCents ?? 0) > 0 ? 'warning' : 'normal'} title="退款金额" value={operating.summary ? Number(operating.summary.confirmedRefundCents ?? 0) / 100 : null} />
         </div>
       </Section>
-      {canViewSales || canViewOutbound ? <AiInsightsPanel filters={dashboardPeriodRange(overviewPeriod)} surface="workbench" /> : null}
       {canViewSales || canViewOutbound ? (
         <Section
           action={<div className="core-page__dashboard-trend-actions">
@@ -2437,12 +2452,13 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
   );
   const visibleWarehouseRows = sortedRows(warehouses, warehouseSort);
   const visibleWarehouseProducts = sortedRows(warehouseProducts, warehouseProductSort);
-  const totalPieces = displayedSnapshotRows.reduce((sum, row) => sum + Number(row.pieceQuantity ?? 0), 0);
-  const totalBoxes = displayedSnapshotRows.reduce((sum, row) => sum + Number(row.boxQuantity ?? 0), 0);
   const totalCostValue = displayedSnapshotRows.reduce((sum, row) => sum + Number(row.costValue ?? row.remainingValue ?? 0), 0);
   const totalSalesPriceValue = displayedSnapshotRows.reduce((sum, row) => sum + Number(row.salesPriceValue ?? 0), 0);
   const unvaluedGoodsQuantity = goodsSnapshotRows.reduce((sum, row) => sum + Number(row.quantity ?? 0), 0);
-  const productCount = new Set(displayedSnapshotRows.map((row) => String(row.goodsId ?? row.productId ?? '')).filter(Boolean)).size;
+  const lastUpdatedAt = inventoryRows
+    .map((row) => String(row.updatedAt ?? ''))
+    .filter(Boolean)
+    .sort((left, right) => right.localeCompare(left))[0] ?? '';
   const warehouseOptions = [
     { label: '全部仓库', value: 'all' },
     ...warehouses.map((warehouse) => ({ label: String(warehouse.name ?? warehouse.id), value: String(warehouse.id) }))
@@ -2689,14 +2705,9 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
             <span className="ds-value ds-value--muted">{cutoffDate}</span>
           </div>
           <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">覆盖货品</span>
-            <strong>{productCount}</strong>
-            <span className="ds-value ds-value--muted">货品编号来自货品中心。</span>
-          </div>
-          <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">散件 / 箱数</span>
-            <strong>{totalPieces}</strong>
-            <span className="ds-value ds-value--muted">{totalBoxes} 箱/盒</span>
+            <span className="ds-value ds-value--muted">最后更新时间</span>
+            <strong>{lastUpdatedAt ? <DateText format="datetime" value={lastUpdatedAt} /> : '暂无库存更新'}</strong>
+            <span className="ds-value ds-value--muted">来自当前筛选范围内最近一次库存写入。</span>
           </div>
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">成本货值</span>

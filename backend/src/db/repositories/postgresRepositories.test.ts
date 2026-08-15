@@ -423,7 +423,7 @@ describe('PostgreSQL transaction regressions', () => {
             warehouseId: 'WH-AH-CZ',
             templateType: 'runjia_chuzhou',
             amountField: '货品成交总价',
-            amountGranularity: 'line',
+            amountGranularity: 'package',
             effectiveFrom: '2026-09-01',
             status: 'active'
         }, 'tester');

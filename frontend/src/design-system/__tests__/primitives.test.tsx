@@ -383,7 +383,11 @@ describe('design-system primitives', () => {
     expect(screen.getByText('按角色切换视图')).toBeInTheDocument();
     expect(screen.getByText('更多').closest('button')).toHaveClass('ds-button', 'ds-button--ghost');
     expect(screen.getByText('权限面板').closest('.ds-panel')).toHaveClass('qa-panel');
-    expect(screen.getByRole('group', { name: '视图模式' })).toHaveClass('ds-segmented-control');
+    const segmentedControl = screen.getByRole('group', { name: '视图模式' });
+    expect(segmentedControl).toHaveClass('ds-segmented-control');
+    expect(segmentedControl).toHaveAttribute('data-option-count', '2');
+    expect(segmentedControl).toHaveAttribute('data-selected-index', '0');
+    expect(segmentedControl.querySelector('.ds-segmented-control__indicator')).toHaveAttribute('aria-hidden', 'true');
     expect(screen.getByRole('button', { name: '按角色' })).toHaveClass('ds-segmented-control__item');
     expect(screen.getByRole('button', { name: '按角色' })).not.toHaveClass('ds-button--primary');
     expect(screen.getByRole('button', { name: '按角色' })).toHaveAttribute('aria-pressed', 'true');
@@ -393,5 +397,20 @@ describe('design-system primitives', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '移除华东大区' }));
     expect(onRemove).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not show a segmented selection indicator for an unknown value', () => {
+    render(
+      <SegmentedControl
+        ariaLabel="无效模式"
+        options={[{ label: '月度', value: 'month' }, { label: '日期', value: 'date' }]}
+        value="unknown"
+      />
+    );
+
+    const segmentedControl = screen.getByRole('group', { name: '无效模式' });
+    expect(segmentedControl).not.toHaveAttribute('data-selected-index');
+    expect(segmentedControl.querySelector('.ds-segmented-control__indicator')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button').every((button) => button.getAttribute('aria-pressed') === 'false')).toBe(true);
   });
 });

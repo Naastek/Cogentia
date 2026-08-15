@@ -78,6 +78,7 @@ describe('page patterns', () => {
     expect(screen.getByText('渠道利润')).toBeInTheDocument();
     expect(screen.getByText('变更记录')).toBeInTheDocument();
     expect(screen.getByTestId('page-pattern')).toHaveAttribute('data-page-pattern', 'object-detail');
+    expect(screen.getByTestId('page-pattern').querySelector('.ds-page-pattern__main-aside')).toBeInTheDocument();
   });
 
   it('renders analytics page pattern with KPI and insight slots', () => {
@@ -121,6 +122,7 @@ describe('page patterns', () => {
     expect(within(steps[1]).getByText('维护报价')).toBeInTheDocument();
     expect(within(steps[1]).getByText('维护价格和政策')).toBeInTheDocument();
     expect(screen.getByTestId('page-pattern')).toHaveAttribute('data-page-pattern', 'workflow');
+    expect(screen.getByTestId('page-pattern').querySelector('.ds-page-pattern__workflow--with-aside')).toBeInTheDocument();
   });
 
   it('renders settings page pattern with navigation and grouped sections', () => {

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { OUTBOUND_AMOUNT_GRANULARITY, type OutboundAmountGranularity } from '../data/salesAmountPolicy.js';
 import type { StagingDatabase } from '../db/connection.js';
 import {
   inspectOutboundWorkbookBuffer,
@@ -9,7 +10,7 @@ import {
 } from './outboundXlsx.js';
 
 export type ImportTemplateKind = 'inventory' | 'outbound';
-export type ImportAmountGranularity = 'line' | 'package';
+export type ImportAmountGranularity = OutboundAmountGranularity;
 
 export type InventoryImportFieldKey = 'goodsCode' | 'goodsName' | 'quantity';
 export type ImportTemplateFieldKey = InventoryImportFieldKey | OutboundImportFieldKey;
@@ -178,10 +179,10 @@ function importKind(value: unknown): ImportTemplateKind {
 function amountGranularity(value: unknown, kind: ImportTemplateKind): ImportAmountGranularity | undefined {
   if (kind === 'inventory') return undefined;
   const granularity = text(value);
-  if (granularity !== 'line' && granularity !== 'package') {
-    throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_AMOUNT_GRANULARITY_REQUIRED', '出库模板必须选择销售金额按行计算或按订单/包裹计算。');
+  if (granularity && granularity !== OUTBOUND_AMOUNT_GRANULARITY) {
+    throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_AMOUNT_GRANULARITY_FIXED', '销售金额固定按同一订单和包裹只计算一次。');
   }
-  return granularity;
+  return OUTBOUND_AMOUNT_GRANULARITY;
 }
 
 function templateFields(value: unknown) {
@@ -329,8 +330,7 @@ export function inspectImportTemplateFile(buffer: Buffer | Uint8Array, sourceFil
           recommendedFields: withoutAmbiguousRecommendations(
             candidate.columns,
             kind === 'inventory' ? inventoryRecommendations(candidate.columns) : candidate.recommendedFields
-          ),
-          ...(candidate.recommendedAmountGranularity ? { recommendedAmountGranularity: candidate.recommendedAmountGranularity } : {})
+          )
         }))
       }))
     };
@@ -342,7 +342,21 @@ export function inspectImportTemplateFile(buffer: Buffer | Uint8Array, sourceFil
 }
 
 function templateFromRow(row: { data_json: unknown }) {
-  return jsonValue<ImportTemplateRecord>(row.data_json);
+  const template = jsonValue<ImportTemplateRecord>(row.data_json);
+  if (template.kind !== 'outbound') return template;
+  const legacyTemplateType = template.legacyTemplateType
+    ?? inferLegacyOutboundTemplateType(template.columns, template.fields);
+  return { ...template, amountGranularity: OUTBOUND_AMOUNT_GRANULARITY, legacyTemplateType };
+}
+
+function inferLegacyOutboundTemplateType(
+  columns: string[],
+  fields: Record<string, string>
+): NonNullable<ImportTemplateRecord['legacyTemplateType']> {
+  const normalizedColumns = new Set(columns.map(normalizedHeader));
+  const hasJingfaIdentity = ['序号', '平台订单号', '快递单号'].every((header) => normalizedColumns.has(normalizedHeader(header)));
+  if (hasJingfaIdentity || normalizedHeader(fields.salesAmount) === normalizedHeader('买家实付')) return 'jingfa_chenzhou';
+  return 'runjia_chuzhou';
 }
 
 export async function listImportTemplates(db: StagingDatabase, requestedKind?: unknown) {
@@ -370,6 +384,14 @@ export async function createImportTemplate(db: StagingDatabase, input: Record<st
   const columns = Array.isArray(input.columns) ? input.columns.map((column) => text(column)).filter(Boolean) : [];
   const fields = templateFields(input.fields);
   const granularity = amountGranularity(input.amountGranularity, kind);
+  const requestedLegacyTemplateType = text(input.legacyTemplateType);
+  if (requestedLegacyTemplateType && requestedLegacyTemplateType !== 'runjia_chuzhou' && requestedLegacyTemplateType !== 'jingfa_chenzhou') {
+    throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_LEGACY_TYPE_INVALID', '出库模板格式类型无效。');
+  }
+  const legacyTemplateType: NonNullable<ImportTemplateRecord['legacyTemplateType']> | undefined =
+    requestedLegacyTemplateType === 'runjia_chuzhou' || requestedLegacyTemplateType === 'jingfa_chenzhou'
+      ? requestedLegacyTemplateType
+      : undefined;
   if (!sourceFilename || !sheetName || !Number.isInteger(headerRow) || headerRow < 1 || columns.length < 3) {
     throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_HEADER_INVALID', '请重新读取空模板，并选择有效的工作表和表头行。');
   }
@@ -393,7 +415,7 @@ export async function createImportTemplate(db: StagingDatabase, input: Record<st
     fields,
     ...(granularity ? {
       amountGranularity: granularity,
-      legacyTemplateType: granularity === 'package' ? 'jingfa_chenzhou' : 'runjia_chuzhou'
+      legacyTemplateType: legacyTemplateType ?? inferLegacyOutboundTemplateType(columns, fields)
     } : {}),
     createdAt,
     createdBy: operator
@@ -433,7 +455,8 @@ export async function updateWarehouseImportTemplate(
     const template = await createImportTemplate(db, {
       ...input,
       kind,
-      templateKey: previousTemplate?.templateKey
+      templateKey: previousTemplate?.templateKey,
+      legacyTemplateType: previousTemplate?.legacyTemplateType
     }, operator);
     const nextBindingVersion = expectedBindingVersion + 1;
     await db.database.prepare(`INSERT INTO warehouse_import_template_bindings
@@ -487,7 +510,7 @@ export async function bindWarehouseImportTemplate(
   const kind = importKind(requestedKind);
   const templateId = text(input.templateId);
   const expectedVersion = input.expectedVersion === undefined ? undefined : Number(input.expectedVersion);
-  if (!templateId) throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_REQUIRED', '请选择要设为默认值的模板。');
+  if (!templateId) throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_REQUIRED', '请选择要设为当前模板的模板版本。');
   return db.transaction(async () => {
     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`warehouse-import-template:${warehouseId}:${kind}`]);
     const warehouse = await db.database.prepare("SELECT id FROM warehouses WHERE id = ? AND status <> 'archived' AND status <> '已归档' FOR UPDATE").get(warehouseId);
@@ -499,7 +522,7 @@ export async function bindWarehouseImportTemplate(
     const current = await db.database.prepare('SELECT template_id, binding_version FROM warehouse_import_template_bindings WHERE warehouse_id = ? AND import_kind = ? FOR UPDATE')
       .get(warehouseId, kind) as { template_id: string; binding_version: number } | undefined;
     if (expectedVersion !== undefined && Number(current?.binding_version ?? 0) !== expectedVersion) {
-      throw new ImportTemplateError(409, 'IMPORT_TEMPLATE_BINDING_CHANGED', '该仓库的默认模板已经更新，请重新加载后再保存。');
+      throw new ImportTemplateError(409, 'IMPORT_TEMPLATE_BINDING_CHANGED', '该仓库的当前模板已经更新，请重新加载后再保存。');
     }
     if (!current || current.template_id !== templateId) {
       throw new ImportTemplateError(409, 'IMPORT_TEMPLATE_CURRENT_UPDATE_REQUIRED', '每个仓库的每项功能只能使用自己的当前模板，请通过更新当前模板上传新版本。');
@@ -702,7 +725,7 @@ export function outboundSettingsFromTemplate(template: ImportTemplateRecord) {
     throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_KIND_MISMATCH', '所选模板不是出库模板。');
   }
   return {
-    templateType: template.legacyTemplateType ?? (template.amountGranularity === 'package' ? 'jingfa_chenzhou' : 'runjia_chuzhou'),
+    templateType: template.legacyTemplateType ?? 'runjia_chuzhou',
     sheetName: template.sheetName,
     fields: template.fields as OutboundImportFieldMapping
   };

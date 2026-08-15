@@ -160,13 +160,14 @@ function installOutboundImportFetch(
   const calls: FetchCall[] = [];
   const warehouseCodePreview = options.warehouseCodePreview ?? defaultWarehouseCodePreview;
   let previewFileCallCount = 0;
-  const outboundTemplate = {
+  let outboundTemplate = {
     id: 'IT-OUTBOUND-V1', templateKey: 'IT-OUTBOUND', version: 1, name: '测试出库模板', kind: 'outbound', status: 'active',
     sourceFilename: '空模板.xlsx', sheetName: '出库明细', headerRow: 3,
     columns: ['系统单号', '平台子单号', '店铺名称', '货品编码', '货品数量', '订单编号', '发货日期', '实付金额', '收货地区'],
     fields: { systemOrderNo: '系统单号', sourceSubOrderNo: '平台子单号', shopName: '店铺名称', skuCode: '货品编码', quantity: '货品数量', orderNo: '订单编号', shippedAt: '发货日期', salesAmount: '实付金额', shippingAddress: '收货地区' },
     amountGranularity: 'package', legacyTemplateType: 'jingfa_chenzhou', createdAt: '2026-08-13T00:00:00.000Z', createdBy: '测试管理员'
   };
+  let outboundBindingVersion = 1;
   globalThis.fetch = (async (input, init) => {
     const url = String(input);
     const method = init?.method ?? 'GET';
@@ -195,7 +196,25 @@ function installOutboundImportFetch(
 
     if (new URL(url).pathname.endsWith('/import-template-bindings/outbound') && method === 'GET') {
       const warehouseId = new URL(url).pathname.split('/').at(-3) ?? 'WH-RJ';
-      return jsonResponse({ data: { warehouseId, kind: 'outbound', templateId: outboundTemplate.id, bindingVersion: 1, updatedAt: '2026-08-13T00:00:00.000Z', updatedBy: '测试管理员', template: outboundTemplate } });
+      return jsonResponse({ data: { warehouseId, kind: 'outbound', templateId: outboundTemplate.id, bindingVersion: outboundBindingVersion, updatedAt: '2026-08-13T00:00:00.000Z', updatedBy: '测试管理员', template: outboundTemplate } });
+    }
+
+    if (new URL(url).pathname.endsWith('/import-templates/outbound/current') && method === 'PUT') {
+      const warehouseId = new URL(url).pathname.split('/').at(-4) ?? 'WH-RJ';
+      outboundBindingVersion += 1;
+      outboundTemplate = {
+        ...outboundTemplate,
+        id: `IT-OUTBOUND-V${outboundBindingVersion}`,
+        version: outboundBindingVersion,
+        name: body.name,
+        sourceFilename: body.sourceFilename,
+        sheetName: body.sheetName,
+        headerRow: body.headerRow,
+        columns: body.columns,
+        fields: body.fields,
+        amountGranularity: body.amountGranularity
+      };
+      return jsonResponse({ data: { warehouseId, kind: 'outbound', templateId: outboundTemplate.id, bindingVersion: outboundBindingVersion, updatedAt: '2026-08-15T00:00:00.000Z', updatedBy: '测试管理员', template: outboundTemplate } });
     }
 
     if (new URL(url).pathname.includes('/outbound-import/batches/') && method === 'GET') {
@@ -345,7 +364,7 @@ async function selectFileAndInspect(name = '润佳仓出库.xlsx') {
   fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
     target: { files: [new File(['xlsx'], name, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
   });
-  await screen.findByLabelText('自动识别结果');
+  await screen.findByLabelText('当前模板匹配结果');
   await screen.findByLabelText('字段映射');
 }
 
@@ -687,7 +706,7 @@ describe('OutboundImportPage', () => {
 
     expect(screen.queryByRole('button', { name: /数据月份/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /精确导入日期/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '覆盖以前的记录' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '覆盖本月' })).toBeDisabled();
     expect(screen.getByText('多月或精确日期范围仅支持增量导入。')).toBeInTheDocument();
   });
 
@@ -702,12 +721,12 @@ describe('OutboundImportPage', () => {
 
     expect(calls.some((call) => call.url.includes('/outbound-import/preview-file'))).toBe(false);
 
-    const summary = await screen.findByLabelText('自动识别结果');
-    expect(summary).toHaveTextContent('识别完成');
-    expect(summary).toHaveTextContent('实付金额 · 按包裹');
-    expect(screen.queryByText('工作簿已自动识别，可以检查数据。')).not.toBeInTheDocument();
+    const summary = await screen.findByLabelText('当前模板匹配结果');
+    expect(summary).toHaveTextContent('模板匹配完成');
+    expect(summary).toHaveTextContent('实付金额');
+    expect(screen.queryByText('已按当前模板读取工作簿，可以检查数据。')).not.toBeInTheDocument();
     expect(getNotifications()).toEqual(expect.arrayContaining([
-      expect.objectContaining({ message: '工作簿已自动识别，可以检查数据。', tone: 'success' })
+      expect.objectContaining({ message: '已按当前模板读取工作簿，可以检查数据。', tone: 'success' })
     ]));
     expect(screen.getByLabelText('字段映射')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '读取工作簿' })).not.toBeInTheDocument();
@@ -716,9 +735,12 @@ describe('OutboundImportPage', () => {
 
     expect(screen.getByRole('combobox', { name: '工作表' })).toHaveValue('出库明细');
     expect(screen.getByRole('combobox', { name: '表头行' })).toHaveValue('3');
-    expect(screen.getAllByText('系统建议，已确认').length).toBeGreaterThan(0);
-    expect(screen.getByText('金额已设置')).toBeInTheDocument();
-    expect(screen.getByText('“实付金额”按包裹计入。')).toBeInTheDocument();
+    expect(screen.getAllByText('模板选择').length).toBeGreaterThan(0);
+    expect(screen.queryByText('系统建议，已确认')).not.toBeInTheDocument();
+    expect(screen.queryByText('手动选择')).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: '金额口径' })).not.toBeInTheDocument();
+    expect(screen.queryByText('金额已设置')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '写入设置' })).toBeInTheDocument();
     expect(screen.queryByText(/检查后会显示可导入和缺失行数/)).not.toBeInTheDocument();
     expect(screen.getAllByText(/实付金额/).length).toBeGreaterThan(0);
     expect(screen.getByRole('combobox', { name: '合并地域' })).toHaveValue('收货地区');
@@ -726,14 +748,77 @@ describe('OutboundImportPage', () => {
     expect(screen.getByRole('combobox', { name: '收货省份' })).toHaveValue('');
     expect(screen.getByRole('combobox', { name: '收货城市' })).toHaveValue('');
     expect(screen.getByRole('combobox', { name: '收货区县' })).toHaveValue('');
-    const sample = screen.getByLabelText('工作表样例');
-    expect(within(sample).getByRole('columnheader', { name: /^收货地域/ })).toBeInTheDocument();
-    expect(sample.querySelector('.ds-table-control-bar')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('工作表样例')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '样例数据' })).not.toBeInTheDocument();
     expect(calls.some((call) => call.url.includes('/outbound-import/inspect-file?sourceFilename=%E5%85%AD%E6%9C%88%E5%87%BA%E5%BA%93.xlsx&warehouseId=WH-RJ'))).toBe(true);
 
     expect(screen.getByRole('combobox', { name: '店铺' })).toBeDisabled();
-    expect(screen.queryByRole('button', { name: '解锁本次模板' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '解锁并修改模板' }));
+    expect(screen.getByRole('dialog', { name: '解锁并修改当前模板' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '确认解锁' }));
+
+    expect(screen.getByRole('combobox', { name: '系统单号' })).toBeEnabled();
+    expect(screen.getAllByText('当前模板').length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: '检查数据' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('combobox', { name: '系统单号' }));
+    fireEvent.click(await screen.findByRole('option', { name: '收货地址' }));
+    expect(screen.getByText('待保存修改')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '保存并重新锁定' }));
+
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '系统单号' })).toBeDisabled());
+    const updateCall = calls.find((call) => new URL(call.url).pathname.endsWith('/import-templates/outbound/current'));
+    expect(updateCall).toMatchObject({ method: 'PUT', body: expect.objectContaining({ expectedBindingVersion: 1, fields: expect.objectContaining({ systemOrderNo: '收货地址' }) }) });
+    await expectFloatingNotification('模板对应关系已保存为 V2');
     expect(screen.getByRole('button', { name: '检查数据' })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
+    await screen.findByRole('dialog', { name: '出库导入确认' });
+    const previewParams = outboundPreviewFileParams(calls);
+    expect(previewParams?.get('templateId')).toBe('IT-OUTBOUND-V2');
+    expect(previewParams?.get('templateBindingVersion')).toBe('2');
+  });
+
+  it('lets template managers unlock a workbook whose sheet no longer matches the current template', async () => {
+    installOutboundImportFetch([], {
+      inspection: workbookInspectionPayload({
+        sheets: [{
+          name: '新版出库明细',
+          headerCandidates: [{
+            rowNo: 1,
+            matchLevel: 'recommended',
+            columns: ['系统单号', '平台子单号', '店铺名称', '货品编码', '货品数量', '订单编号', '发货日期', '实付金额', '收货地区'],
+            sampleRows: [],
+            recommendedFields: { systemOrderNo: '系统单号', sourceSubOrderNo: '平台子单号', shopName: '店铺名称', skuCode: '货品编码', quantity: '货品数量', orderNo: '订单编号', shippedAt: '发货日期', salesAmount: '实付金额', shippingAddress: '收货地区' },
+            detectedAmountColumns: ['实付金额']
+          }]
+        }]
+      })
+    });
+    render(<OutboundImportPage />);
+    await fillBatchContext();
+    fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
+      target: { files: [new File(['xlsx'], '新版出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
+    });
+
+    expect(await screen.findByLabelText('当前模板匹配结果')).toHaveTextContent('需要更新模板');
+    expect(screen.getByText('工作簿与当前模板的工作表或表头行不一致，请更新模板或更换文件。')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '解锁并修改模板' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认解锁' }));
+    expect(screen.getByRole('combobox', { name: '工作表' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: '检查数据' })).toBeDisabled();
+  });
+
+  it('keeps template changes read-only for import operators without warehouse management permission', async () => {
+    setRuntimePermissions(['outbound.import']);
+    installOutboundImportFetch([]);
+    render(<OutboundImportPage />);
+
+    await waitFor(() => expect(screen.getByRole('button', { name: '选择 xlsx 文件' })).toBeEnabled());
+    await selectFileAndInspect('只读模板.xlsx');
+
+    expect(screen.getByRole('combobox', { name: '系统单号' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: '解锁并修改模板' })).not.toBeInTheDocument();
+    expect(screen.getByText('当前按仓库模板锁定；修改模板需要仓库管理权限。')).toBeInTheDocument();
   });
 
   it('automatically reads a selected file with the default warehouse', async () => {
@@ -744,7 +829,7 @@ describe('OutboundImportPage', () => {
     fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
       target: { files: [new File(['xlsx'], '六月出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
     });
-    expect(await screen.findByLabelText('自动识别结果')).toHaveTextContent('识别完成');
+    expect(await screen.findByLabelText('当前模板匹配结果')).toHaveTextContent('模板匹配完成');
     expect(screen.getByRole('button', { name: '检查数据' })).toBeEnabled();
     expect(calls.some((call) => call.url.includes('/outbound-import/inspect-file?sourceFilename=%E5%85%AD%E6%9C%88%E5%87%BA%E5%BA%93.xlsx&warehouseId=WH-RJ'))).toBe(true);
   });
@@ -758,8 +843,8 @@ describe('OutboundImportPage', () => {
     expect(await screen.findByRole('dialog', { name: '出库导入确认' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '关闭' }));
 
-    fireEvent.click(screen.getByRole('button', { name: '覆盖以前的记录' }));
-    const overwriteDialog = await screen.findByRole('dialog', { name: '确认覆盖以前的记录' });
+    fireEvent.click(screen.getByRole('button', { name: '覆盖本月' }));
+    const overwriteDialog = await screen.findByRole('dialog', { name: '确认使用覆盖本月' });
     fireEvent.click(within(overwriteDialog).getByRole('button', { name: '继续使用覆盖模式' }));
 
     await expectFloatingNotification('已选择覆盖本月；检查通过后还需要在确认窗口再次确认。');
@@ -807,8 +892,8 @@ describe('OutboundImportPage', () => {
     await fillBatchContext();
     await selectFileAndInspect();
 
-    fireEvent.click(screen.getByRole('button', { name: '覆盖以前的记录' }));
-    const modeDialog = await screen.findByRole('dialog', { name: '确认覆盖以前的记录' });
+    fireEvent.click(screen.getByRole('button', { name: '覆盖本月' }));
+    const modeDialog = await screen.findByRole('dialog', { name: '确认使用覆盖本月' });
     fireEvent.click(within(modeDialog).getByRole('button', { name: '继续使用覆盖模式' }));
     fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
 
@@ -846,8 +931,8 @@ describe('OutboundImportPage', () => {
     await fillBatchContext();
     await selectFileAndInspect();
 
-    fireEvent.click(screen.getByRole('button', { name: '覆盖以前的记录' }));
-    fireEvent.click(within(await screen.findByRole('dialog', { name: '确认覆盖以前的记录' })).getByRole('button', { name: '继续使用覆盖模式' }));
+    fireEvent.click(screen.getByRole('button', { name: '覆盖本月' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: '确认使用覆盖本月' })).getByRole('button', { name: '继续使用覆盖模式' }));
     fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
     const previewDialog = await screen.findByRole('dialog', { name: '出库导入确认' });
     fireEvent.click(within(previewDialog).getByRole('checkbox', { name: /我确认以本次文件覆盖 2026-06/ }));
@@ -921,8 +1006,8 @@ describe('OutboundImportPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
     await waitFor(() => expect(getNotifications().some((item) => item.open && item.tone === 'loading' && item.dedupeKey === 'outbound-import-preview')).toBe(true));
 
-    fireEvent.click(screen.getByRole('button', { name: '覆盖以前的记录' }));
-    fireEvent.click(within(await screen.findByRole('dialog', { name: '确认覆盖以前的记录' })).getByRole('button', { name: '继续使用覆盖模式' }));
+    fireEvent.click(screen.getByRole('button', { name: '覆盖本月' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: '确认使用覆盖本月' })).getByRole('button', { name: '继续使用覆盖模式' }));
     resolvePreview(jsonResponse({ data: confirmablePreview() }, 201));
 
     await waitFor(() => expect(getNotifications().filter((item) => item.open && item.tone === 'loading' && item.dedupeKey === 'outbound-import-preview')).toEqual([]));
@@ -941,8 +1026,8 @@ describe('OutboundImportPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
     await waitFor(() => expect(getNotifications().some((item) => item.open && item.tone === 'loading' && item.dedupeKey === 'outbound-import-preview')).toBe(true));
-    fireEvent.click(screen.getByRole('button', { name: '覆盖以前的记录' }));
-    fireEvent.click(within(await screen.findByRole('dialog', { name: '确认覆盖以前的记录' })).getByRole('button', { name: '继续使用覆盖模式' }));
+    fireEvent.click(screen.getByRole('button', { name: '覆盖本月' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: '确认使用覆盖本月' })).getByRole('button', { name: '继续使用覆盖模式' }));
     fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
     await waitFor(() => expect(getNotifications().some((item) => item.open && item.tone === 'loading' && item.dedupeKey === 'outbound-import-preview')).toBe(true));
 

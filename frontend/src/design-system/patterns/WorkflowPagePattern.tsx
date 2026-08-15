@@ -5,13 +5,7 @@ export function WorkflowPagePattern({ content, header, sidebar, steps, summary }
   return (
     <PatternRoot header={header} type="workflow">
       {summary ? <PatternPanel>{summary}</PatternPanel> : null}
-      <div
-        style={{
-          display: 'grid',
-          gap: '16px',
-          gridTemplateColumns: sidebar ? 'minmax(220px, 280px) minmax(0, 1fr) minmax(240px, 320px)' : 'minmax(220px, 280px) minmax(0, 1fr)'
-        }}
-      >
+      <div className={`ds-page-pattern__workflow${sidebar ? ' ds-page-pattern__workflow--with-aside' : ''}`}>
         <PatternPanel>
           <ol aria-label="流程步骤" style={{ display: 'grid', gap: '12px', listStyle: 'none', margin: 0, padding: 0 }}>
             {steps.map((step) => (

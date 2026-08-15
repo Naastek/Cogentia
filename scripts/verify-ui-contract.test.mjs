@@ -364,6 +364,31 @@ test('rejects feature-owned navigation item buttons so alignment stays in the De
   ]);
 });
 
+test('rejects feature buttons that encode a mutually exclusive mode through primary and secondary variants', async (t) => {
+  const root = await fixture({
+    'frontend/src/features/orders/Page.tsx':
+      '<Button variant={mode === "month" ? "primary" : "secondary"}>按月份</Button>\n' +
+      '<Button variant={mode === "date" ? "primary" : "secondary"}>精确日期</Button>\n'
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.deepEqual(result.violations.map((violation) => violation.rule), [
+    'feature-button-mode-switch'
+  ]);
+});
+
+test('allows one action button to change emphasis without treating it as a paired mode switch', async (t) => {
+  const root = await fixture({
+    'frontend/src/features/orders/Page.tsx':
+      '<Button variant={ready ? "primary" : "secondary"}>提交</Button>\n'
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.deepEqual(result.violations, []);
+});
+
 test('rejects feature overrides of Design System rounded geometry', async (t) => {
   const root = await fixture({
     'frontend/src/design-system/tokens/tokens.css': ':root { --radius-pill: 999px; }\n',

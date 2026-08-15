@@ -6,6 +6,7 @@ import { verifyPassword } from './auth/password.js';
 import { effectivePermissionsForPages, mappedPagesForPermission, metadataForPermission, missingPermissionDependencies, permissionDependencies, resolveAuditActionPage, withEffectivePermissions } from './auth/pagePermissionMap.js';
 import { signAuthToken, verifyAuthToken } from './auth/token.js';
 import { updateAuditContext } from './audit/requestAuditContext.js';
+import { OUTBOUND_AMOUNT_GRANULARITY } from './data/salesAmountPolicy.js';
 import { loadConfig, type AiAnalysisConfig, type BackendConfig } from './config.js';
 import { openStagingDatabase, type StagingDatabase } from './db/connection.js';
 import { runMigrations } from './db/migrate.js';
@@ -1107,7 +1108,7 @@ function sendWarehouseSalesRuleError(response: Response, error: unknown) {
         WAREHOUSE_NOT_FOUND: { status: 404, message: '仓库不存在或已归档。' },
         INVALID_WAREHOUSE_SALES_TEMPLATE: { status: 400, message: '导入模板不在仓库销售规则允许范围内。' },
         INVALID_WAREHOUSE_SALES_AMOUNT_FIELD: { status: 400, message: '销售额字段不在所选模板的允许字段中。' },
-        INVALID_WAREHOUSE_SALES_AMOUNT_GRANULARITY: { status: 400, message: '金额粒度必须是货品行金额或包裹金额。' },
+        INVALID_WAREHOUSE_SALES_AMOUNT_GRANULARITY: { status: 400, message: '销售金额固定按同一订单和包裹只计算一次。' },
         INVALID_WAREHOUSE_SALES_EFFECTIVE_FROM: { status: 400, message: '生效日期必须是有效的 YYYY-MM-DD。' },
         INVALID_WAREHOUSE_SALES_STATUS: { status: 400, message: '规则状态必须是 active 或 archived。' },
         WAREHOUSE_SALES_RULE_IDENTITY_IMMUTABLE: { status: 400, message: '仓库和导入模板属于规则身份，不能通过版本更新修改。' },
@@ -4004,10 +4005,10 @@ export async function createApp(options: CreateAppOptions = {}) {
                 : storedSettings && Object.keys(storedSettings).length > 0 ? storedSettings as Parameters<typeof inspectOutboundWorkbookBuffer>[3] : undefined;
             const inspection = inspectOutboundWorkbookBuffer(request.body, sourceFilename, OUTBOUND_WORKBOOK_UPLOAD_LIMITS, importSettings);
             if (template) {
-                const selectedSheet = inspection.sheets.find((sheet) => sheet.name === template.sheetName) ?? inspection.sheets[0];
-                const selectedHeader = selectedSheet?.headerCandidates.find((candidate) => candidate.rowNo === template.headerRow) ?? selectedSheet?.headerCandidates[0];
-                const validation = validateImportColumns(template, selectedHeader?.columns ?? []);
-                if (!validation.valid) {
+                const selectedSheet = inspection.sheets.find((sheet) => sheet.name === template.sheetName);
+                const selectedHeader = selectedSheet?.headerCandidates.find((candidate) => candidate.rowNo === template.headerRow);
+                const validation = selectedHeader ? validateImportColumns(template, selectedHeader.columns) : undefined;
+                if (validation && !validation.valid) {
                     throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_COLUMNS_MISSING', `缺少关键列：${validation.missing.map((item) => `“${item.label}”（模板列“${item.expectedColumn}”）`).join('、')}。请补齐后重新上传。`);
                 }
             }
@@ -4045,7 +4046,6 @@ export async function createApp(options: CreateAppOptions = {}) {
         }
         let parsed: Awaited<ReturnType<typeof parseOutboundWorkbookBuffer>>;
         let templateSnapshot: { templateId: string; templateVersion: number; templateBindingVersion?: number; templateOverride: boolean } | undefined;
-        let lockedTemplateAmountGranularity: 'line' | 'package' | undefined;
         try {
             const warehouseId = text(request.query.warehouseId ?? request.query.warehouse_id ?? request.header('x-warehouse-id'));
             const templateId = text(request.query.templateId);
@@ -4059,16 +4059,15 @@ export async function createApp(options: CreateAppOptions = {}) {
                 throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_BINDING_VERSION_INVALID', '模板绑定版本无效，请重新选择仓库。');
             }
             if (template && !templateOverride && (!warehouseId || bindingVersion === undefined)) {
-                throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_BINDING_REQUIRED', '默认模板校验信息不完整，请重新选择仓库后再导入。');
+                throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_BINDING_REQUIRED', '当前模板校验信息不完整，请重新选择仓库后再导入。');
             }
             if (template && !templateOverride) {
                 const binding = await getWarehouseImportTemplateBinding(database, warehouseId, 'outbound');
                 if (!binding || binding.templateId !== template.id || binding.bindingVersion !== bindingVersion) {
-                    throw new ImportTemplateError(409, 'IMPORT_TEMPLATE_BINDING_CHANGED', '该仓库的默认模板已经更新，请重新加载后再导入。');
+                    throw new ImportTemplateError(409, 'IMPORT_TEMPLATE_BINDING_CHANGED', '该仓库的当前模板已经更新，请重新加载后再导入。');
                 }
             }
             if (template) templateSnapshot = { templateId: template.id, templateVersion: template.version, ...(bindingVersion !== undefined ? { templateBindingVersion: bindingVersion } : {}), templateOverride };
-            if (template && !templateOverride) lockedTemplateAmountGranularity = template.amountGranularity;
             const storedSettings = !template && warehouseId ? await repositories.inventory.getWarehouseImportSettings(warehouseId) : undefined;
             const importSettings = template
                 ? outboundSettingsFromTemplate(template)
@@ -4079,9 +4078,12 @@ export async function createApp(options: CreateAppOptions = {}) {
                 : requestedSelection;
             const inspection = inspectOutboundWorkbookBuffer(request.body, sourceFilename, OUTBOUND_WORKBOOK_UPLOAD_LIMITS, importSettings);
             if (template) {
-                const templateSheet = inspection.sheets.find((sheet) => sheet.name === template.sheetName) ?? inspection.sheets[0];
-                const templateHeader = templateSheet?.headerCandidates.find((candidate) => candidate.rowNo === template.headerRow) ?? templateSheet?.headerCandidates[0];
-                const validation = validateImportColumns(template, templateHeader?.columns ?? []);
+                const templateSheet = inspection.sheets.find((sheet) => sheet.name === template.sheetName);
+                const templateHeader = templateSheet?.headerCandidates.find((candidate) => candidate.rowNo === template.headerRow);
+                if (!templateSheet || !templateHeader) {
+                    throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_STRUCTURE_MISMATCH', `上传文件与当前模板不一致：需要工作表“${template.sheetName}”第 ${template.headerRow} 行作为表头。请更新模板或更换文件。`);
+                }
+                const validation = validateImportColumns(template, templateHeader.columns);
                 if (!validation.valid) throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_COLUMNS_MISSING', `缺少关键列：${validation.missing.map((item) => `“${item.label}”（模板列“${item.expectedColumn}”）`).join('、')}。请补齐后重新上传。`);
             }
             const clientFingerprint = text(request.query.workbookFingerprint ?? request.header('x-workbook-fingerprint'));
@@ -4144,9 +4146,9 @@ export async function createApp(options: CreateAppOptions = {}) {
             return;
         }
         try {
-            const amountGranularityRaw = lockedTemplateAmountGranularity ?? text(request.query.amountGranularity ?? request.header('x-outbound-amount-granularity'));
-            if (amountGranularityRaw && amountGranularityRaw !== 'line' && amountGranularityRaw !== 'package') {
-                sendError(response, 422, 'OUTBOUND_IMPORT_AMOUNT_GRANULARITY_INVALID', '金额口径必须选择按行或按订单包裹。');
+            const requestedAmountGranularity = text(request.query.amountGranularity ?? request.header('x-outbound-amount-granularity'));
+            if (requestedAmountGranularity && requestedAmountGranularity !== OUTBOUND_AMOUNT_GRANULARITY) {
+                sendError(response, 422, 'OUTBOUND_IMPORT_AMOUNT_GRANULARITY_FIXED', '销售金额固定按同一订单和包裹只计算一次。');
                 return;
             }
             const batch = await previewOutboundImport(database, {
@@ -4168,7 +4170,7 @@ export async function createApp(options: CreateAppOptions = {}) {
                         const inspected = parsed as typeof parsed & { workbookInspection?: Awaited<ReturnType<typeof inspectOutboundWorkbookBuffer>>; selection?: OutboundWorkbookSelection };
                         return inspected.workbookInspection?.sheets.find((sheet) => sheet.name === inspected.selection?.sheetName)?.headerCandidates.find((candidate) => candidate.rowNo === inspected.selection?.headerRow)?.detectedAmountColumns ?? [];
                     })(),
-                    ...(amountGranularityRaw === 'line' || amountGranularityRaw === 'package' ? { amountGranularity: amountGranularityRaw } : {})
+                    amountGranularity: OUTBOUND_AMOUNT_GRANULARITY
                 }
             }, operatorName(response));
             response.status(201);

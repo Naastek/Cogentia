@@ -2,6 +2,7 @@ import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { insertAuditLog } from '../../audit/requestAuditContext.js';
 import { hashPassword, verifyPassword } from '../../auth/password.js';
 import { auditActionDisplayLabel, resolveAuditActionPage } from '../../auth/pagePermissionMap.js';
+import { OUTBOUND_AMOUNT_GRANULARITY } from '../../data/salesAmountPolicy.js';
 import type { ProductRecord, RoleRecord, VersionRecord } from '../../data/seed.js';
 import { normalizeLookupValue } from '../../workflows/outboundImport.js';
 import { businessDateInShanghai } from '../../workflows/salesData/businessDate.js';
@@ -654,7 +655,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                AND versioned.template_type = current.template_type
            )
            ORDER BY current.warehouse_id, current.template_type`)
-            .all() as JsonRow[]);
+            .all() as JsonRow[]).map((rule) => ({ ...rule, amountGranularity: OUTBOUND_AMOUNT_GRANULARITY }));
     }
     async function warehouseSalesRuleInput(input: Record<string, unknown>, previous?: WarehouseSalesRuleRecord) {
         if (previous &&
@@ -665,7 +666,11 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
         const warehouseId = text(input.warehouseId, previous?.warehouseId ?? '');
         const templateType = text(input.templateType, previous?.templateType ?? '');
         const amountField = text(input.amountField, previous?.amountField ?? '');
-        const amountGranularity = text(input.amountGranularity, previous?.amountGranularity ?? '') as WarehouseSalesAmountGranularity;
+        const requestedAmountGranularity = text(input.amountGranularity);
+        if (requestedAmountGranularity && requestedAmountGranularity !== OUTBOUND_AMOUNT_GRANULARITY) {
+            throw new Error('INVALID_WAREHOUSE_SALES_AMOUNT_GRANULARITY');
+        }
+        const amountGranularity: WarehouseSalesAmountGranularity = OUTBOUND_AMOUNT_GRANULARITY;
         const effectiveFrom = text(input.effectiveFrom, previous?.effectiveFrom ?? businessDateInShanghai());
         const status = text(input.status, previous?.status ?? 'active') as WarehouseSalesRuleStatus;
         const warehouse = await db.database
@@ -684,9 +689,6 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
         }
         if (!allowedFields.includes(amountField)) {
             throw new Error('INVALID_WAREHOUSE_SALES_AMOUNT_FIELD');
-        }
-        if (amountGranularity !== 'line' && amountGranularity !== 'package') {
-            throw new Error('INVALID_WAREHOUSE_SALES_AMOUNT_GRANULARITY');
         }
         const effectiveDate = new Date(`${effectiveFrom}T00:00:00Z`);
         if (!/^\d{4}-\d{2}-\d{2}$/.test(effectiveFrom) ||
@@ -2807,13 +2809,49 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
     async function listGoodsInventorySnapshotRows(filters: { cutoffDate?: string; warehouseId?: string } = {}) {
         const cutoffDate = filters.cutoffDate ? normalizeDateInput(filters.cutoffDate) : '';
         const warehouseId = text(filters.warehouseId);
+        const rowJson = "snapshots.data_json::jsonb || jsonb_build_object('updatedAt', snapshots.updated_at) AS data_json";
         const rows = cutoffDate && warehouseId
-            ? await db.database.prepare('SELECT data_json FROM warehouse_goods_inventory_snapshots WHERE cutoff_date = ? AND warehouse_id = ? ORDER BY goods_code').all(cutoffDate, warehouseId)
+            ? await db.database.prepare(`SELECT ${rowJson}
+                FROM warehouse_goods_inventory_snapshots snapshots
+                WHERE snapshots.warehouse_id = ?
+                  AND snapshots.cutoff_date = (
+                    SELECT MAX(cutoff_date)
+                    FROM warehouse_goods_inventory_snapshots
+                    WHERE warehouse_id = ? AND cutoff_date <= ?
+                  )
+                ORDER BY snapshots.goods_code`).all(warehouseId, warehouseId, cutoffDate)
             : cutoffDate
-                ? await db.database.prepare('SELECT data_json FROM warehouse_goods_inventory_snapshots WHERE cutoff_date = ? ORDER BY warehouse_id, goods_code').all(cutoffDate)
+                ? await db.database.prepare(`SELECT ${rowJson}
+                    FROM warehouse_goods_inventory_snapshots snapshots
+                    JOIN (
+                      SELECT warehouse_id, MAX(cutoff_date) AS cutoff_date
+                      FROM warehouse_goods_inventory_snapshots
+                      WHERE cutoff_date <= ?
+                      GROUP BY warehouse_id
+                    ) latest
+                      ON latest.warehouse_id = snapshots.warehouse_id
+                     AND latest.cutoff_date = snapshots.cutoff_date
+                    ORDER BY snapshots.warehouse_id, snapshots.goods_code`).all(cutoffDate)
                 : warehouseId
-                    ? await db.database.prepare('SELECT data_json FROM warehouse_goods_inventory_snapshots WHERE warehouse_id = ? ORDER BY cutoff_date DESC, goods_code').all(warehouseId)
-                    : await db.database.prepare('SELECT data_json FROM warehouse_goods_inventory_snapshots ORDER BY cutoff_date DESC, warehouse_id, goods_code').all();
+                    ? await db.database.prepare(`SELECT ${rowJson}
+                        FROM warehouse_goods_inventory_snapshots snapshots
+                        WHERE snapshots.warehouse_id = ?
+                          AND snapshots.cutoff_date = (
+                            SELECT MAX(cutoff_date)
+                            FROM warehouse_goods_inventory_snapshots
+                            WHERE warehouse_id = ?
+                          )
+                        ORDER BY snapshots.goods_code`).all(warehouseId, warehouseId)
+                    : await db.database.prepare(`SELECT ${rowJson}
+                        FROM warehouse_goods_inventory_snapshots snapshots
+                        JOIN (
+                          SELECT warehouse_id, MAX(cutoff_date) AS cutoff_date
+                          FROM warehouse_goods_inventory_snapshots
+                          GROUP BY warehouse_id
+                        ) latest
+                          ON latest.warehouse_id = snapshots.warehouse_id
+                         AND latest.cutoff_date = snapshots.cutoff_date
+                        ORDER BY snapshots.warehouse_id, snapshots.goods_code`).all();
         return listJson<Record<string, unknown>>(rows as JsonRow[]);
     }
     async function normalizeInventoryInputRow(rawRow: unknown, fallbackCutoffDate: string, options: {
@@ -2974,17 +3012,53 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
     } = {}) {
         const cutoffDate = filters.cutoffDate ? normalizeDateInput(filters.cutoffDate) : '';
         const warehouseId = text(filters.warehouseId);
+        const rowJson = "snapshots.data_json::jsonb || jsonb_build_object('updatedAt', snapshots.updated_at) AS data_json";
         const rows = cutoffDate && warehouseId
             ? listJson<Record<string, unknown>>(await db.database
-                .prepare('SELECT data_json FROM inventory_snapshots WHERE cutoff_date = ? AND warehouse_id = ? ORDER BY warehouse_id, product_code')
-                .all(cutoffDate, warehouseId) as JsonRow[])
+                .prepare(`SELECT ${rowJson}
+                    FROM inventory_snapshots snapshots
+                    WHERE snapshots.warehouse_id = ?
+                      AND snapshots.cutoff_date = (
+                        SELECT MAX(cutoff_date)
+                        FROM inventory_snapshots
+                        WHERE warehouse_id = ? AND cutoff_date <= ?
+                      )
+                    ORDER BY snapshots.product_code`)
+                .all(warehouseId, warehouseId, cutoffDate) as JsonRow[])
             : cutoffDate
-                ? listJson<Record<string, unknown>>(await db.database.prepare('SELECT data_json FROM inventory_snapshots WHERE cutoff_date = ? ORDER BY warehouse_id, product_code').all(cutoffDate) as JsonRow[])
+                ? listJson<Record<string, unknown>>(await db.database.prepare(`SELECT ${rowJson}
+                    FROM inventory_snapshots snapshots
+                    JOIN (
+                      SELECT warehouse_id, MAX(cutoff_date) AS cutoff_date
+                      FROM inventory_snapshots
+                      WHERE cutoff_date <= ?
+                      GROUP BY warehouse_id
+                    ) latest
+                      ON latest.warehouse_id = snapshots.warehouse_id
+                     AND latest.cutoff_date = snapshots.cutoff_date
+                    ORDER BY snapshots.warehouse_id, snapshots.product_code`).all(cutoffDate) as JsonRow[])
                 : warehouseId
                     ? listJson<Record<string, unknown>>(await db.database
-                        .prepare('SELECT data_json FROM inventory_snapshots WHERE warehouse_id = ? ORDER BY cutoff_date DESC, warehouse_id, product_code')
-                        .all(warehouseId) as JsonRow[])
-                    : listJson<Record<string, unknown>>(await db.database.prepare('SELECT data_json FROM inventory_snapshots ORDER BY cutoff_date DESC, warehouse_id, product_code').all() as JsonRow[]);
+                        .prepare(`SELECT ${rowJson}
+                            FROM inventory_snapshots snapshots
+                            WHERE snapshots.warehouse_id = ?
+                              AND snapshots.cutoff_date = (
+                                SELECT MAX(cutoff_date)
+                                FROM inventory_snapshots
+                                WHERE warehouse_id = ?
+                              )
+                            ORDER BY snapshots.product_code`)
+                        .all(warehouseId, warehouseId) as JsonRow[])
+                    : listJson<Record<string, unknown>>(await db.database.prepare(`SELECT ${rowJson}
+                        FROM inventory_snapshots snapshots
+                        JOIN (
+                          SELECT warehouse_id, MAX(cutoff_date) AS cutoff_date
+                          FROM inventory_snapshots
+                          GROUP BY warehouse_id
+                        ) latest
+                          ON latest.warehouse_id = snapshots.warehouse_id
+                         AND latest.cutoff_date = snapshots.cutoff_date
+                        ORDER BY snapshots.warehouse_id, snapshots.product_code`).all() as JsonRow[]);
         return Promise.all(rows.map(enrichedInventorySnapshotWithCurrentWarehouse));
     }
     async function normalizeFactoryInventoryInputRow(rawRow: unknown, fallbackCutoffDate: string, options: { requireProduct: boolean; requireExplicitProductId?: boolean }) {
@@ -5506,7 +5580,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
              LIMIT 1`)
                     .get(warehouseId, templateType, businessDate) as JsonRow | undefined;
                 const rule = parseJson<WarehouseSalesRuleRecord>(row);
-                return rule?.status === 'active' ? rule : undefined;
+                return rule?.status === 'active' ? { ...rule, amountGranularity: OUTBOUND_AMOUNT_GRANULARITY } : undefined;
             },
             async createRule(input: Record<string, unknown>, operator: string) {
                 return withTransaction(async () => {

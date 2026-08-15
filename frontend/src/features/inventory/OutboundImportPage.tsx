@@ -1,5 +1,6 @@
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Eye, FileUp, RefreshCw } from 'lucide-react';
+import { useProvideAiInsightsContext } from '@bc';
 import { AppShell, Button, Checkbox, ConfirmDialog, DataTable, DatePicker, DetailDrawer, EmptyState, ErrorState, FeedbackNotice, LoadingState, NoPermissionState, OperationNotification, PageHeader, Select, SegmentedControl, StatusBadge, notification } from '@ds';
 import type { Column } from '@ds';
 import { getRuntimePermissions, hasAnyPermission } from '@lib/permission';
@@ -10,6 +11,7 @@ import { ApiError } from '../../api/client';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import {
   getWarehouseImportTemplateBinding,
+  updateWarehouseImportTemplate,
   type WarehouseImportTemplateBinding
 } from '../../api/services/importTemplates';
 import {
@@ -30,7 +32,6 @@ import {
 import './OutboundPages.css';
 
 type MappingTabKey = 'sku' | 'shop' | 'warehouse';
-type AmountGranularity = '' | 'line' | 'package';
 type ImportWriteMode = 'incremental' | 'replace_month';
 type ImportScopeMode = 'month_range' | 'exact_date';
 
@@ -57,11 +58,6 @@ const mappingTabOptions = [
   { label: '仓库匹配', value: 'warehouse' }
 ];
 
-const amountGranularityOptions = [
-  { label: '每一行都是独立金额', value: 'line' },
-  { label: '同一订单/包裹只计算一次', value: 'package' }
-];
-
 const importFieldDefinitions: Array<{ key: OutboundImportFieldKey; label: string; description: string; required?: boolean }> = [
   { key: 'systemOrderNo', label: '系统单号', description: '新模板与明细子单号、货品编号共同定位唯一明细' },
   { key: 'sourceSubOrderNo', label: '明细子单号', description: '与系统单号、货品编号共同定位唯一明细', required: true },
@@ -81,7 +77,6 @@ const importFieldDefinitions: Array<{ key: OutboundImportFieldKey; label: string
   { key: 'shippingDistrict', label: '收货区县', description: '结构化区县列，用于精确到区县' }
 ];
 
-const sampleFieldOrder: OutboundImportFieldKey[] = ['systemOrderNo', 'sourceSubOrderNo', 'skuCode', 'sourceDocumentNo', 'orderNo', 'shopName', 'productName', 'quantity', 'salesAmount', 'shippedAt'];
 const regionFieldOrder: OutboundImportFieldKey[] = ['shippingProvince', 'shippingCity', 'shippingDistrict', 'shippingAddress'];
 const sourceIdentityFieldKeys: OutboundImportFieldKey[] = ['systemOrderNo', 'sourceSubOrderNo'];
 
@@ -150,10 +145,6 @@ function outboundConflictHref(importRoot: string, batchId: string) {
   return `${importRoot}/conflicts?batchId=${encodeURIComponent(batchId)}`;
 }
 
-function importFieldLabel(key: string) {
-  return importFieldDefinitions.find((field) => field.key === key)?.label ?? key;
-}
-
 function amountReceipt(preview: OutboundImportPreview) {
   if (preview.mapping?.quantityOnly) {
     return { title: preview.status === 'confirmed' ? '数量已导入，金额未导入' : '本次只会导入数量', tone: 'warning' as const, body: '这是本次明确选择的结果；销售数据看板不会出现该批次金额。' };
@@ -163,10 +154,10 @@ function amountReceipt(preview: OutboundImportPreview) {
     return {
       title: preview.status === 'confirmed' ? `金额已导入 ${amount.snapshotRows} 行` : `金额可导入 ${amount.snapshotRows} 行`,
       tone: amount.missingRows > 0 ? 'warning' as const : 'success' as const,
-      body: `${amount.sourceColumn ? `来源列“${amount.sourceColumn}”` : '金额来源列已脱敏'}，${amount.granularity === 'package' ? '同一订单/包裹只计算一次' : '按每行记录计算'}；${amount.missingRows > 0 ? `另有 ${amount.missingRows} 行缺少有效金额。` : '没有缺失金额。'}${preview.status === 'confirmed' ? ' 已进入销售数据看板。' : ''}`
+      body: `${amount.sourceColumn ? `来源列“${amount.sourceColumn}”` : '金额来源列已脱敏'}；${amount.missingRows > 0 ? `另有 ${amount.missingRows} 行缺少有效金额。` : '没有缺失金额。'}${preview.status === 'confirmed' ? ' 已进入销售数据看板。' : ''}`
     };
   }
-  return { title: '本批次没有金额快照', tone: 'warning' as const, body: '金额不会出现在销售数据看板；请返回字段匹配，选择销售金额来源列和金额口径后重新检查。' };
+  return { title: '本批次没有金额快照', tone: 'warning' as const, body: '金额不会出现在销售数据看板；请返回字段匹配，选择销售金额来源列后重新检查。' };
 }
 
 
@@ -473,6 +464,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   const importRoot = '/sales/volume/import';
   const canImport = hasAnyPermission(['outbound.import', 'inventory.manage', 'salesData.import']);
   const canView = canImport || hasAnyPermission(['outbound.view', 'inventory.view', 'salesData.view']);
+  const canManageTemplate = hasAnyPermission(['inventory.manage']);
   const inputRef = useRef<HTMLInputElement>(null);
   const requestRevision = useRef(0);
   const templateRequestRevision = useRef(0);
@@ -493,7 +485,6 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   const [sheetName, setSheetName] = useState('');
   const [headerRow, setHeaderRow] = useState<number | undefined>();
   const [fields, setFields] = useState<Partial<Record<OutboundImportFieldKey, string>>>({});
-  const [amountGranularity, setAmountGranularity] = useState<AmountGranularity>('');
   const [preview, setPreview] = useState<OutboundImportPreview | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [mappingDrawerOpen, setMappingDrawerOpen] = useState(false);
@@ -502,7 +493,10 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   const [confirming, setConfirming] = useState(false);
   const [templateBinding, setTemplateBinding] = useState<WarehouseImportTemplateBinding | null>(null);
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
+  const [templateUnlocked, setTemplateUnlocked] = useState(false);
+  const [unlockConfirmOpen, setUnlockConfirmOpen] = useState(false);
   const [templateLoading, setTemplateLoading] = useState(false);
+  const [templateSaving, setTemplateSaving] = useState(false);
   const [writeMode, setWriteMode] = useState<ImportWriteMode>('incremental');
   const [overwriteConfirmOpen, setOverwriteConfirmOpen] = useState(false);
   const [remarkDeletionConfirmation, setRemarkDeletionConfirmation] = useState<{
@@ -521,28 +515,6 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   const selectedHeader = selectedSheet?.headerCandidates.find((candidate) => candidate.rowNo === headerRow);
   const sourceIdentityRequired = headerRequiresSourceIdentity(selectedHeader?.columns);
   const requiredImportFields = importFieldDefinitions.filter((field) => field.required || (sourceIdentityRequired && sourceIdentityFieldKeys.includes(field.key)));
-  const sampleColumns = useMemo<Array<Column<Record<string, unknown>>>>(() => {
-    if (!selectedHeader) return [];
-    const mappedColumns = sampleFieldOrder
-      .map((key) => ({ key, column: fields[key] }))
-      .filter((item): item is { key: OutboundImportFieldKey; column: string } => Boolean(item.column))
-      .map(({ key, column }) => ({
-      key: column,
-      title: importFieldLabel(key),
-      render: (row: Record<string, unknown>) => String(row[column] ?? '—')
-    }));
-    const regionColumns = regionFieldOrder.map((key) => fields[key]).filter((column): column is string => Boolean(column));
-    const regionColumn: Column<Record<string, unknown>> | undefined = regionColumns.length > 0 ? {
-      key: '_regionPreview',
-      title: '收货地域',
-      render: (row) => regionColumns.map((column) => String(row[column] ?? '').trim()).filter(Boolean).join(' / ') || '—'
-    } : undefined;
-    return [
-      ...mappedColumns.slice(0, 2),
-      ...(regionColumn ? [regionColumn] : []),
-      ...mappedColumns.slice(2)
-    ].slice(0, 8);
-  }, [fields, selectedHeader]);
   const requiredMappingComplete = requiredImportFields.every((field) => Boolean(fields[field.key]))
     && identityMappingComplete(fields, sourceIdentityRequired);
   const hasCombinedRegionMapping = Boolean(fields.shippingAddress);
@@ -550,12 +522,29 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   const hasStructuredRegionMapping = Boolean(fields.shippingProvince && fields.shippingCity && fields.shippingDistrict);
   const regionMappingComplete = hasCombinedRegionMapping ? !hasAnyStructuredRegionMapping : hasStructuredRegionMapping;
   const hasDuplicateMapping = Object.values(fields).filter(Boolean).some((value, index, values) => values.indexOf(value) !== index);
-  const amountMappingComplete = Boolean(fields.salesAmount && amountGranularity);
+  const amountMappingComplete = Boolean(fields.salesAmount);
   const recognitionComplete = Boolean(inspection && selectedHeader && requiredMappingComplete && regionMappingComplete && !hasDuplicateMapping && amountMappingComplete);
+  const templateDraftChanged = Boolean(templateBinding && (
+    sheetName !== templateBinding.template.sheetName
+    || headerRow !== templateBinding.template.headerRow
+    || importFieldDefinitions.some((field) => (fields[field.key] ?? '') !== (templateBinding.template.fields[field.key] ?? ''))
+  ));
   const dateFrom = scopeMode === 'month_range' ? (monthFrom ? `${monthFrom}-01` : '') : exactRange.from;
   const dateTo = scopeMode === 'month_range' ? monthEnd(monthTo) : exactRange.to;
+  useProvideAiInsightsContext({
+    surface: 'sales',
+    filters: {
+      dateFrom,
+      dateTo,
+      warehouseId
+    },
+    pageTitle: route?.title ?? '销售数据导入',
+    pagePath: route?.path ?? '/sales/volume/import',
+    contextLabel: '已采用销售数据导入页当前日期范围与仓库'
+  });
   const importRangeComplete = Boolean(dateFrom && dateTo && dateFrom <= dateTo);
-  const canGeneratePreview = Boolean(sourceFile && importRangeComplete && warehouseId && recognitionComplete) && !loading;
+  const canReplaceMonth = scopeMode === 'month_range' && Boolean(monthFrom) && monthFrom === monthTo;
+  const canGeneratePreview = Boolean(sourceFile && importRangeComplete && warehouseId && recognitionComplete && !templateUnlocked) && !loading && !templateSaving;
 
   function invalidatePreview() {
     requestRevision.current += 1;
@@ -571,6 +560,25 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     }
   }
 
+  function changeScopeMode(value: string) {
+    setScopeMode(value as ImportScopeMode);
+    setWriteMode('incremental');
+    setSettlementMonth('');
+    invalidatePreview();
+  }
+
+  function changeWriteMode(value: string) {
+    if (value === 'incremental') {
+      setWriteMode('incremental');
+      setSettlementMonth('');
+      invalidatePreview();
+      return;
+    }
+    if (!canReplaceMonth) return;
+    setSettlementMonth(monthFrom);
+    setOverwriteConfirmOpen(true);
+  }
+
   async function changeWarehouse(value: string) {
     const templateRevision = templateRequestRevision.current + 1;
     templateRequestRevision.current = templateRevision;
@@ -578,11 +586,12 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     setWriteMode('incremental');
     setTemplateBinding(null);
     setSelectedTemplateId('');
+    setTemplateUnlocked(false);
+    setUnlockConfirmOpen(false);
     setInspection(null);
     setSheetName('');
     setHeaderRow(undefined);
     setFields({});
-    setAmountGranularity('');
     invalidatePreview();
     setTemplateLoading(true);
     try {
@@ -593,7 +602,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       setTemplateBinding(bindingResponse.data);
       setSelectedTemplateId(bindingResponse.data?.templateId ?? '');
       if (!bindingResponse.data) {
-        setMessage('该仓库尚未设置出库默认模板，请先到库存中心的仓库设置中完成模板设置。');
+        setMessage('该仓库尚未设置当前出库模板，请先到库存中心的仓库设置中完成模板设置。');
         return;
       }
       if (sourceFile && sourceFilename) {
@@ -602,7 +611,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     }
     catch (error) {
       if (templateRevision === templateRequestRevision.current) {
-        setMessage(getApiErrorMessage(error, '仓库默认模板加载失败，请稍后重试。'));
+        setMessage(getApiErrorMessage(error, '仓库当前模板加载失败，请稍后重试。'));
       }
     }
     finally {
@@ -643,12 +652,12 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
             setTemplateBinding(bindingResponse.data);
             setSelectedTemplateId(bindingResponse.data?.templateId ?? '');
             if (!bindingResponse.data) {
-              setMessage('该仓库尚未设置出库默认模板，请先到库存中心的仓库设置中完成模板设置。');
+              setMessage('该仓库尚未设置当前出库模板，请先到库存中心的仓库设置中完成模板设置。');
             }
           })
           .catch((error) => {
             if (isMounted && templateRevision === templateRequestRevision.current) {
-              setMessage(getApiErrorMessage(error, '仓库默认模板加载失败，请稍后重试。'));
+              setMessage(getApiErrorMessage(error, '仓库当前模板加载失败，请稍后重试。'));
             }
           })
           .finally(() => {
@@ -687,7 +696,6 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         }
         const restored = response.data;
         setPreview(restored);
-        setAmountGranularity(restored.mapping?.amount.granularity ?? '');
         setSettlementMonth(restored.settlementMonth ?? '');
         if (restored.importScope) {
           setScopeMode(restored.importScope.mode);
@@ -754,13 +762,14 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     setPreview(null);
     setPreviewOpen(false);
     setInspection(null);
+    setTemplateUnlocked(false);
+    setUnlockConfirmOpen(false);
     setSheetName('');
     setHeaderRow(undefined);
     setFields({});
-    setAmountGranularity('');
     setSourceFilename(file.name);
     setSourceFile(file);
-    setMessage(warehouseId ? '正在自动读取工作簿。' : `已选择 ${file.name}，选择导入仓库后将自动读取。`);
+    setMessage(warehouseId ? '正在按当前模板读取工作簿。' : `已选择 ${file.name}，选择导入仓库后将按当前模板读取。`);
     if (inputRef.current) {
       inputRef.current.value = '';
     }
@@ -777,7 +786,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
           return;
         }
         catch (error) {
-          setMessage(getApiErrorMessage(error, '仓库默认模板加载失败，请稍后重试。'));
+          setMessage(getApiErrorMessage(error, '仓库当前模板加载失败，请稍后重试。'));
           return;
         }
         finally {
@@ -794,11 +803,15 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       return;
     }
     if (!targetWarehouseId) {
-      setMessage('选择导入仓库后，系统会自动读取工作簿。');
+      setMessage('选择导入仓库后，系统会按当前模板读取工作簿。');
       return;
     }
     if (!targetTemplateId) {
-      setMessage('该仓库尚未设置出库默认模板，请先到仓库设置中完成模板设置。');
+      setMessage('该仓库尚未设置当前出库模板，请先到仓库设置中完成模板设置。');
+      return;
+    }
+    if (!targetTemplate || targetTemplate.id !== targetTemplateId) {
+      setMessage('当前出库模板信息不完整，请重新选择仓库后再读取工作簿。');
       return;
     }
     setLoading(true);
@@ -810,18 +823,13 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       if (revision !== requestRevision.current) return;
       const nextInspection = response.data;
       const activeTemplate = targetTemplate;
-      const firstSheet = nextInspection.sheets.find((sheet) => sheet.name === activeTemplate?.sheetName)
-        ?? nextInspection.sheets.find((sheet) => sheet.headerCandidates.some((candidate) => candidate.matchLevel === 'recommended'))
-        ?? nextInspection.sheets.find((sheet) => sheet.headerCandidates.length > 0)
-        ?? nextInspection.sheets[0];
-      const firstHeader = firstSheet?.headerCandidates.find((candidate) => candidate.rowNo === activeTemplate?.headerRow)
-        ?? firstSheet?.headerCandidates[0];
+      const firstSheet = nextInspection.sheets.find((sheet) => sheet.name === activeTemplate.sheetName);
+      const firstHeader = firstSheet?.headerCandidates.find((candidate) => candidate.rowNo === activeTemplate.headerRow);
       setInspection(nextInspection);
       setSheetName(firstSheet?.name ?? '');
       setHeaderRow(firstHeader?.rowNo);
-      setFields(activeTemplate?.fields ?? firstHeader?.recommendedFields ?? {});
-      setAmountGranularity(activeTemplate?.amountGranularity ?? firstHeader?.recommendedAmountGranularity ?? '');
-      const nextFields = activeTemplate?.fields ?? firstHeader?.recommendedFields ?? {};
+      setFields(activeTemplate.fields);
+      const nextFields = activeTemplate.fields;
       const nextSourceIdentityRequired = headerRequiresSourceIdentity(firstHeader?.columns);
       const nextRequiredComplete = importFieldDefinitions
         .filter((field) => field.required || (nextSourceIdentityRequired && sourceIdentityFieldKeys.includes(field.key)))
@@ -833,15 +841,15 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       const nextRegionComplete = nextHasCombinedRegion ? !nextHasAnyStructuredRegion : nextHasStructuredRegion;
       const nextValues = Object.values(nextFields).filter(Boolean);
       const nextDuplicate = nextValues.some((value, index) => nextValues.indexOf(value) !== index);
-      const nextAmountComplete = Boolean(nextFields.salesAmount && (activeTemplate?.amountGranularity || firstHeader?.recommendedAmountGranularity));
+      const nextAmountComplete = Boolean(nextFields.salesAmount);
       const needsAdjustment = !firstHeader || !nextRequiredComplete || !nextRegionComplete || nextDuplicate || !nextAmountComplete;
       if (!firstHeader) {
-        setMessage('工作簿中没有可识别的表头行，请更换文件。');
+        setMessage(null);
       } else if (needsAdjustment) {
-        setMessage('工作簿已读取，请补充未识别的设置。');
+        setMessage('工作簿已读取，但当前模板匹配不完整，请解锁并更新模板。');
       } else {
         setMessage(null);
-        notification.success('工作簿已自动识别，可以检查数据。', {
+        notification.success('已按当前模板读取工作簿，可以检查数据。', {
           dedupeKey: `outbound-import-workbook-recognized:${filename}`
         });
       }
@@ -852,6 +860,70 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       notifyApiError(error, errorMessage, { dedupeKey: 'outbound-import-inspect' });
     } finally {
       if (revision === requestRevision.current) setLoading(false);
+    }
+  }
+
+  function selectSheet(nextSheetName: string) {
+    if (!templateUnlocked) return;
+    const nextSheet = inspection?.sheets.find((sheet) => sheet.name === nextSheetName);
+    const candidate = nextSheet?.headerCandidates[0];
+    setSheetName(nextSheetName);
+    setHeaderRow(candidate?.rowNo);
+    setFields(candidate?.recommendedFields ?? {});
+    invalidatePreview();
+  }
+
+  function selectHeaderRow(value: string) {
+    if (!templateUnlocked) return;
+    const nextHeader = selectedSheet?.headerCandidates.find((candidate) => candidate.rowNo === Number(value));
+    setHeaderRow(nextHeader?.rowNo);
+    setFields(nextHeader?.recommendedFields ?? {});
+    invalidatePreview();
+  }
+
+  function changeField(key: OutboundImportFieldKey, value: string) {
+    if (!templateUnlocked) return;
+    setFields((current) => {
+      if (key === 'shippingAddress' && value) {
+        return { ...current, shippingAddress: value, shippingProvince: '', shippingCity: '', shippingDistrict: '' };
+      }
+      if (regionFieldOrder.includes(key) && key !== 'shippingAddress' && value) {
+        return { ...current, shippingAddress: '', [key]: value };
+      }
+      return { ...current, [key]: value };
+    });
+    invalidatePreview();
+  }
+
+  async function saveTemplateMapping() {
+    if (!templateBinding || !selectedHeader || !warehouseId || !recognitionComplete || !templateDraftChanged) return;
+    setTemplateSaving(true);
+    try {
+      const response = await updateWarehouseImportTemplate(warehouseId, 'outbound', {
+        expectedBindingVersion: templateBinding.bindingVersion,
+        name: templateBinding.template.name,
+        sourceFilename: sourceFilename || templateBinding.template.sourceFilename,
+        sheetName,
+        headerRow: selectedHeader.rowNo,
+        columns: selectedHeader.columns,
+        fields
+      });
+      setTemplateBinding(response.data);
+      setSelectedTemplateId(response.data.templateId);
+      setFields(response.data.template.fields);
+      setTemplateUnlocked(false);
+      setMessage(null);
+      notification.success(`模板对应关系已保存为 V${response.data.template.version}，本次检查将使用新版本。`, {
+        dedupeKey: `outbound-import-template-saved:${warehouseId}`
+      });
+    }
+    catch (error) {
+      const errorMessage = getApiErrorMessage(error, '模板对应关系保存失败，请重新加载后再试。');
+      setMessage(errorMessage);
+      notifyApiError(error, errorMessage, { dedupeKey: 'outbound-import-template-save' });
+    }
+    finally {
+      setTemplateSaving(false);
     }
   }
 
@@ -879,11 +951,6 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     if (!fields.salesAmount) {
       setMessage('请为系统字段“销售金额”选择来源列。');
       notification.warning('请完成销售金额匹配。', { dedupeKey: 'outbound-import-amount-mapping-required' });
-      return;
-    }
-    if (!amountGranularity) {
-      setMessage('请确认金额口径：每行独立金额，或同一订单/包裹只计算一次。');
-      notification.warning('请确认金额口径。', { dedupeKey: 'outbound-import-amount-granularity-required' });
       return;
     }
     setLoading(true);
@@ -1012,7 +1079,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         </div>
       ) : (
         <PageHeader
-          description={canImport ? '选择数据范围并上传 xlsx，系统会自动识别工作表和字段。' : '查看历史仓库出库导入；上传、重新检查和确认操作需要出库导入操作权限。'}
+          description={canImport ? '选择数据范围并上传 xlsx，系统会按仓库当前模板读取工作表和字段。' : '查看历史仓库出库导入；上传、重新检查和确认操作需要出库导入操作权限。'}
           status={canImport ? undefined : '历史只读'}
           title={route?.title ?? '仓库出库导入'}
         />
@@ -1022,14 +1089,14 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       {canImport ? <section className="outbound-page__panel outbound-page__import-flow">
         <section className="outbound-page__flow-section" aria-label="选择导入范围和文件">
           <div className="outbound-page__batch-grid">
-            <div className="outbound-page__field"><span>导入日期范围</span><div className="outbound-page__upload-row"><Button onClick={() => { setScopeMode('month_range'); setWriteMode('incremental'); setSettlementMonth(''); invalidatePreview(); }} variant={scopeMode === 'month_range' ? 'primary' : 'secondary'}>按月份选择</Button><Button onClick={() => { setScopeMode('exact_date'); setWriteMode('incremental'); setSettlementMonth(''); invalidatePreview(); }} variant={scopeMode === 'exact_date' ? 'primary' : 'secondary'}>精确日期</Button></div></div>
+            <div className="outbound-page__field"><span>导入日期范围</span><SegmentedControl ariaLabel="导入日期范围" onValueChange={changeScopeMode} options={[{ label: '按月份选择', value: 'month_range' }, { label: '精确日期', value: 'exact_date' }]} value={scopeMode} /></div>
             {scopeMode === 'month_range' ? <div className="outbound-page__field"><span>月份范围</span><div className="outbound-page__upload-row"><DatePicker ariaLabel="数据月份" mode="month" onValueChange={(value) => { const wasSingleMonth = monthFrom === monthTo; setMonthFrom(value); if (wasSingleMonth || value > monthTo) setMonthTo(value); setSettlementMonth(wasSingleMonth ? value : value === monthTo ? value : ''); if (writeMode === 'replace_month' && !wasSingleMonth && value !== monthTo) setWriteMode('incremental'); invalidatePreview(); }} value={monthFrom} /><span>至</span><DatePicker ariaLabel="结束月份" min={monthFrom} mode="month" onValueChange={(value) => { setMonthTo(value); setSettlementMonth(value === monthFrom ? value : ''); if (writeMode === 'replace_month' && value !== monthFrom) setWriteMode('incremental'); invalidatePreview(); }} value={monthTo} /></div></div> : <label className="outbound-page__field"><span>精确日期</span><DatePicker ariaLabel="精确导入日期" defaultView="exact" mode="range" onValueChange={(value) => { setExactRange(value); invalidatePreview(); }} value={exactRange} /></label>}
             <label className="outbound-page__field"><span>导入仓库</span><Select ariaLabel="导入仓库" loading={warehouseLoading} loadingLabel="加载仓库中" onValueChange={(value) => void changeWarehouse(value)} options={warehouseOptions} placeholder={warehouseError ? '仓库加载失败' : '选择导入仓库'} value={warehouseId} /></label>
-            <div className="outbound-page__field"><span>当前模板</span><div className="outbound-page__upload-row"><StatusBadge label={templateLoading ? '正在加载' : templateBinding ? `${templateBinding.template.name} · V${templateBinding.template.version}` : '尚未设置'} status={templateBinding ? 'locked' : 'warning'} size="sm" /></div></div>
-            <div className="outbound-page__field"><span>写入方式</span><div className="outbound-page__upload-row"><StatusBadge label={writeMode === 'replace_month' ? '覆盖本月' : '增量导入'} status={writeMode === 'replace_month' ? 'warning' : 'active'} size="sm" /><Button disabled={scopeMode !== 'month_range' || !monthFrom || monthFrom !== monthTo} onClick={() => { if (writeMode === 'replace_month') { setWriteMode('incremental'); invalidatePreview(); } else { setSettlementMonth(monthFrom); setOverwriteConfirmOpen(true); } }} variant="secondary">{writeMode === 'replace_month' ? '改为增量导入' : '覆盖以前的记录'}</Button></div><small>多月或精确日期范围仅支持增量导入。</small></div>
+            <div className="outbound-page__field"><span>当前模板</span><div className="outbound-page__upload-row">{templateBinding ? <strong>{templateBinding.template.name} · 第 {templateBinding.template.version} 版</strong> : null}<StatusBadge label={templateLoading ? '正在加载' : templateBinding ? '已锁定' : '尚未设置'} status={templateBinding ? 'locked' : 'warning'} size="sm" /></div></div>
+            <div className="outbound-page__field"><span>写入方式</span><SegmentedControl ariaLabel="写入方式" onValueChange={changeWriteMode} options={[{ label: '增量导入', value: 'incremental' }, { disabled: !canReplaceMonth, label: '覆盖本月', value: 'replace_month' }]} value={writeMode} /><small>{canReplaceMonth ? '覆盖本月会以本次文件替换所选月份，选择后需要确认。' : '多月或精确日期范围仅支持增量导入。'}</small></div>
           </div>
           <div className="outbound-page__file-card">
-            <div><strong>{sourceFilename || '选择出库工作簿'}</strong><span>{sourceFilename ? loading ? '正在读取并识别工作簿。' : inspection ? '已自动读取。' : '等待选择导入仓库。' : '支持 .xlsx。'}</span></div>
+            <div><strong>{sourceFilename || '选择出库工作簿'}</strong><span>{sourceFilename ? loading ? '正在按当前模板读取工作簿。' : inspection ? '已按当前模板读取。' : '等待选择导入仓库。' : '支持 .xlsx。'}</span></div>
             <div className="outbound-page__upload-row">
               <Button disabled={!warehouseId || !selectedTemplateId || templateLoading} leadingIcon={<FileUp aria-hidden size={16} />} onClick={() => inputRef.current?.click()}>{sourceFile ? '更换 xlsx 文件' : '选择 xlsx 文件'}</Button>
               <input accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-label="选择仓库出库 xlsx 文件" className="outbound-page__file-input" onChange={(event) => void readWorkbook(event)} ref={inputRef} type="file" />
@@ -1038,15 +1105,15 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
           </div>
         </section>
         {inspection ? <div className="outbound-page__mapping-workspace" aria-label="工作簿字段映射">
-          <section className="outbound-page__recognition-summary" aria-label="自动识别结果">
+          <section className="outbound-page__recognition-summary" aria-label="当前模板匹配结果">
             <div className="outbound-page__section-header">
-              <div><h3>2. 自动识别结果</h3><p>{sheetName} · 第 {headerRow ?? '—'} 行表头</p></div>
-              <StatusBadge label={recognitionComplete ? '识别完成' : '需要调整'} status={recognitionComplete ? 'success' : 'warning'} size="sm" />
+              <div><h3>2. 当前模板匹配结果</h3><p>{sheetName} · 第 {headerRow ?? '—'} 行表头</p></div>
+              <StatusBadge label={recognitionComplete ? '模板匹配完成' : '需要更新模板'} status={recognitionComplete ? 'success' : 'warning'} size="sm" />
             </div>
             <dl className="outbound-page__recognition-details">
-              <div><dt>业务字段</dt><dd>{requiredImportFields.filter((field) => fields[field.key]).length}/{requiredImportFields.length} 已识别</dd></div>
-              <div><dt>销售金额</dt><dd>{fields.salesAmount ? `${fields.salesAmount} · ${amountGranularity === 'package' ? '按包裹' : amountGranularity === 'line' ? '按行' : '待确认口径'}` : '未识别'}</dd></div>
-              <div><dt>收货地域</dt><dd>{regionFieldOrder.map((key) => fields[key]).filter(Boolean).join(' / ') || '未识别'}</dd></div>
+              <div><dt>业务字段</dt><dd>{requiredImportFields.filter((field) => fields[field.key]).length}/{requiredImportFields.length} 已匹配</dd></div>
+              <div><dt>销售金额</dt><dd>{fields.salesAmount || '未匹配'}</dd></div>
+              <div><dt>收货地域</dt><dd>{regionFieldOrder.map((key) => fields[key]).filter(Boolean).join(' / ') || '未匹配'}</dd></div>
             </dl>
             <div className="outbound-page__recognition-actions">
               <Button leadingIcon={<Eye aria-hidden size={16} />} onClick={() => setMappingDrawerOpen(true)}>查看已有规则</Button>
@@ -1054,47 +1121,43 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
           </section>
           <div className="outbound-page__recognition-settings" aria-label="字段映射选择">
           <div className="outbound-page__section-header">
-            <div><h3>字段映射</h3><p>系统始终使用该仓库的当前模板；需要调整时请到仓库设置更新模板。</p></div>
-            <StatusBadge label={hasDuplicateMapping ? '存在重复映射' : requiredMappingComplete && regionMappingComplete ? '业务与地域字段已映射' : '请完成必填与地域映射'} status={hasDuplicateMapping ? 'danger' : requiredMappingComplete && regionMappingComplete ? 'success' : 'warning'} size="sm" />
+            <div><h3>字段映射</h3><p>{templateUnlocked ? '当前已解锁；修改完成后保存，系统会同步更新该仓库的当前模板。' : canManageTemplate ? '当前按仓库模板锁定；需要调整时先解锁确认。' : '当前按仓库模板锁定；修改模板需要仓库管理权限。'}</p></div>
+            <div className="outbound-page__recognition-actions">
+              <StatusBadge label={templateUnlocked ? '模板已解锁' : hasDuplicateMapping ? '存在重复映射' : requiredMappingComplete && regionMappingComplete ? '业务与地域字段已映射' : '请完成必填与地域映射'} status={templateUnlocked ? 'warning' : hasDuplicateMapping ? 'danger' : requiredMappingComplete && regionMappingComplete ? 'success' : 'warning'} size="sm" />
+              {canManageTemplate && templateBinding ? templateUnlocked
+                ? <><Button disabled={templateSaving} onClick={() => { setTemplateUnlocked(false); setFields(templateBinding.template.fields); setSheetName(templateBinding.template.sheetName); setHeaderRow(templateBinding.template.headerRow); }} variant="secondary">取消修改</Button><Button disabled={!recognitionComplete || !templateDraftChanged} loading={templateSaving} loadingLabel="正在保存" onClick={() => void saveTemplateMapping()} variant="primary">保存并重新锁定</Button></>
+                : <Button onClick={() => setUnlockConfirmOpen(true)} variant="secondary">解锁并修改模板</Button>
+                : null}
+            </div>
           </div>
           <div className="outbound-page__workbook-grid">
-            <label className="outbound-page__field"><span>工作表</span><Select ariaLabel="工作表" disabled onValueChange={() => undefined} options={inspection.sheets.map((sheet) => ({ label: sheet.name, value: sheet.name }))} value={sheetName} /></label>
-            <label className="outbound-page__field"><span>表头行</span><Select ariaLabel="表头行" disabled onValueChange={() => undefined} options={(selectedSheet?.headerCandidates ?? []).map((candidate) => ({ label: `${candidate.matchLevel === 'recommended' ? '建议 · ' : '手动 · '}第 ${candidate.rowNo} 行：${candidate.columns.slice(0, 3).join(' / ')}`, value: String(candidate.rowNo) }))} placeholder="选择表头所在行" value={headerRow ? String(headerRow) : ''} /></label>
+            <label className="outbound-page__field"><span>工作表</span><Select ariaLabel="工作表" disabled={!templateUnlocked || templateSaving} onValueChange={selectSheet} options={inspection.sheets.map((sheet) => ({ label: sheet.name, value: sheet.name }))} value={sheetName} /></label>
+            <label className="outbound-page__field"><span>表头行</span><Select ariaLabel="表头行" disabled={!templateUnlocked || templateSaving} onValueChange={selectHeaderRow} options={(selectedSheet?.headerCandidates ?? []).map((candidate) => ({ label: `${selectedSheet?.name === templateBinding?.template.sheetName && candidate.rowNo === templateBinding?.template.headerRow ? '当前模板 · ' : '可选表头 · '}第 ${candidate.rowNo} 行：${candidate.columns.slice(0, 3).join(' / ')}`, value: String(candidate.rowNo) }))} placeholder="选择表头所在行" value={headerRow ? String(headerRow) : ''} /></label>
           </div>
           {selectedHeader ? <section className="outbound-page__mapping-section" aria-labelledby="outbound-step-fields">
             <div className="outbound-page__section-header"><div><h3 id="outbound-step-fields">字段映射</h3><p>系统字段对应工作簿中的来源列。</p></div></div>
             <div className="outbound-page__field-mapping-list">
               {importFieldDefinitions.map((field) => {
                 const value = fields[field.key] ?? '';
-                const automatic = value && selectedHeader.recommendedFields[field.key] === value;
                 const required = Boolean(field.required || (sourceIdentityRequired && sourceIdentityFieldKeys.includes(field.key)));
                 const lockedIdentityMapping = sourceIdentityRequired && sourceIdentityFieldKeys.includes(field.key);
+                const templateValue = templateBinding?.template.fields[field.key] ?? '';
+                const mappingStatus = !templateUnlocked
+                  ? value ? '模板选择' : required ? '模板缺少选择' : '模板不读取'
+                  : value === templateValue ? value ? '当前模板' : '不读取' : value ? '待保存修改' : required ? '需要选择' : '待保存：不读取';
                 return <div className={`outbound-page__field-mapping-row${field.key === 'salesAmount' ? ' is-amount' : ''}`} key={field.key}>
                   <div><strong>{field.label}{required || field.key === 'salesAmount' ? <span aria-hidden className="outbound-page__required"> *</span> : null}</strong><small>{field.description}</small></div>
-                  <Select ariaLabel={field.label} disabled onValueChange={() => undefined} options={[...(lockedIdentityMapping ? [] : [{ label: '不匹配', value: '' }]), ...selectedHeader.columns.map((column) => ({ label: column, value: column }))]} placeholder="请选择来源列" value={value} />
-                  <StatusBadge label={value ? automatic ? '系统建议，已确认' : '手动选择' : required ? '需要选择' : '本次不导入'} status={value ? 'success' : required ? 'warning' : 'disabled'} size="sm" />
+                  <Select ariaLabel={field.label} disabled={!templateUnlocked || templateSaving} onValueChange={(nextValue) => changeField(field.key, nextValue)} options={[...(lockedIdentityMapping ? [] : [{ label: '不匹配', value: '' }]), ...selectedHeader.columns.map((column) => ({ label: column, value: column }))]} placeholder="请选择来源列" value={value} />
+                  <StatusBadge label={mappingStatus} status={templateUnlocked && value !== templateValue ? required && !value ? 'warning' : 'active' : value ? 'success' : required ? 'warning' : 'disabled'} size="sm" />
                 </div>;
               })}
             </div>
-          </section> : <FeedbackNotice tone="warning" title="当前模板未匹配">请到仓库设置更新该仓库的当前出库模板。</FeedbackNotice>}
-          <div className="outbound-page__amount-decision" aria-label="金额设置">
-            <div><h3>金额设置</h3><p>{writeMode === 'replace_month' ? '本次文件作为整月依据，原有月份记录将在确认后被替换。' : '按系统单号、明细子单号和货品编号增量写入；范围内未出现的其他明细不会删除。'}</p></div>
-            <label className="outbound-page__field"><span>金额口径</span><Select ariaLabel="金额口径" disabled onValueChange={() => undefined} options={amountGranularityOptions} placeholder="请选择金额口径" value={amountGranularity} /></label>
-            {fields.salesAmount && amountGranularity
-              ? (
-                <div className="outbound-page__status-line">
-                  <StatusBadge label="金额已设置" status="success" />
-                  <span>“{fields.salesAmount}”{amountGranularity === 'package' ? '按包裹计入' : '按行计入'}。</span>
-                </div>
-              )
-              : <FeedbackNotice tone="warning" title="金额未设置">选择来源列与口径后继续。</FeedbackNotice>}
+          </section> : <FeedbackNotice tone="warning" title="当前模板未匹配">工作簿与当前模板的工作表或表头行不一致，请更新模板或更换文件。</FeedbackNotice>}
+          <div className="outbound-page__amount-decision" aria-label="写入设置">
+            <div><h3>写入设置</h3><p>{writeMode === 'replace_month' ? '本次文件作为整月依据，原有月份记录将在确认后被替换。' : '按系统单号、明细子单号和货品编号增量写入；范围内未出现的其他明细不会删除。'}</p></div>
           </div>
-          {selectedHeader?.sampleRows.length ? <section className="outbound-page__mapping-section" aria-label="工作表样例">
-            <div className="outbound-page__section-header"><div><h3>样例数据</h3><p>按已匹配的关键字段排序，便于在检查前快速核对。</p></div></div>
-            <DataTable columns={sampleColumns} density="compact" emptyState={{ title: '没有样例数据', description: '所选表头行之后没有数据行。' }} preferenceKey="outbound-import.workbook-sample" rowKey="_sampleId" rows={selectedHeader.sampleRows.map((row, index) => ({ ...row, _sampleId: `sample-${index}` })) as Array<Record<string, unknown>>} />
-          </section> : null}
           </div>
-          <div className="outbound-page__check-bar"><div><strong>检查并确认</strong><span>{canGeneratePreview ? '检查通过后再确认写入。' : '当前模板未匹配，请到仓库设置更新。'}</span></div><Button disabled={!canGeneratePreview} leadingIcon={<FileUp aria-hidden size={16} />} loading={loading && Boolean(inspection)} loadingLabel="正在检查数据" onClick={() => void runPreview()} variant="primary">检查数据</Button></div>
+          <div className="outbound-page__check-bar"><div><strong>检查并确认</strong><span>{templateUnlocked ? '请先保存模板修改并重新锁定。' : canGeneratePreview ? '检查通过后再确认写入。' : '当前模板未匹配，请先完成模板对应关系。'}</span></div><Button disabled={!canGeneratePreview} leadingIcon={<FileUp aria-hidden size={16} />} loading={loading && Boolean(inspection)} loadingLabel="正在检查数据" onClick={() => void runPreview()} variant="primary">检查数据</Button></div>
         </div> : null}
       </section> : (
         <section className="outbound-page__panel">
@@ -1129,6 +1192,20 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       />
       {canImport ? <MatchedMappingsDrawer onClose={() => setMappingDrawerOpen(false)} open={mappingDrawerOpen} /> : null}
       <ConfirmDialog
+        confirmText="确认解锁"
+        description="解锁后可以修改本次工作簿的工作表、表头和字段对应关系。保存会为该仓库生成新的出库模板版本，并同步更新当前绑定；历史导入仍保留原版本。"
+        onCancel={() => setUnlockConfirmOpen(false)}
+        onConfirm={() => {
+          setUnlockConfirmOpen(false);
+          setTemplateUnlocked(true);
+          invalidatePreview();
+          setMessage('模板已解锁；修改完成后请保存并重新锁定。');
+        }}
+        open={unlockConfirmOpen}
+        risk="normal"
+        title="解锁并修改当前模板"
+      />
+      <ConfirmDialog
         confirmText="继续使用覆盖模式"
         description={`覆盖后，${warehouseOptions.find((option) => option.value === warehouseId)?.label ?? '所选仓库'} ${settlementMonth || '所选月份'} 的原有记录将以本次上传文件为准。系统不会比较新旧明细，但仍会检查新文件、货品、店铺、金额和月结状态。`}
         onCancel={() => setOverwriteConfirmOpen(false)}
@@ -1140,7 +1217,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         }}
         open={overwriteConfirmOpen}
         risk="danger"
-        title="确认覆盖以前的记录"
+        title="确认使用覆盖本月"
       />
       <ConfirmDialog
         confirmText="删除备注并继续覆盖"

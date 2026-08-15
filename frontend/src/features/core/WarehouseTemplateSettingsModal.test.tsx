@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NotificationProvider } from '@ds';
 import { WarehouseTemplateSettingsModal } from './WarehouseTemplateSettingsModal';
@@ -47,7 +47,7 @@ describe('WarehouseTemplateSettingsModal', () => {
         sourceFilename: '润佳出库表头.xlsx',
         fingerprint: 'sha256:test',
         containsData: false,
-        sheets: [{ name: 'Sheet1', headerCandidates: [{ rowNo: 1, columns, recommendedFields, recommendedAmountGranularity: 'line' }] }]
+        sheets: [{ name: 'Sheet1', headerCandidates: [{ rowNo: 1, columns, recommendedFields, recommendedAmountGranularity: 'package' }] }]
       }
     });
   });
@@ -77,6 +77,7 @@ describe('WarehouseTemplateSettingsModal', () => {
 
     const dialog = screen.getByRole('dialog', { name: '滁州润佳云仓 · 库存模板设置' });
     expect(dialog).not.toHaveClass('ds-overlay-surface--modal-workspace');
+    expect(within(dialog).getByRole('heading', { name: '当前库存模板' })).toBeInTheDocument();
     expect(await screen.findByRole('region', { name: '当前字段匹配' })).toHaveTextContent('货品编号货品编号');
     expect(screen.getByRole('region', { name: '当前字段匹配' })).toHaveTextContent('货品名称货品名称');
     expect(screen.getByRole('region', { name: '当前字段匹配' })).toHaveTextContent('库存数量库存');
@@ -114,6 +115,7 @@ describe('WarehouseTemplateSettingsModal', () => {
   it('groups key mappings with system-order or CK compatibility and keeps optional fields collapsed', async () => {
     render(<WarehouseTemplateSettingsModal canManage kind="outbound" onClose={vi.fn()} onSaved={vi.fn()} warehouse={{ id: 'WH-RJ', name: '滁州润佳云仓', status: '启用' }} />);
 
+    expect(screen.getByRole('heading', { name: '当前出库模板' })).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: '上传模板' }));
     fireEvent.change(screen.getByLabelText('上传出库模板设置空模板'), { target: { files: [new File(['header'], '润佳出库表头.xlsx')] } });
 

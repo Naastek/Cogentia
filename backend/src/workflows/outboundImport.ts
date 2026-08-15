@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { insertAuditLog } from '../audit/requestAuditContext.js';
+import { OUTBOUND_AMOUNT_GRANULARITY } from '../data/salesAmountPolicy.js';
 import type { StagingDatabase } from '../db/connection.js';
 import { WorkflowError } from './trialWorkflows.js';
 import type { OutboundTemplateType, StandardOutboundImportRow } from './outboundXlsx.js';
@@ -33,7 +34,7 @@ type MatchedOutboundRow = {
     sourceAmountCents?: number;
     sourceAmountDecimal?: string;
     sourceAmountField?: string;
-    amountGranularity?: 'line' | 'package';
+    amountGranularity?: typeof OUTBOUND_AMOUNT_GRANULARITY;
     warehouseSalesRuleId?: string;
     region: SalesRegionMatch;
 };
@@ -73,7 +74,7 @@ type ImportMappingSnapshot = {
     workbookFingerprint?: string;
     detectedAmountColumns?: string[];
     quantityOnly?: boolean;
-    amountGranularity?: 'line' | 'package';
+    amountGranularity?: typeof OUTBOUND_AMOUNT_GRANULARITY;
 };
 type PublicImportMappingSummary = {
     sheetName?: string;
@@ -83,7 +84,7 @@ type PublicImportMappingSummary = {
     amount: {
         mapped: boolean;
         sourceColumn?: string;
-        granularity?: 'line' | 'package';
+        granularity?: typeof OUTBOUND_AMOUNT_GRANULARITY;
         snapshotRows: number;
         missingRows: number;
     };
@@ -270,7 +271,7 @@ type OutboundDetailAmountState = {
     status: OutboundDetailAmountStatus;
     amountCents?: number;
     issueId?: string;
-    issueType?: 'missing_amount' | 'missing_identity' | 'invalid_granularity' | 'package_amount_mismatch';
+    issueType?: 'missing_amount' | 'missing_identity' | 'invalid_granularity' | 'mixed_granularity' | 'package_amount_mismatch';
     issueMessage?: string;
     peerIds?: string[];
 };
@@ -807,14 +808,13 @@ function importMappingSnapshotFromInput(input: Record<string, unknown>): ImportM
         ...(text(input.workbookFingerprint ?? input.workbook_fingerprint) ? { workbookFingerprint: text(input.workbookFingerprint ?? input.workbook_fingerprint) } : {}),
         ...(Array.isArray(raw.detectedAmountColumns) ? { detectedAmountColumns: raw.detectedAmountColumns.map((value) => text(value)).filter(Boolean) } : {}),
         ...(raw.quantityOnly === true ? { quantityOnly: true } : {}),
-        ...(raw.amountGranularity === 'line' || raw.amountGranularity === 'package' ? { amountGranularity: raw.amountGranularity } : {}),
+        amountGranularity: OUTBOUND_AMOUNT_GRANULARITY,
     };
 }
 function publicMappingSummary(snapshot: ImportMappingSnapshot | undefined, matchedRows: unknown[], totalRows: number): PublicImportMappingSummary | undefined {
     if (!snapshot?.fields) return undefined;
     const rows = matchedRows.map((value) => plainRecord(value) ?? {});
     const snapshotRows = rows.filter((row) => Number.isSafeInteger(row.sourceAmountCents) && Number(row.sourceAmountCents) >= 0).length;
-    const granularities = Array.from(new Set(rows.map((row) => text(row.amountGranularity)).filter((value): value is 'line' | 'package' => value === 'line' || value === 'package')));
     const sourceColumn = text(snapshot.fields.salesAmount);
     const regionFieldKeys = new Set(['shippingAddress', 'shippingProvince', 'shippingCity', 'shippingDistrict']);
     const publicFields = Object.fromEntries(Object.entries(snapshot.fields).filter(([key]) => !regionFieldKeys.has(key)));
@@ -826,7 +826,7 @@ function publicMappingSummary(snapshot: ImportMappingSnapshot | undefined, match
         amount: {
             mapped: Boolean(sourceColumn) && !snapshot.quantityOnly,
             ...(sourceColumn ? { sourceColumn } : {}),
-            ...(granularities.length === 1 ? { granularity: granularities[0] } : snapshot.amountGranularity ? { granularity: snapshot.amountGranularity } : {}),
+            granularity: OUTBOUND_AMOUNT_GRANULARITY,
             snapshotRows: snapshot.quantityOnly ? 0 : snapshotRows,
             missingRows: snapshot.quantityOnly ? 0 : sourceColumn ? Math.max(totalRows - snapshotRows, 0) : totalRows
         }
@@ -948,7 +948,6 @@ async function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOut
     const unmatchedShops: string[] = [];
     let matchedSkuCodes = 0;
     let matchedShops = 0;
-    let missingAmountGranularity = false;
     const lookupContext = await preloadOutboundRowLookups(db, sourceRows, warehouseId, templateType);
     const amountSelected = Boolean(mappingSnapshot?.fields?.salesAmount) && !mappingSnapshot?.quantityOnly;
     for (const row of sourceRows) {
@@ -974,8 +973,8 @@ async function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOut
             snapshot: row.regionMatch
         });
         let amountSnapshot: Pick<MatchedOutboundRow, 'sourceAmountCents' | 'sourceAmountDecimal' | 'sourceAmountField' | 'amountGranularity' | 'warehouseSalesRuleId'> = {};
-        const amountGranularity = mappingSnapshot?.amountGranularity ?? warehouseRule?.amount_granularity;
-        if (amountSelected && amountGranularity) {
+        const amountGranularity = OUTBOUND_AMOUNT_GRANULARITY;
+        if (amountSelected) {
             try {
                 const amount = nonNegativeMoneyFromDecimal(row.salesAmount, '仓库销售金额');
                 amountSnapshot = {
@@ -995,9 +994,6 @@ async function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOut
                     value: row.salesAmount
                 });
             }
-        }
-        else if (amountSelected) {
-            missingAmountGranularity = true;
         }
         if (!shopName) {
             validationErrors.push({ rowNo, field: 'shopName', code: 'SHOP_REQUIRED', message: '店铺不能为空。' });
@@ -1137,14 +1133,6 @@ async function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOut
         }
     }
     const detectedAmountColumns = mappingSnapshot?.detectedAmountColumns ?? [];
-    if (missingAmountGranularity) {
-        validationErrors.push({
-            rowNo: mappingSnapshot?.headerRow ?? 1,
-            field: 'salesAmount',
-            code: 'SALES_AMOUNT_GRANULARITY_REQUIRED',
-            message: '已映射销售金额列，请明确选择金额按每行记录还是按订单包裹计算。'
-        });
-    }
     if (!mappingSnapshot?.quantityOnly && !mappingSnapshot?.fields?.salesAmount && detectedAmountColumns.length > 0) {
         validationErrors.push({
             rowNo: mappingSnapshot?.headerRow ?? 1,
@@ -1801,6 +1789,11 @@ function publicBatchSummary(storedData: Record<string, unknown>) {
     const summary = plainRecord(storedData.summary);
     if (summary) {
         const publicSummary = { ...summary };
+        const mapping = plainRecord(publicSummary.mapping);
+        const amount = plainRecord(mapping?.amount);
+        if (mapping && amount) {
+            publicSummary.mapping = { ...mapping, amount: { ...amount, granularity: OUTBOUND_AMOUNT_GRANULARITY } };
+        }
         delete publicSummary.rows;
         delete publicSummary.raw;
         return publicSummary;
@@ -2021,8 +2014,7 @@ export async function previewOutboundImport(db: StagingDatabase, input: Record<s
     )) {
         fail(409, 'IMPORT_TEMPLATE_BINDING_CHANGED', '该仓库的当前出库模板已经更新，请重新加载后再导入。');
     }
-    const currentTemplateType = currentTemplate.template.legacyTemplateType
-        ?? (currentTemplate.template.amountGranularity === 'package' ? 'jingfa_chenzhou' : 'runjia_chuzhou');
+    const currentTemplateType = currentTemplate.template.legacyTemplateType ?? 'runjia_chuzhou';
     const requestedTemplateType = templateTypeFromInput(input);
     if (requestedTemplateType && requestedTemplateType !== currentTemplateType) {
         fail(409, 'IMPORT_TEMPLATE_BINDING_CHANGED', '请求的出库模板类型与该仓库当前模板不一致，请重新加载后再导入。');
@@ -3257,6 +3249,7 @@ function detailAmountSnapshot(row: OutboundDetailSourceRow) {
 function analyzeOutboundDetailAmounts(rows: OutboundDetailSourceRow[]) {
     const states = new Map<string, OutboundDetailAmountState>();
     const packageGroups = new Map<string, OutboundDetailSourceRow[]>();
+    const allAmountGroups = new Map<string, OutboundDetailSourceRow[]>();
     for (const row of rows) {
         const snapshot = detailAmountSnapshot(row);
         if (snapshot.amountCents === undefined || !snapshot.sourceAmountField) {
@@ -3269,32 +3262,47 @@ function analyzeOutboundDetailAmounts(rows: OutboundDetailSourceRow[]) {
         }
         const normalizedOrder = normalizedOrderIdentity(row.order_no);
         const normalizedExpress = normalizedOrderIdentity(row.express_no);
-        const normalizedSku = normalizedOrderIdentity(row.source_sku_code);
-        if (!row.shop_id || !normalizedOrder || !normalizedExpress || !normalizedSku) {
+        if (!row.shop_id || !normalizedOrder || !normalizedExpress) {
             const issueId = amountIssueId('missing_identity', row.id);
             states.set(row.id, {
                 status: 'conflict', amountCents: snapshot.amountCents, issueId, issueType: 'missing_identity', peerIds: [row.id],
-                issueMessage: '店铺、订单号、快递单号或货品编号不完整，系统无法确定金额属于哪条出库记录。'
+                issueMessage: '店铺、订单号或快递单号不完整，系统无法确定金额属于哪个包裹。'
             });
             continue;
         }
+        const packageIdentity = [row.warehouse_id, row.shop_id, normalizedOrder, normalizedExpress].join('\u001f');
+        allAmountGroups.set(packageIdentity, [...(allAmountGroups.get(packageIdentity) ?? []), row]);
         if (snapshot.granularity === 'line') {
             states.set(row.id, { status: 'included', amountCents: snapshot.amountCents });
             continue;
         }
-        if (snapshot.granularity !== 'package') {
+        if (snapshot.granularity !== OUTBOUND_AMOUNT_GRANULARITY) {
             const issueId = amountIssueId('invalid_granularity', row.id);
             states.set(row.id, {
                 status: 'conflict', amountCents: snapshot.amountCents, issueId, issueType: 'invalid_granularity', peerIds: [row.id],
-                issueMessage: '该行缺少可识别的金额口径，系统无法判断金额应按行还是按包裹计入。'
+                issueMessage: '该行缺少可识别的历史金额口径，系统无法安全归并金额。'
             });
             continue;
         }
         states.set(row.id, { status: 'package_shared', amountCents: snapshot.amountCents });
-        const packageIdentity = [row.warehouse_id, row.shop_id, normalizedOrder, normalizedExpress].join('\u001f');
         packageGroups.set(packageIdentity, [...(packageGroups.get(packageIdentity) ?? []), row]);
     }
+    const mixedIdentities = new Set<string>();
+    for (const [identity, group] of allAmountGroups) {
+        const granularities = new Set(group.map((row) => detailAmountSnapshot(row).granularity));
+        if (!(granularities.has('line') && granularities.has(OUTBOUND_AMOUNT_GRANULARITY))) continue;
+        mixedIdentities.add(identity);
+        const issueId = amountIssueId('mixed_granularity', identity);
+        const peerIds = group.map((row) => row.id);
+        for (const row of group) {
+            states.set(row.id, {
+                status: 'conflict', amountCents: detailAmountSnapshot(row).amountCents, issueId, issueType: 'mixed_granularity', peerIds,
+                issueMessage: '同一仓库、店铺、订单号和快递单号同时存在历史按行金额与按包裹金额，请先完成历史口径修复。'
+            });
+        }
+    }
     for (const [identity, group] of packageGroups) {
+        if (mixedIdentities.has(identity)) continue;
         const amounts = new Set(group.map((row) => detailAmountSnapshot(row).amountCents));
         if (amounts.size <= 1) continue;
         const issueId = amountIssueId('package_amount_mismatch', identity);
@@ -3312,7 +3320,7 @@ export async function resolveOutboundDuplicateIssue(db: StagingDatabase, input: 
     void db;
     void input;
     void operator;
-    fail(409, 'DUPLICATE_RESOLUTION_DISABLED', '当前口径按每一行独立统计，不再支持按订单号或快递号合并记录。');
+    fail(409, 'DUPLICATE_RESOLUTION_DISABLED', '金额按订单与快递单自动去重，不支持人工合并出库记录。');
 }
 function outboundDetailRow(row: OutboundDetailSourceRow, state: OutboundDetailAmountState | undefined, states: Map<string, OutboundDetailAmountState>, rowsById: Map<string, OutboundDetailSourceRow>, canViewAmounts: boolean) {
     const peerRows = canViewAmounts && state?.peerIds ? state.peerIds.map((id) => rowsById.get(id)).filter((peer): peer is OutboundDetailSourceRow => Boolean(peer)).map((peer) => {

@@ -10,6 +10,8 @@ export type DrawerProps = {
   onOpenChange: (open: boolean) => void;
   title: string;
   children: ReactNode;
+  side?: 'left' | 'right';
+  surfaceClassName?: string;
   closeOnBackdrop?: boolean;
   closeOnEscape?: boolean;
 };
@@ -19,6 +21,8 @@ export function Drawer({
   onOpenChange,
   title,
   children,
+  side = 'right',
+  surfaceClassName,
   closeOnBackdrop = true,
   closeOnEscape = true
 }: DrawerProps) {
@@ -50,9 +54,9 @@ export function Drawer({
       <FocusTrap
         aria-label={title}
         aria-modal="true"
-        className="ds-overlay-surface ds-overlay-surface--drawer ds-scrollarea"
+        className={`ds-overlay-surface ds-overlay-surface--drawer ds-scrollarea${surfaceClassName ? ` ${surfaceClassName}` : ''}`}
         data-overlay-surface="drawer"
-        data-side="right"
+        data-side={side}
         data-state={state}
         onEscapeKeyDown={() => closeOnEscape && onOpenChange(false)}
         role="dialog"

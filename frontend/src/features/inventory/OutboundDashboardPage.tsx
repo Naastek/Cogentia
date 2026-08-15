@@ -35,7 +35,7 @@ import {
   writePermissionDisabledReason
 } from '@ds';
 import type { Column, DateRangePrecision, DateRangeValue } from '@ds';
-import { AiInsightsPanel, GoodsCorrectionWorkspace } from '@bc';
+import { GoodsCorrectionWorkspace, useProvideAiInsightsContext } from '@bc';
 import { getRuntimePermissions, hasAnyPermission } from '@lib/permission';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
@@ -845,6 +845,20 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   const [filters, setFilters] = useState<OutboundDashboardFilters>(() => initialFilters());
   const filtersRef = useRef(filters);
   filtersRef.current = filters;
+  useProvideAiInsightsContext({
+    surface: 'sales',
+    filters: {
+      dateFrom: filters.dateFrom,
+      dateTo: filters.dateTo,
+      warehouseId: filters.warehouseId,
+      shopId: filters.shopId,
+      productId: filters.productId,
+      salesUnitId: filters.salesUnitId
+    },
+    pageTitle: route?.title ?? '销售数据',
+    pagePath: route?.path ?? '/sales/volume',
+    contextLabel: '已采用销售趋势页当前筛选条件'
+  });
   const [options, setOptions] = useState<OutboundDashboardFilterOptions>({ warehouses: [], shops: [], products: [], salesUnits: [] });
   const [optionsLoading, setOptionsLoading] = useState(false);
   const [optionsError, setOptionsError] = useState<string | null>(null);
@@ -1416,7 +1430,6 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
               <>
                 <SummaryBand amounts={resource.amounts} canViewAmounts={canViewAmounts} filters={filters} summary={resource.summary} />
                 {view === 'overview' && resource.summary.totalQuantity > 0 ? <ExecutiveSnapshot amounts={resource.amounts} canViewAmounts={canViewAmounts} metric={trendMetric} ranking={rankingData} shops={allShopSeries} unattributedRankingCount={unattributedRankingCount} /> : null}
-                {view === 'overview' ? <AiInsightsPanel filters={{ dateFrom: filters.dateFrom, dateTo: filters.dateTo, warehouseId: filters.warehouseId, shopId: filters.shopId, productId: filters.productId, salesUnitId: filters.salesUnitId }} surface="sales" title="AI 销售洞察" /> : null}
               </>
             ) : resource.summaryError ? (
               <FeedbackNotice tone="warning" title="销售汇总暂不可用">{resource.summaryError} 其他已返回的数据仍可继续查看。</FeedbackNotice>
@@ -1483,7 +1496,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
                   <div><h2>逐行明细</h2><p>按出库行查看来源数据与金额处理状态；月度核对和对账项目请前往“月度出库对账”。</p></div>
                   {lineIssueFilter ? <Button onClick={clearAmountIssueFilter} variant="ghost">查看全部记录</Button> : null}
                 </div>
-                {lineIssueFilter ? <FeedbackNotice tone="info" title="每一行都按独立数据统计">订单号、快递号相同或备注为拆单发货都不会触发合并；当前清单只显示缺失金额或显式选择“按包裹计入”后出现的金额不一致。</FeedbackNotice> : null}
+                {lineIssueFilter ? <FeedbackNotice tone="info" title="金额异常清单">当前清单显示缺失金额，或同一订单与快递单下来源金额不一致的记录。</FeedbackNotice> : null}
                 {issueBatchTruncated ? <FeedbackNotice tone="info" title="待处理记录已分页加载">每页最多展示 100 条待处理记录；可使用页底分页查看后续记录，保存处理结果后会回到第一页。</FeedbackNotice> : null}
                 <DataTable
                   columns={columnsForOutboundLines(canViewAmounts)}
@@ -1566,14 +1579,14 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
                           </div>
                         ))}
                       </div>
-                    ) : <FeedbackNotice tone="info" title="关键字段完全一致">这些行仍分别作为独立数据；如果选择的是按包裹金额口径，请修正来源金额后重新导入。</FeedbackNotice>;
+                    ) : <FeedbackNotice tone="info" title="关键字段完全一致">请修正同一订单与快递单下不一致的来源金额后重新导入。</FeedbackNotice>;
                   })()}
                   <DataTable columns={amountIssuePeerColumns} density="compact" preferenceKey="sales-volume.amount-issue-peers" rowKey="id" rows={selectedLine.amountIssuePeers as AmountIssuePeer[]} />
                 </section>
               ) : null}
               {(selectedLine.amountStatus === 'conflict' || selectedLine.amountStatus === 'missing') ? (
                 <FeedbackNotice tone="info" title="怎么处理">
-                  请补全或修正订单号、快递单号、货品编号或金额口径后重新导入。系统不会提供“直接忽略并隐藏”操作，以免掩盖未计入金额。
+                  请补全或修正订单号、快递单号、货品编号或来源金额后重新导入。系统不会提供“直接忽略并隐藏”操作，以免掩盖未计入金额。
                 </FeedbackNotice>
               ) : null}
             </div>

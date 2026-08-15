@@ -29,6 +29,7 @@ export interface SidebarProps {
   activeCenter?: string;
   activePage?: string;
   collapsed?: boolean;
+  variant?: 'desktop' | 'mobile';
   permissions?: string[];
   user?: { id?: string; name: string; role: string; roleId?: string; visiblePages?: string[] | null };
   width?: number;

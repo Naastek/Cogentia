@@ -11,7 +11,7 @@ export function AnalyticsPagePattern({ aside, charts, filters, header, insights,
           <div style={{ display: 'grid', gap: '16px' }}>
             {summary ? <PatternPanel>{summary}</PatternPanel> : null}
             {filters ? <FilterBar {...filters} /> : null}
-            {kpis ? <div style={{ display: 'grid', gap: '16px', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>{kpis}</div> : null}
+            {kpis ? <div className="ds-page-pattern__kpis">{kpis}</div> : null}
             {charts ? <PatternPanel title="分析图表">{charts}</PatternPanel> : null}
             {insights ? <PatternPanel title="经营洞察">{insights}</PatternPanel> : null}
           </div>

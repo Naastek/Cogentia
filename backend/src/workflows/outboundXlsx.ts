@@ -83,7 +83,6 @@ export type OutboundWorkbookInspection = {
       recommendedFields: Partial<OutboundImportFieldMapping>;
       detectedAmountColumns: string[];
       matchLevel: 'recommended' | 'manual';
-      recommendedAmountGranularity?: 'line' | 'package';
     }>;
   }>;
 };
@@ -528,12 +527,6 @@ function isAmountHeader(header: string) {
   return /金额|实付|成交|支付金额|应收/i.test(header);
 }
 
-function recommendedAmountGranularity(columns: string[], recommendations: Partial<OutboundImportFieldMapping>): 'line' | 'package' | undefined {
-  const amountColumn = recommendations.salesAmount ?? columns.find(isAmountHeader);
-  if (!amountColumn) return undefined;
-  return /买家实付|实付金额|支付金额/i.test(amountColumn) ? 'package' : 'line';
-}
-
 function looksLikeManualHeader(cells: WorksheetCell[]) {
   const values = cells.map((cell) => text(cell)).filter(Boolean);
   if (values.length < 2 || new Set(values).size !== values.length) return false;
@@ -578,8 +571,7 @@ export function inspectOutboundWorkbookBuffer(
             sampleRows,
             recommendedFields: recommendations,
             detectedAmountColumns: nonEmptyColumns.filter((column) => isAmountHeader(column) || column === recommendations.salesAmount || column === configuredAmountColumn),
-            matchLevel: recommended ? 'recommended' as const : 'manual' as const,
-            recommendedAmountGranularity: recommendedAmountGranularity(nonEmptyColumns, recommendations)
+            matchLevel: recommended ? 'recommended' as const : 'manual' as const
           };
         })
         .filter((candidate) => candidate.matchLevel === 'recommended' || looksLikeManualHeader(candidate.columns))

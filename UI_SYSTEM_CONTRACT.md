@@ -162,8 +162,9 @@ Filter bars and toolbars compose controls, they do not stretch them:
 - Hug-content controls (SegmentedControl, Chip groups) keep their natural width; never force them
   into `1fr` grid tracks or `width: 100%`. Filter toolbars use a wrapping flex row with
   `align-items: flex-end` so labels sit above controls and every control rests on one baseline.
-- Text inputs, selects, date pickers and buttons in one toolbar share the standard field height
-  (`--space-9`); segmented controls align to the same height. Action buttons (apply/clear) sit in
+- Text inputs, selects, date pickers and buttons in one toolbar share the density-aware field height
+  (`--control-height`); segmented controls align to the same height. Standard desktop controls are
+  34px high, while narrow screens and coarse pointers use a 44px touch target. Action buttons (apply/clear) sit in
   a dedicated trailing group that hugs content instead of stretching across a grid column.
 - Raw `<button className="ds-button">` and unclassed `<input>`/`<select>` elements are not allowed
   in feature markup; use `Button`, `Input` and `Select` so loading, disabledReason and focus
@@ -172,7 +173,7 @@ Filter bars and toolbars compose controls, they do not stretch them:
 Alignment is owned by the shared component:
 
 - Buttons, button icons, tabs and segmented options center their content without page-local fixes.
-- Buttons share the standard field height and an 8px icon-to-label gap. Secondary buttons gain a
+- Buttons share the density-aware field height and an 8px icon-to-label gap. Secondary buttons gain a
   brand-tinted border on hover, primary and danger buttons use their semantic active fills, and
   ghost buttons remain borderless instead of turning into nested cards. Pressed states change
   tone and inset shadow without shifting layout; focus-visible always uses the shared focus ring.
@@ -416,7 +417,7 @@ change touches the owning area and focused regression coverage can be added.
 | Page-local operation success/error/loading notices | `notification`, `acknowledgement`, or a specifically named persistent condition | When the owning workflow changes |
 | Bare skeleton, disabled-only or Chip-only loading | LoadingState, Progress or Button loading | When the owning async state changes |
 | Direct feature import of ToastStore, `createPortal`, or low-level `Portal` | Feedback public API or Design System overlay | Immediately |
-| Page-local segmented controls or mode switches | `SegmentedControl` primitive | When the owning form changes |
+| Page-local segmented controls, adjacent peer buttons, or paired primary/secondary buttons whose variants encode the selected mode | Sliding-pill `SegmentedControl` primitive | When the owning form changes; statically recognizable adjacent pairs are rejected by `verify-ui-contract` |
 | Page CSS mutating app-shell layout (`body:has(...) .ds-app-shell/.ds-sidebar/.ds-app-content`) | Shell-owned narrow-viewport behavior | Immediately |
 | Hard-coded color, px font-size, motion timing or off-scale z-index in feature/business CSS | Tokens and declared chart/status custom properties | Immediately |
 | Root-level `.ds-*` selectors in feature/business CSS, or `ds-*` classes on feature markup | Scope overrides under a feature-owned class; `ds-` is the DS namespace | Immediately |

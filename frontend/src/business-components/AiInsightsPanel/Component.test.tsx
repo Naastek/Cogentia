@@ -32,19 +32,26 @@ describe('AiInsightsPanel', () => {
     analysisMock.mockResolvedValue({ data: overview });
     render(<AiInsightsPanel filters={{ dateFrom: '2026-08-01', dateTo: '2026-08-12' }} surface="workbench" />);
 
+    expect(analysisMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '打开AI 销售洞察' }));
     expect(await screen.findByText(overview.summary)).toBeInTheDocument();
     expect(screen.getByText('AI 生成 · 仅供经营判断参考')).toBeInTheDocument();
     expect(screen.getByText('华东 120 件')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: '继续提问' }));
-    expect(await screen.findByRole('dialog', { name: '向 AI 询问当前数据' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '哪个货品增长最快？' })).toBeInTheDocument();
+    expect(analysisMock).toHaveBeenCalledWith(expect.objectContaining({
+      pageContext: {
+        contextLabel: '已采用当前页面与本月数据范围',
+        path: '/workbench',
+        title: '工作台'
+      }
+    }));
   });
 
   it('shows a configuration state without attempting analysis when no provider is enabled', async () => {
     statusMock.mockResolvedValue({ data: { enabled: false, model: null } });
     render(<AiInsightsPanel filters={{ dateFrom: '2026-08-01', dateTo: '2026-08-12' }} surface="sales" />);
 
+    fireEvent.click(screen.getByRole('button', { name: '打开AI 销售洞察' }));
     expect(await screen.findByText(/管理员配置 AI 服务地址/)).toBeInTheDocument();
     expect(analysisMock).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: '重新生成 AI 数据洞察' })).toBeDisabled();
@@ -56,11 +63,11 @@ describe('AiInsightsPanel', () => {
       .mockResolvedValueOnce({ data: overview })
       .mockResolvedValueOnce({ data: { ...overview, answer: '早餐组合增长最快，当前周期共 42 件。' } });
     render(<AiInsightsPanel filters={{ dateFrom: '2026-08-01', dateTo: '2026-08-12' }} surface="sales" />);
+    fireEvent.click(screen.getByRole('button', { name: '打开AI 销售洞察' }));
     await screen.findByText(overview.summary);
 
-    fireEvent.click(screen.getByRole('button', { name: '继续提问' }));
     fireEvent.click(screen.getByRole('button', { name: '哪个货品增长最快？' }));
-    const dialog = await screen.findByRole('dialog', { name: '向 AI 提问' });
+    const dialog = await screen.findByRole('dialog', { name: '向 AI 询问销售数据' });
     expect(dialog).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '确认' }));
 
@@ -72,6 +79,7 @@ describe('AiInsightsPanel', () => {
     statusMock.mockResolvedValue({ data: { enabled: true, model: 'analysis-model' } });
     analysisMock.mockResolvedValue({ data: overview });
     const { rerender } = render(<AiInsightsPanel filters={{ dateFrom: '2026-08-01', dateTo: '2026-08-05' }} surface="sales" />);
+    fireEvent.click(screen.getByRole('button', { name: '打开AI 销售洞察' }));
     rerender(<AiInsightsPanel filters={{ dateFrom: '2026-08-01', dateTo: '2026-08-08' }} surface="sales" />);
     rerender(<AiInsightsPanel filters={{ dateFrom: '2026-08-01', dateTo: '2026-08-12' }} surface="sales" />);
 
@@ -89,6 +97,7 @@ describe('AiInsightsPanel', () => {
       .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
       .mockResolvedValueOnce({ data: { ...overview, summary: '最新筛选范围分析。' } });
     const { rerender } = render(<AiInsightsPanel filters={{ dateFrom: '2026-08-01', dateTo: '2026-08-05' }} surface="sales" />);
+    fireEvent.click(screen.getByRole('button', { name: '打开AI 销售洞察' }));
     await waitFor(() => expect(analysisMock).toHaveBeenCalledOnce());
     rerender(<AiInsightsPanel filters={{ dateFrom: '2026-08-06', dateTo: '2026-08-12' }} surface="sales" />);
     expect(await screen.findByText('最新筛选范围分析。')).toBeInTheDocument();
@@ -103,19 +112,20 @@ describe('AiInsightsPanel', () => {
     analysisMock.mockRejectedValueOnce(new ApiError(429, 'AI_ANALYSIS_RATE_LIMITED', 'AI 分析请求过于频繁，请稍后重试。'));
     render(<AiInsightsPanel filters={{ dateFrom: '2026-08-01', dateTo: '2026-08-12' }} surface="sales" />);
 
+    fireEvent.click(screen.getByRole('button', { name: '打开AI 销售洞察' }));
     expect(await screen.findByText('AI 分析请求过于频繁，请稍后重试。')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument();
   });
 
-  it('does not send the queued debounced request after a manual refresh', async () => {
+  it('runs one new request when the user manually refreshes an opened analysis', async () => {
     statusMock.mockResolvedValue({ data: { enabled: true, model: 'analysis-model' } });
     analysisMock.mockResolvedValue({ data: overview });
     render(<AiInsightsPanel filters={{ dateFrom: '2026-08-01', dateTo: '2026-08-12' }} surface="sales" />);
 
-    await screen.findByRole('button', { name: '重新生成 AI 数据洞察' });
-    fireEvent.click(screen.getByRole('button', { name: '重新生成 AI 数据洞察' }));
-    expect(await screen.findByText(overview.summary)).toBeInTheDocument();
-    await new Promise((resolve) => window.setTimeout(resolve, 600));
+    fireEvent.click(screen.getByRole('button', { name: '打开AI 销售洞察' }));
+    await screen.findByText(overview.summary);
     expect(analysisMock).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole('button', { name: '重新生成 AI 数据洞察' }));
+    await waitFor(() => expect(analysisMock).toHaveBeenCalledTimes(2));
   });
 });

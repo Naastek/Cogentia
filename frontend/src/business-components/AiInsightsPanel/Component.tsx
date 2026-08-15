@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { MessageCircle, RefreshCw, Sparkles } from 'lucide-react';
-import { Button, DetailDrawer, FeedbackNotice, LoadingState, PromptDialog } from '@ds';
+import { MessageCircle, RefreshCw, Sparkles, X } from 'lucide-react';
+import { Button, FeedbackNotice, LoadingState, Popover, PromptDialog } from '@ds';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import {
   analyzeBusinessData,
@@ -9,12 +9,16 @@ import {
   type AiAnalysisSurface,
   type AiConversationEntry
 } from '../../api/services/aiAnalysis';
+import { useAiInsightsContext } from './Context';
 import './styles.css';
 
 export interface AiInsightsPanelProps {
   surface: AiAnalysisSurface;
   filters: Record<string, string | undefined>;
   title?: string;
+  pageTitle?: string;
+  pagePath?: string;
+  contextLabel?: string;
 }
 
 function formatGeneratedAt(value: string) {
@@ -35,20 +39,45 @@ function toneLabel(tone: AiAnalysisResult['highlights'][number]['tone']) {
   return '洞察';
 }
 
-export function AiInsightsPanel({ surface, filters, title = 'AI 数据洞察' }: AiInsightsPanelProps) {
+export function AiInsightsAssistant() {
+  const context = useAiInsightsContext();
+  if (!context) return null;
+  return (
+    <AiInsightsPanel
+      contextLabel={context.contextLabel}
+      filters={context.filters}
+      pagePath={context.pagePath}
+      pageTitle={context.pageTitle}
+      surface={context.surface}
+      title="AI 销售洞察"
+    />
+  );
+}
+
+export function AiInsightsPanel({
+  surface,
+  filters,
+  title = 'AI 销售洞察',
+  pageTitle = surface === 'sales' ? '销售数据' : '工作台',
+  pagePath = surface === 'sales' ? '/sales/volume' : '/workbench',
+  contextLabel = '已采用当前页面与本月数据范围'
+}: AiInsightsPanelProps) {
   const filterKey = useMemo(() => JSON.stringify(filters), [filters]);
   const normalizedFilters = useMemo(() => JSON.parse(filterKey) as Record<string, string | undefined>, [filterKey]);
+  const pageContext = useMemo(() => ({ title: pageTitle, path: pagePath, contextLabel }), [contextLabel, pagePath, pageTitle]);
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [analysis, setAnalysis] = useState<AiAnalysisResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
   const [questionOpen, setQuestionOpen] = useState(false);
   const [question, setQuestion] = useState('');
   const [questionError, setQuestionError] = useState<string | undefined>();
   const [asking, setAsking] = useState(false);
   const [history, setHistory] = useState<AiConversationEntry[]>([]);
   const overviewRequestId = useRef(0);
+  const analyzedContextKey = useRef('');
+  const contextKey = `${surface}:${pagePath}:${filterKey}`;
 
   useEffect(() => {
     let active = true;
@@ -63,7 +92,7 @@ export function AiInsightsPanel({ surface, filters, title = 'AI 数据洞察' }:
   }, []);
 
   useEffect(() => {
-    if (!enabled) return undefined;
+    if (!panelOpen || !enabled || analyzedContextKey.current === contextKey) return undefined;
     const requestId = ++overviewRequestId.current;
     setLoading(false);
     setAnalysis(null);
@@ -72,17 +101,19 @@ export function AiInsightsPanel({ surface, filters, title = 'AI 数据洞察' }:
       if (overviewRequestId.current !== requestId) return;
       setLoading(true);
       setError(null);
-      analyzeBusinessData({ surface, filters: normalizedFilters })
-        .then((response) => { if (overviewRequestId.current === requestId) setAnalysis(response.data); })
+      analyzeBusinessData({ surface, filters: normalizedFilters, pageContext })
+        .then((response) => {
+          if (overviewRequestId.current !== requestId) return;
+          analyzedContextKey.current = contextKey;
+          setAnalysis(response.data);
+        })
         .catch((analysisError) => {
           if (overviewRequestId.current === requestId) setError(getApiErrorMessage(analysisError, 'AI 分析失败，请稍后重试。'));
         })
         .finally(() => { if (overviewRequestId.current === requestId) setLoading(false); });
-    }, 500);
-    return () => {
-      window.clearTimeout(timeout);
-    };
-  }, [enabled, filterKey, normalizedFilters, surface]);
+    }, 250);
+    return () => window.clearTimeout(timeout);
+  }, [contextKey, enabled, normalizedFilters, pageContext, panelOpen, surface]);
 
   function refresh() {
     if (!enabled || loading) return;
@@ -90,8 +121,12 @@ export function AiInsightsPanel({ surface, filters, title = 'AI 数据洞察' }:
     setLoading(true);
     setError(null);
     setHistory([]);
-    analyzeBusinessData({ surface, filters: normalizedFilters })
-      .then((response) => { if (overviewRequestId.current === requestId) setAnalysis(response.data); })
+    analyzeBusinessData({ surface, filters: normalizedFilters, pageContext })
+      .then((response) => {
+        if (overviewRequestId.current !== requestId) return;
+        analyzedContextKey.current = contextKey;
+        setAnalysis(response.data);
+      })
       .catch((analysisError) => {
         if (overviewRequestId.current === requestId) setError(getApiErrorMessage(analysisError, 'AI 分析失败，请稍后重试。'));
       })
@@ -109,7 +144,7 @@ export function AiInsightsPanel({ surface, filters, title = 'AI 数据洞察' }:
     if (!normalized || asking) return;
     setAsking(true);
     setQuestionError(undefined);
-    analyzeBusinessData({ surface, filters: normalizedFilters, question: normalized, history })
+    analyzeBusinessData({ surface, filters: normalizedFilters, pageContext, question: normalized, history })
       .then((response) => {
         const answer = response.data.answer ?? response.data.summary;
         setHistory((current) => [
@@ -120,75 +155,87 @@ export function AiInsightsPanel({ surface, filters, title = 'AI 数据洞察' }:
         setAnalysis(response.data);
         setQuestionOpen(false);
         setQuestion('');
-        setDrawerOpen(true);
+        setPanelOpen(true);
       })
       .catch((askError) => setQuestionError(getApiErrorMessage(askError, 'AI 暂时无法回答，请稍后重试。')))
       .finally(() => setAsking(false));
   }
 
   return (
-    <section aria-labelledby={`${surface}-ai-insights-title`} className="ai-insights">
-      <header className="ai-insights__header">
-        <div className="ai-insights__heading">
-          <span aria-hidden="true" className="ai-insights__icon"><Sparkles size={18} /></span>
-          <div>
-            <div className="ai-insights__eyebrow">AI 生成 · 仅供经营判断参考</div>
-            <h2 id={`${surface}-ai-insights-title`}>{title}</h2>
-          </div>
-        </div>
-        <div className="ai-insights__actions">
-          <Button disabled={!analysis} leadingIcon={<MessageCircle aria-hidden size={16} />} onClick={() => setDrawerOpen(true)} variant="secondary">继续提问</Button>
-          <Button aria-label="重新生成 AI 数据洞察" disabled={!enabled} leadingIcon={<RefreshCw aria-hidden size={16} />} loading={loading} loadingLabel="分析中" onClick={refresh} variant="ghost">重新分析</Button>
-        </div>
-      </header>
-
-      {enabled === null ? <LoadingState label="正在检查 AI 服务" /> : null}
-      {enabled === false && !error ? <FeedbackNotice tone="info" title="AI 分析尚未启用">管理员配置 AI 服务地址、模型和后端 API 密钥后，这里会自动生成当前数据洞察。</FeedbackNotice> : null}
-      {error ? <FeedbackNotice action={enabled ? { label: '重试', onClick: refresh } : undefined} tone="error" title="AI 分析暂不可用">{error}</FeedbackNotice> : null}
-      {loading && !analysis ? <LoadingState label="AI 正在分析当前聚合数据" skeleton={{ rows: 3, variant: 'detail' }} /> : null}
-      {analysis ? (
-        <div className="ai-insights__content">
-          <p className="ai-insights__summary">{analysis.summary}</p>
-          <div className="ai-insights__grid">
-            {analysis.highlights.map((item, index) => (
-              <article className="ai-insights__highlight" data-tone={item.tone} key={`${item.title}-${index}`}>
-                <div className="ai-insights__highlight-label">{toneLabel(item.tone)}</div>
-                <h3>{item.title}</h3>
-                <p>{item.finding}</p>
-                {item.evidence.length > 0 ? <ul aria-label={`${item.title} 依据`}>{item.evidence.map((evidence) => <li key={evidence}>{evidence}</li>)}</ul> : null}
-              </article>
-            ))}
-          </div>
-          <footer className="ai-insights__meta">
-            <span>{analysis.period.dateFrom} 至 {analysis.period.dateTo}</span>
-            <span>{analysis.dataBasis.join(' · ')}</span>
-            <span>生成于 {formatGeneratedAt(analysis.generatedAt)}</span>
-          </footer>
-        </div>
-      ) : null}
-
-      <DetailDrawer
-        footerActions={[{ key: 'ask', label: '提出问题', onClick: () => openQuestion(), variant: 'primary' }]}
-        onClose={() => setDrawerOpen(false)}
-        open={drawerOpen}
-        subtitle={analysis ? `${analysis.period.dateFrom} 至 ${analysis.period.dateTo} · ${analysis.model}` : undefined}
-        title="向 AI 询问当前数据"
-        width="lg"
+    <div className="ai-insights-fab">
+      <Popover
+        ariaLabel={title}
+        className="ai-insights-popover"
+        onOpenChange={setPanelOpen}
+        open={panelOpen}
+        placement="top-end"
+        trigger={(
+          <button aria-label={`打开${title}`} className="ai-insights-fab__trigger" type="button">
+            <Sparkles aria-hidden size={20} />
+            <span>AI 洞察</span>
+          </button>
+        )}
       >
-        <div className="ai-insights__conversation">
-          <FeedbackNotice tone="info" title="回答边界">AI 只会收到当前筛选范围内、你有权查看的聚合数据；问答不会保存为业务记录。</FeedbackNotice>
-          {history.length === 0 ? (
-            <div className="ai-insights__suggestions">
-              <h3>可以这样问</h3>
-              {(analysis?.suggestedQuestions ?? []).map((suggestion) => <Button key={suggestion} onClick={() => openQuestion(suggestion)} variant="secondary">{suggestion}</Button>)}
+        <section aria-labelledby={`${surface}-ai-insights-title`} className="ai-insights">
+          <header className="ai-insights__header">
+            <div className="ai-insights__heading">
+              <span aria-hidden="true" className="ai-insights__icon"><Sparkles size={18} /></span>
+              <div>
+                <div className="ai-insights__eyebrow">AI 生成 · 仅供经营判断参考</div>
+                <h2 id={`${surface}-ai-insights-title`}>{title}</h2>
+              </div>
             </div>
-          ) : (
-            <ol aria-live="polite" className="ai-insights__messages">
-              {history.map((entry, index) => <li data-role={entry.role} key={`${entry.role}-${index}`}><strong>{entry.role === 'user' ? '你' : 'AI'}</strong><p>{entry.content}</p></li>)}
-            </ol>
-          )}
-        </div>
-      </DetailDrawer>
+            <button aria-label="关闭 AI 销售洞察" className="ai-insights__close" onClick={() => setPanelOpen(false)} type="button"><X aria-hidden size={18} /></button>
+          </header>
+
+          <div className="ai-insights__context" role="status">
+            <strong>{pageTitle}</strong>
+            <span>{contextLabel}</span>
+          </div>
+
+          <div className="ai-insights__scroll ds-scrollarea">
+            {enabled === null ? <LoadingState label="正在检查 AI 服务" /> : null}
+            {enabled === false && !error ? <FeedbackNotice tone="info" title="AI 分析尚未启用">管理员配置 AI 服务地址、模型和后端 API 密钥后，这里会按当前页面生成数据洞察。</FeedbackNotice> : null}
+            {error ? <FeedbackNotice action={enabled ? { label: '重试', onClick: refresh } : undefined} tone="error" title="AI 分析暂不可用">{error}</FeedbackNotice> : null}
+            {loading && !analysis ? <LoadingState label="AI 正在分析当前页面数据" skeleton={{ rows: 3, variant: 'detail' }} /> : null}
+            {analysis ? (
+              <div className="ai-insights__content">
+                <p className="ai-insights__summary">{analysis.summary}</p>
+                <div className="ai-insights__grid">
+                  {analysis.highlights.map((item, index) => (
+                    <article className="ai-insights__highlight" data-tone={item.tone} key={`${item.title}-${index}`}>
+                      <div className="ai-insights__highlight-label">{toneLabel(item.tone)}</div>
+                      <h3>{item.title}</h3>
+                      <p>{item.finding}</p>
+                      {item.evidence.length > 0 ? <ul aria-label={`${item.title} 依据`}>{item.evidence.map((evidence) => <li key={evidence}>{evidence}</li>)}</ul> : null}
+                    </article>
+                  ))}
+                </div>
+                {history.length === 0 ? (
+                  <div className="ai-insights__suggestions">
+                    <h3>继续了解</h3>
+                    {(analysis.suggestedQuestions ?? []).map((suggestion) => <Button key={suggestion} onClick={() => openQuestion(suggestion)} variant="secondary">{suggestion}</Button>)}
+                  </div>
+                ) : (
+                  <ol aria-live="polite" className="ai-insights__messages">
+                    {history.map((entry, index) => <li data-role={entry.role} key={`${entry.role}-${index}`}><strong>{entry.role === 'user' ? '你' : 'AI'}</strong><p>{entry.content}</p></li>)}
+                  </ol>
+                )}
+                <footer className="ai-insights__meta">
+                  <span>{analysis.period.dateFrom} 至 {analysis.period.dateTo}</span>
+                  <span>{analysis.dataBasis.join(' · ')}</span>
+                  <span>生成于 {formatGeneratedAt(analysis.generatedAt)}</span>
+                </footer>
+              </div>
+            ) : null}
+          </div>
+
+          <footer className="ai-insights__actions">
+            <Button disabled={!analysis} leadingIcon={<MessageCircle aria-hidden size={16} />} onClick={() => openQuestion()} variant="primary">继续提问</Button>
+            <Button aria-label="重新生成 AI 数据洞察" disabled={!enabled} leadingIcon={<RefreshCw aria-hidden size={16} />} loading={loading} loadingLabel="分析中" onClick={refresh} variant="ghost">重新分析</Button>
+          </footer>
+        </section>
+      </Popover>
 
       <PromptDialog
         cancelDisabled={asking}
@@ -200,12 +247,12 @@ export function AiInsightsPanel({ surface, filters, title = 'AI 数据洞察' }:
         onConfirm={ask}
         onValueChange={setQuestion}
         open={questionOpen}
-        placeholder="例如：本周期销量变化最大的可能原因是什么？"
+        placeholder={`例如：${pageTitle}当前最值得关注的变化是什么？`}
         required
-        title="向 AI 提问"
+        title={`向 AI 询问${pageTitle}`}
         value={question}
         validate={(value) => value.trim().length > 500 ? '问题不能超过 500 个字符。' : undefined}
       />
-    </section>
+    </div>
   );
 }

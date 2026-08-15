@@ -6,7 +6,6 @@ import {
   getWarehouseImportTemplateBinding,
   inspectImportTemplateFile,
   updateWarehouseImportTemplate,
-  type ImportAmountGranularity,
   type ImportTemplateInspection,
   type ImportTemplateKind,
   type WarehouseImportTemplateBinding
@@ -50,11 +49,6 @@ const outboundFields = [...outboundIdentityFields, ...requiredOutboundFields, ..
 
 type RegionMappingMode = 'combined' | 'structured';
 
-const amountGranularityOptions = [
-  { label: '每一行都是独立金额', value: 'line' },
-  { label: '同一订单/包裹只计算一次', value: 'package' }
-];
-
 function comparableFields(fields: Record<string, string>) {
   return Object.entries(fields)
     .filter(([, value]) => Boolean(value))
@@ -89,7 +83,6 @@ export function WarehouseTemplateSettingsModal({
   const [headerRow, setHeaderRow] = useState<number | undefined>();
   const [templateName, setTemplateName] = useState('');
   const [fields, setFields] = useState<Record<string, string>>({});
-  const [amountGranularity, setAmountGranularity] = useState<ImportAmountGranularity | ''>('');
   const [regionMode, setRegionMode] = useState<RegionMappingMode>('combined');
   const [showOptionalFields, setShowOptionalFields] = useState(false);
 
@@ -130,13 +123,6 @@ export function WarehouseTemplateSettingsModal({
           ].filter(Boolean).join(' / ')
         });
       }
-      if (binding.template.amountGranularity) {
-        rows.push({
-          key: 'amountGranularity',
-          label: '金额口径',
-          sourceColumn: binding.template.amountGranularity === 'package' ? '同一订单 / 包裹只计算一次' : '每一行独立计算'
-        });
-      }
     }
     return rows;
   }, [binding, definitions, kind]);
@@ -148,9 +134,8 @@ export function WarehouseTemplateSettingsModal({
       || sheetName !== current.sheetName
       || selectedHeader.rowNo !== current.headerRow
       || JSON.stringify(selectedHeader.columns) !== JSON.stringify(current.columns)
-      || JSON.stringify(comparableFields(effectiveFields)) !== JSON.stringify(comparableFields(current.fields))
-      || (kind === 'outbound' ? amountGranularity : '') !== (current.amountGranularity ?? '');
-  }, [amountGranularity, binding, effectiveFields, inspection, kind, selectedHeader, sheetName, templateName]);
+      || JSON.stringify(comparableFields(effectiveFields)) !== JSON.stringify(comparableFields(current.fields));
+  }, [binding, effectiveFields, inspection, selectedHeader, sheetName, templateName]);
 
   useEffect(() => {
     if (!warehouse) return;
@@ -184,11 +169,10 @@ export function WarehouseTemplateSettingsModal({
     if (kind === 'outbound' && regionMode === 'structured' && !(fields.shippingProvince && fields.shippingCity && fields.shippingDistrict)) {
       return '请分别选择省、市、区三列。';
     }
-    if (kind === 'outbound' && !amountGranularity) return '请选择销售金额口径。';
     const usedColumns = Object.values(effectiveFields).filter(Boolean);
     if (new Set(usedColumns).size !== usedColumns.length) return '同一个来源列不能对应多个系统字段。';
     return null;
-  }, [amountGranularity, creating, definitions, effectiveFields, fields, inspection, kind, regionMode, selectedHeader, templateName]);
+  }, [creating, definitions, effectiveFields, fields, inspection, kind, regionMode, selectedHeader, templateName]);
 
   function resetDraft() {
     setInspection(null);
@@ -196,7 +180,6 @@ export function WarehouseTemplateSettingsModal({
     setHeaderRow(undefined);
     setTemplateName('');
     setFields({});
-    setAmountGranularity('');
     setRegionMode('combined');
     setShowOptionalFields(false);
     setPersistentNotice(null);
@@ -225,7 +208,6 @@ export function WarehouseTemplateSettingsModal({
           rowNo: template.headerRow,
           columns: currentColumns,
           recommendedFields: currentFields,
-          ...(template.amountGranularity ? { recommendedAmountGranularity: template.amountGranularity } : {})
         }]
       }]
     });
@@ -233,7 +215,6 @@ export function WarehouseTemplateSettingsModal({
     setHeaderRow(template.headerRow);
     setTemplateName(template.name);
     setFields(currentFields);
-    setAmountGranularity(template.amountGranularity ?? '');
     setRegionMode(currentFields.shippingProvince || currentFields.shippingCity || currentFields.shippingDistrict ? 'structured' : 'combined');
     setShowOptionalFields(optionalOutboundFields.some((field) => Boolean(currentFields[field.key])));
   }
@@ -245,7 +226,6 @@ export function WarehouseTemplateSettingsModal({
     const recommendedFields = candidate?.recommendedFields ?? {};
     setFields(recommendedFields);
     setRegionMode(recommendedFields.shippingProvince || recommendedFields.shippingCity || recommendedFields.shippingDistrict ? 'structured' : 'combined');
-    setAmountGranularity(candidate?.recommendedAmountGranularity ?? '');
   }
 
   function changeRegionMode(nextMode: string) {
@@ -305,8 +285,7 @@ export function WarehouseTemplateSettingsModal({
         sheetName,
         headerRow: selectedHeader.rowNo,
         columns: selectedHeader.columns,
-        fields: effectiveFields,
-        ...(kind === 'outbound' && amountGranularity ? { amountGranularity } : {})
+        fields: effectiveFields
       });
       setBinding(response.data);
       setCreating(false);
@@ -339,7 +318,7 @@ export function WarehouseTemplateSettingsModal({
       >
         {warehouse ? <div className="core-page__modal-shell core-page__warehouse-import-settings core-page__template-settings">
           <div className="core-page__modal-header">
-            <div><h2>{kind === 'inventory' ? '库存默认模板' : '出库默认模板'}</h2></div>
+            <div><h2>{kind === 'inventory' ? '当前库存模板' : '当前出库模板'}</h2></div>
             <span className="ds-value">{binding ? `当前 V${binding.template.version}` : '尚未设置'}</span>
           </div>
           <div className="core-page__modal-body ds-scrollarea">
@@ -360,7 +339,7 @@ export function WarehouseTemplateSettingsModal({
                 </div>
                 <div className="core-page__current-template-mapping-grid">
                   <span className="core-page__current-template-mapping-head">系统字段</span>
-                  <span className="core-page__current-template-mapping-head">文件列 / 口径</span>
+                  <span className="core-page__current-template-mapping-head">文件列</span>
                   {currentMappingRows.map((row) => <div className="core-page__current-template-mapping-row" key={row.key}>
                     <span>{row.label}</span>
                     <strong>{row.sourceColumn}</strong>
@@ -385,7 +364,6 @@ export function WarehouseTemplateSettingsModal({
                 <div className="core-page__template-subsection">
                   <div className="core-page__template-section-header"><h4>关键字段</h4><span>系统单号 / CK 单号二选一</span></div>
                   {fieldMappingRows([...outboundIdentityFields, ...requiredOutboundFields])}
-                  <label className="core-page__write-field core-page__template-amount-field"><span>金额口径 <em>必填</em></span><Select ariaLabel="模板金额口径" onValueChange={(value) => setAmountGranularity(value as ImportAmountGranularity)} options={amountGranularityOptions} placeholder="请选择" value={amountGranularity} /></label>
                 </div>
                 <div className="core-page__template-subsection">
                   <div className="core-page__template-section-header"><h4>地区识别</h4><span>二选一 · 必填</span></div>

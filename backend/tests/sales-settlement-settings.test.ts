@@ -377,7 +377,6 @@ describe('sales settlement settings', () => {
             warehouseId: 'WH-AH-CZ',
             templateType: 'runjia_chuzhou',
             amountField: '货品成交总价',
-            amountGranularity: 'line',
             effectiveFrom: '2026-02-31'
         })
             .expect(400);
@@ -431,7 +430,6 @@ describe('sales settlement settings', () => {
             warehouseId: 'WH-AH-CZ',
             templateType: 'runjia_chuzhou',
             amountField: '货品成交总价',
-            amountGranularity: 'line',
             effectiveFrom: '2026-07-01',
             status: 'active'
         })
@@ -448,7 +446,7 @@ describe('sales settlement settings', () => {
             status: 'active'
         })
             .expect(201);
-        expect(runjia.body.data).toMatchObject({ warehouseId: 'WH-AH-CZ', amountField: '货品成交总价', amountGranularity: 'line', version: 1 });
+        expect(runjia.body.data).toMatchObject({ warehouseId: 'WH-AH-CZ', amountField: '货品成交总价', amountGranularity: 'package', version: 1 });
         expect(chenzhou.body.data).toMatchObject({ warehouseId: 'WH-HN-CZ', templateType: 'jingfa_chenzhou', amountField: '买家实付', amountGranularity: 'package', version: 1 });
         const identityChange = await request(app)
             .patch('/api/warehouse-sales-rules')
@@ -481,6 +479,28 @@ describe('sales settlement settings', () => {
             templateType: actualOutboundTemplate,
             amountField: '买家实付'
         });
+    });
+    it('rejects the removed per-line amount policy and defaults omitted policy input to package', async () => {
+        const app = await appForTest();
+        await insertWarehouses(app);
+        const token = await salesAssistantToken(app);
+        const rejected = await request(app)
+            .post('/api/warehouse-sales-rules')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ warehouseId: 'WH-AH-CZ', templateType: 'runjia_chuzhou', amountField: '货品成交总价', amountGranularity: 'line' })
+            .expect(400);
+        expect(rejected.body.error.code).toBe('INVALID_WAREHOUSE_SALES_AMOUNT_GRANULARITY');
+        const created = await request(app)
+            .post('/api/warehouse-sales-rules')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ warehouseId: 'WH-AH-CZ', templateType: 'runjia_chuzhou', amountField: '货品成交总价' })
+            .expect(201);
+        expect(created.body.data.amountGranularity).toBe('package');
+        const stored = await app.locals.stagingDatabase.database.prepare(
+            'SELECT amount_granularity, data_json FROM warehouse_sales_rules WHERE id = ?'
+        ).get(created.body.data.id) as { amount_granularity: string; data_json: string };
+        expect(stored.amount_granularity).toBe('package');
+        expect(JSON.parse(stored.data_json).amountGranularity).toBe('package');
     });
     it('enforces the future-write capability and dealerPrice.manage on warehouse rule writes', async () => {
         const enabled = await appForTest();

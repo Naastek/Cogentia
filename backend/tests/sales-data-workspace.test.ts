@@ -111,20 +111,22 @@ describe('sales data workspace amounts', () => {
             .set('Authorization', `Bearer ${supplyToken}`).expect(403);
     });
 
-    it('counts repeated order and express identities independently and ignores legacy merge decisions', async () => {
+    it('counts one amount per repeated order and package while preserving every quantity row', async () => {
         const app = await setup();
         const db = app.locals.stagingDatabase as StagingDatabase;
+        await db.database.prepare("UPDATE warehouse_outbound_lines SET data_json = ? WHERE id = 'OUT-LINE'")
+            .run(JSON.stringify({ sourceAmountCents: 10000, sourceAmountField: '销售金额', amountGranularity: 'package', warehouseSalesRuleId: 'RULE-A' }));
         await db.database.prepare(`INSERT INTO warehouse_outbound_lines
           (id, batch_id, warehouse_id, shop_id, sales_unit_id, raw_shop_name, source_sku_code, quantity,
            outbound_date, order_no, normalized_order_no, express_no, status, data_json)
           VALUES ('OUT-LINE-DUP', 'OBI-A', 'WH-A', 'SHOP-A', 'SU-A', '品牌旗舰店', 'SKU-A', 1,
            '2026-07-02', 'ORDER-1', 'order-1', 'EXP-1', 'active', ?)`)
-            .run(JSON.stringify({ sourceAmountCents: 10000, sourceAmountField: '销售金额', amountGranularity: 'line', warehouseSalesRuleId: 'RULE-A' }));
+            .run(JSON.stringify({ sourceAmountCents: 10000, sourceAmountField: '销售金额', amountGranularity: 'package', warehouseSalesRuleId: 'RULE-A' }));
         const admin = await login(app, 'junyu', 'Admin123321');
         const amountResponse = await request(app).get('/api/sales-data-workspace/amounts?dateFrom=2026-07-01&dateTo=2026-07-31')
             .set('Authorization', `Bearer ${admin}`).expect(200);
         expect(amountResponse.body.data.summary).toEqual(expect.objectContaining({
-            salesAmountCents: 32000,
+            salesAmountCents: 22000,
             amountIdentityConflict: 0
         }));
 
@@ -139,8 +141,8 @@ describe('sales data workspace amounts', () => {
             .set('Authorization', `Bearer ${admin}`).expect(200);
         const repeatedRows = initialDetails.body.data.filter((row: { orderNo: string }) => row.orderNo === 'ORDER-1');
         expect(repeatedRows).toEqual([
-            expect.objectContaining({ amountStatus: 'included', orderNo: 'ORDER-1' }),
-            expect.objectContaining({ amountStatus: 'included', orderNo: 'ORDER-1' })
+            expect.objectContaining({ amountStatus: 'package_shared', orderNo: 'ORDER-1' }),
+            expect.objectContaining({ amountStatus: 'package_shared', orderNo: 'ORDER-1' })
         ]);
         expect(repeatedRows.every((row: Record<string, unknown>) => !row.amountIssueType && !row.amountIssueResolution)).toBe(true);
 
@@ -150,7 +152,7 @@ describe('sales data workspace amounts', () => {
             .run(JSON.stringify(['OUT-LINE', 'OUT-LINE-DUP']));
         const afterLegacyMerge = await request(app).get('/api/sales-data-workspace/amounts?dateFrom=2026-07-01&dateTo=2026-07-31')
             .set('Authorization', `Bearer ${admin}`).expect(200);
-        expect(afterLegacyMerge.body.data.summary).toEqual(expect.objectContaining({ salesAmountCents: 32000, amountIdentityConflict: 0 }));
+        expect(afterLegacyMerge.body.data.summary).toEqual(expect.objectContaining({ salesAmountCents: 22000, amountIdentityConflict: 0 }));
         const afterLegacyMergeSummary = await request(app).get('/api/outbound-dashboard/summary?dateFrom=2026-07-01&dateTo=2026-07-31')
             .set('Authorization', `Bearer ${admin}`).expect(200);
         expect(afterLegacyMergeSummary.body.data.totalQuantity).toBe(4);
@@ -171,16 +173,18 @@ describe('sales data workspace amounts', () => {
         expect(supplyResponse.body.data[0]).not.toHaveProperty('amountStatus');
     });
 
-    it('treats every row in a group of three as independent without creating a duplicate issue', async () => {
+    it('preserves three quantity rows while counting their shared package amount once', async () => {
         const app = await setup();
         const db = app.locals.stagingDatabase as StagingDatabase;
+        await db.database.prepare("UPDATE warehouse_outbound_lines SET data_json = ? WHERE id = 'OUT-LINE'")
+            .run(JSON.stringify({ sourceAmountCents: 10000, sourceAmountField: '销售金额', amountGranularity: 'package', warehouseSalesRuleId: 'RULE-A' }));
         for (const id of ['OUT-LINE-DUP-A', 'OUT-LINE-DUP-B']) {
             await db.database.prepare(`INSERT INTO warehouse_outbound_lines
               (id, batch_id, warehouse_id, shop_id, sales_unit_id, raw_shop_name, source_sku_code, quantity,
                outbound_date, order_no, normalized_order_no, express_no, status, data_json)
               VALUES (?, 'OBI-A', 'WH-A', 'SHOP-A', 'SU-A', '品牌旗舰店', 'SKU-A', 1,
                '2026-07-02', 'ORDER-1', 'order-1', 'EXP-1', 'active', ?)`).run(id, JSON.stringify({
-                sourceAmountCents: 10000, sourceAmountField: '销售金额', amountGranularity: 'line', warehouseSalesRuleId: 'RULE-A'
+                sourceAmountCents: 10000, sourceAmountField: '销售金额', amountGranularity: 'package', warehouseSalesRuleId: 'RULE-A'
             }));
         }
         const admin = await login(app, 'junyu', 'Admin123321');
@@ -197,11 +201,74 @@ describe('sales data workspace amounts', () => {
             .set('Authorization', `Bearer ${admin}`).expect(200);
         const repeatedRows = defaultDetails.body.data.filter((row: { orderNo: string }) => row.orderNo === 'ORDER-1');
         expect(repeatedRows).toHaveLength(3);
-        expect(repeatedRows.every((row: Record<string, unknown>) => row.amountStatus === 'included' && !row.amountIssueId && !row.amountIssueType)).toBe(true);
+        expect(repeatedRows.every((row: Record<string, unknown>) => row.amountStatus === 'package_shared' && !row.amountIssueId && !row.amountIssueType)).toBe(true);
 
         const amounts = await request(app).get('/api/sales-data-workspace/amounts?dateFrom=2026-07-01&dateTo=2026-07-31')
             .set('Authorization', `Bearer ${admin}`).expect(200);
-        expect(amounts.body.data.summary).toEqual(expect.objectContaining({ salesAmountCents: 42000, amountIdentityConflict: 0 }));
+        expect(amounts.body.data.summary).toEqual(expect.objectContaining({ salesAmountCents: 22000, amountIdentityConflict: 0 }));
+    });
+
+    it('counts a package amount from the four-part amount identity even when SKU attribution is missing', async () => {
+        const app = await setup();
+        const db = app.locals.stagingDatabase as StagingDatabase;
+        await db.database.prepare(`INSERT INTO warehouse_outbound_lines
+          (id, batch_id, warehouse_id, shop_id, sales_unit_id, raw_shop_name, source_sku_code, quantity,
+           outbound_date, order_no, normalized_order_no, express_no, status, data_json)
+          VALUES ('OUT-AMOUNT-NO-SKU', 'OBI-A', 'WH-A', 'SHOP-A', NULL, '品牌旗舰店', NULL, 1,
+           '2026-07-04', 'ORDER-NO-SKU', 'order-no-sku', 'EXP-NO-SKU', 'active', ?)`)
+            .run(JSON.stringify({ sourceAmountCents: 500, sourceAmountField: '销售金额', amountGranularity: 'package', warehouseSalesRuleId: 'RULE-A' }));
+        const admin = await login(app, 'junyu', 'Admin123321');
+        const amounts = await request(app).get('/api/sales-data-workspace/amounts?dateFrom=2026-07-01&dateTo=2026-07-31')
+            .set('Authorization', `Bearer ${admin}`).expect(200);
+        expect(amounts.body.data.summary).toEqual(expect.objectContaining({ salesAmountCents: 22500, amountIdentityConflict: 0 }));
+        const details = await request(app).get('/api/outbound-dashboard/lines?dateFrom=2026-07-01&dateTo=2026-07-31&page=1&pageSize=50')
+            .set('Authorization', `Bearer ${admin}`).expect(200);
+        expect(details.body.data).toEqual(expect.arrayContaining([
+            expect.objectContaining({ orderNo: 'ORDER-NO-SKU', amountStatus: 'package_shared', amountCents: 500 })
+        ]));
+    });
+
+    it('preserves different historical per-line amounts within one package until explicit normalization', async () => {
+        const app = await setup();
+        const db = app.locals.stagingDatabase as StagingDatabase;
+        await db.database.prepare(`INSERT INTO warehouse_outbound_lines
+          (id, batch_id, warehouse_id, shop_id, sales_unit_id, raw_shop_name, source_sku_code, quantity,
+           outbound_date, order_no, normalized_order_no, express_no, status, data_json)
+          VALUES ('OUT-LEGACY-LINE-B', 'OBI-A', 'WH-A', 'SHOP-A', 'SU-B', '品牌旗舰店', 'SKU-B', 1,
+           '2026-07-02', 'ORDER-1', 'order-1', 'EXP-1', 'active', ?)`)
+            .run(JSON.stringify({ sourceAmountCents: 2500, sourceAmountField: '销售金额', amountGranularity: 'line', warehouseSalesRuleId: 'RULE-A' }));
+        const admin = await login(app, 'junyu', 'Admin123321');
+        const amounts = await request(app).get('/api/sales-data-workspace/amounts?dateFrom=2026-07-01&dateTo=2026-07-31')
+            .set('Authorization', `Bearer ${admin}`).expect(200);
+        expect(amounts.body.data.summary).toEqual(expect.objectContaining({ salesAmountCents: 24500, amountIdentityConflict: 0 }));
+        const details = await request(app).get('/api/outbound-dashboard/lines?dateFrom=2026-07-01&dateTo=2026-07-31&page=1&pageSize=50')
+            .set('Authorization', `Bearer ${admin}`).expect(200);
+        const legacyRows = details.body.data.filter((row: { orderNo: string }) => row.orderNo === 'ORDER-1');
+        expect(legacyRows).toEqual(expect.arrayContaining([
+            expect.objectContaining({ amountStatus: 'included', amountCents: 10000 }),
+            expect.objectContaining({ amountStatus: 'included', amountCents: 2500 })
+        ]));
+    });
+
+    it('fails closed when one package mixes historical line and current package snapshots', async () => {
+        const app = await setup();
+        const db = app.locals.stagingDatabase as StagingDatabase;
+        await db.database.prepare(`INSERT INTO warehouse_outbound_lines
+          (id, batch_id, warehouse_id, shop_id, sales_unit_id, raw_shop_name, source_sku_code, quantity,
+           outbound_date, order_no, normalized_order_no, express_no, status, data_json)
+          VALUES ('OUT-MIXED-PACKAGE', 'OBI-A', 'WH-A', 'SHOP-A', 'SU-B', '品牌旗舰店', 'SKU-B', 1,
+           '2026-07-02', 'ORDER-1', 'order-1', 'EXP-1', 'active', ?)`)
+            .run(JSON.stringify({ sourceAmountCents: 10000, sourceAmountField: '销售金额', amountGranularity: 'package', warehouseSalesRuleId: 'RULE-A' }));
+        const admin = await login(app, 'junyu', 'Admin123321');
+        const amounts = await request(app).get('/api/sales-data-workspace/amounts?dateFrom=2026-07-01&dateTo=2026-07-31')
+            .set('Authorization', `Bearer ${admin}`).expect(200);
+        expect(amounts.body.data.summary).toEqual(expect.objectContaining({ salesAmountCents: 12000, amountIdentityConflict: 2 }));
+        const conflicts = await request(app).get('/api/outbound-dashboard/lines?dateFrom=2026-07-01&dateTo=2026-07-31&amountIssue=conflict&page=1&pageSize=50')
+            .set('Authorization', `Bearer ${admin}`).expect(200);
+        expect(conflicts.body.data).toEqual(expect.arrayContaining([
+            expect.objectContaining({ orderNo: 'ORDER-1', amountIssueType: 'mixed_granularity' }),
+            expect.objectContaining({ orderNo: 'ORDER-1', amountIssueType: 'mixed_granularity' })
+        ]));
     });
 
     it('keeps different package-level amounts for the same package as an actionable conflict', async () => {

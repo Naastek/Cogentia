@@ -31,7 +31,7 @@ describe('WarehouseSalesRulePanel', () => {
     globalThis.fetch = originalFetch;
   });
 
-  it('shows configured warehouse amount fields and human-readable granularity labels', async () => {
+  it('shows configured warehouse amount fields without repeating the fixed calculation policy', async () => {
     globalThis.fetch = (async (input) => {
       const url = String(input);
       if (url.endsWith('/inventory/warehouses')) {
@@ -45,7 +45,7 @@ describe('WarehouseSalesRulePanel', () => {
       if (url.endsWith('/warehouse-sales-rules')) {
         return jsonResponse({
           data: [
-            { id: 'WSR-AH-1', warehouseId: 'WH-AH-CZ', warehouseName: '安徽滁州润佳仓', templateType: 'runjia_chuzhou', amountField: '货品成交总价', amountGranularity: 'line', effectiveFrom: '2026-07-01', version: 1, status: 'active' },
+            { id: 'WSR-AH-1', warehouseId: 'WH-AH-CZ', warehouseName: '安徽滁州润佳仓', templateType: 'runjia_chuzhou', amountField: '货品成交总价', amountGranularity: 'package', effectiveFrom: '2026-07-01', version: 1, status: 'active' },
             { id: 'WSR-HN-1', warehouseId: 'WH-HN-CZ', warehouseName: '湖南郴州景发仓', templateType: 'jingfa_chenzhou', amountField: '买家实付', amountGranularity: 'package', effectiveFrom: '2026-07-01', version: 1, status: 'active' }
           ]
         });
@@ -58,13 +58,12 @@ describe('WarehouseSalesRulePanel', () => {
     const region = await screen.findByRole('region', { name: '仓库销售额字段规则' });
     expect(within(region).getByText('安徽滁州润佳仓')).toBeInTheDocument();
     expect(within(region).getByText('货品成交总价')).toBeInTheDocument();
-    expect(within(region).getByText('货品行金额')).toBeInTheDocument();
     expect(within(region).getByText('湖南郴州景发仓')).toBeInTheDocument();
     expect(within(region).getByText('买家实付')).toBeInTheDocument();
-    expect(within(region).getByText('包裹金额')).toBeInTheDocument();
+    expect(within(region).queryByText('金额粒度')).not.toBeInTheDocument();
   });
 
-  it('creates an allowlisted rule through warehouse, field, and granularity selectors', async () => {
+  it('creates an allowlisted rule without a calculation-policy selector', async () => {
     const calls: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
     globalThis.fetch = (async (input, init) => {
       const url = String(input);
@@ -108,8 +107,7 @@ describe('WarehouseSalesRulePanel', () => {
     fireEvent.click(screen.getByRole('option', { name: '湖南郴州景发出库模板' }));
     fireEvent.click(screen.getByRole('combobox', { name: '销售额字段' }));
     fireEvent.click(screen.getByRole('option', { name: '买家实付' }));
-    fireEvent.click(screen.getByRole('combobox', { name: '金额粒度' }));
-    fireEvent.click(screen.getByRole('option', { name: '包裹金额' }));
+    expect(screen.queryByRole('combobox', { name: '金额粒度' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '保存仓库规则' }));
 
     await waitFor(() =>
@@ -120,7 +118,6 @@ describe('WarehouseSalesRulePanel', () => {
           warehouseId: 'WH-HN-CZ',
           templateType: 'jingfa_chenzhou',
           amountField: '买家实付',
-          amountGranularity: 'package',
           status: 'active'
         })
       })

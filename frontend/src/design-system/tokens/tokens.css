@@ -177,6 +177,10 @@
   --space-12: 64px;
   --space-16: 96px;
 
+  --control-height: 34px;
+  --control-menu-item-height: var(--space-8);
+  --control-touch-height: 44px;
+
   --radius-none: 0px;
   --radius-xs: 4px;
   --radius-sm: 12px;
@@ -196,12 +200,12 @@
   --shadow-nav-current: 0 8px 20px rgba(4, 10, 16, 0.20);
   --shadow-focus: 0 0 0 3px rgba(200, 37, 28, 0.24);
 
-  --table-density-comfortable-row-height: 52px;
-  --table-density-comfortable-cell-padding-y: 14px;
+  --table-density-comfortable-row-height: 44px;
+  --table-density-comfortable-cell-padding-y: 10px;
   --table-density-comfortable-cell-padding-x: 14px;
   --table-density-comfortable-font-size: 14px;
-  --table-density-standard-row-height: 40px;
-  --table-density-standard-cell-padding-y: 10px;
+  --table-density-standard-row-height: 36px;
+  --table-density-standard-cell-padding-y: 8px;
   --table-density-standard-cell-padding-x: 10px;
   --table-density-standard-font-size: 13px;
   --table-density-compact-row-height: 32px;
@@ -437,11 +441,15 @@
 }
 
 :root[data-density='compact'] {
-  --table-density-standard-row-height: 34px;
-  --table-density-standard-cell-padding-y: 7px;
+  --control-height: 30px;
+  --control-menu-item-height: 30px;
+  --table-density-standard-row-height: 32px;
+  --table-density-standard-cell-padding-y: 6px;
 }
 
 :root[data-density='comfortable'] {
-  --table-density-standard-row-height: 46px;
-  --table-density-standard-cell-padding-y: 13px;
+  --control-height: var(--space-9);
+  --control-menu-item-height: var(--space-9);
+  --table-density-standard-row-height: 44px;
+  --table-density-standard-cell-padding-y: 10px;
 }

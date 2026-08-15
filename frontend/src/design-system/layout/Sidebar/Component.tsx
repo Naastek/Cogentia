@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Boxes, ChevronRight, Laptop, LockKeyhole, LogOut, Moon, SidebarClose, SidebarOpen, Sun } from 'lucide-react';
+import { ArrowLeftRight, Boxes, ChevronRight, Laptop, LockKeyhole, LogOut, Moon, SidebarClose, SidebarOpen, Sun, X } from 'lucide-react';
 import {
   type CSSProperties,
   type FocusEvent,
@@ -84,6 +84,7 @@ export function Sidebar({
   activeCenter = 'workbench',
   activePage,
   collapsed = false,
+  variant = 'desktop',
   permissions,
   user = { name: '未登录用户', role: '未认证' },
   width,
@@ -611,14 +612,14 @@ export function Sidebar({
 
   return (
     <>
-      <aside className="ds-sidebar" data-collapsed={collapsed} ref={sidebarRef} style={sidebarStyle}>
+      <aside className="ds-sidebar" data-collapsed={collapsed} data-variant={variant} ref={sidebarRef} style={sidebarStyle}>
         <div className="ds-sidebar__brand">
           <div className="ds-sidebar__brand-identity">
             <img alt={collapsed ? 'Cogentia' : ''} className="ds-sidebar__logo" src={cogentiaLogo} />
             {!collapsed ? <strong>Cogentia</strong> : null}
           </div>
-          <button aria-label={collapsed ? '展开侧边栏' : '折叠侧边栏'} className="ds-sidebar__collapse" onClick={onToggleCollapsed} type="button">
-            {collapsed ? <SidebarOpen aria-hidden strokeWidth={1.5} /> : <SidebarClose aria-hidden strokeWidth={1.5} />}
+          <button aria-label={variant === 'mobile' ? '关闭主导航' : collapsed ? '展开侧边栏' : '折叠侧边栏'} className="ds-sidebar__collapse" onClick={onToggleCollapsed} type="button">
+            {variant === 'mobile' ? <X aria-hidden strokeWidth={1.75} /> : collapsed ? <SidebarOpen aria-hidden strokeWidth={1.5} /> : <SidebarClose aria-hidden strokeWidth={1.5} />}
           </button>
         </div>
         <nav aria-label="主导航" className={navScrolling ? 'ds-nav ds-scrollarea ds-nav--scrolling' : 'ds-nav ds-scrollarea'} onScroll={handleNavScroll}>
@@ -660,7 +661,7 @@ export function Sidebar({
             ) : null}
           </div>
         </div>
-        {onResize && width && (!collapsed || onToggleCollapsed) ? (
+        {variant === 'desktop' && onResize && width && (!collapsed || onToggleCollapsed) ? (
           <div
             aria-label={collapsed ? '拖动展开侧边栏' : '调整侧边栏宽度'}
             aria-orientation="vertical"

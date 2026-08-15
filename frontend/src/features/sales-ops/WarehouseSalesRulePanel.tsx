@@ -9,7 +9,6 @@ import {
   createWarehouseSalesRule,
   listWarehouseSalesRules,
   updateWarehouseSalesRule,
-  type WarehouseSalesAmountGranularity,
   type WarehouseSalesRuleRecord
 } from '../../api/services/platformShops';
 import './DataImportSettingsPage.css';
@@ -18,7 +17,6 @@ type RuleForm = {
   warehouseId: string;
   templateType: string;
   amountField: string;
-  amountGranularity: WarehouseSalesAmountGranularity;
   effectiveFrom: string;
 };
 
@@ -37,11 +35,7 @@ function today() {
 }
 
 function initialForm(): RuleForm {
-  return { warehouseId: '', templateType: 'runjia_chuzhou', amountField: '货品成交总价', amountGranularity: 'line', effectiveFrom: today() };
-}
-
-function granularityLabel(value: WarehouseSalesAmountGranularity) {
-  return value === 'package' ? '包裹金额' : '货品行金额';
+  return { warehouseId: '', templateType: 'runjia_chuzhou', amountField: '货品成交总价', effectiveFrom: today() };
 }
 
 function templateLabel(value: string) {
@@ -86,7 +80,6 @@ export function WarehouseSalesRulePanel({ futureWriteApis = false }: { futureWri
         ...rule,
         warehouseName: rule.warehouseName || warehouses.find((warehouse) => warehouse.id === rule.warehouseId)?.name || rule.warehouseId,
         templateLabel: templateLabel(rule.templateType),
-        granularityLabel: granularityLabel(rule.amountGranularity),
         versionLabel: `V${rule.version}`,
         actions: ''
       })),
@@ -97,7 +90,6 @@ export function WarehouseSalesRulePanel({ futureWriteApis = false }: { futureWri
     { key: 'warehouseName', title: '仓库', sortable: true },
     { key: 'templateLabel', title: '导入模板', sortable: true },
     { key: 'amountField', title: '销售额字段', sortable: true },
-    { key: 'granularityLabel', title: '金额粒度', sortable: true },
     { key: 'effectiveFrom', title: '生效日期', sortable: true, width: 120 },
     { key: 'versionLabel', title: '版本', width: 80 },
     {
@@ -174,7 +166,7 @@ export function WarehouseSalesRulePanel({ futureWriteApis = false }: { futureWri
       <div className="data-import-settings-page__section-header">
         <div>
           <h2>仓库销售额字段规则</h2>
-          <p className="ds-value ds-value--muted">按仓库和导入模板选择允许的金额列；包裹金额按订单与快递单去重，不自动分摊到货品。</p>
+          <p className="ds-value ds-value--muted">按仓库和导入模板选择允许的销售额字段。</p>
         </div>
         {canManage && futureWriteApis ? (
           <Button disabled={editing || saving} onClick={() => setEditing(true)} variant="primary">新增仓库规则</Button>
@@ -214,15 +206,6 @@ export function WarehouseSalesRulePanel({ futureWriteApis = false }: { futureWri
             />
           </label>
           <label className="core-page__write-field">
-            <span>金额粒度</span>
-            <Select
-              ariaLabel="金额粒度"
-              onValueChange={(amountGranularity) => setForm((current) => ({ ...current, amountGranularity: amountGranularity as WarehouseSalesAmountGranularity }))}
-              options={[{ label: '货品行金额', value: 'line' }, { label: '包裹金额', value: 'package' }]}
-              value={form.amountGranularity}
-            />
-          </label>
-          <label className="core-page__write-field">
             <span>生效日期</span>
             <DatePicker ariaLabel="生效日期" onValueChange={(value) => setForm((current) => ({ ...current, effectiveFrom: value }))} value={form.effectiveFrom} />
           </label>
@@ -242,7 +225,7 @@ export function WarehouseSalesRulePanel({ futureWriteApis = false }: { futureWri
         <DataTable
           columns={columns}
           density="compact"
-          emptyState={{ title: '尚未配置仓库销售额字段规则', description: '新增规则后，自营店铺销售额会按所选字段和金额粒度计算。' }}
+          emptyState={{ title: '尚未配置仓库销售额字段规则', description: '新增规则后，自营店铺销售额会按所选字段计算。' }}
           preferenceKey="sales-ops.warehouse-sales-rules"
           rowKey="id"
           rows={rows}

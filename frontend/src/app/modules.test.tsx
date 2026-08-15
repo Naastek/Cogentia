@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { AppNavigationProvider, AppShell } from '../design-system/layout/AppShell';
 import { setRuntimeUser } from '../lib/permission';
 import {
@@ -323,8 +323,26 @@ describe('AppShell layout contract', () => {
     const styles = readFileSync(`${process.cwd()}/src/design-system/styles.css`, 'utf8');
 
     expect(styles).toMatch(
-      /@media \(max-width: 720px\)[\s\S]*\.ds-app-shell\s*{[^}]*grid-template-columns:\s*1fr;[^}]*grid-template-rows:\s*1fr;/
+      /@media \(max-width: 720px\)[\s\S]*\.ds-app-shell\s*{[^}]*grid-template-columns:\s*1fr;[^}]*grid-template-rows:\s*auto minmax\(0, 1fr\);/
     );
     expect(styles).not.toContain('.ds-app-shell--with-topbar');
+  });
+
+  it('opens a labelled mobile navigation drawer and closes it after navigation', () => {
+    const onNavigate = vi.fn();
+    render(
+      <AppShell activeCenter="workbench" activePage="workbench" navModel={appNavCenters} onNavigate={onNavigate} permissions={['dashboard.view']}>
+        <div>content</div>
+      </AppShell>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '打开主导航' }));
+    const drawer = screen.getByRole('dialog', { name: '主导航' });
+    expect(drawer).toHaveAttribute('data-side', 'left');
+    expect(within(drawer).getByRole('complementary')).toHaveAttribute('data-variant', 'mobile');
+
+    fireEvent.click(within(drawer).getByRole('link', { name: '仪表盘' }));
+    expect(onNavigate).toHaveBeenCalledWith('/workbench');
+    expect(screen.getByRole('dialog', { name: '主导航' })).toHaveAttribute('data-state', 'closing');
   });
 });
