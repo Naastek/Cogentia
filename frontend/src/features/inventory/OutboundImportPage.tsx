@@ -944,34 +944,29 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
 
   async function runPreview() {
     if (!importRangeComplete) {
-      setMessage('请先选择完整的导入日期范围。');
       notification.warning('请先选择完整的导入日期范围。', { dedupeKey: 'outbound-import-range-required' });
       return;
     }
     if (!warehouseId) {
-      setMessage('请先选择导入仓库。');
       notification.warning('请先选择导入仓库。', { dedupeKey: 'outbound-import-warehouse-required' });
       return;
     }
     if (!sourceFilename || !sourceFile) {
-      setMessage('请先选择仓库出库 xlsx 文件。');
       notification.warning('请先选择仓库出库 xlsx 文件。', { dedupeKey: 'outbound-import-file-required' });
       return;
     }
     if (!regionMappingComplete) {
-      setMessage('请匹配合并地域列，或分别匹配省、市、区列。');
       notification.warning('请完成收货地域匹配。', { dedupeKey: 'outbound-import-region-mapping-required' });
       return;
     }
     if (!fields.salesAmount) {
-      setMessage('请为系统字段“销售金额”选择来源列。');
       notification.warning('请完成销售金额匹配。', { dedupeKey: 'outbound-import-amount-mapping-required' });
       return;
     }
     setLoading(true);
     const revision = requestRevision.current + 1;
     requestRevision.current = revision;
-    setMessage('正在上传并检查原始文件；检查不会写入正式出库记录。');
+    setMessage(null);
     previewOperationRef.current?.operation.dismiss();
     const operation = beginAppOperation('正在上传并检查出库文件', { dedupeKey: 'outbound-import-preview' });
     previewOperationRef.current = { revision, operation };
@@ -999,7 +994,6 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       }
       setPreview(response.data);
       setPreviewOpen(response.data.confirmable);
-      setMessage(response.data.confirmable ? '检查通过，可打开确认窗口确认导入。' : `发现待处理问题，先解决 ${unresolvedCount(response.data)} 个问题。`);
       operation.update({
         durationMs: response.data.confirmable ? undefined : 6_000,
         message: response.data.confirmable ? '检查通过，可打开确认窗口确认导入。' : `发现待处理问题，先解决 ${unresolvedCount(response.data)} 个问题。`,
@@ -1022,7 +1016,6 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       const errorMessage = getApiErrorMessage(error, '出库导入检查失败，请检查文件名、权限或模板。');
       setPreview(null);
       setPreviewOpen(false);
-      setMessage(errorMessage);
       operation.dismiss();
       if (previewOperationRef.current?.revision === revision) {
         previewOperationRef.current = null;
@@ -1035,12 +1028,11 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
 
   async function runConfirm(confirmedPendingGoodsCodes: string[], confirmMonthlyOverwrite: boolean, confirmRemarkDeletionCount?: number) {
     if (!preview?.confirmable) {
-      setMessage(preview ? `先解决 ${unresolvedCount(preview)} 个未匹配。` : '请先检查文件并完成检查。');
       notification.warning(preview ? `先解决 ${unresolvedCount(preview)} 个未匹配。` : '请先检查文件并完成检查。', { dedupeKey: 'outbound-import-confirm-blocked' });
       return;
     }
     setConfirming(true);
-    setMessage('正在确认出库导入...');
+    setMessage(null);
     const operation = beginAppOperation('正在确认出库导入', { dedupeKey: 'outbound-import-confirm' });
     let confirmedPreview: OutboundImportPreview | null = null;
     try {
@@ -1051,7 +1043,6 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       const completedMessage = incremental
         ? `增量导入完成：新增 ${response.data.insertedRows ?? 0} 行，更新 ${response.data.updatedRows ?? 0} 行，未变化 ${response.data.unchangedRows ?? 0} 行，归档已移除明细 ${response.data.supersededRows ?? 0} 行；${receipt.title}。`
         : `出库导入完成：写入 ${response.data.insertedRows ?? 0} 行，覆盖当前有效数据 ${response.data.overwriteImpact.totalRows} 行，清理旧明细 ${response.data.removedRows ?? 0} 行、旧批次 ${response.data.replacedBatchCount ?? 0} 个；${receipt.title}。`;
-      setMessage(completedMessage);
       operation.update({ message: completedMessage, tone: 'success' });
       confirmedPreview = response.data;
     } catch (error) {
@@ -1070,7 +1061,6 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         return;
       }
       const errorMessage = getApiErrorMessage(error, '确认导入失败，请检查批次状态或锁账状态。');
-      setMessage(errorMessage);
       operation.dismiss();
       notifyApiError(error, errorMessage, { dedupeKey: 'outbound-import-confirm' });
     } finally {

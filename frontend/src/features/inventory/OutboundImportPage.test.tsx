@@ -154,6 +154,7 @@ function installOutboundImportFetch(
     warehouseCodePreview?: WarehouseCodePreviewFactory;
     inspection?: Record<string, unknown>;
     inspectionResponse?: Promise<Response>;
+    confirmResponse?: Promise<Response>;
     confirmResponses?: Array<{ status: number; payload: unknown }>;
     templateFields?: Record<string, string>;
   } = {}
@@ -253,6 +254,7 @@ function installOutboundImportFetch(
     }
 
     if (url.endsWith('/outbound-import/confirm')) {
+      if (options.confirmResponse) return options.confirmResponse;
       const configured = options.confirmResponses?.shift();
       if (configured) return jsonResponse(configured.payload, configured.status);
       return jsonResponse({
@@ -1255,7 +1257,9 @@ describe('OutboundImportPage', () => {
   });
 
   it('confirms a fully matched preview through the formal confirm endpoint', async () => {
-    const calls = installOutboundImportFetch([confirmablePreview()]);
+    let resolveConfirm!: (response: Response) => void;
+    const confirmResponse = new Promise<Response>((resolve) => { resolveConfirm = resolve; });
+    const calls = installOutboundImportFetch([confirmablePreview()], { confirmResponse });
 
     render(<OutboundImportPage />);
     await fillBatchContext();
@@ -1263,18 +1267,40 @@ describe('OutboundImportPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
 
     const confirmButton = await screen.findByRole('button', { name: '确认导入' });
+    await waitFor(() => expect(getNotifications().filter((notice) =>
+      notice.open && notice.message === '检查通过，可打开确认窗口确认导入。'
+    )).toHaveLength(1));
     expect(confirmButton).not.toBeDisabled();
     fireEvent.click(confirmButton);
 
-    await waitFor(() =>
+    await waitFor(() => {
       expect(calls).toContainEqual({
         method: 'POST',
         url: 'http://127.0.0.1:8787/api/outbound-import/confirm',
         contentType: 'application/json',
         body: { batchId: 'OBI-PREVIEW-01', confirmedPendingGoodsCodes: [] }
+      });
+      expect(getNotifications().filter((notice) =>
+        notice.open && notice.tone === 'loading' && notice.message === '正在确认出库导入'
+      )).toHaveLength(1);
+    });
+    resolveConfirm(jsonResponse({
+      data: previewPayload({
+        confirmable: false,
+        status: 'confirmed',
+        unmatchedSkuCodes: [],
+        unmatchedShops: [],
+        matched: { rows: 8, skuCodes: 8, shops: 8 },
+        insertedRows: 8,
+        supersededRows: 4,
+        removedRows: 6,
+        replacedBatchCount: 2
       })
-    );
+    }));
     await expectFloatingNotification('增量导入完成：新增 8 行，更新 0 行，未变化 0 行，归档已移除明细 4 行');
+    expect(getNotifications().filter((notice) =>
+      notice.open && String(notice.message).startsWith('增量导入完成：新增 8 行，更新 0 行，未变化 0 行，归档已移除明细 4 行')
+    )).toHaveLength(1);
     expect(getNotifications()).toEqual(expect.arrayContaining([expect.objectContaining({ dedupeKey: 'outbound-import-confirm', tone: 'success' })]));
   });
 
