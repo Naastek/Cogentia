@@ -684,4 +684,32 @@ describe('import template API', () => {
       salesAmount: '货品成交总价'
     });
   });
+
+  it('upgrades untouched foundation outbound bindings while preserving operator-selected versions', async () => {
+    const app = await appForTest();
+    const database = app.locals.stagingDatabase as StagingDatabase;
+    await database.query(
+      `UPDATE warehouse_import_template_bindings
+       SET template_id = 'IT-OUTBOUND-RUNJIA-V1', binding_version = 1, updated_by = '系统初始化'
+       WHERE warehouse_id = 'WH-AH-CZ' AND import_kind = 'outbound'`
+    );
+    await database.query(
+      `UPDATE warehouse_import_template_bindings
+       SET template_id = 'IT-OUTBOUND-JINGFA-V1', binding_version = 3, updated_by = '测试管理员'
+       WHERE warehouse_id = 'WH-HN-CZ' AND import_kind = 'outbound'`
+    );
+
+    await seedStagingDatabase(database);
+
+    const bindings = (await database.query<{ warehouse_id: string; template_id: string; binding_version: number; updated_by: string }>(
+      `SELECT warehouse_id, template_id, binding_version, updated_by
+       FROM warehouse_import_template_bindings
+       WHERE warehouse_id IN ('WH-AH-CZ', 'WH-HN-CZ') AND import_kind = 'outbound'
+       ORDER BY warehouse_id`
+    )).rows;
+    expect(bindings).toEqual([
+      { warehouse_id: 'WH-AH-CZ', template_id: 'IT-OUTBOUND-RUNJIA-V2', binding_version: 2, updated_by: '系统升级' },
+      { warehouse_id: 'WH-HN-CZ', template_id: 'IT-OUTBOUND-JINGFA-V1', binding_version: 3, updated_by: '测试管理员' }
+    ]);
+  });
 });

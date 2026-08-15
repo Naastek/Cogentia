@@ -153,6 +153,24 @@ async function seedImportTemplates(db: PostgresExecutor) {
       [warehouseId, kind, templateId]
     );
   }
+  for (const [warehouseId, previousTemplateId, templateId] of [
+    ['WH-AH-CZ', 'IT-OUTBOUND-RUNJIA-V1', 'IT-OUTBOUND-RUNJIA-V2'],
+    ['WH-HN-CZ', 'IT-OUTBOUND-JINGFA-V1', 'IT-OUTBOUND-JINGFA-V2']
+  ] as const) {
+    await db.query(
+      `UPDATE warehouse_import_template_bindings
+       SET template_id = $3,
+           binding_version = binding_version + 1,
+           updated_by = '系统升级',
+           updated_at = CURRENT_TIMESTAMP
+       WHERE warehouse_id = $1
+         AND import_kind = 'outbound'
+         AND template_id = $2
+         AND binding_version = 1
+         AND updated_by = '系统初始化'`,
+      [warehouseId, previousTemplateId, templateId]
+    );
+  }
 }
 
 async function seedWarehouseMasterData(db: PostgresExecutor) {

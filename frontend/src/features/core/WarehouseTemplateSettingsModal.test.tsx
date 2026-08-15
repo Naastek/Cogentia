@@ -68,6 +68,7 @@ describe('WarehouseTemplateSettingsModal', () => {
           sourceFilename: '润佳库存表头.csv',
           sheetName: 'CSV',
           headerRow: 1,
+          columns: ['货品编号', '货品名称', '库存', '可用库存'],
           fields: { goodsCode: '货品编号', goodsName: '货品名称', quantity: '库存' }
         }
       }
@@ -80,8 +81,34 @@ describe('WarehouseTemplateSettingsModal', () => {
     expect(screen.getByRole('region', { name: '当前字段匹配' })).toHaveTextContent('货品名称货品名称');
     expect(screen.getByRole('region', { name: '当前字段匹配' })).toHaveTextContent('库存数量库存');
 
-    fireEvent.click(screen.getByRole('button', { name: '更新模板' }));
+    fireEvent.click(screen.getByRole('button', { name: '编辑模板内容' }));
     expect(dialog).toHaveClass('ds-overlay-surface--modal-workspace');
+    expect(importTemplateMocks.inspect).not.toHaveBeenCalled();
+    expect(screen.getByRole('textbox', { name: '模板名称' })).toHaveValue('润佳库存表头');
+    expect(screen.getByRole('combobox', { name: '库存数量对应的表格列' })).toHaveValue('库存');
+    expect(screen.getByRole('button', { name: '保存为 V3' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('combobox', { name: '库存数量对应的表格列' }));
+    fireEvent.click(await screen.findByRole('option', { name: '可用库存' }));
+    expect(screen.getByRole('button', { name: '保存为 V3' })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('combobox', { name: '库存数量对应的表格列' }));
+    fireEvent.click(await screen.findByRole('option', { name: '库存' }));
+    expect(screen.getByRole('button', { name: '保存为 V3' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('combobox', { name: '库存数量对应的表格列' }));
+    fireEvent.click(await screen.findByRole('option', { name: '可用库存' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '保存为 V3' }));
+    await waitFor(() => expect(importTemplateMocks.update).toHaveBeenCalledWith('WH-RJ', 'inventory', {
+      expectedBindingVersion: 2,
+      name: '润佳库存表头',
+      sourceFilename: '润佳库存表头.csv',
+      sheetName: 'CSV',
+      headerRow: 1,
+      columns: ['货品编号', '货品名称', '库存', '可用库存'],
+      fields: { goodsCode: '货品编号', goodsName: '货品名称', quantity: '可用库存' }
+    }));
   });
 
   it('groups key mappings with system-order or CK compatibility and keeps optional fields collapsed', async () => {

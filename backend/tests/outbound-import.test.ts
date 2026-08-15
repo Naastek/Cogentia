@@ -808,7 +808,7 @@ describe('warehouse outbound import stage 1 backend', () => {
             .send({ batchId: first.body.data.batchId }).expect(200);
 
         const replacementRows = [
-            { ...base, rowNo: 1, sourceDocumentNo: 'CK-NEW', sourceSubOrderNo: 'SUB-NEW', orderNo: 'ORDER-NEW', expressNo: 'EXP-NEW', shippedAt: '2026-06-08', quantity: 9 }
+            { ...base, rowNo: 1, systemOrderNo: 'SYSTEM-REPLACE', sourceDocumentNo: 'CK-NEW', sourceSubOrderNo: 'SUB-NEW', orderNo: 'ORDER-NEW', expressNo: 'EXP-NEW', shippedAt: '2026-06-08', quantity: 9 }
         ];
         const replacement = await request(app).post('/api/outbound-import/preview').set('Authorization', `Bearer ${token}`)
             .send({ source_filename: '润佳-replacement.xlsx', settlementMonth: '2026-06', writeMode: 'replace_month', rows: replacementRows }).expect(201);
@@ -818,8 +818,29 @@ describe('warehouse outbound import stage 1 backend', () => {
             .expect((response) => expect(response.body.error.code).toBe('OUTBOUND_IMPORT_REPLACE_CONFIRMATION_REQUIRED'));
         await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
             .send({ batchId: replacement.body.data.batchId, confirmMonthlyOverwrite: true }).expect(200);
-        expect(await db.prepare("SELECT order_no, quantity FROM warehouse_outbound_lines WHERE status = 'active' ORDER BY order_no").all()).toEqual([
-            { order_no: 'ORDER-NEW', quantity: 9 }
+        expect(await db.prepare(`SELECT order_no, quantity, system_order_no, normalized_system_order_no,
+            source_sub_order_no, normalized_source_sub_order_no, normalized_source_sku_code
+          FROM warehouse_outbound_lines WHERE status = 'active' ORDER BY order_no`).all()).toEqual([
+            {
+                order_no: 'ORDER-NEW', quantity: 9,
+                system_order_no: 'SYSTEM-REPLACE', normalized_system_order_no: 'system-replace',
+                source_sub_order_no: 'SUB-NEW', normalized_source_sub_order_no: 'sub-new',
+                normalized_source_sku_code: base.skuCode.toLocaleLowerCase()
+            }
+        ]);
+
+        const incremental = await request(app).post('/api/outbound-import/preview').set('Authorization', `Bearer ${token}`)
+            .send({
+                source_filename: '润佳-incremental-after-replacement.xlsx',
+                settlementMonth: '2026-06',
+                writeMode: 'incremental',
+                rows: [{ ...replacementRows[0], sourceDocumentNo: 'CK-LATER', quantity: 11 }]
+            }).expect(201);
+        const incrementalConfirmed = await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
+            .send({ batchId: incremental.body.data.batchId }).expect(200);
+        expect(incrementalConfirmed.body.data).toMatchObject({ insertedRows: 0, updatedRows: 1 });
+        expect(await db.prepare("SELECT source_document_no, quantity, status FROM warehouse_outbound_lines WHERE system_order_no = 'SYSTEM-REPLACE'").all()).toEqual([
+            { source_document_no: 'CK-LATER', quantity: 11, status: 'active' }
         ]);
     });
     it('asks before deleting manually maintained remarks during monthly replacement', async () => {

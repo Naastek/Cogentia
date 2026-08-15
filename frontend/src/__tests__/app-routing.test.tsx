@@ -2879,7 +2879,7 @@ describe('app routing', () => {
     expect(importSettingsDialog).not.toHaveClass('ds-overlay-surface--modal-workspace');
     expect(within(importSettingsDialog).getByLabelText('出库模板设置当前模板')).toHaveTextContent('润佳出库模板V1');
     expect(within(importSettingsDialog).queryByRole('combobox', { name: /默认模板/ })).not.toBeInTheDocument();
-    expect(within(importSettingsDialog).getByRole('button', { name: '更新模板' })).toBeInTheDocument();
+    expect(within(importSettingsDialog).getByRole('button', { name: '编辑模板内容' })).toBeInTheDocument();
     fireEvent.click(within(importSettingsDialog).getByRole('button', { name: '关闭' }));
 
     fireEvent.click(getTableRowByText('滁州润佳'));
@@ -2887,7 +2887,7 @@ describe('app routing', () => {
     const inventorySettingsDialog = await screen.findByRole('dialog', { name: '滁州润佳 · 库存模板设置' });
     expect(within(inventorySettingsDialog).getByLabelText('库存模板设置当前模板')).toHaveTextContent('标准库存模板V1');
     expect(within(inventorySettingsDialog).queryByRole('combobox', { name: /默认模板/ })).not.toBeInTheDocument();
-    expect(within(inventorySettingsDialog).getByRole('button', { name: '更新模板' })).toBeInTheDocument();
+    expect(within(inventorySettingsDialog).getByRole('button', { name: '编辑模板内容' })).toBeInTheDocument();
     fireEvent.click(within(inventorySettingsDialog).getByRole('button', { name: '关闭' }));
 
     fireEvent.click(screen.getByRole('button', { name: '新增仓库' }));

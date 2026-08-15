@@ -55,6 +55,12 @@ const amountGranularityOptions = [
   { label: '同一订单/包裹只计算一次', value: 'package' }
 ];
 
+function comparableFields(fields: Record<string, string>) {
+  return Object.entries(fields)
+    .filter(([, value]) => Boolean(value))
+    .sort(([left], [right]) => left.localeCompare(right));
+}
+
 function titleForKind(kind: ImportTemplateKind) {
   return kind === 'inventory' ? '库存模板设置' : '出库模板设置';
 }
@@ -134,6 +140,17 @@ export function WarehouseTemplateSettingsModal({
     }
     return rows;
   }, [binding, definitions, kind]);
+  const hasDraftChanges = useMemo(() => {
+    if (!binding || !inspection || !selectedHeader) return !binding;
+    const current = binding.template;
+    return templateName.trim() !== current.name
+      || inspection.sourceFilename !== current.sourceFilename
+      || sheetName !== current.sheetName
+      || selectedHeader.rowNo !== current.headerRow
+      || JSON.stringify(selectedHeader.columns) !== JSON.stringify(current.columns)
+      || JSON.stringify(comparableFields(effectiveFields)) !== JSON.stringify(comparableFields(current.fields))
+      || (kind === 'outbound' ? amountGranularity : '') !== (current.amountGranularity ?? '');
+  }, [amountGranularity, binding, effectiveFields, inspection, kind, selectedHeader, sheetName, templateName]);
 
   useEffect(() => {
     if (!warehouse) return;
@@ -183,6 +200,42 @@ export function WarehouseTemplateSettingsModal({
     setRegionMode('combined');
     setShowOptionalFields(false);
     setPersistentNotice(null);
+  }
+
+  function startEditing() {
+    setCreating(true);
+    setPersistentNotice(null);
+    if (!binding) {
+      resetDraft();
+      setCreating(true);
+      return;
+    }
+    const template = binding.template;
+    const currentFields = { ...template.fields };
+    const currentColumns = template.columns?.length
+      ? template.columns
+      : Array.from(new Set(Object.values(currentFields).filter(Boolean)));
+    setInspection({
+      sourceFilename: template.sourceFilename,
+      fingerprint: '',
+      containsData: false,
+      sheets: [{
+        name: template.sheetName,
+        headerCandidates: [{
+          rowNo: template.headerRow,
+          columns: currentColumns,
+          recommendedFields: currentFields,
+          ...(template.amountGranularity ? { recommendedAmountGranularity: template.amountGranularity } : {})
+        }]
+      }]
+    });
+    setSheetName(template.sheetName);
+    setHeaderRow(template.headerRow);
+    setTemplateName(template.name);
+    setFields(currentFields);
+    setAmountGranularity(template.amountGranularity ?? '');
+    setRegionMode(currentFields.shippingProvince || currentFields.shippingCity || currentFields.shippingDistrict ? 'structured' : 'combined');
+    setShowOptionalFields(optionalOutboundFields.some((field) => Boolean(currentFields[field.key])));
   }
 
   function applyCandidate(nextInspection: ImportTemplateInspection, nextSheetName: string, nextHeaderRow: number) {
@@ -315,13 +368,13 @@ export function WarehouseTemplateSettingsModal({
                 </div>
               </section> : null}
               <div className="core-page__template-actions">
-                <Button disabled={!canManage || saving} onClick={() => { setCreating((current) => !current); resetDraft(); }} variant="secondary">{creating ? '取消更新' : binding ? '更新模板' : '上传模板'}</Button>
+                <Button disabled={!canManage || saving} onClick={creating ? () => { setCreating(false); resetDraft(); } : startEditing} variant="secondary">{creating ? '取消编辑' : binding ? '编辑模板内容' : '上传模板'}</Button>
               </div>
             </section>
             {creating ? <section className="core-page__template-section">
-              <div className="core-page__template-section-header"><h3>{binding ? '更新当前模板' : '设置当前模板'}</h3></div>
+              <div className="core-page__template-section-header"><h3>{binding ? '编辑当前模板' : '设置当前模板'}</h3>{binding ? <span>保存后生成 V{binding.template.version + 1}，当前版本保留</span> : null}</div>
               <input accept={kind === 'inventory' ? '.csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'} aria-label={`上传${titleForKind(kind)}空模板`} className="core-page__file-input" onChange={(event) => { const file = event.target.files?.[0]; if (file) void inspectFile(file); event.target.value = ''; }} ref={fileRef} type="file" />
-              <Button leadingIcon={<FileUp aria-hidden size={16} />} loading={saving && !inspection} loadingLabel="正在读取" onClick={() => fileRef.current?.click()} variant="secondary">选择空模板</Button>
+              <Button leadingIcon={<FileUp aria-hidden size={16} />} loading={saving && !inspection} loadingLabel="正在读取" onClick={() => fileRef.current?.click()} variant="secondary">{binding ? '更换空模板' : '选择空模板'}</Button>
               {inspection && selectedHeader ? <div className="core-page__template-meta-grid">
                 <label className="core-page__write-field"><span>模板名称</span><input aria-label="模板名称" className="ds-input" onChange={(event) => setTemplateName(event.target.value)} value={templateName} /></label>
                 <label className="core-page__write-field"><span>工作表</span><Select ariaLabel="模板工作表" onValueChange={(value) => { const candidate = inspection.sheets.find((sheet) => sheet.name === value)?.headerCandidates[0]; if (candidate) applyCandidate(inspection, value, candidate.rowNo); }} options={inspection.sheets.filter((sheet) => sheet.headerCandidates.length > 0).map((sheet) => ({ label: sheet.name, value: sheet.name }))} value={sheetName} /></label>
@@ -353,7 +406,7 @@ export function WarehouseTemplateSettingsModal({
                 </div>
               </> : null}
               {createValidation ? <FeedbackNotice tone="warning">{createValidation}</FeedbackNotice> : null}
-              <div className="core-page__template-actions"><Button disabled={Boolean(createValidation)} loading={saving} loadingLabel="正在更新" onClick={() => void saveTemplate()} variant="primary">{binding ? '更新当前模板' : '设置当前模板'}</Button></div>
+              <div className="core-page__template-actions"><Button disabled={Boolean(createValidation) || !hasDraftChanges} loading={saving} loadingLabel="正在保存" onClick={() => void saveTemplate()} variant="primary">{binding ? `保存为 V${binding.template.version + 1}` : '设置当前模板'}</Button></div>
             </section> : null}
           </div>
           <div className="core-page__modal-footer"><Button disabled={saving} onClick={onClose} variant="secondary">关闭</Button></div>

@@ -2522,12 +2522,24 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
             }
         }
         const insertStatement = db.database.prepare(`INSERT INTO warehouse_outbound_lines
-         (id, batch_id, warehouse_id, shop_id, sales_unit_id, raw_shop_name, source_sku_code, source_product_name,
+         (id, batch_id, warehouse_id, shop_id, sales_unit_id, raw_shop_name, source_sku_code, normalized_source_sku_code, source_product_name,
+          system_order_no, normalized_system_order_no, source_sub_order_no, normalized_source_sub_order_no,
+          source_document_no, normalized_source_document_no, source_line_key,
           quantity, outbound_date, paid_date, order_no, normalized_order_no, express_no, status, data_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`);
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`);
         if (!incrementalIdentity) {
             for (const row of rows) {
-                await insertStatement.run(lineId(), id, stored.warehouse_id, row.shopId, row.salesUnitId, row.shopName, row.skuCode, row.productName, row.quantity, row.outboundDate, row.paidDate, row.orderNo, normalizedOrderIdentity(row.orderNo), row.expressNo, json(outboundLineData(row)));
+                const hasBusinessIdentity = Boolean(row.systemOrderNo && row.sourceSubOrderNo);
+                await insertStatement.run(
+                    lineId(), id, stored.warehouse_id, row.shopId, row.salesUnitId, row.shopName,
+                    row.skuCode, hasBusinessIdentity ? normalizedOrderIdentity(row.skuCode) : null, row.productName,
+                    hasBusinessIdentity ? row.systemOrderNo : null, hasBusinessIdentity ? normalizedOrderIdentity(row.systemOrderNo) : null,
+                    hasBusinessIdentity ? row.sourceSubOrderNo : null, hasBusinessIdentity ? normalizedOrderIdentity(row.sourceSubOrderNo) : null,
+                    hasBusinessIdentity ? row.sourceDocumentNo : null, hasBusinessIdentity ? normalizedSourceDocumentIdentity(row.sourceDocumentNo) : null,
+                    hasBusinessIdentity ? row.sourceLineKey : null,
+                    row.quantity, row.outboundDate, row.paidDate, row.orderNo, normalizedOrderIdentity(row.orderNo),
+                    row.expressNo, json(outboundLineData(row))
+                );
                 insertedRows += 1;
             }
         }
