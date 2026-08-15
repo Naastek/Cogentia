@@ -25,7 +25,7 @@ import { confirmOutboundImport, getOutboundDashboardSummary, getOutboundImportBa
 import { createOutboundRemarkOption, listOutboundRemarkOptions, saveOutboundLineRemark } from './workflows/outboundReconciliation.js';
 import { listSalesRegionOptions } from './workflows/salesRegions.js';
 import { completeProductCreationRequest, createProductCreationRequest, deleteProductCreationRequest, listGoodsCorrectionTasks, listProductCreationRequests, rejectProductCreationRequest, saveGoodsCorrectionTask } from './workflows/masterDataCorrections.js';
-import { OUTBOUND_WORKBOOK_UPLOAD_LIMITS, inspectOutboundWorkbookBuffer, parseOutboundWorkbookBuffer, type OutboundWorkbookSelection } from './workflows/outboundXlsx.js';
+import { OUTBOUND_WORKBOOK_UPLOAD_LIMITS, inspectOutboundWorkbookBuffer, parseOutboundWorkbookBuffer, reconcileOutboundFieldMapping, type OutboundWorkbookSelection } from './workflows/outboundXlsx.js';
 import { bindWarehouseImportTemplate, createImportTemplate, getImportTemplate, getWarehouseImportTemplateBinding, ImportTemplateError, inspectImportTemplateFile, listImportTemplates, outboundSettingsFromTemplate, parseInventoryImportData, updateWarehouseImportTemplate, validateImportColumns, validateImportFieldMapping, validateWarehouseImportTemplateUsage } from './workflows/importTemplates.js';
 import { archiveDealerPriceVersion, checkDealerPriceImport, confirmDealerPriceImport, createDealerPriceVersion, DealerPriceError, listDealerPrices, parseDealerPriceWorkbookBuffer, type CreateDealerPriceInput, type DealerPriceRecord } from './workflows/salesData/dealerPrices.js';
 import { checkPlatformOrderImport, confirmPlatformOrderImport, getPlatformOrder, listPlatformOrderBatches, parsePlatformOrderWorkbookBuffer, PlatformOrderImportError } from './workflows/salesData/platformOrders.js';
@@ -4103,7 +4103,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             }
             const fallbackSheet = inspection.sheets.find((sheet) => sheet.name === importSettings?.sheetName) ?? inspection.sheets[0];
             const fallbackHeader = fallbackSheet?.headerCandidates[0];
-            const effectiveSelection: OutboundWorkbookSelection = selection.fields
+            const rawEffectiveSelection: OutboundWorkbookSelection = selection.fields
                 ? selection
                 : {
                     sheetName: fallbackSheet?.name,
@@ -4113,6 +4113,12 @@ export async function createApp(options: CreateAppOptions = {}) {
                         ...(importSettings?.fields ?? {})
                     }
                 };
+            const effectiveHeader = inspection.sheets
+                .find((sheet) => sheet.name === rawEffectiveSelection.sheetName)
+                ?.headerCandidates.find((candidate) => candidate.rowNo === rawEffectiveSelection.headerRow);
+            const effectiveSelection: OutboundWorkbookSelection = rawEffectiveSelection.fields && effectiveHeader
+                ? { ...rawEffectiveSelection, fields: reconcileOutboundFieldMapping(effectiveHeader.columns, rawEffectiveSelection.fields) }
+                : rawEffectiveSelection;
             if (!effectiveSelection.sheetName || !effectiveSelection.headerRow || !effectiveSelection.fields) {
                 sendError(response, 422, 'OUTBOUND_IMPORT_MAPPING_REQUIRED', '无法从工作簿识别完整字段映射，请读取工作簿后选择工作表、表头行和必填字段。');
                 return;

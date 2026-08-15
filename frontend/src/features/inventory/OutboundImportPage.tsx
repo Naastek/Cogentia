@@ -91,6 +91,26 @@ function identityMappingComplete(fields: Partial<Record<OutboundImportFieldKey, 
   return officialIdentityRequired ? Boolean(fields.systemOrderNo) : Boolean(fields.systemOrderNo || fields.sourceDocumentNo);
 }
 
+function reconcileRecognizedIdentityFields(
+  currentFields: Partial<Record<OutboundImportFieldKey, string>>,
+  recommendedFields: Partial<Record<OutboundImportFieldKey, string>>
+) {
+  const reconciled = { ...currentFields };
+  for (const key of sourceIdentityFieldKeys) {
+    if (recommendedFields[key]) reconciled[key] = recommendedFields[key];
+  }
+  const identityHeaders = new Set(sourceIdentityFieldKeys.map((key) => reconciled[key]).filter(Boolean));
+  for (const key of Object.keys(reconciled) as OutboundImportFieldKey[]) {
+    if (sourceIdentityFieldKeys.includes(key) || !identityHeaders.has(reconciled[key])) continue;
+    const replacement = recommendedFields[key];
+    const usedElsewhere = Object.entries(reconciled).some(([candidateKey, candidateHeader]) => (
+      candidateKey !== key && candidateHeader === replacement
+    ));
+    if (replacement && !usedElsewhere) reconciled[key] = replacement;
+  }
+  return reconciled;
+}
+
 
 const skuMappingColumns: Array<Column<SalesUnitWarehouseCodeMappingRecord>> = [
   { key: 'shippingCode', title: '货品编号', width: 180 },
@@ -837,7 +857,10 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
             sourceSubOrderNo: firstHeader.recommendedFields.sourceSubOrderNo
           }
         : {};
-      const nextFields: Partial<Record<OutboundImportFieldKey, string>> = { ...activeTemplate.fields, ...recognizedIdentityFields };
+      const nextFields = reconcileRecognizedIdentityFields(activeTemplate.fields, {
+        ...firstHeader?.recommendedFields,
+        ...recognizedIdentityFields
+      });
       setFields(nextFields);
       const nextSourceIdentityRequired = headerRequiresSourceIdentity(firstHeader?.columns);
       const nextRequiredComplete = importFieldDefinitions

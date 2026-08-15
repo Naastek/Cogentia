@@ -662,6 +662,13 @@ function templateForHeaders(headers: string[]) {
   return templateConfigs.find((template) => template.requiredHeaders.every((header) => headerSet.has(header)));
 }
 
+function identityTemplateForHeaders(headers: string[]) {
+  return templateConfigs.find((template) => (
+    headers.includes(template.mapping.systemOrderNo)
+    && headers.includes(template.mapping.sourceSubOrderNo)
+  ));
+}
+
 const aliases: Record<OutboundImportFieldKey, string[]> = {
   systemOrderNo: ['系统单号', '订单编号'],
   sourceDocumentNo: ['出库单编号', '推单单号', '出库单号', '仓库出库单号'],
@@ -703,7 +710,36 @@ function recommendedFields(headers: string[], importSettings?: WarehouseOutbound
   if (fields.shippingProvince || fields.shippingCity || fields.shippingDistrict) {
     delete fields.shippingAddress;
   }
-  return fields;
+  return reconcileOutboundFieldMapping(headers, fields);
+}
+
+export function reconcileOutboundFieldMapping(
+  headers: string[],
+  fields: Partial<OutboundImportFieldMapping>
+): Partial<OutboundImportFieldMapping> {
+  const detectedConfig = identityTemplateForHeaders(headers);
+  if (!detectedConfig) {
+    return { ...fields };
+  }
+  const reconciled = {
+    ...fields,
+    systemOrderNo: detectedConfig.mapping.systemOrderNo,
+    sourceSubOrderNo: detectedConfig.mapping.sourceSubOrderNo
+  };
+  const officialIdentityHeaders = new Set([reconciled.systemOrderNo, reconciled.sourceSubOrderNo]);
+  for (const key of Object.keys(reconciled) as OutboundImportFieldKey[]) {
+    if (key === 'systemOrderNo' || key === 'sourceSubOrderNo') continue;
+    const selectedHeader = reconciled[key];
+    if (!selectedHeader || !officialIdentityHeaders.has(selectedHeader)) continue;
+    const replacement = detectedConfig.mapping[key];
+    const usedElsewhere = Object.entries(reconciled).some(([candidateKey, candidateHeader]) => (
+      candidateKey !== key && candidateHeader === replacement
+    ));
+    if (replacement && headers.includes(replacement) && !usedElsewhere) {
+      reconciled[key] = replacement;
+    }
+  }
+  return reconciled;
 }
 
 function isAmountHeader(header: string) {
@@ -797,17 +833,8 @@ export function parseOutboundWorkbookBuffer(
   const selectedHeaderRow = headerRow;
   const headers = selectedHeaderRow.cells.map((cell) => text(cell));
   const detectedTemplate = templateForHeaders(headers);
-  const detectedConfig = templateConfigs.find((candidate) => candidate.type === detectedTemplate?.type);
-  const officialIdentityMapping = detectedConfig
-    && headers.includes(detectedConfig.mapping.systemOrderNo)
-    && headers.includes(detectedConfig.mapping.sourceSubOrderNo)
-    ? {
-        systemOrderNo: detectedConfig.mapping.systemOrderNo,
-        sourceSubOrderNo: detectedConfig.mapping.sourceSubOrderNo
-      }
-    : undefined;
   const explicitFields = selection.fields
-    ? { ...selection.fields, ...(officialIdentityMapping ?? {}) }
+    ? reconcileOutboundFieldMapping(headers, selection.fields)
     : undefined;
   if (explicitFields) {
     const required = ['shopName', 'skuCode', 'quantity', 'orderNo', 'shippedAt'] as const;
@@ -834,8 +861,7 @@ export function parseOutboundWorkbookBuffer(
         type: importSettings.templateType,
         mapping: {
           ...(templateConfigs.find((candidate) => candidate.type === importSettings.templateType)?.mapping ?? {}),
-          ...importSettings.fields,
-          ...(officialIdentityMapping ?? {})
+          ...reconcileOutboundFieldMapping(headers, importSettings.fields)
         } as OutboundImportFieldMapping,
         requiredHeaders: [
           importSettings.fields.shopName,

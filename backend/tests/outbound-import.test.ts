@@ -445,6 +445,135 @@ describe('warehouse outbound import stage 1 backend', () => {
             systemOrderNo: 'SYSTEM-RUNJIA-001', sourceSubOrderNo: 'SUB-RUNJIA-001'
         });
     });
+    it('reconciles a legacy Runjia mapping when the workbook contains the official identity columns', () => {
+        const workbook = join(fixtureDir, `runjia-legacy-official-identity-${randomUUID()}.xlsx`);
+        writeWorkbook(workbook, [
+            ['订单编号', '原始单号', '子单原始单号', '原始子订单号', '出库单编号', '店铺', '商品编码', '货品名称', '数量', '物流单号', '付款时间', '发货时间', '货品成交总价', '收货地区'],
+            ['SYSTEM-RUNJIA-001', 'ORDER-RUNJIA-001', 'LEGACY-SUB-001', 'SUB-RUNJIA-001', 'CK-RUNJIA-001', '测试旗舰店', 'SKU-COMBO', '组合装测试品', 2, 'EXP-RUNJIA-001', '2026-08-12 08:00:00', '2026-08-12 09:00:00', 99, '广东省 深圳市 南山区']
+        ]);
+        const legacySettings: WarehouseOutboundImportSettings = {
+            templateType: 'runjia_chuzhou',
+            sheetName: '原档',
+            fields: {
+                systemOrderNo: '原始单号',
+                sourceDocumentNo: '出库单编号',
+                sourceSubOrderNo: '子单原始单号',
+                shopName: '店铺',
+                skuCode: '商品编码',
+                productName: '货品名称',
+                quantity: '数量',
+                orderNo: '订单编号',
+                expressNo: '物流单号',
+                paidAt: '付款时间',
+                shippedAt: '发货时间',
+                salesAmount: '货品成交总价',
+                shippingAddress: '收货地区',
+                shippingProvince: '',
+                shippingCity: '',
+                shippingDistrict: ''
+            }
+        };
+        const inspection = inspectOutboundWorkbookBuffer(readFileSync(workbook), '润佳新版出库.xlsx', {}, legacySettings);
+        expect(inspection.sheets[0]?.headerCandidates[0]?.recommendedFields).toMatchObject({
+            systemOrderNo: '订单编号',
+            sourceDocumentNo: '出库单编号',
+            sourceSubOrderNo: '原始子订单号',
+            orderNo: '原始单号'
+        });
+
+        expect(parseOutboundWorkbookBuffer(readFileSync(workbook), '润佳新版出库.xlsx', {}, legacySettings, {
+            sheetName: '原档',
+            headerRow: 1,
+            fields: legacySettings.fields
+        }).rows[0]).toMatchObject({
+            systemOrderNo: 'SYSTEM-RUNJIA-001',
+            sourceDocumentNo: 'CK-RUNJIA-001',
+            sourceSubOrderNo: 'SUB-RUNJIA-001',
+            orderNo: 'ORDER-RUNJIA-001'
+        });
+    });
+    it('persists the reconciled Runjia mapping snapshot when previewing through a legacy current template', async () => {
+        const app = await appForTest();
+        const token = await adminToken(app);
+        const authorization = { Authorization: `Bearer ${token}` };
+        const initial = await request(app)
+            .get('/api/inventory/warehouses/WH-AH-CZ/import-template-bindings/outbound')
+            .set(authorization)
+            .expect(200);
+        const columns = ['订单编号', '原始单号', '子单原始单号', '原始子订单号', '出库单编号', '仓库', '店铺', '货品编号', '货品名称', '货品数量', '物流单号', '付款时间', '发货时间', '货品成交总价', '收货地区'];
+        const legacyFields = {
+            systemOrderNo: '原始单号',
+            sourceDocumentNo: '出库单编号',
+            sourceSubOrderNo: '子单原始单号',
+            shopName: '店铺',
+            skuCode: '货品编号',
+            productName: '货品名称',
+            quantity: '货品数量',
+            orderNo: '订单编号',
+            expressNo: '物流单号',
+            paidAt: '付款时间',
+            shippedAt: '发货时间',
+            salesAmount: '货品成交总价',
+            shippingAddress: '收货地区',
+            shippingProvince: '',
+            shippingCity: '',
+            shippingDistrict: ''
+        };
+        const updated = await request(app)
+            .put('/api/inventory/warehouses/WH-AH-CZ/import-templates/outbound/current')
+            .set(authorization)
+            .send({
+                expectedBindingVersion: initial.body.data.bindingVersion,
+                name: '润佳旧身份模板',
+                sourceFilename: '润佳旧身份空模板.xlsx',
+                sheetName: 'Sheet1',
+                headerRow: 1,
+                columns,
+                fields: legacyFields,
+                amountGranularity: 'package'
+            })
+            .expect(200);
+        const workbook = join(fixtureDir, `runjia-legacy-current-template-${randomUUID()}.xlsx`);
+        writeWorkbookSheets(workbook, [{
+            name: 'Sheet1',
+            rows: [
+                columns,
+                ['SYSTEM-RUNJIA-001', 'ORDER-RUNJIA-001', 'LEGACY-SUB-001', 'SUB-RUNJIA-001', 'CK-RUNJIA-001', '安徽滁州润佳仓', '测试旗舰店', 'SKU-COMBO', '组合装测试品', 2, 'EXP-RUNJIA-001', '2026-08-12 08:00:00', '2026-08-12 09:00:00', 99, '广东省 深圳市 南山区']
+            ]
+        }]);
+        const inspection = await request(app)
+            .post(`/api/outbound-import/inspect-file?${new URLSearchParams({
+                sourceFilename: '润佳新版出库.xlsx',
+                warehouseId: 'WH-AH-CZ',
+                templateId: updated.body.data.templateId
+            })}`)
+            .set(authorization)
+            .set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+            .send(readFileSync(workbook))
+            .expect(200);
+        const preview = await request(app)
+            .post(`/api/outbound-import/preview-file?${new URLSearchParams({
+                sourceFilename: '润佳新版出库.xlsx',
+                warehouseId: 'WH-AH-CZ',
+                dateFrom: '2026-08-12',
+                dateTo: '2026-08-12',
+                scopeMode: 'exact_range',
+                templateId: updated.body.data.templateId,
+                templateBindingVersion: String(updated.body.data.bindingVersion),
+                workbookFingerprint: inspection.body.data.fingerprint
+            })}`)
+            .set(authorization)
+            .set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+            .send(readFileSync(workbook))
+            .expect((response) => expect(response.status, JSON.stringify(response.body)).toBe(201));
+
+        expect(preview.body.data.mapping.fields).toMatchObject({
+            systemOrderNo: '订单编号',
+            sourceDocumentNo: '出库单编号',
+            sourceSubOrderNo: '原始子订单号',
+            orderNo: '原始单号'
+        });
+    });
     it('applies the warehouse template to inspection and names every missing critical column', async () => {
         const app = await appForTest();
         const token = await adminToken(app);

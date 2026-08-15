@@ -831,6 +831,61 @@ describe('OutboundImportPage', () => {
     expect(calls.some((call) => new URL(call.url).pathname.endsWith('/import-templates/outbound/current'))).toBe(false);
   });
 
+  it('re-homes the Runjia order field when official identity recognition displaces a legacy mapping', async () => {
+    installOutboundImportFetch([confirmablePreview()], {
+      templateFields: {
+        systemOrderNo: '原始单号',
+        sourceDocumentNo: '出库单编号',
+        sourceSubOrderNo: '子单原始单号',
+        shopName: '店铺',
+        skuCode: '货品编号',
+        productName: '货品名称',
+        quantity: '货品数量',
+        orderNo: '订单编号',
+        expressNo: '物流单号',
+        paidAt: '付款时间',
+        shippedAt: '发货时间',
+        salesAmount: '货品成交总价',
+        shippingAddress: '收货地区'
+      },
+      inspection: workbookInspectionPayload({
+        sheets: [{
+          name: '出库明细',
+          headerCandidates: [{
+            rowNo: 3,
+            matchLevel: 'recommended',
+            columns: ['订单编号', '原始单号', '子单原始单号', '原始子订单号', '出库单编号', '店铺', '货品编号', '货品名称', '货品数量', '物流单号', '付款时间', '发货时间', '货品成交总价', '收货地区'],
+            sampleRows: [],
+            recommendedFields: {
+              systemOrderNo: '订单编号',
+              sourceDocumentNo: '出库单编号',
+              sourceSubOrderNo: '原始子订单号',
+              shopName: '店铺',
+              skuCode: '货品编号',
+              productName: '货品名称',
+              quantity: '货品数量',
+              orderNo: '原始单号',
+              expressNo: '物流单号',
+              paidAt: '付款时间',
+              shippedAt: '发货时间',
+              salesAmount: '货品成交总价',
+              shippingAddress: '收货地区'
+            },
+            detectedAmountColumns: ['货品成交总价']
+          }]
+        }]
+      })
+    });
+    render(<OutboundImportPage />);
+    await fillBatchContext();
+    await selectFileAndInspect('润佳新版出库.xlsx');
+
+    expect(screen.getByRole('combobox', { name: '系统单号' })).toHaveValue('订单编号');
+    expect(screen.getByRole('combobox', { name: '明细子单号' })).toHaveValue('原始子订单号');
+    expect(screen.getByRole('combobox', { name: '订单号' })).toHaveValue('原始单号');
+    expect(screen.getByRole('button', { name: '检查数据' })).toBeEnabled();
+  });
+
   it('lets template managers unlock a workbook whose sheet no longer matches the current template', async () => {
     installOutboundImportFetch([], {
       inspection: workbookInspectionPayload({
