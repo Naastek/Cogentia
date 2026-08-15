@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { act, fireEvent, render as testingLibraryRender, screen, waitFor, within, type RenderOptions } from '@testing-library/react';
+import { act, cleanup, fireEvent, render as testingLibraryRender, screen, waitFor, within, type RenderOptions } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactElement } from 'react';
 import { tablePreferenceAdapter } from '../../app/tablePreferenceAdapter';
@@ -454,6 +454,7 @@ describe('ProductListPage price display modes', () => {
   });
 
   afterEach(() => {
+    cleanup();
     readExcelFileMock.mockReset();
     writeExcelFileMocks.writeExcelFile.mockClear();
     writeExcelFileMocks.toFile.mockClear();

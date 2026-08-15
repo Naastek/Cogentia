@@ -1,3 +1,5 @@
+FROM postgres:17-bookworm AS postgres-client
+
 FROM node:24-slim AS build
 
 WORKDIR /app/backend
@@ -17,6 +19,8 @@ WORKDIR /app/backend
 RUN apt-get -o Acquire::ForceIPv4=true -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update \
   && apt-get -o Acquire::ForceIPv4=true -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends ca-certificates postgresql-client \
   && rm -rf /var/lib/apt/lists/*
+
+COPY --from=postgres-client /usr/lib/postgresql/17/bin/pg_restore /usr/local/bin/pg_restore
 
 COPY --from=build /app/backend/node_modules ./node_modules
 COPY --from=build /app/backend/package*.json ./
