@@ -753,6 +753,7 @@ describe('OutboundImportPage', () => {
     expect(calls.some((call) => call.url.includes('/outbound-import/inspect-file?sourceFilename=%E5%85%AD%E6%9C%88%E5%87%BA%E5%BA%93.xlsx&warehouseId=WH-RJ'))).toBe(true);
 
     expect(screen.getByRole('combobox', { name: '店铺' })).toBeDisabled();
+    expect(screen.getByRole('combobox', { name: '销售金额' }).closest('.outbound-page__field-mapping-row')).not.toHaveClass('is-amount');
     fireEvent.click(screen.getByRole('button', { name: '解锁并修改模板' }));
     expect(screen.getByRole('dialog', { name: '解锁并修改当前模板' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '确认解锁' }));
@@ -763,7 +764,7 @@ describe('OutboundImportPage', () => {
     fireEvent.click(screen.getByRole('combobox', { name: '系统单号' }));
     fireEvent.click(await screen.findByRole('option', { name: '收货地址' }));
     expect(screen.getByText('待保存修改')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '保存并重新锁定' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存映射' }));
 
     await waitFor(() => expect(screen.getByRole('combobox', { name: '系统单号' })).toBeDisabled());
     const updateCall = calls.find((call) => new URL(call.url).pathname.endsWith('/import-templates/outbound/current'));
@@ -776,6 +777,28 @@ describe('OutboundImportPage', () => {
     const previewParams = outboundPreviewFileParams(calls);
     expect(previewParams?.get('templateId')).toBe('IT-OUTBOUND-V2');
     expect(previewParams?.get('templateBindingVersion')).toBe('2');
+  });
+
+  it('让待保存但不完整的模板修改可以触发明确校验', async () => {
+    installOutboundImportFetch([confirmablePreview()]);
+    render(<OutboundImportPage />);
+    await fillBatchContext();
+
+    fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
+      target: { files: [new File(['xlsx'], '六月出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
+    });
+    await screen.findByLabelText('当前模板匹配结果');
+
+    fireEvent.click(screen.getByRole('button', { name: '解锁并修改模板' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认解锁' }));
+    fireEvent.click(screen.getByRole('combobox', { name: '销售金额' }));
+    fireEvent.click(await screen.findByRole('option', { name: '不匹配' }));
+
+    const saveButton = screen.getByRole('button', { name: '保存映射' });
+    expect(saveButton).toBeEnabled();
+    fireEvent.click(saveButton);
+
+    await expectFloatingNotification('请先完成必填字段、销售金额和收货地域的映射，并清除重复选择。');
   });
 
   it('lets template managers unlock a workbook whose sheet no longer matches the current template', async () => {

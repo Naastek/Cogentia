@@ -896,7 +896,13 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   }
 
   async function saveTemplateMapping() {
-    if (!templateBinding || !selectedHeader || !warehouseId || !recognitionComplete || !templateDraftChanged) return;
+    if (!templateBinding || !warehouseId || !templateDraftChanged) return;
+    if (!selectedHeader || !recognitionComplete) {
+      const validationMessage = '请先完成必填字段、销售金额和收货地域的映射，并清除重复选择。';
+      setMessage(validationMessage);
+      notification.warning(validationMessage, { dedupeKey: 'outbound-import-template-validation' });
+      return;
+    }
     setTemplateSaving(true);
     try {
       const response = await updateWarehouseImportTemplate(warehouseId, 'outbound', {
@@ -1125,7 +1131,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
             <div className="outbound-page__recognition-actions">
               <StatusBadge label={templateUnlocked ? '模板已解锁' : hasDuplicateMapping ? '存在重复映射' : requiredMappingComplete && regionMappingComplete ? '业务与地域字段已映射' : '请完成必填与地域映射'} status={templateUnlocked ? 'warning' : hasDuplicateMapping ? 'danger' : requiredMappingComplete && regionMappingComplete ? 'success' : 'warning'} size="sm" />
               {canManageTemplate && templateBinding ? templateUnlocked
-                ? <><Button disabled={templateSaving} onClick={() => { setTemplateUnlocked(false); setFields(templateBinding.template.fields); setSheetName(templateBinding.template.sheetName); setHeaderRow(templateBinding.template.headerRow); }} variant="secondary">取消修改</Button><Button disabled={!recognitionComplete || !templateDraftChanged} loading={templateSaving} loadingLabel="正在保存" onClick={() => void saveTemplateMapping()} variant="primary">保存并重新锁定</Button></>
+                ? <><Button disabled={templateSaving} onClick={() => { setTemplateUnlocked(false); setFields(templateBinding.template.fields); setSheetName(templateBinding.template.sheetName); setHeaderRow(templateBinding.template.headerRow); }} variant="secondary">取消修改</Button><Button disabled={!templateDraftChanged} loading={templateSaving} loadingLabel="正在保存" onClick={() => void saveTemplateMapping()} variant="primary">保存映射</Button></>
                 : <Button onClick={() => setUnlockConfirmOpen(true)} variant="secondary">解锁并修改模板</Button>
                 : null}
             </div>
@@ -1145,7 +1151,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
                 const mappingStatus = !templateUnlocked
                   ? value ? '模板选择' : required ? '模板缺少选择' : '模板不读取'
                   : value === templateValue ? value ? '当前模板' : '不读取' : value ? '待保存修改' : required ? '需要选择' : '待保存：不读取';
-                return <div className={`outbound-page__field-mapping-row${field.key === 'salesAmount' ? ' is-amount' : ''}`} key={field.key}>
+                return <div className="outbound-page__field-mapping-row" key={field.key}>
                   <div><strong>{field.label}{required || field.key === 'salesAmount' ? <span aria-hidden className="outbound-page__required"> *</span> : null}</strong><small>{field.description}</small></div>
                   <Select ariaLabel={field.label} disabled={!templateUnlocked || templateSaving} onValueChange={(nextValue) => changeField(field.key, nextValue)} options={[...(lockedIdentityMapping ? [] : [{ label: '不匹配', value: '' }]), ...selectedHeader.columns.map((column) => ({ label: column, value: column }))]} placeholder="请选择来源列" value={value} />
                   <StatusBadge label={mappingStatus} status={templateUnlocked && value !== templateValue ? required && !value ? 'warning' : 'active' : value ? 'success' : required ? 'warning' : 'disabled'} size="sm" />
@@ -1157,7 +1163,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
             <div><h3>写入设置</h3><p>{writeMode === 'replace_month' ? '本次文件作为整月依据，原有月份记录将在确认后被替换。' : '按系统单号、明细子单号和货品编号增量写入；范围内未出现的其他明细不会删除。'}</p></div>
           </div>
           </div>
-          <div className="outbound-page__check-bar"><div><strong>检查并确认</strong><span>{templateUnlocked ? '请先保存模板修改并重新锁定。' : canGeneratePreview ? '检查通过后再确认写入。' : '当前模板未匹配，请先完成模板对应关系。'}</span></div><Button disabled={!canGeneratePreview} leadingIcon={<FileUp aria-hidden size={16} />} loading={loading && Boolean(inspection)} loadingLabel="正在检查数据" onClick={() => void runPreview()} variant="primary">检查数据</Button></div>
+          <div className="outbound-page__check-bar"><div><strong>检查并确认</strong><span>{templateUnlocked ? '请先保存映射并重新锁定。' : canGeneratePreview ? '检查通过后再确认写入。' : '当前模板未匹配，请先完成模板对应关系。'}</span></div><Button disabled={!canGeneratePreview} leadingIcon={<FileUp aria-hidden size={16} />} loading={loading && Boolean(inspection)} loadingLabel="正在检查数据" onClick={() => void runPreview()} variant="primary">检查数据</Button></div>
         </div> : null}
       </section> : (
         <section className="outbound-page__panel">

@@ -598,10 +598,6 @@
   border-top: 0;
 }
 
-.outbound-page__field-mapping-row.is-amount {
-  background: var(--color-status-pending-bg);
-}
-
 .outbound-page__field-mapping-row > div:first-child {
   display: grid;
   gap: var(--space-1);
