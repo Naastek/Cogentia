@@ -12,6 +12,8 @@ const hasDiscreteConnection = Boolean(process.env.PGHOST && process.env.PGUSER &
 const warehouseId = 'WH-AH-CZ';
 const previousAmountField = '货品成交总价';
 const nextAmountField = '订单支付金额';
+const previousOrderField = '订单编号';
+const nextOrderField = '原始单号';
 const currentIdentityFields = {
   systemOrderNo: '订单编号',
   sourceSubOrderNo: '原始子订单号',
@@ -108,7 +110,8 @@ try {
   const mappingNeedsUpdate = currentAmountField === previousAmountField;
   const sheetNeedsUpdate = String(template.sheetName || '').trim() === '原档';
   const identityNeedsUpdate = usesRecognizedLegacyIdentity;
-  const templateNeedsUpdate = mappingNeedsUpdate || sheetNeedsUpdate || identityNeedsUpdate;
+  const orderFieldNeedsUpdate = String(fields.orderNo || '').trim() === previousOrderField;
+  const templateNeedsUpdate = mappingNeedsUpdate || sheetNeedsUpdate || identityNeedsUpdate || orderFieldNeedsUpdate;
   const ruleBreakpoints = (await client.query(
     `SELECT DISTINCT ON (effective_from) id, effective_from, version_no, status, data_json
       FROM warehouse_sales_rules
@@ -139,13 +142,23 @@ try {
     )).rows[0]?.version ?? 0) : Number(current.version_no);
     const nextTemplateId = templateNeedsUpdate ? `${current.template_key}-V${nextVersion}` : current.template_id;
     const createdAt = new Date().toISOString();
+    const nextFields = {
+      ...fields,
+      ...currentIdentityFields,
+      ...(orderFieldNeedsUpdate ? { orderNo: nextOrderField } : {}),
+      salesAmount: nextAmountField
+    };
+    const mappedHeaders = Object.values(nextFields).map((header) => String(header || '').trim()).filter(Boolean);
+    if (new Set(mappedHeaders).size !== mappedHeaders.length) {
+      throw new Error('Refusing to write a Runjia template with one XLSX column mapped to multiple system fields.');
+    }
     const nextTemplate = {
       ...template,
       id: nextTemplateId,
       version: nextVersion,
       sheetName: sheetNeedsUpdate ? 'Sheet1' : template.sheetName,
       columns: nextColumns,
-      fields: { ...fields, ...currentIdentityFields, salesAmount: nextAmountField },
+      fields: nextFields,
       createdAt,
       createdBy: 'system-maintenance'
     };
@@ -158,6 +171,8 @@ try {
       previousSheetName: template.sheetName,
       nextSheetName: nextTemplate.sheetName,
       identityFields: currentIdentityFields,
+      previousOrderField: fields.orderNo,
+      nextOrderField: nextFields.orderNo,
       salesRuleBreakpointsToVersion: ruleBreakpoints.map((rule) => ({ ruleId: rule.id, effectiveFrom: rule.effective_from }))
     };
     if (!apply) {

@@ -80,8 +80,8 @@ describe('Runjia configured amount mapping', () => {
     const template = {
       id: 'IT-RUNJIA-V1', templateKey: 'IT-RUNJIA', version: 1, name: '润佳出库', importKind: 'outbound',
       legacyTemplateType: 'runjia_chuzhou', sourceFilename: '润佳.xlsx', sheetName: 'Sheet1', headerRow: 1,
-      columns: ['订单编号', '原始子订单号', '货品编号', '订单支付金额'],
-      fields: { systemOrderNo: '订单编号', sourceSubOrderNo: '原始子订单号', skuCode: '货品编号', salesAmount: '订单支付金额' }
+      columns: ['订单编号', '原始单号', '原始子订单号', '货品编号', '订单支付金额'],
+      fields: { systemOrderNo: '订单编号', sourceSubOrderNo: '原始子订单号', skuCode: '货品编号', orderNo: '订单编号', salesAmount: '订单支付金额' }
     };
     await db.database.prepare(
       `INSERT INTO import_template_versions
@@ -109,6 +109,8 @@ describe('Runjia configured amount mapping', () => {
       encoding: 'utf8', env: { ...process.env, DATABASE_URL: databaseUrl }
     });
     expect(output).toContain('WSR-ACTIVE-OLD');
+    expect(output).toContain('"previousOrderField": "订单编号"');
+    expect(output).toContain('"nextOrderField": "原始单号"');
     expect(output).not.toContain('"status": "already-current"');
   });
 });
