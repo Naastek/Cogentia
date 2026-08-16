@@ -29,7 +29,9 @@ export interface StandardOutboundImportRow {
   shippingProvince?: unknown;
   shippingCity?: unknown;
   shippingDistrict?: unknown;
-  /** Safe normalized snapshot; raw recipient addresses are never persisted in import history. */
+  /** Complete source-row snapshot keyed by the original workbook headers. */
+  sourceValues?: Record<string, string | number | boolean | null>;
+  /** Normalized region recognition derived from the source-row snapshot. */
   regionMatch?: SalesRegionMatch;
 }
 
@@ -133,7 +135,7 @@ const parser = new XMLParser({
 const templateConfigs: TemplateConfig[] = [
   {
     type: 'runjia_chuzhou',
-    requiredHeaders: ['原始单号', '仓库', '店铺', '货品编号', '货品名称', '货品数量', '物流单号', '付款时间', '发货时间'],
+    requiredHeaders: ['订单编号', '原始子订单号', '货品编号', '货品数量', '发货时间'],
     mapping: {
       systemOrderNo: '订单编号',
       sourceDocumentNo: '出库单编号',
@@ -155,7 +157,7 @@ const templateConfigs: TemplateConfig[] = [
   },
   {
     type: 'jingfa_chenzhou',
-    requiredHeaders: ['序号', '店铺', '平台订单号', '付款时间', '发货时间', '快递单号', '货品编号', '规格名称', '货品数量'],
+    requiredHeaders: ['系统单号', '平台子单号', '发货时间', '货品编号', '货品数量'],
     mapping: {
       systemOrderNo: '系统单号',
       sourceDocumentNo: '推单单号',
@@ -837,7 +839,7 @@ export function parseOutboundWorkbookBuffer(
     ? reconcileOutboundFieldMapping(headers, selection.fields)
     : undefined;
   if (explicitFields) {
-    const required = ['shopName', 'skuCode', 'quantity', 'orderNo', 'shippedAt'] as const;
+    const required = ['systemOrderNo', 'sourceSubOrderNo', 'skuCode', 'quantity', 'shippedAt'] as const;
     const missing = required.filter((key) => !text(explicitFields[key]));
     if (missing.length > 0) {
       throw new Error(`XLSX 必填字段尚未映射：${missing.join('、')}`);
@@ -854,7 +856,7 @@ export function parseOutboundWorkbookBuffer(
     ? {
         type: (importSettings?.templateType ?? detectedTemplate?.type ?? 'runjia_chuzhou') as OutboundTemplateType,
         mapping: explicitFields as OutboundImportFieldMapping,
-        requiredHeaders: [explicitFields.shopName, explicitFields.skuCode, explicitFields.quantity, explicitFields.orderNo, explicitFields.shippedAt]
+        requiredHeaders: [explicitFields.systemOrderNo, explicitFields.sourceSubOrderNo, explicitFields.skuCode, explicitFields.quantity, explicitFields.shippedAt]
       }
     : importSettings
     ? {
@@ -864,15 +866,11 @@ export function parseOutboundWorkbookBuffer(
           ...reconcileOutboundFieldMapping(headers, importSettings.fields)
         } as OutboundImportFieldMapping,
         requiredHeaders: [
-          importSettings.fields.shopName,
+          importSettings.fields.systemOrderNo,
+          importSettings.fields.sourceSubOrderNo,
           importSettings.fields.skuCode,
           importSettings.fields.quantity,
-          importSettings.fields.orderNo,
-          importSettings.fields.shippedAt,
-          importSettings.fields.shippingAddress,
-          importSettings.fields.shippingProvince,
-          importSettings.fields.shippingCity,
-          importSettings.fields.shippingDistrict
+          importSettings.fields.shippedAt
         ]
       }
     : detectedTemplate;
@@ -907,17 +905,11 @@ export function parseOutboundWorkbookBuffer(
   };
 
   const dataRows: StandardOutboundImportRow[] = [];
-  const includedColumns = new Set<number>();
-  for (const header of Object.values(template.mapping)) {
-    const index = headerIndexes.get(header);
-    if (index !== undefined) includedColumns.add(index);
-  }
-  for (const key of ['systemOrderNo', 'sourceDocumentNo', 'sourceSubOrderNo'] as const) {
-    for (const alias of aliases[key]) {
-      const index = headerIndexes.get(alias);
-      if (index !== undefined) includedColumns.add(index);
-    }
-  }
+  const sourceHeaders = headers.map((header, index) => {
+    const base = header || `未命名列 ${index + 1}`;
+    const duplicateIndex = headers.slice(0, index + 1).filter((candidate) => candidate === header).length;
+    return duplicateIndex > 1 ? `${base} (${duplicateIndex})` : base;
+  });
   let afterHeader = false;
   streamWorksheetRows(bytes, files, sheetName, (row) => {
     if (!afterHeader) {
@@ -941,10 +933,11 @@ export function parseOutboundWorkbookBuffer(
       shippingAddress: cellByHeader(row.cells, headerIndexes, template.mapping.shippingAddress),
       shippingProvince: cellByHeader(row.cells, headerIndexes, template.mapping.shippingProvince),
       shippingCity: cellByHeader(row.cells, headerIndexes, template.mapping.shippingCity),
-      shippingDistrict: cellByHeader(row.cells, headerIndexes, template.mapping.shippingDistrict)
+      shippingDistrict: cellByHeader(row.cells, headerIndexes, template.mapping.shippingDistrict),
+      sourceValues: Object.fromEntries(sourceHeaders.map((header, index) => [header, row.cells[index] ?? null]))
     });
     return true;
-  }, includedColumns);
+  });
 
   return {
     sourceFilename,

@@ -37,6 +37,7 @@ export interface OutboundValidationError {
   code: string;
   message: string;
   value?: unknown;
+  nonBlocking?: boolean;
 }
 
 export interface OutboundOverwriteImpact {
@@ -167,8 +168,10 @@ export interface OutboundDashboardLine extends Record<string, unknown> {
   salesUnitName: string;
   sourceSkuCode: string;
   sourceProductName: string;
+  systemOrderNo: string;
   sourceDocumentNo: string;
   sourceSubOrderNo: string;
+  sourceValues?: Record<string, string | number | boolean | null>;
   quantity: number;
   outboundDate: string;
   paidDate: string;

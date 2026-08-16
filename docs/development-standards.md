@@ -154,6 +154,19 @@ bash scripts/apply-sales-attribution-roles.sh
 
 该事务仅为销售助理、系统管理员、财务和销售角色追加或移除销售归属/月结权限，并写入操作日志；重复执行不会重复改写。
 
+润佳出库模板升级到 V3 时，普通种子不会覆盖已有金额规则或操作员选择的当前模板。发布到既有数据库必须先完成 `pg_dump -Fc` 备份并用同主版本 `pg_restore --list` 校验，然后对精确目标库先预演、再显式应用：
+
+```bash
+cd backend
+npm run maintenance:update-runjia-amount-mapping
+
+CONFIRM_RUNJIA_AMOUNT_MAPPING_UPDATE=YES \
+VERIFIED_POSTGRES_BACKUP=/absolute/path/to/verified.dump \
+npm run maintenance:update-runjia-amount-mapping -- --apply
+```
+
+该事务只接受系统当前三字段身份，或已核实的旧润佳身份（“原始单号 + 子单原始单号 + 货品编号”）；其他人工字段映射会拒绝执行并要求在界面中显式处理。对可识别旧模板，它会收敛到 `Sheet1`、当前三字段身份（系统单号、明细子单号、货品编号）和“订单支付金额”，并为既有金额规则追加新版本、写入操作日志；不会改写历史模板或历史出库明细。应用后必须重新读取三份实际润佳文件，核对行数、三字段身份、订单支付金额和包裹金额口径。
+
 ## 7. 完成定义
 
 只有同时满足以下条件，任务才算完成：

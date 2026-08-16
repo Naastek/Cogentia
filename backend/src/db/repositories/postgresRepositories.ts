@@ -641,9 +641,24 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
         };
     }
     const warehouseSalesTemplateAmountFields: Record<string, readonly string[]> = {
-        runjia_chuzhou: ['货品成交总价'],
+        runjia_chuzhou: ['订单支付金额'],
         jingfa_chenzhou: ['买家实付']
     };
+    async function configuredWarehouseAmountField(warehouseId: string, templateType: string) {
+        const row = await db.database.prepare(`SELECT template.data_json
+          FROM warehouse_import_template_bindings binding
+          INNER JOIN import_template_versions template ON template.id = binding.template_id
+          WHERE binding.warehouse_id = ?
+            AND binding.import_kind = 'outbound'
+            AND template.status = 'active'
+          LIMIT 1`).get(warehouseId) as JsonRow | undefined;
+        const template = parseJson<{ legacyTemplateType?: string; fields?: { salesAmount?: string } }>(row);
+        if (!template) return undefined;
+        if (text(template.legacyTemplateType) !== templateType) {
+            throw new Error('INVALID_WAREHOUSE_SALES_TEMPLATE');
+        }
+        return text(template.fields?.salesAmount);
+    }
     async function warehouseSalesRuleRows() {
         return listJson<WarehouseSalesRuleRecord>(await db.database
             .prepare(`SELECT current.data_json
@@ -683,11 +698,16 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
         if (!warehouse) {
             throw new Error('WAREHOUSE_NOT_FOUND');
         }
-        const allowedFields = warehouseSalesTemplateAmountFields[templateType];
-        if (!allowedFields) {
+        const fallbackFields = warehouseSalesTemplateAmountFields[templateType];
+        if (!fallbackFields) {
             throw new Error('INVALID_WAREHOUSE_SALES_TEMPLATE');
         }
-        if (!allowedFields.includes(amountField)) {
+        const configuredAmountField = await configuredWarehouseAmountField(warehouseId, templateType);
+        const amountFieldMatchesCurrentTemplate = configuredAmountField
+            ? amountField === configuredAmountField
+            : fallbackFields.includes(amountField);
+        const archivesUnchangedHistoricalField = Boolean(previous && status === 'archived' && amountField === previous.amountField);
+        if (!amountFieldMatchesCurrentTemplate && !archivesUnchangedHistoricalField) {
             throw new Error('INVALID_WAREHOUSE_SALES_AMOUNT_FIELD');
         }
         const effectiveDate = new Date(`${effectiveFrom}T00:00:00Z`);
@@ -2150,6 +2170,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
         return Boolean(await db.database.prepare('SELECT id FROM factories WHERE name = ? AND id <> ? LIMIT 1').get(name, excludeFactoryId));
     }
     const warehouseImportFieldKeys = [
+        'systemOrderNo',
         'sourceDocumentNo',
         'sourceSubOrderNo',
         'shopName',
@@ -2166,7 +2187,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
         'shippingCity',
         'shippingDistrict'
     ] as const;
-    const requiredWarehouseImportFieldKeys = ['shopName', 'skuCode', 'quantity', 'orderNo', 'shippedAt'] as const;
+    const requiredWarehouseImportFieldKeys = ['systemOrderNo', 'sourceSubOrderNo', 'skuCode', 'quantity', 'shippedAt'] as const;
     function normalizeWarehouseImportSettings(value: unknown) {
         const input = plainRecord(value) ?? {};
         const templateType = text(input.templateType);
@@ -2183,10 +2204,6 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             .map((key) => [key, text(inputFields[key])])) as Record<(typeof warehouseImportFieldKeys)[number], string>;
         if (requiredWarehouseImportFieldKeys.some((key) => !fields[key])) {
             throw new Error('WAREHOUSE_IMPORT_REQUIRED_FIELD_MISSING');
-        }
-        const regionFieldKeys = ['shippingAddress', 'shippingProvince', 'shippingCity', 'shippingDistrict'] as const;
-        if (!regionFieldKeys.some((key) => fields[key])) {
-            throw new Error('WAREHOUSE_IMPORT_REGION_FIELD_MISSING');
         }
         if (Object.values(fields).some((header) => header.length > 120)) {
             throw new Error('WAREHOUSE_IMPORT_FIELD_TOO_LONG');

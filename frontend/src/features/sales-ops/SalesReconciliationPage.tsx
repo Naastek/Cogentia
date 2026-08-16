@@ -144,14 +144,27 @@ async function loadAllLines(filters: OutboundDashboardLineFilters) {
   return (await listOutboundDashboardExportLines(filters)).data;
 }
 
+function sourceHeadersForRows(rows: OutboundDashboardLine[]) {
+  const headers = new Set<string>();
+  for (const row of rows) for (const header of Object.keys(row.sourceValues ?? {})) headers.add(header);
+  return [...headers];
+}
+
+function sourceCell(value: unknown) {
+  return value === undefined || value === null ? '' : String(value);
+}
+
 async function exportStatement(rows: OutboundDashboardLine[], month: string, canViewAmounts: boolean) {
-  const header = ['出库日期', '仓库', '店铺 · 平台', '出库单号', '订单号', '快递单号', '货品编号', '货品名称', '数量', '对账项目', '项目更新人', '项目更新时间'];
+  const sourceHeaders = sourceHeadersForRows(rows);
+  const header = ['出库日期', '仓库', '系统单号', '明细子单号', '店铺 · 平台', '出库单号', '订单号', '快递单号', '货品编号', '货品名称', '数量', ...sourceHeaders.map((value) => `原表 · ${value}`), '对账项目', '项目更新人', '项目更新时间'];
   if (canViewAmounts) header.push('导入金额', '金额状态');
   header.push('来源文件');
   const data = rows.map((row) => {
     const values: Array<string | number> = [
       row.outboundDate,
       row.warehouseName,
+      row.systemOrderNo || '',
+      row.sourceSubOrderNo || '',
       shopDisplayName(row.shopName, row.shopPlatform),
       row.sourceDocumentNo || '',
       row.orderNo || '',
@@ -159,6 +172,7 @@ async function exportStatement(rows: OutboundDashboardLine[], month: string, can
       row.salesUnitCode || row.sourceSkuCode || '',
       row.salesUnitName || row.sourceProductName || '',
       row.quantity,
+      ...sourceHeaders.map((header) => sourceCell(row.sourceValues?.[header])),
       row.remarkLabel || '',
       row.remarkUpdatedBy || '',
       row.remarkUpdatedAt || ''
@@ -195,7 +209,9 @@ function RemarkEditor({
   const [submitting, setSubmitting] = useState(false);
 
   if (!canEdit) return row.remarkLabel || '—';
-  const identity = row.expressNo || row.orderNo || row.id;
+  const identity = row.systemOrderNo && row.sourceSubOrderNo && row.sourceSkuCode
+    ? `${row.systemOrderNo} / ${row.sourceSubOrderNo} / ${row.sourceSkuCode}`
+    : row.expressNo || row.orderNo || row.id;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -242,7 +258,7 @@ function RemarkEditor({
 
   return (
     <Select
-      ariaLabel={`快递单号 ${identity} 的对账项目`}
+      ariaLabel={`出库明细 ${identity} 的对账项目`}
       disabled={loading}
       menuFooter={menuFooter}
       onValueChange={(value) => onChange(row, value)}
@@ -256,7 +272,7 @@ function RemarkEditor({
 }
 
 export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) {
-  const canViewAmounts = hasAnyPermission(['sales.view']);
+  const canViewAmounts = hasAnyPermission(['quote.field.view']);
   const canEdit = hasAnyPermission(['outbound.import', 'inventory.manage', 'salesData.import']);
   const canExport = usePermission('export.excel');
   const [filters, setFilters] = useState<ReconciliationFilterValue>(initialFilters);
@@ -373,8 +389,11 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
     }
   }, [persistRemark]);
 
+  const sourceHeaders = useMemo(() => sourceHeadersForRows(rows), [rows]);
   const columns = useMemo<Array<Column<OutboundDashboardLine>>>(() => [
     { key: 'warehouseName', title: '仓库', minWidth: 170, frozen: 'left', sortable: true },
+    { key: 'systemOrderNo', title: '系统单号', minWidth: 180, frozen: 'left', render: (row) => row.systemOrderNo || '—' },
+    { key: 'sourceSubOrderNo', title: '明细子单号', minWidth: 180, render: (row) => row.sourceSubOrderNo || '—' },
     { key: 'sourceDocumentNo', title: '出库单号', minWidth: 180, render: (row) => row.sourceDocumentNo || '未填写' },
     { key: 'orderNo', title: '订单号', minWidth: 190, frozen: 'left', render: (row) => row.orderNo || '未填写' },
     { key: 'outboundDate', title: '出库日期', type: 'date', width: 124, sortable: true },
@@ -383,6 +402,12 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
     { key: 'salesUnitCode', title: '货品编号', minWidth: 150, render: (row) => row.salesUnitCode || row.sourceSkuCode || '—' },
     { key: 'salesUnitName', title: '货品名称', minWidth: 180, render: (row) => row.salesUnitName || row.sourceProductName || '—' },
     { key: 'quantity', title: '数量', type: 'quantity', width: 96 },
+    ...sourceHeaders.map((header, index) => ({
+      key: `sourceValue-${index}`,
+      title: `原表 · ${header}`,
+      minWidth: 160,
+      render: (row: OutboundDashboardLine) => sourceCell(row.sourceValues?.[header]) || '—'
+    } as Column<OutboundDashboardLine>)),
     ...(canViewAmounts ? [{ key: 'amountCents', title: '导入金额', width: 136, sensitive: true, render: (row: OutboundDashboardLine) => row.amountCents === undefined ? '—' : <MoneyText value={row.amountCents / 100} /> } as Column<OutboundDashboardLine>] : []),
     { key: 'remarkUpdatedBy', title: '项目更新人', minWidth: 140, render: (row) => row.remarkUpdatedBy || '—' },
     { key: 'remarkUpdatedAt', title: '项目更新时间', width: 172, render: (row) => <DateText format="datetime" value={row.remarkUpdatedAt} /> },
@@ -404,7 +429,7 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
         />
       )
     }
-  ], [canEdit, canViewAmounts, createAndAssignRemark, pendingLineIds, persistRemark, remarkOptions]);
+  ], [canEdit, canViewAmounts, createAndAssignRemark, pendingLineIds, persistRemark, remarkOptions, sourceHeaders]);
 
   const filterDefinitions = useMemo<FilterBarProps['filters']>(() => [
     { key: 'month', label: '对账月份', type: 'month', placeholder: '选择月份' },
@@ -421,7 +446,7 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
       { label: '缺少金额', value: 'missing' },
       { label: '金额冲突', value: 'conflict' }
     ] }] : []),
-    { key: 'search', label: '订单 / 快递单号', type: 'search', placeholder: '输入完整或部分单号' }
+    { key: 'search', label: '任意原表字段', type: 'search', placeholder: '输入单号、货品或原表内容' }
   ], [canViewAmounts, filterOptions, optionsLoading, remarkOptions]);
 
   function applyFilters(nextValue: Record<string, unknown>) {

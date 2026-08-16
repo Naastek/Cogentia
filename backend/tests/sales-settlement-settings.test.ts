@@ -12,7 +12,7 @@ import { parseOutboundWorkbookBuffer } from '../src/workflows/outboundXlsx.js';
 import request from './helpers/request.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
 function minimalJingfaWorkbookBuffer() {
-    const headers = ['序号', '店铺', '平台订单号', '付款时间', '发货时间', '快递单号', '货品编号', '规格名称', '货品数量'];
+    const headers = ['序号', '系统单号', '平台子单号', '店铺', '平台订单号', '付款时间', '发货时间', '买家实付', '快递单号', '货品编号', '规格名称', '货品数量'];
     const cells = headers
         .map((header, index) => `<c r="${String.fromCharCode(65 + index)}1" t="inlineStr"><is><t>${header}</t></is></c>`)
         .join('');
@@ -366,6 +366,45 @@ describe('sales settlement settings', () => {
             .expect(400);
         expect(legacyAlias.body.error.code).toBe('INVALID_WAREHOUSE_SALES_TEMPLATE');
     });
+    it('validates warehouse sales rules against the current configured file-to-system amount mapping', async () => {
+        const app = await appForTest();
+        await insertWarehouses(app);
+        const admin = await tokenFor(app, 'junyu', 'Admin123321');
+        const authorization = { Authorization: `Bearer ${admin}` };
+        const current = await request(app)
+            .get('/api/inventory/warehouses/WH-AH-CZ/import-template-bindings/outbound')
+            .set(authorization)
+            .expect(200);
+        const template = current.body.data.template;
+        const configuredAmountField = '自定义包裹实付';
+        await request(app)
+            .put('/api/inventory/warehouses/WH-AH-CZ/import-templates/outbound/current')
+            .set(authorization)
+            .send({
+                expectedBindingVersion: current.body.data.bindingVersion,
+                name: template.name,
+                sourceFilename: template.sourceFilename,
+                sheetName: template.sheetName,
+                headerRow: template.headerRow,
+                columns: [...template.columns, configuredAmountField],
+                fields: { ...template.fields, salesAmount: configuredAmountField },
+                amountGranularity: template.amountGranularity
+            })
+            .expect(200);
+
+        await request(app)
+            .post('/api/warehouse-sales-rules')
+            .set(authorization)
+            .send({ warehouseId: 'WH-AH-CZ', templateType: 'runjia_chuzhou', amountField: '订单支付金额' })
+            .expect(400)
+            .expect((response) => expect(response.body.error.code).toBe('INVALID_WAREHOUSE_SALES_AMOUNT_FIELD'));
+        const created = await request(app)
+            .post('/api/warehouse-sales-rules')
+            .set(authorization)
+            .send({ warehouseId: 'WH-AH-CZ', templateType: 'runjia_chuzhou', amountField: configuredAmountField })
+            .expect(201);
+        expect(created.body.data.amountField).toBe(configuredAmountField);
+    });
     it('rejects invalid effective dates instead of normalizing them silently', async () => {
         const app = await appForTest();
         await insertWarehouses(app);
@@ -376,7 +415,7 @@ describe('sales settlement settings', () => {
             .send({
             warehouseId: 'WH-AH-CZ',
             templateType: 'runjia_chuzhou',
-            amountField: '货品成交总价',
+            amountField: '订单支付金额',
             effectiveFrom: '2026-02-31'
         })
             .expect(400);
@@ -429,7 +468,7 @@ describe('sales settlement settings', () => {
             .send({
             warehouseId: 'WH-AH-CZ',
             templateType: 'runjia_chuzhou',
-            amountField: '货品成交总价',
+            amountField: '订单支付金额',
             effectiveFrom: '2026-07-01',
             status: 'active'
         })
@@ -446,12 +485,12 @@ describe('sales settlement settings', () => {
             status: 'active'
         })
             .expect(201);
-        expect(runjia.body.data).toMatchObject({ warehouseId: 'WH-AH-CZ', amountField: '货品成交总价', amountGranularity: 'package', version: 1 });
+        expect(runjia.body.data).toMatchObject({ warehouseId: 'WH-AH-CZ', amountField: '订单支付金额', amountGranularity: 'package', version: 1 });
         expect(chenzhou.body.data).toMatchObject({ warehouseId: 'WH-HN-CZ', templateType: 'jingfa_chenzhou', amountField: '买家实付', amountGranularity: 'package', version: 1 });
         const identityChange = await request(app)
             .patch('/api/warehouse-sales-rules')
             .set('Authorization', `Bearer ${token}`)
-            .send({ ruleId: chenzhou.body.data.id, warehouseId: 'WH-AH-CZ', templateType: 'runjia_chuzhou', amountField: '货品成交总价' })
+            .send({ ruleId: chenzhou.body.data.id, warehouseId: 'WH-AH-CZ', templateType: 'runjia_chuzhou', amountField: '订单支付金额' })
             .expect(400);
         expect(identityChange.body.error.code).toBe('WAREHOUSE_SALES_RULE_IDENTITY_IMMUTABLE');
         const archived = await request(app)
@@ -487,13 +526,13 @@ describe('sales settlement settings', () => {
         const rejected = await request(app)
             .post('/api/warehouse-sales-rules')
             .set('Authorization', `Bearer ${token}`)
-            .send({ warehouseId: 'WH-AH-CZ', templateType: 'runjia_chuzhou', amountField: '货品成交总价', amountGranularity: 'line' })
+            .send({ warehouseId: 'WH-AH-CZ', templateType: 'runjia_chuzhou', amountField: '订单支付金额', amountGranularity: 'line' })
             .expect(400);
         expect(rejected.body.error.code).toBe('INVALID_WAREHOUSE_SALES_AMOUNT_GRANULARITY');
         const created = await request(app)
             .post('/api/warehouse-sales-rules')
             .set('Authorization', `Bearer ${token}`)
-            .send({ warehouseId: 'WH-AH-CZ', templateType: 'runjia_chuzhou', amountField: '货品成交总价' })
+            .send({ warehouseId: 'WH-AH-CZ', templateType: 'runjia_chuzhou', amountField: '订单支付金额' })
             .expect(201);
         expect(created.body.data.amountGranularity).toBe('package');
         const stored = await app.locals.stagingDatabase.database.prepare(
@@ -509,7 +548,7 @@ describe('sales settlement settings', () => {
         await request(enabled)
             .post('/api/warehouse-sales-rules')
             .set('Authorization', `Bearer ${supplyChain}`)
-            .send({ warehouseId: 'WH-AH-CZ', templateType: 'runjia_chuzhou', amountField: '货品成交总价', amountGranularity: 'line' })
+            .send({ warehouseId: 'WH-AH-CZ', templateType: 'runjia_chuzhou', amountField: '订单支付金额', amountGranularity: 'line' })
             .expect(403);
         const disabled = await appForTest({ futureWriteApisEnabled: false });
         await insertWarehouses(disabled);
@@ -517,7 +556,7 @@ describe('sales settlement settings', () => {
         const response = await request(disabled)
             .post('/api/warehouse-sales-rules')
             .set('Authorization', `Bearer ${salesAssistant}`)
-            .send({ warehouseId: 'WH-AH-CZ', templateType: 'runjia_chuzhou', amountField: '货品成交总价', amountGranularity: 'line' })
+            .send({ warehouseId: 'WH-AH-CZ', templateType: 'runjia_chuzhou', amountField: '订单支付金额', amountGranularity: 'line' })
             .expect(404);
         expect(response.body.error.code).toBe('FUTURE_MODULE_NOT_ENABLED');
     });

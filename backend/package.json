@@ -14,6 +14,7 @@
     "maintenance:repair-legacy-pending-goods": "node scripts/repair-legacy-pending-goods.mjs",
     "maintenance:repair-pending-goods-owners": "node scripts/repair-pending-goods-owners.mjs",
     "maintenance:normalize-sales-amount-policy": "node scripts/normalize-sales-amount-policy.mjs",
+    "maintenance:update-runjia-amount-mapping": "node scripts/update-runjia-amount-mapping.mjs",
     "maintenance:grant-integration-roles": "node scripts/grant-integration-roles.mjs",
     "typecheck": "tsc -p tsconfig.json --pretty false",
     "test": "vitest run --no-file-parallelism",

@@ -794,14 +794,14 @@ describe('OutboundImportPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '解锁并修改模板' }));
     fireEvent.click(screen.getByRole('button', { name: '确认解锁' }));
-    fireEvent.click(screen.getByRole('combobox', { name: '销售金额' }));
+    fireEvent.click(screen.getByRole('combobox', { name: '出库数量' }));
     fireEvent.click(await screen.findByRole('option', { name: '不匹配' }));
 
     const saveButton = screen.getByRole('button', { name: '保存映射' });
     expect(saveButton).toBeEnabled();
     fireEvent.click(saveButton);
 
-    await expectFloatingNotification('请先完成必填字段、销售金额和收货地域的映射，并清除重复选择。');
+    await expectFloatingNotification('请完成唯一身份、数量和出库日期映射，并清除重复选择或地域映射冲突。');
   });
 
   it('automatically accepts exact system identity columns without unlocking a legacy template', async () => {
@@ -1308,6 +1308,40 @@ describe('OutboundImportPage', () => {
       method: 'POST',
       url: 'http://127.0.0.1:8787/api/outbound-import/confirm',
       body: { batchId: 'OBI-PREVIEW-01', confirmedPendingGoodsCodes: ['SKU-UNKNOWN', 'SKU-SECOND'] }
+    })));
+  });
+
+  it('lists missing express numbers as non-blocking problem rows and imports the blank value', async () => {
+    const calls = installOutboundImportFetch([confirmablePreview({
+      validationErrors: [{
+        rowNo: 1261,
+        field: 'expressNo',
+        code: 'EXPRESS_NO_REQUIRED',
+        value: '',
+        message: '出库单号/快递单号为空；原表行仍会按唯一身份导入。',
+        nonBlocking: true
+      }]
+    })]);
+    render(<OutboundImportPage />);
+    await fillBatchContext();
+    await selectFileAndInspect();
+    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
+
+    expect(await screen.findByText('第 1261 行')).toBeInTheDocument();
+    expect(screen.getByText('空值')).toBeInTheDocument();
+    expect(screen.getByText(/原表行仍会按唯一身份导入/)).toBeInTheDocument();
+    expect(screen.getByText('留空并导入')).toBeInTheDocument();
+    const confirmButton = screen.getByRole('button', { name: '确认导入' });
+    expect(confirmButton).not.toBeDisabled();
+    fireEvent.click(confirmButton);
+
+    await waitFor(() => expect(calls).toContainEqual(expect.objectContaining({
+      method: 'POST',
+      url: 'http://127.0.0.1:8787/api/outbound-import/confirm',
+      body: {
+        batchId: 'OBI-PREVIEW-01',
+        confirmedPendingGoodsCodes: []
+      }
     })));
   });
 

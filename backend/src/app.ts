@@ -3661,8 +3661,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             const messages: Record<string, string> = {
                 WAREHOUSE_IMPORT_TEMPLATE_INVALID: '请选择受支持的仓库导入模板。',
                 WAREHOUSE_IMPORT_SHEET_NAME_INVALID: '工作表名称不能超过 80 个字符。',
-                WAREHOUSE_IMPORT_REQUIRED_FIELD_MISSING: '店铺、货品编号、数量、订单号和出库日期必须完成字段匹配。',
-                WAREHOUSE_IMPORT_REGION_FIELD_MISSING: '请匹配合并地域列，或至少匹配省、市、区中的一个字段。',
+                WAREHOUSE_IMPORT_REQUIRED_FIELD_MISSING: '系统单号、明细子单号、货品编号、数量和出库日期必须完成字段匹配。',
                 WAREHOUSE_IMPORT_FIELD_TOO_LONG: '表格字段名不能超过 120 个字符。',
                 WAREHOUSE_IMPORT_FIELD_DUPLICATE: '同一个表格字段不能重复匹配到多个系统字段。',
                 WAREHOUSE_INVENTORY_IMPORT_REQUIRED_FIELD_MISSING: '货品编号、货品名称和库存数量必须完成字段匹配。',
@@ -4131,13 +4130,8 @@ export async function createApp(options: CreateAppOptions = {}) {
             const regionFieldKeys = ['shippingAddress', 'shippingProvince', 'shippingCity', 'shippingDistrict'] as const;
             const hasCombinedRegion = Boolean(text(effectiveSelection.fields?.shippingAddress));
             const hasAnyStructuredRegion = regionFieldKeys.slice(1).some((key) => text(effectiveSelection.fields?.[key]));
-            const hasStructuredRegion = regionFieldKeys.slice(1).every((key) => text(effectiveSelection.fields?.[key]));
             if (hasCombinedRegion && hasAnyStructuredRegion) {
                 sendError(response, 422, 'OUTBOUND_IMPORT_REGION_MODE_CONFLICT', '完整地址与省、市、区分列只能选择一种。');
-                return;
-            }
-            if (!hasCombinedRegion && !hasStructuredRegion) {
-                sendError(response, 422, 'OUTBOUND_IMPORT_REGION_MAPPING_REQUIRED', '请在仓库导入设置中匹配合并地域列，或分别匹配省、市、区列。');
                 return;
             }
             (parsed as typeof parsed & { workbookInspection?: typeof inspection; selection?: OutboundWorkbookSelection }).workbookInspection = inspection;
@@ -4380,7 +4374,13 @@ export async function createApp(options: CreateAppOptions = {}) {
     app.get('/api/outbound-dashboard/lines', requireAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view', 'sales.view']), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) return;
-        const result = await listOutboundDashboardLines(database, request.query as Record<string, unknown>, hasApiPermission(response, 'sales.view'));
+        const result = await listOutboundDashboardLines(database, request.query as Record<string, unknown>, {
+            canViewSourceValues: hasApiPermission(response, 'sales.view'),
+            canViewQuoteAmounts: hasApiPermission(response, 'quote.field.view'),
+            canViewCost: hasApiPermission(response, 'cost.field.view'),
+            canViewPrice: hasApiPermission(response, 'price.field.view'),
+            canViewProfit: hasApiPermission(response, 'profit.field.view')
+        });
         sendData(response, result.rows, { total: result.total, page: result.page, pageSize: result.pageSize });
     });
     app.get('/api/outbound-dashboard/lines/export', requirePermission('export.excel'), requireAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view', 'sales.view']), async (request, response) => {
@@ -4396,7 +4396,13 @@ export async function createApp(options: CreateAppOptions = {}) {
             const result = await listOutboundDashboardLines(
                 database,
                 { ...request.query, dateFrom, dateTo } as Record<string, unknown>,
-                hasApiPermission(response, 'sales.view'),
+                {
+                    canViewSourceValues: hasApiPermission(response, 'sales.view'),
+                    canViewQuoteAmounts: hasApiPermission(response, 'quote.field.view'),
+                    canViewCost: hasApiPermission(response, 'cost.field.view'),
+                    canViewPrice: hasApiPermission(response, 'price.field.view'),
+                    canViewProfit: hasApiPermission(response, 'profit.field.view')
+                },
                 { allRows: true, maxRows: outboundDashboardExportMaxRows }
             );
             sendData(response, result.rows, { total: result.total, page: result.page, pageSize: result.pageSize });

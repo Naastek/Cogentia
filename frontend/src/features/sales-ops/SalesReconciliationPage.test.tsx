@@ -72,6 +72,7 @@ function installFetch({ firstLinePatchGate }: { firstLinePatchGate?: Promise<voi
           id: 'OBL-1', batchId: 'OBI-1', sourceFilename: '8月湖南仓.xlsx', warehouseId: 'WH-HN', warehouseName: '湖南仓',
           shopId: 'SHOP-1', shopName: '旗舰店', shopPlatform: '天猫', salesUnitId: 'SU-1', salesUnitCode: 'YMD-01', salesUnitName: '山药米饮',
           sourceSkuCode: 'YMD-01', sourceProductName: '山药米饮', quantity: 2, outboundDate: '2026-08-05', paidDate: '2026-08-04',
+          systemOrderNo: 'SYSTEM-1001', sourceSubOrderNo: 'SUB-1001', sourceValues: { '客服备注': '保留原表备注', '收件人电话': '13800000000' },
           orderNo: 'ORDER-1001', expressNo: 'EXP-1001', remarkOptionId: 'ORO-DAMAGED', remarkLabel: '破损', remarkUpdatedBy: '管理员',
           remarkUpdatedAt: '2026-08-06T08:00:00Z', amountCents: 19800, amountStatus: 'included'
         }, {
@@ -91,7 +92,7 @@ function installFetch({ firstLinePatchGate }: { firstLinePatchGate?: Promise<voi
 describe('SalesReconciliationPage', () => {
   beforeEach(() => {
     configureApiClient({ baseUrl: 'http://sales-reconciliation.test/api' });
-    setRuntimePermissions(['salesData.view', 'salesData.import', 'sales.view', 'export.excel']);
+    setRuntimePermissions(['salesData.view', 'salesData.import', 'sales.view', 'quote.field.view', 'export.excel']);
     writeExcelFileMocks.writeExcelFile.mockClear();
     writeExcelFileMocks.toFile.mockClear();
   });
@@ -117,7 +118,9 @@ describe('SalesReconciliationPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '应用' }));
     await waitFor(() => expect(calls.some((call) => call.url.includes('warehouseId=WH-HN') && call.url.includes('dateFrom=') && call.url.includes('dateTo='))).toBe(true));
 
-    fireEvent.click(screen.getByRole('combobox', { name: '快递单号 EXP-1001 的对账项目' }));
+    expect(container.querySelector('th[data-column-key="sourceValue-0"]')).toHaveTextContent('原表 · 客服备注');
+    expect(screen.getByText('保留原表备注')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('combobox', { name: '出库明细 SYSTEM-1001 / SUB-1001 / YMD-01 的对账项目' }));
     const createAction = screen.getByRole('button', { name: '新增对账项目' });
     expect(createAction.closest('.ds-select__footer')).toBeInTheDocument();
     fireEvent.click(createAction);
@@ -126,7 +129,7 @@ describe('SalesReconciliationPage', () => {
 
     await waitFor(() => expect(calls.some((call) => call.method === 'POST' && call.url.endsWith('/outbound-dashboard/remark-options') && call.body?.includes('退货'))).toBe(true));
     await waitFor(() => expect(calls.some((call) => call.method === 'PATCH' && call.url.endsWith('/outbound-dashboard/lines/OBL-1/remark') && call.body?.includes('ORO-NEW'))).toBe(true));
-    expect(await screen.findByRole('combobox', { name: '快递单号 EXP-1001 的对账项目' })).toHaveTextContent('退货');
+    expect(await screen.findByRole('combobox', { name: '出库明细 SYSTEM-1001 / SUB-1001 / YMD-01 的对账项目' })).toHaveTextContent('退货');
     fireEvent.click(screen.getByRole('button', { name: '导出对账单' }));
     await waitFor(() => expect(calls.filter((call) => call.url.includes('/outbound-dashboard/lines/export')).length).toBe(1));
     await waitFor(() => expect(writeExcelFileMocks.toFile).toHaveBeenCalledWith(expect.stringContaining('月度出库对账')));
@@ -139,16 +142,16 @@ describe('SalesReconciliationPage', () => {
     render(<SalesReconciliationPage />);
 
     expect(await screen.findByText('ORDER-1002')).toBeInTheDocument();
-    chooseSelectOption('快递单号 EXP-1001 的对账项目', '待补证');
+    chooseSelectOption('出库明细 SYSTEM-1001 / SUB-1001 / YMD-01 的对账项目', '待补证');
     await waitFor(() => expect(calls.some((call) => call.method === 'PATCH' && call.url.endsWith('/lines/OBL-1/remark'))).toBe(true));
 
-    chooseSelectOption('快递单号 EXP-1002 的对账项目', '待补证');
+    chooseSelectOption('出库明细 EXP-1002 的对账项目', '待补证');
     await waitFor(() => expect(calls.some((call) => call.method === 'PATCH' && call.url.endsWith('/lines/OBL-2/remark'))).toBe(true));
 
     releaseFirstPatch();
     await waitFor(() => {
-      expect(screen.getByRole('combobox', { name: '快递单号 EXP-1001 的对账项目' })).toHaveTextContent('待补证');
-      expect(screen.getByRole('combobox', { name: '快递单号 EXP-1002 的对账项目' })).toHaveTextContent('待补证');
+      expect(screen.getByRole('combobox', { name: '出库明细 SYSTEM-1001 / SUB-1001 / YMD-01 的对账项目' })).toHaveTextContent('待补证');
+      expect(screen.getByRole('combobox', { name: '出库明细 EXP-1002 的对账项目' })).toHaveTextContent('待补证');
     });
   });
 
@@ -160,5 +163,8 @@ describe('SalesReconciliationPage', () => {
     expect(await screen.findByText('ORDER-1001')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '导出对账单' })).not.toBeInTheDocument();
     expect(screen.getByText('当前账号可以查看对账明细，不能修改对账项目。')).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: '导入金额' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: '金额状态' })).not.toBeInTheDocument();
+    expect(screen.queryByText('金额问题')).not.toBeInTheDocument();
   });
 });

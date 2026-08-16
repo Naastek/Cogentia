@@ -422,7 +422,7 @@ describe('PostgreSQL transaction regressions', () => {
         const first = await repositories.warehouseSalesRules.createRule({
             warehouseId: 'WH-AH-CZ',
             templateType: 'runjia_chuzhou',
-            amountField: '货品成交总价',
+            amountField: '订单支付金额',
             amountGranularity: 'package',
             effectiveFrom: '2026-09-01',
             status: 'active'

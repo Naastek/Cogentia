@@ -67,6 +67,15 @@ const foundationImportTemplates = [
     fields: { systemOrderNo: '系统单号', sourceDocumentNo: '推单单号', sourceSubOrderNo: '平台子单号', shopName: '店铺', skuCode: '货品编号', productName: '规格名称', quantity: '货品数量', orderNo: '平台订单号', expressNo: '快递单号', paidAt: '付款时间', shippedAt: '发货时间', salesAmount: '买家实付', shippingAddress: '', shippingProvince: '收件人省份', shippingCity: '收件人城市', shippingDistrict: '收件人区县' },
     amountGranularity: 'package', legacyTemplateType: 'jingfa_chenzhou',
     createdAt: '2026-08-14T00:00:00.000Z', createdBy: '系统初始化'
+  },
+  {
+    id: 'IT-OUTBOUND-RUNJIA-V3', templateKey: 'IT-OUTBOUND-RUNJIA', version: 3,
+    name: '润佳出库模板', kind: 'outbound', status: 'active', sourceFilename: '润佳出库空模板.xlsx',
+    sheetName: 'Sheet1', headerRow: 1,
+    columns: ['订单编号', '出库单编号', '原始子订单号', '店铺', '货品编号', '货品名称', '货品数量', '原始单号', '物流单号', '付款时间', '发货时间', '货品成交总价', '订单支付金额', '收货地区'],
+    fields: { systemOrderNo: '订单编号', sourceDocumentNo: '出库单编号', sourceSubOrderNo: '原始子订单号', shopName: '店铺', skuCode: '货品编号', productName: '货品名称', quantity: '货品数量', orderNo: '原始单号', expressNo: '物流单号', paidAt: '付款时间', shippedAt: '发货时间', salesAmount: '订单支付金额', shippingAddress: '收货地区', shippingProvince: '', shippingCity: '', shippingDistrict: '' },
+    amountGranularity: 'package', legacyTemplateType: 'runjia_chuzhou',
+    createdAt: '2026-08-16T00:00:00.000Z', createdBy: '系统初始化'
   }
 ] as const;
 
@@ -100,7 +109,7 @@ async function seedImportTemplates(db: PostgresExecutor) {
         : {};
       const base = kind === 'inventory'
         ? foundationImportTemplates[0]
-        : legacyRecord.templateType === 'jingfa_chenzhou' ? foundationImportTemplates[2] : foundationImportTemplates[1];
+        : legacyRecord.templateType === 'jingfa_chenzhou' ? foundationImportTemplates[4] : foundationImportTemplates[5];
       const fields = {
         ...(base.fields as Record<string, string>),
         ...Object.fromEntries(Object.entries(legacyFields).map(([field, header]) => [field, String(header ?? '').trim()]))
@@ -140,7 +149,7 @@ async function seedImportTemplates(db: PostgresExecutor) {
   }
   for (const [warehouseId, kind, templateId] of [
     ['WH-AH-CZ', 'inventory', 'IT-INVENTORY-STANDARD-V1'],
-    ['WH-AH-CZ', 'outbound', 'IT-OUTBOUND-RUNJIA-V2'],
+    ['WH-AH-CZ', 'outbound', 'IT-OUTBOUND-RUNJIA-V3'],
     ['WH-HN-CZ', 'inventory', 'IT-INVENTORY-STANDARD-V1'],
     ['WH-HN-CZ', 'outbound', 'IT-OUTBOUND-JINGFA-V2']
   ] as const) {
@@ -153,9 +162,11 @@ async function seedImportTemplates(db: PostgresExecutor) {
       [warehouseId, kind, templateId]
     );
   }
-  for (const [warehouseId, previousTemplateId, templateId] of [
-    ['WH-AH-CZ', 'IT-OUTBOUND-RUNJIA-V1', 'IT-OUTBOUND-RUNJIA-V2'],
-    ['WH-HN-CZ', 'IT-OUTBOUND-JINGFA-V1', 'IT-OUTBOUND-JINGFA-V2']
+  for (const [warehouseId, previousTemplateId, templateId, bindingVersion, updatedBy] of [
+    ['WH-AH-CZ', 'IT-OUTBOUND-RUNJIA-V1', 'IT-OUTBOUND-RUNJIA-V3', 1, '系统初始化'],
+    ['WH-AH-CZ', 'IT-OUTBOUND-RUNJIA-V2', 'IT-OUTBOUND-RUNJIA-V3', 1, '系统初始化'],
+    ['WH-AH-CZ', 'IT-OUTBOUND-RUNJIA-V2', 'IT-OUTBOUND-RUNJIA-V3', 2, '系统升级'],
+    ['WH-HN-CZ', 'IT-OUTBOUND-JINGFA-V1', 'IT-OUTBOUND-JINGFA-V2', 1, '系统初始化']
   ] as const) {
     await db.query(
       `UPDATE warehouse_import_template_bindings
@@ -166,9 +177,13 @@ async function seedImportTemplates(db: PostgresExecutor) {
        WHERE warehouse_id = $1
          AND import_kind = 'outbound'
          AND template_id = $2
-         AND binding_version = 1
-         AND updated_by = '系统初始化'`,
-      [warehouseId, previousTemplateId, templateId]
+         AND binding_version = $4
+         AND updated_by = $5
+         AND ($1 <> 'WH-AH-CZ' OR NOT EXISTS (
+           SELECT 1 FROM warehouse_sales_rules
+            WHERE warehouse_id = $1 AND template_type = 'runjia_chuzhou'
+         ))`,
+      [warehouseId, previousTemplateId, templateId, bindingVersion, updatedBy]
     );
   }
 }

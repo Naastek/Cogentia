@@ -103,14 +103,11 @@ const outboundFieldLabels: Record<OutboundImportFieldKey, string> = {
 
 const requiredInventoryFields: InventoryImportFieldKey[] = ['goodsCode', 'goodsName', 'quantity'];
 const requiredOutboundFields: OutboundImportFieldKey[] = [
+  'systemOrderNo',
   'sourceSubOrderNo',
-  'shopName',
   'skuCode',
   'quantity',
-  'orderNo',
-  'expressNo',
-  'shippedAt',
-  'salesAmount'
+  'shippedAt'
 ];
 
 const inventoryAliases: Record<InventoryImportFieldKey, string[]> = {
@@ -201,17 +198,10 @@ export function validateImportFieldMapping(kind: ImportTemplateKind, fields: Rec
     throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_REQUIRED_FIELDS_MISSING', `请完成关键字段匹配：${missingMappings.map((key) => labels[key as keyof typeof labels]).join('、')}。`);
   }
   if (kind === 'outbound') {
-    if (!text(fields.systemOrderNo) && !text(fields.sourceDocumentNo)) {
-      throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_REQUIRED_FIELDS_MISSING', '请完成关键字段匹配：系统单号或出库单号（CK）至少选择一项。');
-    }
     const hasCombinedRegion = Boolean(text(fields.shippingAddress));
     const hasAnyStructuredRegion = Boolean(text(fields.shippingProvince) || text(fields.shippingCity) || text(fields.shippingDistrict));
-    const hasStructuredRegion = Boolean(text(fields.shippingProvince) && text(fields.shippingCity) && text(fields.shippingDistrict));
     if (hasCombinedRegion && hasAnyStructuredRegion) {
       throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_REGION_MODE_CONFLICT', '完整地址与省、市、区分列只能选择一种。');
-    }
-    if (!hasCombinedRegion && !hasStructuredRegion) {
-      throw new ImportTemplateError(422, 'IMPORT_TEMPLATE_REGION_FIELDS_MISSING', '请选择包含省、市、区的完整地址列，或分别匹配省、市、区三列。');
     }
   }
 }
@@ -552,10 +542,7 @@ export function validateImportColumns(template: ImportTemplateRecord, actualColu
   const actual = new Set(actualColumns.map(normalizedHeader));
   const requiredFields = template.kind === 'inventory'
     ? requiredInventoryFields
-    : [
-        ...requiredOutboundFields,
-        ...(['systemOrderNo', 'sourceDocumentNo'] as const).filter((field) => text(template.fields[field]))
-      ];
+    : requiredOutboundFields;
   const missing = requiredFields
     .map((field) => [field, template.fields[field]] as const)
     .filter(([, header]) => header && !actual.has(normalizedHeader(header)))
@@ -566,33 +553,6 @@ export function validateImportColumns(template: ImportTemplateRecord, actualColu
         : outboundFieldLabels[field as OutboundImportFieldKey] ?? field,
       expectedColumn: header
     }));
-  if (template.kind === 'outbound') {
-    const combinedHeader = text(template.fields.shippingAddress);
-    const provinceHeader = text(template.fields.shippingProvince);
-    const cityHeader = text(template.fields.shippingCity);
-    const districtHeader = text(template.fields.shippingDistrict);
-    const hasCombinedRegion = Boolean(combinedHeader && actual.has(normalizedHeader(combinedHeader)));
-    const hasStructuredRegion = Boolean(
-      provinceHeader && cityHeader && districtHeader
-      && actual.has(normalizedHeader(provinceHeader))
-      && actual.has(normalizedHeader(cityHeader))
-      && actual.has(normalizedHeader(districtHeader))
-    );
-    if (!hasCombinedRegion && !hasStructuredRegion) {
-      const regionFields = combinedHeader
-        ? [['shippingAddress', combinedHeader] as const]
-        : [
-            ['shippingProvince', provinceHeader] as const,
-            ['shippingCity', cityHeader] as const,
-            ['shippingDistrict', districtHeader] as const
-          ].filter(([, header]) => header);
-      for (const [field, header] of regionFields) {
-        if (!actual.has(normalizedHeader(header))) {
-          missing.push({ field, label: outboundFieldLabels[field], expectedColumn: header });
-        }
-      }
-    }
-  }
   return {
     valid: missing.length === 0,
     missing,

@@ -21,7 +21,8 @@ import {
   previewOutboundImportFile,
   type OutboundImportFieldKey,
   type OutboundWorkbookInspection,
-  type OutboundImportPreview
+  type OutboundImportPreview,
+  type OutboundValidationError
 } from '../../api/services/outbound';
 import { listWarehouses, type WarehouseRecord } from '../../api/services/inventory';
 import { listSalesUnitWarehouseCodeMappings, type SalesUnitWarehouseCodeMappingRecord } from '../../api/services/products';
@@ -34,6 +35,7 @@ import './OutboundPages.css';
 type MappingTabKey = 'sku' | 'shop' | 'warehouse';
 type ImportWriteMode = 'incremental' | 'replace_month';
 type ImportScopeMode = 'month_range' | 'exact_date';
+type ValidationProblemRow = OutboundValidationError & Record<string, unknown> & { id: string };
 
 function monthEnd(month: string) {
   if (!/^\d{4}-\d{2}$/.test(month)) return '';
@@ -59,18 +61,18 @@ const mappingTabOptions = [
 ];
 
 const importFieldDefinitions: Array<{ key: OutboundImportFieldKey; label: string; description: string; required?: boolean }> = [
-  { key: 'systemOrderNo', label: '系统单号', description: '新模板与明细子单号、货品编号共同定位唯一明细' },
+  { key: 'systemOrderNo', label: '系统单号', description: '与明细子单号、货品编号共同定位唯一明细', required: true },
   { key: 'sourceSubOrderNo', label: '明细子单号', description: '与系统单号、货品编号共同定位唯一明细', required: true },
   { key: 'sourceDocumentNo', label: 'CK 单号', description: '仅用于出库单分组与人工核对，不参与明细身份' },
-  { key: 'shopName', label: '店铺', description: '用于匹配系统店铺', required: true },
+  { key: 'shopName', label: '店铺', description: '用于识别系统店铺；缺失不阻断导入' },
   { key: 'skuCode', label: '货品编号', description: '用于匹配货品主数据', required: true },
   { key: 'quantity', label: '出库数量', description: '进入销量统计', required: true },
-  { key: 'orderNo', label: '订单号', description: '明细定位字段之一；拆单不会只按订单号合并', required: true },
+  { key: 'orderNo', label: '订单号', description: '原表核对字段，不参与唯一身份' },
   { key: 'shippedAt', label: '出库日期', description: '决定数据月份与锁账范围', required: true },
   { key: 'productName', label: '货品名称', description: '辅助核对，可不匹配' },
-  { key: 'expressNo', label: '快递单号', description: '明细定位字段之一；不同快递单会作为不同出库明细保留' },
+  { key: 'expressNo', label: '快递单号', description: '原表核对字段；缺失时留空并继续导入' },
   { key: 'paidAt', label: '付款日期', description: '用于销售时间核对，可不匹配' },
-  { key: 'salesAmount', label: '销售金额', description: '与出库数量一同进入销售数据', required: true },
+  { key: 'salesAmount', label: '销售金额', description: '选填；未识别时原表仍完整保留，金额留空' },
   { key: 'shippingAddress', label: '合并地域', description: '一个字段包含省市区时使用，由服务器拆分和标准化' },
   { key: 'shippingProvince', label: '收货省份', description: '结构化省份列，由服务器标准化' },
   { key: 'shippingCity', label: '收货城市', description: '结构化城市列，由服务器结合省份识别' },
@@ -86,9 +88,8 @@ function headerRequiresSourceIdentity(columns: string[] | undefined) {
     || (columns.includes('系统单号') && columns.includes('平台子单号'));
 }
 
-function identityMappingComplete(fields: Partial<Record<OutboundImportFieldKey, string>>, officialIdentityRequired: boolean) {
-  if (!fields.sourceSubOrderNo) return false;
-  return officialIdentityRequired ? Boolean(fields.systemOrderNo) : Boolean(fields.systemOrderNo || fields.sourceDocumentNo);
+function identityMappingComplete(fields: Partial<Record<OutboundImportFieldKey, string>>) {
+  return Boolean(fields.systemOrderNo && fields.sourceSubOrderNo && fields.skuCode);
 }
 
 function reconcileRecognizedIdentityFields(
@@ -157,6 +158,10 @@ function unresolvedCount(preview: OutboundImportPreview) {
   return preview.unmatchedShops.length + preview.unmatchedSkuCodes.length + preview.validationErrors.length;
 }
 
+function validationErrorId(error: Pick<OutboundValidationError, 'rowNo' | 'code'>) {
+  return `${error.rowNo}:${error.code}`;
+}
+
 function navigateOutboundImport(href: string) {
   window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href } }));
 }
@@ -218,6 +223,9 @@ function ImportPreviewWindow({
   const blockedSkuCount = preview?.blockedSkuCodes?.length ?? 0;
   const pendingGoodsRequireConfirmation = preview?.status !== 'confirmed' && autoCreatableSkuCount > 0;
   const allPendingGoodsConfirmed = !pendingGoodsRequireConfirmation || Boolean(preview?.autoCreatableSkuCodes.every((code) => confirmedPendingGoodsCodes.includes(code)));
+  const nonBlockingProblemCount = preview?.validationErrors.filter((error) => error.nonBlocking).length ?? 0;
+  const blockingProblemCount = (preview?.validationErrors.length ?? 0) - nonBlockingProblemCount;
+  const validationProblemRows: ValidationProblemRow[] = (preview?.validationErrors ?? []).map((error) => ({ ...error, id: validationErrorId(error) }));
   const amountSummary = preview ? amountReceipt(preview) : null;
   const regionAttentionCount = preview?.region
     ? preview.region.ambiguous + preview.region.unmatched + preview.region.missing
@@ -233,6 +241,20 @@ function ImportPreviewWindow({
       ? current.includes(code) ? current : [...current, code]
       : current.filter((item) => item !== code));
   }
+  const validationProblemColumns: Array<Column<ValidationProblemRow>> = [
+    { key: 'rowNo', title: '问题行', width: 110, render: (row) => `第 ${row.rowNo} 行` },
+    { key: 'field', title: '字段', width: 140 },
+    { key: 'value', title: '原始值', width: 120, render: (row) => row.value === undefined || row.value === null || row.value === '' ? '空值' : String(row.value) },
+    { key: 'message', title: '问题说明' },
+    {
+      key: 'override',
+      title: '处理结果',
+      width: 260,
+      render: (row) => row.nonBlocking
+        ? <StatusBadge label="留空并导入" size="sm" status="warning" />
+        : <StatusBadge label="必须修正" size="sm" status="danger" />
+    }
+  ];
   const previewContent = preview ? (
     <div className={`outbound-page__preview${repreviewing ? ' outbound-page__preview--loading' : ''}`}>
       {repreviewing ? <LoadingState className="outbound-page__preview-loading" label="正在重新检查原始文件" /> : null}
@@ -243,8 +265,8 @@ function ImportPreviewWindow({
             <p>仅保留确认导入前需要核对的信息</p>
           </div>
           <StatusBadge
-            label={preview.status === 'replaced' ? '已被后续导入替换' : preview.status === 'confirmed' ? '批次已确认' : blockedSkuCount > 0 ? `${blockedSkuCount} 个货品编号需人工处理` : autoCreatableSkuCount > 0 ? `${confirmedPendingGoodsCodes.length}/${autoCreatableSkuCount} 个待创建货品已确认` : '全部匹配，可导入'}
-            status={preview.status === 'replaced' || preview.status === 'confirmed' ? 'locked' : blockedSkuCount > 0 ? 'danger' : autoCreatableSkuCount > 0 ? 'warning' : 'success'}
+            label={preview.status === 'replaced' ? '已被后续导入替换' : preview.status === 'confirmed' ? '批次已确认' : blockingProblemCount > 0 ? `${blockingProblemCount} 个身份或数据问题需修正` : blockedSkuCount > 0 ? `${blockedSkuCount} 个货品编号需人工处理` : nonBlockingProblemCount > 0 ? `${nonBlockingProblemCount} 个问题行将保留原值导入` : autoCreatableSkuCount > 0 ? `${confirmedPendingGoodsCodes.length}/${autoCreatableSkuCount} 个待创建货品已确认` : '全部匹配，可导入'}
+            status={preview.status === 'replaced' || preview.status === 'confirmed' ? 'locked' : blockingProblemCount > 0 || blockedSkuCount > 0 ? 'danger' : nonBlockingProblemCount > 0 || autoCreatableSkuCount > 0 ? 'warning' : 'success'}
             size="sm"
           />
         </div>
@@ -261,6 +283,22 @@ function ImportPreviewWindow({
           {preview.status === 'replaced' || preview.status === 'confirmed' ? <div className="outbound-page__check-history"><dt>批次状态</dt><dd>{preview.status === 'replaced' ? '已被后续导入替换，仅保留审计摘要。' : '已确认导入，仅展示最终结果。'}</dd></div> : null}
         </dl>
       </section>
+      {preview.validationErrors.length > 0 ? (
+        <FeedbackNotice tone={blockingProblemCount > 0 ? 'error' : 'warning'} title={blockingProblemCount > 0 ? `${blockingProblemCount} 个问题会阻止导入` : `${nonBlockingProblemCount} 个问题行将保留原值导入`}>
+          {blockingProblemCount > 0
+            ? '只有唯一身份、货品数量和出库日期等无法形成有效明细的问题需要修正；其他缺失字段保留原值并继续导入。'
+            : '这些问题不会阻止导入；原表内容会完整保留，无法识别的系统字段保持为空。'}
+        </FeedbackNotice>
+      ) : null}
+      {preview.validationErrors.length > 0 ? (
+        <DataTable
+          columns={validationProblemColumns}
+          density="compact"
+          preferenceKey="outbound-import.validation-problems"
+          rowKey="id"
+          rows={validationProblemRows}
+        />
+      ) : null}
       {pendingGoodsRequireConfirmation ? (
         <FeedbackNotice tone="warning" title={`将创建 ${autoCreatableSkuCount} 个待校正货品`}>
           每个编码都需要由你手动确认；未全部确认时不会创建货品，也不会写入本次销售数据。
@@ -536,14 +574,12 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   const sourceIdentityRequired = headerRequiresSourceIdentity(selectedHeader?.columns);
   const requiredImportFields = importFieldDefinitions.filter((field) => field.required || (sourceIdentityRequired && sourceIdentityFieldKeys.includes(field.key)));
   const requiredMappingComplete = requiredImportFields.every((field) => Boolean(fields[field.key]))
-    && identityMappingComplete(fields, sourceIdentityRequired);
+    && identityMappingComplete(fields);
   const hasCombinedRegionMapping = Boolean(fields.shippingAddress);
   const hasAnyStructuredRegionMapping = Boolean(fields.shippingProvince || fields.shippingCity || fields.shippingDistrict);
-  const hasStructuredRegionMapping = Boolean(fields.shippingProvince && fields.shippingCity && fields.shippingDistrict);
-  const regionMappingComplete = hasCombinedRegionMapping ? !hasAnyStructuredRegionMapping : hasStructuredRegionMapping;
+  const regionMappingComplete = !(hasCombinedRegionMapping && hasAnyStructuredRegionMapping);
   const hasDuplicateMapping = Object.values(fields).filter(Boolean).some((value, index, values) => values.indexOf(value) !== index);
-  const amountMappingComplete = Boolean(fields.salesAmount);
-  const recognitionComplete = Boolean(inspection && selectedHeader && requiredMappingComplete && regionMappingComplete && !hasDuplicateMapping && amountMappingComplete);
+  const recognitionComplete = Boolean(inspection && selectedHeader && requiredMappingComplete && regionMappingComplete && !hasDuplicateMapping);
   const templateDraftChanged = Boolean(templateBinding && (
     sheetName !== templateBinding.template.sheetName
     || headerRow !== templateBinding.template.headerRow
@@ -866,15 +902,13 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       const nextRequiredComplete = importFieldDefinitions
         .filter((field) => field.required || (nextSourceIdentityRequired && sourceIdentityFieldKeys.includes(field.key)))
         .every((field) => Boolean(nextFields[field.key]))
-        && identityMappingComplete(nextFields, nextSourceIdentityRequired);
+        && identityMappingComplete(nextFields);
       const nextHasCombinedRegion = Boolean(nextFields.shippingAddress);
       const nextHasAnyStructuredRegion = Boolean(nextFields.shippingProvince || nextFields.shippingCity || nextFields.shippingDistrict);
-      const nextHasStructuredRegion = Boolean(nextFields.shippingProvince && nextFields.shippingCity && nextFields.shippingDistrict);
-      const nextRegionComplete = nextHasCombinedRegion ? !nextHasAnyStructuredRegion : nextHasStructuredRegion;
+      const nextRegionComplete = !(nextHasCombinedRegion && nextHasAnyStructuredRegion);
       const nextValues = Object.values(nextFields).filter(Boolean);
       const nextDuplicate = nextValues.some((value, index) => nextValues.indexOf(value) !== index);
-      const nextAmountComplete = Boolean(nextFields.salesAmount);
-      const needsAdjustment = !firstHeader || !nextRequiredComplete || !nextRegionComplete || nextDuplicate || !nextAmountComplete;
+      const needsAdjustment = !firstHeader || !nextRequiredComplete || !nextRegionComplete || nextDuplicate;
       if (!firstHeader) {
         setMessage(null);
       } else if (needsAdjustment) {
@@ -930,7 +964,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   async function saveTemplateMapping() {
     if (!templateBinding || !warehouseId || !templateDraftChanged) return;
     if (!selectedHeader || !recognitionComplete) {
-      const validationMessage = '请先完成必填字段、销售金额和收货地域的映射，并清除重复选择。';
+      const validationMessage = '请完成唯一身份、数量和出库日期映射，并清除重复选择或地域映射冲突。';
       setMessage(validationMessage);
       notification.warning(validationMessage, { dedupeKey: 'outbound-import-template-validation' });
       return;
@@ -979,11 +1013,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       return;
     }
     if (!regionMappingComplete) {
-      notification.warning('请完成收货地域匹配。', { dedupeKey: 'outbound-import-region-mapping-required' });
-      return;
-    }
-    if (!fields.salesAmount) {
-      notification.warning('请完成销售金额匹配。', { dedupeKey: 'outbound-import-amount-mapping-required' });
+      notification.warning('合并地域与省市区分列不能同时映射。', { dedupeKey: 'outbound-import-region-mapping-conflict' });
       return;
     }
     setLoading(true);
@@ -1017,10 +1047,15 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       }
       setPreview(response.data);
       setPreviewOpen(response.data.confirmable);
+      const nonBlockingProblemCount = response.data.validationErrors.filter((error) => error.nonBlocking).length;
       operation.update({
         durationMs: response.data.confirmable ? undefined : 6_000,
-        message: response.data.confirmable ? '检查通过，可打开确认窗口确认导入。' : `发现待处理问题，先解决 ${unresolvedCount(response.data)} 个问题。`,
-        tone: response.data.confirmable ? 'success' : 'warning'
+        message: response.data.confirmable
+          ? nonBlockingProblemCount > 0
+            ? `发现 ${nonBlockingProblemCount} 个非阻断问题行，将保留空值并继续导入。`
+            : '检查通过，可打开确认窗口确认导入。'
+          : `发现待处理问题，先解决 ${unresolvedCount(response.data)} 个问题。`,
+        tone: response.data.confirmable && nonBlockingProblemCount === 0 ? 'success' : 'warning'
       });
       if (!response.data.confirmable) {
         navigateOutboundImport(outboundConflictHref(importRoot, response.data.batchId));
@@ -1175,7 +1210,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
                   ? systemRecognized ? '系统识别' : value ? '模板选择' : required ? '模板缺少选择' : '模板不读取'
                   : value === templateValue ? value ? '当前模板' : '不读取' : value ? '待保存修改' : required ? '需要选择' : '待保存：不读取';
                 return <div className="outbound-page__field-mapping-row" key={field.key}>
-                  <div><strong>{field.label}{required || field.key === 'salesAmount' ? <span aria-hidden className="outbound-page__required"> *</span> : null}</strong><small>{field.description}</small></div>
+                  <div><strong>{field.label}{required ? <span aria-hidden className="outbound-page__required"> *</span> : null}</strong><small>{field.description}</small></div>
                   <Select ariaLabel={field.label} disabled={!templateUnlocked || templateSaving} onValueChange={(nextValue) => changeField(field.key, nextValue)} options={[...(lockedIdentityMapping ? [] : [{ label: '不匹配', value: '' }]), ...selectedHeader.columns.map((column) => ({ label: column, value: column }))]} placeholder="请选择来源列" value={value} />
                   <StatusBadge label={mappingStatus} status={systemRecognized ? 'active' : templateUnlocked && value !== templateValue ? required && !value ? 'warning' : 'active' : value ? 'success' : required ? 'warning' : 'disabled'} size="sm" />
                 </div>;

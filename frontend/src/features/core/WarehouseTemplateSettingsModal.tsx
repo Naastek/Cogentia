@@ -26,24 +26,23 @@ const inventoryFields: FieldDefinition[] = [
 ];
 
 const requiredOutboundFields: FieldDefinition[] = [
+  { key: 'systemOrderNo', label: '系统单号', required: true, description: '唯一身份第一段' },
   { key: 'sourceSubOrderNo', label: '明细子单号', required: true, description: '明细身份第二段' },
-  { key: 'shopName', label: '店铺', required: true, description: '匹配店铺' },
   { key: 'skuCode', label: '货品编号', required: true, description: '匹配货品' },
   { key: 'quantity', label: '出库数量', required: true, description: '计算销量' },
-  { key: 'orderNo', label: '订单号', required: true, description: '订单身份' },
-  { key: 'expressNo', label: '快递单号', required: true, description: '包裹身份' },
-  { key: 'shippedAt', label: '出库日期', required: true, description: '销售月份与月结' },
-  { key: 'salesAmount', label: '销售金额', required: true, description: '计算销售额' }
+  { key: 'shippedAt', label: '出库日期', required: true, description: '销售月份与月结' }
 ];
 
-const outboundIdentityFields: FieldDefinition[] = [
-  { key: 'systemOrderNo', label: '系统单号', required: false, description: '新模板明细身份第一段，与 CK 单号二选一' },
-  { key: 'sourceDocumentNo', label: 'CK 单号', required: false, description: '旧模板出库单身份，与系统单号二选一' }
-];
+const outboundIdentityFields: FieldDefinition[] = [];
 
 const optionalOutboundFields: FieldDefinition[] = [
+  { key: 'sourceDocumentNo', label: 'CK 单号', required: false, description: '原表核对字段，不参与唯一身份' },
+  { key: 'shopName', label: '店铺', required: false, description: '用于识别店铺' },
   { key: 'productName', label: '货品名称', required: false, description: '人工核对' },
-  { key: 'paidAt', label: '付款日期', required: false, description: '销售时间核对' }
+  { key: 'orderNo', label: '订单号', required: false, description: '原表核对字段' },
+  { key: 'expressNo', label: '快递单号', required: false, description: '原表核对字段' },
+  { key: 'paidAt', label: '付款日期', required: false, description: '销售时间核对' },
+  { key: 'salesAmount', label: '销售金额', required: false, description: '选填；未识别时原表仍完整导入，金额留空' }
 ];
 const outboundFields = [...outboundIdentityFields, ...requiredOutboundFields, ...optionalOutboundFields];
 
@@ -160,19 +159,10 @@ export function WarehouseTemplateSettingsModal({
     if (templateName.trim().length < 2) return '请填写至少两个字符的模板名称。';
     const missing = definitions.filter((field) => field.required && !fields[field.key]);
     if (missing.length > 0) return `请完成关键字段匹配：${missing.map((field) => field.label).join('、')}。`;
-    if (kind === 'outbound' && !fields.systemOrderNo && !fields.sourceDocumentNo) {
-      return '系统单号或 CK 单号至少选择一项。';
-    }
-    if (kind === 'outbound' && regionMode === 'combined' && !fields.shippingAddress) {
-      return '请选择包含省、市、区的完整地址列。';
-    }
-    if (kind === 'outbound' && regionMode === 'structured' && !(fields.shippingProvince && fields.shippingCity && fields.shippingDistrict)) {
-      return '请分别选择省、市、区三列。';
-    }
     const usedColumns = Object.values(effectiveFields).filter(Boolean);
     if (new Set(usedColumns).size !== usedColumns.length) return '同一个来源列不能对应多个系统字段。';
     return null;
-  }, [creating, definitions, effectiveFields, fields, inspection, kind, regionMode, selectedHeader, templateName]);
+  }, [creating, definitions, effectiveFields, fields, inspection, selectedHeader, templateName]);
 
   function resetDraft() {
     setInspection(null);
@@ -362,11 +352,11 @@ export function WarehouseTemplateSettingsModal({
               {selectedHeader && kind === 'inventory' ? fieldMappingRows(inventoryFields) : null}
               {selectedHeader && kind === 'outbound' ? <>
                 <div className="core-page__template-subsection">
-                  <div className="core-page__template-section-header"><h4>关键字段</h4><span>系统单号 / CK 单号二选一</span></div>
+                  <div className="core-page__template-section-header"><h4>唯一身份与计算字段</h4><span>系统单号 + 明细子单号 + 货品编号</span></div>
                   {fieldMappingRows([...outboundIdentityFields, ...requiredOutboundFields])}
                 </div>
                 <div className="core-page__template-subsection">
-                  <div className="core-page__template-section-header"><h4>地区识别</h4><span>二选一 · 必填</span></div>
+                  <div className="core-page__template-section-header"><h4>地区识别</h4><span>选填；原表列始终保留</span></div>
                   <SegmentedControl ariaLabel="地区识别方式" onValueChange={changeRegionMode} options={[{ label: '识别完整地址', value: 'combined' }, { label: '省 / 市 / 区分列', value: 'structured' }]} value={regionMode} />
                   {regionMode === 'combined' ? <div className="core-page__region-mapping-grid">
                     <label className="core-page__write-field"><span>完整地址列</span><Select ariaLabel="包含省市区的完整地址列" onValueChange={(value) => setFields((current) => ({ ...current, shippingAddress: value }))} options={fieldOptions} placeholder="请选择" value={fields.shippingAddress ?? ''} /></label>

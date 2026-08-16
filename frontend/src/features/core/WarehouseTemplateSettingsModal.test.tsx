@@ -112,32 +112,27 @@ describe('WarehouseTemplateSettingsModal', () => {
     }));
   });
 
-  it('groups key mappings with system-order or CK compatibility and keeps optional fields collapsed', async () => {
+  it('requires the three-field identity and keeps CK and other source recognition fields optional', async () => {
     render(<WarehouseTemplateSettingsModal canManage kind="outbound" onClose={vi.fn()} onSaved={vi.fn()} warehouse={{ id: 'WH-RJ', name: '滁州润佳云仓', status: '启用' }} />);
 
     expect(screen.getByRole('heading', { name: '当前出库模板' })).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: '上传模板' }));
     fireEvent.change(screen.getByLabelText('上传出库模板设置空模板'), { target: { files: [new File(['header'], '润佳出库表头.xlsx')] } });
 
-    expect(await screen.findByRole('heading', { name: '关键字段' })).toBeInTheDocument();
-    expect(screen.getByText('系统单号 / CK 单号二选一')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '唯一身份与计算字段' })).toBeInTheDocument();
+    expect(screen.getByText('系统单号 + 明细子单号 + 货品编号')).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: '系统单号对应的表格列' })).toHaveValue('订单编号');
-    expect(screen.getByRole('combobox', { name: 'CK 单号对应的表格列' })).toHaveValue('出库单编号');
+    expect(screen.queryByRole('combobox', { name: 'CK 单号对应的表格列' })).not.toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: '出库日期对应的表格列' })).toHaveValue('发货时间');
     expect(screen.queryByRole('combobox', { name: '货品名称对应的表格列' })).not.toBeInTheDocument();
     expect(screen.queryByText(/来源列/)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: '显示 2 项' }));
+    fireEvent.click(screen.getByRole('button', { name: '显示 7 项' }));
+    expect(screen.getByRole('combobox', { name: 'CK 单号对应的表格列' })).toHaveValue('出库单编号');
     expect(screen.getByRole('combobox', { name: '货品名称对应的表格列' })).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: '付款日期对应的表格列' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('combobox', { name: '系统单号对应的表格列' }));
-    fireEvent.click(await screen.findByRole('option', { name: '不读取' }));
     expect(screen.queryByText('系统单号或 CK 单号至少选择一项。')).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('combobox', { name: 'CK 单号对应的表格列' }));
-    fireEvent.click(await screen.findByRole('option', { name: '不读取' }));
-    expect(screen.getByText('系统单号或 CK 单号至少选择一项。')).toBeInTheDocument();
   });
 
   it('keeps unused duplicate source columns out of field choices without blocking the template', async () => {
@@ -162,7 +157,8 @@ describe('WarehouseTemplateSettingsModal', () => {
     fireEvent.click(await screen.findByRole('button', { name: '上传模板' }));
     fireEvent.change(screen.getByLabelText('上传出库模板设置空模板'), { target: { files: [new File(['header'], '景发郴州云仓表头.xlsx')] } });
 
-    const amountField = await screen.findByRole('combobox', { name: '销售金额对应的表格列' });
+    fireEvent.click(await screen.findByRole('button', { name: '显示 7 项' }));
+    const amountField = screen.getByRole('combobox', { name: '销售金额对应的表格列' });
     fireEvent.click(amountField);
     expect(screen.queryByRole('option', { name: '商品零售价' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '设置当前模板' })).toBeEnabled();

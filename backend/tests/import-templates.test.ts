@@ -100,8 +100,7 @@ describe('import template validation', () => {
 
     expect(result.valid).toBe(false);
     expect(result.missing).toEqual([
-      { field: 'sourceSubOrderNo', label: '明细子单号', expectedColumn: '子订单号' },
-      { field: 'expressNo', label: '快递单号', expectedColumn: '快递单号' }
+      { field: 'sourceSubOrderNo', label: '明细子单号', expectedColumn: '子订单号' }
     ]);
     expect(result.extraColumns).toEqual(['仓库备注']);
   });
@@ -121,6 +120,7 @@ describe('import template validation', () => {
     const template = outboundTemplate();
     template.fields.productName = '货品名称';
     template.fields.paidAt = '付款日期';
+    template.fields.shippingAddress = '不存在的地域列';
 
     const result = validateImportColumns(template, template.columns);
 
@@ -184,7 +184,7 @@ describe('import template validation', () => {
       }));
   });
 
-  it('requires detail sub-order and express mappings for outbound imports', () => {
+  it('requires the new three-field identity while keeping express optional', () => {
     const fields = { ...outboundTemplate().fields };
     delete fields.sourceSubOrderNo;
     delete fields.expressNo;
@@ -192,43 +192,36 @@ describe('import template validation', () => {
     expect(() => validateImportFieldMapping('outbound', fields)).toThrowError(
       expect.objectContaining<Partial<ImportTemplateError>>({
         code: 'IMPORT_TEMPLATE_REQUIRED_FIELDS_MISSING',
-        publicMessage: expect.stringMatching(/明细子单号.*快递单号/)
+        publicMessage: expect.stringMatching(/明细子单号/)
       })
     );
   });
 
-  it('requires either a system-order or CK mapping while keeping legacy CK templates valid', () => {
+  it('requires system order and does not allow CK to substitute for it', () => {
     const legacyFields = { ...outboundTemplate().fields };
     delete legacyFields.systemOrderNo;
-    expect(() => validateImportFieldMapping('outbound', legacyFields)).not.toThrow();
+    expect(() => validateImportFieldMapping('outbound', legacyFields)).toThrowError(
+      expect.objectContaining<Partial<ImportTemplateError>>({ code: 'IMPORT_TEMPLATE_REQUIRED_FIELDS_MISSING' })
+    );
 
     const systemFields = { ...outboundTemplate().fields };
     delete systemFields.sourceDocumentNo;
     expect(() => validateImportFieldMapping('outbound', systemFields)).not.toThrow();
-
-    const missingIdentityFields = { ...outboundTemplate().fields };
-    delete missingIdentityFields.systemOrderNo;
-    delete missingIdentityFields.sourceDocumentNo;
-    expect(() => validateImportFieldMapping('outbound', missingIdentityFields)).toThrowError(
-      expect.objectContaining<Partial<ImportTemplateError>>({
-        code: 'IMPORT_TEMPLATE_REQUIRED_FIELDS_MISSING',
-        publicMessage: expect.stringMatching(/系统单号.*出库单号（CK）/)
-      })
-    );
   });
 
-  it('requires either one complete address column or all three province, city, and district columns', () => {
+  it('keeps sales amount recognition optional without weakening the current line identity', () => {
+    const fields = { ...outboundTemplate().fields };
+    delete fields.salesAmount;
+    expect(() => validateImportFieldMapping('outbound', fields)).not.toThrow();
+  });
+
+  it('keeps region mapping optional but rejects conflicting combined and structured modes', () => {
     const structuredFields = { ...outboundTemplate().fields };
     delete structuredFields.shippingAddress;
     structuredFields.shippingProvince = '省';
     structuredFields.shippingCity = '市';
 
-    expect(() => validateImportFieldMapping('outbound', structuredFields)).toThrowError(
-      expect.objectContaining<Partial<ImportTemplateError>>({
-        code: 'IMPORT_TEMPLATE_REGION_FIELDS_MISSING',
-        publicMessage: expect.stringMatching(/省、市、区三列/)
-      })
-    );
+    expect(() => validateImportFieldMapping('outbound', structuredFields)).not.toThrow();
 
     structuredFields.shippingDistrict = '区';
     expect(() => validateImportFieldMapping('outbound', structuredFields)).not.toThrow();
@@ -240,8 +233,8 @@ describe('import template validation', () => {
     structuredTemplate.fields.shippingDistrict = '区';
     structuredTemplate.columns = [...structuredTemplate.columns.filter((column) => column !== '地域'), '省', '市', '区'];
     expect(validateImportColumns(structuredTemplate, structuredTemplate.columns.filter((column) => column !== '区'))).toMatchObject({
-      valid: false,
-      missing: [expect.objectContaining({ field: 'shippingDistrict', expectedColumn: '区' })]
+      valid: true,
+      missing: []
     });
 
     structuredFields.shippingAddress = '完整地址';
@@ -507,7 +500,7 @@ describe('import template API', () => {
       .expect(409);
     expect(stale.body.error.code).toBe('IMPORT_TEMPLATE_BINDING_CHANGED');
     const database = app.locals.stagingDatabase as StagingDatabase;
-    expect(await database.database.prepare('SELECT COUNT(*) AS count FROM import_template_versions WHERE template_key = ?').get(initial.body.data.template.templateKey)).toEqual({ count: 3 });
+    expect(await database.database.prepare('SELECT COUNT(*) AS count FROM import_template_versions WHERE template_key = ?').get(initial.body.data.template.templateKey)).toEqual({ count: 4 });
   });
 
   it('seeds warehouse defaults, validates actual columns, and rejects stale binding writes', async () => {
@@ -680,9 +673,10 @@ describe('import template API', () => {
     expect(outbound.fields).toMatchObject({
       shopName: '旧店铺列',
       sourceDocumentNo: '出库单编号',
-      sourceSubOrderNo: '子单原始单号',
+      systemOrderNo: '订单编号',
+      sourceSubOrderNo: '原始子订单号',
       expressNo: '物流单号',
-      salesAmount: '货品成交总价'
+      salesAmount: '订单支付金额'
     });
   });
 
@@ -699,7 +693,6 @@ describe('import template API', () => {
        SET template_id = 'IT-OUTBOUND-JINGFA-V1', binding_version = 3, updated_by = '测试管理员'
        WHERE warehouse_id = 'WH-HN-CZ' AND import_kind = 'outbound'`
     );
-
     await seedStagingDatabase(database);
 
     const bindings = (await database.query<{ warehouse_id: string; template_id: string; binding_version: number; updated_by: string }>(
@@ -709,8 +702,86 @@ describe('import template API', () => {
        ORDER BY warehouse_id`
     )).rows;
     expect(bindings).toEqual([
-      { warehouse_id: 'WH-AH-CZ', template_id: 'IT-OUTBOUND-RUNJIA-V2', binding_version: 2, updated_by: '系统升级' },
+      { warehouse_id: 'WH-AH-CZ', template_id: 'IT-OUTBOUND-RUNJIA-V3', binding_version: 2, updated_by: '系统升级' },
       { warehouse_id: 'WH-HN-CZ', template_id: 'IT-OUTBOUND-JINGFA-V1', binding_version: 3, updated_by: '测试管理员' }
     ]);
+    await database.query(
+      `UPDATE warehouse_import_template_bindings
+       SET template_id = 'IT-OUTBOUND-RUNJIA-V2', binding_version = 2, updated_by = '系统升级'
+       WHERE warehouse_id = 'WH-AH-CZ' AND import_kind = 'outbound'`
+    );
+    await seedStagingDatabase(database);
+    expect(await database.database.prepare(
+      `SELECT template_id, binding_version, updated_by
+       FROM warehouse_import_template_bindings
+       WHERE warehouse_id = 'WH-AH-CZ' AND import_kind = 'outbound'`
+    ).get()).toEqual({ template_id: 'IT-OUTBOUND-RUNJIA-V3', binding_version: 3, updated_by: '系统升级' });
+
+    await database.query(
+      `UPDATE warehouse_import_template_bindings
+       SET template_id = 'IT-OUTBOUND-RUNJIA-V2', binding_version = 4, updated_by = '测试管理员'
+       WHERE warehouse_id = 'WH-AH-CZ' AND import_kind = 'outbound'`
+    );
+    await seedStagingDatabase(database);
+    expect(await database.database.prepare(
+      `SELECT template_id, binding_version, updated_by
+       FROM warehouse_import_template_bindings
+       WHERE warehouse_id = 'WH-AH-CZ' AND import_kind = 'outbound'`
+    ).get()).toEqual({ template_id: 'IT-OUTBOUND-RUNJIA-V2', binding_version: 4, updated_by: '测试管理员' });
+  });
+
+  it('does not auto-upgrade a Runjia binding while existing sales rules still require the explicit backed-up maintenance flow', async () => {
+    const app = await appForTest();
+    const database = app.locals.stagingDatabase as StagingDatabase;
+    await database.query(
+      `UPDATE warehouse_import_template_bindings
+       SET template_id = 'IT-OUTBOUND-RUNJIA-V2', binding_version = 2, updated_by = '系统升级'
+       WHERE warehouse_id = 'WH-AH-CZ' AND import_kind = 'outbound'`
+    );
+    const oldRule = {
+      id: 'WSR-RUNJIA-OLD-AMOUNT', warehouseId: 'WH-AH-CZ', warehouseName: '安徽滁州润佳',
+      templateType: 'runjia_chuzhou', amountField: '货品成交总价', amountGranularity: 'package',
+      effectiveFrom: '2026-01-01', version: 1, status: 'active',
+      createdAt: '2026-01-01T00:00:00.000Z', createdBy: '测试管理员'
+    };
+    await database.query(
+      `INSERT INTO warehouse_sales_rules
+       (id, warehouse_id, template_type, amount_field, amount_granularity, effective_from, version_no, status, data_json, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $10)`,
+      [oldRule.id, oldRule.warehouseId, oldRule.templateType, oldRule.amountField, oldRule.amountGranularity,
+        oldRule.effectiveFrom, oldRule.version, oldRule.status, JSON.stringify(oldRule), oldRule.createdAt]
+    );
+
+    await seedStagingDatabase(database);
+
+    expect(await database.database.prepare(
+      `SELECT template_id, binding_version, updated_by
+       FROM warehouse_import_template_bindings
+       WHERE warehouse_id = 'WH-AH-CZ' AND import_kind = 'outbound'`
+    ).get()).toEqual({ template_id: 'IT-OUTBOUND-RUNJIA-V2', binding_version: 2, updated_by: '系统升级' });
+    expect((await database.query<{ amount_field: string; version_no: number }>(
+      `SELECT amount_field, version_no FROM warehouse_sales_rules
+       WHERE warehouse_id = 'WH-AH-CZ' AND template_type = 'runjia_chuzhou'`
+    )).rows).toEqual([{ amount_field: '货品成交总价', version_no: 1 }]);
+  });
+
+  it('seeds the Runjia package amount from the configured order payment column', async () => {
+    const app = await appForTest();
+    const token = await adminToken(app);
+    const binding = await request(app)
+      .get('/api/inventory/warehouses/WH-AH-CZ/import-template-bindings/outbound')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+
+    expect(binding.body.data).toMatchObject({
+      templateId: 'IT-OUTBOUND-RUNJIA-V3',
+      bindingVersion: 1,
+      template: {
+        version: 3,
+        amountGranularity: 'package',
+        fields: { salesAmount: '订单支付金额' }
+      }
+    });
+    expect(binding.body.data.template.columns).toContain('订单支付金额');
   });
 });
