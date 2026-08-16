@@ -64,7 +64,7 @@ export interface OutboundImportPreview extends Record<string, unknown> {
   sourceLabel?: string;
   settlementMonth?: string;
   importScope?: { mode: 'month_range' | 'exact_date'; start: string; end: string };
-  writeMode: 'incremental' | 'replace_month';
+  writeMode: 'incremental' | 'replace_month' | 'replace_scope';
   templateType: string;
   warehouse: {
     id: string;
@@ -430,7 +430,7 @@ export function previewOutboundImport(input: {
   dateFrom?: string;
   dateTo?: string;
   scopeMode?: 'month_range' | 'exact_date';
-  writeMode?: 'incremental' | 'replace_month';
+  writeMode?: 'incremental' | 'replace_month' | 'replace_scope';
   warehouseId?: string;
   templateType?: string;
   rows: StandardOutboundImportRow[];
@@ -463,7 +463,7 @@ export async function previewOutboundImportFile(input: {
   dateFrom?: string;
   dateTo?: string;
   scopeMode?: 'month_range' | 'exact_date';
-  writeMode?: 'incremental' | 'replace_month';
+  writeMode?: 'incremental' | 'replace_month' | 'replace_scope';
   warehouseId?: string;
   sheetName?: string;
   headerRow?: number;
@@ -513,11 +513,11 @@ export async function inspectOutboundImportFile(input: { sourceFilename: string;
   return apiPostBinary(`/outbound-import/inspect-file?${params.toString()}`, body, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 }
 
-export function confirmOutboundImport(batchId: string, confirmedPendingGoodsCodes: string[] = [], confirmMonthlyOverwrite = false, confirmRemarkDeletionCount?: number): Promise<ApiResponse<OutboundImportPreview>> {
+export function confirmOutboundImport(batchId: string, confirmedPendingGoodsCodes: string[] = [], confirmScopeOverwrite = false, confirmRemarkDeletionCount?: number): Promise<ApiResponse<OutboundImportPreview>> {
   return apiPost('/outbound-import/confirm', {
     batchId,
     confirmedPendingGoodsCodes,
-    ...(confirmMonthlyOverwrite ? { confirmMonthlyOverwrite: true } : {}),
+    ...(confirmScopeOverwrite ? { confirmScopeOverwrite: true } : {}),
     ...(confirmRemarkDeletionCount !== undefined ? { confirmRemarkDeletionCount } : {})
   });
 }

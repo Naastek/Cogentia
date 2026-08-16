@@ -701,7 +701,7 @@ describe('OutboundImportPage', () => {
     expect(previewParams?.get('workbookFingerprint')).toBe('sha256:workbook-fixture');
   });
 
-  it('opens the exact-date calendar directly and keeps range imports incremental', async () => {
+  it('opens the exact-date calendar directly and offers full replacement for the selected range', async () => {
     installOutboundImportFetch([confirmablePreview()]);
     render(<OutboundImportPage />);
 
@@ -709,8 +709,40 @@ describe('OutboundImportPage', () => {
 
     expect(screen.queryByRole('button', { name: /数据月份/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /精确导入日期/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '覆盖本月' })).toBeDisabled();
-    expect(screen.getByText('多月或精确日期范围仅支持增量导入。')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '覆盖数据' })).toBeEnabled();
+    expect(screen.getByText(/覆盖数据会以本次文件替换所选精确日期范围/)).toBeInTheDocument();
+  });
+
+  it('sends exact-date full replacement and requires the range confirmation', async () => {
+    const initialMonth = businessDateInShanghai().slice(0, 7);
+    const calls = installOutboundImportFetch([confirmablePreview({
+      importScope: { mode: 'exact_date', start: `${initialMonth}-01`, end: `${initialMonth}-31` },
+      writeMode: 'replace_scope',
+      overwriteImpact: { totalRows: 3, totalQuantity: 8, scopes: [] }
+    })]);
+    render(<OutboundImportPage />);
+    fireEvent.click(screen.getByRole('button', { name: '精确日期' }));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '导入仓库' })).toHaveValue('WH-RJ'));
+    await selectFileAndInspect('精确日期全量覆盖.xlsx');
+
+    fireEvent.click(screen.getByRole('button', { name: '覆盖数据' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: '确认使用覆盖数据' })).getByRole('button', { name: '继续使用覆盖模式' }));
+    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
+
+    const previewDialog = await screen.findByRole('dialog', { name: '出库导入确认' });
+    expect(previewDialog).toHaveTextContent('覆盖数据：新文件作为');
+    const confirmButton = within(previewDialog).getByRole('button', { name: '确认覆盖数据并导入' });
+    expect(confirmButton).toBeDisabled();
+    fireEvent.click(within(previewDialog).getByRole('checkbox', { name: /我确认以本次文件覆盖/ }));
+    fireEvent.click(confirmButton);
+
+    const previewParams = outboundPreviewFileParams(calls);
+    expect(previewParams?.get('scopeMode')).toBe('exact_date');
+    expect(previewParams?.get('writeMode')).toBe('replace_scope');
+    expect(previewParams?.get('dateFrom')).toBeTruthy();
+    expect(previewParams?.get('dateTo')).toBeTruthy();
+    const confirmCall = calls.find((call) => call.url.endsWith('/outbound-import/confirm'));
+    expect(confirmCall?.body).toMatchObject({ confirmScopeOverwrite: true });
   });
 
   it('reads the workbook automatically and keeps the field mapping selectors visible before checking', async () => {
@@ -951,11 +983,11 @@ describe('OutboundImportPage', () => {
     expect(await screen.findByRole('dialog', { name: '出库导入确认' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '关闭' }));
 
-    fireEvent.click(screen.getByRole('button', { name: '覆盖本月' }));
-    const overwriteDialog = await screen.findByRole('dialog', { name: '确认使用覆盖本月' });
+    fireEvent.click(screen.getByRole('button', { name: '覆盖数据' }));
+    const overwriteDialog = await screen.findByRole('dialog', { name: '确认使用覆盖数据' });
     fireEvent.click(within(overwriteDialog).getByRole('button', { name: '继续使用覆盖模式' }));
 
-    await expectFloatingNotification('已选择覆盖本月；检查通过后还需要在确认窗口再次确认。');
+    await expectFloatingNotification('已选择覆盖数据；检查通过后还需要在确认窗口再次确认。');
     expect(screen.queryByText('最近导入')).not.toBeInTheDocument();
     expect(calls.filter((call) => call.url.includes('/outbound-import/preview-file'))).toHaveLength(1);
   });
@@ -1002,14 +1034,14 @@ describe('OutboundImportPage', () => {
     await fillBatchContext();
     await selectFileAndInspect();
 
-    fireEvent.click(screen.getByRole('button', { name: '覆盖本月' }));
-    const modeDialog = await screen.findByRole('dialog', { name: '确认使用覆盖本月' });
+    fireEvent.click(screen.getByRole('button', { name: '覆盖数据' }));
+    const modeDialog = await screen.findByRole('dialog', { name: '确认使用覆盖数据' });
     fireEvent.click(within(modeDialog).getByRole('button', { name: '继续使用覆盖模式' }));
     fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
 
     const previewDialog = await screen.findByRole('dialog', { name: '出库导入确认' });
-    expect(previewDialog).toHaveTextContent('覆盖本月：新文件作为整月唯一依据');
-    const confirmButton = within(previewDialog).getByRole('button', { name: '确认覆盖本月并导入' });
+    expect(previewDialog).toHaveTextContent('覆盖数据：新文件作为 2026-06 的唯一依据');
+    const confirmButton = within(previewDialog).getByRole('button', { name: '确认覆盖数据并导入' });
     expect(confirmButton).toBeDisabled();
     fireEvent.click(within(previewDialog).getByRole('checkbox', { name: /我确认以本次文件覆盖 2026-06/ }));
     expect(confirmButton).toBeEnabled();
@@ -1017,7 +1049,7 @@ describe('OutboundImportPage', () => {
 
     await waitFor(() => expect(calls.some((call) => call.url.includes('writeMode=replace_month'))).toBe(true));
     const confirmCall = calls.find((call) => call.url.endsWith('/outbound-import/confirm'));
-    expect(confirmCall?.body).toMatchObject({ confirmMonthlyOverwrite: true });
+    expect(confirmCall?.body).toMatchObject({ confirmScopeOverwrite: true });
   });
 
   it('asks before deleting manually maintained remarks and confirms the exact count', async () => {
@@ -1031,7 +1063,7 @@ describe('OutboundImportPage', () => {
         payload: {
           error: {
             code: 'OUTBOUND_IMPORT_REMARK_DELETE_CONFIRMATION_REQUIRED',
-            message: '覆盖本月将删除 1 条人工维护的出库备注，请确认后继续。',
+            message: '覆盖数据将删除 1 条人工维护的出库备注，请确认后继续。',
             details: { remarkCount: 1 }
           }
         }
@@ -1041,12 +1073,12 @@ describe('OutboundImportPage', () => {
     await fillBatchContext();
     await selectFileAndInspect();
 
-    fireEvent.click(screen.getByRole('button', { name: '覆盖本月' }));
-    fireEvent.click(within(await screen.findByRole('dialog', { name: '确认使用覆盖本月' })).getByRole('button', { name: '继续使用覆盖模式' }));
+    fireEvent.click(screen.getByRole('button', { name: '覆盖数据' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: '确认使用覆盖数据' })).getByRole('button', { name: '继续使用覆盖模式' }));
     fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
     const previewDialog = await screen.findByRole('dialog', { name: '出库导入确认' });
     fireEvent.click(within(previewDialog).getByRole('checkbox', { name: /我确认以本次文件覆盖 2026-06/ }));
-    fireEvent.click(within(previewDialog).getByRole('button', { name: '确认覆盖本月并导入' }));
+    fireEvent.click(within(previewDialog).getByRole('button', { name: '确认覆盖数据并导入' }));
 
     const remarkDialog = await screen.findByRole('dialog', { name: '确认删除人工备注' });
     expect(remarkDialog).toHaveTextContent('将删除 1 条人工维护的出库备注');
@@ -1055,7 +1087,7 @@ describe('OutboundImportPage', () => {
     await waitFor(() => expect(calls.filter((call) => call.url.endsWith('/outbound-import/confirm'))).toHaveLength(2));
     const confirmCalls = calls.filter((call) => call.url.endsWith('/outbound-import/confirm'));
     expect(confirmCalls[1]?.body).toMatchObject({
-      confirmMonthlyOverwrite: true,
+      confirmScopeOverwrite: true,
       confirmRemarkDeletionCount: 1
     });
   });
@@ -1116,8 +1148,8 @@ describe('OutboundImportPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
     await waitFor(() => expect(getNotifications().some((item) => item.open && item.tone === 'loading' && item.dedupeKey === 'outbound-import-preview')).toBe(true));
 
-    fireEvent.click(screen.getByRole('button', { name: '覆盖本月' }));
-    fireEvent.click(within(await screen.findByRole('dialog', { name: '确认使用覆盖本月' })).getByRole('button', { name: '继续使用覆盖模式' }));
+    fireEvent.click(screen.getByRole('button', { name: '覆盖数据' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: '确认使用覆盖数据' })).getByRole('button', { name: '继续使用覆盖模式' }));
     resolvePreview(jsonResponse({ data: confirmablePreview() }, 201));
 
     await waitFor(() => expect(getNotifications().filter((item) => item.open && item.tone === 'loading' && item.dedupeKey === 'outbound-import-preview')).toEqual([]));
@@ -1136,8 +1168,8 @@ describe('OutboundImportPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
     await waitFor(() => expect(getNotifications().some((item) => item.open && item.tone === 'loading' && item.dedupeKey === 'outbound-import-preview')).toBe(true));
-    fireEvent.click(screen.getByRole('button', { name: '覆盖本月' }));
-    fireEvent.click(within(await screen.findByRole('dialog', { name: '确认使用覆盖本月' })).getByRole('button', { name: '继续使用覆盖模式' }));
+    fireEvent.click(screen.getByRole('button', { name: '覆盖数据' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: '确认使用覆盖数据' })).getByRole('button', { name: '继续使用覆盖模式' }));
     fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
     await waitFor(() => expect(getNotifications().some((item) => item.open && item.tone === 'loading' && item.dedupeKey === 'outbound-import-preview')).toBe(true));
 

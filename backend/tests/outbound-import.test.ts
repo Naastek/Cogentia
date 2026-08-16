@@ -4090,6 +4090,56 @@ describe('warehouse outbound import stage 1 backend', () => {
         expect(exact.body.data.confirmable).toBe(false);
         expect(exact.body.data.validationErrors).toContainEqual(expect.objectContaining({ code: 'OUTBOUND_DATE_OUT_OF_RANGE' }));
     });
+    it('fully replaces only the selected exact date range after explicit confirmation', async () => {
+        const app = await appForTest();
+        const token = await adminToken(app);
+        const db = app.locals.stagingDatabase.database;
+        const baseRow = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0]!;
+        const originalRows = [
+            { ...baseRow, rowNo: 1, systemOrderNo: 'SYSTEM-EXACT-BEFORE', sourceSubOrderNo: 'DETAIL-EXACT-BEFORE', orderNo: 'ORDER-EXACT-BEFORE', shippedAt: '2026-06-09', quantity: 1 },
+            { ...baseRow, rowNo: 2, systemOrderNo: 'SYSTEM-EXACT-START', sourceSubOrderNo: 'DETAIL-EXACT-START', orderNo: 'ORDER-EXACT-START', shippedAt: '2026-06-10', quantity: 2 },
+            { ...baseRow, rowNo: 3, systemOrderNo: 'SYSTEM-EXACT-MIDDLE', sourceSubOrderNo: 'DETAIL-EXACT-MIDDLE', orderNo: 'ORDER-EXACT-MIDDLE', shippedAt: '2026-06-15', quantity: 3 },
+            { ...baseRow, rowNo: 4, systemOrderNo: 'SYSTEM-EXACT-AFTER', sourceSubOrderNo: 'DETAIL-EXACT-AFTER', orderNo: 'ORDER-EXACT-AFTER', shippedAt: '2026-06-21', quantity: 4 }
+        ];
+        const original = await request(app).post('/api/outbound-import/preview')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ source_filename: '精确日期覆盖前.xlsx', warehouseId: 'WH-RUNJIA', templateType: 'runjia_chuzhou', writeMode: 'incremental', rows: originalRows });
+        expect(original.status, JSON.stringify(original.body)).toBe(201);
+        await request(app).post('/api/outbound-import/confirm')
+            .set('Authorization', `Bearer ${token}`).send({ batchId: original.body.data.batchId }).expect(200);
+
+        const replacement = await request(app).post('/api/outbound-import/preview')
+            .set('Authorization', `Bearer ${token}`)
+            .send({
+                source_filename: '精确日期全量覆盖.xlsx',
+                warehouseId: 'WH-RUNJIA',
+                templateType: 'runjia_chuzhou',
+                dateFrom: '2026-06-10',
+                dateTo: '2026-06-20',
+                scopeMode: 'exact_date',
+                writeMode: 'replace_scope',
+                rows: [{ ...baseRow, rowNo: 1, systemOrderNo: 'SYSTEM-EXACT-NEW', sourceSubOrderNo: 'DETAIL-EXACT-NEW', orderNo: 'ORDER-EXACT-NEW', shippedAt: '2026-06-12', quantity: 9 }]
+            })
+            .expect(201);
+        expect(replacement.body.data).toMatchObject({
+            importScope: { mode: 'exact_date', start: '2026-06-10', end: '2026-06-20' },
+            writeMode: 'replace_scope',
+            overwriteConfirmationRequired: true,
+            overwriteImpact: { totalRows: 2, totalQuantity: 5 }
+        });
+        await request(app).post('/api/outbound-import/confirm')
+            .set('Authorization', `Bearer ${token}`).send({ batchId: replacement.body.data.batchId }).expect(422)
+            .expect((response) => expect(response.body.error.code).toBe('OUTBOUND_IMPORT_REPLACE_CONFIRMATION_REQUIRED'));
+        await request(app).post('/api/outbound-import/confirm')
+            .set('Authorization', `Bearer ${token}`).send({ batchId: replacement.body.data.batchId, confirmScopeOverwrite: true }).expect(200);
+
+        expect(await db.prepare(`SELECT outbound_date, order_no, quantity
+          FROM warehouse_outbound_lines WHERE status = 'active' ORDER BY outbound_date`).all()).toEqual([
+            { outbound_date: '2026-06-09', order_no: 'ORDER-EXACT-BEFORE', quantity: 1 },
+            { outbound_date: '2026-06-12', order_no: 'ORDER-EXACT-NEW', quantity: 9 },
+            { outbound_date: '2026-06-21', order_no: 'ORDER-EXACT-AFTER', quantity: 4 }
+        ]);
+    });
     it('does not adopt a legacy line through order and express fallback after the old identity is retired', async () => {
         const app = await appForTest();
         const token = await adminToken(app);

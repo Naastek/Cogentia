@@ -33,7 +33,7 @@ import {
 import './OutboundPages.css';
 
 type MappingTabKey = 'sku' | 'shop' | 'warehouse';
-type ImportWriteMode = 'incremental' | 'replace_month';
+type ImportWriteMode = 'incremental' | 'replace_month' | 'replace_scope';
 type ImportScopeMode = 'month_range' | 'exact_date';
 type ValidationProblemRow = OutboundValidationError & Record<string, unknown> & { id: string };
 
@@ -212,13 +212,16 @@ function ImportPreviewWindow({
   embedded?: boolean;
   open: boolean;
   onClose: () => void;
-  onConfirm: (confirmedPendingGoodsCodes: string[], confirmMonthlyOverwrite: boolean) => void;
+  onConfirm: (confirmedPendingGoodsCodes: string[], confirmScopeOverwrite: boolean) => void;
   onRepreview: () => void;
   preview: OutboundImportPreview | null;
   repreviewing: boolean;
 }) {
   const [confirmedPendingGoodsCodes, setConfirmedPendingGoodsCodes] = useState<string[]>([]);
-  const [monthlyOverwriteConfirmed, setMonthlyOverwriteConfirmed] = useState(false);
+  const [scopeOverwriteConfirmed, setScopeOverwriteConfirmed] = useState(false);
+  const overwriteScopeLabel = preview?.importScope
+    ? `${preview.importScope.start} 至 ${preview.importScope.end}`
+    : preview?.settlementMonth ?? '所选范围';
   const autoCreatableSkuCount = preview?.autoCreatableSkuCodes?.length ?? 0;
   const blockedSkuCount = preview?.blockedSkuCodes?.length ?? 0;
   const pendingGoodsRequireConfirmation = preview?.status !== 'confirmed' && autoCreatableSkuCount > 0;
@@ -233,7 +236,7 @@ function ImportPreviewWindow({
 
   useEffect(() => {
     setConfirmedPendingGoodsCodes([]);
-    setMonthlyOverwriteConfirmed(false);
+    setScopeOverwriteConfirmed(false);
   }, [preview?.batchId]);
 
   function togglePendingGoodsConfirmation(code: string, checked: boolean) {
@@ -272,7 +275,7 @@ function ImportPreviewWindow({
         </div>
         <dl className="outbound-page__check-details">
           <div><dt>导入范围</dt><dd>{preview.warehouse.name} · {preview.importScope ? `${preview.importScope.start} 至 ${preview.importScope.end}` : preview.settlementMonth ?? '未选择月份'} · {periodText(preview)}</dd></div>
-          <div><dt>写入方式</dt><dd>{preview.writeMode === 'replace_month' ? '覆盖本月：新文件作为整月唯一依据' : '增量导入：按出库明细身份更新'}</dd></div>
+          <div><dt>写入方式</dt><dd>{preview.writeMode !== 'incremental' ? `覆盖数据：新文件作为 ${overwriteScopeLabel} 的唯一依据` : '增量导入：按出库明细身份更新'}</dd></div>
           <div><dt>写入内容</dt><dd>{preview.rowCount} 行出库数量；{amountSummary?.title ?? '金额状态未保留'}</dd></div>
           {preview.overwriteImpact.totalRows > 0 ? <div className="outbound-page__check-attention"><dt>覆盖提醒</dt><dd>将替换 {preview.overwriteImpact.totalRows} 行、{preview.overwriteImpact.totalQuantity} 件原数据；确认前不会写入。</dd></div> : null}
           {preview.skippedRows.total > 0 ? <div><dt>自动处理</dt><dd>{[
@@ -325,24 +328,24 @@ function ImportPreviewWindow({
           })}
         </section>
       ) : null}
-      {preview.writeMode === 'replace_month' && preview.status === 'previewed' ? (
-        <FeedbackNotice tone="warning" title={`将覆盖 ${preview.warehouse.name} ${preview.settlementMonth ?? ''} 的原记录`}>
-          系统不会比较新旧明细；确认后，该仓库该月仅保留本次文件中的有效记录。新文件自身校验和月结保护仍然有效。
+      {preview.writeMode !== 'incremental' && preview.status === 'previewed' ? (
+        <FeedbackNotice tone="warning" title={`将覆盖 ${preview.warehouse.name} ${overwriteScopeLabel} 的原记录`}>
+          系统不会比较新旧明细；确认后，该仓库所选范围内仅保留本次文件中的有效记录。范围外记录不受影响，新文件自身校验和月结保护仍然有效。
         </FeedbackNotice>
       ) : null}
-      {preview.writeMode === 'replace_month' && preview.status === 'previewed' ? (
+      {preview.writeMode !== 'incremental' && preview.status === 'previewed' ? (
         <Checkbox
-          checked={monthlyOverwriteConfirmed}
+          checked={scopeOverwriteConfirmed}
           description={`原有 ${preview.overwriteImpact.totalRows} 行、${preview.overwriteImpact.totalQuantity} 件将被替换`}
-          id="confirm-monthly-overwrite"
-          label={`我确认以本次文件覆盖 ${preview.settlementMonth ?? '所选月份'} 的全部记录`}
-          onChange={(event) => setMonthlyOverwriteConfirmed(event.target.checked)}
+          id="confirm-scope-overwrite"
+          label={`我确认以本次文件覆盖 ${overwriteScopeLabel} 的全部记录`}
+          onChange={(event) => setScopeOverwriteConfirmed(event.target.checked)}
         />
       ) : null}
       <div className="outbound-page__actions">
         {canWrite && canRepreview ? <Button leadingIcon={<RefreshCw aria-hidden size={16} />} loading={repreviewing} loadingLabel="正在重新检查" onClick={onRepreview}>重新检查</Button> : null}
         {canWrite && preview.status !== 'replaced' ? (
-          <Button disabled={preview.status === 'confirmed' || preview.status === 'replaced' || !preview.confirmable || !allPendingGoodsConfirmed || (preview.writeMode === 'replace_month' && !monthlyOverwriteConfirmed)} leadingIcon={<CheckCircle2 aria-hidden size={16} />} loading={confirming} loadingLabel="正在确认" onClick={() => onConfirm(confirmedPendingGoodsCodes, monthlyOverwriteConfirmed)} variant="primary">{preview.status === 'confirmed' ? '已确认导入' : preview.writeMode === 'replace_month' ? '确认覆盖本月并导入' : autoCreatableSkuCount > 0 ? `确认导入并创建 ${autoCreatableSkuCount} 个待校正货品` : '确认导入'}</Button>
+          <Button disabled={preview.status === 'confirmed' || preview.status === 'replaced' || !preview.confirmable || !allPendingGoodsConfirmed || (preview.writeMode !== 'incremental' && !scopeOverwriteConfirmed)} leadingIcon={<CheckCircle2 aria-hidden size={16} />} loading={confirming} loadingLabel="正在确认" onClick={() => onConfirm(confirmedPendingGoodsCodes, scopeOverwriteConfirmed)} variant="primary">{preview.status === 'confirmed' ? '已确认导入' : preview.writeMode !== 'incremental' ? '确认覆盖数据并导入' : autoCreatableSkuCount > 0 ? `确认导入并创建 ${autoCreatableSkuCount} 个待校正货品` : '确认导入'}</Button>
         ) : null}
       </div>
     </div>
@@ -564,7 +567,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   const [remarkDeletionConfirmation, setRemarkDeletionConfirmation] = useState<{
     remarkCount: number;
     confirmedPendingGoodsCodes: string[];
-    confirmMonthlyOverwrite: boolean;
+    confirmScopeOverwrite: boolean;
   } | null>(null);
   const warehouseOptions = useMemo(
     () =>
@@ -604,6 +607,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   });
   const importRangeComplete = Boolean(dateFrom && dateTo && dateFrom <= dateTo);
   const canReplaceMonth = scopeMode === 'month_range' && Boolean(monthFrom) && monthFrom === monthTo;
+  const canReplaceScope = canReplaceMonth || (scopeMode === 'exact_date' && importRangeComplete);
   const canGeneratePreview = Boolean(sourceFile && importRangeComplete && warehouseId && recognitionComplete && !templateUnlocked) && !loading && !templateSaving;
 
   function invalidatePreview() {
@@ -634,8 +638,9 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       invalidatePreview();
       return;
     }
-    if (!canReplaceMonth) return;
-    setSettlementMonth(monthFrom);
+    if (!canReplaceScope) return;
+    if (value === 'replace_month') setSettlementMonth(monthFrom);
+    else setSettlementMonth('');
     setOverwriteConfirmOpen(true);
   }
 
@@ -756,6 +761,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         }
         const restored = response.data;
         setPreview(restored);
+        setWriteMode(restored.writeMode);
         setSettlementMonth(restored.settlementMonth ?? '');
         if (restored.importScope) {
           setScopeMode(restored.importScope.mode);
@@ -772,7 +778,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         }
         if (restored.status === 'confirmed' || restored.status === 'replaced') {
           setPreviewOpen(true);
-          setMessage(restored.status === 'replaced' ? '已恢复被后续月度上传替换的批次；当前仅保留审计摘要。' : '已恢复已确认批次，仅供查看。');
+          setMessage(restored.status === 'replaced' ? '已恢复被后续覆盖数据替换的批次；当前仅保留审计摘要。' : '已恢复已确认批次，仅供查看。');
           return;
         }
         if (restored.status !== 'previewed') {
@@ -1088,7 +1094,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     }
   }
 
-  async function runConfirm(confirmedPendingGoodsCodes: string[], confirmMonthlyOverwrite: boolean, confirmRemarkDeletionCount?: number) {
+  async function runConfirm(confirmedPendingGoodsCodes: string[], confirmScopeOverwrite: boolean, confirmRemarkDeletionCount?: number) {
     if (!preview?.confirmable) {
       notification.warning(preview ? `先解决 ${unresolvedCount(preview)} 个未匹配。` : '请先检查文件并完成检查。', { dedupeKey: 'outbound-import-confirm-blocked' });
       return;
@@ -1098,10 +1104,10 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     const operation = beginAppOperation('正在确认出库导入', { dedupeKey: 'outbound-import-confirm' });
     let confirmedPreview: OutboundImportPreview | null = null;
     try {
-      const response = await confirmOutboundImport(preview.batchId, confirmedPendingGoodsCodes, confirmMonthlyOverwrite, confirmRemarkDeletionCount);
+      const response = await confirmOutboundImport(preview.batchId, confirmedPendingGoodsCodes, confirmScopeOverwrite, confirmRemarkDeletionCount);
       setPreview(response.data);
       const receipt = amountReceipt(response.data);
-      const incremental = response.data.writeMode !== 'replace_month';
+      const incremental = response.data.writeMode === 'incremental';
       const completedMessage = incremental
         ? `增量导入完成：新增 ${response.data.insertedRows ?? 0} 行，更新 ${response.data.updatedRows ?? 0} 行，未变化 ${response.data.unchangedRows ?? 0} 行，归档已移除明细 ${response.data.supersededRows ?? 0} 行；${receipt.title}。`
         : `出库导入完成：写入 ${response.data.insertedRows ?? 0} 行，覆盖当前有效数据 ${response.data.overwriteImpact.totalRows} 行，清理旧明细 ${response.data.removedRows ?? 0} 行、旧批次 ${response.data.replacedBatchCount ?? 0} 个；${receipt.title}。`;
@@ -1117,7 +1123,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         && typeof remarkCount === 'number'
         && Number.isInteger(remarkCount)
         && remarkCount > 0) {
-        setRemarkDeletionConfirmation({ remarkCount, confirmedPendingGoodsCodes, confirmMonthlyOverwrite });
+        setRemarkDeletionConfirmation({ remarkCount, confirmedPendingGoodsCodes, confirmScopeOverwrite });
         setMessage(error.message);
         operation.dismiss();
         return;
@@ -1157,10 +1163,10 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         <section className="outbound-page__flow-section" aria-label="选择导入范围和文件">
           <div className="outbound-page__batch-grid">
             <div className="outbound-page__field"><span>导入日期范围</span><SegmentedControl ariaLabel="导入日期范围" onValueChange={changeScopeMode} options={[{ label: '按月份选择', value: 'month_range' }, { label: '精确日期', value: 'exact_date' }]} value={scopeMode} /></div>
-            {scopeMode === 'month_range' ? <div className="outbound-page__field"><span>月份范围</span><div className="outbound-page__upload-row"><DatePicker ariaLabel="数据月份" mode="month" onValueChange={(value) => { const wasSingleMonth = monthFrom === monthTo; setMonthFrom(value); if (wasSingleMonth || value > monthTo) setMonthTo(value); setSettlementMonth(wasSingleMonth ? value : value === monthTo ? value : ''); if (writeMode === 'replace_month' && !wasSingleMonth && value !== monthTo) setWriteMode('incremental'); invalidatePreview(); }} value={monthFrom} /><span>至</span><DatePicker ariaLabel="结束月份" min={monthFrom} mode="month" onValueChange={(value) => { setMonthTo(value); setSettlementMonth(value === monthFrom ? value : ''); if (writeMode === 'replace_month' && value !== monthFrom) setWriteMode('incremental'); invalidatePreview(); }} value={monthTo} /></div></div> : <label className="outbound-page__field"><span>精确日期</span><DatePicker ariaLabel="精确导入日期" defaultView="exact" mode="range" onValueChange={(value) => { setExactRange(value); invalidatePreview(); }} value={exactRange} /></label>}
+            {scopeMode === 'month_range' ? <div className="outbound-page__field"><span>月份范围</span><div className="outbound-page__upload-row"><DatePicker ariaLabel="数据月份" mode="month" onValueChange={(value) => { const wasSingleMonth = monthFrom === monthTo; setMonthFrom(value); if (wasSingleMonth || value > monthTo) setMonthTo(value); setSettlementMonth(wasSingleMonth ? value : value === monthTo ? value : ''); if (writeMode !== 'incremental' && !wasSingleMonth && value !== monthTo) setWriteMode('incremental'); invalidatePreview(); }} value={monthFrom} /><span>至</span><DatePicker ariaLabel="结束月份" min={monthFrom} mode="month" onValueChange={(value) => { setMonthTo(value); setSettlementMonth(value === monthFrom ? value : ''); if (writeMode !== 'incremental' && value !== monthFrom) setWriteMode('incremental'); invalidatePreview(); }} value={monthTo} /></div></div> : <label className="outbound-page__field"><span>精确日期</span><DatePicker ariaLabel="精确导入日期" defaultView="exact" mode="range" onValueChange={(value) => { setExactRange(value); invalidatePreview(); }} value={exactRange} /></label>}
             <label className="outbound-page__field"><span>导入仓库</span><Select ariaLabel="导入仓库" loading={warehouseLoading} loadingLabel="加载仓库中" onValueChange={(value) => void changeWarehouse(value)} options={warehouseOptions} placeholder={warehouseError ? '仓库加载失败' : '选择导入仓库'} value={warehouseId} /></label>
             <div className="outbound-page__field"><span>当前模板</span><div className="outbound-page__upload-row">{templateBinding ? <strong>{templateBinding.template.name} · 第 {templateBinding.template.version} 版</strong> : null}<StatusBadge label={templateLoading ? '正在加载' : templateBinding ? '已锁定' : '尚未设置'} status={templateBinding ? 'locked' : 'warning'} size="sm" /></div></div>
-            <div className="outbound-page__field"><span>写入方式</span><SegmentedControl ariaLabel="写入方式" onValueChange={changeWriteMode} options={[{ label: '增量导入', value: 'incremental' }, { disabled: !canReplaceMonth, label: '覆盖本月', value: 'replace_month' }]} value={writeMode} /><small>{canReplaceMonth ? '覆盖本月会以本次文件替换所选月份，选择后需要确认。' : '多月或精确日期范围仅支持增量导入。'}</small></div>
+            <div className="outbound-page__field"><span>写入方式</span><SegmentedControl ariaLabel="写入方式" onValueChange={changeWriteMode} options={[{ label: '增量导入', value: 'incremental' }, { disabled: !canReplaceScope, label: '覆盖数据', value: scopeMode === 'exact_date' ? 'replace_scope' : 'replace_month' }]} value={writeMode} /><small>{scopeMode === 'exact_date' ? '覆盖数据会以本次文件替换所选精确日期范围，范围外记录不受影响；选择后需要确认。' : canReplaceMonth ? '覆盖数据会以本次文件替换所选月份，选择后需要确认。' : '多月范围仅支持增量导入。'}</small></div>
           </div>
           <div className="outbound-page__file-card">
             <div><strong>{sourceFilename || '选择出库工作簿'}</strong><span>{sourceFilename ? loading ? '正在按当前模板读取工作簿。' : inspection ? '已按当前模板读取。' : '等待选择导入仓库。' : '支持 .xlsx。'}</span></div>
@@ -1222,7 +1228,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
             </div>
           </section> : <FeedbackNotice tone="warning" title="当前模板未匹配">工作簿与当前模板的工作表或表头行不一致，请更新模板或更换文件。</FeedbackNotice>}
           <div className="outbound-page__amount-decision" aria-label="写入设置">
-            <div><h3>写入设置</h3><p>{writeMode === 'replace_month' ? '本次文件作为整月依据，原有月份记录将在确认后被替换。' : '按系统单号、明细子单号和货品编号增量写入；范围内未出现的其他明细不会删除。'}</p></div>
+            <div><h3>写入设置</h3><p>{writeMode !== 'incremental' ? `本次文件作为所选${scopeMode === 'exact_date' ? '精确日期范围' : '月份'}的唯一依据，范围内原记录将在确认后被替换。` : '按系统单号、明细子单号和货品编号增量写入；范围内未出现的其他明细不会删除。'}</p></div>
           </div>
           </div>
           <div className="outbound-page__check-bar"><div><strong>检查并确认</strong><span>{templateUnlocked ? '请先保存映射并重新锁定。' : canGeneratePreview ? '检查通过后再确认写入。' : '当前模板未匹配，请先完成模板对应关系。'}</span></div><Button disabled={!canGeneratePreview} leadingIcon={<FileUp aria-hidden size={16} />} loading={loading && Boolean(inspection)} loadingLabel="正在检查数据" onClick={() => void runPreview()} variant="primary">检查数据</Button></div>
@@ -1252,7 +1258,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         confirming={confirming}
         embedded={embedded}
         onClose={closePreviewWindow}
-        onConfirm={(confirmedPendingGoodsCodes, confirmMonthlyOverwrite) => void runConfirm(confirmedPendingGoodsCodes, confirmMonthlyOverwrite)}
+        onConfirm={(confirmedPendingGoodsCodes, confirmScopeOverwrite) => void runConfirm(confirmedPendingGoodsCodes, confirmScopeOverwrite)}
         onRepreview={() => void runPreview()}
         open={previewOpen}
         preview={preview}
@@ -1275,22 +1281,22 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       />
       <ConfirmDialog
         confirmText="继续使用覆盖模式"
-        description={`覆盖后，${warehouseOptions.find((option) => option.value === warehouseId)?.label ?? '所选仓库'} ${settlementMonth || '所选月份'} 的原有记录将以本次上传文件为准。系统不会比较新旧明细，但仍会检查新文件、货品、店铺、金额和月结状态。`}
+        description={`覆盖后，${warehouseOptions.find((option) => option.value === warehouseId)?.label ?? '所选仓库'} ${scopeMode === 'exact_date' ? `${dateFrom} 至 ${dateTo}` : settlementMonth || '所选月份'} 的原有记录将以本次上传文件为准，范围外记录不受影响。系统不会比较新旧明细，但仍会检查新文件、货品、店铺、金额和月结状态。`}
         onCancel={() => setOverwriteConfirmOpen(false)}
         onConfirm={() => {
           setOverwriteConfirmOpen(false);
-          setWriteMode('replace_month');
+          setWriteMode(scopeMode === 'exact_date' ? 'replace_scope' : 'replace_month');
           invalidatePreview();
-          setMessage('已选择覆盖本月；检查通过后还需要在确认窗口再次确认。');
+          setMessage('已选择覆盖数据；检查通过后还需要在确认窗口再次确认。');
         }}
         open={overwriteConfirmOpen}
         risk="danger"
-        title="确认使用覆盖本月"
+        title="确认使用覆盖数据"
       />
       <ConfirmDialog
         confirmText="删除备注并继续覆盖"
         description={remarkDeletionConfirmation
-          ? `将删除 ${remarkDeletionConfirmation.remarkCount} 条人工维护的出库备注，并继续覆盖 ${settlementMonth || '所选月份'} 的原记录。该操作完成后不能从当前数据中恢复这些备注。`
+          ? `将删除 ${remarkDeletionConfirmation.remarkCount} 条人工维护的出库备注，并继续覆盖 ${scopeMode === 'exact_date' ? `${dateFrom} 至 ${dateTo}` : settlementMonth || '所选月份'} 的原记录。该操作完成后不能从当前数据中恢复这些备注。`
           : undefined}
         onCancel={() => {
           setRemarkDeletionConfirmation(null);
@@ -1300,7 +1306,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
           const confirmation = remarkDeletionConfirmation;
           setRemarkDeletionConfirmation(null);
           if (confirmation) {
-            void runConfirm(confirmation.confirmedPendingGoodsCodes, confirmation.confirmMonthlyOverwrite, confirmation.remarkCount);
+            void runConfirm(confirmation.confirmedPendingGoodsCodes, confirmation.confirmScopeOverwrite, confirmation.remarkCount);
           }
         }}
         open={remarkDeletionConfirmation !== null}
