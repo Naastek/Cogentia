@@ -261,9 +261,6 @@ function ImportPreviewWindow({
   const blockingProblemCount = (preview?.validationErrors.length ?? 0) - nonBlockingProblemCount;
   const validationProblemRows: ValidationProblemRow[] = (preview?.validationErrors ?? []).map((error) => ({ ...error, id: validationErrorId(error) }));
   const amountSummary = preview ? amountReceipt(preview) : null;
-  const regionAttentionCount = preview?.region
-    ? preview.region.ambiguous + preview.region.unmatched + preview.region.missing
-    : 0;
 
   useEffect(() => {
     setConfirmedPendingGoodsCodes([]);
@@ -294,15 +291,12 @@ function ImportPreviewWindow({
       {repreviewing ? <LoadingState className="outbound-page__preview-loading" label="正在重新检查原始文件" /> : null}
       <section className="outbound-page__check-card" aria-label="出库导入检查结果">
         <div className="outbound-page__check-card-heading">
-          <div>
-            <h4>本次检查结果</h4>
-            <p>仅保留确认导入前需要核对的信息</p>
-          </div>
-          <StatusBadge
-            label={preview.status === 'replaced' ? '已被后续导入替换' : preview.status === 'confirmed' ? '批次已确认' : blockingProblemCount > 0 ? `${blockingProblemCount} 个身份或数据问题需修正` : blockedSkuCount > 0 ? `${blockedSkuCount} 个货品编号需人工处理` : nonBlockingProblemCount > 0 ? `${nonBlockingProblemCount} 个问题行将保留原值导入` : autoCreatableSkuCount > 0 ? `${confirmedPendingGoodsCodes.length}/${autoCreatableSkuCount} 个待创建货品已确认` : '全部匹配，可导入'}
-            status={preview.status === 'replaced' || preview.status === 'confirmed' ? 'locked' : blockingProblemCount > 0 || blockedSkuCount > 0 ? 'danger' : nonBlockingProblemCount > 0 || autoCreatableSkuCount > 0 ? 'warning' : 'success'}
+          <h4>本次检查结果</h4>
+          {nonBlockingProblemCount > 0 && preview.status === 'previewed' && blockingProblemCount === 0 && blockedSkuCount === 0 && autoCreatableSkuCount === 0 ? null : <StatusBadge
+            label={preview.status === 'replaced' ? '已被后续导入替换' : preview.status === 'confirmed' ? '批次已确认' : blockingProblemCount > 0 ? `${blockingProblemCount} 个身份或数据问题需修正` : blockedSkuCount > 0 ? `${blockedSkuCount} 个货品编号需人工处理` : autoCreatableSkuCount > 0 ? `${confirmedPendingGoodsCodes.length}/${autoCreatableSkuCount} 个待创建货品已确认` : '全部匹配，可导入'}
+            status={preview.status === 'replaced' || preview.status === 'confirmed' ? 'locked' : blockingProblemCount > 0 || blockedSkuCount > 0 ? 'danger' : autoCreatableSkuCount > 0 ? 'warning' : 'success'}
             size="sm"
-          />
+          />}
         </div>
         <dl className="outbound-page__check-details">
           <div><dt>导入范围</dt><dd>{preview.warehouse.name} · {preview.importScope ? `${preview.importScope.start} 至 ${preview.importScope.end}` : preview.settlementMonth ?? '未选择月份'} · {periodText(preview)}</dd></div>
@@ -314,10 +308,7 @@ function ImportPreviewWindow({
             preview.skippedRows.byReason.empty > 0 ? `已忽略 ${preview.skippedRows.byReason.empty} 条空白行` : '',
             preview.skippedRows.byReason.na > 0 ? `已忽略 ${preview.skippedRows.byReason.na} 条全 NA 行` : ''
           ].filter(Boolean).join('；')}</dd></div> : null}
-          {regionAttentionCount > 0 || (preview.mapping?.amount.missingRows ?? 0) > 0 ? <div className="outbound-page__check-attention"><dt>需关注</dt><dd>{[
-            (preview.mapping?.amount.missingRows ?? 0) > 0 ? `${preview.mapping?.amount.missingRows} 行缺少金额` : '',
-            regionAttentionCount > 0 ? `${regionAttentionCount} 行地域待识别` : ''
-          ].filter(Boolean).join('；')}</dd></div> : null}
+          {(preview.mapping?.amount.missingRows ?? 0) > 0 ? <div className="outbound-page__check-attention"><dt>需关注</dt><dd>{preview.mapping?.amount.missingRows} 行缺少金额</dd></div> : null}
           {preview.status === 'replaced' || preview.status === 'confirmed' ? <div className="outbound-page__check-history"><dt>批次状态</dt><dd>{preview.status === 'replaced' ? '已被后续导入替换，仅保留审计摘要。' : '已确认导入，仅展示最终结果。'}</dd></div> : null}
         </dl>
       </section>
@@ -1227,11 +1218,13 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       {canImport ? <section className="outbound-page__panel outbound-page__import-flow">
         <section className="outbound-page__flow-section" aria-label="选择导入范围和文件">
           <div className="outbound-page__batch-grid">
-            <div className="outbound-page__field"><span>导入日期范围</span><SegmentedControl ariaLabel="导入日期范围" onValueChange={changeScopeMode} options={[{ label: '按月份选择', value: 'month_range' }, { label: '精确日期', value: 'exact_date' }]} value={scopeMode} /></div>
+            <div className="outbound-page__mode-row">
+              <div className="outbound-page__field"><span>导入日期范围</span><SegmentedControl ariaLabel="导入日期范围" onValueChange={changeScopeMode} options={[{ label: '按月份选择', value: 'month_range' }, { label: '精确日期', value: 'exact_date' }]} value={scopeMode} /></div>
+              <div className="outbound-page__field"><span>写入方式</span><SegmentedControl ariaLabel="写入方式" onValueChange={changeWriteMode} options={[{ label: '增量导入', value: 'incremental' }, { disabled: !canReplaceScope, label: '覆盖数据', value: scopeMode === 'exact_date' ? 'replace_scope' : 'replace_month' }]} value={writeMode} /></div>
+            </div>
             {scopeMode === 'month_range' ? <div className="outbound-page__field"><span>月份范围</span><div className="outbound-page__upload-row"><DatePicker ariaLabel="数据月份" mode="month" onValueChange={(value) => { const wasSingleMonth = monthFrom === monthTo; setMonthFrom(value); if (wasSingleMonth || value > monthTo) setMonthTo(value); setSettlementMonth(wasSingleMonth ? value : value === monthTo ? value : ''); if (writeMode !== 'incremental' && !wasSingleMonth && value !== monthTo) setWriteMode('incremental'); invalidatePreview(); }} value={monthFrom} /><span>至</span><DatePicker ariaLabel="结束月份" min={monthFrom} mode="month" onValueChange={(value) => { setMonthTo(value); setSettlementMonth(value === monthFrom ? value : ''); if (writeMode !== 'incremental' && value !== monthFrom) setWriteMode('incremental'); invalidatePreview(); }} value={monthTo} /></div></div> : <label className="outbound-page__field"><span>精确日期</span><DatePicker ariaLabel="精确导入日期" defaultView="exact" mode="range" onValueChange={(value) => { setExactRange(value); invalidatePreview(); }} value={exactRange} /></label>}
             <label className="outbound-page__field"><span>导入仓库</span><Select ariaLabel="导入仓库" loading={warehouseLoading} loadingLabel="加载仓库中" onValueChange={(value) => void changeWarehouse(value)} options={warehouseOptions} placeholder={warehouseError ? '仓库加载失败' : '选择导入仓库'} value={warehouseId} /></label>
             <div className="outbound-page__field"><span>当前模板</span><div className="outbound-page__upload-row">{templateBinding ? <strong>{templateBinding.template.name} · 第 {templateBinding.template.version} 版</strong> : null}<StatusBadge label={templateLoading ? '正在加载' : templateBinding ? '已锁定' : '尚未设置'} status={templateBinding ? 'locked' : 'warning'} size="sm" /></div></div>
-            <div className="outbound-page__field"><span>写入方式</span><SegmentedControl ariaLabel="写入方式" onValueChange={changeWriteMode} options={[{ label: '增量导入', value: 'incremental' }, { disabled: !canReplaceScope, label: '覆盖数据', value: scopeMode === 'exact_date' ? 'replace_scope' : 'replace_month' }]} value={writeMode} /><small>{scopeMode === 'exact_date' ? '覆盖数据会以本次文件替换所选精确日期范围，范围外记录不受影响；选择后需要确认。' : canReplaceMonth ? '覆盖数据会以本次文件替换所选月份，选择后需要确认。' : '多月范围仅支持增量导入。'}</small></div>
           </div>
           <div className="outbound-page__file-card">
             <div><strong>{sourceFilename || '选择出库工作簿'}</strong><span>{sourceFilename ? loading ? '正在按当前模板读取工作簿。' : inspection ? '已按当前模板读取。' : '等待选择导入仓库。' : '支持 .xlsx。'}</span></div>
@@ -1245,23 +1238,18 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         {inspection ? <div className="outbound-page__mapping-workspace" aria-label="工作簿字段映射">
           <section className="outbound-page__recognition-summary" aria-label="当前模板匹配结果">
             <div className="outbound-page__section-header">
-              <div><h3>2. 当前模板匹配结果</h3><p>{sheetName} · 第 {headerRow ?? '—'} 行表头</p></div>
-              <StatusBadge label={recognitionComplete ? '模板匹配完成' : '需要更新模板'} status={recognitionComplete ? 'success' : 'warning'} size="sm" />
-            </div>
-            <dl className="outbound-page__recognition-details">
-              <div><dt>业务字段</dt><dd>{requiredImportFields.filter((field) => fields[field.key]).length}/{requiredImportFields.length} 已匹配</dd></div>
-              <div><dt>销售金额</dt><dd>{fields.salesAmount || '未匹配'}</dd></div>
-              <div><dt>收货地域</dt><dd>{regionFieldOrder.map((key) => fields[key]).filter(Boolean).join(' / ') || '未匹配'}</dd></div>
-            </dl>
-            <div className="outbound-page__recognition-actions">
-              <Button leadingIcon={<Eye aria-hidden size={16} />} onClick={() => setMappingDrawerOpen(true)}>查看已有规则</Button>
+              <div><h3>2. 模板匹配</h3><p>{sheetName} · 第 {headerRow ?? '—'} 行表头</p></div>
+              <div className="outbound-page__recognition-actions">
+                {!recognitionComplete ? <StatusBadge label="需要更新模板" status="warning" size="sm" /> : null}
+                <Button leadingIcon={<Eye aria-hidden size={16} />} onClick={() => setMappingDrawerOpen(true)}>查看已有规则</Button>
+              </div>
             </div>
           </section>
           <div className="outbound-page__recognition-settings" aria-label="字段映射选择">
           <div className="outbound-page__section-header">
             <div><h3>字段映射</h3><p>{templateUnlocked ? '当前已解锁；修改完成后保存，系统会同步更新该仓库的当前模板。' : canManageTemplate ? '当前按仓库模板锁定；需要调整时先解锁确认。' : '当前按仓库模板锁定；修改模板需要仓库管理权限。'}</p></div>
             <div className="outbound-page__recognition-actions">
-              <StatusBadge label={templateUnlocked ? '模板已解锁' : hasDuplicateMapping ? '存在重复映射' : requiredMappingComplete && regionMappingComplete ? '业务与地域字段已映射' : '请完成必填与地域映射'} status={templateUnlocked ? 'warning' : hasDuplicateMapping ? 'danger' : requiredMappingComplete && regionMappingComplete ? 'success' : 'warning'} size="sm" />
+              {templateUnlocked || hasDuplicateMapping || !requiredMappingComplete || !regionMappingComplete ? <StatusBadge label={templateUnlocked ? '模板已解锁' : hasDuplicateMapping ? '存在重复映射' : '请完成必填与地域映射'} status={templateUnlocked ? 'warning' : hasDuplicateMapping ? 'danger' : 'warning'} size="sm" /> : null}
               {canManageTemplate && templateBinding ? templateUnlocked
                 ? <><Button disabled={templateSaving} onClick={() => { setTemplateUnlocked(false); setFields(templateBinding.template.fields); setSheetName(templateBinding.template.sheetName); setHeaderRow(templateBinding.template.headerRow); }} variant="secondary">取消修改</Button><Button disabled={!templateDraftChanged} loading={templateSaving} loadingLabel="正在保存" onClick={() => void saveTemplateMapping()} variant="primary">保存映射</Button></>
                 : <Button onClick={() => setUnlockConfirmOpen(true)} variant="secondary">解锁并修改模板</Button>
@@ -1292,9 +1280,6 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
               })}
             </div>
           </section> : <FeedbackNotice tone="warning" title="当前模板未匹配">工作簿与当前模板的工作表或表头行不一致，请更新模板或更换文件。</FeedbackNotice>}
-          <div className="outbound-page__amount-decision" aria-label="写入设置">
-            <div><h3>写入设置</h3><p>{writeMode !== 'incremental' ? `本次文件作为所选${scopeMode === 'exact_date' ? '精确日期范围' : '月份'}的唯一依据，范围内原记录将在确认后被替换。` : '按系统单号、明细子单号和货品编号增量写入；范围内未出现的其他明细不会删除。'}</p></div>
-          </div>
           </div>
           <div className="outbound-page__check-bar"><div><strong>检查并确认</strong><span>{templateUnlocked ? '请先保存映射并重新锁定。' : canGeneratePreview ? '检查通过后再确认写入。' : '当前模板未匹配，请先完成模板对应关系。'}</span></div><Button disabled={!canGeneratePreview} leadingIcon={<FileUp aria-hidden size={16} />} loading={loading && Boolean(inspection)} loadingLabel="正在检查数据" onClick={() => void runPreview()} variant="primary">检查数据</Button></div>
         </div> : null}

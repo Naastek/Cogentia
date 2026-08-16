@@ -4093,7 +4093,8 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   align-items: flex-start;
   justify-content: flex-start;
   gap: var(--space-3);
-  width: 100%;
+  width: fit-content;
+  max-width: 100%;
   min-height: 44px;
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--color-border-subtle);
@@ -4220,11 +4221,16 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   place-items: center;
   width: 24px;
   height: 24px;
+  padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--color-text-secondary);
   line-height: 1;
+}
+
+.ds-toast__close > svg {
+  display: block;
 }
 
 .ds-toast__close:hover {

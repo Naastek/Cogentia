@@ -757,7 +757,13 @@ describe('OutboundImportPage', () => {
     expect(screen.queryByRole('button', { name: /数据月份/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /精确导入日期/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '覆盖数据' })).toBeEnabled();
-    expect(screen.getByText(/覆盖数据会以本次文件替换所选精确日期范围/)).toBeInTheDocument();
+    expect(screen.queryByText(/覆盖数据会以本次文件替换所选精确日期范围/)).not.toBeInTheDocument();
+    const modeRow = screen.getByRole('button', { name: '精确日期' }).closest('.outbound-page__mode-row');
+    expect(modeRow).toContainElement(screen.getByRole('button', { name: '覆盖数据' }));
+
+    const styles = readFileSync(`${process.cwd()}/src/features/inventory/OutboundPages.css`, 'utf8');
+    const modeControlRule = styles.match(/\.outbound-page__mode-row\s+\.ds-segmented-control\s*\{[^}]+\}/)?.[0] ?? '';
+    expect(modeControlRule).toContain('justify-self: start;');
   });
 
   it('sends exact-date full replacement and requires the range confirmation', async () => {
@@ -804,8 +810,11 @@ describe('OutboundImportPage', () => {
     expect(calls.some((call) => call.url.includes('/outbound-import/preview-file'))).toBe(false);
 
     const summary = await screen.findByLabelText('当前模板匹配结果');
-    expect(summary).toHaveTextContent('模板匹配完成');
-    expect(summary).toHaveTextContent('实付金额');
+    expect(summary).toHaveTextContent('出库明细 · 第 3 行表头');
+    expect(summary).not.toHaveTextContent('模板匹配完成');
+    expect(summary).not.toHaveTextContent('业务字段');
+    expect(summary).not.toHaveTextContent('销售金额');
+    expect(summary).not.toHaveTextContent('收货地域');
     expect(screen.queryByText('已按当前模板读取工作簿，可以检查数据。')).not.toBeInTheDocument();
     expect(getNotifications()).toEqual(expect.arrayContaining([
       expect.objectContaining({ message: '已按当前模板读取工作簿，可以检查数据。', tone: 'success' })
@@ -822,7 +831,8 @@ describe('OutboundImportPage', () => {
     expect(screen.queryByText('手动选择')).not.toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: '金额口径' })).not.toBeInTheDocument();
     expect(screen.queryByText('金额已设置')).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '写入设置' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '写入设置' })).not.toBeInTheDocument();
+    expect(screen.queryByText('业务与地域字段已映射')).not.toBeInTheDocument();
     expect(screen.queryByText(/检查后会显示可导入和缺失行数/)).not.toBeInTheDocument();
     expect(screen.getAllByText(/实付金额/).length).toBeGreaterThan(0);
     expect(screen.getByRole('combobox', { name: '合并地域' })).toHaveValue('收货地区');
@@ -1016,7 +1026,7 @@ describe('OutboundImportPage', () => {
     fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
       target: { files: [new File(['xlsx'], '六月出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
     });
-    expect(await screen.findByLabelText('当前模板匹配结果')).toHaveTextContent('模板匹配完成');
+    expect(await screen.findByLabelText('当前模板匹配结果')).toHaveTextContent('出库明细 · 第 3 行表头');
     expect(screen.getByRole('button', { name: '检查数据' })).toBeEnabled();
     expect(calls.some((call) => call.url.includes('/outbound-import/inspect-file?sourceFilename=%E5%85%AD%E6%9C%88%E5%87%BA%E5%BA%93.xlsx&warehouseId=WH-RJ'))).toBe(true);
   });
@@ -1412,6 +1422,8 @@ describe('OutboundImportPage', () => {
     expect(screen.getByText('空值')).toBeInTheDocument();
     expect(screen.getByText(/原表行仍会按唯一身份导入/)).toBeInTheDocument();
     expect(screen.getByText('留空并导入')).toBeInTheDocument();
+    expect(within(screen.getByLabelText('出库导入检查结果')).queryByText('1 个问题行将保留原值导入')).not.toBeInTheDocument();
+    expect(screen.getAllByText('1 个问题行将保留原值导入')).toHaveLength(1);
     const confirmButton = screen.getByRole('button', { name: '确认导入' });
     expect(confirmButton).not.toBeDisabled();
     fireEvent.click(confirmButton);
@@ -1424,6 +1436,19 @@ describe('OutboundImportPage', () => {
         confirmedPendingGoodsCodes: []
       }
     })));
+  });
+
+  it('leaves region correction counts to the actionable post-import region workspace', async () => {
+    installOutboundImportFetch([confirmablePreview({
+      region: { ambiguous: 0, unmatched: 1, missing: 0 }
+    })]);
+    render(<OutboundImportPage />);
+    await fillBatchContext();
+    await selectFileAndInspect();
+    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
+
+    await screen.findByRole('dialog', { name: '出库导入确认' });
+    expect(screen.queryByText(/地域待识别/)).not.toBeInTheDocument();
   });
 
   it('confirms a fully matched preview through the formal confirm endpoint', async () => {

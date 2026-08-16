@@ -50,6 +50,18 @@ describe('unified feedback notifications', () => {
     expect(regionRule).not.toContain('left: 50%');
   });
 
+  it('lets short notifications hug their content and centers the close glyph', () => {
+    const styles = readFileSync(`${process.cwd()}/src/design-system/styles.css`, 'utf8');
+    const toastRule = styles.match(/\.ds-toast\s*\{[^}]+\}/)?.[0] ?? '';
+    const closeRule = styles.match(/\.ds-toast__close\s*\{[^}]+\}/)?.[0] ?? '';
+    const closeIconRule = styles.match(/\.ds-toast__close\s*>\s*svg\s*\{[^}]+\}/)?.[0] ?? '';
+
+    expect(toastRule).toContain('width: fit-content;');
+    expect(toastRule).toContain('max-width: 100%;');
+    expect(closeRule).toContain('padding: 0;');
+    expect(closeIconRule).toContain('display: block;');
+  });
+
   it('keeps acknowledgement feedback centered until the user confirms it', () => {
     vi.useFakeTimers();
     const onAcknowledge = vi.fn();
