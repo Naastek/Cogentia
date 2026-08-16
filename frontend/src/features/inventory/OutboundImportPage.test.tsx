@@ -963,6 +963,7 @@ describe('OutboundImportPage', () => {
   it('keeps mapping controls before checking and shows only decision-critical confirmation details', async () => {
     installOutboundImportFetch([
       confirmablePreview({
+        skippedRows: { total: 3, byReason: { empty: 1, na: 1, total: 1 } },
         mapping: {
           sheetName: '出库明细',
           headerRow: 3,
@@ -984,7 +985,8 @@ describe('OutboundImportPage', () => {
     expect(snapshot).toHaveTextContent('导入范围安徽滁州润佳仓 · 未选择月份 · 2026-06-01 至 2026-06-03');
     expect(snapshot).toHaveTextContent('写入内容8 行出库数量；金额可导入 7 行');
     expect(snapshot).toHaveTextContent('覆盖提醒将替换 4 行、12 件原数据；确认前不会写入。');
-    expect(snapshot).toHaveTextContent('需关注跳过 3 行；1 行缺少金额');
+    expect(snapshot).toHaveTextContent('自动处理已忽略 1 条合计行；已忽略 1 条空白行；已忽略 1 条全 NA 行');
+    expect(snapshot).toHaveTextContent('需关注1 行缺少金额');
     expect(snapshot).not.toHaveTextContent('工作表／表头');
     expect(snapshot).not.toHaveTextContent('字段映射');
     expect(snapshot).not.toHaveTextContent('来源列“实付金额”');

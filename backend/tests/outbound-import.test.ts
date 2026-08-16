@@ -3290,7 +3290,8 @@ describe('warehouse outbound import stage 1 backend', () => {
             ['SYSTEM-SKIP-1', 'SUB-SKIP-1', 'A-ORDER-1', '安徽滁州润佳仓', '测试旗舰店', 'MERCHANT-1', 'SKU-COMBO', '组合装测试品', '组合规格', 3, 99, '合成收件人', '合成地区', '合成地址', 'EXP-A-1', '2026-06-01 10:00:00', '2026-06-02 09:00:00'],
             ['', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', ''],
             ['', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', ''],
-            ['NA', 'NA', ' Na ', '', 'NA', '', 'na', '', '', 'NA', '', '', '', '', '', 'NA', 'NA']
+            ['NA', 'NA', ' Na ', '', 'NA', '', 'na', '', '', 'NA', '', '', '', '', '', 'NA', 'NA'],
+            ['合计:', 'NA', 'NA', 'NA', 'NA', 'NA', 'NA', 'NA', 'NA', 2097, 40091.59, 'NA', 'NA', 'NA', 'NA', 'NA', 'NA']
         ]);
         const rows = quantityOnlyRows(parseOutboundWorkbookFile(file, '6.01-30润佳山药米饮.xlsx').rows);
         const preview = await request(app)
@@ -3302,8 +3303,8 @@ describe('warehouse outbound import stage 1 backend', () => {
             confirmable: true,
             rowCount: 1,
             skippedRows: {
-                total: 3,
-                byReason: { empty: 2, na: 1 }
+                total: 4,
+                byReason: { empty: 2, na: 1, total: 1 }
             },
             unmatchedSkuCodes: [],
             unmatchedShops: [],
@@ -3321,8 +3322,8 @@ describe('warehouse outbound import stage 1 backend', () => {
             status: 'confirmed',
             insertedRows: 1,
             skippedRows: {
-                total: 3,
-                byReason: { empty: 2, na: 1 }
+                total: 4,
+                byReason: { empty: 2, na: 1, total: 1 }
             }
         });
         const lineRows = await app.locals.stagingDatabase.database
@@ -3370,7 +3371,7 @@ describe('warehouse outbound import stage 1 backend', () => {
             .expect(201);
         expect(preview.body.data.confirmable).toBe(false);
         expect(preview.body.data.rowCount).toBe(1);
-        expect(preview.body.data.skippedRows).toEqual({ total: 0, byReason: { empty: 0, na: 0 } });
+        expect(preview.body.data.skippedRows).toEqual({ total: 0, byReason: { empty: 0, na: 0, total: 0 } });
         expect(preview.body.data.validationErrors).toEqual([
             expect.objectContaining({ rowNo: 12, field: 'shippedAt', code: 'SHIPPED_AT_INVALID' })
         ]);

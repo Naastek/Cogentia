@@ -2197,8 +2197,8 @@ button.ds-status-badge:focus-visible:not(:disabled) {
 
 .ds-datepicker__month-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-2);
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-1);
 }
 
 .ds-datepicker__year-grid {

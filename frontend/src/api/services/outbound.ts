@@ -28,6 +28,7 @@ export interface OutboundSkippedRows {
   byReason: {
     empty: number;
     na: number;
+    total?: number;
   };
 }
 

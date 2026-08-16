@@ -172,6 +172,19 @@ describe('DatePicker', () => {
     expect(screen.getByRole('gridcell', { name: '2037年' })).toHaveFocus();
   });
 
+  it('moves vertically between rows in the six-column month grid', () => {
+    render(<DatePicker ariaLabel="发货开始" onValueChange={() => undefined} value="2026-08-09" />);
+
+    fireEvent.click(screen.getByRole('button', { name: /发货开始.*2026-08-09/ }));
+
+    const august = screen.getByRole('gridcell', { name: '2026年8月' });
+    fireEvent.keyDown(august, { key: 'ArrowUp' });
+    expect(screen.getByRole('gridcell', { name: '2026年2月' })).toHaveFocus();
+
+    fireEvent.keyDown(screen.getByRole('gridcell', { name: '2026年2月' }), { key: 'ArrowDown' });
+    expect(august).toHaveFocus();
+  });
+
   it('keeps the measured expanded panel inside the viewport after scrolling', () => {
     const originalInnerHeight = Object.getOwnPropertyDescriptor(window, 'innerHeight');
     Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 });
@@ -452,6 +465,23 @@ describe('DatePicker', () => {
     expect(screen.getByRole('tab', { name: '精确范围' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('grid', { name: '2026年5月' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '选择具体日期' })).not.toBeInTheDocument();
+  });
+
+  it('expands exact dates by default for a range without period selection', () => {
+    render(
+      <DatePicker
+        ariaLabel="精确导入日期"
+        defaultView="exact"
+        mode="range"
+        onValueChange={() => undefined}
+        value={{ from: '2026-08-01', to: '2026-08-31' }}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /精确导入日期/ }));
+
+    expect(screen.getByRole('button', { name: '收起具体日期' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('grid', { name: '2026年8月' })).toBeInTheDocument();
   });
 
   it('does not stage an exact range containing a disabled interior date', () => {

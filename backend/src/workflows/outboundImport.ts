@@ -52,6 +52,7 @@ type SkippedRows = {
     byReason: {
         empty: number;
         na: number;
+        total: number;
     };
 };
 type PreviewValidation = {
@@ -329,12 +330,25 @@ function text(value: unknown, fallback = '') {
     return normalized || fallback;
 }
 function skippedRows(): SkippedRows {
-    return { total: 0, byReason: { empty: 0, na: 0 } };
+    return { total: 0, byReason: { empty: 0, na: 0, total: 0 } };
 }
 function isNaText(value: string) {
     return value.toLocaleLowerCase() === 'na';
 }
+function isMissingOrNa(value: unknown) {
+    const normalized = text(value);
+    return !normalized || isNaText(normalized);
+}
+function isTotalLabel(value: unknown) {
+    const normalized = text(value).normalize('NFKC').replace(/\s+/g, '').replace(/[：:]$/, '');
+    return normalized === '合计' || normalized === '总计';
+}
 function nonDataRowReason(row: StandardOutboundImportRow): keyof SkippedRows['byReason'] | undefined {
+    const firstSourceValue = Object.values(row.sourceValues ?? {}).find((value) => text(value));
+    const totalLabel = isTotalLabel(row.systemOrderNo) || isTotalLabel(firstSourceValue);
+    if (totalLabel && [row.sourceSubOrderNo, row.skuCode, row.shippedAt].every(isMissingOrNa)) {
+        return 'total';
+    }
     const retainedValues = [
         row.systemOrderNo, row.sourceDocumentNo, row.sourceSubOrderNo, row.shopName,
         row.skuCode, row.productName, row.quantity, row.orderNo, row.expressNo,
@@ -1675,7 +1689,8 @@ function skippedRowsFromSummary(summary: Record<string, unknown>): SkippedRows {
         total: Math.max(Math.trunc(numberValue(stored.total) ?? 0), 0),
         byReason: {
             empty: Math.max(Math.trunc(numberValue(byReason.empty) ?? 0), 0),
-            na: Math.max(Math.trunc(numberValue(byReason.na) ?? 0), 0)
+            na: Math.max(Math.trunc(numberValue(byReason.na) ?? 0), 0),
+            total: Math.max(Math.trunc(numberValue(byReason.total) ?? 0), 0)
         }
     };
 }

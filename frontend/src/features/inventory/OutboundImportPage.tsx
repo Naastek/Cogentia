@@ -275,8 +275,12 @@ function ImportPreviewWindow({
           <div><dt>写入方式</dt><dd>{preview.writeMode === 'replace_month' ? '覆盖本月：新文件作为整月唯一依据' : '增量导入：按出库明细身份更新'}</dd></div>
           <div><dt>写入内容</dt><dd>{preview.rowCount} 行出库数量；{amountSummary?.title ?? '金额状态未保留'}</dd></div>
           {preview.overwriteImpact.totalRows > 0 ? <div className="outbound-page__check-attention"><dt>覆盖提醒</dt><dd>将替换 {preview.overwriteImpact.totalRows} 行、{preview.overwriteImpact.totalQuantity} 件原数据；确认前不会写入。</dd></div> : null}
-          {preview.skippedRows.total > 0 || regionAttentionCount > 0 || (preview.mapping?.amount.missingRows ?? 0) > 0 ? <div className="outbound-page__check-attention"><dt>需关注</dt><dd>{[
-            preview.skippedRows.total > 0 ? `跳过 ${preview.skippedRows.total} 行` : '',
+          {preview.skippedRows.total > 0 ? <div><dt>自动处理</dt><dd>{[
+            (preview.skippedRows.byReason.total ?? 0) > 0 ? `已忽略 ${preview.skippedRows.byReason.total} 条合计行` : '',
+            preview.skippedRows.byReason.empty > 0 ? `已忽略 ${preview.skippedRows.byReason.empty} 条空白行` : '',
+            preview.skippedRows.byReason.na > 0 ? `已忽略 ${preview.skippedRows.byReason.na} 条全 NA 行` : ''
+          ].filter(Boolean).join('；')}</dd></div> : null}
+          {regionAttentionCount > 0 || (preview.mapping?.amount.missingRows ?? 0) > 0 ? <div className="outbound-page__check-attention"><dt>需关注</dt><dd>{[
             (preview.mapping?.amount.missingRows ?? 0) > 0 ? `${preview.mapping?.amount.missingRows} 行缺少金额` : '',
             regionAttentionCount > 0 ? `${regionAttentionCount} 行地域待识别` : ''
           ].filter(Boolean).join('；')}</dd></div> : null}

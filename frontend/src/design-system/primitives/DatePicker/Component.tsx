@@ -315,7 +315,7 @@ export function DatePicker(props: DatePickerProps) {
     setFocusedYear(nextBase.getFullYear());
     setYearPageStart(nextBase.getFullYear() - 5);
     setPanelView('months');
-    setDatesExpanded(Boolean(precisionSelection && rangeProps?.defaultView === 'exact'));
+    setDatesExpanded(Boolean(mode === 'range' && rangeProps?.defaultView === 'exact'));
     setRangeView(precisionSelection ? (rangeProps?.defaultView === 'exact' ? 'calendar' : 'precise') : 'calendar');
     setPrecisionValue(rangeProps?.precision ?? 'week');
     setDraftFrom(null);
@@ -604,7 +604,7 @@ export function DatePicker(props: DatePickerProps) {
       return;
     }
     const keyMoves: Record<string, number> = pickerKind === 'month'
-      ? { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -3, ArrowDown: 3, PageUp: -12, PageDown: 12 }
+      ? { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -6, ArrowDown: 6, PageUp: -12, PageDown: 12 }
       : pickerKind === 'year'
         ? { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -3, ArrowDown: 3, PageUp: -12, PageDown: 12 }
         : { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7, PageUp: -30, PageDown: 30 };
