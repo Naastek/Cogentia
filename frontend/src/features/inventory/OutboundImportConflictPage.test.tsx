@@ -14,6 +14,7 @@ async function expectFloatingNotification(text: string) {
 type FetchOptions = {
   batch?: Record<string, unknown>;
   batchStatus?: number;
+  batchResponses?: Array<Record<string, unknown>>;
   batches?: Record<string, { status?: number; batch?: Record<string, unknown> }>;
   warehouseCodePreview?: Record<string, unknown>;
   warehouseCodePreviews?: Array<Record<string, unknown>>;
@@ -21,6 +22,7 @@ type FetchOptions = {
   shopMappingFailure?: { status: number; message: string };
   shopCreateFailure?: { status: number; message: string };
   recheckBatch?: Record<string, unknown>;
+  recheckPollBatch?: Record<string, unknown>;
   warehouseConfirmFailure?: { status: number; message: string };
 };
 
@@ -60,6 +62,7 @@ function conflictBatch(overrides: Record<string, unknown> = {}) {
 
 function installFetch(options: FetchOptions = {}) {
   const calls: FetchCall[] = [];
+  let recheckStarted = false;
   globalThis.fetch = (async (input, init) => {
     const url = String(input);
     const method = init?.method ?? 'GET';
@@ -70,10 +73,11 @@ function installFetch(options: FetchOptions = {}) {
       const configured = options.batches?.[decodeURIComponent(batchMatch[1])];
       const status = configured?.status ?? options.batchStatus ?? 200;
       return status === 200
-        ? jsonResponse({ data: configured?.batch ?? options.batch ?? conflictBatch({ batchId: decodeURIComponent(batchMatch[1]) }) })
+        ? jsonResponse({ data: recheckStarted && options.recheckPollBatch ? options.recheckPollBatch : options.batchResponses?.shift() ?? configured?.batch ?? options.batch ?? conflictBatch({ batchId: decodeURIComponent(batchMatch[1]) }) })
         : jsonResponse({ error: { code: 'NOT_FOUND', message: '找不到这次导入。' } }, status);
     }
     if (url.endsWith('/outbound-import/batches/OBI-123/recheck') && method === 'POST') {
+      recheckStarted = true;
       return jsonResponse({ data: options.recheckBatch ?? options.batch ?? conflictBatch() });
     }
     if (url.endsWith('/sales-units/warehouse-codes/preview') && method === 'POST') {
@@ -515,6 +519,20 @@ describe('OutboundImportConflictPage', () => {
     expect(getNotifications().some((notification) => notification.open && notification.tone === 'success' && notification.message === '重新检查完成，正在返回导入。')).toBe(true);
     expect(calls.some((call) => call.url.endsWith('/outbound-import/confirm'))).toBe(false);
     window.removeEventListener('rbos:navigate', listener);
+  });
+
+  it('polls an automatically queued large-batch recheck until its conflicts are refreshed', async () => {
+    installFetch({
+      batch: conflictBatch(),
+      recheckBatch: conflictBatch({ status: 'processing', confirmable: false, recheckable: false, processing: { stage: 'queued', processedRows: 0, totalRows: 2_001, progress: 0 } }),
+      recheckPollBatch: conflictBatch({ unmatchedSkuCodes: [], unmatchedSkuMappings: [], unmatchedShops: [], validationErrors: [] })
+    });
+    render(<OutboundImportConflictPage />);
+
+    fireEvent.click(await screen.findByRole('button', { name: '重新检查' }));
+
+    expect(await screen.findByText('当前批次没有待处理冲突', {}, { timeout: 2_000 })).toBeInTheDocument();
+    expect(getNotifications().some((notification) => notification.open && notification.tone === 'success' && notification.message === '重新检查完成，冲突列表已刷新。')).toBe(true);
   });
 
   it('shows immutable field conflict details and replaces the source file instead of editing values', async () => {

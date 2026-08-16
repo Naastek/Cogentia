@@ -151,6 +151,7 @@ function installOutboundImportFetch(
     previewFileResponse?: Promise<Response> | ((callNumber: number) => Promise<Response>);
     restoredBatch?: Record<string, unknown>;
     restoredBatches?: Record<string, { status?: number; batch?: Record<string, unknown> }>;
+    batchResponses?: Record<string, Array<Record<string, unknown>>>;
     warehouseCodePreview?: WarehouseCodePreviewFactory;
     inspection?: Record<string, unknown>;
     inspectionResponse?: Promise<Response>;
@@ -221,6 +222,8 @@ function installOutboundImportFetch(
 
     if (new URL(url).pathname.includes('/outbound-import/batches/') && method === 'GET') {
       const batchId = decodeURIComponent(new URL(url).pathname.split('/').at(-1) ?? '');
+      const sequenced = options.batchResponses?.[batchId]?.shift();
+      if (sequenced) return jsonResponse({ data: sequenced });
       const configured = options.restoredBatches?.[batchId];
       if (configured?.status && configured.status !== 200) {
         return jsonResponse({ error: { code: 'NOT_FOUND', message: '找不到这次导入。' } }, configured.status);
@@ -451,6 +454,50 @@ describe('OutboundImportPage', () => {
 
     await waitFor(() => expect(calls.some((call) => call.url.endsWith('/outbound-import/confirm'))).toBe(true));
     await waitFor(() => expect(onConfirmed).toHaveBeenCalledWith(expect.objectContaining({ batchId: 'OBI-PREVIEW-01', status: 'confirmed' })));
+  });
+
+  it('polls automatic background preview and confirmation until the batch is fully confirmed', async () => {
+    const batchId = 'OBI-ASYNC-01';
+    const calls = installOutboundImportFetch([], {
+      previewFileResponse: Promise.resolve(jsonResponse({
+        data: confirmablePreview({
+          batchId,
+          status: 'processing',
+          confirmable: false,
+          processing: { stage: 'queued', processedRows: 0, totalRows: 2_001, progress: 0 }
+        })
+      }, 202)),
+      confirmResponse: Promise.resolve(jsonResponse({
+        data: confirmablePreview({
+          batchId,
+          status: 'confirming',
+          confirmable: false,
+          processing: { stage: 'confirming', processedRows: 0, totalRows: 2_001, progress: 5 }
+        })
+      }, 202)),
+      batchResponses: {
+        [batchId]: [
+          confirmablePreview({ batchId, rowCount: 2_001 }),
+          confirmablePreview({
+            batchId,
+            status: 'reconciling',
+            confirmable: false,
+            processing: { stage: 'reconciling', processedRows: 2_001, totalRows: 2_001, progress: 90 }
+          }),
+          confirmablePreview({ batchId, status: 'confirmed', confirmable: false, insertedRows: 2_001 })
+        ]
+      }
+    });
+    const onConfirmed = vi.fn();
+    render(<OutboundImportWorkspace embedded onConfirmed={onConfirmed} />);
+
+    await fillBatchContext();
+    await selectFileAndInspect();
+    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
+    fireEvent.click(await screen.findByRole('button', { name: '确认导入' }, { timeout: 3_000 }));
+
+    await waitFor(() => expect(onConfirmed).toHaveBeenCalledWith(expect.objectContaining({ batchId, status: 'confirmed', insertedRows: 2_001 })), { timeout: 4_000 });
+    expect(calls.filter((call) => call.url.includes(`/outbound-import/batches/${batchId}`))).toHaveLength(3);
   });
 
   it('navigates a newly uploaded blocked preview directly to the conflict center', async () => {

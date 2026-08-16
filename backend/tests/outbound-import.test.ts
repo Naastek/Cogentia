@@ -7,7 +7,7 @@ import { zipSync, strToU8 } from 'fflate';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import type { StagingDatabase } from '../src/db/connection.js';
-import { getOutboundDashboardSummary, identifyWarehouseFromFilename, listOutboundDashboardProduct, listOutboundDashboardShopProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, normalizeLookupValue } from '../src/workflows/outboundImport.js';
+import { getOutboundDashboardSummary, identifyWarehouseFromFilename, listOutboundDashboardProduct, listOutboundDashboardShopProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, normalizeLookupValue, queueOutboundImportConfirmation, scheduleOutboundImportConfirmation } from '../src/workflows/outboundImport.js';
 import { SALES_REGION_DATASET_VERSION } from '../src/workflows/salesRegions.js';
 import { inspectOutboundWorkbookBuffer, OUTBOUND_WORKBOOK_UPLOAD_LIMITS, parseOutboundWorkbookBuffer, parseOutboundWorkbookFile, type StandardOutboundImportRow, type WarehouseOutboundImportSettings } from '../src/workflows/outboundXlsx.js';
 import request from './helpers/request.js';
@@ -794,9 +794,12 @@ describe('warehouse outbound import stage 1 backend', () => {
         const preview = await request(app).post('/api/outbound-import/preview').set('Authorization', `Bearer ${token}`)
             .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows: parsed, mappingSnapshot: amountMappingSnapshot() }).expect(201);
         expect(preview.body.data.region).toMatchObject({ exact: 1, missing: 0, unmatched: 0 });
-        const storedPreview = await db.database.prepare('SELECT data_json FROM warehouse_outbound_import_batches WHERE id = ?').get(preview.body.data.batchId) as { data_json: string };
+        const storedPreview = await db.database.prepare(`SELECT batch.data_json, import_row.source_json
+          FROM warehouse_outbound_import_batches batch
+          JOIN warehouse_outbound_import_rows import_row ON import_row.batch_id = batch.id
+          WHERE batch.id = ?`).get(preview.body.data.batchId) as { data_json: string; source_json: string };
         expect(storedPreview.data_json).not.toContain('科苑路');
-        expect(jsonRecord(storedPreview.data_json)).toMatchObject({ sourceRows: [{ regionMatch: { status: 'exact', provinceCode: '44', cityCode: '4403', districtCode: '440305' } }] });
+        expect(jsonRecord(storedPreview.source_json)).toMatchObject({ regionMatch: { status: 'exact', provinceCode: '44', cityCode: '4403', districtCode: '440305' } });
         await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
             .send({ batchId: preview.body.data.batchId }).expect(200);
         const stored = await db.database.prepare('SELECT id, normalized_order_no, data_json FROM warehouse_outbound_lines WHERE batch_id = ?').get(preview.body.data.batchId) as {
@@ -1802,6 +1805,198 @@ describe('warehouse outbound import stage 1 backend', () => {
             });
         });
     });
+    it('queues large workbook previews and persists source rows outside the batch JSON', async () => {
+        const app = await appForTest();
+        const db = app.locals.stagingDatabase as StagingDatabase;
+        await db.database.prepare(`INSERT INTO sales_unit_warehouse_codes
+          (id, shipping_code, product_name, warehouse_id, sales_unit_id, status, data_json)
+          VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
+            'CODE-LARGE-ASYNC', 'SKU-LARGE-ASYNC', '组合装测试品', 'WH-AH-CZ', 'SU-COMBO', '启用', json({ shippingCode: 'SKU-LARGE-ASYNC' })
+        );
+        const token = await adminToken(app);
+        const binding = await request(app)
+            .get('/api/inventory/warehouses/WH-AH-CZ/import-template-bindings/outbound')
+            .set('Authorization', `Bearer ${token}`)
+            .expect(200);
+        const file = join(fixtureDir, `large-async-${randomUUID()}.xlsx`);
+        const columns = ['订单编号', '出库单编号', '原始子订单号', '店铺', '货品编号', '货品名称', '货品数量', '原始单号', '物流单号', '付款时间', '发货时间', '货品成交总价', '订单支付金额', '收货地区'];
+        writeWorkbookSheets(file, [{
+            name: binding.body.data.template.sheetName,
+            rows: [
+                columns,
+                ...Array.from({ length: 2_001 }, (_, index) => [
+                    `SYSTEM-LARGE-${index + 1}`,
+                    `CK-LARGE-${index + 1}`,
+                    `SUB-LARGE-${index + 1}`,
+                    '测试旗舰店',
+                    'SKU-LARGE-ASYNC',
+                    '组合装测试品',
+                    1,
+                    'ORDER-LARGE',
+                    `EXP-LARGE-${index + 1}`,
+                    '2026-08-12 08:00:00',
+                    '2026-08-12 09:00:00',
+                    99,
+                    99,
+                    '广东省 深圳市 南山区'
+                ])
+            ]
+        }]);
+        const workbook = readFileSync(file);
+        const inspection = await request(app)
+            .post(`/api/outbound-import/inspect-file?${new URLSearchParams({
+                sourceFilename: 'large-async.xlsx',
+                warehouseId: 'WH-AH-CZ',
+                templateId: binding.body.data.templateId
+            })}`)
+            .set('Authorization', `Bearer ${token}`)
+            .set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+            .send(workbook)
+            .expect(200);
+        const queued = await request(app)
+            .post(`/api/outbound-import/preview-file?${new URLSearchParams({
+                sourceFilename: 'large-async.xlsx',
+                warehouseId: 'WH-AH-CZ',
+                dateFrom: '2026-08-12',
+                dateTo: '2026-08-12',
+                scopeMode: 'exact_date',
+                writeMode: 'incremental',
+                templateId: binding.body.data.templateId,
+                templateBindingVersion: String(binding.body.data.bindingVersion),
+                workbookFingerprint: inspection.body.data.fingerprint
+            })}`)
+            .set('Authorization', `Bearer ${token}`)
+            .set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+            .send(workbook)
+            .expect(202);
+
+        expect(queued.body.data).toMatchObject({ status: 'processing', rowCount: 2_001, confirmable: false });
+        const batchId = queued.body.data.batchId as string;
+        let preview = queued;
+        for (let attempt = 0; attempt < 100 && preview.body.data.status === 'processing'; attempt += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 25));
+            preview = await request(app)
+                .get(`/api/outbound-import/batches/${batchId}`)
+                .set('Authorization', `Bearer ${token}`)
+                .expect(200);
+        }
+        expect(preview.body.data).toMatchObject({ status: 'previewed', rowCount: 2_001 });
+        expect(preview.body.data.confirmable, JSON.stringify({ errors: preview.body.data.validationErrors, blocked: preview.body.data.blockedSkuCodes, unmatched: preview.body.data.unmatchedSkuCodes })).toBe(true);
+
+        const storage = await db.database.prepare(`SELECT pg_column_size(data_json) AS batch_bytes,
+          (SELECT COUNT(*) FROM warehouse_outbound_import_rows WHERE batch_id = ?) AS source_rows
+          FROM warehouse_outbound_import_batches WHERE id = ?`).get(batchId, batchId) as { batch_bytes: number; source_rows: number };
+        expect(storage.source_rows).toBe(2_001);
+        expect(storage.batch_bytes).toBeLessThan(256 * 1024);
+        const stored = await db.database.prepare('SELECT data_json FROM warehouse_outbound_import_batches WHERE id = ?').get(batchId) as { data_json: unknown };
+        const storedData = jsonRecord(stored.data_json);
+        expect(storedData).not.toHaveProperty('rows');
+        expect(storedData).not.toHaveProperty('sourceRows');
+
+        const confirmation = await request(app)
+            .post('/api/outbound-import/confirm')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ batchId, confirmedPendingGoodsCodes: preview.body.data.autoCreatableSkuCodes });
+        expect(confirmation.status, JSON.stringify(confirmation.body)).toBe(202);
+        expect(confirmation.body.data).toMatchObject({ status: 'confirming', confirmable: false });
+        let confirmed = confirmation;
+        for (let attempt = 0; attempt < 200 && confirmed.body.data.status !== 'confirmed'; attempt += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 25));
+            confirmed = await request(app)
+                .get(`/api/outbound-import/batches/${batchId}`)
+                .set('Authorization', `Bearer ${token}`)
+                .expect(200);
+        }
+        expect(confirmed.body.data).toMatchObject({ status: 'confirmed', insertedRows: 2_001 });
+        const lineCount = await db.database.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines WHERE batch_id = ?').get(batchId) as { count: number };
+        expect(lineCount.count).toBe(2_001);
+    });
+    it('resumes reconciliation after a background confirmation callback fails', async () => {
+        const app = await appForTest();
+        const token = await adminToken(app);
+        const db = app.locals.stagingDatabase as StagingDatabase;
+        const baseRow = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0]!;
+        const preview = await request(app).post('/api/outbound-import/preview')
+            .set('Authorization', `Bearer ${token}`)
+            .send({
+                source_filename: '润佳后台确认恢复.xlsx',
+                warehouseId: 'WH-RUNJIA',
+                rows: [{ ...baseRow, systemOrderNo: 'SYSTEM-RECOVER', sourceSubOrderNo: 'SUB-RECOVER', sourceDocumentNo: 'CK-RECOVER' }]
+            });
+        expect(preview.status, JSON.stringify(preview.body)).toBe(201);
+        const batchId = preview.body.data.batchId as string;
+        await queueOutboundImportConfirmation(db, { batchId }, '后台恢复测试');
+        scheduleOutboundImportConfirmation(db, batchId, async () => {
+            throw new Error('simulated reconciliation failure');
+        });
+        let failed: { status: string; data_json: unknown } | undefined;
+        for (let attempt = 0; attempt < 100; attempt += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+            failed = await db.database.prepare('SELECT status, data_json FROM warehouse_outbound_import_batches WHERE id = ?').get(batchId) as typeof failed;
+            if (failed?.status === 'reconciling'
+                && jsonRecord(jsonRecord(jsonRecord(failed.data_json).summary).processing).stage === 'failed') break;
+        }
+        expect(failed?.status).toBe('reconciling');
+        expect(jsonRecord(jsonRecord(failed!.data_json).summary).processing).toMatchObject({ stage: 'failed' });
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        let callbacks = 0;
+        scheduleOutboundImportConfirmation(db, batchId, async () => {
+            callbacks += 1;
+        });
+        let recovered: { status: string } | undefined;
+        for (let attempt = 0; attempt < 100; attempt += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+            recovered = await db.database.prepare('SELECT status FROM warehouse_outbound_import_batches WHERE id = ?').get(batchId) as typeof recovered;
+            if (recovered?.status === 'confirmed') break;
+        }
+        expect(recovered?.status).toBe('confirmed');
+        expect(callbacks).toBe(1);
+        expect(await db.database.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines WHERE batch_id = ?').get(batchId)).toEqual({ count: 1 });
+    });
+    it('keeps matched rows aligned when a skipped row repeats the displayed row number', async () => {
+        const app = await appForTest();
+        const token = await adminToken(app);
+        const db = app.locals.stagingDatabase.database;
+        const baseRow = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0]!;
+        const preview = await request(app).post('/api/outbound-import/preview')
+            .set('Authorization', `Bearer ${token}`)
+            .send({
+                source_filename: '润佳重复显示行号.xlsx',
+                warehouseId: 'WH-RUNJIA',
+                rows: [
+                    { rowNo: 1261 },
+                    { ...baseRow, rowNo: 1261, systemOrderNo: 'SYSTEM-ROW-ALIGN', sourceSubOrderNo: 'SUB-ROW-ALIGN' }
+                ]
+            });
+        expect(preview.status, JSON.stringify(preview.body)).toBe(201);
+        const storedRows = await db.prepare(`SELECT row_no, source_json, matched_json
+          FROM warehouse_outbound_import_rows WHERE batch_id = ? ORDER BY row_no`).all(preview.body.data.batchId) as Array<{ row_no: number; source_json: string; matched_json: string | null }>;
+        expect(storedRows).toHaveLength(2);
+        expect(storedRows[0]).toMatchObject({ row_no: 1, matched_json: null });
+        expect(jsonRecord(storedRows[1]!.matched_json)).toMatchObject({ sourceIndex: 2, rowNo: 1261, systemOrderNo: 'SYSTEM-ROW-ALIGN' });
+    });
+    it('keeps a pre-release JSONB row store compatible without a startup data rewrite', async () => {
+        const app = await appForTest();
+        const token = await adminToken(app);
+        const db = app.locals.stagingDatabase.database;
+        await db.prepare('ALTER TABLE warehouse_outbound_import_rows ALTER COLUMN source_json TYPE JSONB USING source_json::jsonb').run();
+        await db.prepare('ALTER TABLE warehouse_outbound_import_rows ALTER COLUMN matched_json TYPE JSONB USING matched_json::jsonb').run();
+        const baseRow = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0]!;
+        const preview = await request(app).post('/api/outbound-import/preview')
+            .set('Authorization', `Bearer ${token}`)
+            .send({
+                source_filename: '润佳旧版分块存储.xlsx',
+                warehouseId: 'WH-RUNJIA',
+                rows: [{ ...baseRow, systemOrderNo: 'SYSTEM-JSONB-COMPAT', sourceSubOrderNo: 'SUB-JSONB-COMPAT' }]
+            });
+        expect(preview.status, JSON.stringify(preview.body)).toBe(201);
+        expect(await db.prepare(`SELECT source_json->>'systemOrderNo' AS source_order,
+          matched_json->>'systemOrderNo' AS matched_order
+          FROM warehouse_outbound_import_rows WHERE batch_id = ?`).get(preview.body.data.batchId)).toEqual({
+            source_order: 'SYSTEM-JSONB-COMPAT',
+            matched_order: 'SYSTEM-JSONB-COMPAT'
+        });
+    });
     it('streams a valid outbound workbook whose inflated worksheet exceeds the legacy 64 MB limit', () => {
         const file = join(fixtureDir, `large-valid-${randomUUID()}.xlsx`);
         writeWorkbook(file, [
@@ -2573,11 +2768,11 @@ describe('warehouse outbound import stage 1 backend', () => {
             .expect(201);
         const db = app.locals.stagingDatabase.database;
         const stored = await db
-            .prepare('SELECT data_json FROM warehouse_outbound_import_batches WHERE id = ?')
+            .prepare('SELECT source_json FROM warehouse_outbound_import_rows WHERE batch_id = ? ORDER BY row_no LIMIT 1')
             .get(preview.body.data.batchId) as {
-            data_json: string;
+            source_json: string;
         };
-        expect(jsonRecord<{ sourceRows: Array<Record<string, unknown>> }>(stored.data_json).sourceRows[0]).toMatchObject({
+        expect(jsonRecord(stored.source_json)).toMatchObject({
             quantity: 'not-a-number',
             shippedAt: 'not-a-date'
         });
@@ -2680,6 +2875,8 @@ describe('warehouse outbound import stage 1 backend', () => {
         };
         const legacyData = jsonRecord(stored.data_json) as Record<string, unknown>;
         delete legacyData.sourceRows;
+        delete legacyData.rowStorage;
+        await db.prepare('DELETE FROM warehouse_outbound_import_rows WHERE batch_id = ?').run(preview.body.data.batchId);
         await db.prepare('UPDATE warehouse_outbound_import_batches SET data_json = ? WHERE id = ?').run(JSON.stringify(legacyData), preview.body.data.batchId);
         const selectBatch = await db.prepare('SELECT status, validation_json, data_json FROM warehouse_outbound_import_batches WHERE id = ?');
         const before = await selectBatch.get(preview.body.data.batchId);
@@ -2794,14 +2991,14 @@ describe('warehouse outbound import stage 1 backend', () => {
         expect(confirmed.body.data.rows).toBeUndefined();
         expectNoSensitiveOutboundData(confirmed.body);
         const db = app.locals.stagingDatabase.database;
-        const storedBatch = await db
-            .prepare('SELECT data_json FROM warehouse_outbound_import_batches WHERE id = ?')
+        const storedSource = await db
+            .prepare('SELECT source_json FROM warehouse_outbound_import_rows WHERE batch_id = ? ORDER BY row_no LIMIT 1')
             .get(preview.body.data.batchId) as {
-            data_json: string;
+            source_json: string;
         };
         const lineRows = await db.prepare('SELECT raw_shop_name, source_sku_code, source_product_name, data_json FROM warehouse_outbound_lines').all();
-        expect(jsonRecord(storedBatch.data_json)).toMatchObject({
-            rows: [expect.objectContaining({ sourceValues: expect.objectContaining({ 收件人: 'SENSITIVE_NAME_SHOULD_NOT_LEAK' }) })]
+        expect(jsonRecord(storedSource.source_json)).toMatchObject({
+            sourceValues: expect.objectContaining({ 收件人: 'SENSITIVE_NAME_SHOULD_NOT_LEAK' })
         });
         expect(lineRows.map((row: Record<string, unknown>) => ({ ...row, data_json: jsonRecord(row.data_json as string) }))).toEqual([expect.objectContaining({
             data_json: expect.objectContaining({ sourceValues: expect.objectContaining({ 收货地址: 'SENSITIVE_ADDRESS_SHOULD_NOT_LEAK' }) })

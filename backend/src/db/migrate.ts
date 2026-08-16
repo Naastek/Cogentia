@@ -328,6 +328,16 @@ const migrations = [
     posted_at TEXT,
     FOREIGN KEY (warehouse_id) REFERENCES warehouses(id)
   )`,
+  `CREATE TABLE IF NOT EXISTS warehouse_outbound_import_rows (
+    batch_id TEXT NOT NULL,
+    row_no INTEGER NOT NULL,
+    source_json TEXT NOT NULL,
+    matched_json TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (batch_id, row_no),
+    FOREIGN KEY (batch_id) REFERENCES warehouse_outbound_import_batches(id)
+  )`,
   // Outbound import writes fail closed before confirmation: shop_id is resolved only
   // from non-archived platform_shops and sales_unit_id only from formal sales_units.
   // These new finance-stage tables intentionally do not add DB-level foreign keys
@@ -778,6 +788,7 @@ const migrations = [
   'CREATE INDEX IF NOT EXISTS idx_sales_import_batches_status ON sales_import_batches(status)',
   'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_batches_warehouse ON warehouse_outbound_import_batches(warehouse_id)',
   'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_batches_status ON warehouse_outbound_import_batches(status)',
+  'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_import_rows_batch ON warehouse_outbound_import_rows(batch_id, row_no)',
   'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_warehouse_date ON warehouse_outbound_lines(warehouse_id, outbound_date)',
   'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_warehouse_date_status ON warehouse_outbound_lines(warehouse_id, outbound_date, status)',
   "CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_active_date ON warehouse_outbound_lines(outbound_date, id) WHERE status = 'active'",

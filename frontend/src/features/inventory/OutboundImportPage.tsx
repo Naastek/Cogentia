@@ -33,6 +33,37 @@ import {
 import './OutboundPages.css';
 
 type MappingTabKey = 'sku' | 'shop' | 'warehouse';
+
+const OUTBOUND_BACKGROUND_POLL_INTERVAL_MS = 500;
+const OUTBOUND_BACKGROUND_POLL_LIMIT = 2_400;
+
+function outboundBatchIsRunning(batch: OutboundImportPreview) {
+  return batch.status === 'processing' || batch.status === 'confirming' || batch.status === 'reconciling';
+}
+
+async function waitForOutboundBatch(
+  initial: OutboundImportPreview,
+  onProgress: (batch: OutboundImportPreview) => void,
+  cancelled: () => boolean = () => false
+): Promise<OutboundImportPreview | null> {
+  let batch = initial;
+  for (let attempt = 0; attempt < OUTBOUND_BACKGROUND_POLL_LIMIT; attempt += 1) {
+    onProgress(batch);
+    if (batch.processing?.stage === 'failed') {
+      throw new ApiError(
+        409,
+        batch.processing.errorCode ?? 'OUTBOUND_IMPORT_BACKGROUND_FAILED',
+        batch.processing.errorMessage ?? '后台处理失败，请刷新后重试。',
+        batch.processing.remarkCount !== undefined ? { remarkCount: batch.processing.remarkCount } : undefined
+      );
+    }
+    if (!outboundBatchIsRunning(batch)) return batch;
+    await new Promise((resolve) => window.setTimeout(resolve, OUTBOUND_BACKGROUND_POLL_INTERVAL_MS));
+    if (cancelled()) return null;
+    batch = (await getOutboundImportBatch(batch.batchId)).data;
+  }
+  throw new ApiError(408, 'OUTBOUND_IMPORT_BACKGROUND_TIMEOUT', '后台任务仍在继续，请稍后从导入记录中恢复查看。');
+}
 type ImportWriteMode = 'incremental' | 'replace_month' | 'replace_scope';
 type ImportScopeMode = 'month_range' | 'exact_date';
 type ValidationProblemRow = OutboundValidationError & Record<string, unknown> & { id: string };
@@ -755,11 +786,18 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     setLoading(true);
     setMessage('正在恢复出库导入...');
     void getOutboundImportBatch(restoreBatchId)
-      .then((response) => {
+      .then(async (response) => {
         if (!mounted) {
           return;
         }
-        const restored = response.data;
+        const restored = await waitForOutboundBatch(response.data, (batch) => {
+          if (!mounted) return;
+          setPreview(batch);
+          if (outboundBatchIsRunning(batch)) {
+            setMessage(batch.status === 'reconciling' ? '数据已写入，正在恢复销售核对更新…' : '正在恢复后台导入…');
+          }
+        }, () => !mounted);
+        if (!mounted || !restored) return;
         setPreview(restored);
         setWriteMode(restored.writeMode);
         setSettlementMonth(restored.settlementMonth ?? '');
@@ -1055,20 +1093,37 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         }
         return;
       }
-      setPreview(response.data);
-      setPreviewOpen(response.data.confirmable);
-      const nonBlockingProblemCount = response.data.validationErrors.filter((error) => error.nonBlocking).length;
+      const completed = await waitForOutboundBatch(response.data, (batch) => {
+        setPreview(batch);
+        if (outboundBatchIsRunning(batch)) {
+          operation.update({
+            message: batch.status === 'processing' ? '文件已上传，正在后台分批检查…' : '正在后台完成导入…',
+            progress: batch.processing?.progress ?? 0
+          });
+        }
+      }, () => revision !== requestRevision.current);
+      if (!completed || revision !== requestRevision.current) {
+        if (previewOperationRef.current?.revision === revision) {
+          operation.dismiss();
+          previewOperationRef.current = null;
+        }
+        return;
+      }
+      setPreview(completed);
+      setPreviewOpen(completed.confirmable);
+      const nonBlockingProblemCount = completed.validationErrors.filter((error) => error.nonBlocking).length;
       operation.update({
-        durationMs: response.data.confirmable ? undefined : 6_000,
-        message: response.data.confirmable
+        durationMs: completed.confirmable ? undefined : 6_000,
+        message: completed.confirmable
           ? nonBlockingProblemCount > 0
             ? `发现 ${nonBlockingProblemCount} 个非阻断问题行，将保留空值并继续导入。`
             : '检查通过，可打开确认窗口确认导入。'
-          : `发现待处理问题，先解决 ${unresolvedCount(response.data)} 个问题。`,
-        tone: response.data.confirmable && nonBlockingProblemCount === 0 ? 'success' : 'warning'
+          : `发现待处理问题，先解决 ${unresolvedCount(completed)} 个问题。`,
+        tone: completed.confirmable && nonBlockingProblemCount === 0 ? 'success' : 'warning',
+        progress: 100
       });
-      if (!response.data.confirmable) {
-        navigateOutboundImport(outboundConflictHref(importRoot, response.data.batchId));
+      if (!completed.confirmable) {
+        navigateOutboundImport(outboundConflictHref(importRoot, completed.batchId));
       }
       if (previewOperationRef.current?.revision === revision) {
         previewOperationRef.current = null;
@@ -1105,14 +1160,24 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     let confirmedPreview: OutboundImportPreview | null = null;
     try {
       const response = await confirmOutboundImport(preview.batchId, confirmedPendingGoodsCodes, confirmScopeOverwrite, confirmRemarkDeletionCount);
-      setPreview(response.data);
-      const receipt = amountReceipt(response.data);
-      const incremental = response.data.writeMode === 'incremental';
+      const completed = await waitForOutboundBatch(response.data, (batch) => {
+        setPreview(batch);
+        if (outboundBatchIsRunning(batch)) {
+          operation.update({
+            message: batch.status === 'reconciling' ? '数据已写入，正在更新销售核对结果…' : '正在后台分批写入出库数据…',
+            progress: batch.processing?.progress ?? 0
+          });
+        }
+      });
+      if (!completed) return;
+      setPreview(completed);
+      const receipt = amountReceipt(completed);
+      const incremental = completed.writeMode === 'incremental';
       const completedMessage = incremental
-        ? `增量导入完成：新增 ${response.data.insertedRows ?? 0} 行，更新 ${response.data.updatedRows ?? 0} 行，未变化 ${response.data.unchangedRows ?? 0} 行，归档已移除明细 ${response.data.supersededRows ?? 0} 行；${receipt.title}。`
-        : `出库导入完成：写入 ${response.data.insertedRows ?? 0} 行，覆盖当前有效数据 ${response.data.overwriteImpact.totalRows} 行，清理旧明细 ${response.data.removedRows ?? 0} 行、旧批次 ${response.data.replacedBatchCount ?? 0} 个；${receipt.title}。`;
-      operation.update({ message: completedMessage, tone: 'success' });
-      confirmedPreview = response.data;
+        ? `增量导入完成：新增 ${completed.insertedRows ?? 0} 行，更新 ${completed.updatedRows ?? 0} 行，未变化 ${completed.unchangedRows ?? 0} 行，归档已移除明细 ${completed.supersededRows ?? 0} 行；${receipt.title}。`
+        : `出库导入完成：写入 ${completed.insertedRows ?? 0} 行，覆盖当前有效数据 ${completed.overwriteImpact.totalRows} 行，清理旧明细 ${completed.removedRows ?? 0} 行、旧批次 ${completed.replacedBatchCount ?? 0} 个；${receipt.title}。`;
+      operation.update({ message: completedMessage, tone: 'success', progress: 100 });
+      confirmedPreview = completed;
     } catch (error) {
       const details = error instanceof ApiError && error.details && typeof error.details === 'object' && !Array.isArray(error.details)
         ? error.details as Record<string, unknown>

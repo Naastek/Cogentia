@@ -21,7 +21,7 @@ import { sendData, sendError } from './types.js';
 import { confirmSalesImport, createCorrection, createMonthCloseBatch, createPerformanceAttribution, getMonthCloseBatch, lockMonthClose, previewCommission, previewSalesImport, snapshotCommission, WorkflowError } from './workflows/trialWorkflows.js';
 import { createManualSalesOrders, createOwnerAssignmentRule, listOwnerAssignmentRules, listSalesDashboardSummary, listSalesOrders, listSalesRefunds, SalesOperationError, updateOwnerAssignmentRule } from './workflows/salesOperations.js';
 import { assignSalesAttributions, getSalesMonthClosePreflight, listSalesAttributions, listSalesAttributionUsers, previewSalesAttributions, SalesAttributionError } from './workflows/salesAttribution.js';
-import { confirmOutboundImport, getOutboundDashboardSummary, getOutboundImportBatch, getSalesDataWorkspaceAmounts, listOutboundImportTaskHistory, listOutboundDashboardFilters, listOutboundDashboardLines, listOutboundDashboardProduct, listOutboundDashboardRegions, listOutboundDashboardShopProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, listOutboundDashboardWarehouse, listOutboundRegionCorrections, previewOutboundImport, readOnlyOutboundImportBatch, recheckOutboundImport, resolveOutboundDuplicateIssue, sanitizeOutboundImportBatch, saveOutboundRegionCorrection } from './workflows/outboundImport.js';
+import { confirmOutboundImport, getOutboundDashboardSummary, getOutboundImportBatch, getSalesDataWorkspaceAmounts, listOutboundImportTaskHistory, listOutboundDashboardFilters, listOutboundDashboardLines, listOutboundDashboardProduct, listOutboundDashboardRegions, listOutboundDashboardShopProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, listOutboundDashboardWarehouse, listOutboundRegionCorrections, OUTBOUND_ASYNC_CONFIRM_ROW_THRESHOLD, OUTBOUND_ASYNC_PREVIEW_ROW_THRESHOLD, previewOutboundImport, queueOutboundImportConfirmation, queueOutboundImportPreview, queueOutboundImportRecheck, readOnlyOutboundImportBatch, recheckOutboundImport, resolveOutboundDuplicateIssue, resumeOutboundImportConfirmations, resumeOutboundImportPreviews, sanitizeOutboundImportBatch, saveOutboundRegionCorrection, scheduleOutboundImportConfirmation, scheduleOutboundImportPreview } from './workflows/outboundImport.js';
 import { createOutboundRemarkOption, listOutboundRemarkOptions, saveOutboundLineRemark } from './workflows/outboundReconciliation.js';
 import { listSalesRegionOptions } from './workflows/salesRegions.js';
 import { completeProductCreationRequest, createProductCreationRequest, deleteProductCreationRequest, listGoodsCorrectionTasks, listProductCreationRequests, rejectProductCreationRequest, saveGoodsCorrectionTask } from './workflows/masterDataCorrections.js';
@@ -1159,6 +1159,10 @@ export async function createApp(options: CreateAppOptions = {}) {
         : await createDefaultRepositories(options.databaseUrl ?? options.database?.databaseUrl ?? config.databaseUrl);
     const repositories = initialized.repositories;
     const app = express();
+    const reconcileConfirmedOutboundImport = async (batchId: string, operator: string) => {
+        if (!initialized.database) throw new Error('Outbound confirmation database is unavailable.');
+        await reaggregateAffectedOrders(initialized.database, { type: 'outbound_batch', batchId }, { name: operator });
+    };
     installAsyncRouteErrorHandling(app);
     const revokedTokenIds = new Set<string>();
     const failedLoginAttempts = new Map<string, {
@@ -3951,8 +3955,13 @@ export async function createApp(options: CreateAppOptions = {}) {
             return;
         }
         try {
-            const batch = await previewOutboundImport(database, request.body as Record<string, unknown>, operatorName(response));
-            response.status(201);
+            const input = request.body as Record<string, unknown>;
+            const queued = Array.isArray(input.rows) && input.rows.length > OUTBOUND_ASYNC_PREVIEW_ROW_THRESHOLD;
+            const batch = queued
+                ? await queueOutboundImportPreview(database, input, operatorName(response))
+                : await previewOutboundImport(database, input, operatorName(response));
+            response.status(queued ? 202 : 201);
+            if (queued) scheduleOutboundImportPreview(database, batch.batchId);
             sendData(response, sanitizeOutboundImportBatch(batch, hasApiPermission(response, 'quote.field.view')));
         }
         catch (error) {
@@ -4151,7 +4160,7 @@ export async function createApp(options: CreateAppOptions = {}) {
                 sendError(response, 422, 'OUTBOUND_IMPORT_AMOUNT_GRANULARITY_FIXED', '销售金额固定按同一订单和包裹只计算一次。');
                 return;
             }
-            const batch = await previewOutboundImport(database, {
+            const previewInput = {
                 sourceFilename,
                 templateType: parsed.templateType,
                 warehouseId: text(request.query.warehouseId ?? request.query.warehouse_id ?? request.header('x-warehouse-id')),
@@ -4172,8 +4181,12 @@ export async function createApp(options: CreateAppOptions = {}) {
                     })(),
                     amountGranularity: OUTBOUND_AMOUNT_GRANULARITY
                 }
-            }, operatorName(response));
-            response.status(201);
+            };
+            const queued = parsed.rows.length > OUTBOUND_ASYNC_PREVIEW_ROW_THRESHOLD;
+            const batch = queued
+                ? await queueOutboundImportPreview(database, previewInput, operatorName(response))
+                : await previewOutboundImport(database, previewInput, operatorName(response));
+            response.status(queued ? 202 : 201);
             sendData(response, sanitizeOutboundImportBatch(batch, hasApiPermission(response, 'quote.field.view')));
         }
         catch (error) {
@@ -4221,6 +4234,10 @@ export async function createApp(options: CreateAppOptions = {}) {
                 sendError(response, 404, 'NOT_FOUND', '找不到这次导入。');
                 return;
             }
+            if (batch.status === 'processing') scheduleOutboundImportPreview(database, batch.batchId);
+            if (batch.status === 'confirming' || batch.status === 'reconciling') {
+                scheduleOutboundImportConfirmation(database, batch.batchId, reconcileConfirmedOutboundImport);
+            }
             const visibleBatch = hasApiPermission(response, 'outbound.import') || hasApiPermission(response, 'salesData.import') || hasApiPermission(response, 'inventory.manage')
                 ? batch
                 : readOnlyOutboundImportBatch(batch);
@@ -4239,11 +4256,16 @@ export async function createApp(options: CreateAppOptions = {}) {
             return;
         }
         try {
-            const batch = await recheckOutboundImport(database, request.params.batchId, operatorName(response));
+            const current = await getOutboundImportBatch(database, request.params.batchId);
+            const queued = Boolean(current && current.rowCount > OUTBOUND_ASYNC_PREVIEW_ROW_THRESHOLD);
+            const batch = queued
+                ? await queueOutboundImportRecheck(database, request.params.batchId, operatorName(response))
+                : await recheckOutboundImport(database, request.params.batchId, operatorName(response));
             if (!batch) {
                 sendError(response, 404, 'NOT_FOUND', '找不到这次导入。');
                 return;
             }
+            if (queued) response.status(202);
             sendData(response, sanitizeOutboundImportBatch(batch, hasApiPermission(response, 'quote.field.view')));
         }
         catch (error) {
@@ -4259,7 +4281,14 @@ export async function createApp(options: CreateAppOptions = {}) {
             return;
         }
         try {
-            const batch = await confirmOutboundImport(database, request.body as Record<string, unknown>, operatorName(response));
+            const input = request.body as Record<string, unknown>;
+            const id = text(input.batchId ?? input.batch_id);
+            const current = id ? await getOutboundImportBatch(database, id) : undefined;
+            const queued = Boolean(current && current.rowCount > OUTBOUND_ASYNC_CONFIRM_ROW_THRESHOLD
+                && ['previewed', 'confirming', 'reconciling'].includes(current.status));
+            const batch = queued
+                ? await queueOutboundImportConfirmation(database, input, operatorName(response))
+                : await confirmOutboundImport(database, input, operatorName(response));
             if (!batch) {
                 sendError(response, 404, 'NOT_FOUND', '找不到这次导入。');
                 return;
@@ -4267,9 +4296,13 @@ export async function createApp(options: CreateAppOptions = {}) {
             // Outbound confirmation is already a live write path. Monthly replacement can
             // physically remove orders that are absent from the new full snapshot, so their
             // reconciliation projection must be refreshed regardless of the future-write gate.
-            await reaggregateAffectedOrders(database, {
+            if (queued) {
+                scheduleOutboundImportConfirmation(database, batch.batchId, reconcileConfirmedOutboundImport);
+                response.status(202);
+            }
+            else await reaggregateAffectedOrders(database, {
                 type: 'outbound_batch',
-                batchId: text((request.body as Record<string, unknown>).batchId ?? (request.body as Record<string, unknown>).batch_id)
+                batchId: id
             }, {
                 name: operatorName(response),
                 id: (response.locals.user as AuthenticatedUser | undefined)?.id
@@ -5063,5 +5096,11 @@ export async function createApp(options: CreateAppOptions = {}) {
     });
     app.use(notFound);
     app.use(errorHandler);
+    if (initialized.database) void resumeOutboundImportPreviews(initialized.database).catch((error) => {
+        console.error('[outbound-import] failed to resume pending previews', error);
+    });
+    if (initialized.database) void resumeOutboundImportConfirmations(initialized.database, reconcileConfirmedOutboundImport).catch((error) => {
+        console.error('[outbound-import] failed to resume pending confirmations', error);
+    });
     return app;
 }

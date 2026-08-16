@@ -414,13 +414,23 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
     setActionError(null);
     const operation = beginAppOperation('正在重新检查出库导入', { dedupeKey: `outbound-conflict-recheck-${batch.batchId}` });
     try {
-      const response = await recheckOutboundImport(batch.batchId);
-      if (response.data.confirmable) {
+      let refreshed = (await recheckOutboundImport(batch.batchId)).data;
+      for (let attempt = 0; refreshed.status === 'processing' && attempt < 2400; attempt += 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, 500));
+        refreshed = (await getOutboundImportBatch(batch.batchId)).data;
+      }
+      if (refreshed.status === 'processing') {
+        throw new ApiError(504, 'OUTBOUND_IMPORT_PROCESSING_TIMEOUT', '后台重新检查仍在进行，请稍后刷新当前批次。');
+      }
+      if (refreshed.processing?.stage === 'failed') {
+        throw new ApiError(422, refreshed.processing.errorCode ?? 'OUTBOUND_IMPORT_PROCESSING_FAILED', refreshed.processing.errorMessage ?? '后台重新检查失败，请重新上传后再试。');
+      }
+      if (refreshed.confirmable) {
         operation.update({ message: '重新检查完成，正在返回导入。', tone: 'success' });
-        navigateToImport(importHref(response.data.batchId));
+        navigateToImport(importHref(refreshed.batchId));
         return;
       }
-      setBatch(response.data);
+      setBatch(refreshed);
       setResolvedRows(new Set());
       setSkuResolutions({});
       operation.update({ message: '重新检查完成，冲突列表已刷新。', tone: 'success' });

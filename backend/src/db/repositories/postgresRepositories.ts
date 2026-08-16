@@ -1323,19 +1323,33 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             activeWarehouseOutboundLines: await singleCount(`SELECT COUNT(*) AS count FROM warehouse_outbound_lines WHERE status = 'active' AND ${warehouseWhere}`, ...idParams, ...shopNameParams),
             previewedWarehouseOutboundImportBatches: await singleCount(`SELECT COUNT(DISTINCT batch.id) AS count
          FROM warehouse_outbound_import_batches batch
-         CROSS JOIN LATERAL jsonb_array_elements(COALESCE(batch.data_json -> 'rows', '[]'::jsonb)) AS row(value)
          WHERE batch.status = 'previewed'
            AND jsonb_array_length(COALESCE(batch.validation_json::jsonb -> 'unmatchedSkuCodes', '[]'::jsonb)) = 0
            AND jsonb_array_length(COALESCE(batch.validation_json::jsonb -> 'unmatchedSkuMappings', '[]'::jsonb)) = 0
            AND jsonb_array_length(COALESCE(batch.validation_json::jsonb -> 'unmatchedShops', '[]'::jsonb)) = 0
            AND jsonb_array_length(COALESCE(batch.validation_json::jsonb -> 'validationErrors', '[]'::jsonb)) = 0
            AND (
-             row.value ->> 'shopId' IN (${placeholders(idParams)})
-             OR (
-               (row.value ->> 'shopId' IS NULL OR TRIM(row.value ->> 'shopId') = '')
-               AND row.value ->> 'shopName' IN (${placeholders(shopNameParams)})
+             EXISTS (
+               SELECT 1 FROM warehouse_outbound_import_rows import_row
+               WHERE import_row.batch_id = batch.id
+                 AND (
+                   import_row.matched_json::jsonb ->> 'shopId' IN (${placeholders(idParams)})
+                   OR (
+                     COALESCE(import_row.matched_json::jsonb ->> 'shopId', '') = ''
+                     AND import_row.matched_json::jsonb ->> 'shopName' IN (${placeholders(shopNameParams)})
+                   )
+                 )
              )
-           )`, ...idParams, ...shopNameParams),
+             OR EXISTS (
+               SELECT 1
+               FROM jsonb_array_elements(COALESCE(batch.data_json -> 'rows', '[]'::jsonb)) AS legacy_row(value)
+               WHERE legacy_row.value ->> 'shopId' IN (${placeholders(idParams)})
+                 OR (
+                   COALESCE(legacy_row.value ->> 'shopId', '') = ''
+                   AND legacy_row.value ->> 'shopName' IN (${placeholders(shopNameParams)})
+                 )
+             )
+           )`, ...idParams, ...shopNameParams, ...idParams, ...shopNameParams),
             salesOrders: await singleCount(`SELECT COUNT(*) AS count FROM sales_orders WHERE ${textShopWhere}`, ...shopNameParams, ...channelParams, ...platformParams),
             channelQuotes: await singleCount(`SELECT COUNT(*) AS count FROM channel_quotes WHERE ${quotedShopWhere}`, ...idParams, ...idParams, ...shopNameParams, ...channelParams, ...platformParams),
             quoteHistory: await singleCount(`SELECT COUNT(*) AS count FROM quote_history WHERE ${quotedShopWhere}`, ...idParams, ...idParams, ...shopNameParams, ...channelParams, ...platformParams),

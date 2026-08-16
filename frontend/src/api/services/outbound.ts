@@ -92,6 +92,15 @@ export interface OutboundImportPreview extends Record<string, unknown> {
   confirmable: boolean;
   recheckable: boolean;
   sourceFileRequired: boolean;
+  processing?: {
+    stage: 'queued' | 'matching' | 'confirming' | 'reconciling' | 'failed';
+    processedRows: number;
+    totalRows: number;
+    progress: number;
+    errorCode?: string;
+    errorMessage?: string;
+    remarkCount?: number;
+  };
   mapping?: {
     sheetName?: string;
     headerRow?: number;
