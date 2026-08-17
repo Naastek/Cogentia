@@ -1,3 +1,4 @@
+export * from './ActionGroup';
 export * from './AuditLogTimeline';
 export * from './ChangeDiffPanel';
 export * from './Combobox';
@@ -17,5 +18,6 @@ export * from './OperationButton';
 export * from './Progress';
 export * from './PromptDialog';
 export * from './SectionNav';
+export * from './SectionHeader';
 export * from './Tabs';
 export * from './VersionTimeline';

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { configureApiClient } from '../../api/client';
 import { routeDefinitions } from '../../app/routes';
@@ -139,6 +140,12 @@ describe('CoreDashboardPage', () => {
     await screen.findByRole('group', { name: '销售趋势折线图，共 2 个日期点、1 条可见折线' });
     fireEvent.click(screen.getByRole('button', { name: '添加折线' }));
     const secondSeries = screen.getByRole('group', { name: '折线 2 配置' });
+    const filterActions = within(secondSeries).getByLabelText('折线 2 筛选操作');
+    expect(within(filterActions).getByText('汇总全部业务')).toBeInTheDocument();
+    expect(within(filterActions).getByRole('button', { name: '添加筛选条件' })).toBeInTheDocument();
+    const styles = readFileSync(`${process.cwd()}/src/features/core/CorePages.css`, 'utf8');
+    const filterActionsRule = styles.match(/\.core-page__dashboard-trend-filter-actions\s*\{[^}]+\}/)?.[0] ?? '';
+    expect(filterActionsRule).toContain('justify-self: start;');
     fireEvent.click(within(secondSeries).getByRole('button', { name: '添加筛选条件' }));
     fireEvent.click(screen.getByLabelText('折线 2 筛选 1 维度'));
     fireEvent.click(screen.getByRole('option', { name: '平台' }));
@@ -186,7 +193,7 @@ describe('CoreDashboardPage', () => {
     await screen.findByRole('group', { name: '销售趋势折线图，共 1 个日期点、1 条可见折线' });
 
     const trendHeading = screen.getByRole('heading', { name: '销售趋势' });
-    expect(within(trendHeading.closest('.core-page__section-header') as HTMLElement).getByRole('button', { name: '添加折线' })).toBeInTheDocument();
+    expect(within(trendHeading.closest('.ds-section-header') as HTMLElement).getByRole('button', { name: '添加折线' })).toBeInTheDocument();
 
     const initialTrendRequestCount = trendRequests.length;
     fireEvent.click(screen.getByLabelText('销售概况时间周期'));

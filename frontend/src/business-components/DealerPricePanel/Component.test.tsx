@@ -213,7 +213,7 @@ describe('DealerPricePanel', () => {
     fireEvent.change(within(drawer).getByLabelText('选择价格表'), { target: { files: [new File(['xlsx'], 'clean.xlsx')] } });
     fireEvent.click(within(drawer).getByRole('button', { name: '检查文件' }));
     const confirm = await within(drawer).findByRole('button', { name: '确认导入' });
-    expect(confirm).toBeEnabled();
+    await waitFor(() => expect(confirm).toBeEnabled());
     fireEvent.click(confirm);
     const confirmDialog = screen.getByRole('dialog', { name: '确认导入经销商价格表' });
     fireEvent.click(within(confirmDialog).getByRole('button', { name: '确认导入' }));

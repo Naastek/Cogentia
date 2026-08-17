@@ -168,11 +168,19 @@ Filter bars and toolbars compose controls, they do not stretch them:
   a dedicated trailing group that hugs content instead of stretching across a grid column.
 - Raw `<button className="ds-button">` and unclassed `<input>`/`<select>` elements are not allowed
   in feature markup; use `Button`, `Input` and `Select` so loading, disabledReason and focus
-  behavior stay consistent.
+  behavior stay consistent. The verifier keeps exact per-file counts for legacy native controls as
+  bounded debt: a touched workflow should reduce that count, and no file may add a new instance.
 
 Alignment is owned by the shared component:
 
 - Buttons, button icons, tabs and segmented options center their content without page-local fixes.
+- Section and panel title rows use the public `SectionHeader`; feature code must not recreate
+  `*__section-header`, `*__panel-header` or `.ds-heading-with-help` markup. `description` is exposed
+  through the shared accessible help trigger, while `meta` is reserved for concise current context
+  that must remain visible.
+- Standalone button sets use `ActionGroup`. It hugs content, wraps without creating phantom empty
+  columns, and owns start/end alignment; a feature grid must not make an action group fill a `1fr`
+  track merely to position one button.
 - Buttons share the density-aware field height and an 8px icon-to-label gap. Secondary buttons gain a
   brand-tinted border on hover, primary and danger buttons use their semantic active fills, and
   ghost buttons remain borderless instead of turning into nested cards. Pressed states change

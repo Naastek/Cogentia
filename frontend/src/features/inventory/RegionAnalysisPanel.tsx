@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronRight, MapPinned } from 'lucide-react';
-import { Button, DataTable, EmptyState, ErrorState, FeedbackNotice, KpiCard, LoadingState, MoneyText, SegmentedControl } from '@ds';
+import { Button, DataTable, EmptyState, ErrorState, FeedbackNotice, KpiCard, LoadingState, MoneyText, SectionHeader, SegmentedControl } from '@ds';
 import type { Column } from '@ds';
 import { RegionMap } from '../../business-components';
 import { listOutboundDashboardRegions, type OutboundDashboardFilters, type OutboundRegionDashboard, type OutboundRegionGroup, type OutboundRegionLevel } from '../../api/services/outbound';
@@ -92,14 +92,14 @@ export function RegionAnalysisPanel({ canCorrect, canViewAmounts, filters, reloa
       {!resource.loading && resource.data.groups.length === 0 ? <EmptyState description="导入含收货地址的订单后，这里会自动生成省市区统计。" icon={<MapPinned aria-hidden size={24} />} title="当前范围没有地域数据" /> : (
         <div className="sales-region__visual-grid">
           <section className="sales-volume__panel">
-            <div className="sales-volume__panel-header"><div><h2>{current.name}地域分布</h2><p>颜色越深代表当前指标越高；点击有数据的区域继续下钻。</p></div><SegmentedControl ariaLabel="地图指标" onValueChange={(value) => setMetric(value as RegionMetric)} options={[{ value: 'quantity', label: '销量' }, { value: 'records', label: '记录数' }, ...(canViewAmounts ? [{ value: 'amount', label: '销售金额' }] : [])]} value={metric} /></div>
+            <SectionHeader action={<SegmentedControl ariaLabel="地图指标" onValueChange={(value) => setMetric(value as RegionMetric)} options={[{ value: 'quantity', label: '销量' }, { value: 'records', label: '记录数' }, ...(canViewAmounts ? [{ value: 'amount', label: '销售金额' }] : [])]} value={metric} />} meta="颜色越深代表当前指标越高；点击有数据的区域继续下钻。" title={`${current.name}地域分布`} />
             <RegionMap groups={resource.data.groups} level={current.level} metric={metric} onSelect={(group) => {
               const selected = resource.data.groups.find((item) => item.code === group.code);
               if (selected) drill(selected);
             }} parentCode={current.code} />
           </section>
           <section className="sales-volume__panel">
-            <div className="sales-volume__panel-header"><div><h2>地域 Top 10</h2><p>按{metricLabel(metric)}从高到低排列。</p></div></div>
+            <SectionHeader meta={`按${metricLabel(metric)}从高到低排列。`} title="地域 Top 10" />
             <ol className="sales-region__ranking">
               {ranking.map((group, index) => <li key={group.code}><span>{index + 1}</span><button disabled={!canDrill(current.level, group.code)} onClick={() => drill(group)} type="button"><strong>{group.name}</strong><i style={{ width: `${Math.max(3, metricValue(group, metric) / maximum * 100)}%` }} /></button><em>{metric === 'amount' ? <MoneyText value={metricValue(group, metric) / 100} /> : metricValue(group, metric).toLocaleString('zh-CN')}</em></li>)}
             </ol>
@@ -107,7 +107,7 @@ export function RegionAnalysisPanel({ canCorrect, canViewAmounts, filters, reloa
         </div>
       )}
       <section className="sales-volume__panel">
-        <div className="sales-volume__panel-header"><div><h2>地域明细</h2><p>地图的等价数据表，可排序、搜索并通过地域名称下钻。</p></div></div>
+        <SectionHeader meta="地图的等价数据表，可排序、搜索并通过地域名称下钻。" title="地域明细" />
         <DataTable columns={columns} density="compact" emptyState={{ title: '暂无地域统计' }} preferenceKey={`sales-region.${current.level}`} quickSearch rowKey="code" rows={resource.data.groups} toolbar={{ densityToggle: true }} />
       </section>
       <p className="sales-region__source">行政区划匹配：民政部地名服务 2026（cn-division）；地图边界：国家地理信息公共服务平台相关公开数据，经依赖包标准化。地域数据版本：{resource.data.datasetVersion || '加载中'}。</p>

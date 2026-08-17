@@ -70,18 +70,6 @@
   overflow: auto;
 }
 
-.product-detail__panel-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-4);
-}
-
-.product-detail__panel-title {
-  display: grid;
-  gap: var(--space-1);
-}
-
 .product-detail__panel-actions {
   display: inline-flex;
   flex-wrap: wrap;
@@ -89,7 +77,6 @@
   gap: var(--space-2);
 }
 
-.product-detail__panel-title h2,
 .product-detail__card h3 {
   margin: 0;
   color: var(--color-text-primary);
@@ -1744,10 +1731,6 @@
 
   .product-detail__kpis {
     grid-template-columns: 1fr;
-  }
-
-  .product-detail__panel-header {
-    display: grid;
   }
 
   .product-detail__panel-actions {

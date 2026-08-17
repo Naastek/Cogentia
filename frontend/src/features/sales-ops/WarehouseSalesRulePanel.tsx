@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Button, DataTable, DatePicker, ErrorState, FeedbackNotice, LoadingState, Select, StatusBadge } from '@ds';
+import { Button, DataTable, DatePicker, ErrorState, FeedbackNotice, LoadingState, SectionHeader, Select, StatusBadge } from '@ds';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
 import type { Column } from '@ds';
 import { usePermission } from '@lib/permission';
@@ -163,15 +163,13 @@ export function WarehouseSalesRulePanel({ futureWriteApis = false }: { futureWri
 
   return (
     <section aria-label="仓库销售额字段规则" className="data-import-settings-page__panel">
-      <div className="data-import-settings-page__section-header">
-        <div>
-          <h2>仓库销售额字段规则</h2>
-          <p className="ds-value ds-value--muted">按仓库和导入模板选择允许的销售额字段。</p>
-        </div>
-        {canManage && futureWriteApis ? (
+      <SectionHeader
+        action={canManage && futureWriteApis ? (
           <Button disabled={editing || saving} onClick={() => setEditing(true)} variant="primary">新增仓库规则</Button>
         ) : null}
-      </div>
+        meta="按仓库和导入模板选择允许的销售额字段。"
+        title="仓库销售额字段规则"
+      />
 
       {canManage && !futureWriteApis ? (
         <div className="core-page__visibility-impact" role="note">

@@ -362,6 +362,22 @@ describe('OutboundDashboardPage', () => {
     expect(within(summary).getAllByLabelText('金额加载中')).toHaveLength(2);
   });
 
+  it('renders quantity analysis before a slower amount calculation finishes', async () => {
+    installOutboundDashboardFetch();
+    setRuntimePermissions(['sales.view']);
+    const installedFetch = globalThis.fetch;
+    globalThis.fetch = ((input, init) => {
+      if (String(input).includes('/sales-data-workspace/amounts')) return new Promise<Response>(() => {});
+      return installedFetch(input, init);
+    }) as typeof fetch;
+
+    render(<OutboundDashboardPage />);
+
+    expect(await screen.findByRole('img', { name: /全部货品的销量时间趋势图/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '货品销量排行' })).toBeInTheDocument();
+    expect(screen.getByText('销售金额计算中…')).toBeInTheDocument();
+  });
+
   it('separates the reporting range from display granularity and avoids a duplicate shop picker', async () => {
     installOutboundDashboardFetch();
     render(<OutboundDashboardPage />);
@@ -489,7 +505,7 @@ describe('OutboundDashboardPage', () => {
     expect(dismiss).toHaveBeenCalledOnce();
   });
 
-  it('hides the previous summary while a filtered summary is still loading', async () => {
+  it('keeps the previous content visible with an updating transition while filtered data loads', async () => {
     installOutboundDashboardFetch();
     const installedFetch = globalThis.fetch;
     let releaseSummary!: () => void;
@@ -517,13 +533,42 @@ describe('OutboundDashboardPage', () => {
 
     chooseSelectOption('仓库', '安徽滁州润佳仓');
 
-    expect(await screen.findByText('正在更新销售汇总')).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: '销售数据汇总' })).not.toBeInTheDocument();
+    expect(await screen.findByText('正在更新数据…')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: '销售数据汇总' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: '销售数据汇总' })).toHaveTextContent('1,286');
+    expect(screen.getByRole('region', { name: '销售数据工作区' })).toHaveAttribute('aria-busy', 'true');
 
     await act(async () => {
       releaseSummary();
     });
     expect((await screen.findAllByText('42')).length).toBeGreaterThan(0);
+  });
+
+  it('waits for matching quantity rows before merging a faster filtered amount response', async () => {
+    installOutboundDashboardFetch();
+    setRuntimePermissions(['sales.view']);
+    const installedFetch = globalThis.fetch;
+    let releaseFilteredTrend!: () => void;
+    const filteredTrendGate = new Promise<void>((resolve) => { releaseFilteredTrend = resolve; });
+    globalThis.fetch = (async (input, init) => {
+      const url = new URL(String(input), window.location.origin);
+      if (url.pathname.endsWith('/outbound-dashboard/shop-sku')
+        && url.searchParams.get('warehouseId') === 'WH-RJ'
+        && url.searchParams.get('granularity') === 'day') {
+        await filteredTrendGate;
+      }
+      return installedFetch(input, init);
+    }) as typeof fetch;
+
+    render(<OutboundDashboardPage />);
+    expect(await screen.findByRole('button', { name: /SKU-YM-BOX 山药米饮箱装，销量 1,286/ })).toBeInTheDocument();
+
+    chooseSelectOption('仓库', '安徽滁州润佳仓');
+
+    expect(await screen.findByText('销售金额计算中…')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /SKU-YM-BOX 山药米饮箱装，销量 1,286/ })).toBeInTheDocument();
+    await act(async () => { releaseFilteredTrend(); });
+    await waitFor(() => expect(screen.queryByText('销售金额计算中…')).not.toBeInTheDocument());
   });
 
   it('does not mix a new filtered summary with stale chart rows when chart loading fails', async () => {
@@ -604,8 +649,8 @@ describe('OutboundDashboardPage', () => {
     expect(within(trendFilters).queryByRole('combobox', { name: '趋势对比店铺' })).not.toBeInTheDocument();
     const filterGuidance = screen.getByText('趋势内容和时间单位只改变图表呈现；需要重点比较店铺时，在右侧店铺对比中选择。');
     expect(filterGuidance).not.toHaveClass('ds-info-tooltip__content--visible');
-    const trendHeader = screen.getByRole('heading', { name: '销售趋势' }).closest<HTMLElement>('.sales-volume__panel-header')!;
-    fireEvent.mouseEnter(within(trendHeader).getByRole('button', { name: '销售趋势筛选说明' }));
+    const trendHeader = screen.getByRole('heading', { name: '销售趋势' }).closest<HTMLElement>('.ds-section-header')!;
+    fireEvent.mouseEnter(within(trendHeader).getByRole('button', { name: '销售趋势说明' }));
     expect(filterGuidance).toHaveClass('ds-info-tooltip__content--visible');
     const legendTrigger = screen.getByRole('button', { name: '店铺对比（2）' });
     expect(within(trendHeader).getByRole('button', { name: '店铺对比（2）' })).toBe(legendTrigger);
@@ -989,7 +1034,9 @@ describe('OutboundDashboardPage', () => {
     const view = render(<OutboundDashboardPage />);
     await screen.findByRole('heading', { name: '销售数据' });
     fireEvent.click(screen.getByRole('button', { name: '导入出库数据' }));
-    expect(await screen.findByRole('dialog', { name: '导入出库数据' })).toBeInTheDocument();
+    const importDrawer = await screen.findByRole('dialog', { name: '导入出库数据' });
+    expect(importDrawer).toBeInTheDocument();
+    expect(within(importDrawer).queryByText('确认成功后会自动刷新导入日期范围。')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '关闭' }));
 
     view.unmount();

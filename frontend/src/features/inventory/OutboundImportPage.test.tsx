@@ -426,7 +426,7 @@ describe('OutboundImportPage', () => {
     installOutboundImportFetch([confirmablePreview({ settlementMonth: '2026-06' })]);
     const view = render(<OutboundImportWorkspace embedded />);
 
-    expect(screen.getByLabelText('出库导入说明')).toBeEmptyDOMElement();
+    expect(screen.queryByLabelText('出库导入说明')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('导入步骤')).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '仓库出库导入' })).not.toBeInTheDocument();
     expect(view.container.querySelector('.ds-app-shell')).toBeNull();
@@ -1015,7 +1015,7 @@ describe('OutboundImportPage', () => {
 
     expect(screen.getByRole('combobox', { name: '系统单号' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: '解锁并修改模板' })).not.toBeInTheDocument();
-    expect(screen.getByText('当前按仓库模板锁定；修改模板需要仓库管理权限。')).toBeInTheDocument();
+    expect(screen.getByText('当前模板已锁定 · 需仓库管理权限才能修改')).toBeInTheDocument();
   });
 
   it('automatically reads a selected file with the default warehouse', async () => {

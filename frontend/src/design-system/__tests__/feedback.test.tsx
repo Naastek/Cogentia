@@ -47,6 +47,7 @@ describe('unified feedback notifications', () => {
     const regionRule = styles.match(/\.ds-toast-region\s*\{[^}]+\}/)?.[0] ?? '';
     expect(regionRule).toContain('top: var(--space-5);');
     expect(regionRule).toContain('right: var(--space-5);');
+    expect(regionRule).toContain('justify-items: end;');
     expect(regionRule).not.toContain('left: 50%');
   });
 

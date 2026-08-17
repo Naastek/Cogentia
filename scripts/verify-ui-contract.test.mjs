@@ -28,6 +28,34 @@ test('accepts feedback and overlay use through the public Design System seam', a
   assert.deepEqual(result.violations, []);
 });
 
+test('rejects feature-owned section headers and heading-help replicas', async (t) => {
+  const root = await fixture({
+    'frontend/src/features/orders/Page.tsx':
+      '<><div className="orders__section-header"><h2>订单</h2></div><div className="ds-heading-with-help"><h3>明细</h3></div></>\n'
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.deepEqual(result.violations.map((violation) => violation.rule), [
+    'feature-owned-section-header',
+    'feature-owned-section-header'
+  ]);
+});
+
+test('rejects native controls styled as Design System primitives', async (t) => {
+  const root = await fixture({
+    'frontend/src/features/orders/Page.tsx':
+      '<><button className="ds-button">保存</button><input className="ds-input" /></>\n'
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.deepEqual(result.violations.map((violation) => violation.rule), [
+    'native-design-system-class',
+    'native-design-system-class'
+  ]);
+});
+
 test('rejects generic page-local operation results rendered through FeedbackNotice', async (t) => {
   const root = await fixture({
     'frontend/src/features/orders/Page.tsx':

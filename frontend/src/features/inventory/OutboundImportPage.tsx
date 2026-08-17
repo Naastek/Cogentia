@@ -1,7 +1,7 @@
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Eye, FileUp, RefreshCw } from 'lucide-react';
 import { useProvideAiInsightsContext } from '@bc';
-import { AppShell, Button, Checkbox, ConfirmDialog, DataTable, DatePicker, DetailDrawer, EmptyState, ErrorState, FeedbackNotice, LoadingState, NoPermissionState, OperationNotification, PageHeader, Select, SegmentedControl, StatusBadge, notification } from '@ds';
+import { ActionGroup, AppShell, Button, Checkbox, ConfirmDialog, DataTable, DatePicker, DetailDrawer, EmptyState, ErrorState, FeedbackNotice, Input, LoadingState, NoPermissionState, OperationNotification, PageHeader, SectionHeader, Select, SegmentedControl, StatusBadge, notification } from '@ds';
 import type { Column } from '@ds';
 import { getRuntimePermissions, hasAnyPermission } from '@lib/permission';
 import { businessDateInShanghai } from '@lib/businessDate';
@@ -364,25 +364,19 @@ function ImportPreviewWindow({
           onChange={(event) => setScopeOverwriteConfirmed(event.target.checked)}
         />
       ) : null}
-      <div className="outbound-page__actions">
+      <ActionGroup align="start">
         {canWrite && canRepreview ? <Button leadingIcon={<RefreshCw aria-hidden size={16} />} loading={repreviewing} loadingLabel="正在重新检查" onClick={onRepreview}>重新检查</Button> : null}
         {canWrite && preview.status !== 'replaced' ? (
           <Button disabled={preview.status === 'confirmed' || preview.status === 'replaced' || !preview.confirmable || !allPendingGoodsConfirmed || (preview.writeMode !== 'incremental' && !scopeOverwriteConfirmed)} leadingIcon={<CheckCircle2 aria-hidden size={16} />} loading={confirming} loadingLabel="正在确认" onClick={() => onConfirm(confirmedPendingGoodsCodes, scopeOverwriteConfirmed)} variant="primary">{preview.status === 'confirmed' ? '已确认导入' : preview.writeMode !== 'incremental' ? '确认覆盖数据并导入' : autoCreatableSkuCount > 0 ? `确认导入并创建 ${autoCreatableSkuCount} 个待校正货品` : '确认导入'}</Button>
         ) : null}
-      </div>
+      </ActionGroup>
     </div>
   ) : null;
 
   if (embedded) {
     return open && preview ? (
       <section aria-label="出库导入确认" className="outbound-page__panel">
-        <div className="outbound-page__section-header">
-          <div>
-            <h3>检查并确认</h3>
-            <p>{preview.sourceFilename} / {preview.batchId}</p>
-          </div>
-          <Button onClick={onClose}>收起检查结果</Button>
-        </div>
+        <SectionHeader action={<Button onClick={onClose}>收起检查结果</Button>} headingLevel={3} meta={`${preview.sourceFilename} / ${preview.batchId}`} title="检查并确认" />
         {previewContent}
       </section>
     ) : null;
@@ -486,7 +480,7 @@ function MatchedMappingsDrawer({ open, onClose }: { open: boolean; onClose: () =
           <SegmentedControl ariaLabel="映射分区" onValueChange={(value) => setActiveTab(value as MappingTabKey)} options={mappingTabOptions} value={activeTab} />
           <label className="outbound-page__mapping-search">
             <span>关键字过滤</span>
-            <input aria-label="关键字过滤" className="ds-input" onChange={(event) => setKeyword(event.target.value)} placeholder="输入编号、店铺、仓库或平台" value={keyword} />
+            <Input aria-label="关键字过滤" onChange={(event) => setKeyword(event.target.value)} placeholder="输入编号、店铺、仓库或平台" value={keyword} />
           </label>
         </div>
 
@@ -1202,10 +1196,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   const content = canView ? (
     <div className={`outbound-page${embedded ? ' outbound-page--embedded' : ''}`}>
       {embedded ? (
-        <div aria-label="出库导入说明" className="outbound-page__section-header">
-          {!canImport ? <p>当前仅可查看已恢复的出库导入。</p> : null}
-          {!canImport ? <StatusBadge label="历史只读" status="locked" size="sm" /> : null}
-        </div>
+        !canImport ? <ActionGroup align="start" aria-label="出库导入状态"><StatusBadge label="历史只读" status="locked" size="sm" /></ActionGroup> : null
       ) : (
         <PageHeader
           description={canImport ? '选择数据范围并上传 xlsx，系统会按仓库当前模板读取工作表和字段。' : '查看历史仓库出库导入；上传、重新检查和确认操作需要出库导入操作权限。'}
@@ -1237,31 +1228,34 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         </section>
         {inspection ? <div className="outbound-page__mapping-workspace" aria-label="工作簿字段映射">
           <section className="outbound-page__recognition-summary" aria-label="当前模板匹配结果">
-            <div className="outbound-page__section-header">
-              <div><h3>2. 模板匹配</h3><p>{sheetName} · 第 {headerRow ?? '—'} 行表头</p></div>
-              <div className="outbound-page__recognition-actions">
+            <SectionHeader
+              action={<>
                 {!recognitionComplete ? <StatusBadge label="需要更新模板" status="warning" size="sm" /> : null}
                 <Button leadingIcon={<Eye aria-hidden size={16} />} onClick={() => setMappingDrawerOpen(true)}>查看已有规则</Button>
-              </div>
-            </div>
+              </>}
+              headingLevel={3}
+              meta={`${sheetName} · 第 ${headerRow ?? '—'} 行表头`}
+              title="2. 模板匹配"
+            />
           </section>
           <div className="outbound-page__recognition-settings" aria-label="字段映射选择">
-          <div className="outbound-page__section-header">
-            <div><h3>字段映射</h3><p>{templateUnlocked ? '当前已解锁；修改完成后保存，系统会同步更新该仓库的当前模板。' : canManageTemplate ? '当前按仓库模板锁定；需要调整时先解锁确认。' : '当前按仓库模板锁定；修改模板需要仓库管理权限。'}</p></div>
-            <div className="outbound-page__recognition-actions">
+          <SectionHeader
+            action={<>
               {templateUnlocked || hasDuplicateMapping || !requiredMappingComplete || !regionMappingComplete ? <StatusBadge label={templateUnlocked ? '模板已解锁' : hasDuplicateMapping ? '存在重复映射' : '请完成必填与地域映射'} status={templateUnlocked ? 'warning' : hasDuplicateMapping ? 'danger' : 'warning'} size="sm" /> : null}
               {canManageTemplate && templateBinding ? templateUnlocked
                 ? <><Button disabled={templateSaving} onClick={() => { setTemplateUnlocked(false); setFields(templateBinding.template.fields); setSheetName(templateBinding.template.sheetName); setHeaderRow(templateBinding.template.headerRow); }} variant="secondary">取消修改</Button><Button disabled={!templateDraftChanged} loading={templateSaving} loadingLabel="正在保存" onClick={() => void saveTemplateMapping()} variant="primary">保存映射</Button></>
                 : <Button onClick={() => setUnlockConfirmOpen(true)} variant="secondary">解锁并修改模板</Button>
                 : null}
-            </div>
-          </div>
+            </>}
+            headingLevel={3}
+            meta={templateUnlocked ? '已解锁；保存后更新当前仓库模板' : canManageTemplate ? '当前模板已锁定' : '当前模板已锁定 · 需仓库管理权限才能修改'}
+            title="字段映射"
+          />
           <div className="outbound-page__workbook-grid">
             <label className="outbound-page__field"><span>工作表</span><Select ariaLabel="工作表" disabled={!templateUnlocked || templateSaving} onValueChange={selectSheet} options={inspection.sheets.map((sheet) => ({ label: sheet.name, value: sheet.name }))} value={sheetName} /></label>
             <label className="outbound-page__field"><span>表头行</span><Select ariaLabel="表头行" disabled={!templateUnlocked || templateSaving} onValueChange={selectHeaderRow} options={(selectedSheet?.headerCandidates ?? []).map((candidate) => ({ label: `${selectedSheet?.name === templateBinding?.template.sheetName && candidate.rowNo === templateBinding?.template.headerRow ? '当前模板 · ' : '可选表头 · '}第 ${candidate.rowNo} 行：${candidate.columns.slice(0, 3).join(' / ')}`, value: String(candidate.rowNo) }))} placeholder="选择表头所在行" value={headerRow ? String(headerRow) : ''} /></label>
           </div>
-          {selectedHeader ? <section className="outbound-page__mapping-section" aria-labelledby="outbound-step-fields">
-            <div className="outbound-page__section-header"><div><h3 id="outbound-step-fields">字段映射</h3><p>系统字段对应工作簿中的来源列。</p></div></div>
+          {selectedHeader ? <section aria-label="字段映射" className="outbound-page__mapping-section">
             <div className="outbound-page__field-mapping-list">
               {importFieldDefinitions.map((field) => {
                 const value = fields[field.key] ?? '';
@@ -1285,13 +1279,11 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         </div> : null}
       </section> : (
         <section className="outbound-page__panel">
-          <div className="outbound-page__section-header">
-            <div>
-              <h2>历史导入</h2>
-              <p>请从销售数据导入中心选择一次导入；这里不会展示源文件行、签名或敏感标识字段。</p>
-            </div>
-            <Button onClick={() => navigateOutboundImport('/sales/data-import')}>返回导入</Button>
-          </div>
+          <SectionHeader
+            action={<Button onClick={() => navigateOutboundImport('/sales/data-import')}>返回导入</Button>}
+            meta="请从销售数据导入中心选择一次导入；这里不展示源文件行、签名或敏感标识字段。"
+            title="历史导入"
+          />
         </section>
       )}
 

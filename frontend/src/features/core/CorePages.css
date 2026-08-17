@@ -52,35 +52,6 @@
   overflow: auto;
 }
 
-.core-page__section-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-4);
-}
-
-.core-page__section-header h2 {
-  margin: 0;
-  color: var(--color-text-primary);
-  font-size: var(--font-size-lg);
-}
-
-.core-page__section-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.core-page__section-actions .ds-button {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-  white-space: nowrap;
-}
-
 .core-page__file-input {
   position: absolute;
   width: 1px;
@@ -1338,14 +1309,6 @@
   padding: var(--space-4);
 }
 
-.core-page__dashboard-trend-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
-}
-
 .core-page__dashboard-trend-series-editor {
   display: grid;
   grid-template-columns: minmax(88px, auto) minmax(160px, 0.7fr) minmax(320px, 1.6fr) auto;
@@ -1362,6 +1325,14 @@
   display: grid;
   grid-template-columns: minmax(120px, 0.7fr) minmax(160px, 1fr) auto;
   align-items: center;
+  gap: var(--space-2);
+}
+
+.core-page__dashboard-trend-filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-self: start;
   gap: var(--space-2);
 }
 
@@ -1385,8 +1356,8 @@
 }
 
 .core-page__dashboard-trend-all-scope {
-  display: flex;
-  min-height: var(--space-10);
+  display: inline-flex;
+  min-height: var(--control-height);
   align-items: center;
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
@@ -1736,10 +1707,6 @@ label.core-page__write-field > span,
     grid-template-columns: 1fr;
   }
 
-  .core-page__section-header {
-    display: grid;
-  }
-
   .core-page__dashboard-trend-series-editor {
     grid-template-columns: 1fr;
   }
@@ -1755,23 +1722,6 @@ label.core-page__write-field > span,
   .core-page__dashboard-trend-builder-footer {
     align-items: stretch;
     flex-direction: column;
-  }
-
-  .core-page__dashboard-trend-actions {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    width: 100%;
-  }
-
-  .core-page__section-actions {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-    width: 100%;
-  }
-
-  .core-page__section-actions .ds-button {
-    justify-content: center;
-    width: 100%;
   }
 
   .core-page__analysis-metrics {

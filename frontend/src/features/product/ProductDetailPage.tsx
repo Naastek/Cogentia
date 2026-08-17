@@ -31,6 +31,7 @@ import {
   PercentText,
   Popover,
   QuantityText,
+  SectionHeader,
   SectionNav,
   SegmentedControl,
   Select,
@@ -1352,17 +1353,7 @@ function PanelHeader({
   description?: string;
   action?: React.ReactNode;
 }) {
-  return (
-    <div className="product-detail__panel-header">
-      <div className="product-detail__panel-title">
-        <div className="ds-heading-with-help">
-          <h2>{title}</h2>
-          {description ? <InfoTooltip content={description} label={`${title}说明`} /> : null}
-        </div>
-      </div>
-      {action}
-    </div>
-  );
+  return <SectionHeader action={action} description={description} title={title} />;
 }
 
 function ProductWritePanel({
@@ -6081,16 +6072,15 @@ function OverviewTab({
       </div>
 
       <div className="product-detail__card">
-        <div className="product-detail__panel-header">
-          <div className="product-detail__panel-title">
-            <h3>关联产品</h3>
-          </div>
-          {canEditProduct ? (
+        <SectionHeader
+          action={canEditProduct ? (
             <Button loading={relationSaving} loadingLabel="正在保存关联" onClick={onSaveRelations} variant="primary">
               保存关联
             </Button>
           ) : null}
-        </div>
+          headingLevel={3}
+          title="关联产品"
+        />
         <OperationNotification message={relationMessage} tone={productFeedbackTone(relationMessage ?? '')} />
         {relationRows.length > 0 ? (
           <div className="product-detail__relation-list">
@@ -6353,14 +6343,8 @@ function PriceTab({
           ))}
         </div>
         <div className="product-detail__card">
-          <div className="product-detail__panel-header">
-            <div className="product-detail__panel-title">
-              <div className="ds-heading-with-help">
-                <h2>完整价格体系</h2>
-                <InfoTooltip content="导出包含可查看的测算成本、标准售价、供货价、建议零售价和最低允许价。" label="完整价格体系说明" />
-              </div>
-            </div>
-            <div className="product-detail__write-actions">
+          <SectionHeader
+            action={<div className="product-detail__write-actions">
               {canExport ? (
                 <>
                   <label className="product-detail__checkbox">
@@ -6372,8 +6356,10 @@ function PriceTab({
                   </Button>
                 </>
               ) : null}
-            </div>
-          </div>
+            </div>}
+            description="导出包含可查看的测算成本、标准售价、供货价、建议零售价和最低允许价。"
+            title="完整价格体系"
+          />
           <OperationNotification message={message} tone={productFeedbackTone(message ?? '')} />
           <DataTable<ProductTableRow>
             columns={[
@@ -6769,19 +6755,15 @@ function SalesUnitDrawerContent({
   return (
     <div className="product-detail__drawer-grid">
       <div className="product-detail__card">
-        <div className="product-detail__panel-header">
-          <div className="product-detail__panel-title">
-            <div className="ds-heading-with-help">
-              <h2>编辑货品资料</h2>
-              <InfoTooltip content="货品编号是店铺销售与仓库匹配的统一入口，可在这里维护名称、组成产品和销售状态。" label="编辑货品资料说明" />
-            </div>
-          </div>
-          {canEdit ? (
+        <SectionHeader
+          action={canEdit ? (
             <Button loading={saving} loadingLabel="正在保存货品" onClick={() => void saveSalesUnit()} variant="primary">
               保存货品
             </Button>
           ) : null}
-        </div>
+          description="货品编号是店铺销售与仓库匹配的统一入口，可在这里维护名称、组成产品和销售状态。"
+          title="编辑货品资料"
+        />
         <OperationNotification message={message} tone={productFeedbackTone(message ?? '')} />
         <div className="product-detail__write-grid">
           <label className="product-detail__write-field">

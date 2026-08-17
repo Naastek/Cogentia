@@ -3,6 +3,7 @@ import { Ban, BrainCircuit, Braces, CheckCircle2, ChevronLeft, ChevronRight, Cir
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
   AppShell,
+  ActionGroup,
   Button,
   Checkbox,
   ConfirmDialog,
@@ -15,7 +16,6 @@ import {
   ErrorState,
   FeedbackNotice,
   KpiCard,
-  InfoTooltip,
   LoadingState,
   Modal,
   NoPermissionState,
@@ -23,6 +23,7 @@ import {
   PageHeader,
   SegmentedControl,
   Select,
+  SectionHeader,
   SectionNav,
   acknowledgement,
   notification,
@@ -295,13 +296,7 @@ function PageFrame({ route, description, children }: { route: RouteDefinition; d
 function Section({ title, description, action, children }: { title: string; description?: string; action?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <section className="core-page__panel">
-      <div className="core-page__section-header">
-        <div className="ds-heading-with-help">
-          <h2>{title}</h2>
-          {description ? <InfoTooltip content={description} label={`${title}说明`} /> : null}
-        </div>
-        {action}
-      </div>
+      <SectionHeader action={action} description={description} title={title} />
       {children}
     </section>
   );
@@ -1311,7 +1306,7 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
     <PageFrame route={route}>
       <Section
         action={
-          <div className="core-page__section-actions">
+          <ActionGroup>
             <Select
               ariaLabel="销售概况时间周期"
               onValueChange={(value) => setOverviewPeriod(value as DashboardPeriod)}
@@ -1325,7 +1320,7 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
               value={overviewPeriod}
             />
             <Button aria-label="刷新销售概况" leadingIcon={<RefreshCw size={16} />} onClick={() => setReloadVersion((value) => value + 1)} variant="ghost">刷新</Button>
-          </div>
+          </ActionGroup>
         }
         description="展示当前周期净销售额、退款金额与已确认出库量。"
         title="销售概况"
@@ -1338,7 +1333,7 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
       </Section>
       {canViewSales || canViewOutbound ? (
         <Section
-          action={<div className="core-page__dashboard-trend-actions">
+          action={<ActionGroup>
             <Select
               ariaLabel="销售趋势时间周期"
               onValueChange={(value) => setTrendPeriod(value as DashboardPeriod)}
@@ -1352,7 +1347,7 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
               value={trendPeriod}
             />
             <Button disabled={trendSeries.length >= dashboardTrendColors.length} leadingIcon={<CirclePlus size={16} />} onClick={addTrendSeries} variant="secondary">添加折线</Button>
-          </div>}
+          </ActionGroup>}
           description="每条折线都可以独立选择指标和业务对象；图例可点击显示或隐藏。"
           title="销售趋势"
         >
@@ -1371,8 +1366,10 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
                       <Button aria-label={`移除折线 ${index + 1} 筛选 ${filterIndex + 1}`} leadingIcon={<Trash2 size={16} />} onClick={() => removeTrendFilter(series.id, scope)} variant="ghost">移除筛选</Button>
                     </div>;
                   })}
-                  {Object.keys(series.filters).length === 0 ? <span className="core-page__dashboard-trend-all-scope">汇总全部业务</span> : null}
-                  <Button disabled={Object.keys(series.filters).length >= (series.metric === 'outboundQuantity' ? outboundTrendScopes.size : dashboardTrendScopeOptions.length)} leadingIcon={<CirclePlus size={16} />} onClick={() => addTrendFilter(series.id)} variant="ghost">添加筛选条件</Button>
+                  <div aria-label={`折线 ${index + 1} 筛选操作`} className="core-page__dashboard-trend-filter-actions">
+                    {Object.keys(series.filters).length === 0 ? <span className="core-page__dashboard-trend-all-scope">汇总全部业务</span> : null}
+                    <Button disabled={Object.keys(series.filters).length >= (series.metric === 'outboundQuantity' ? outboundTrendScopes.size : dashboardTrendScopeOptions.length)} leadingIcon={<CirclePlus size={16} />} onClick={() => addTrendFilter(series.id)} variant="ghost">添加筛选条件</Button>
+                  </div>
                 </div>
                 <Button aria-label={`移除折线 ${index + 1}`} disabled={trendSeries.length === 1} leadingIcon={<Trash2 size={16} />} onClick={() => removeTrendSeries(series.id)} variant="ghost">移除</Button>
               </div>;
@@ -2000,12 +1997,12 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
       <Section
         action={
           canEditSku && workspaceSkuRows.length > 0 ? (
-            <div className="core-page__section-actions">
+            <ActionGroup>
               {skuWorkspace === 'pending' && pendingSkuCount > 0 ? (
                 <Button onClick={() => setGoodsCorrectionWorkspaceOpen(true)} variant="primary">处理待校正</Button>
               ) : null}
               <Button disabled={Boolean(skuMutationPending) || productRowsState !== 'ready'} onClick={openCreateSkuDrawer} variant="primary">新增货品</Button>
-            </div>
+            </ActionGroup>
           ) : null
         }
         title={skuWorkspace === 'pending' ? '待校正货品' : skuWorkspace === 'archived' ? '已归档货品' : '全部货品'}

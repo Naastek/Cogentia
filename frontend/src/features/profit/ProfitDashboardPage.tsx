@@ -10,7 +10,6 @@ import {
   EmptyState,
   ErrorState,
   FeedbackNotice,
-  InfoTooltip,
   KpiCard,
   LoadingState,
   MoneyText,
@@ -19,6 +18,7 @@ import {
   PageHeader,
   PercentText,
   Select,
+  SectionHeader,
   StatusBadge
 } from '@ds';
 import type { Column } from '@ds';
@@ -72,20 +72,6 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
     <div className="profit-dashboard__field">
       <span className="profit-dashboard__field-label">{label}</span>
       <span className="profit-dashboard__field-value">{children}</span>
-    </div>
-  );
-}
-
-function SectionHeader({ title, description, action }: { title: string; description?: string; action?: React.ReactNode }) {
-  return (
-    <div className="profit-dashboard__section-header">
-      <div className="profit-dashboard__section-title">
-        <div className="ds-heading-with-help">
-          <h2>{title}</h2>
-          {description ? <InfoTooltip content={description} label={`${title}说明`} /> : null}
-        </div>
-      </div>
-      {action}
     </div>
   );
 }

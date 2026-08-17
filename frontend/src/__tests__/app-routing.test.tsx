@@ -2890,7 +2890,7 @@ describe('app routing', () => {
     fireEvent.click(getTableRowByText('滁州润佳'));
     fireEvent.click(screen.getByRole('menuitem', { name: '库存导入设置' }));
     const inventorySettingsDialog = await screen.findByRole('dialog', { name: '滁州润佳 · 库存模板设置' });
-    expect(within(inventorySettingsDialog).getByLabelText('库存模板设置当前模板')).toHaveTextContent('标准库存模板V1');
+    await waitFor(() => expect(within(inventorySettingsDialog).getByLabelText('库存模板设置当前模板')).toHaveTextContent('标准库存模板V1'));
     expect(within(inventorySettingsDialog).queryByRole('combobox', { name: /默认模板/ })).not.toBeInTheDocument();
     expect(within(inventorySettingsDialog).getByRole('button', { name: '编辑模板内容' })).toBeInTheDocument();
     fireEvent.click(within(inventorySettingsDialog).getByRole('button', { name: '关闭' }));
@@ -3006,6 +3006,7 @@ describe('app routing', () => {
     render(<App />);
 
     expect(screen.getByRole('heading', { name: '登录Cogentia' })).toBeInTheDocument();
+    expect(screen.queryByText('使用公司内部账号登录。')).not.toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: '登录账号' })).toHaveValue('');
   });
 

@@ -14,6 +14,7 @@ import {
   NoPermissionState,
   OperationNotification,
   PageHeader,
+  SectionHeader,
   Select,
   StatusBadge
 } from '@ds';
@@ -260,13 +261,11 @@ export function OutboundMappingsPage({ route }: { route?: RouteDefinition }) {
       </div>
 
       <section className="outbound-page__panel">
-        <div className="outbound-page__section-header">
-          <div>
-            <h2>已导入货品的匹配关系</h2>
-            <p>按导入货品编号查看货品中心绑定、销量记录和最近一次导入；选择一行可打开修改操作。</p>
-          </div>
-          {!canEdit ? <StatusBadge label="只读" status="locked" size="sm" /> : null}
-        </div>
+        <SectionHeader
+          action={!canEdit ? <StatusBadge label="只读" status="locked" size="sm" /> : null}
+          meta="按导入货品编号查看货品中心绑定、销量记录和最近一次导入；选择一行可打开修改操作。"
+          title="已导入货品的匹配关系"
+        />
         <div className="outbound-mappings__filters" aria-label="匹配筛选">
           <label className="ds-field">
             <span>搜索</span>

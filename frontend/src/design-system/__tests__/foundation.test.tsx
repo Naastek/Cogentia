@@ -2,6 +2,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import {
+  ActionGroup,
+  Button,
   MoneyText,
   PercentText,
   DateText,
@@ -16,6 +18,7 @@ import {
   PageHeader,
   InfoTooltip,
   SectionNav,
+  SectionHeader,
   ConfirmDialog,
   Combobox
 } from '@ds';
@@ -2637,5 +2640,31 @@ describe('design-system foundation', () => {
     expect(cardRule).toContain('overflow-wrap: anywhere');
     expect(cardValueRule).toContain('white-space: normal');
     expect(detailGridRule).toContain('minmax(0, 1fr)');
+  });
+
+  it('centralizes section headings, contextual help, metadata and hug-content actions', () => {
+    const { container } = render(
+      <SectionHeader
+        action={<Button>刷新</Button>}
+        description="数据边界说明"
+        meta="湖南郴州景发 · 2026-06"
+        title="历史导入"
+      />
+    );
+
+    expect(screen.getByRole('heading', { name: '历史导入' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '历史导入说明' })).toBeInTheDocument();
+    expect(screen.getByText('湖南郴州景发 · 2026-06')).toHaveClass('ds-section-header__meta');
+    expect(screen.getByRole('button', { name: '刷新' }).closest('.ds-action-group')).toBeInTheDocument();
+    expect(container.querySelector('.ds-section-header')).toBeInTheDocument();
+    expect(cssRule('.ds-action-group')).toContain('display: inline-flex');
+    expect(cssRule('.ds-action-group')).toContain('max-width: 100%');
+    expect(cssRule('.ds-section-header')).toContain('flex-wrap: wrap');
+  });
+
+  it('lets standalone action groups opt into start alignment without stretching', () => {
+    const { container } = render(<ActionGroup align="start"><Button>添加筛选条件</Button></ActionGroup>);
+    expect(container.firstChild).toHaveClass('ds-action-group--start');
+    expect(cssRule('.ds-action-group--start')).toContain('justify-self: start');
   });
 });

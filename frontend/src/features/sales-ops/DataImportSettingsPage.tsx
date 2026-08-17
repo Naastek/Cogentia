@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { AppShell, DataTable, PageHeader } from '@ds';
+import { AppShell, DataTable, PageHeader, SectionHeader } from '@ds';
 import type { Column } from '@ds';
 import { getRuntimePermissions } from '@lib/permission';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
@@ -39,11 +39,7 @@ const sourceColumns: Array<Column<SettingRow>> = [
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="data-import-settings-page__panel">
-      <div className="data-import-settings-page__section-header">
-        <div>
-          <h2>{title}</h2>
-        </div>
-      </div>
+      <SectionHeader title={title} />
       {children}
     </section>
   );

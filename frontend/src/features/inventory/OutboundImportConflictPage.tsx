@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AppShell, Button, ConfirmDialog, DataTable, ErrorState, FeedbackNotice, KpiCard, LoadingState, Modal, NoPermissionState, OperationNotification, PageHeader, SegmentedControl, Select, StatusBadge } from '@ds';
+import { AppShell, Button, ConfirmDialog, DataTable, ErrorState, FeedbackNotice, KpiCard, LoadingState, Modal, NoPermissionState, OperationNotification, PageHeader, SectionHeader, SegmentedControl, Select, StatusBadge } from '@ds';
 import type { Column } from '@ds';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
@@ -585,19 +585,17 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
           <KpiCard format="quantity" title="字段校验" unit="项" value={rows.filter((row) => row.kind === 'field').length} />
         </div>
         <section className="outbound-page__panel">
-          <div className="outbound-page__section-header">
-            <div>
-              <h2>{rows.length} 项待处理</h2>
-              <p>{batch.warehouse.name} / {batch.settlementMonth ?? '未设置月份'} / 有效 {batch.rowCount} 行</p>
-            </div>
-            <SegmentedControl
+          <SectionHeader
+            action={<SegmentedControl
               ariaLabel="冲突类型"
               disabled={rows.length === 0}
               onValueChange={(value) => setFilter(value as ConflictFilter)}
               options={filterOptions}
               value={filter}
-            />
-          </div>
+            />}
+            meta={`${batch.warehouse.name} / ${batch.settlementMonth ?? '未设置月份'} / 有效 ${batch.rowCount} 行`}
+            title={`${rows.length} 项待处理`}
+          />
           <DataTable
             columns={columns}
             density="compact"

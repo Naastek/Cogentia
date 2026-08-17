@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { FileSpreadsheet, PackageCheck } from 'lucide-react';
-import { AppShell, Button, DataTable, ErrorState, FeedbackNotice, KpiCard, LoadingState, PageHeader, StatusBadge, writePermissionDisabledReason } from '@ds';
+import { ActionGroup, AppShell, Button, DataTable, ErrorState, FeedbackNotice, Input, KpiCard, LoadingState, PageHeader, SectionHeader, StatusBadge, writePermissionDisabledReason } from '@ds';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import type { Column } from '@ds';
@@ -102,9 +102,9 @@ const taskHistoryColumns: Array<Column<SalesDataTaskHistoryItem>> = [
     title: '操作',
     width: 100,
     render: (row) => row.taskType === 'warehouse_outbound' ? (
-      <button className="ds-button" onClick={() => navigateTo(`/sales/volume?import=1&batchId=${encodeURIComponent(row.batchId)}`)} type="button">
+      <Button onClick={() => navigateTo(`/sales/volume?import=1&batchId=${encodeURIComponent(row.batchId)}`)}>
         查看
-      </button>
+      </Button>
     ) : '—'
   }
 ];
@@ -309,34 +309,27 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
         </section>
 
         <section className="sales-data-import-page__history">
-          <div className="sales-data-import-page__section-header">
-            <div>
-              <h2>历史导入</h2>
-              <p>同一仓库与月份只保留最后一次确认上传的完整明细；被替换批次仅保留审计摘要。</p>
-            </div>
-          </div>
+          <SectionHeader meta="同一仓库与月份只保留最后一次确认上传的完整明细；被替换批次仅保留审计摘要。" title="历史导入" />
           {platformTaskStarted ? (
             <div className="sales-data-import-page__platform-flow">
-              <div className="sales-data-import-page__section-header">
-                <div>
-                  <h2>平台订单导入</h2>
-                  <p>先固定平台、店铺、月份和金额字段，再由服务器检查文件；任何范围或文件变化都必须重新检查。</p>
-                </div>
-                <button className="ds-button" onClick={() => void returnToTaskHistory()} type="button">返回导入</button>
-              </div>
+              <SectionHeader
+                action={<Button onClick={() => void returnToTaskHistory()}>返回导入</Button>}
+                meta="先固定平台、店铺、月份和金额字段，再由服务器检查文件；任何范围或文件变化都必须重新检查。"
+                title="平台订单导入"
+              />
               <div className="sales-data-import-page__platform-fields">
-                <label>平台<input aria-label="平台" className="ds-input" disabled={platformOperation !== null} onChange={(event) => { invalidatePlatformCheck(); setPlatform(event.target.value); }} value={platform} /></label>
-                <label>店铺 ID<input aria-label="店铺 ID" className="ds-input" disabled={platformOperation !== null} onChange={(event) => { invalidatePlatformCheck(); setShopId(event.target.value); }} value={shopId} /></label>
-                <label>数据月份<input aria-label="数据月份" className="ds-input" disabled={platformOperation !== null} onChange={(event) => { invalidatePlatformCheck(); setSettlementMonth(event.target.value); }} placeholder="YYYY-MM" value={settlementMonth} /></label>
-                <label>订单金额字段<input aria-label="订单金额字段" className="ds-input" disabled={platformOperation !== null} onChange={(event) => { invalidatePlatformCheck(); setAmountField(event.target.value); }} placeholder="例如：买家实付" value={amountField} /></label>
+                <label>平台<Input aria-label="平台" disabled={platformOperation !== null} onChange={(event) => { invalidatePlatformCheck(); setPlatform(event.target.value); }} value={platform} /></label>
+                <label>店铺 ID<Input aria-label="店铺 ID" disabled={platformOperation !== null} onChange={(event) => { invalidatePlatformCheck(); setShopId(event.target.value); }} value={shopId} /></label>
+                <label>数据月份<Input aria-label="数据月份" disabled={platformOperation !== null} onChange={(event) => { invalidatePlatformCheck(); setSettlementMonth(event.target.value); }} placeholder="YYYY-MM" value={settlementMonth} /></label>
+                <label>订单金额字段<Input aria-label="订单金额字段" disabled={platformOperation !== null} onChange={(event) => { invalidatePlatformCheck(); setAmountField(event.target.value); }} placeholder="例如：买家实付" value={amountField} /></label>
                 <label className="sales-data-import-page__file-field">平台订单文件<input accept=".xlsx" aria-label="平台订单文件" disabled={platformOperation !== null} onChange={(event) => { invalidatePlatformCheck(); setPlatformFile(event.target.files?.[0] ?? null); }} type="file" /></label>
               </div>
               {!futureWriteApis ? <FeedbackNotice tone="info">平台订单写入功能尚未开放。</FeedbackNotice> : null}
               {platformCheckDirty ? <FeedbackNotice tone="warning">范围或文件已变化，请重新检查文件。</FeedbackNotice> : null}
-              <div className="sales-data-import-page__platform-actions">
+              <ActionGroup align="start">
                 <Button disabled={!futureWriteApis || platformOperation !== null || !platform || !shopId || !settlementMonth || !amountField || !platformFile} loading={platformOperation === 'check'} loadingLabel="正在检查" onClick={() => void checkPlatformFile()}>检查文件</Button>
                 <Button disabled={!futureWriteApis || platformOperation !== null || !platformCheck?.canConfirm || platformCheckDirty || platformCheck.status === 'confirmed'} loading={platformOperation === 'confirm'} loadingLabel="正在确认" onClick={() => void confirmPlatformFile()} variant="primary">确认导入</Button>
-              </div>
+              </ActionGroup>
               {platformCheck ? (
                 <div className="sales-data-import-page__platform-result">
                   <div className="sales-data-import-page__change-summary" aria-label="变更摘要">
@@ -370,12 +363,7 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
         </section>
 
         <section className="sales-data-import-page__history" aria-label="自营订单精确对账">
-          <div className="sales-data-import-page__section-header">
-            <div>
-              <h2>自营订单精确对账</h2>
-              <p>仅当平台订单金额与仓库规则金额按分完全一致时入账；差异不可忽略。</p>
-            </div>
-          </div>
+          <SectionHeader meta="仅当平台订单金额与仓库规则金额按分完全一致时入账；差异不可忽略。" title="自营订单精确对账" />
           <DataTable
             columns={reconciliationColumns}
             density="compact"
@@ -388,12 +376,7 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
 
         {reconciliationOrders.some((order) => order.status === 'price_missing') ? (
           <section className="sales-data-import-page__history" aria-label="经销商价格异常">
-            <div className="sales-data-import-page__section-header">
-              <div>
-                <h2>经销商价格异常</h2>
-                <p>任一货品缺少订单定价日价格时，整张订单保持隔离；维护价格后由服务器重新计算。</p>
-              </div>
-            </div>
+            <SectionHeader meta="任一货品缺少订单定价日价格时，整张订单保持隔离；维护价格后由服务器重新计算。" title="经销商价格异常" />
             <div className="sales-data-import-page__dealer-exceptions">
               {reconciliationOrders.filter((order) => order.status === 'price_missing').map((order) => (
                 <article className="sales-data-import-page__dealer-exception" key={order.id}>
@@ -404,15 +387,13 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
                   </div>
                   <div className="sales-data-import-page__dealer-missing-prices">
                     {(order.missingPrices ?? []).map((missing) => (
-                      <button
+                      <Button
                         aria-label={`维护${order.shopName || order.shopId}的 ${missing.salesUnitCode} 价格`}
-                        className="ds-button"
                         key={`${missing.salesUnitId}-${missing.pricingDate}`}
                         onClick={() => navigateTo(`/sales/shops?shopId=${encodeURIComponent(order.shopId)}&panel=dealer-prices`)}
-                        type="button"
                       >
                         {missing.salesUnitCode} · {missing.pricingDate} · 去维护价格
-                      </button>
+                      </Button>
                     ))}
                   </div>
                   {canImport ? (

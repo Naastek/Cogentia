@@ -4083,6 +4083,7 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   right: var(--space-5);
   z-index: var(--z-toast);
   display: grid;
+  justify-items: end;
   gap: var(--space-2);
   width: min(520px, calc(100vw - var(--space-6)));
   pointer-events: none;
@@ -4422,6 +4423,52 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   align-items: center;
   min-width: 0;
   gap: var(--space-2);
+}
+
+.ds-action-group {
+  display: inline-flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  justify-self: end;
+  gap: var(--space-2);
+  max-width: 100%;
+}
+
+.ds-action-group--start {
+  justify-content: flex-start;
+  justify-self: start;
+}
+
+.ds-section-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-4);
+  min-width: 0;
+}
+
+.ds-section-header h2,
+.ds-section-header h3 {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-lg);
+  line-height: var(--line-height-tight);
+}
+
+.ds-section-header__copy {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.ds-section-header__meta {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-snug);
+  overflow-wrap: anywhere;
 }
 
 .ds-info-tooltip {

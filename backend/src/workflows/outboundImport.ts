@@ -3619,8 +3619,9 @@ function analyzeOutboundDetailAmounts(rows: OutboundDetailSourceRow[]) {
     const states = new Map<string, OutboundDetailAmountState>();
     const packageGroups = new Map<string, OutboundDetailSourceRow[]>();
     const allAmountGroups = new Map<string, OutboundDetailSourceRow[]>();
+    const snapshots = new Map(rows.map((row) => [row.id, detailAmountSnapshot(row)]));
     for (const row of rows) {
-        const snapshot = detailAmountSnapshot(row);
+        const snapshot = snapshots.get(row.id)!;
         if (snapshot.amountCents === undefined || !snapshot.sourceAmountField) {
             const issueId = amountIssueId('missing_amount', row.id);
             states.set(row.id, {
@@ -3640,7 +3641,9 @@ function analyzeOutboundDetailAmounts(rows: OutboundDetailSourceRow[]) {
             continue;
         }
         const packageIdentity = [row.warehouse_id, row.shop_id, normalizedOrder, normalizedExpress].join('\u001f');
-        allAmountGroups.set(packageIdentity, [...(allAmountGroups.get(packageIdentity) ?? []), row]);
+        const allAmountGroup = allAmountGroups.get(packageIdentity);
+        if (allAmountGroup) allAmountGroup.push(row);
+        else allAmountGroups.set(packageIdentity, [row]);
         if (snapshot.granularity === 'line') {
             states.set(row.id, { status: 'included', amountCents: snapshot.amountCents });
             continue;
@@ -3654,31 +3657,33 @@ function analyzeOutboundDetailAmounts(rows: OutboundDetailSourceRow[]) {
             continue;
         }
         states.set(row.id, { status: 'package_shared', amountCents: snapshot.amountCents });
-        packageGroups.set(packageIdentity, [...(packageGroups.get(packageIdentity) ?? []), row]);
+        const packageGroup = packageGroups.get(packageIdentity);
+        if (packageGroup) packageGroup.push(row);
+        else packageGroups.set(packageIdentity, [row]);
     }
     const mixedIdentities = new Set<string>();
     for (const [identity, group] of allAmountGroups) {
-        const granularities = new Set(group.map((row) => detailAmountSnapshot(row).granularity));
+        const granularities = new Set(group.map((row) => snapshots.get(row.id)!.granularity));
         if (!(granularities.has('line') && granularities.has(OUTBOUND_AMOUNT_GRANULARITY))) continue;
         mixedIdentities.add(identity);
         const issueId = amountIssueId('mixed_granularity', identity);
         const peerIds = group.map((row) => row.id);
         for (const row of group) {
             states.set(row.id, {
-                status: 'conflict', amountCents: detailAmountSnapshot(row).amountCents, issueId, issueType: 'mixed_granularity', peerIds,
+                status: 'conflict', amountCents: snapshots.get(row.id)!.amountCents, issueId, issueType: 'mixed_granularity', peerIds,
                 issueMessage: '同一仓库、店铺、订单号和快递单号同时存在历史按行金额与按包裹金额，请先完成历史口径修复。'
             });
         }
     }
     for (const [identity, group] of packageGroups) {
         if (mixedIdentities.has(identity)) continue;
-        const amounts = new Set(group.map((row) => detailAmountSnapshot(row).amountCents));
+        const amounts = new Set(group.map((row) => snapshots.get(row.id)!.amountCents));
         if (amounts.size <= 1) continue;
         const issueId = amountIssueId('package_amount_mismatch', identity);
         const peerIds = group.map((row) => row.id);
         for (const row of group) {
             states.set(row.id, {
-                status: 'conflict', amountCents: detailAmountSnapshot(row).amountCents, issueId, issueType: 'package_amount_mismatch', peerIds,
+                status: 'conflict', amountCents: snapshots.get(row.id)!.amountCents, issueId, issueType: 'package_amount_mismatch', peerIds,
                 issueMessage: '同一仓库、店铺、订单号和快递单号下出现了不同的包裹金额，系统无法选择其中一个金额。'
             });
         }
@@ -3854,8 +3859,7 @@ export async function listOutboundDashboardLines(
         total, page, pageSize
     };
 }
-export async function getSalesDataWorkspaceAmounts(db: StagingDatabase, query: Record<string, unknown>) {
-    const filters = filtersFromQuery(query);
+async function loadSalesDataWorkspaceAmountBase(db: StagingDatabase, filters: OutboundDashboardFilters) {
     // Package-level amounts must be grouped before a goods filter is applied, otherwise
     // the full package amount could be attributed to one line in a mixed-goods package.
     const sqlFilter = lineFilters({ ...filters, productId: '', salesUnitId: '' });
@@ -3867,7 +3871,13 @@ export async function getSalesDataWorkspaceAmounts(db: StagingDatabase, query: R
          COALESCE(unit.data_json ->> 'name', unit.sales_unit_code, line.source_sku_code, '未关联货品') AS sales_unit_name,
          COALESCE(line.source_sku_code, '') AS source_sku_code, COALESCE(line.source_product_name, '') AS source_product_name,
          line.quantity, line.outbound_date, line.paid_date, line.order_no, line.express_no,
-         attribution.attributed_user_id, attribution.attributed_user_name, attribution.attributed_user_role, line.data_json,
+         attribution.attributed_user_id, attribution.attributed_user_name, attribution.attributed_user_role,
+         jsonb_build_object(
+           'sourceAmountCents', line.data_json -> 'sourceAmountCents',
+           'sourceAmountField', line.data_json -> 'sourceAmountField',
+           'amountGranularity', line.data_json -> 'amountGranularity',
+           'region', line.data_json -> 'region'
+         ) AS data_json,
          region_correction.data_json AS region_correction_json
        FROM warehouse_outbound_lines line
        LEFT JOIN warehouse_outbound_import_batches batch ON batch.id = line.batch_id
@@ -3928,21 +3938,6 @@ export async function getSalesDataWorkspaceAmounts(db: StagingDatabase, query: R
             region: effectiveRegion(first.data_json, first.region_correction_json)
         });
     }
-    const selected = contributions.filter((item) => {
-        if (filters.salesUnitId && item.salesUnitId !== filters.salesUnitId) return false;
-        if (!filters.productId) return true;
-        return item.salesUnitId !== null;
-    });
-    if (filters.productId) {
-        const unitRows = await db.database.prepare(`SELECT DISTINCT unit.id
-          FROM sales_units unit LEFT JOIN sales_unit_components component ON component.sales_unit_id = unit.id
-          WHERE unit.product_id = ? OR component.product_id = ?`).all(filters.productId, filters.productId) as Array<{ id: string }>;
-        const allowed = new Set(unitRows.map((row) => row.id));
-        selected.splice(0, selected.length, ...selected.filter((item) => item.salesUnitId && allowed.has(item.salesUnitId)));
-    }
-    const aggregate = (items: SalesAmountContribution[]) => ({
-        salesAmountCents: items.reduce((sum, item) => sum + item.amountCents, 0)
-    });
     const productRows = await db.database.prepare(`SELECT unit.id AS sales_unit_id,
          COALESCE(component.product_id, unit.product_id) AS product_id,
          COALESCE(product.product_code, COALESCE(component.product_id, unit.product_id)) AS product_code,
@@ -3958,9 +3953,87 @@ export async function getSalesDataWorkspaceAmounts(db: StagingDatabase, query: R
         product_code: string;
         product_name: string;
     }>;
+    return { contributions, amountMissingRows, amountIdentityConflict, productRows };
+}
+
+type SalesDataWorkspaceAmountBase = Awaited<ReturnType<typeof loadSalesDataWorkspaceAmountBase>>;
+type SalesDataWorkspaceAmountCacheEntry = { expiresAt: number; promise: Promise<SalesDataWorkspaceAmountBase> };
+const salesDataWorkspaceAmountCache = new Map<string, SalesDataWorkspaceAmountCacheEntry>();
+const SALES_DATA_WORKSPACE_AMOUNT_CACHE_TTL_MS = 5 * 60 * 1000;
+const SALES_DATA_WORKSPACE_AMOUNT_CACHE_MAX_ENTRIES = 4;
+
+export function clearSalesDataWorkspaceAmountCache() {
+    salesDataWorkspaceAmountCache.clear();
+}
+
+async function salesDataWorkspaceAmountRevision(db: StagingDatabase) {
+    const row = await db.database.prepare(`SELECT
+        (SELECT CONCAT(COUNT(*), ':', COALESCE(MAX(created_at), '')) FROM warehouse_outbound_lines) AS lines,
+        (SELECT CONCAT(COUNT(*), ':', COALESCE(MAX(posted_at), '')) FROM warehouse_outbound_import_batches) AS batches,
+        (SELECT CONCAT(COUNT(*), ':', COALESCE(MAX(updated_at), '')) FROM outbound_line_region_corrections) AS regions,
+        (SELECT CONCAT(COUNT(*), ':', COALESCE(MAX(updated_at), '')) FROM sales_order_attributions) AS attributions,
+        (SELECT CONCAT(COUNT(*), ':', COALESCE(MAX(updated_at), '')) FROM sales_units) AS sales_units,
+        (SELECT CONCAT(COUNT(*), ':', COALESCE(MAX(updated_at), '')) FROM sales_units_optional) AS optional_sales_units,
+        (SELECT CONCAT(COUNT(*), ':', COALESCE(MAX(created_at), '')) FROM sales_unit_components) AS components,
+        (SELECT CONCAT(COUNT(*), ':', COALESCE(MAX(updated_at), '')) FROM products) AS products,
+        (SELECT CONCAT(COUNT(*), ':', COALESCE(MAX(updated_at), '')) FROM warehouses) AS warehouses,
+        (SELECT CONCAT(COUNT(*), ':', COALESCE(MAX(updated_at), '')) FROM platform_shops) AS shops`).get() as Record<string, unknown>;
+    return JSON.stringify(row);
+}
+
+async function cachedSalesDataWorkspaceAmountBase(db: StagingDatabase, filters: OutboundDashboardFilters) {
+    const now = Date.now();
+    for (const [key, entry] of salesDataWorkspaceAmountCache) {
+        if (entry.expiresAt <= now) salesDataWorkspaceAmountCache.delete(key);
+    }
+    const revision = await salesDataWorkspaceAmountRevision(db);
+    const key = JSON.stringify({
+        databaseUrl: db.databaseUrl,
+        revision,
+        dateFrom: filters.dateFrom,
+        dateTo: filters.dateTo,
+        warehouseId: filters.warehouseId,
+        shopId: filters.shopId,
+        includeGifts: filters.includeGifts
+    });
+    const cached = salesDataWorkspaceAmountCache.get(key);
+    if (cached) return cached.promise;
+    const promise = loadSalesDataWorkspaceAmountBase(db, filters);
+    salesDataWorkspaceAmountCache.set(key, { expiresAt: now + SALES_DATA_WORKSPACE_AMOUNT_CACHE_TTL_MS, promise });
+    void promise.catch(() => {
+        if (salesDataWorkspaceAmountCache.get(key)?.promise === promise) salesDataWorkspaceAmountCache.delete(key);
+    });
+    while (salesDataWorkspaceAmountCache.size > SALES_DATA_WORKSPACE_AMOUNT_CACHE_MAX_ENTRIES) {
+        const oldestKey = salesDataWorkspaceAmountCache.keys().next().value as string | undefined;
+        if (!oldestKey) break;
+        salesDataWorkspaceAmountCache.delete(oldestKey);
+    }
+    return promise;
+}
+
+export async function getSalesDataWorkspaceAmounts(db: StagingDatabase, query: Record<string, unknown>) {
+    const filters = filtersFromQuery(query);
+    const { contributions, amountMissingRows, amountIdentityConflict, productRows } = await cachedSalesDataWorkspaceAmountBase(db, filters);
+    const selected = contributions.filter((item) => {
+        if (filters.salesUnitId && item.salesUnitId !== filters.salesUnitId) return false;
+        if (!filters.productId) return true;
+        return item.salesUnitId !== null;
+    });
+    if (filters.productId) {
+        const unitRows = await db.database.prepare(`SELECT DISTINCT unit.id
+          FROM sales_units unit LEFT JOIN sales_unit_components component ON component.sales_unit_id = unit.id
+          WHERE unit.product_id = ? OR component.product_id = ?`).all(filters.productId, filters.productId) as Array<{ id: string }>;
+        const allowed = new Set(unitRows.map((row) => row.id));
+        selected.splice(0, selected.length, ...selected.filter((item) => item.salesUnitId && allowed.has(item.salesUnitId)));
+    }
+    const aggregate = (items: SalesAmountContribution[]) => ({
+        salesAmountCents: items.reduce((sum, item) => sum + item.amountCents, 0)
+    });
     const productsBySalesUnit = new Map<string, typeof productRows>();
     for (const row of productRows) {
-        productsBySalesUnit.set(row.sales_unit_id, [...(productsBySalesUnit.get(row.sales_unit_id) ?? []), row]);
+        const group = productsBySalesUnit.get(row.sales_unit_id);
+        if (group) group.push(row);
+        else productsBySalesUnit.set(row.sales_unit_id, [row]);
     }
     const requestedRegionLevel = ['province', 'city', 'district'].includes(text(query.regionLevel ?? query.region_level))
         ? text(query.regionLevel ?? query.region_level) as 'province' | 'city' | 'district'
@@ -3995,7 +4068,9 @@ export async function getSalesDataWorkspaceAmounts(db: StagingDatabase, query: R
                 : undefined;
             const clipped = period ? clippedOutboundDashboardPeriod(period, filters) : undefined;
             const groupKey = `${clipped?.periodStart ?? 'total'}\u001f${id}`;
-            groups.set(groupKey, [...(groups.get(groupKey) ?? []), item]);
+            const group = groups.get(groupKey);
+            if (group) group.push(item);
+            else groups.set(groupKey, [item]);
         }
         return Array.from(groups, ([groupKey, items]) => ({
             periodStart: groupKey.split('\u001f')[0] === 'total' ? undefined : groupKey.split('\u001f')[0],
@@ -4022,7 +4097,10 @@ export async function getSalesDataWorkspaceAmounts(db: StagingDatabase, query: R
                     : undefined;
                 const clipped = period ? clippedOutboundDashboardPeriod(period, filters) : undefined;
                 const groupKey = `${clipped?.periodStart ?? 'total'}\u001f${product.product_id}`;
-                groups.set(groupKey, [...(groups.get(groupKey) ?? []), { item, product }]);
+                const group = groups.get(groupKey);
+                const entry = { item, product };
+                if (group) group.push(entry);
+                else groups.set(groupKey, [entry]);
             }
         }
         return Array.from(groups, ([groupKey, entries]) => {
@@ -4048,7 +4126,9 @@ export async function getSalesDataWorkspaceAmounts(db: StagingDatabase, query: R
             const period = outboundDashboardPeriod(item.outboundDate, filters.granularity);
             if (!period) continue;
             const clipped = clippedOutboundDashboardPeriod(period, filters);
-            trendGroups.set(clipped.periodStart, [...(trendGroups.get(clipped.periodStart) ?? []), item]);
+            const group = trendGroups.get(clipped.periodStart);
+            if (group) group.push(item);
+            else trendGroups.set(clipped.periodStart, [item]);
         }
     }
     const trend = Array.from(trendGroups, ([periodStart, items]) => {

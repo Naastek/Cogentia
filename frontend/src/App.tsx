@@ -168,7 +168,6 @@ function LoginPage({
       <section className="auth-panel" aria-labelledby="login-title">
         <div className="auth-panel__header">
           <h1 id="login-title">登录{zhCN.appName}</h1>
-          <p>使用公司内部账号登录。</p>
         </div>
         <form className="auth-form" onSubmit={submit}>
           <label className="auth-field">

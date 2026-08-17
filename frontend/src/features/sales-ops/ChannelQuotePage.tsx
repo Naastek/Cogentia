@@ -19,6 +19,7 @@ import {
   OperationNotification,
   PageHeader,
   PercentText,
+  SectionHeader,
   Select,
   StatusBadge,
   useReducedMotion,
@@ -105,28 +106,6 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
     <div className="channel-quotes__field">
       <span className="channel-quotes__field-label">{label}</span>
       <span className="channel-quotes__field-value">{children}</span>
-    </div>
-  );
-}
-
-function SectionHeader({
-  title,
-  description,
-  action
-}: {
-  title: string;
-  description?: string;
-  action?: React.ReactNode;
-}) {
-  return (
-    <div className="channel-quotes__section-header">
-      <div className="channel-quotes__section-title">
-        <div className="ds-heading-with-help">
-          <h2>{title}</h2>
-          {description ? <InfoTooltip content={description} label={`${title}说明`} /> : null}
-        </div>
-      </div>
-      {action}
     </div>
   );
 }

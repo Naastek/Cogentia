@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import type { StagingDatabase } from '../src/db/connection.js';
-import { listOutboundDashboardLines } from '../src/workflows/outboundImport.js';
+import { clearSalesDataWorkspaceAmountCache, getSalesDataWorkspaceAmounts, listOutboundDashboardLines } from '../src/workflows/outboundImport.js';
 import { testDatabaseUrl } from './helpers/postgresTestDatabase.js';
 import request from './helpers/request.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
@@ -13,8 +13,33 @@ describe('sales data workspace amounts', () => {
     const apps: Array<Awaited<ReturnType<typeof createApp>>> = [];
     const dirs: string[] = [];
     afterEach(async () => {
+        clearSalesDataWorkspaceAmountCache();
         for (const app of apps.splice(0)) await app.locals.stagingDatabase?.close();
         for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+    });
+
+    it('reuses one amount read model across granularities and concurrent requests', async () => {
+        const app = await setup();
+        const db = app.locals.stagingDatabase as StagingDatabase;
+        clearSalesDataWorkspaceAmountCache();
+        const originalPrepare = db.database.prepare.bind(db.database);
+        let amountSourceReads = 0;
+        db.database.prepare = (sql) => {
+            if (sql.includes("COALESCE(batch.source_filename, '') AS source_filename")) amountSourceReads += 1;
+            return originalPrepare(sql);
+        };
+
+        const base = { dateFrom: '2026-07-01', dateTo: '2026-07-31' };
+        const [day, week] = await Promise.all([
+            getSalesDataWorkspaceAmounts(db, { ...base, granularity: 'day' }),
+            getSalesDataWorkspaceAmounts(db, { ...base, granularity: 'week' })
+        ]);
+        const month = await getSalesDataWorkspaceAmounts(db, { ...base, granularity: 'month' });
+
+        expect(day.summary.salesAmountCents).toBe(22000);
+        expect(week.summary.salesAmountCents).toBe(22000);
+        expect(month.summary.salesAmountCents).toBe(22000);
+        expect(amountSourceReads).toBe(1);
     });
 
     async function login(app: Awaited<ReturnType<typeof createApp>>, loginAccount: string, password: string) {

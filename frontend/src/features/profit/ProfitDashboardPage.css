@@ -26,25 +26,6 @@
   padding: var(--space-5);
 }
 
-.profit-dashboard__section-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-4);
-}
-
-.profit-dashboard__section-title {
-  display: grid;
-  gap: var(--space-1);
-}
-
-.profit-dashboard__section-title h2 {
-  margin: 0;
-  color: var(--color-text-primary);
-  font-size: var(--font-size-lg);
-  line-height: var(--line-height-tight);
-}
-
 .profit-dashboard__subtle {
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
@@ -111,10 +92,6 @@
 }
 
 @media (max-width: 720px) {
-  .profit-dashboard__section-header {
-    display: grid;
-  }
-
   .profit-dashboard__kpis {
     grid-template-columns: 1fr;
   }
