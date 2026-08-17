@@ -4573,6 +4573,7 @@ button.ds-status-badge:focus-visible:not(:disabled) {
 
   .ds-segmented-control {
     display: inline-grid;
+    grid-template-columns: repeat(var(--ds-segmented-count, 1), minmax(0, 1fr));
     width: 100%;
     max-width: 100%;
     overflow: visible;
@@ -4698,6 +4699,7 @@ button.ds-status-badge:focus-visible:not(:disabled) {
 
   .ds-segmented-control {
     display: inline-grid;
+    grid-template-columns: repeat(var(--ds-segmented-count, 1), minmax(0, 1fr));
     width: 100%;
     max-width: 100%;
     overflow: visible;
@@ -4776,6 +4778,15 @@ button.ds-status-badge:focus-visible:not(:disabled) {
     --table-row-height: var(--control-touch-height);
     --table-cell-padding-y: var(--space-3);
   }
+}
+
+.ds-modal__header > .ds-field,
+.ds-dialog__header > .ds-field {
+  display: inline-flex;
+  flex: 0 0 auto;
+  width: auto;
+  max-width: 100%;
+  margin-inline-start: auto;
 }
 
 /* Foldable devices expose physical panes as viewport segments in supporting browsers.

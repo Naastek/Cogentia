@@ -778,6 +778,10 @@ describe('design-system foundation', () => {
     expect(modalChrome).toContain('overflow-wrap: anywhere');
     expect(cssRule('.ds-modal__header > *,\n.ds-modal__footer > *,\n.ds-dialog__header > *,\n.ds-dialog__footer > *')).toContain('min-width: 0');
     expect(cssRule('.ds-modal__footer .ds-button,\n.ds-dialog__footer .ds-button')).toContain('white-space: normal');
+    const modalHeaderActions = cssRule('.ds-modal__header > .ds-field,\n.ds-dialog__header > .ds-field');
+    expect(modalHeaderActions).toContain('display: inline-flex');
+    expect(modalHeaderActions).toContain('width: auto');
+    expect(modalHeaderActions).toContain('margin-inline-start: auto');
 
     expect(mobileTableStyles).toContain('.ds-table-toolbar__actions > .ds-button:last-child:nth-child(odd)');
     expect(mobileTableStyles).toContain('grid-column: 1 / -1');

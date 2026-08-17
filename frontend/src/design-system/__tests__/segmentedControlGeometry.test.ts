@@ -21,7 +21,11 @@ describe('SegmentedControl geometry', () => {
   });
 
   it('keeps equal-width indicator geometry on narrow screens instead of scrolling the track', () => {
-    expect(cssRules('.ds-segmented-control').some((rule) => rule.includes('width: 100%') && rule.includes('overflow: visible'))).toBe(true);
+    expect(cssRules('.ds-segmented-control').some((rule) =>
+      rule.includes('grid-template-columns: repeat(var(--ds-segmented-count, 1), minmax(0, 1fr))')
+      && rule.includes('width: 100%')
+      && rule.includes('overflow: visible')
+    )).toBe(true);
     expect(cssRules('.ds-segmented-control__item').some((rule) => rule.includes('min-width: 0') && rule.includes('text-overflow: ellipsis'))).toBe(true);
   });
 });
