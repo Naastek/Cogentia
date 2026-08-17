@@ -8,7 +8,7 @@ export const USERS_READ_SCOPE = 'users.read';
 export const PRODUCTS_READ_SCOPE = 'products.read';
 export const COSTS_READ_SCOPE = 'costs.read';
 export const GOODS_READ_SCOPE = 'goods.read';
-export const EXTERNAL_API_CONTRACT_VERSION = '2026-08-13.3';
+export const EXTERNAL_API_CONTRACT_VERSION = '2026-08-17.1';
 export const EXTERNAL_API_DISCOVERY_PATH = '/api/external/v1/capabilities';
 
 export type IntegrationApiKeyScopeDefinition = {
@@ -54,6 +54,37 @@ export function externalApiCapabilities() {
         requiredScope: GOODS_SALES_READ_SCOPE,
         requiredQuery: ['dateFrom', 'dateTo'],
         optionalQuery: ['groupBy', 'goodsId', 'page', 'pageSize'],
+        groupBy: {
+          default: 'goods',
+          values: ['goods', 'platform', 'shop', 'shopType', 'warehouse'],
+          semantics: {
+            goods: '按货品汇总，用于在同一查询期间内查找货品 ID 或比较货品。',
+            platform: '按经营平台汇总，例如淘宝、天猫；用户口语中的“渠道”通常先按此维度理解。',
+            shop: '按具体店铺汇总。',
+            shopType: '按自营店铺、经销商店铺等经营归属汇总。',
+            warehouse: '按履约仓库汇总。'
+          }
+        },
+        filters: {
+          goodsId: {
+            purpose: '只查询指定货品；筛选在分组聚合之前生效。',
+            lookupPath: '/api/external/v1/goods',
+            lookupRequiredScope: GOODS_READ_SCOPE,
+            missingScopeAction: '调用 goods 返回 403 时，要求管理员为现有密钥补授 goods.read；不得通过销售结果猜测货品身份。',
+            appliedBeforeGrouping: true,
+            combinableWith: ['groupBy']
+          }
+        },
+        examples: [
+          {
+            question: '某个货品在各平台的销售',
+            query: { dateFrom: '2026-08-01', dateTo: '2026-08-31', goodsId: 'SU-EXAMPLE', groupBy: 'platform' }
+          },
+          {
+            question: '某个货品在各具体店铺的销售',
+            query: { dateFrom: '2026-08-01', dateTo: '2026-08-31', goodsId: 'SU-EXAMPLE', groupBy: 'shop' }
+          }
+        ],
         dataSelection: '查询范围存在正式过账销售时采用正式过账；否则自动采用当前有效出库数量与最新导入销售金额。'
       }
     ],
@@ -61,6 +92,10 @@ export function externalApiCapabilities() {
       '金额字段以分为单位，展示人民币时除以 100。',
       '库存货值 status=not_configured 时回答“没有配置”，不得按 0 处理。',
       '货品销售先读取 metricBasis：formal_posted_sales 表示正式过账，current_dynamic_sales 表示当前动态数据。',
+      '询问某个货品在各平台、店铺、店铺类型或仓库的销售时，goodsId 与 groupBy 必须组合使用；goodsId 会先筛选货品，再按 groupBy 聚合。',
+      '不知道 goodsId 时读取 goods 货品档案并按 id、code 或 name 精确匹配；goods 返回 403 时，要求管理员为现有密钥补授 goods.read，不得通过销售结果猜测货品身份。多个候选项不得自行猜测。',
+      '用户口语中的“渠道”需要按问题语义映射：销售平台使用 platform，具体店铺使用 shop，自营或经销商类型使用 shopType；不明确时先说明采用的维度。',
+      '接口可以返回货品与分类交叉数据时，必须使用真实查询结果，不得按公司整体渠道结构或增长率推算。',
       'goods-sales 返回空不代表货品档案或出库数据未导入；应结合 basisReason、dataQuality 和 sales-metrics 判断。',
       '动态口径的销售金额未配置时为 null，并带 salesAmountStatus=not_configured 和“没有配置”，不得按 0 处理。',
       '正式过账口径默认使用 netQuantity 与 netSalesCents；需要拆分时再展示毛销售与退款。',

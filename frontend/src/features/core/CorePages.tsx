@@ -5715,7 +5715,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
     runtimeVisiblePages.includes('integration.ai-data-analysis') && runtimeVisiblePages.includes('integration.external-api')
   );
   const isGlobalAdminView = !isInternalAi && runtimeUser?.roleId === 'system_admin' && canSeeBothIntegrationPurposes;
-  const defaultKeyName = isInternalAi ? '龙虾销售数据读取' : `${callerName} 的 API 密钥`;
+  const defaultKeyName = isInternalAi ? 'Claw Config 数据读取' : `${callerName} 的 API 密钥`;
   const canManageApiKeys = usePermission('api.manage') || runtimeUser?.roleId === 'system_admin';
   const canManageRoles = usePermission('role.manage') || runtimeUser?.roleId === 'system_admin';
   const [apiKeys, setApiKeys] = useState<IntegrationApiKeyRecord[]>([]);
@@ -5905,7 +5905,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
     setSetupStep(1);
     setKeyName(defaultKeyName);
     setExpiresInDays('365');
-    setSelectedScopes(['sales.metrics.read', 'inventory.read', 'goods.sales.read'].filter((scope) => scopeOptions.some((option) => option.id === scope && option.grantable)));
+    setSelectedScopes(['goods.read', 'sales.metrics.read', 'inventory.read', 'goods.sales.read'].filter((scope) => scopeOptions.some((option) => option.id === scope && option.grantable)));
     setCreateOpen(true);
   }
 
@@ -5939,7 +5939,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
   return (
     <PageFrame
       description={isInternalAi
-        ? '让龙虾等内部 AI 在最小权限范围内读取库存与销售经营数据，配置、管理和停用都在这里完成。'
+        ? '让 Claw Config 等内部 AI 工具在最小权限范围内读取库存与销售经营数据，配置、管理和停用都在这里完成。'
         : '为外部系统提供稳定、可撤销、可追踪的只读库存与销售接口。'}
       route={route}
     >
@@ -6223,7 +6223,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
       >
         <div className="core-page__modal-shell">
           <div className="core-page__modal-body ds-scrollarea">
-            <FeedbackNotice tone="warning">说明内含完整密钥，仅显示一次。请只发送给已授权的{isInternalAi ? '龙虾等内部 AI 工具' : '调用系统负责人'}，勿发到群聊、普通文档或代码仓库。</FeedbackNotice>
+            <FeedbackNotice tone="warning">说明内含完整密钥，仅显示一次。请只发送给已授权的{isInternalAi ? 'Claw Config 等内部 AI 工具' : '调用系统负责人'}，勿发到群聊、普通文档或代码仓库。</FeedbackNotice>
             <label className="core-page__write-field">
               <span>{isInternalAi ? '完整接入 Prompt' : '完整 API 接入说明'}（含密钥，仅显示一次）</span>
               <textarea className="ds-input ds-scrollarea" readOnly rows={18} value={createdAccessPrompt()} />

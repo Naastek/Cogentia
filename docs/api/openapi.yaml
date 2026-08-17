@@ -93,10 +93,56 @@ paths:
                 name: { type: string, minLength: 2, maxLength: 80 }
                 expiresInDays: { type: integer, enum: [7, 30, 90, 365] }
                 purpose: { type: string, enum: [internal_ai, external_api] }
+                scopes:
+                  type: array
+                  minItems: 1
+                  uniqueItems: true
+                  items:
+                    type: string
+                    enum: [users.read, products.read, costs.read, goods.read, sales.metrics.read, inventory.read, goods.sales.read]
       responses:
         '201': { description: Created metadata plus the full secret, returned once only }
         '403': { description: Missing api.manage permission }
+        '409': { description: The caller already has the maximum of three active API keys }
         '422': { description: Invalid name or expiry }
+  /integration/api-key-scopes:
+    get:
+      summary: List readable API data scopes and whether the current user may grant each one
+      x-required-permission: api.view
+      responses:
+        '200': { description: Scope catalog with id, label, description, sensitive, and grantable fields }
+        '403': { description: Missing api.view permission }
+  /integration/api-keys/{apiKeyId}/scopes:
+    patch:
+      summary: Replace the readable data scopes of an active API key
+      x-required-permission: api.manage
+      parameters:
+        - name: apiKeyId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [scopes]
+              properties:
+                scopes:
+                  type: array
+                  minItems: 1
+                  uniqueItems: true
+                  items:
+                    type: string
+                    enum: [users.read, products.read, costs.read, goods.read, sales.metrics.read, inventory.read, goods.sales.read]
+      responses:
+        '200': { description: Updated API key metadata without the secret }
+        '403': { description: Missing api.manage permission or attempting to grant a scope outside the caller's field permissions }
+        '404': { description: API key not found }
+        '409': { description: API key is revoked or expired and its scopes can no longer be changed }
+        '422': { description: Invalid or empty scopes }
   /integration/api-keys/{apiKeyId}/revoke:
     post:
       summary: Permanently revoke an API key without deleting its audit history
@@ -161,7 +207,17 @@ paths:
       responses:
         '200': { description: Versioned self-describing API contract; every business response links back through meta.apiContract }
         '401': { description: Invalid, expired, or revoked API key }
-        '403': { description: API key lacks the base sales.metrics.read scope }
+        '429': { description: Source or API key rate limit exceeded }
+  /external/v1/goods:
+    get:
+      summary: Read goods IDs, goods codes, names, statuses, and component products without cost, price, profit, or sales amounts
+      security:
+        - externalBearerAuth: []
+        - externalHeaderAuth: []
+      responses:
+        '200': { description: Goods master-data rows used to resolve a goodsId before filtered sales or inventory queries }
+        '401': { description: Invalid, expired, or revoked API key }
+        '403': { description: API key lacks goods.read scope; an administrator must grant that read scope before the caller resolves goods identities }
         '429': { description: Source or API key rate limit exceeded }
   /external/v1/inventory:
     get:
@@ -204,10 +260,11 @@ paths:
         - name: groupBy
           in: query
           schema: { type: string, enum: [goods, platform, shop, shopType, warehouse], default: goods }
+          description: Grouping applied after goodsId filtering. platform means operating platform, shop means a concrete shop, and shopType means self-operated or dealer classification.
         - name: goodsId
           in: query
           schema: { type: string }
-          description: Optional goods filter used before category grouping.
+          description: Optional goods filter applied before grouping; it can be combined with every groupBy value. Resolve the ID from /external/v1/goods. If that endpoint returns 403, an administrator must grant goods.read to the existing API key; callers must not infer goods identity from sales results.
         - name: page
           in: query
           schema: { type: integer, minimum: 1, default: 1 }
@@ -220,6 +277,13 @@ paths:
         '403': { description: API key lacks goods.sales.read scope }
         '422': { description: Invalid dates, range longer than 366 days, or unsupported groupBy }
         '429': { description: Source or API key rate limit exceeded }
+      x-query-examples:
+        goods-by-platform:
+          summary: Read one goods item's actual sales by operating platform
+          value: { dateFrom: '2026-08-01', dateTo: '2026-08-31', goodsId: 'SU-EXAMPLE', groupBy: platform }
+        goods-by-shop:
+          summary: Read one goods item's actual sales by concrete shop
+          value: { dateFrom: '2026-08-01', dateTo: '2026-08-31', goodsId: 'SU-EXAMPLE', groupBy: shop }
   /ai/status:
     get:
       summary: Read whether backend-only AI analysis is configured

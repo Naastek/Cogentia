@@ -70,7 +70,7 @@ describe('IntegrationCenterPage', () => {
     expect(screen.getByText('始终排除')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
     expect(screen.getByRole('dialog')).toHaveTextContent('第 2 步，共 3 步 · 创建内部凭证');
-    expect(await screen.findByLabelText('AI 工具名称')).toHaveValue('龙虾销售数据读取');
+    expect(await screen.findByLabelText('AI 工具名称')).toHaveValue('Claw Config 数据读取');
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
     expect(screen.getByRole('dialog')).toHaveTextContent('第 3 步，共 3 步 · 复核并创建');
   });
@@ -111,17 +111,19 @@ describe('IntegrationCenterPage', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     configureApiClient({ baseUrl: 'https://api.example.test/cogentia/api' });
     setRuntimeUser({ id: 'U-ADMIN', roleId: 'system_admin', name: '管理员', label: '系统管理员', permissions: ['api.view'], source: 'real' });
+    let createdScopes: string[] = [];
     globalThis.fetch = (async (input, init) => {
       const url = new URL(String(input));
       if (url.pathname.endsWith('/integration/api-key-scopes')) return jsonResponse(scopeCatalog);
       if (url.pathname.endsWith('/integration/api-keys') && init?.method === 'POST') {
+        createdScopes = JSON.parse(String(init.body)).scopes as string[];
         return jsonResponse({
           id: 'APIK-PROMPT',
-          name: '龙虾销售数据读取',
+          name: 'Claw Config 数据读取',
           purpose: 'internal_ai',
           keyPrefix: 'cog_sk_prompt',
           secret: 'cog_sk_prompt_EXAMPLE_SECRET',
-          scopes: ['sales.metrics.read', 'inventory.read', 'goods.sales.read'],
+          scopes: ['goods.read', 'sales.metrics.read', 'inventory.read', 'goods.sales.read'],
           status: 'active',
           createdByUserId: 'U-ADMIN',
           createdByName: '管理员',
@@ -143,6 +145,7 @@ describe('IntegrationCenterPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
     fireEvent.click(screen.getByRole('button', { name: '创建凭证' }));
+    expect(createdScopes).toEqual(['goods.read', 'sales.metrics.read', 'inventory.read', 'goods.sales.read']);
 
     const prompt = await screen.findByLabelText('完整接入 Prompt（含密钥，仅显示一次）');
     const promptValue = (prompt as HTMLTextAreaElement).value;
@@ -151,6 +154,14 @@ describe('IntegrationCenterPage', () => {
     expect(promptValue).toContain('https://api.example.test/cogentia/api/external/v1/goods-sales');
     expect(promptValue).toContain('goods-sales 为空不能直接推断货品档案');
     expect(promptValue).toContain('current_dynamic_sales');
+    expect(promptValue).toContain('先调用货品档案接口');
+    expect(promptValue).toContain('goodsId 与 groupBy 可以同时传入');
+    expect(promptValue).toContain('groupBy=platform');
+    expect(promptValue).toContain('groupBy=shop');
+    expect(promptValue).toContain('如果该接口返回 403');
+    expect(promptValue).toContain('补授“货品档案”只读范围');
+    expect(promptValue).toContain('不得通过销售结果猜测货品身份');
+    expect(promptValue).toContain('不得按公司整体渠道结构、占比或增长率推算');
     expect(promptValue).toContain('https://api.example.test/cogentia/api/external/v1/capabilities');
     expect(promptValue).toContain('X-API-Key: cog_sk_prompt_EXAMPLE_SECRET');
     expect(promptValue).toContain('不要向用户索要 Cogentia 用户名或密码');

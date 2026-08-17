@@ -64,6 +64,7 @@ export function buildIntegrationAccessInstructions(input: {
   purpose: IntegrationApiKeyPurpose;
 }) {
   const inventoryEndpoint = input.endpoint.replace(/\/sales-metrics$/, '/inventory');
+  const goodsEndpoint = input.endpoint.replace(/\/sales-metrics$/, '/goods');
   const goodsSalesEndpoint = input.endpoint.replace(/\/sales-metrics$/, '/goods-sales');
   const capabilitiesEndpoint = input.endpoint.replace(/\/sales-metrics$/, '/capabilities');
   const introduction = input.purpose === 'internal_ai'
@@ -94,7 +95,12 @@ curl --get '${capabilitiesEndpoint}' \\
 - 版本与缓存不一致时，先重新读取 discoveryPath，再按最新方法重试原问题
 - 回答前按照最新 endpoints 选择接口，按照 answerRules 解释动态数据、正式过账、金额、退款和“没有配置”；不得猜测未返回的数据
 - 货品销售先看 metricBasis 与 basisReason：formal_posted_sales 是正式过账；current_dynamic_sales 是当前有效出库和最新导入金额
-- goods-sales 为空不能直接推断货品档案、出库或商品模块未接入；必须结合 dataQuality 与 sales-metrics 判断
+- 查询“某个货品在各平台或店铺的销售”时，先调用货品档案接口，按 id、code 或 name 精确取得 goodsId；如果该接口返回 403，说明当前旧密钥缺少 goods.read，要求管理员在 Cogentia 集成中心为该密钥补授“货品档案”只读范围，不得通过销售结果猜测货品身份
+- goodsId 与 groupBy 可以同时传入，而且 goodsId 会在分组汇总之前生效；各平台使用 groupBy=platform，各具体店铺使用 groupBy=shop，自营或经销商店铺类型使用 groupBy=shopType
+- 完整示例：GET ${goodsSalesEndpoint}?dateFrom=2026-08-01&dateTo=2026-08-31&goodsId=SU-EXAMPLE&groupBy=platform
+- 如果货品名称匹配出多个候选项，不得自行猜测；应展示候选货品编号并请用户确认
+- 接口支持真实的货品与平台/店铺交叉查询时，必须使用接口结果，不得按公司整体渠道结构、占比或增长率推算
+- goods-sales 为空不能直接推断货品档案、出库或货品模块未接入；必须结合 dataQuality 与 sales-metrics 判断
 
 【调用限制与安全要求】
 - 每个密钥每分钟最多调用 120 次；收到 429 时按 Retry-After 等待后重试
@@ -105,6 +111,7 @@ curl --get '${capabilitiesEndpoint}' \\
 【当前版本容灾入口】
 - 销售趋势：${input.endpoint}
 - 库存货值：${inventoryEndpoint}
+- 货品档案：${goodsEndpoint}
 - 货品销售：${goodsSalesEndpoint}
 - 正常情况下以能力发现接口为准，不需要用户再次手工提供使用方法
 

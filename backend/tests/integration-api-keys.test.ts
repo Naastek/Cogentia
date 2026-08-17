@@ -92,11 +92,11 @@ describe('integration API keys and external sales metrics', () => {
     const created = await request(app)
       .post('/api/integration/api-keys')
       .set('Authorization', `Bearer ${admin}`)
-      .send({ name: '龙虾销售读取', expiresInDays: 30, purpose: 'internal_ai' })
+      .send({ name: 'Claw Config 销售读取', expiresInDays: 30, purpose: 'internal_ai' })
       .expect(201);
 
     expect(created.body.data).toMatchObject({
-      name: '龙虾销售读取',
+      name: 'Claw Config 销售读取',
       purpose: 'internal_ai',
       scopes: ['sales.metrics.read', 'inventory.read', 'goods.sales.read'],
       status: 'active'
@@ -139,7 +139,7 @@ describe('integration API keys and external sales metrics', () => {
     const logs = await request(app).get('/api/integration/api-access-logs').set('Authorization', `Bearer ${admin}`).expect(200);
     expect(logs.body.data).toEqual([
       expect.objectContaining({
-        keyName: '龙虾销售读取',
+        keyName: 'Claw Config 销售读取',
         method: 'GET',
         path: '/api/external/v1/sales-metrics',
         statusCode: 200
@@ -158,9 +158,22 @@ describe('integration API keys and external sales metrics', () => {
       .expect(201);
     const secret = created.body.data.secret as string;
 
+    await request(app).get('/api/external/v1/goods').set('X-API-Key', secret).expect(403)
+      .expect((response) => expect(response.body.error.code).toBe('API_KEY_SCOPE_FORBIDDEN'));
+    const upgradedScopes = await request(app)
+      .patch(`/api/integration/api-keys/${created.body.data.id}/scopes`)
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ scopes: ['goods.read', 'sales.metrics.read', 'inventory.read', 'goods.sales.read'] })
+      .expect(200);
+    expect(upgradedScopes.body.data.scopes).toEqual(['goods.read', 'sales.metrics.read', 'inventory.read', 'goods.sales.read']);
+    await request(app).get('/api/external/v1/goods').set('X-API-Key', secret).expect(200)
+      .expect((response) => expect(response.body.data.rows).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: 'SU-EXT', code: 'SKU-EXT', name: '接口货品' })
+      ])));
+
     const inventory = await request(app).get('/api/external/v1/inventory?warehouseId=WH-EXT')
       .set('X-API-Key', secret).expect(200);
-    expect(inventory.body.meta.apiContract).toEqual({ version: '2026-08-13.3', discoveryPath: '/api/external/v1/capabilities' });
+    expect(inventory.body.meta.apiContract).toEqual({ version: '2026-08-17.1', discoveryPath: '/api/external/v1/capabilities' });
     expect(inventory.body.data.summary).toMatchObject({
       rowCount: 3,
       totalQuantity: 9,
@@ -202,6 +215,15 @@ describe('integration API keys and external sales metrics', () => {
       .get('/api/external/v1/goods-sales?dateFrom=2026-08-01&dateTo=2026-08-31&groupBy=warehouse&goodsId=SU-EXT')
       .set('X-API-Key', secret).expect(200);
     expect(byWarehouse.body.data.rows[0]).toMatchObject({ id: 'WH-EXT', name: '外部接口仓', netQuantity: 2, netSalesCents: 12000 });
+    const byPlatformForGoods = await request(app)
+      .get('/api/external/v1/goods-sales?dateFrom=2026-08-01&dateTo=2026-08-31&goodsId=SU-EXT&groupBy=platform')
+      .set('X-API-Key', secret).expect(200);
+    expect(byPlatformForGoods.body.data).toMatchObject({
+      metricBasis: 'formal_posted_sales',
+      goodsId: 'SU-EXT',
+      groupBy: 'platform',
+      rows: [{ id: '天猫', name: '天猫', netQuantity: 2, netSalesCents: 12000 }]
+    });
 
     const currentDynamic = await request(app)
       .get('/api/external/v1/goods-sales?dateFrom=2026-08-02&dateTo=2026-08-02&groupBy=goods')
@@ -244,14 +266,36 @@ describe('integration API keys and external sales metrics', () => {
 
     const capabilities = await request(app).get('/api/external/v1/capabilities').set('X-API-Key', secret).expect(200);
     expect(capabilities.body.data).toMatchObject({
-      contractVersion: '2026-08-13.3',
+      contractVersion: '2026-08-17.1',
       endpoints: expect.arrayContaining([
         expect.objectContaining({ path: '/api/external/v1/inventory', requiredScope: 'inventory.read' }),
         expect.objectContaining({
           path: '/api/external/v1/goods-sales',
           requiredScope: 'goods.sales.read',
+          groupBy: expect.objectContaining({
+            default: 'goods',
+            values: ['goods', 'platform', 'shop', 'shopType', 'warehouse']
+          }),
+          filters: {
+            goodsId: expect.objectContaining({
+              lookupPath: '/api/external/v1/goods',
+              missingScopeAction: expect.stringContaining('补授 goods.read'),
+              appliedBeforeGrouping: true,
+              combinableWith: ['groupBy']
+            })
+          },
+          examples: expect.arrayContaining([
+            expect.objectContaining({
+              question: '某个货品在各平台的销售',
+              query: expect.objectContaining({ goodsId: 'SU-EXAMPLE', groupBy: 'platform' })
+            })
+          ]),
           dataSelection: expect.stringContaining('当前有效出库数量')
         })
+      ]),
+      answerRules: expect.arrayContaining([
+        expect.stringContaining('不得按公司整体渠道结构'),
+        expect.stringContaining('补授 goods.read')
       ])
     });
 

@@ -256,7 +256,7 @@ note: "第一批 14 个关键页面契约。每页严格按统一模板。Codex 
 
 ## 13. API Key 管理页
 
-- **页面目标**：为外部应用（如"龙虾"）创建受限只读 API Key，管理 Scope，审计调用日志。
+- **页面目标**：为外部应用（如 Claw Config）创建受限只读 API Key，管理 Scope，审计调用日志。
 - **主要用户**：系统管理员、零售总监（授权）。
 - **核心数据对象**：api_keys、api_access_logs、users、scopes。
 - **页面结构**：PageHeader → KPI 区 → Tabs（API Key 列表 / Scope 管理 / 调用日志）→ DataTable。

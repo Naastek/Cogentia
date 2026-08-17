@@ -117,7 +117,7 @@ status: "已确认 / Updated"
 |---|---|---|
 | API Key 管理 | `/integration/api-keys` | Tab：API Key 列表 / Scope 管理 / 调用日志 |
 | 导入模板管理 | `/integration/import-templates` | 各平台导入字段模板 |
-| 外部系统映射 | `/integration/connectors` | 平台/仓库/OA/龙虾等外部系统配置（含原 platform-admin 店铺映射，C5） |
+| 外部系统映射 | `/integration/connectors` | 平台/仓库/OA/Claw Config 等外部系统配置（含原 platform-admin 店铺映射，C5） |
 | 导出记录 | `/integration/export-logs` | 所有 Excel 导出审计 |
 | Webhook 预留 | — | 预埋不显形 |
 
