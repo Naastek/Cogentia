@@ -16,6 +16,7 @@ import {
   DateText,
   DetailDrawer,
   DropdownMenu,
+  EChart,
   EmptyState,
   ErrorState,
   FeedbackNotice,
@@ -39,7 +40,7 @@ import {
   VersionTimeline,
   writePermissionDisabledReason
 } from '@ds';
-import type { Column, DataTableRowActivationEvent, SortState, VersionNode } from '@ds';
+import type { ChartTheme, Column, DataTableRowActivationEvent, SortState, VersionNode } from '@ds';
 import { beginAppOperation } from '../../app/feedbackAdapter';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import { hasAnyPermission, usePermission } from '@lib/permission';
@@ -6576,25 +6577,52 @@ function InventoryTab({ canView, rows }: { canView: boolean; rows: ProductInvent
 }
 
 function SalesTrendChart({ points }: { points: ProductSalesTrendPoint[] }) {
-  const maxQuantity = Math.max(...points.map((point) => point.quantity), 1);
+  const option = useMemo(() => (theme: ChartTheme) => ({
+    aria: { description: '产品月度销售趋势，柱形表示销量，折线表示净销售额。', enabled: true },
+    grid: { bottom: 32, left: 16, outerBoundsContain: 'axisLabel', outerBoundsMode: 'same', right: 68, top: 34 },
+    legend: { data: ['销量', '净销售额'], textStyle: { color: theme.textMuted, fontFamily: theme.fontFamily }, top: 0 },
+    tooltip: {
+      backgroundColor: theme.surface,
+      borderColor: theme.border,
+      textStyle: { color: theme.text, fontFamily: theme.fontFamily },
+      trigger: 'axis'
+    },
+    xAxis: { axisLabel: { color: theme.textMuted, hideOverlap: true }, axisLine: { lineStyle: { color: theme.border } }, axisTick: { show: false }, data: points.map((point) => point.month), type: 'category' },
+    yAxis: [
+      { axisLabel: { color: theme.textMuted, formatter: (value: number) => value.toLocaleString('zh-CN') }, axisLine: { show: false }, name: '件', splitLine: { lineStyle: { color: theme.border } }, type: 'value' },
+      { axisLabel: { color: theme.textMuted, formatter: (value: number) => `¥${value.toLocaleString('zh-CN')}` }, axisLine: { show: false }, name: '净销售额', position: 'right', splitLine: { show: false }, type: 'value' }
+    ],
+    series: [
+      {
+        barMaxWidth: 28,
+        data: points.map((point) => point.quantity),
+        itemStyle: { borderRadius: [4, 4, 0, 0], color: theme.brand },
+        label: { color: theme.textMuted, formatter: ({ dataIndex, value }: { dataIndex: number; value: number }) => dataIndex === points.length - 1 ? `${value.toLocaleString('zh-CN')} 件` : '', position: 'top', show: true },
+        name: '销量',
+        tooltip: { valueFormatter: (value: number) => `${Number(value).toLocaleString('zh-CN')} 件` },
+        type: 'bar'
+      },
+      {
+        data: points.map((point) => point.netSales),
+        endLabel: { color: theme.palette[6], formatter: ({ value }: { value: number }) => `¥${Number(value).toLocaleString('zh-CN')}`, show: true },
+        itemStyle: { color: theme.palette[6] },
+        lineStyle: { color: theme.palette[6], width: 2.5 },
+        name: '净销售额',
+        showSymbol: points.length <= 12,
+        smooth: 0.18,
+        tooltip: { valueFormatter: (value: number) => `¥${Number(value).toLocaleString('zh-CN')}` },
+        type: 'line',
+        yAxisIndex: 1
+      }
+    ]
+  }), [points]);
 
   if (points.length === 0) {
     return <EmptyState title="暂无销售趋势" />;
   }
 
   return (
-    <div className="product-detail__chart" aria-label="销售趋势占位图">
-      {points.map((point) => (
-        <div className="product-detail__trend-point" key={point.month}>
-          <div className="product-detail__trend-bar" style={{ height: `${Math.max(8, (point.quantity / maxQuantity) * 100)}%` }} />
-          <div className="product-detail__trend-label">
-            <strong>{point.month}</strong>
-            <QuantityText value={point.quantity} unit="件" />
-            <MoneyText abbreviate value={point.netSales} />
-          </div>
-        </div>
-      ))}
-    </div>
+    <EChart ariaLabel="产品月度销量与净销售额趋势图" className="product-detail__chart" height={340} option={option} />
   );
 }
 

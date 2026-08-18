@@ -5,7 +5,8 @@ import type { StagingDatabase } from '../db/connection.js';
 import { outboundAmountGroupId, outboundPackageIdentity } from './outboundAmountIdentity.js';
 import { WorkflowError } from './trialWorkflows.js';
 
-export type OutboundReconciliationAmountRule = 'keep_source' | 'negate_source' | 'zero' | 'manual';
+export type OutboundReconciliationAmountRule = 'keep_source' | 'manual_actual' | 'manual_refund' | 'zero' | 'negate_source' | 'manual';
+type ConfigurableAmountRule = Exclude<OutboundReconciliationAmountRule, 'negate_source' | 'manual'>;
 
 type RemarkOptionRow = {
     id: string;
@@ -51,7 +52,12 @@ function normalizeLabel(value: string) {
 }
 
 function isAmountRule(value: unknown): value is OutboundReconciliationAmountRule {
-    return value === 'keep_source' || value === 'negate_source' || value === 'zero' || value === 'manual';
+    return value === 'keep_source' || value === 'manual_actual' || value === 'manual_refund'
+        || value === 'zero' || value === 'negate_source' || value === 'manual';
+}
+
+function isConfigurableAmountRule(value: unknown): value is ConfigurableAmountRule {
+    return value === 'keep_source' || value === 'manual_actual' || value === 'manual_refund' || value === 'zero';
 }
 
 function amountRule(value: unknown) {
@@ -163,13 +169,23 @@ function calculatedAmount(rule: OutboundReconciliationAmountRule, allocation: nu
     return allocation;
 }
 
-function resolvedAmount(rule: OutboundReconciliationAmountRule, allocation: number, input: unknown, allowOverride: boolean) {
-    const submitted = safeCents(input, '对账金额', rule === 'manual');
+function isManualInputRule(rule: OutboundReconciliationAmountRule) {
+    return rule === 'manual_actual' || rule === 'manual_refund' || rule === 'manual';
+}
+
+function resolvedAmount(rule: OutboundReconciliationAmountRule, allocation: number, input: unknown) {
+    const label = rule === 'manual_refund' ? '退款金额' : rule === 'manual_actual' ? '实际收款金额' : '对账金额';
+    const submitted = safeCents(input, label, isManualInputRule(rule));
     const automatic = calculatedAmount(rule, allocation);
-    if (rule === 'manual') return { amount: submitted!, manual: true };
-    if (submitted === undefined || submitted === automatic) return { amount: automatic, manual: false };
-    if (!allowOverride) fail(422, 'OUTBOUND_RECONCILIATION_OVERRIDE_NOT_ALLOWED', '当前对账项目不允许修改自动计算金额。');
-    return { amount: submitted, manual: true };
+    if (rule === 'manual_refund') {
+        if (submitted! < 0 || submitted! > allocation) fail(422, 'OUTBOUND_RECONCILIATION_REFUND_AMOUNT_INVALID', '退款金额必须在 0 元与当前分配金额之间。');
+        return { amount: allocation - submitted!, inputAmount: submitted!, manual: true };
+    }
+    if (rule === 'manual_actual' || rule === 'manual') {
+        if (submitted! < 0 || submitted! > allocation) fail(422, 'OUTBOUND_RECONCILIATION_ACTUAL_AMOUNT_INVALID', '实际收款金额必须在 0 元与当前分配金额之间。');
+        return { amount: submitted!, inputAmount: submitted!, manual: true };
+    }
+    return { amount: automatic, inputAmount: undefined, manual: false };
 }
 
 function optionRecord(row: RemarkOptionRow) {
@@ -207,9 +223,9 @@ export async function createOutboundRemarkOption(db: StagingDatabase, input: Rec
     if (label.length > 40) fail(422, 'OUTBOUND_REMARK_OPTION_LABEL_TOO_LONG', '备注选项不能超过 40 个字符。');
     const normalizedLabel = normalizeLabel(label);
     const ruleInput = input.amountRule ?? input.amount_rule ?? 'keep_source';
-    if (!isAmountRule(ruleInput)) fail(422, 'OUTBOUND_REMARK_OPTION_AMOUNT_RULE_INVALID', '请选择有效的金额规则。');
+    if (!isConfigurableAmountRule(ruleInput)) fail(422, 'OUTBOUND_REMARK_OPTION_AMOUNT_RULE_INVALID', '请选择有效的金额处理方式。');
     const rule = ruleInput;
-    const allowAmountOverride = booleanValue(input.allowAmountOverride ?? input.allow_amount_override);
+    const allowAmountOverride = false;
     return await db.transaction(async () => {
         await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`outbound-remark-option:${normalizedLabel}`]);
         const existing = await db.database.prepare(`SELECT id, label, amount_rule, allow_amount_override, created_by, created_at, updated_at
@@ -237,8 +253,8 @@ export async function updateOutboundRemarkOption(db: StagingDatabase, optionIdVa
     if (label.length > 40) fail(422, 'OUTBOUND_REMARK_OPTION_LABEL_TOO_LONG', '对账项目名称不能超过 40 个字符。');
     const normalizedLabel = normalizeLabel(label);
     const ruleInput = input.amountRule ?? input.amount_rule;
-    if (!isAmountRule(ruleInput)) fail(422, 'OUTBOUND_REMARK_OPTION_AMOUNT_RULE_INVALID', '请选择有效的金额规则。');
-    const allowAmountOverride = booleanValue(input.allowAmountOverride ?? input.allow_amount_override);
+    if (!isConfigurableAmountRule(ruleInput)) fail(422, 'OUTBOUND_REMARK_OPTION_AMOUNT_RULE_INVALID', '请选择有效的金额处理方式。');
+    const allowAmountOverride = false;
     const confirmActiveDraftRecalculation = booleanValue(input.confirmActiveDraftRecalculation ?? input.confirm_active_draft_recalculation);
     return await db.transaction(async () => {
         await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`outbound-remark-option:${normalizedLabel}`]);
@@ -296,7 +312,7 @@ export async function updateOutboundRemarkOption(db: StagingDatabase, optionIdVa
               amount_rule_snapshot = CASE WHEN remark.amount_is_manual THEN remark.amount_rule_snapshot ELSE ?::text END,
               reconciled_amount_cents = CASE
                 WHEN remark.amount_is_manual THEN remark.reconciled_amount_cents
-                WHEN ?::text = 'manual' THEN NULL
+                WHEN ?::text IN ('manual', 'manual_actual', 'manual_refund') THEN NULL
                 WHEN ?::text = 'negate_source' THEN -ABS(remark.imported_allocation_cents)
                 WHEN ?::text = 'zero' THEN 0
                 ELSE remark.imported_allocation_cents
@@ -307,7 +323,7 @@ export async function updateOutboundRemarkOption(db: StagingDatabase, optionIdVa
                 'amountRule', CASE WHEN remark.amount_is_manual THEN remark.amount_rule_snapshot ELSE ?::text END,
                 'reconciledAmountCents', CASE
                   WHEN remark.amount_is_manual THEN remark.reconciled_amount_cents
-                  WHEN ?::text = 'manual' THEN NULL
+                  WHEN ?::text IN ('manual', 'manual_actual', 'manual_refund') THEN NULL
                   WHEN ?::text = 'negate_source' THEN -ABS(remark.imported_allocation_cents)
                   WHEN ?::text = 'zero' THEN 0
                   ELSE remark.imported_allocation_cents
@@ -398,7 +414,9 @@ export async function saveOutboundLineRemark(
         }
         const group = await loadAmountGroup(db, line, true);
         const allocation = allocationsForGroup(group).get(line.id) ?? 0;
-        const resolved = resolvedAmount(rule, allocation, input.reconciledAmountCents ?? input.reconciled_amount_cents, Boolean(option?.allow_amount_override));
+        const amountInput = input.amountInputCents ?? input.amount_input_cents
+            ?? (rule === 'manual' ? input.reconciledAmountCents ?? input.reconciled_amount_cents : undefined);
+        const resolved = resolvedAmount(rule, allocation, amountInput);
         await db.database.prepare(`INSERT INTO outbound_line_remarks
           (line_id, option_id, option_label_snapshot, amount_rule_snapshot, imported_allocation_cents,
            reconciled_amount_cents, amount_is_manual, updated_by, updated_at, data_json)
@@ -410,7 +428,7 @@ export async function saveOutboundLineRemark(
             updated_by = excluded.updated_by,
             updated_at = CURRENT_TIMESTAMP, data_json = excluded.data_json`).run(
             line.id, option?.id ?? null, label, rule, allocation, resolved.amount, resolved.manual,
-            operator, JSON.stringify({ optionId: option?.id ?? null, label, amountRule: rule, reconciledAmountCents: resolved.amount, amountIsManual: resolved.manual })
+            operator, JSON.stringify({ optionId: option?.id ?? null, label, amountRule: rule, amountInputCents: resolved.inputAmount, reconciledAmountCents: resolved.amount, amountIsManual: resolved.manual })
         );
         await insertAuditLog(db, operator, '更新出库行备注', `出库行 ${line.id}`, {
             lineId: line.id,
@@ -431,6 +449,7 @@ export async function saveOutboundLineRemark(
             remarkLabel: label,
             amountRule: rule,
             importedAllocationCents: allocation,
+            amountInputCents: resolved.inputAmount,
             reconciledAmountCents: resolved.amount,
             reconciliationDifferenceCents: resolved.amount - allocation,
             amountIsManual: resolved.manual,
@@ -469,7 +488,13 @@ export async function saveOutboundAmountAllocations(db: StagingDatabase, groupId
             const rule = amountRule(row.amount_rule_snapshot);
             const currentReconciled = Number.isSafeInteger(row.reconciled_amount_cents) ? Number(row.reconciled_amount_cents) : undefined;
             const manual = Boolean(row.amount_is_manual);
-            const reconciled = manual && currentReconciled !== undefined ? currentReconciled : calculatedAmount(rule, allocation);
+            const previousAllocation = Number.isSafeInteger(row.imported_allocation_cents) ? Number(row.imported_allocation_cents) : allocation;
+            const manualInput = rule === 'manual_refund' && manual && currentReconciled !== undefined
+                ? previousAllocation - currentReconciled
+                : (rule === 'manual_actual' || rule === 'manual') && manual ? currentReconciled : undefined;
+            const reconciled = manualInput !== undefined
+                ? resolvedAmount(rule, allocation, manualInput).amount
+                : manual && currentReconciled !== undefined ? currentReconciled : calculatedAmount(rule, allocation);
             await db.database.prepare(`INSERT INTO outbound_line_remarks
               (line_id, option_id, option_label_snapshot, amount_rule_snapshot, imported_allocation_cents,
                allocation_is_explicit, reconciled_amount_cents, amount_is_manual, updated_by, updated_at, data_json)

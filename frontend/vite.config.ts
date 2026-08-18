@@ -19,6 +19,9 @@ export default defineConfig({
             if (id.includes('/read-excel-file/') || id.includes('/write-excel-file/')) {
               return 'spreadsheet';
             }
+            if (id.includes('/echarts/') || id.includes('/zrender/')) {
+              return 'charts';
+            }
             return 'vendor';
           }
           if (id.includes('/src/features/product/SalesUnitFormControl')) {

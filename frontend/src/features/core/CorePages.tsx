@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { Ban, BrainCircuit, Braces, CheckCircle2, ChevronLeft, ChevronRight, CirclePlus, Copy, Eye, KeyRound, Laptop, Moon, MoreHorizontal, PencilLine, RefreshCw, ShieldCheck, Sun, Trash2, UserCircle, UsersRound } from 'lucide-react';
-import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
   AppShell,
   ActionGroup,
@@ -12,6 +11,7 @@ import {
   DateText,
   DetailDrawer,
   DropdownMenu,
+  EChart,
   EmptyState,
   ErrorState,
   FeedbackNotice,
@@ -32,7 +32,7 @@ import {
   writePermissionDisabledReason
 } from '@ds';
 import { PermissionMatrix, RegionMap, useProvideAiInsightsContext, type AccessProfile } from '@bc';
-import type { Column, SortState } from '@ds';
+import type { ChartTheme, Column, SortState } from '@ds';
 import { getRuntimeUser, hasAnyPermission, setRuntimeUser, usePermission, type RuntimeUser } from '@lib/permission';
 import { useMonthCloseLock } from '@lib/month-close';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
@@ -865,7 +865,6 @@ const dashboardTrendColors = [
   'var(--chart-waterfall-subtotal)',
   'var(--color-status-success-dot)'
 ];
-const dashboardTrendDashPatterns = [undefined, '8 4', '3 3', '10 3 2 3', '1 4'];
 
 function dashboardDate(value: Date) {
   return new Date(value.getTime() - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
@@ -984,6 +983,42 @@ function DashboardSalesTrend({ hiddenSeriesIds, onToggleSeries, options, results
   const visibleResults = results.filter((result) => result.rows.length > 0 && !hiddenSeriesIds.includes(result.config.id));
   const hasMoney = visibleResults.some((result) => dashboardTrendMetric(result.config.metric).unit === 'money');
   const hasQuantity = visibleResults.some((result) => dashboardTrendMetric(result.config.metric).unit === 'quantity');
+  const chartOption = useMemo(() => (theme: ChartTheme) => ({
+    aria: { description: `销售趋势折线图，共 ${chartRows.length} 个日期点、${visibleResults.length} 条可见折线。`, enabled: true },
+    dataZoom: chartRows.length > 31 ? [{ end: 100, start: Math.max(0, 100 - (31 / chartRows.length) * 100), type: 'inside' }, { bottom: 4, height: 18, type: 'slider' }] : undefined,
+    grid: { bottom: chartRows.length > 31 ? 54 : 30, left: 12, outerBoundsContain: 'axisLabel', outerBoundsMode: 'same', right: 156, top: 28 },
+    series: visibleResults.map((result) => {
+      const seriesIndex = results.findIndex((candidate) => candidate.config.id === result.config.id);
+      const color = dashboardTrendColors[seriesIndex];
+      return {
+        data: chartRows.map((row) => row[result.config.id] ?? null),
+        emphasis: { focus: 'series' },
+        endLabel: { color, formatter: dashboardTrendSeriesLabel(result.config, options), show: true },
+        itemStyle: { color },
+        labelLayout: { hideOverlap: true, moveOverlap: 'shiftY' },
+        lineStyle: { color, type: seriesIndex % 3 === 1 ? 'dashed' : seriesIndex % 3 === 2 ? 'dotted' : 'solid', width: seriesIndex === 0 ? 3 : 2 },
+        name: dashboardTrendSeriesLabel(result.config, options),
+        showSymbol: chartRows.length <= 7,
+        smooth: 0.18,
+        symbolSize: 6,
+        tooltip: { valueFormatter: (value: number) => dashboardTrendValue(Number(value), result.config.metric) },
+        type: 'line',
+        yAxisIndex: dashboardTrendMetric(result.config.metric).unit === 'quantity' && hasMoney ? 1 : 0
+      };
+    }),
+    tooltip: {
+      backgroundColor: theme.surface,
+      borderColor: theme.border,
+      order: 'valueDesc',
+      textStyle: { color: theme.text, fontFamily: theme.fontFamily },
+      trigger: 'axis'
+    },
+    xAxis: { axisLabel: { color: theme.textMuted, formatter: formatDashboardTrendDate, hideOverlap: true }, axisLine: { lineStyle: { color: theme.border } }, axisTick: { show: false }, data: chartRows.map((row) => row.period), type: 'category' },
+    yAxis: [
+      ...(hasMoney ? [{ axisLabel: { color: theme.textMuted, formatter: (value: number) => formatDashboardTrendAxisMoney(Number(value)) }, axisLine: { show: false }, name: '销售额', splitLine: { lineStyle: { color: theme.border } }, type: 'value' }] : []),
+      ...(hasQuantity ? [{ axisLabel: { color: theme.textMuted, formatter: (value: number) => Number(value).toLocaleString('zh-CN') }, axisLine: { show: false }, name: '销量', position: hasMoney ? 'right' : 'left', splitLine: { lineStyle: { color: theme.border } }, type: 'value' }] : [])
+    ]
+  }), [chartRows, hasMoney, hasQuantity, options, results, visibleResults]);
   return (
     <>
       <div aria-label="销售趋势图例" className="core-page__dashboard-trend-legend" role="group">
@@ -1000,25 +1035,7 @@ function DashboardSalesTrend({ hiddenSeriesIds, onToggleSeries, options, results
         data-series-count={visibleResults.length}
         role="group"
       >
-        <ResponsiveContainer debounce={120} height="100%" width="100%">
-          <LineChart data={chartRows} margin={{ bottom: 4, left: 8, right: 20, top: 12 }}>
-            <CartesianGrid stroke="var(--color-border-subtle)" vertical={false} />
-            <XAxis axisLine={false} dataKey="period" fontSize={12} tickFormatter={formatDashboardTrendDate} tickLine={false} />
-            {hasMoney ? <YAxis axisLine={false} fontSize={12} tickFormatter={(value) => formatDashboardTrendAxisMoney(Number(value))} tickLine={false} width={76} yAxisId="money" /> : null}
-            {hasQuantity ? <YAxis axisLine={false} fontSize={12} orientation="right" tickFormatter={(value) => Number(value).toLocaleString('zh-CN')} tickLine={false} width={58} yAxisId="quantity" /> : null}
-            <Tooltip
-              formatter={(value, name, item) => {
-                const result = results.find((candidate) => candidate.config.id === String(item.dataKey));
-                return [result ? dashboardTrendValue(Number(value), result.config.metric) : Number(value).toLocaleString('zh-CN'), name];
-              }}
-              labelFormatter={(label) => String(label)}
-            />
-            {visibleResults.map((result) => {
-              const seriesIndex = results.findIndex((candidate) => candidate.config.id === result.config.id);
-              return <Line activeDot={{ r: 4 }} dataKey={result.config.id} dot={chartRows.length <= 7} isAnimationActive={false} key={result.config.id} name={dashboardTrendSeriesLabel(result.config, options)} stroke={dashboardTrendColors[seriesIndex]} strokeDasharray={dashboardTrendDashPatterns[seriesIndex]} strokeWidth={seriesIndex === 0 ? 3 : 2} type="monotone" yAxisId={dashboardTrendMetric(result.config.metric).unit} />;
-            })}
-          </LineChart>
-        </ResponsiveContainer>
+        <EChart ariaLabel={`销售趋势折线图，共 ${chartRows.length} 个日期点、${visibleResults.length} 条可见折线`} height={360} option={chartOption} />
         {chartRows.length === 0 ? <div className="core-page__dashboard-trend-empty" role="status"><strong>当前周期暂无趋势数据</strong><span>请检查时间范围、数据指标和业务筛选条件。</span></div> : null}
         <ol aria-label="销售趋势明细" className="core-page__dashboard-trend-details">
           {chartRows.map((row) => <li key={row.period}>{row.period}：{visibleResults.map((result) => `${dashboardTrendSeriesLabel(result.config, options)} ${row[result.config.id] == null ? '无数据' : dashboardTrendValue(Number(row[result.config.id]), result.config.metric)}`).join('；')}</li>)}

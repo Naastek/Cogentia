@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronRight, MapPinned } from 'lucide-react';
-import { Button, DataTable, EmptyState, ErrorState, FeedbackNotice, KpiCard, LoadingState, MoneyText, SectionHeader, SegmentedControl } from '@ds';
-import type { Column } from '@ds';
+import { Button, DataTable, EChart, EmptyState, ErrorState, FeedbackNotice, KpiCard, LoadingState, MoneyText, SectionHeader, SegmentedControl } from '@ds';
+import type { ChartClickEvent, ChartTheme, Column } from '@ds';
 import { RegionMap } from '../../business-components';
 import { listOutboundDashboardRegions, type OutboundDashboardFilters, type OutboundRegionDashboard, type OutboundRegionGroup, type OutboundRegionLevel } from '../../api/services/outbound';
 import { RegionCorrectionDrawer } from './RegionCorrectionDrawer';
@@ -52,7 +52,41 @@ export function RegionAnalysisPanel({ canCorrect, canViewAmounts, filters, reloa
 
   const recognizedGroups = resource.data.groups.filter((group) => group.code !== '__unknown__');
   const ranking = useMemo(() => [...recognizedGroups].sort((a, b) => metricValue(b, metric) - metricValue(a, metric)).slice(0, 10), [recognizedGroups, metric]);
-  const maximum = Math.max(1, ...ranking.map((group) => metricValue(group, metric)));
+  const rankingOption = useMemo(() => (theme: ChartTheme) => ({
+    aria: { description: `地域 Top 10，按${metricLabel(metric)}从高到低排列。`, enabled: true },
+    grid: { bottom: 20, left: 12, outerBoundsContain: 'axisLabel', outerBoundsMode: 'same', right: 88, top: 12 },
+    tooltip: {
+      axisPointer: { type: 'shadow' },
+      backgroundColor: theme.surface,
+      borderColor: theme.border,
+      textStyle: { color: theme.text, fontFamily: theme.fontFamily },
+      valueFormatter: (value: number) => metric === 'amount' ? `¥${(value / 100).toLocaleString('zh-CN')}` : value.toLocaleString('zh-CN'),
+      trigger: 'axis'
+    },
+    xAxis: { axisLabel: { color: theme.textMuted }, axisLine: { lineStyle: { color: theme.border } }, splitLine: { lineStyle: { color: theme.border } }, type: 'value' },
+    yAxis: {
+      axisLabel: { color: theme.text, fontFamily: theme.fontFamily, width: 96, overflow: 'truncate' },
+      axisLine: { show: false },
+      axisTick: { show: false },
+      data: [...ranking].reverse().map((group) => group.name),
+      type: 'category'
+    },
+    series: [{
+      barMaxWidth: 22,
+      data: [...ranking].reverse().map((group) => ({ code: group.code, value: metricValue(group, metric) })),
+      emphasis: { itemStyle: { color: theme.palette[1] } },
+      itemStyle: { borderRadius: [0, 4, 4, 0], color: theme.palette[2] },
+      label: {
+        color: theme.textMuted,
+        formatter: ({ value }: { value: number }) => metric === 'amount' ? `¥${(value / 100).toLocaleString('zh-CN')}` : value.toLocaleString('zh-CN'),
+        fontFamily: theme.numericFontFamily,
+        position: 'right',
+        show: true
+      },
+      name: metricLabel(metric),
+      type: 'bar'
+    }]
+  }), [metric, ranking]);
   const matchTotal = resource.data.summary.recognizedRows + resource.data.summary.unknownRows;
   const matchRate = matchTotal ? resource.data.summary.recognizedRows / matchTotal : 0;
 
@@ -100,9 +134,11 @@ export function RegionAnalysisPanel({ canCorrect, canViewAmounts, filters, reloa
           </section>
           <section className="sales-volume__panel">
             <SectionHeader meta={`按${metricLabel(metric)}从高到低排列。`} title="地域 Top 10" />
-            <ol className="sales-region__ranking">
-              {ranking.map((group, index) => <li key={group.code}><span>{index + 1}</span><button disabled={!canDrill(current.level, group.code)} onClick={() => drill(group)} type="button"><strong>{group.name}</strong><i style={{ width: `${Math.max(3, metricValue(group, metric) / maximum * 100)}%` }} /></button><em>{metric === 'amount' ? <MoneyText value={metricValue(group, metric) / 100} /> : metricValue(group, metric).toLocaleString('zh-CN')}</em></li>)}
-            </ol>
+            <EChart ariaLabel={`地域 Top 10，按${metricLabel(metric)}排序`} className="sales-region__ranking-chart" height={360} onClick={(event: ChartClickEvent) => {
+              const code = typeof event.data === 'object' && event.data && 'code' in event.data ? String(event.data.code) : '';
+              const group = ranking.find((item) => item.code === code);
+              if (group && canDrill(current.level, group.code)) drill(group);
+            }} option={rankingOption} />
           </section>
         </div>
       )}

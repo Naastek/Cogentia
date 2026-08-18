@@ -4,7 +4,6 @@ import writeExcelFile from 'write-excel-file/browser';
 import {
   AppShell,
   Button,
-  Checkbox,
   ConfirmDialog,
   DateText,
   DetailDrawer,
@@ -37,6 +36,7 @@ import {
   type OutboundDashboardLine,
   type OutboundDashboardLineFilters,
   type OutboundRemarkOption,
+  type OutboundConfigurableReconciliationAmountRule,
   type OutboundReconciliationAmountRule,
   type OutboundReconciliationSummary
 } from '../../api/services/outbound';
@@ -58,12 +58,34 @@ const emptySummary: OutboundReconciliationSummary = {
   pendingOrderCount: 0,
   statisticsSource: 'draft'
 };
-const amountRuleOptions: Array<{ value: OutboundReconciliationAmountRule; label: string }> = [
-  { value: 'keep_source', label: '保持分配金额' },
-  { value: 'negate_source', label: '取分配金额负数' },
-  { value: 'zero', label: '金额归零' },
-  { value: 'manual', label: '必须手工填写' }
+const amountRuleOptions: Array<{ value: OutboundConfigurableReconciliationAmountRule; label: string }> = [
+  { value: 'keep_source', label: '使用导入金额（默认）' },
+  { value: 'manual_actual', label: '填写实际收款' },
+  { value: 'manual_refund', label: '填写退款金额' },
+  { value: 'zero', label: '金额归零' }
 ];
+
+const amountRuleHints: Record<OutboundReconciliationAmountRule, string> = {
+  keep_source: '不调整金额；普通订单使用导入金额，拆包订单使用分配到该行的金额。',
+  manual_actual: '逐笔填写最终实际收到的金额。',
+  manual_refund: '逐笔填写正数退款金额，系统会从该行的导入分配金额中扣减。',
+  zero: '该行对账金额自动归 0。',
+  negate_source: '旧规则：整笔金额记为负数。请改为新的金额处理方式。',
+  manual: '旧规则：逐笔填写最终对账金额。请改为“填写实际收款”或“填写退款金额”。'
+};
+
+function isConfigurableRule(rule: OutboundReconciliationAmountRule): rule is OutboundConfigurableReconciliationAmountRule {
+  return rule === 'keep_source' || rule === 'manual_actual' || rule === 'manual_refund' || rule === 'zero';
+}
+
+function isManualEntryRule(rule: OutboundReconciliationAmountRule) {
+  return rule === 'manual_actual' || rule === 'manual_refund' || rule === 'manual';
+}
+
+function settingsRuleOptions(rule: OutboundReconciliationAmountRule) {
+  if (isConfigurableRule(rule)) return amountRuleOptions;
+  return [{ value: rule, label: rule === 'negate_source' ? '旧规则：整额负数冲减（请更新）' : '旧规则：手动填写对账金额（请更新）' }, ...amountRuleOptions];
+}
 
 type LineDraft = {
   optionId: string;
@@ -83,6 +105,15 @@ function automaticAmount(rule: OutboundReconciliationAmountRule, allocationCents
 
 function moneyInput(cents: number | undefined) {
   return cents === undefined ? '' : (cents / 100).toFixed(2);
+}
+
+function rowAmountInput(row: OutboundDashboardLine) {
+  if (row.amountInputCents !== undefined) return row.amountInputCents;
+  if (row.amountRule === 'manual_refund' && row.reconciledAmountCents !== undefined) {
+    return (row.importedAllocationCents ?? 0) - row.reconciledAmountCents;
+  }
+  if (row.amountRule === 'manual') return row.reconciledAmountCents;
+  return row.reconciledAmountCents;
 }
 
 function parseMoneyInput(value: string, label: string) {
@@ -261,13 +292,13 @@ function ProjectSettingsDrawer({
   open: boolean;
   options: OutboundRemarkOption[];
 }) {
-  const [drafts, setDrafts] = useState<Record<string, { label: string; amountRule: OutboundReconciliationAmountRule; allowAmountOverride: boolean }>>({});
-  const [newProject, setNewProject] = useState({ label: '', amountRule: 'keep_source' as OutboundReconciliationAmountRule, allowAmountOverride: false });
+  const [drafts, setDrafts] = useState<Record<string, { label: string; amountRule: OutboundReconciliationAmountRule }>>({});
+  const [newProject, setNewProject] = useState({ label: '', amountRule: 'keep_source' as OutboundConfigurableReconciliationAmountRule });
   const [pendingId, setPendingId] = useState<string>();
   const [error, setError] = useState<string>();
   const [changeConfirmation, setChangeConfirmation] = useState<{
     optionId: string;
-    draft: { label: string; amountRule: OutboundReconciliationAmountRule; allowAmountOverride: boolean };
+    draft: { label: string; amountRule: OutboundConfigurableReconciliationAmountRule };
     automaticLineCount: number;
     manualLineCount: number;
   }>();
@@ -275,10 +306,14 @@ function ProjectSettingsDrawer({
   useEffect(() => {
     setDrafts(Object.fromEntries(options.map((option) => [option.id, {
       label: option.label,
-      amountRule: option.amountRule,
-      allowAmountOverride: option.allowAmountOverride
+      amountRule: option.amountRule
     }])));
   }, [options]);
+
+  function projectChanged(option: OutboundRemarkOption, draft: { label: string; amountRule: OutboundReconciliationAmountRule }) {
+    return draft.label.trim() !== option.label
+      || draft.amountRule !== option.amountRule;
+  }
 
   async function createProject() {
     if (!newProject.label.trim()) {
@@ -290,7 +325,7 @@ function ProjectSettingsDrawer({
     try {
       const response = await createOutboundRemarkOption({ ...newProject, label: newProject.label.trim() });
       onCreated(response.data);
-      setNewProject({ label: '', amountRule: 'keep_source', allowAmountOverride: false });
+      setNewProject({ label: '', amountRule: 'keep_source' });
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : '新增项目失败，请重试。');
     } finally {
@@ -304,17 +339,22 @@ function ProjectSettingsDrawer({
       setError('项目名称不能为空。');
       return;
     }
+    if (!isConfigurableRule(draft.amountRule)) {
+      setError('请选择新的金额处理方式后再保存。');
+      return;
+    }
+    const nextDraft = { label: draft.label.trim(), amountRule: draft.amountRule };
     setPendingId(optionId);
     setError(undefined);
     try {
-      const response = await updateOutboundRemarkOption(optionId, { ...draft, label: draft.label.trim() });
+      const response = await updateOutboundRemarkOption(optionId, nextDraft);
       onUpdated(response.data);
     } catch (failure) {
       if (failure instanceof ApiError && failure.code === 'OUTBOUND_RECONCILIATION_PROJECT_CHANGE_CONFIRMATION_REQUIRED') {
         const details = failure.details && typeof failure.details === 'object' ? failure.details as Record<string, unknown> : {};
         setChangeConfirmation({
           optionId,
-          draft: { ...draft, label: draft.label.trim() },
+          draft: nextDraft,
           automaticLineCount: Number(details.automatic_line_count) || 0,
           manualLineCount: Number(details.manual_line_count) || 0
         });
@@ -345,31 +385,37 @@ function ProjectSettingsDrawer({
   }
 
   return (
-    <DetailDrawer onClose={onClose} open={open} subtitle="所有项目都可以自定义规则；未锁账草稿随规则重算，人工金额保留，锁账月份冻结。" title="对账项目设置" width="lg">
+    <DetailDrawer onClose={onClose} open={open} subtitle="设置每个项目的对账金额如何生成。规则变更会重算未锁账草稿；手工金额和已锁账月份不受影响。" title="对账项目设置" width="lg">
       <div className="sales-reconciliation__settings">
         {error ? <FeedbackNotice title="项目设置未保存" tone="error">{error}</FeedbackNotice> : null}
         <section aria-labelledby="new-project-title" className="sales-reconciliation__settings-card">
           <h3 id="new-project-title">新增对账项目</h3>
           <div className="sales-reconciliation__settings-grid">
             <FormField label="项目名称"><Input aria-label="新项目名称" maxLength={40} onChange={(event) => setNewProject((current) => ({ ...current, label: event.target.value }))} value={newProject.label} /></FormField>
-            <FormField label="默认金额规则"><Select ariaLabel="新项目默认金额规则" onValueChange={(value) => setNewProject((current) => ({ ...current, amountRule: value as OutboundReconciliationAmountRule }))} options={amountRuleOptions} value={newProject.amountRule} /></FormField>
-            <Checkbox checked={newProject.allowAmountOverride} id="new-project-override" label="允许人工修改自动金额" onChange={(event) => setNewProject((current) => ({ ...current, allowAmountOverride: event.target.checked }))} />
+            <FormField label="金额处理方式"><Select ariaLabel="新项目金额处理方式" onValueChange={(value) => setNewProject((current) => ({ ...current, amountRule: value as OutboundConfigurableReconciliationAmountRule }))} options={amountRuleOptions} value={newProject.amountRule} /></FormField>
           </div>
-          <Button loading={pendingId === '__new__'} loadingLabel="正在新增" onClick={() => void createProject()}>新增项目</Button>
+          <p className="sales-reconciliation__settings-rule-hint">{amountRuleHints[newProject.amountRule]}</p>
+          <div className="sales-reconciliation__settings-actions">
+            <Button loading={pendingId === '__new__'} loadingLabel="正在新增" onClick={() => void createProject()}>新增项目</Button>
+          </div>
         </section>
         <section aria-labelledby="existing-project-title">
           <h3 id="existing-project-title">现有项目</h3>
           <div className="sales-reconciliation__settings-list">
             {options.map((option) => {
-              const draft = drafts[option.id] ?? { label: option.label, amountRule: option.amountRule, allowAmountOverride: option.allowAmountOverride };
+              const draft = drafts[option.id] ?? { label: option.label, amountRule: option.amountRule };
+              const changed = projectChanged(option, draft);
               return (
                 <article className="sales-reconciliation__settings-card" key={option.id}>
                   <div className="sales-reconciliation__settings-grid">
                     <FormField label="项目名称"><Input aria-label={`${option.label} 项目名称`} maxLength={40} onChange={(event) => setDrafts((current) => ({ ...current, [option.id]: { ...draft, label: event.target.value } }))} value={draft.label} /></FormField>
-                    <FormField label="默认金额规则"><Select ariaLabel={`${option.label} 默认金额规则`} onValueChange={(value) => setDrafts((current) => ({ ...current, [option.id]: { ...draft, amountRule: value as OutboundReconciliationAmountRule } }))} options={amountRuleOptions} value={draft.amountRule} /></FormField>
-                    <Checkbox checked={draft.allowAmountOverride} id={`project-override-${option.id}`} label="允许人工修改自动金额" onChange={(event) => setDrafts((current) => ({ ...current, [option.id]: { ...draft, allowAmountOverride: event.target.checked } }))} />
+                    <FormField label="金额处理方式"><Select ariaLabel={`${option.label} 金额处理方式`} onValueChange={(value) => setDrafts((current) => ({ ...current, [option.id]: { ...draft, amountRule: value as OutboundReconciliationAmountRule } }))} options={settingsRuleOptions(draft.amountRule)} value={draft.amountRule} /></FormField>
                   </div>
-                  <Button loading={pendingId === option.id} loadingLabel="正在保存" onClick={() => void saveProject(option.id)} variant="secondary">保存项目设置</Button>
+                  <p className="sales-reconciliation__settings-rule-hint">{amountRuleHints[draft.amountRule]}</p>
+                  <div className="sales-reconciliation__settings-actions">
+                    {changed ? <StatusBadge label="未保存" size="sm" status="pending" /> : null}
+                    <Button disabled={!changed} loading={pendingId === option.id} loadingLabel="正在保存" onClick={() => void saveProject(option.id)} variant="secondary">保存修改</Button>
+                  </div>
                 </article>
               );
             })}
@@ -533,7 +579,7 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
 
   const currentDraft = useCallback((row: OutboundDashboardLine): LineDraft => lineDrafts[row.id] ?? {
     optionId: row.remarkOptionId ?? '',
-    amountText: moneyInput(row.reconciledAmountCents),
+    amountText: moneyInput(rowAmountInput(row)),
     dirty: false
   }, [lineDrafts]);
 
@@ -545,7 +591,7 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
       ...current,
       [row.id]: {
         optionId,
-        amountText: rule === 'manual' ? '' : moneyInput(automaticAmount(rule, allocation)),
+        amountText: isManualEntryRule(rule) ? '' : moneyInput(automaticAmount(rule, allocation)),
         dirty: true
       }
     }));
@@ -564,20 +610,22 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
     const option = remarkOptions.find((item) => item.id === draft.optionId);
     const rule = optionRule(option);
     try {
-      const amountCents = parseMoneyInput(draft.amountText, '对账金额');
-      const automatic = automaticAmount(rule, row.importedAllocationCents ?? 0);
-      if (rule !== 'manual' && !option?.allowAmountOverride && amountCents !== automatic) {
-        throw new Error('当前项目不允许修改自动金额，请恢复规则金额或到项目设置中允许修改。');
+      let amountInputCents: number | undefined;
+      if (isManualEntryRule(rule)) {
+        const label = rule === 'manual_refund' ? '退款金额' : rule === 'manual_actual' ? '实际收款金额' : '对账金额';
+        amountInputCents = parseMoneyInput(draft.amountText, label);
+        if (amountInputCents < 0) throw new Error(`${label}不能为负数。`);
       }
       pendingLineIdsRef.current.add(row.id);
       setPendingLineIds(new Set(pendingLineIdsRef.current));
       setLineErrors((current) => ({ ...current, [row.id]: '' }));
-      const response = await saveOutboundLineRemark(row.id, { optionId: draft.optionId, reconciledAmountCents: amountCents });
+      const response = await saveOutboundLineRemark(row.id, { optionId: draft.optionId, ...(amountInputCents === undefined ? {} : { amountInputCents }) });
       replaceLineRemark(row.id, {
         remarkOptionId: response.data.remarkOptionId ?? '',
         remarkLabel: response.data.remarkLabel ?? '',
         amountRule: response.data.amountRule,
         importedAllocationCents: response.data.importedAllocationCents,
+        amountInputCents: response.data.amountInputCents,
         reconciledAmountCents: response.data.reconciledAmountCents,
         reconciliationDifferenceCents: response.data.reconciliationDifferenceCents,
         amountIsManual: response.data.amountIsManual,
@@ -665,23 +713,35 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
     },
     ...(canViewAmounts ? [{
       key: 'reconciledAmountCents',
-      title: '对账金额',
+      title: '金额处理',
       minWidth: 252,
       frozen: 'right',
       render: (row: OutboundDashboardLine) => {
         if (!canEdit) return row.reconciledAmountCents === undefined ? '—' : <MoneyText value={row.reconciledAmountCents / 100} />;
         const draft = currentDraft(row);
         const option = remarkOptions.find((item) => item.id === draft.optionId);
-        const editable = optionRule(option) === 'manual' || Boolean(option?.allowAmountOverride);
+        const rule = optionRule(option);
+        const preservedManualSnapshot = !draft.dirty && row.amountIsManual && row.amountRule !== undefined && row.amountRule !== rule;
+        if (preservedManualSnapshot) {
+          return (
+            <div className="sales-reconciliation__money-cell">
+              {row.reconciledAmountCents === undefined ? '—' : <MoneyText value={row.reconciledAmountCents / 100} />}
+              <small className="sales-reconciliation__amount-hint">已保留规则变更前的人工对账金额；重新选择项目后才会应用新规则</small>
+            </div>
+          );
+        }
+        const editable = isManualEntryRule(rule);
+        const amountLabel = rule === 'manual_refund' ? '退款金额' : rule === 'manual_actual' ? '实际收款金额' : '对账金额';
         const pending = pendingLineIds.has(row.id);
         return (
           <div className="sales-reconciliation__amount-editor">
             <div className="sales-reconciliation__amount-editor-row">
               <Input
-                aria-label={`出库明细 ${row.systemOrderNo || row.orderNo || row.id} 的对账金额`}
+                aria-label={`出库明细 ${row.systemOrderNo || row.orderNo || row.id} 的${amountLabel}`}
                 disabled={pending}
                 inputMode="decimal"
                 onChange={(event) => changeLineAmount(row, event.target.value)}
+                placeholder={editable ? `${amountLabel}（元）` : undefined}
                 readOnly={!editable}
                 value={draft.amountText}
               />
@@ -695,7 +755,15 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
                 variant="secondary"
               >保存</Button>
             </div>
-            {!editable ? <small className="sales-reconciliation__amount-hint">由所选项目规则自动计算</small> : null}
+            <small className="sales-reconciliation__amount-hint">
+              {rule === 'manual_refund'
+                ? `填写正数退款金额；系统从 ${moneyInput(row.importedAllocationCents ?? 0)} 元中扣减`
+                : rule === 'manual_actual'
+                  ? '填写最终实际收到的金额'
+                  : rule === 'manual'
+                    ? '旧规则：填写最终对账金额，请更新项目规则'
+                    : '由所选项目规则自动计算'}
+            </small>
             {lineErrors[row.id] ? <small className="sales-reconciliation__field-error" role="alert">{lineErrors[row.id]}</small> : null}
             {row.amountGroupId && (row.amountGroupPeers?.length ?? 0) > 1 ? (
               <Button className="sales-reconciliation__split-trigger" leadingIcon={<Scissors aria-hidden size={15} />} onClick={() => setAllocationRow(row)} variant="ghost">拆分包裹金额</Button>

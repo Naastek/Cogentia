@@ -5,7 +5,7 @@ import { configureApiClient } from '../../api/client';
 import { notification } from '../../design-system';
 import { setRuntimePermissions } from '../../lib/permission';
 import { OutboundDashboardPage } from './OutboundDashboardPage';
-import { COLOR_VISION_ACCESSIBLE_SHOP_SERIES_COLORS, trendTotalLabelStep, trendTotalLabelText, trendTooltipItemSortKey } from './salesTrendPresentation';
+import { COLOR_VISION_ACCESSIBLE_SHOP_SERIES_COLORS } from './salesTrendPresentation';
 
 type FetchCall = { body?: string; method: string; url: string };
 const originalFetch = globalThis.fetch;
@@ -190,43 +190,9 @@ function hasRequest(calls: FetchCall[], path: string, params: Record<string, str
 }
 
 describe('OutboundDashboardPage', () => {
-  it('sparsifies stacked-bar total labels when slots are narrower than the label text', () => {
-    const quantitySamples = ['1,286', '972', '1,040'];
-    expect(trendTotalLabelStep({ availableWidth: 900, categoryCount: 12, samples: quantitySamples })).toBe(1);
-    expect(trendTotalLabelStep({ availableWidth: 900, categoryCount: 31, samples: quantitySamples })).toBe(2);
-    expect(trendTotalLabelStep({ availableWidth: 900, categoryCount: 31, samples: ['¥16,891.67', '¥13,653.66'] })).toBe(4);
-    expect(trendTotalLabelStep({ availableWidth: 0, categoryCount: 31, samples: quantitySamples })).toBe(1);
-    expect(trendTotalLabelStep({ availableWidth: 900, categoryCount: 1, samples: quantitySamples })).toBe(1);
-    expect(trendTotalLabelStep({ availableWidth: 900, categoryCount: 0, samples: [] })).toBe(1);
-
-    const formatQuantity = (value: number) => value.toLocaleString('zh-CN');
-    const formatAmount = (value: number) => `¥${(value / 100).toFixed(2)}`;
-    expect(trendTotalLabelText({ payload: { quantity: 1286 } }, 0, 2, formatQuantity, 'quantity')).toBe('1,286');
-    expect(trendTotalLabelText({ payload: { quantity: 972 } }, 1, 2, formatQuantity, 'quantity')).toBe('');
-    expect(trendTotalLabelText({ payload: { quantity: 1040 } }, 2, 2, formatQuantity, 'quantity')).toBe('1,040');
-    expect(trendTotalLabelText({ payload: { amountCents: 1689167 } }, 1, 1, formatAmount, 'amount')).toBe('¥16891.67');
-    expect(trendTotalLabelText({}, 0, 1, formatQuantity, 'quantity')).toBe('0');
-  });
-
-  it('uses a color-vision-accessible shop palette and sorts tooltip quantities descending', () => {
+  it('uses a color-vision-accessible shop palette', () => {
     expect(COLOR_VISION_ACCESSIBLE_SHOP_SERIES_COLORS).toHaveLength(12);
     expect(new Set(COLOR_VISION_ACCESSIBLE_SHOP_SERIES_COLORS).size).toBe(12);
-
-    const tooltipItems = [
-      { name: '店铺 A', value: 66 },
-      { name: '店铺 B', value: 114 },
-      { name: '销售金额', value: 1_710_125 },
-      { name: '店铺 C', value: 4 },
-      { name: '店铺 D', value: 85 }
-    ];
-
-    expect([...tooltipItems].sort((left, right) => trendTooltipItemSortKey(left) - trendTooltipItemSortKey(right)).map((item) => item.name)).toEqual([
-      '店铺 B',
-      '店铺 D',
-      '店铺 A',
-      '店铺 C',
-      '销售金额'
-    ]);
   });
 
   it('keeps the merged analysis controls readable across panel widths without native scrolling', () => {
@@ -243,11 +209,11 @@ describe('OutboundDashboardPage', () => {
     expect(css).toMatch(/\.sales-volume__executive-grid\s*\{[^}]*grid-template-columns:\s*repeat\(3/);
   });
 
-  it('does not mount quantity series while the amount series is active', () => {
+  it('uses the shared ECharts renderer instead of legacy chart components', () => {
     const source = readFileSync('src/features/inventory/OutboundDashboardPage.tsx', 'utf8');
 
-    expect(source).toContain("effectiveMetric === 'quantity' && shopComparisonVisible ? shopSeries.map");
-    expect(source).toContain("effectiveMetric === 'quantity' && shopComparisonVisible ? <Line");
+    expect(source).toContain("'data-chart-engine': 'echarts'");
+    expect(source).not.toContain("from 'recharts'");
   });
 
   beforeEach(() => {
@@ -857,7 +823,7 @@ describe('OutboundDashboardPage', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /SKU-YM-BOX 山药米饮箱装，销量 1,286/ })).toHaveAttribute('aria-pressed', 'false'));
   });
 
-  it('filters by one or more shops and stacks their quantities on the same time bar', async () => {
+  it('filters by one or more shops and compares their quantities as separate lines', async () => {
     const calls = installOutboundDashboardFetch();
     render(<OutboundDashboardPage />);
     await screen.findByRole('heading', { name: '货品销量排行' });
@@ -1001,10 +967,10 @@ describe('OutboundDashboardPage', () => {
     expect(amountMetric).toHaveAttribute('aria-pressed', 'true');
 
     const trendChart = screen.getByRole('img', { name: /全部货品的销售金额时间趋势图，店铺分色为馥植抖音店 · 抖音、馥植京东店 · 京东/ });
-    expect(trendChart).toHaveAttribute('data-amount-series', 'stacked-shops');
-    expect(trendChart).toHaveAttribute('data-animation', 'disabled');
+    expect(trendChart).toHaveAttribute('data-amount-series', 'line-shops');
+    expect(trendChart).toHaveAttribute('data-chart-engine', 'echarts');
+    expect(trendChart).toHaveAttribute('data-chart-form', 'line');
     expect(trendChart).toHaveAttribute('data-shop-series-count', '2');
-    expect(trendChart).toHaveAttribute('data-tooltip-density', 'compact');
     fireEvent.click(screen.getByRole('button', { name: '店铺对比（2）' }));
     expect(screen.getByLabelText('店铺销售金额对比列表')).toHaveTextContent('¥268,520.00');
     expect(screen.getByLabelText('店铺销售金额对比列表')).toHaveTextContent('¥100,000.00');

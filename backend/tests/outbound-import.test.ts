@@ -1013,42 +1013,45 @@ describe('warehouse outbound import stage 1 backend', () => {
         await request(app).post('/api/outbound-dashboard/remark-options')
             .set('Authorization', `Bearer ${admin}`).send({ label: '无效规则', amountRule: 'mystery' }).expect(422)
             .expect((response) => expect(response.body.error.code).toBe('OUTBOUND_REMARK_OPTION_AMOUNT_RULE_INVALID'));
+        await request(app).post('/api/outbound-dashboard/remark-options')
+            .set('Authorization', `Bearer ${admin}`).send({ label: '旧负数规则', amountRule: 'negate_source' }).expect(422)
+            .expect((response) => expect(response.body.error.code).toBe('OUTBOUND_REMARK_OPTION_AMOUNT_RULE_INVALID'));
+        const actualReceipt = await request(app).post('/api/outbound-dashboard/remark-options')
+            .set('Authorization', `Bearer ${admin}`).send({ label: '实际收款', amountRule: 'manual_actual' }).expect(200);
+        await request(app).patch(`/api/outbound-dashboard/lines/${carrier.id}/remark`)
+            .set('Authorization', `Bearer ${admin}`).send({ optionId: actualReceipt.body.data.id, amountInputCents: 2000 }).expect(200)
+            .expect((response) => expect(response.body.data).toMatchObject({ amountInputCents: 2000,
+                reconciledAmountCents: 2000, amountRule: 'manual_actual', amountIsManual: true }));
         const returned = await request(app).post('/api/outbound-dashboard/remark-options')
             .set('Authorization', `Bearer ${admin}`)
-            .send({ label: '整单退货', amountRule: 'negate_source', allowAmountOverride: false }).expect(200);
+            .send({ label: '部分退款', amountRule: 'manual_refund' }).expect(200);
         const optionId = returned.body.data.id as string;
+        await request(app).patch(`/api/outbound-dashboard/lines/${carrier.id}/remark`)
+            .set('Authorization', `Bearer ${admin}`)
+            .send({ optionId, amountInputCents: 3500 }).expect(422)
+            .expect((response) => expect(response.body.error.code).toBe('OUTBOUND_RECONCILIATION_REFUND_AMOUNT_INVALID'));
         const reconciled = await request(app).patch(`/api/outbound-dashboard/lines/${carrier.id}/remark`)
             .set('Authorization', `Bearer ${admin}`)
-            .send({ optionId, reconciledAmountCents: -3000 });
+            .send({ optionId, amountInputCents: 500 });
         expect(reconciled.status, JSON.stringify(reconciled.body)).toBe(200);
-        expect(reconciled.body.data).toMatchObject({ importedAllocationCents: 3000, reconciledAmountCents: -3000, amountRule: 'negate_source', amountIsManual: false });
-        await db.prepare('UPDATE outbound_line_remarks SET imported_allocation_cents = NULL WHERE line_id = ?').run(carrier.id);
-
+        expect(reconciled.body.data).toMatchObject({ importedAllocationCents: 3000, amountInputCents: 500,
+            reconciledAmountCents: 2500, amountRule: 'manual_refund', amountIsManual: true });
         await request(app).patch(`/api/outbound-dashboard/remark-options/${optionId}`)
             .set('Authorization', `Bearer ${admin}`)
-            .send({ label: '整单退货（新规则）', amountRule: 'zero', allowAmountOverride: true }).expect(409)
+            .send({ label: '部分退款（新规则）', amountRule: 'zero' }).expect(409)
             .expect((response) => {
                 expect(response.body.error.code).toBe('OUTBOUND_RECONCILIATION_PROJECT_CHANGE_CONFIRMATION_REQUIRED');
-                expect(response.body.error.details).toMatchObject({ automatic_line_count: 1, manual_line_count: 0 });
+                expect(response.body.error.details).toMatchObject({ automatic_line_count: 0, manual_line_count: 1 });
             });
         const confirmedProjectUpdate = await request(app).patch(`/api/outbound-dashboard/remark-options/${optionId}`)
             .set('Authorization', `Bearer ${admin}`)
-            .send({ label: '整单退货（新规则）', amountRule: 'zero', allowAmountOverride: true, confirmActiveDraftRecalculation: true });
+            .send({ label: '部分退款（新规则）', amountRule: 'zero', confirmActiveDraftRecalculation: true });
         expect(confirmedProjectUpdate.status, JSON.stringify(confirmedProjectUpdate.body)).toBe(200);
         const afterOptionChange = await request(app).get('/api/outbound-dashboard/lines')
             .set('Authorization', `Bearer ${admin}`).query({ dateFrom: '2026-06-01', dateTo: '2026-06-30', search: 'ORDER-PACKAGE-30' }).expect(200);
         expect(afterOptionChange.body.data.find((row: { id: string }) => row.id === carrier.id)).toMatchObject({
-            remarkLabel: '整单退货（新规则）', amountRule: 'zero', reconciledAmountCents: 0
+            remarkLabel: '部分退款（新规则）', amountRule: 'manual_refund', amountInputCents: 500, reconciledAmountCents: 2500
         });
-        await request(app).patch(`/api/outbound-dashboard/lines/${carrier.id}/remark`)
-            .set('Authorization', `Bearer ${admin}`).send({ optionId, reconciledAmountCents: -500 }).expect(200);
-        await request(app).patch(`/api/outbound-dashboard/remark-options/${optionId}`)
-            .set('Authorization', `Bearer ${admin}`)
-            .send({ label: '整单退货（保留人工）', amountRule: 'keep_source', allowAmountOverride: true }).expect(409)
-            .expect((response) => expect(response.body.error.details).toMatchObject({ automatic_line_count: 0, manual_line_count: 1 }));
-        await request(app).patch(`/api/outbound-dashboard/remark-options/${optionId}`)
-            .set('Authorization', `Bearer ${admin}`)
-            .send({ label: '整单退货（保留人工）', amountRule: 'keep_source', allowAmountOverride: true, confirmActiveDraftRecalculation: true }).expect(200);
 
         await request(app).put(`/api/outbound-dashboard/amount-groups/${groupId}/allocations`)
             .set('Authorization', `Bearer ${admin}`)
@@ -1061,12 +1064,12 @@ describe('warehouse outbound import stage 1 backend', () => {
         const finalLines = await request(app).get('/api/outbound-dashboard/lines')
             .set('Authorization', `Bearer ${admin}`).query({ dateFrom: '2026-06-01', dateTo: '2026-06-30', search: 'ORDER-PACKAGE-30' }).expect(200);
         expect(finalLines.body.data.find((row: { id: string }) => row.id === carrier.id)).toMatchObject({
-            importedAllocationCents: 2000, reconciledAmountCents: -500, amountIsManual: true, amountRule: 'zero'
+            importedAllocationCents: 2000, amountInputCents: 500, reconciledAmountCents: 1500, amountIsManual: true, amountRule: 'manual_refund'
         });
         expect(finalLines.body.data.find((row: { id: string }) => row.id === peer.id)).toMatchObject({ importedAllocationCents: 1000, reconciledAmountCents: 1000 });
         const summary = await request(app).get('/api/outbound-dashboard/reconciliation-summary')
             .set('Authorization', `Bearer ${admin}`).query({ dateFrom: '2026-06-01', dateTo: '2026-06-30', search: 'ORDER-PACKAGE-30' }).expect(200);
-        expect(summary.body.data).toMatchObject({ totalRows: 2, importedAmountCents: 3000, reconciledAmountCents: 500, differenceCents: -2500,
+        expect(summary.body.data).toMatchObject({ totalRows: 2, importedAmountCents: 3000, reconciledAmountCents: 2500, differenceCents: -500,
             unresolvedAmountRows: 0, involvedOrderCount: 1, reconciledOrderCount: 1, pendingOrderCount: 0, statisticsSource: 'draft' });
         const sourceSearchSummary = await request(app).get('/api/outbound-dashboard/reconciliation-summary')
             .set('Authorization', `Bearer ${admin}`).query({ dateFrom: '2026-06-01', dateTo: '2026-06-30', search: '锁账搜索词' }).expect(200);
@@ -1080,10 +1083,10 @@ describe('warehouse outbound import stage 1 backend', () => {
             allocation_is_explicit, reconciled_amount_cents, amount_is_manual
           FROM outbound_line_remarks WHERE line_id = ?`).get(carrier.id)).toEqual({
             option_id: operationsOnly.body.data.id,
-            amount_rule_snapshot: 'zero',
+            amount_rule_snapshot: 'manual_refund',
             imported_allocation_cents: 2000,
             allocation_is_explicit: true,
-            reconciled_amount_cents: -500,
+            reconciled_amount_cents: 1500,
             amount_is_manual: true
         });
 
@@ -1107,7 +1110,7 @@ describe('warehouse outbound import stage 1 backend', () => {
         const repaired = await request(app).get('/api/outbound-dashboard/lines')
             .set('Authorization', `Bearer ${admin}`).query({ dateFrom: '2026-06-01', dateTo: '2026-06-30', search: 'ORDER-PACKAGE-30' }).expect(200);
         expect(repaired.body.data.find((row: { id: string }) => row.id === carrier.id)).toMatchObject({
-            amountStatus: 'package_shared', importedAllocationCents: 2500, reconciledAmountCents: -500
+            amountStatus: 'package_shared', importedAllocationCents: 2500, amountInputCents: 500, reconciledAmountCents: 2000
         });
 
         await db.prepare(`INSERT INTO month_close_batches (id, settlement_month, locked, status, diff_json, data_json)
@@ -1151,11 +1154,11 @@ describe('warehouse outbound import stage 1 backend', () => {
         expect(permittedOperationalSearch.body.data).toMatchObject({ totalRows: 2, reconciledAmountCents: 1110 });
         await request(app).patch(`/api/outbound-dashboard/remark-options/${operationsOnly.body.data.id}`)
             .set('Authorization', `Bearer ${admin}`)
-            .send({ label: '锁账后新名称', amountRule: 'negate_source', allowAmountOverride: false }).expect(200);
+            .send({ label: '锁账后新名称', amountRule: 'zero' }).expect(200);
         const frozen = await request(app).get('/api/outbound-dashboard/lines')
             .set('Authorization', `Bearer ${admin}`).query({ dateFrom: '2026-06-01', dateTo: '2026-06-30', search: 'ORDER-PACKAGE-30' }).expect(200);
         expect(frozen.body.data.find((row: { id: string }) => row.id === carrier.id)).toMatchObject({
-            remarkLabel: '运营复核', amountRule: 'zero', reconciledAmountCents: -500
+            remarkLabel: '运营复核', amountRule: 'manual_refund', reconciledAmountCents: 2000
         });
     });
     it('uses one NFKC-normalized package group per settlement month', async () => {

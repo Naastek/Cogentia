@@ -3793,7 +3793,8 @@ function outboundDetailRow(row: OutboundDetailSourceRow, state: OutboundDetailAm
     }) : undefined;
     const importedAllocationCents = state?.importedAllocationCents;
     const hasRemark = Boolean(text(row.remark_option_id));
-    const pendingManualAmount = hasRemark && text(row.remark_amount_rule_snapshot) === 'manual'
+    const rule = text(row.remark_amount_rule_snapshot) || 'keep_source';
+    const pendingManualAmount = hasRemark && ['manual', 'manual_actual', 'manual_refund'].includes(rule)
         && !Number.isSafeInteger(row.remark_reconciled_amount_cents);
     const reconciledAmountCents = pendingManualAmount || state?.status === 'conflict'
         ? undefined
@@ -3820,10 +3821,15 @@ function outboundDetailRow(row: OutboundDetailSourceRow, state: OutboundDetailAm
             amountGroupId: state?.amountGroupId,
             amountGroupPeers: state?.amountGroupId ? peerRows : undefined,
             importedAllocationCents,
+            amountInputCents: Number.isSafeInteger(row.remark_reconciled_amount_cents) && importedAllocationCents !== undefined
+                ? rule === 'manual_refund'
+                    ? importedAllocationCents - Number(row.remark_reconciled_amount_cents)
+                    : (rule === 'manual_actual' || rule === 'manual') ? Number(row.remark_reconciled_amount_cents) : undefined
+                : undefined,
             reconciledAmountCents,
             reconciliationDifferenceCents: reconciledAmountCents !== undefined && importedAllocationCents !== undefined
                 ? reconciledAmountCents - importedAllocationCents : undefined,
-            amountRule: text(row.remark_amount_rule_snapshot) || 'keep_source',
+            amountRule: rule,
             amountIsManual: Boolean(row.remark_amount_is_manual)
         } : {})
     };

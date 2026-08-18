@@ -1395,17 +1395,6 @@
   border-top-style: dotted;
 }
 
-.core-page__dashboard-trend-chart .recharts-cartesian-axis-tick-value {
-  fill: var(--color-text-secondary);
-}
-
-.core-page__dashboard-trend-chart .recharts-default-tooltip {
-  border-color: var(--color-border-subtle) !important;
-  border-radius: var(--radius-sm);
-  background: var(--color-surface-raised) !important;
-  box-shadow: var(--shadow-md);
-}
-
 .core-page__dashboard-trend-details {
   position: absolute;
   width: 1px;

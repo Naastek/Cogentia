@@ -721,6 +721,7 @@ const auditQuoteKeys = new Set([
     ...quoteFieldKeys,
     'amountCents',
     'importedAllocationCents',
+    'amountInputCents',
     'reconciledAmountCents',
     'reconciliationDifferenceCents',
     'sourceAmountCents'
@@ -4501,7 +4502,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         if (!database) return;
         const canManageAmounts = hasApiPermission(response, 'quote.field.view');
         const body = request.body as Record<string, unknown>;
-        if (!canManageAmounts && ['reconciledAmountCents', 'reconciled_amount_cents'].some((key) => key in body)) {
+        if (!canManageAmounts && ['amountInputCents', 'amount_input_cents', 'reconciledAmountCents', 'reconciled_amount_cents'].some((key) => key in body)) {
             sendError(response, 403, 'PERMISSION_DENIED', '当前账号不能维护对账金额。');
             return;
         }

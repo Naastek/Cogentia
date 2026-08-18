@@ -1204,36 +1204,12 @@
 }
 
 .product-detail__chart {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
-  align-items: end;
-  gap: var(--space-4);
-  min-height: 260px;
+  min-height: 340px;
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-md);
   background: var(--color-surface-card);
   box-shadow: var(--shadow-xs);
-  padding: var(--space-5);
-}
-
-.product-detail__trend-point {
-  display: grid;
-  align-content: end;
-  gap: var(--space-2);
-  height: 220px;
-  min-width: 0;
-}
-
-.product-detail__trend-bar {
-  min-height: var(--space-5);
-  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
-  background: var(--color-brand-primary);
-}
-
-.product-detail__trend-label {
-  display: grid;
-  gap: var(--space-1);
-  font-size: var(--font-size-xs);
+  padding: var(--space-3);
 }
 
 .product-detail__drawer-grid {

@@ -164,7 +164,8 @@ export interface OutboundDashboardFilters {
 }
 
 export type OutboundAmountStatus = 'included' | 'package_shared' | 'missing' | 'conflict';
-export type OutboundReconciliationAmountRule = 'keep_source' | 'negate_source' | 'zero' | 'manual';
+export type OutboundReconciliationAmountRule = 'keep_source' | 'manual_actual' | 'manual_refund' | 'zero' | 'negate_source' | 'manual';
+export type OutboundConfigurableReconciliationAmountRule = Exclude<OutboundReconciliationAmountRule, 'negate_source' | 'manual'>;
 export interface OutboundDashboardLine extends Record<string, unknown> {
   id: string;
   batchId: string;
@@ -231,6 +232,7 @@ export interface OutboundDashboardLine extends Record<string, unknown> {
     reconciledAmountCents?: number;
   }>;
   importedAllocationCents?: number;
+  amountInputCents?: number;
   reconciledAmountCents?: number;
   reconciliationDifferenceCents?: number;
   amountRule?: OutboundReconciliationAmountRule;
@@ -646,20 +648,21 @@ export function listOutboundRemarkOptions(): Promise<ApiResponse<OutboundRemarkO
   return apiGet('/outbound-dashboard/remark-options');
 }
 
-export function createOutboundRemarkOption(input: { label: string; amountRule: OutboundReconciliationAmountRule; allowAmountOverride: boolean }): Promise<ApiResponse<OutboundRemarkOption>> {
+export function createOutboundRemarkOption(input: { label: string; amountRule: OutboundConfigurableReconciliationAmountRule }): Promise<ApiResponse<OutboundRemarkOption>> {
   return apiPost('/outbound-dashboard/remark-options', input);
 }
 
-export function updateOutboundRemarkOption(optionId: string, input: { label: string; amountRule: OutboundReconciliationAmountRule; allowAmountOverride: boolean; confirmActiveDraftRecalculation?: boolean }): Promise<ApiResponse<OutboundRemarkOption>> {
+export function updateOutboundRemarkOption(optionId: string, input: { label: string; amountRule: OutboundConfigurableReconciliationAmountRule; confirmActiveDraftRecalculation?: boolean }): Promise<ApiResponse<OutboundRemarkOption>> {
   return apiPatch(`/outbound-dashboard/remark-options/${encodeURIComponent(optionId)}`, input);
 }
 
-export function saveOutboundLineRemark(lineId: string, input: { optionId: string; reconciledAmountCents?: number }): Promise<ApiResponse<{
+export function saveOutboundLineRemark(lineId: string, input: { optionId: string; amountInputCents?: number }): Promise<ApiResponse<{
   lineId: string;
   remarkOptionId: string | null;
   remarkLabel: string | null;
   amountRule: OutboundReconciliationAmountRule;
   importedAllocationCents: number;
+  amountInputCents?: number;
   reconciledAmountCents: number;
   reconciliationDifferenceCents: number;
   amountIsManual: boolean;

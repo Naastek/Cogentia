@@ -75,15 +75,21 @@ function installFetch({ firstLinePatchGate }: { firstLinePatchGate?: Promise<voi
       if (lineId === 'OBL-1' && firstLinePatchGate) await firstLinePatchGate;
       const payload = JSON.parse(body ?? '{}');
       const optionId = payload.optionId;
+      const importedAllocationCents = lineId === 'OBL-1' ? 19800 : 9900;
+      const amountRule = optionId === 'ORO-NEW' ? 'manual_refund' : 'keep_source';
+      const reconciledAmountCents = amountRule === 'manual_refund'
+        ? importedAllocationCents - payload.amountInputCents
+        : importedAllocationCents;
       return jsonResponse({ data: {
         lineId,
         remarkOptionId: optionId,
         remarkLabel: optionId === 'ORO-NEW' ? '退货' : optionId === 'ORO-PROOF' ? '待补证' : '破损',
-        amountRule: optionId === 'ORO-NEW' ? 'negate_source' : 'keep_source',
-        importedAllocationCents: lineId === 'OBL-1' ? 19800 : 9900,
-        reconciledAmountCents: payload.reconciledAmountCents,
-        reconciliationDifferenceCents: payload.reconciledAmountCents - (lineId === 'OBL-1' ? 19800 : 9900),
-        amountIsManual: false,
+        amountRule,
+        importedAllocationCents,
+        amountInputCents: payload.amountInputCents,
+        reconciledAmountCents,
+        reconciliationDifferenceCents: reconciledAmountCents - importedAllocationCents,
+        amountIsManual: amountRule === 'manual_refund',
         remarkUpdatedBy: '管理员',
         remarkUpdatedAt: '2026-08-11T08:30:00Z'
       } });
@@ -128,7 +134,7 @@ describe('SalesReconciliationPage', () => {
     setRuntimePermissions([]);
   });
 
-  it('filters monthly rows, configures every project rule, saves a signed line amount, and exports the statement', async () => {
+  it('filters monthly rows, configures a refund project, saves a positive refund amount, and exports the statement', async () => {
     const calls = installFetch();
     const { container } = render(<SalesReconciliationPage />);
 
@@ -149,15 +155,17 @@ describe('SalesReconciliationPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '对账项目设置' }));
     expect(await screen.findByRole('dialog', { name: '对账项目设置' })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('新项目名称'), { target: { value: '退货' } });
-    chooseSelectOption('新项目默认金额规则', '取分配金额负数');
+    chooseSelectOption('新项目金额处理方式', '填写退款金额');
     fireEvent.click(screen.getByRole('button', { name: '新增项目' }));
 
-    await waitFor(() => expect(calls.some((call) => call.method === 'POST' && call.url.endsWith('/outbound-dashboard/remark-options') && call.body?.includes('negate_source'))).toBe(true));
+    await waitFor(() => expect(calls.some((call) => call.method === 'POST' && call.url.endsWith('/outbound-dashboard/remark-options') && call.body?.includes('manual_refund'))).toBe(true));
     fireEvent.click(screen.getByRole('button', { name: '关闭' }));
     chooseSelectOption('出库明细 SYSTEM-1001 / SUB-1001 / YMD-01 的对账项目', '退货');
-    expect(screen.getByLabelText('出库明细 SYSTEM-1001 的对账金额')).toHaveValue('-198.00');
+    const refundInput = screen.getByLabelText('出库明细 SYSTEM-1001 的退款金额');
+    expect(refundInput).toHaveValue('');
+    fireEvent.change(refundInput, { target: { value: '20.00' } });
     fireEvent.click(screen.getByRole('button', { name: '保存出库明细 SYSTEM-1001 的对账' }));
-    await waitFor(() => expect(calls.some((call) => call.method === 'PATCH' && call.url.endsWith('/outbound-dashboard/lines/OBL-1/remark') && call.body?.includes('-19800'))).toBe(true));
+    await waitFor(() => expect(calls.some((call) => call.method === 'PATCH' && call.url.endsWith('/outbound-dashboard/lines/OBL-1/remark') && call.body?.includes('"amountInputCents":2000'))).toBe(true));
     fireEvent.click(screen.getByRole('button', { name: '导出对账单' }));
     await waitFor(() => expect(calls.filter((call) => call.url.includes('/outbound-dashboard/lines/export')).length).toBe(1));
     await waitFor(() => expect(writeExcelFileMocks.toFile).toHaveBeenCalledWith(expect.stringContaining('月度出库对账')));
@@ -191,14 +199,32 @@ describe('SalesReconciliationPage', () => {
 
     expect(await screen.findByText('ORDER-1001')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '对账项目设置' }));
-    chooseSelectOption('破损 默认金额规则', '金额归零');
-    fireEvent.click(screen.getAllByRole('button', { name: '保存项目设置' })[0]!);
+    chooseSelectOption('破损 金额处理方式', '金额归零');
+    expect(screen.getByText('该行对账金额自动归 0。')).toBeInTheDocument();
+    expect(screen.getByText('未保存')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: '保存修改' })[0]!);
 
     expect(await screen.findByRole('dialog', { name: '确认更新活跃月份的对账规则？' })).toHaveTextContent('将重算 2 行未锁账草稿；1 行人工金额保持不变。已锁账月份不会变化。');
     fireEvent.click(screen.getByRole('button', { name: '应用新规则并重算' }));
     await waitFor(() => expect(calls.some((call) => call.method === 'PATCH'
       && call.url.endsWith('/outbound-dashboard/remark-options/ORO-DAMAGED')
       && call.body?.includes('confirmActiveDraftRecalculation'))).toBe(true));
+  });
+
+  it('offers only the four business amount rules and explains actual receipt input', async () => {
+    installFetch();
+    render(<SalesReconciliationPage />);
+
+    expect(await screen.findByText('ORDER-1001')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '对账项目设置' }));
+    fireEvent.click(screen.getByRole('combobox', { name: '破损 金额处理方式' }));
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      '使用导入金额（默认）', '填写实际收款', '填写退款金额', '金额归零'
+    ]);
+    fireEvent.click(screen.getByRole('option', { name: '填写实际收款' }));
+
+    expect(screen.getByText('逐笔填写最终实际收到的金额。')).toBeInTheDocument();
+    expect(screen.queryByText('自动金额可调整')).not.toBeInTheDocument();
   });
 
   it('validates and saves a package amount split while keeping row-level reconciliation', async () => {

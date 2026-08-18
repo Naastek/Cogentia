@@ -6,6 +6,7 @@ export * from './ConfirmDialog';
 export * from './DataTable';
 export * from './DetailDrawer';
 export * from './EmptyState';
+export * from './EChart';
 export * from './ErrorState';
 export * from './FeedbackNotice';
 export * from './FilterBar';

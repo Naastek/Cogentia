@@ -446,7 +446,7 @@ describe('design-system foundation', () => {
     expect(cssAtRule('@keyframes ds-item-enter')).toBe('');
     expect(cssAtRule('@keyframes ds-chart-enter')).toBe('');
     expect(tableFilterLayerRule).toContain('z-index: var(--z-tooltip)');
-    expect(waterfallChartRule).toContain('overflow-x: auto');
+    expect(waterfallChartRule).toContain('min-height: 300px');
   });
 
   it('keeps shared page chrome spacing compact', () => {
@@ -2452,7 +2452,8 @@ describe('design-system foundation', () => {
     expect(datePickerSource).toContain('className="ds-datepicker__panel ds-scrollarea"');
     expect(datePickerSource).toContain('className="ds-datepicker__precision-list ds-scrollarea"');
     expect(tabsSource).toContain('className="ds-tabs ds-scrollarea"');
-    expect(waterfallSource).toContain('className="bc-waterfall__chart ds-scrollarea"');
+    expect(waterfallSource).toContain('className="bc-waterfall__chart"');
+    expect(waterfallSource).toContain('<EChart');
     expect(corePagesSource).toContain('className="core-page__modal-body ds-scrollarea"');
   });
 
