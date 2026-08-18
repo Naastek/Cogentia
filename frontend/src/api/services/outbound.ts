@@ -1,4 +1,4 @@
-import { apiGet, apiPatch, apiPost, apiPostBinary } from '../client';
+import { apiGet, apiPatch, apiPost, apiPostBinary, apiPut } from '../client';
 import type { ApiResponse } from '../types';
 
 const DASHBOARD_READ_CACHE_TTL_MS = 5 * 60_000;
@@ -164,6 +164,7 @@ export interface OutboundDashboardFilters {
 }
 
 export type OutboundAmountStatus = 'included' | 'package_shared' | 'missing' | 'conflict';
+export type OutboundReconciliationAmountRule = 'keep_source' | 'negate_source' | 'zero' | 'manual';
 export interface OutboundDashboardLine extends Record<string, unknown> {
   id: string;
   batchId: string;
@@ -197,7 +198,7 @@ export interface OutboundDashboardLine extends Record<string, unknown> {
   amountCents?: number;
   amountStatus?: OutboundAmountStatus;
   amountIssueId?: string;
-  amountIssueType?: 'missing_amount' | 'missing_identity' | 'package_amount_mismatch';
+  amountIssueType?: 'missing_amount' | 'missing_identity' | 'invalid_granularity' | 'mixed_granularity' | 'package_amount_mismatch' | 'stale_allocation';
   amountIssueMessage?: string;
   amountIssuePeers?: Array<{
     id: string;
@@ -217,15 +218,45 @@ export interface OutboundDashboardLine extends Record<string, unknown> {
     sourceProductName?: string;
     amountCents?: number;
     amountStatus?: OutboundAmountStatus;
+    importedAllocationCents?: number;
+    reconciledAmountCents?: number;
   }>;
+  amountGroupId?: string;
+  amountGroupPeers?: Array<{
+    id: string;
+    salesUnitCode: string;
+    salesUnitName: string;
+    quantity: number;
+    importedAllocationCents?: number;
+    reconciledAmountCents?: number;
+  }>;
+  importedAllocationCents?: number;
+  reconciledAmountCents?: number;
+  reconciliationDifferenceCents?: number;
+  amountRule?: OutboundReconciliationAmountRule;
+  amountIsManual?: boolean;
 }
 
 export interface OutboundRemarkOption extends Record<string, unknown> {
   id: string;
   label: string;
+  amountRule: OutboundReconciliationAmountRule;
+  allowAmountOverride: boolean;
   createdBy: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface OutboundReconciliationSummary extends Record<string, unknown> {
+  totalRows: number;
+  importedAmountCents: number | null;
+  reconciledAmountCents: number | null;
+  differenceCents: number | null;
+  unresolvedAmountRows: number;
+  involvedOrderCount: number;
+  reconciledOrderCount: number;
+  pendingOrderCount: number;
+  statisticsSource: 'locked' | 'draft';
 }
 
 export interface OutboundDashboardLineFilters extends OutboundDashboardFilters {
@@ -603,6 +634,10 @@ export function listOutboundDashboardLines(filters: OutboundDashboardLineFilters
   return apiGet(`/outbound-dashboard/lines${queryString(filters)}`);
 }
 
+export function getOutboundReconciliationSummary(filters: OutboundDashboardLineFilters): Promise<ApiResponse<OutboundReconciliationSummary>> {
+  return apiGet(`/outbound-dashboard/reconciliation-summary${queryString(filters)}`);
+}
+
 export function listOutboundDashboardExportLines(filters: OutboundDashboardLineFilters): Promise<ApiResponse<OutboundDashboardLine[]>> {
   return apiGet(`/outbound-dashboard/lines/export${queryString(filters)}`);
 }
@@ -611,18 +646,35 @@ export function listOutboundRemarkOptions(): Promise<ApiResponse<OutboundRemarkO
   return apiGet('/outbound-dashboard/remark-options');
 }
 
-export function createOutboundRemarkOption(label: string): Promise<ApiResponse<OutboundRemarkOption>> {
-  return apiPost('/outbound-dashboard/remark-options', { label });
+export function createOutboundRemarkOption(input: { label: string; amountRule: OutboundReconciliationAmountRule; allowAmountOverride: boolean }): Promise<ApiResponse<OutboundRemarkOption>> {
+  return apiPost('/outbound-dashboard/remark-options', input);
 }
 
-export function saveOutboundLineRemark(lineId: string, optionId: string): Promise<ApiResponse<{
+export function updateOutboundRemarkOption(optionId: string, input: { label: string; amountRule: OutboundReconciliationAmountRule; allowAmountOverride: boolean; confirmActiveDraftRecalculation?: boolean }): Promise<ApiResponse<OutboundRemarkOption>> {
+  return apiPatch(`/outbound-dashboard/remark-options/${encodeURIComponent(optionId)}`, input);
+}
+
+export function saveOutboundLineRemark(lineId: string, input: { optionId: string; reconciledAmountCents?: number }): Promise<ApiResponse<{
   lineId: string;
   remarkOptionId: string | null;
   remarkLabel: string | null;
+  amountRule: OutboundReconciliationAmountRule;
+  importedAllocationCents: number;
+  reconciledAmountCents: number;
+  reconciliationDifferenceCents: number;
+  amountIsManual: boolean;
   remarkUpdatedBy: string;
   remarkUpdatedAt: string;
 }>> {
-  return apiPatch(`/outbound-dashboard/lines/${encodeURIComponent(lineId)}/remark`, { optionId });
+  return apiPatch(`/outbound-dashboard/lines/${encodeURIComponent(lineId)}/remark`, input);
+}
+
+export function saveOutboundAmountAllocations(groupId: string, allocations: Array<{ lineId: string; amountCents: number }>): Promise<ApiResponse<{
+  groupId: string;
+  sourceAmountCents: number;
+  allocations: Array<{ lineId: string; amount: number }>;
+}>> {
+  return apiPut(`/outbound-dashboard/amount-groups/${encodeURIComponent(groupId)}/allocations`, { allocations });
 }
 
 export function getSalesDataWorkspaceAmounts(filters: OutboundDashboardFilters): Promise<ApiResponse<SalesDataWorkspaceAmounts>> {

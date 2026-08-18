@@ -7,6 +7,7 @@ import type { OutboundTemplateType, StandardOutboundImportRow } from './outbound
 import { nonNegativeMoneyFromDecimal } from './salesData/domain.js';
 import { ensureGoodsCorrectionTask } from './masterDataCorrections.js';
 import { getWarehouseImportTemplateBinding } from './importTemplates.js';
+import { outboundAmountGroupId, outboundPackageIdentity } from './outboundAmountIdentity.js';
 import { correctedSalesRegion, isSalesRegionMatch, isTerminalSalesRegion, listSalesRegionOptions, listSalesRegionProvinces, matchSalesRegion, SALES_REGION_DATASET_VERSION, type SalesRegionMatch } from './salesRegions.js';
 type WarehouseResolution = {
     warehouseId: string;
@@ -283,6 +284,11 @@ type OutboundDetailSourceRow = {
     remark_label?: string | null;
     remark_updated_by?: string | null;
     remark_updated_at?: string | null;
+    remark_amount_rule_snapshot?: string | null;
+    remark_imported_allocation_cents?: number | null;
+    remark_allocation_is_explicit?: boolean | null;
+    remark_reconciled_amount_cents?: number | null;
+    remark_amount_is_manual?: boolean | null;
     data_json: unknown;
     region_correction_json?: unknown;
 };
@@ -290,9 +296,11 @@ type OutboundDetailAmountState = {
     status: OutboundDetailAmountStatus;
     amountCents?: number;
     issueId?: string;
-    issueType?: 'missing_amount' | 'missing_identity' | 'invalid_granularity' | 'mixed_granularity' | 'package_amount_mismatch';
+    issueType?: 'missing_amount' | 'missing_identity' | 'invalid_granularity' | 'mixed_granularity' | 'package_amount_mismatch' | 'stale_allocation';
     issueMessage?: string;
     peerIds?: string[];
+    amountGroupId?: string;
+    importedAllocationCents?: number;
 };
 type SqlFilter = {
     whereSql: string;
@@ -1623,7 +1631,7 @@ async function replaceOutboundDetailsInScope(db: StagingDatabase, warehouseId: s
       FOR UPDATE OF remark`).all(warehouseId, scope.start, scope.end) as Array<{ line_id: string }>;
     const remarkCount = remarkRows.length;
     if (remarkCount > 0 && confirmedRemarkDeletionCount !== remarkCount) {
-        fail(409, 'OUTBOUND_IMPORT_REMARK_DELETE_CONFIRMATION_REQUIRED', `覆盖数据将删除 ${remarkCount} 条人工维护的出库备注，请确认后继续。`, { remarkCount });
+        fail(409, 'OUTBOUND_IMPORT_REMARK_DELETE_CONFIRMATION_REQUIRED', `覆盖数据将删除 ${remarkCount} 条人工维护的出库对账记录，请确认后继续。`, { remarkCount });
     }
     await db.database.prepare(`DELETE FROM outbound_line_duplicate_resolutions resolution
       WHERE EXISTS (
@@ -3640,12 +3648,18 @@ function analyzeOutboundDetailAmounts(rows: OutboundDetailSourceRow[]) {
             });
             continue;
         }
-        const packageIdentity = [row.warehouse_id, row.shop_id, normalizedOrder, normalizedExpress].join('\u001f');
+        const packageIdentity = outboundPackageIdentity({
+            warehouseId: row.warehouse_id,
+            shopId: row.shop_id,
+            orderNo: normalizedOrder,
+            expressNo: normalizedExpress,
+            settlementMonth: row.outbound_date.slice(0, 7)
+        });
         const allAmountGroup = allAmountGroups.get(packageIdentity);
         if (allAmountGroup) allAmountGroup.push(row);
         else allAmountGroups.set(packageIdentity, [row]);
         if (snapshot.granularity === 'line') {
-            states.set(row.id, { status: 'included', amountCents: snapshot.amountCents });
+            states.set(row.id, { status: 'included', amountCents: snapshot.amountCents, importedAllocationCents: snapshot.amountCents });
             continue;
         }
         if (snapshot.granularity !== OUTBOUND_AMOUNT_GRANULARITY) {
@@ -3678,13 +3692,43 @@ function analyzeOutboundDetailAmounts(rows: OutboundDetailSourceRow[]) {
     for (const [identity, group] of packageGroups) {
         if (mixedIdentities.has(identity)) continue;
         const amounts = new Set(group.map((row) => snapshots.get(row.id)!.amountCents));
-        if (amounts.size <= 1) continue;
-        const issueId = amountIssueId('package_amount_mismatch', identity);
         const peerIds = group.map((row) => row.id);
-        for (const row of group) {
+        if (amounts.size > 1) {
+            const issueId = amountIssueId('package_amount_mismatch', identity);
+            for (const row of group) {
+                states.set(row.id, {
+                    status: 'conflict', amountCents: snapshots.get(row.id)!.amountCents, issueId, issueType: 'package_amount_mismatch', peerIds,
+                    issueMessage: '同一仓库、店铺、订单号和快递单号下出现了不同的包裹金额，系统无法选择其中一个金额。'
+                });
+            }
+            continue;
+        }
+        const sourceAmount = snapshots.get(group[0]!.id)!.amountCents!;
+        const sorted = [...group].sort((left, right) => {
+            const leftKey = [left.system_order_no, left.source_sub_order_no, left.source_sku_code, left.id].map((value) => text(value)).join('\u001f');
+            const rightKey = [right.system_order_no, right.source_sub_order_no, right.source_sku_code, right.id].map((value) => text(value)).join('\u001f');
+            return leftKey.localeCompare(rightKey, 'zh-Hans-CN');
+        });
+        const hasStoredAllocation = sorted.some((row) => Boolean(row.remark_allocation_is_explicit));
+        const explicit = sorted.every((row) => Boolean(row.remark_allocation_is_explicit) && Number.isSafeInteger(row.remark_imported_allocation_cents));
+        const explicitTotal = explicit ? sorted.reduce((sum, row) => sum + Number(row.remark_imported_allocation_cents), 0) : -1;
+        const useExplicit = explicit && explicitTotal === sourceAmount && sorted.every((row) => Number(row.remark_imported_allocation_cents) >= 0);
+        const groupId = outboundAmountGroupId(identity);
+        if (hasStoredAllocation && !useExplicit) {
+            const issueId = amountIssueId('stale_allocation', identity);
+            for (const row of sorted) {
+                states.set(row.id, {
+                    status: 'conflict', amountCents: sourceAmount, issueId, issueType: 'stale_allocation', peerIds,
+                    amountGroupId: groupId,
+                    issueMessage: '包裹导入金额已变化，原金额拆分不再平衡。请重新拆分后继续对账。'
+                });
+            }
+            continue;
+        }
+        for (const [index, row] of sorted.entries()) {
             states.set(row.id, {
-                status: 'conflict', amountCents: snapshots.get(row.id)!.amountCents, issueId, issueType: 'package_amount_mismatch', peerIds,
-                issueMessage: '同一仓库、店铺、订单号和快递单号下出现了不同的包裹金额，系统无法选择其中一个金额。'
+                status: 'package_shared', amountCents: sourceAmount, peerIds, amountGroupId: groupId,
+                importedAllocationCents: useExplicit ? Number(row.remark_imported_allocation_cents) : index === 0 ? sourceAmount : 0
             });
         }
     }
@@ -3737,9 +3781,22 @@ function outboundDetailRow(row: OutboundDetailSourceRow, state: OutboundDetailAm
             warehouseName: peer.warehouse_name, shopName: peer.shop_name, shopPlatform: text(peer.shop_platform), orderNo: text(peer.order_no), expressNo: text(peer.express_no),
             salesUnitCode: peer.sales_unit_code, salesUnitName: peer.sales_unit_name, quantity: Number(peer.quantity),
             amountCents: peerState?.amountCents, amountStatus: peerState?.status,
+            importedAllocationCents: peerState?.importedAllocationCents,
+            reconciledAmountCents: peerState?.status !== 'conflict' && Number.isSafeInteger(peer.remark_reconciled_amount_cents)
+                ? Number(peer.remark_reconciled_amount_cents)
+                : peerState?.importedAllocationCents,
             paidDate: text(peer.paid_date), sourceSkuCode: peer.source_sku_code, sourceProductName: peer.source_product_name
         };
     }) : undefined;
+    const importedAllocationCents = state?.importedAllocationCents;
+    const hasRemark = Boolean(text(row.remark_option_id));
+    const pendingManualAmount = hasRemark && text(row.remark_amount_rule_snapshot) === 'manual'
+        && !Number.isSafeInteger(row.remark_reconciled_amount_cents);
+    const reconciledAmountCents = pendingManualAmount || state?.status === 'conflict'
+        ? undefined
+        : Number.isSafeInteger(row.remark_reconciled_amount_cents)
+            ? Number(row.remark_reconciled_amount_cents)
+            : importedAllocationCents;
     return {
         id: row.id, batchId: row.batch_id, sourceFilename: row.source_filename,
         warehouseId: row.warehouse_id, warehouseName: row.warehouse_name,
@@ -3756,7 +3813,15 @@ function outboundDetailRow(row: OutboundDetailSourceRow, state: OutboundDetailAm
         ...(sourceValues ? { sourceValues } : {}),
         ...(canViewAmounts ? {
             amountCents: state?.amountCents, amountStatus: state?.status ?? 'missing', amountIssueId: state?.issueId,
-            amountIssueType: state?.issueType, amountIssueMessage: state?.issueMessage, amountIssuePeers: peerRows
+            amountIssueType: state?.issueType, amountIssueMessage: state?.issueMessage, amountIssuePeers: peerRows,
+            amountGroupId: state?.amountGroupId,
+            amountGroupPeers: state?.amountGroupId ? peerRows : undefined,
+            importedAllocationCents,
+            reconciledAmountCents,
+            reconciliationDifferenceCents: reconciledAmountCents !== undefined && importedAllocationCents !== undefined
+                ? reconciledAmountCents - importedAllocationCents : undefined,
+            amountRule: text(row.remark_amount_rule_snapshot) || 'keep_source',
+            amountIsManual: Boolean(row.remark_amount_is_manual)
         } : {})
     };
 }
@@ -3798,7 +3863,12 @@ export async function listOutboundDashboardLines(
          line.quantity, line.outbound_date, line.paid_date, line.order_no, line.express_no,
          attribution.attributed_user_id, attribution.attributed_user_name, attribution.attributed_user_role,
          line_remark.option_id AS remark_option_id, line_remark.option_label_snapshot AS remark_label,
-         line_remark.updated_by AS remark_updated_by, line_remark.updated_at AS remark_updated_at, line.data_json,
+         line_remark.updated_by AS remark_updated_by, line_remark.updated_at AS remark_updated_at,
+         line_remark.amount_rule_snapshot AS remark_amount_rule_snapshot,
+         line_remark.imported_allocation_cents AS remark_imported_allocation_cents,
+         line_remark.allocation_is_explicit AS remark_allocation_is_explicit,
+         line_remark.reconciled_amount_cents AS remark_reconciled_amount_cents,
+         line_remark.amount_is_manual AS remark_amount_is_manual, line.data_json,
          region_correction.data_json AS region_correction_json
        FROM warehouse_outbound_lines line
        LEFT JOIN warehouse_outbound_import_batches batch ON batch.id = line.batch_id
@@ -3857,6 +3927,142 @@ export async function listOutboundDashboardLines(
     return {
         rows: pageRows.map((row) => outboundDetailRow(row, states.get(row.id), states, rowsById, access)),
         total, page, pageSize
+    };
+}
+
+export async function getOutboundReconciliationSummary(
+    db: StagingDatabase,
+    query: Record<string, unknown>,
+    access: OutboundDashboardFieldAccess
+) {
+    if (!access.canViewQuoteAmounts) {
+        return { totalRows: 0, importedAmountCents: null, reconciledAmountCents: null, differenceCents: null, unresolvedAmountRows: 0,
+            involvedOrderCount: 0, reconciledOrderCount: 0, pendingOrderCount: 0, statisticsSource: 'draft' };
+    }
+    const requestedMonth = text(query.dateFrom ?? query.date_from).slice(0, 7);
+    const exactMonth = /^\d{4}-\d{2}$/.test(requestedMonth)
+        && text(query.dateTo ?? query.date_to).slice(0, 7) === requestedMonth;
+    const lockedSnapshotRow = exactMonth
+        ? await db.database.prepare(`SELECT data_json FROM month_close_snapshots
+            WHERE settlement_month = ? AND snapshot_type = 'month_close' AND locked = 1
+            ORDER BY created_at DESC, id DESC LIMIT 1`).get<{ data_json: unknown }>(requestedMonth)
+        : undefined;
+    const lockedBatchRow = exactMonth && !lockedSnapshotRow
+        ? await db.database.prepare(`SELECT data_json FROM month_close_batches WHERE settlement_month = ? AND locked = 1`)
+            .get<{ data_json: unknown }>(requestedMonth)
+        : undefined;
+    const protectedSnapshotRow = exactMonth
+        ? await db.database.prepare(`SELECT data_json FROM outbound_reconciliation_month_snapshots WHERE settlement_month = ?`)
+            .get<{ data_json: unknown }>(requestedMonth)
+        : undefined;
+    const reconciliationSnapshot = plainRecord(jsonValue(protectedSnapshotRow?.data_json));
+    const snapshotFacts = Array.isArray(reconciliationSnapshot?.facts)
+        ? reconciliationSnapshot.facts.map(plainRecord).filter((fact): fact is Record<string, unknown> => Boolean(fact))
+        : [];
+    const result = snapshotFacts.length > 0 ? undefined : await listOutboundDashboardLines(db, query, access, { allRows: true });
+    const searchTerms = text(query.search).normalize('NFKC').toLocaleLowerCase('zh-CN').split(/\s+/).filter(Boolean);
+    const remarkOptionId = text(query.remarkOptionId ?? query.remark_option_id);
+    const amountIssue = text(query.amountIssue ?? query.amount_issue);
+    const filteredSnapshotFacts = snapshotFacts.filter((fact) => {
+        const outboundDate = text(fact.outboundDate);
+        const factRemarkOptionId = text(fact.remarkOptionId);
+        const amountStatus = text(fact.amountStatus);
+        if (text(query.dateFrom ?? query.date_from) && outboundDate < text(query.dateFrom ?? query.date_from)) return false;
+        if (text(query.dateTo ?? query.date_to) && outboundDate > text(query.dateTo ?? query.date_to)) return false;
+        if (text(query.warehouseId ?? query.warehouse_id) && text(fact.warehouseId) !== text(query.warehouseId ?? query.warehouse_id)) return false;
+        const requestedShop = text(query.shopId ?? query.shop_id);
+        if (requestedShop === '__unlinked__' && text(fact.shopId)) return false;
+        if (requestedShop && requestedShop !== '__unlinked__' && text(fact.shopId) !== requestedShop) return false;
+        if (text(query.salesUnitId ?? query.sales_unit_id) && text(fact.salesUnitId) !== text(query.salesUnitId ?? query.sales_unit_id)) return false;
+        if (remarkOptionId === '__set__' && !factRemarkOptionId) return false;
+        if (remarkOptionId === '__none__' && factRemarkOptionId) return false;
+        if (remarkOptionId && !['__set__', '__none__'].includes(remarkOptionId) && factRemarkOptionId !== remarkOptionId) return false;
+        if (amountIssue === 'any' && !['missing', 'conflict'].includes(amountStatus)) return false;
+        if (amountIssue === 'missing' && amountStatus !== 'missing') return false;
+        if (amountIssue === 'conflict' && amountStatus !== 'conflict') return false;
+        const searchText = [
+            text(fact.operationalSearchText),
+            access.canViewSourceValues ? text(fact.sourceSearchText) : ''
+        ].filter(Boolean).join('\u001f');
+        return searchTerms.every((term) => searchText.includes(term));
+    });
+    const aggregationRows = snapshotFacts.length > 0
+        ? filteredSnapshotFacts.map((fact) => ({
+            id: text(fact.lineId), warehouseId: text(fact.warehouseId), shopId: text(fact.shopId),
+            orderNo: text(fact.orderNo), systemOrderNo: text(fact.systemOrderNo),
+            importedAllocationCents: fact.importedAllocationCents,
+            reconciledAmountCents: fact.reconciledAmountCents
+        }))
+        : result!.rows;
+    let importedAmountCents = 0;
+    let reconciledAmountCents = 0;
+    let unresolvedAmountRows = 0;
+    const orders = new Map<string, boolean>();
+    for (const row of aggregationRows) {
+        const orderKey = [row.warehouseId, row.shopId, row.orderNo || row.systemOrderNo || row.id]
+            .map((value) => text(value)).join('\u001f');
+        const imported = row.importedAllocationCents;
+        const reconciled = row.reconciledAmountCents;
+        if (!Number.isSafeInteger(imported) || !Number.isSafeInteger(reconciled)) {
+            unresolvedAmountRows += 1;
+            orders.set(orderKey, false);
+            continue;
+        }
+        if (!orders.has(orderKey)) orders.set(orderKey, true);
+        importedAmountCents += Number(imported);
+        reconciledAmountCents += Number(reconciled);
+        if (!Number.isSafeInteger(importedAmountCents) || !Number.isSafeInteger(reconciledAmountCents)) {
+            fail(500, 'OUTBOUND_RECONCILIATION_SUMMARY_OVERFLOW', '月度对账金额超出安全范围，请缩小筛选范围。');
+        }
+    }
+    const locked = Boolean(lockedSnapshotRow || lockedBatchRow);
+    const reconciledOrderCount = [...orders.values()].filter(Boolean).length;
+    return {
+        totalRows: snapshotFacts.length > 0 ? filteredSnapshotFacts.length : result!.total,
+        importedAmountCents,
+        reconciledAmountCents,
+        differenceCents: reconciledAmountCents - importedAmountCents,
+        unresolvedAmountRows,
+        involvedOrderCount: orders.size,
+        reconciledOrderCount,
+        pendingOrderCount: orders.size - reconciledOrderCount,
+        statisticsSource: locked ? 'locked' : 'draft'
+    };
+}
+
+export async function captureOutboundReconciliationSnapshot(db: StagingDatabase, settlementMonth: string) {
+    const [year, month] = settlementMonth.split('-').map(Number);
+    const lastDay = new Date(Date.UTC(year!, month!, 0)).getUTCDate();
+    const result = await listOutboundDashboardLines(db, {
+        dateFrom: `${settlementMonth}-01`, dateTo: `${settlementMonth}-${String(lastDay).padStart(2, '0')}`
+    }, {
+        canViewSourceValues: true, canViewQuoteAmounts: true, canViewCost: false, canViewPrice: false, canViewProfit: false
+    }, { allRows: true });
+    const capturedAt = new Date().toISOString();
+    const facts = result.rows.map((row) => ({
+        lineId: row.id, warehouseId: row.warehouseId, shopId: row.shopId,
+        salesUnitId: row.salesUnitId, outboundDate: row.outboundDate,
+        orderNo: row.orderNo, systemOrderNo: row.systemOrderNo,
+        remarkOptionId: row.remarkOptionId, amountStatus: row.amountStatus,
+        importedAllocationCents: row.importedAllocationCents,
+        reconciledAmountCents: row.reconciledAmountCents,
+        operationalSearchText: [
+            row.systemOrderNo, row.sourceDocumentNo, row.orderNo, row.sourceSubOrderNo,
+            row.expressNo, row.sourceSkuCode, row.sourceProductName, row.salesUnitCode,
+            row.salesUnitName, row.shopName, row.warehouseName, row.sourceFilename,
+            row.attributedUserName, row.attributedUserRole, row.remarkLabel
+        ].map((value) => text(value)).filter(Boolean).join('\u001f').normalize('NFKC').toLocaleLowerCase('zh-CN'),
+        sourceSearchText: Object.values(plainRecord(row.sourceValues) ?? {})
+            .map((value) => text(value)).filter(Boolean).join('\u001f').normalize('NFKC').toLocaleLowerCase('zh-CN')
+    }));
+    await db.database.prepare(`INSERT INTO outbound_reconciliation_month_snapshots
+      (settlement_month, snapshot_version, captured_at, data_json)
+      VALUES (?, 1, ?, ?)
+      ON CONFLICT (settlement_month) DO NOTHING`).run(settlementMonth, capturedAt, JSON.stringify({ version: 1, capturedAt, facts }));
+    return {
+        version: 1,
+        capturedAt,
+        factCount: facts.length
     };
 }
 async function loadSalesDataWorkspaceAmountBase(db: StagingDatabase, filters: OutboundDashboardFilters) {

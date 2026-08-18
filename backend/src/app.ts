@@ -21,8 +21,8 @@ import { sendData, sendError } from './types.js';
 import { confirmSalesImport, createCorrection, createMonthCloseBatch, createPerformanceAttribution, getMonthCloseBatch, lockMonthClose, previewCommission, previewSalesImport, snapshotCommission, WorkflowError } from './workflows/trialWorkflows.js';
 import { createManualSalesOrders, createOwnerAssignmentRule, listOwnerAssignmentRules, listSalesDashboardSummary, listSalesOrders, listSalesRefunds, SalesOperationError, updateOwnerAssignmentRule } from './workflows/salesOperations.js';
 import { assignSalesAttributions, getSalesMonthClosePreflight, listSalesAttributions, listSalesAttributionUsers, previewSalesAttributions, SalesAttributionError } from './workflows/salesAttribution.js';
-import { confirmOutboundImport, getOutboundDashboardSummary, getOutboundImportBatch, getSalesDataWorkspaceAmounts, listOutboundImportTaskHistory, listOutboundDashboardFilters, listOutboundDashboardLines, listOutboundDashboardProduct, listOutboundDashboardRegions, listOutboundDashboardShopProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, listOutboundDashboardWarehouse, listOutboundRegionCorrections, OUTBOUND_ASYNC_CONFIRM_ROW_THRESHOLD, OUTBOUND_ASYNC_PREVIEW_ROW_THRESHOLD, previewOutboundImport, queueOutboundImportConfirmation, queueOutboundImportPreview, queueOutboundImportRecheck, readOnlyOutboundImportBatch, recheckOutboundImport, resolveOutboundDuplicateIssue, resumeOutboundImportConfirmations, resumeOutboundImportPreviews, sanitizeOutboundImportBatch, saveOutboundRegionCorrection, scheduleOutboundImportConfirmation, scheduleOutboundImportPreview } from './workflows/outboundImport.js';
-import { createOutboundRemarkOption, listOutboundRemarkOptions, saveOutboundLineRemark } from './workflows/outboundReconciliation.js';
+import { captureOutboundReconciliationSnapshot, confirmOutboundImport, getOutboundDashboardSummary, getOutboundImportBatch, getOutboundReconciliationSummary, getSalesDataWorkspaceAmounts, listOutboundImportTaskHistory, listOutboundDashboardFilters, listOutboundDashboardLines, listOutboundDashboardProduct, listOutboundDashboardRegions, listOutboundDashboardShopProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, listOutboundDashboardWarehouse, listOutboundRegionCorrections, OUTBOUND_ASYNC_CONFIRM_ROW_THRESHOLD, OUTBOUND_ASYNC_PREVIEW_ROW_THRESHOLD, previewOutboundImport, queueOutboundImportConfirmation, queueOutboundImportPreview, queueOutboundImportRecheck, readOnlyOutboundImportBatch, recheckOutboundImport, resolveOutboundDuplicateIssue, resumeOutboundImportConfirmations, resumeOutboundImportPreviews, sanitizeOutboundImportBatch, saveOutboundRegionCorrection, scheduleOutboundImportConfirmation, scheduleOutboundImportPreview } from './workflows/outboundImport.js';
+import { createOutboundRemarkOption, listOutboundRemarkOptions, saveOutboundAmountAllocations, saveOutboundLineRemark, updateOutboundRemarkOption } from './workflows/outboundReconciliation.js';
 import { listSalesRegionOptions } from './workflows/salesRegions.js';
 import { completeProductCreationRequest, createProductCreationRequest, deleteProductCreationRequest, listGoodsCorrectionTasks, listProductCreationRequests, rejectProductCreationRequest, saveGoodsCorrectionTask } from './workflows/masterDataCorrections.js';
 import { OUTBOUND_WORKBOOK_UPLOAD_LIMITS, inspectOutboundWorkbookBuffer, parseOutboundWorkbookBuffer, reconcileOutboundFieldMapping, type OutboundWorkbookSelection } from './workflows/outboundXlsx.js';
@@ -717,7 +717,14 @@ const auditAlwaysRedactedKeys = new Set([
 ]);
 const auditOmittedKeys = new Set(['raw']);
 const auditProductKeys = new Set([...costVersionNumberKeys, ...priceVersionNumberKeys, ...inventorySensitiveFieldKeys]);
-const auditQuoteKeys = new Set(quoteFieldKeys);
+const auditQuoteKeys = new Set([
+    ...quoteFieldKeys,
+    'amountCents',
+    'importedAllocationCents',
+    'reconciledAmountCents',
+    'reconciliationDifferenceCents',
+    'sourceAmountCents'
+]);
 const auditProfitKeys = profitFieldKeys;
 function canViewAuditValue(response: Response, key: string) {
     const normalizedKey = key.replace(/[^a-z0-9]/gi, '').toLowerCase();
@@ -4416,6 +4423,17 @@ export async function createApp(options: CreateAppOptions = {}) {
         });
         sendData(response, result.rows, { total: result.total, page: result.page, pageSize: result.pageSize });
     });
+    app.get('/api/outbound-dashboard/reconciliation-summary', requirePermission('quote.field.view'), requireAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view', 'sales.view']), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        sendData(response, await getOutboundReconciliationSummary(database, request.query as Record<string, unknown>, {
+            canViewSourceValues: hasApiPermission(response, 'sales.view'),
+            canViewQuoteAmounts: true,
+            canViewCost: false,
+            canViewPrice: false,
+            canViewProfit: false
+        }));
+    });
     app.get('/api/outbound-dashboard/lines/export', requirePermission('export.excel'), requireAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view', 'sales.view']), async (request, response) => {
         const dateFrom = strictIsoCalendarDate(request.query.dateFrom ?? request.query.date_from);
         const dateTo = strictIsoCalendarDate(request.query.dateTo ?? request.query.date_to);
@@ -4453,8 +4471,25 @@ export async function createApp(options: CreateAppOptions = {}) {
     app.post('/api/outbound-dashboard/remark-options', requireAnyPermission(['outbound.import', 'salesData.import', 'inventory.manage']), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) return;
+        const canManageAmounts = hasApiPermission(response, 'quote.field.view');
+        const body = request.body as Record<string, unknown>;
+        if (!canManageAmounts && ['amountRule', 'amount_rule', 'allowAmountOverride', 'allow_amount_override'].some((key) => key in body)) {
+            sendError(response, 403, 'PERMISSION_DENIED', '当前账号不能配置对账金额规则。');
+            return;
+        }
         try {
-            sendData(response, await createOutboundRemarkOption(database, request.body as Record<string, unknown>, operatorName(response)));
+            sendData(response, await createOutboundRemarkOption(database, body, operatorName(response)));
+        }
+        catch (error) {
+            if (sendWorkflowError(response, error)) return;
+            throw error;
+        }
+    });
+    app.patch('/api/outbound-dashboard/remark-options/:optionId', requirePermission('quote.field.view'), requireAnyPermission(['outbound.import', 'salesData.import', 'inventory.manage']), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        try {
+            sendData(response, await updateOutboundRemarkOption(database, request.params.optionId, request.body as Record<string, unknown>, operatorName(response)));
         }
         catch (error) {
             if (sendWorkflowError(response, error)) return;
@@ -4464,8 +4499,25 @@ export async function createApp(options: CreateAppOptions = {}) {
     app.patch('/api/outbound-dashboard/lines/:lineId/remark', requireAnyPermission(['outbound.import', 'salesData.import', 'inventory.manage']), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) return;
+        const canManageAmounts = hasApiPermission(response, 'quote.field.view');
+        const body = request.body as Record<string, unknown>;
+        if (!canManageAmounts && ['reconciledAmountCents', 'reconciled_amount_cents'].some((key) => key in body)) {
+            sendError(response, 403, 'PERMISSION_DENIED', '当前账号不能维护对账金额。');
+            return;
+        }
         try {
-            sendData(response, await saveOutboundLineRemark(database, request.params.lineId, request.body as Record<string, unknown>, operatorName(response)));
+            sendData(response, await saveOutboundLineRemark(database, request.params.lineId, body, operatorName(response), { canManageAmounts }));
+        }
+        catch (error) {
+            if (sendWorkflowError(response, error)) return;
+            throw error;
+        }
+    });
+    app.put('/api/outbound-dashboard/amount-groups/:groupId/allocations', requirePermission('quote.field.view'), requireAnyPermission(['outbound.import', 'salesData.import', 'inventory.manage']), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        try {
+            sendData(response, await saveOutboundAmountAllocations(database, request.params.groupId, request.body as Record<string, unknown>, operatorName(response)));
         }
         catch (error) {
             if (sendWorkflowError(response, error)) return;
@@ -4677,7 +4729,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             return;
         }
         try {
-            sendData(response, await lockMonthClose(database, request.params.settlementMonth, operatorName(response)));
+            sendData(response, await lockMonthClose(database, request.params.settlementMonth, operatorName(response), captureOutboundReconciliationSnapshot));
         } catch (error) {
             if (!sendWorkflowError(response, error)) throw error;
         }

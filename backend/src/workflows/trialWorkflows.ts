@@ -330,7 +330,12 @@ export async function createMonthCloseBatch(db: StagingDatabase, input: Record<s
         return createMonthCloseBatchInTransaction(db, settlementMonth, operator);
     });
 }
-export async function lockMonthClose(db: StagingDatabase, settlementMonth: string, operator: string) {
+export async function lockMonthClose(
+    db: StagingDatabase,
+    settlementMonth: string,
+    operator: string,
+    captureOutboundReconciliation: (database: StagingDatabase, month: string) => Promise<Record<string, unknown>>
+) {
     const normalizedSettlementMonth = requireSettlementMonth(settlementMonth);
     return await withTransaction(db, async () => {
         // Serialize month-close creation and locking on the same month-scoped advisory/status-row locks.
@@ -343,7 +348,8 @@ export async function lockMonthClose(db: StagingDatabase, settlementMonth: strin
             fail(409, 'MONTH_CLOSE_NOT_READY', `本月尚不能月结：${preflight.blockers.join('；')}`);
         }
         const batch = await createMonthCloseBatchInTransaction(db, normalizedSettlementMonth, operator);
-        const locked = { ...batch, locked: true, status: '已锁账', lockedAt: nowIso(), lockedBy: operator, preflight };
+        const outboundReconciliation = await captureOutboundReconciliation(db, normalizedSettlementMonth);
+        const locked = { ...batch, locked: true, status: '已锁账', lockedAt: nowIso(), lockedBy: operator, preflight, outboundReconciliation };
         await db.database
             .prepare('UPDATE month_close_batches SET locked = 1, status = ?, data_json = ?, locked_at = CURRENT_TIMESTAMP WHERE settlement_month = ?')
             .run('已锁账', json(locked), normalizedSettlementMonth);

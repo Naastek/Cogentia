@@ -17,8 +17,8 @@ const originalFetch = globalThis.fetch;
 
 type RequestCall = { method: string; url: string; body?: string };
 
-function jsonResponse(body: unknown) {
-  return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
 function chooseSelectOption(label: string, option: string) {
@@ -45,23 +45,45 @@ function installFetch({ firstLinePatchGate }: { firstLinePatchGate?: Promise<voi
     }
     if (parsed.pathname.endsWith('/outbound-dashboard/remark-options') && method === 'GET') {
       return jsonResponse({ data: [
-        { id: 'ORO-DAMAGED', label: '破损', createdBy: '管理员', createdAt: '2026-08-01T00:00:00Z', updatedAt: '2026-08-01T00:00:00Z' },
-        { id: 'ORO-PROOF', label: '待补证', createdBy: '管理员', createdAt: '2026-08-01T00:00:00Z', updatedAt: '2026-08-01T00:00:00Z' }
+        { id: 'ORO-DAMAGED', label: '破损', amountRule: 'keep_source', allowAmountOverride: false, createdBy: '管理员', createdAt: '2026-08-01T00:00:00Z', updatedAt: '2026-08-01T00:00:00Z' },
+        { id: 'ORO-PROOF', label: '待补证', amountRule: 'keep_source', allowAmountOverride: false, createdBy: '管理员', createdAt: '2026-08-01T00:00:00Z', updatedAt: '2026-08-01T00:00:00Z' }
       ] });
     }
     if (parsed.pathname.endsWith('/outbound-dashboard/remark-options') && method === 'POST') {
-      const label = JSON.parse(body ?? '{}').label;
-      return jsonResponse({ data: { id: 'ORO-NEW', label, createdBy: '管理员', createdAt: '2026-08-11T00:00:00Z', updatedAt: '2026-08-11T00:00:00Z' } });
+      const input = JSON.parse(body ?? '{}');
+      return jsonResponse({ data: { id: 'ORO-NEW', ...input, createdBy: '管理员', createdAt: '2026-08-11T00:00:00Z', updatedAt: '2026-08-11T00:00:00Z' } });
+    }
+    const optionPatchMatch = parsed.pathname.match(/\/outbound-dashboard\/remark-options\/(ORO-[A-Z]+)$/);
+    if (optionPatchMatch && method === 'PATCH') {
+      const input = JSON.parse(body ?? '{}');
+      if (input.amountRule !== 'keep_source' && !input.confirmActiveDraftRecalculation) {
+        return jsonResponse({ error: { code: 'OUTBOUND_RECONCILIATION_PROJECT_CHANGE_CONFIRMATION_REQUIRED', message: '需要确认',
+          details: { automatic_line_count: 2, manual_line_count: 1 } } }, 409);
+      }
+      return jsonResponse({ data: { id: optionPatchMatch[1], ...input, createdBy: '管理员', createdAt: '2026-08-01T00:00:00Z', updatedAt: '2026-08-11T00:00:00Z' } });
+    }
+    if (parsed.pathname.endsWith('/outbound-dashboard/reconciliation-summary')) {
+      return jsonResponse({ data: { totalRows: 2, importedAmountCents: 29700, reconciledAmountCents: 29700, differenceCents: 0, unresolvedAmountRows: 0,
+        involvedOrderCount: 2, reconciledOrderCount: 2, pendingOrderCount: 0, statisticsSource: 'draft' } });
+    }
+    if (parsed.pathname.endsWith('/outbound-dashboard/amount-groups/OAG-PACKAGE/allocations') && method === 'PUT') {
+      return jsonResponse({ data: { groupId: 'OAG-PACKAGE', sourceAmountCents: 19800, allocations: JSON.parse(body ?? '{}').allocations } });
     }
     const remarkLineMatch = parsed.pathname.match(/\/outbound-dashboard\/lines\/(OBL-\d+)\/remark$/);
     if (remarkLineMatch && method === 'PATCH') {
       const lineId = remarkLineMatch[1];
       if (lineId === 'OBL-1' && firstLinePatchGate) await firstLinePatchGate;
-      const optionId = JSON.parse(body ?? '{}').optionId;
+      const payload = JSON.parse(body ?? '{}');
+      const optionId = payload.optionId;
       return jsonResponse({ data: {
         lineId,
         remarkOptionId: optionId,
         remarkLabel: optionId === 'ORO-NEW' ? '退货' : optionId === 'ORO-PROOF' ? '待补证' : '破损',
+        amountRule: optionId === 'ORO-NEW' ? 'negate_source' : 'keep_source',
+        importedAllocationCents: lineId === 'OBL-1' ? 19800 : 9900,
+        reconciledAmountCents: payload.reconciledAmountCents,
+        reconciliationDifferenceCents: payload.reconciledAmountCents - (lineId === 'OBL-1' ? 19800 : 9900),
+        amountIsManual: false,
         remarkUpdatedBy: '管理员',
         remarkUpdatedAt: '2026-08-11T08:30:00Z'
       } });
@@ -74,12 +96,16 @@ function installFetch({ firstLinePatchGate }: { firstLinePatchGate?: Promise<voi
           sourceSkuCode: 'YMD-01', sourceProductName: '山药米饮', quantity: 2, outboundDate: '2026-08-05', paidDate: '2026-08-04',
           systemOrderNo: 'SYSTEM-1001', sourceSubOrderNo: 'SUB-1001', sourceValues: { '客服备注': '保留原表备注', '收件人电话': '13800000000' },
           orderNo: 'ORDER-1001', expressNo: 'EXP-1001', remarkOptionId: 'ORO-DAMAGED', remarkLabel: '破损', remarkUpdatedBy: '管理员',
-          remarkUpdatedAt: '2026-08-06T08:00:00Z', amountCents: 19800, amountStatus: 'included'
+          remarkUpdatedAt: '2026-08-06T08:00:00Z', amountCents: 19800, importedAllocationCents: 19800, reconciledAmountCents: 19800, reconciliationDifferenceCents: 0, amountRule: 'keep_source', amountStatus: 'package_shared',
+          amountGroupId: 'OAG-PACKAGE', amountGroupPeers: [
+            { id: 'OBL-1', salesUnitCode: 'YMD-01', salesUnitName: '山药米饮', quantity: 2, importedAllocationCents: 19800 },
+            { id: 'OBL-3', salesUnitCode: 'YMD-02', salesUnitName: '赠品杯', quantity: 1, importedAllocationCents: 0 }
+          ]
         }, {
           id: 'OBL-2', batchId: 'OBI-1', sourceFilename: '8月湖南仓.xlsx', warehouseId: 'WH-HN', warehouseName: '湖南仓',
           shopId: 'SHOP-1', shopName: '旗舰店', shopPlatform: '天猫', salesUnitId: 'SU-1', salesUnitCode: 'YMD-01', salesUnitName: '山药米饮',
           sourceSkuCode: 'YMD-01', sourceProductName: '山药米饮', quantity: 1, outboundDate: '2026-08-06', paidDate: '2026-08-05',
-          orderNo: 'ORDER-1002', expressNo: 'EXP-1002', amountCents: 9900, amountStatus: 'included'
+          orderNo: 'ORDER-1002', expressNo: 'EXP-1002', amountCents: 9900, importedAllocationCents: 9900, reconciledAmountCents: 9900, reconciliationDifferenceCents: 0, amountRule: 'keep_source', amountStatus: 'included'
         }],
         meta: { total: 2, page: 1, pageSize: 50 }
       });
@@ -102,7 +128,7 @@ describe('SalesReconciliationPage', () => {
     setRuntimePermissions([]);
   });
 
-  it('filters monthly warehouse rows, freezes identity/actions, and creates a project inside the select menu', async () => {
+  it('filters monthly rows, configures every project rule, saves a signed line amount, and exports the statement', async () => {
     const calls = installFetch();
     const { container } = render(<SalesReconciliationPage />);
 
@@ -111,8 +137,8 @@ describe('SalesReconciliationPage', () => {
     expect(screen.getByRole('button', { name: /对账月份/ })).toBeInTheDocument();
     expect(container.querySelector('th[data-column-key="warehouseName"]')).toHaveAttribute('data-frozen', 'left');
     expect(container.querySelector('th[data-column-key="orderNo"]')).toHaveAttribute('data-frozen', 'left');
-    expect(container.querySelector('th[data-column-key="amountStatus"]')).toHaveAttribute('data-frozen', 'right');
     expect(container.querySelector('th[data-column-key="remarkLabel"]')).toHaveAttribute('data-frozen', 'right');
+    expect(container.querySelector('th[data-column-key="reconciledAmountCents"]')).toHaveAttribute('data-frozen', 'right');
 
     chooseSelectOption('仓库', '湖南仓');
     fireEvent.click(screen.getByRole('button', { name: '应用' }));
@@ -120,16 +146,18 @@ describe('SalesReconciliationPage', () => {
 
     expect(container.querySelector('th[data-column-key="sourceValue-0"]')).toHaveTextContent('原表 · 客服备注');
     expect(screen.getByText('保留原表备注')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('combobox', { name: '出库明细 SYSTEM-1001 / SUB-1001 / YMD-01 的对账项目' }));
-    const createAction = screen.getByRole('button', { name: '新增对账项目' });
-    expect(createAction.closest('.ds-select__footer')).toBeInTheDocument();
-    fireEvent.click(createAction);
+    fireEvent.click(screen.getByRole('button', { name: '对账项目设置' }));
+    expect(await screen.findByRole('dialog', { name: '对账项目设置' })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('新项目名称'), { target: { value: '退货' } });
-    fireEvent.click(screen.getByRole('button', { name: '添加并选中' }));
+    chooseSelectOption('新项目默认金额规则', '取分配金额负数');
+    fireEvent.click(screen.getByRole('button', { name: '新增项目' }));
 
-    await waitFor(() => expect(calls.some((call) => call.method === 'POST' && call.url.endsWith('/outbound-dashboard/remark-options') && call.body?.includes('退货'))).toBe(true));
-    await waitFor(() => expect(calls.some((call) => call.method === 'PATCH' && call.url.endsWith('/outbound-dashboard/lines/OBL-1/remark') && call.body?.includes('ORO-NEW'))).toBe(true));
-    expect(await screen.findByRole('combobox', { name: '出库明细 SYSTEM-1001 / SUB-1001 / YMD-01 的对账项目' })).toHaveTextContent('退货');
+    await waitFor(() => expect(calls.some((call) => call.method === 'POST' && call.url.endsWith('/outbound-dashboard/remark-options') && call.body?.includes('negate_source'))).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+    chooseSelectOption('出库明细 SYSTEM-1001 / SUB-1001 / YMD-01 的对账项目', '退货');
+    expect(screen.getByLabelText('出库明细 SYSTEM-1001 的对账金额')).toHaveValue('-198.00');
+    fireEvent.click(screen.getByRole('button', { name: '保存出库明细 SYSTEM-1001 的对账' }));
+    await waitFor(() => expect(calls.some((call) => call.method === 'PATCH' && call.url.endsWith('/outbound-dashboard/lines/OBL-1/remark') && call.body?.includes('-19800'))).toBe(true));
     fireEvent.click(screen.getByRole('button', { name: '导出对账单' }));
     await waitFor(() => expect(calls.filter((call) => call.url.includes('/outbound-dashboard/lines/export')).length).toBe(1));
     await waitFor(() => expect(writeExcelFileMocks.toFile).toHaveBeenCalledWith(expect.stringContaining('月度出库对账')));
@@ -143,9 +171,11 @@ describe('SalesReconciliationPage', () => {
 
     expect(await screen.findByText('ORDER-1002')).toBeInTheDocument();
     chooseSelectOption('出库明细 SYSTEM-1001 / SUB-1001 / YMD-01 的对账项目', '待补证');
+    fireEvent.click(screen.getByRole('button', { name: '保存出库明细 SYSTEM-1001 的对账' }));
     await waitFor(() => expect(calls.some((call) => call.method === 'PATCH' && call.url.endsWith('/lines/OBL-1/remark'))).toBe(true));
 
     chooseSelectOption('出库明细 EXP-1002 的对账项目', '待补证');
+    fireEvent.click(screen.getByRole('button', { name: '保存出库明细 ORDER-1002 的对账' }));
     await waitFor(() => expect(calls.some((call) => call.method === 'PATCH' && call.url.endsWith('/lines/OBL-2/remark'))).toBe(true));
 
     releaseFirstPatch();
@@ -155,6 +185,41 @@ describe('SalesReconciliationPage', () => {
     });
   });
 
+  it('confirms active draft recalculation while explaining manual and locked rows', async () => {
+    const calls = installFetch();
+    render(<SalesReconciliationPage />);
+
+    expect(await screen.findByText('ORDER-1001')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '对账项目设置' }));
+    chooseSelectOption('破损 默认金额规则', '金额归零');
+    fireEvent.click(screen.getAllByRole('button', { name: '保存项目设置' })[0]!);
+
+    expect(await screen.findByRole('dialog', { name: '确认更新活跃月份的对账规则？' })).toHaveTextContent('将重算 2 行未锁账草稿；1 行人工金额保持不变。已锁账月份不会变化。');
+    fireEvent.click(screen.getByRole('button', { name: '应用新规则并重算' }));
+    await waitFor(() => expect(calls.some((call) => call.method === 'PATCH'
+      && call.url.endsWith('/outbound-dashboard/remark-options/ORO-DAMAGED')
+      && call.body?.includes('confirmActiveDraftRecalculation'))).toBe(true));
+  });
+
+  it('validates and saves a package amount split while keeping row-level reconciliation', async () => {
+    const calls = installFetch();
+    render(<SalesReconciliationPage />);
+
+    expect(await screen.findByText('ORDER-1001')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '拆分包裹金额' }));
+    expect(await screen.findByRole('dialog', { name: '拆分包裹金额' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('YMD-01 分配金额'), { target: { value: '100.00' } });
+    fireEvent.change(screen.getByLabelText('YMD-02 分配金额'), { target: { value: '50.00' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存金额分配' }));
+    expect(await screen.findByText('分配金额合计必须等于包裹导入金额 198.00 元。')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('YMD-02 分配金额'), { target: { value: '98.00' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存金额分配' }));
+    await waitFor(() => expect(calls.some((call) => call.method === 'PUT'
+      && call.url.endsWith('/outbound-dashboard/amount-groups/OAG-PACKAGE/allocations')
+      && call.body?.includes('10000') && call.body.includes('9800'))).toBe(true));
+  });
+
   it('keeps client-side export behind the dedicated export permission', async () => {
     setRuntimePermissions(['salesData.view']);
     installFetch();
@@ -162,8 +227,8 @@ describe('SalesReconciliationPage', () => {
 
     expect(await screen.findByText('ORDER-1001')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '导出对账单' })).not.toBeInTheDocument();
-    expect(screen.getByText('当前账号可以查看对账明细，不能修改对账项目。')).toBeInTheDocument();
-    expect(screen.queryByRole('columnheader', { name: '导入金额' })).not.toBeInTheDocument();
+    expect(screen.getByText('当前账号可以查看对账明细，不能修改对账项目或对账金额。')).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: '导入分配金额' })).not.toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: '金额状态' })).not.toBeInTheDocument();
     expect(screen.queryByText('金额问题')).not.toBeInTheDocument();
   });

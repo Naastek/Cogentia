@@ -972,6 +972,215 @@ describe('warehouse outbound import stage 1 backend', () => {
             .send({ batchId: preview.body.data.batchId }).expect(200);
         expect(await app.locals.stagingDatabase.database.prepare('SELECT COUNT(*) AS count FROM staged_sales_orders').get()).toEqual({ count: 1 });
     });
+    it('configures every reconciliation project and safely splits one package amount across editable lines', async () => {
+        const app = await appForTest();
+        const admin = await adminToken(app);
+        const salesAssistant = await activatedTokenFor(app, 'wangjiaojiao', 'Reconciliation123!');
+        const db = app.locals.stagingDatabase.database;
+        const packageData = json({ sourceAmountCents: 3000, sourceAmountField: '订单支付金额', amountGranularity: 'package',
+            sourceValues: { 客服备注: '锁账搜索词' } });
+        for (const [index, lineId] of ['WOL-PACKAGE-A', 'WOL-PACKAGE-B'].entries()) {
+            await db.prepare(`INSERT INTO warehouse_outbound_lines
+              (id, batch_id, warehouse_id, shop_id, sales_unit_id, source_sku_code, source_product_name,
+               system_order_no, normalized_system_order_no, source_sub_order_no, normalized_source_sub_order_no,
+               normalized_source_sku_code, quantity, outbound_date, order_no, normalized_order_no, express_no, status, data_json)
+              VALUES (?, 'OBI-PACKAGE-RECONCILIATION', 'WH-RUNJIA', 'SHOP-TEST', 'SU-COMBO', 'SKU-COMBO', '组合装测试品',
+                ?, ?, ?, ?, 'sku-combo', ?, '2026-06-18', 'ORDER-PACKAGE-30', 'order-package-30', 'EXP-PACKAGE-30', 'active', ?)`)
+                .run(lineId, `SYSTEM-PACKAGE-${index + 1}`, `system-package-${index + 1}`, `SUB-PACKAGE-${index + 1}`, `sub-package-${index + 1}`, index + 1, packageData);
+        }
+
+        const initial = await request(app).get('/api/outbound-dashboard/lines')
+            .set('Authorization', `Bearer ${admin}`).query({ dateFrom: '2026-06-01', dateTo: '2026-06-30', search: 'ORDER-PACKAGE-30' }).expect(200);
+        expect(initial.body.data).toHaveLength(2);
+        expect(initial.body.data.map((row: { importedAllocationCents: number }) => row.importedAllocationCents).sort((left: number, right: number) => right - left)).toEqual([3000, 0]);
+        expect(new Set(initial.body.data.map((row: { amountGroupId: string }) => row.amountGroupId)).size).toBe(1);
+        const groupId = initial.body.data[0].amountGroupId as string;
+        const carrier = initial.body.data.find((row: { importedAllocationCents: number }) => row.importedAllocationCents === 3000) as { id: string };
+        const peer = initial.body.data.find((row: { id: string }) => row.id !== carrier.id) as { id: string };
+
+        await request(app).post('/api/outbound-dashboard/remark-options')
+            .set('Authorization', `Bearer ${admin}`).send({ label: '无效规则', amountRule: 'mystery' }).expect(422)
+            .expect((response) => expect(response.body.error.code).toBe('OUTBOUND_REMARK_OPTION_AMOUNT_RULE_INVALID'));
+        const returned = await request(app).post('/api/outbound-dashboard/remark-options')
+            .set('Authorization', `Bearer ${admin}`)
+            .send({ label: '整单退货', amountRule: 'negate_source', allowAmountOverride: false }).expect(200);
+        const optionId = returned.body.data.id as string;
+        const reconciled = await request(app).patch(`/api/outbound-dashboard/lines/${carrier.id}/remark`)
+            .set('Authorization', `Bearer ${admin}`)
+            .send({ optionId, reconciledAmountCents: -3000 });
+        expect(reconciled.status, JSON.stringify(reconciled.body)).toBe(200);
+        expect(reconciled.body.data).toMatchObject({ importedAllocationCents: 3000, reconciledAmountCents: -3000, amountRule: 'negate_source', amountIsManual: false });
+        await db.prepare('UPDATE outbound_line_remarks SET imported_allocation_cents = NULL WHERE line_id = ?').run(carrier.id);
+
+        await request(app).patch(`/api/outbound-dashboard/remark-options/${optionId}`)
+            .set('Authorization', `Bearer ${admin}`)
+            .send({ label: '整单退货（新规则）', amountRule: 'zero', allowAmountOverride: true }).expect(409)
+            .expect((response) => {
+                expect(response.body.error.code).toBe('OUTBOUND_RECONCILIATION_PROJECT_CHANGE_CONFIRMATION_REQUIRED');
+                expect(response.body.error.details).toMatchObject({ automatic_line_count: 1, manual_line_count: 0 });
+            });
+        const confirmedProjectUpdate = await request(app).patch(`/api/outbound-dashboard/remark-options/${optionId}`)
+            .set('Authorization', `Bearer ${admin}`)
+            .send({ label: '整单退货（新规则）', amountRule: 'zero', allowAmountOverride: true, confirmActiveDraftRecalculation: true });
+        expect(confirmedProjectUpdate.status, JSON.stringify(confirmedProjectUpdate.body)).toBe(200);
+        const afterOptionChange = await request(app).get('/api/outbound-dashboard/lines')
+            .set('Authorization', `Bearer ${admin}`).query({ dateFrom: '2026-06-01', dateTo: '2026-06-30', search: 'ORDER-PACKAGE-30' }).expect(200);
+        expect(afterOptionChange.body.data.find((row: { id: string }) => row.id === carrier.id)).toMatchObject({
+            remarkLabel: '整单退货（新规则）', amountRule: 'zero', reconciledAmountCents: 0
+        });
+        await request(app).patch(`/api/outbound-dashboard/lines/${carrier.id}/remark`)
+            .set('Authorization', `Bearer ${admin}`).send({ optionId, reconciledAmountCents: -500 }).expect(200);
+        await request(app).patch(`/api/outbound-dashboard/remark-options/${optionId}`)
+            .set('Authorization', `Bearer ${admin}`)
+            .send({ label: '整单退货（保留人工）', amountRule: 'keep_source', allowAmountOverride: true }).expect(409)
+            .expect((response) => expect(response.body.error.details).toMatchObject({ automatic_line_count: 0, manual_line_count: 1 }));
+        await request(app).patch(`/api/outbound-dashboard/remark-options/${optionId}`)
+            .set('Authorization', `Bearer ${admin}`)
+            .send({ label: '整单退货（保留人工）', amountRule: 'keep_source', allowAmountOverride: true, confirmActiveDraftRecalculation: true }).expect(200);
+
+        await request(app).put(`/api/outbound-dashboard/amount-groups/${groupId}/allocations`)
+            .set('Authorization', `Bearer ${admin}`)
+            .send({ allocations: [{ lineId: carrier.id, amountCents: 2000 }, { lineId: peer.id, amountCents: 500 }] }).expect(422)
+            .expect((response) => expect(response.body.error.code).toBe('OUTBOUND_RECONCILIATION_ALLOCATION_TOTAL_MISMATCH'));
+        await request(app).put(`/api/outbound-dashboard/amount-groups/${groupId}/allocations`)
+            .set('Authorization', `Bearer ${admin}`)
+            .send({ allocations: [{ lineId: carrier.id, amountCents: 2000 }, { lineId: peer.id, amountCents: 1000 }] }).expect(200);
+
+        const finalLines = await request(app).get('/api/outbound-dashboard/lines')
+            .set('Authorization', `Bearer ${admin}`).query({ dateFrom: '2026-06-01', dateTo: '2026-06-30', search: 'ORDER-PACKAGE-30' }).expect(200);
+        expect(finalLines.body.data.find((row: { id: string }) => row.id === carrier.id)).toMatchObject({
+            importedAllocationCents: 2000, reconciledAmountCents: -500, amountIsManual: true, amountRule: 'zero'
+        });
+        expect(finalLines.body.data.find((row: { id: string }) => row.id === peer.id)).toMatchObject({ importedAllocationCents: 1000, reconciledAmountCents: 1000 });
+        const summary = await request(app).get('/api/outbound-dashboard/reconciliation-summary')
+            .set('Authorization', `Bearer ${admin}`).query({ dateFrom: '2026-06-01', dateTo: '2026-06-30', search: 'ORDER-PACKAGE-30' }).expect(200);
+        expect(summary.body.data).toMatchObject({ totalRows: 2, importedAmountCents: 3000, reconciledAmountCents: 500, differenceCents: -2500,
+            unresolvedAmountRows: 0, involvedOrderCount: 1, reconciledOrderCount: 1, pendingOrderCount: 0, statisticsSource: 'draft' });
+        const sourceSearchSummary = await request(app).get('/api/outbound-dashboard/reconciliation-summary')
+            .set('Authorization', `Bearer ${admin}`).query({ dateFrom: '2026-06-01', dateTo: '2026-06-30', search: '锁账搜索词' }).expect(200);
+        expect(sourceSearchSummary.body.data).toMatchObject({ totalRows: 2, involvedOrderCount: 1 });
+
+        const operationsOnly = await request(app).post('/api/outbound-dashboard/remark-options')
+            .set('Authorization', `Bearer ${salesAssistant}`).send({ label: '运营复核' }).expect(200);
+        await request(app).patch(`/api/outbound-dashboard/lines/${carrier.id}/remark`)
+            .set('Authorization', `Bearer ${salesAssistant}`).send({ optionId: operationsOnly.body.data.id }).expect(200);
+        expect(await db.prepare(`SELECT option_id, amount_rule_snapshot, imported_allocation_cents,
+            allocation_is_explicit, reconciled_amount_cents, amount_is_manual
+          FROM outbound_line_remarks WHERE line_id = ?`).get(carrier.id)).toEqual({
+            option_id: operationsOnly.body.data.id,
+            amount_rule_snapshot: 'zero',
+            imported_allocation_cents: 2000,
+            allocation_is_explicit: true,
+            reconciled_amount_cents: -500,
+            amount_is_manual: true
+        });
+
+        await db.prepare(`UPDATE warehouse_outbound_lines
+          SET data_json = jsonb_set(data_json, '{sourceAmountCents}', '4000'::jsonb)
+          WHERE id IN (?, ?)`).run(carrier.id, peer.id);
+        const stale = await request(app).get('/api/outbound-dashboard/lines')
+            .set('Authorization', `Bearer ${admin}`).query({ dateFrom: '2026-06-01', dateTo: '2026-06-30', search: 'ORDER-PACKAGE-30' }).expect(200);
+        expect(stale.body.data).toHaveLength(2);
+        expect(stale.body.data).toEqual(expect.arrayContaining([
+            expect.objectContaining({ amountStatus: 'conflict', amountIssueType: 'stale_allocation', amountCents: 4000 })
+        ]));
+        expect(stale.body.data.every((row: { importedAllocationCents?: number; reconciledAmountCents?: number }) =>
+            row.importedAllocationCents === undefined && row.reconciledAmountCents === undefined)).toBe(true);
+        const staleSummary = await request(app).get('/api/outbound-dashboard/reconciliation-summary')
+            .set('Authorization', `Bearer ${admin}`).query({ dateFrom: '2026-06-01', dateTo: '2026-06-30', search: 'ORDER-PACKAGE-30' }).expect(200);
+        expect(staleSummary.body.data).toMatchObject({ totalRows: 2, importedAmountCents: 0, reconciledAmountCents: 0, unresolvedAmountRows: 2 });
+        await request(app).put(`/api/outbound-dashboard/amount-groups/${groupId}/allocations`)
+            .set('Authorization', `Bearer ${admin}`)
+            .send({ allocations: [{ lineId: carrier.id, amountCents: 2500 }, { lineId: peer.id, amountCents: 1500 }] }).expect(200);
+        const repaired = await request(app).get('/api/outbound-dashboard/lines')
+            .set('Authorization', `Bearer ${admin}`).query({ dateFrom: '2026-06-01', dateTo: '2026-06-30', search: 'ORDER-PACKAGE-30' }).expect(200);
+        expect(repaired.body.data.find((row: { id: string }) => row.id === carrier.id)).toMatchObject({
+            amountStatus: 'package_shared', importedAllocationCents: 2500, reconciledAmountCents: -500
+        });
+
+        await db.prepare(`INSERT INTO month_close_batches (id, settlement_month, locked, status, diff_json, data_json)
+          VALUES (?, ?, ?, ?, ?, ?)`).run('MC-PACKAGE-RECONCILIATION', '2026-06', 1, '已锁定', json({}), json({ settlementMonth: '2026-06', locked: true }));
+        await db.prepare(`INSERT INTO month_close_snapshots (id, settlement_month, locked, snapshot_type, data_json)
+          VALUES (?, ?, 1, 'month_close', ?)`).run('month-close-package-reconciliation', '2026-06', json({
+            settlementMonth: '2026-06', locked: true,
+            outboundReconciliation: { version: 1, factCount: 2 }
+        }));
+        await db.prepare(`INSERT INTO outbound_reconciliation_month_snapshots
+          (settlement_month, snapshot_version, data_json) VALUES (?, 1, ?)`).run('2026-06', json({ version: 1, facts: [
+                { lineId: carrier.id, warehouseId: 'WH-RUNJIA', shopId: 'SHOP-TEST', outboundDate: '2026-06-18',
+                    orderNo: 'ORDER-PACKAGE-30', amountStatus: 'package_shared', operationalSearchText: 'order-package-30',
+                    sourceSearchText: '锁账搜索词', importedAllocationCents: 2500, reconciledAmountCents: 777 },
+                { lineId: peer.id, warehouseId: 'WH-RUNJIA', shopId: 'SHOP-TEST', outboundDate: '2026-06-18',
+                    orderNo: 'ORDER-PACKAGE-30', amountStatus: 'package_shared', operationalSearchText: 'order-package-30',
+                    sourceSearchText: '锁账搜索词', importedAllocationCents: 1500, reconciledAmountCents: 333 }
+            ] }));
+        await request(app).patch(`/api/outbound-dashboard/lines/${peer.id}/remark`)
+            .set('Authorization', `Bearer ${admin}`).send({ optionId: null, reconciledAmountCents: 1000 }).expect(409)
+            .expect((response) => expect(response.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED'));
+        await request(app).put(`/api/outbound-dashboard/amount-groups/${groupId}/allocations`)
+            .set('Authorization', `Bearer ${admin}`)
+            .send({ allocations: [{ lineId: carrier.id, amountCents: 1500 }, { lineId: peer.id, amountCents: 1500 }] }).expect(409)
+            .expect((response) => expect(response.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED'));
+        const lockedSummary = await request(app).get('/api/outbound-dashboard/reconciliation-summary')
+            .set('Authorization', `Bearer ${admin}`).query({ dateFrom: '2026-06-01', dateTo: '2026-06-30', search: 'ORDER-PACKAGE-30' }).expect(200);
+        expect(lockedSummary.body.data).toMatchObject({ statisticsSource: 'locked', importedAmountCents: 4000,
+            reconciledAmountCents: 1110, differenceCents: -2890 });
+        const lockedMultiTerm = await request(app).get('/api/outbound-dashboard/reconciliation-summary')
+            .set('Authorization', `Bearer ${admin}`).query({ dateFrom: '2026-06-01', dateTo: '2026-06-30', search: '锁账 搜索词' }).expect(200);
+        expect(lockedMultiTerm.body.data).toMatchObject({ totalRows: 2, reconciledAmountCents: 1110 });
+        await db.prepare(`UPDATE roles SET permissions_json = ? WHERE id = 'supply_chain'`)
+            .run(json(['dashboard.view', 'inventory.view', 'outbound.view', 'quote.view', 'quote.field.view']));
+        const quoteOnly = await activatedTokenFor(app, 'liuxiaoyang', 'LockedSummaryPrivacy123!');
+        const protectedSourceSearch = await request(app).get('/api/outbound-dashboard/reconciliation-summary')
+            .set('Authorization', `Bearer ${quoteOnly}`).query({ dateFrom: '2026-06-01', dateTo: '2026-06-30', search: '锁账搜索词' }).expect(200);
+        expect(protectedSourceSearch.body.data).toMatchObject({ totalRows: 0, involvedOrderCount: 0, reconciledAmountCents: 0 });
+        const permittedOperationalSearch = await request(app).get('/api/outbound-dashboard/reconciliation-summary')
+            .set('Authorization', `Bearer ${quoteOnly}`).query({ dateFrom: '2026-06-01', dateTo: '2026-06-30', search: 'ORDER-PACKAGE-30' }).expect(200);
+        expect(permittedOperationalSearch.body.data).toMatchObject({ totalRows: 2, reconciledAmountCents: 1110 });
+        await request(app).patch(`/api/outbound-dashboard/remark-options/${operationsOnly.body.data.id}`)
+            .set('Authorization', `Bearer ${admin}`)
+            .send({ label: '锁账后新名称', amountRule: 'negate_source', allowAmountOverride: false }).expect(200);
+        const frozen = await request(app).get('/api/outbound-dashboard/lines')
+            .set('Authorization', `Bearer ${admin}`).query({ dateFrom: '2026-06-01', dateTo: '2026-06-30', search: 'ORDER-PACKAGE-30' }).expect(200);
+        expect(frozen.body.data.find((row: { id: string }) => row.id === carrier.id)).toMatchObject({
+            remarkLabel: '运营复核', amountRule: 'zero', reconciledAmountCents: -500
+        });
+    });
+    it('uses one NFKC-normalized package group per settlement month', async () => {
+        const app = await appForTest();
+        const admin = await adminToken(app);
+        const db = app.locals.stagingDatabase.database;
+        const packageData = json({ sourceAmountCents: 3000, sourceAmountField: '订单支付金额', amountGranularity: 'package' });
+        const rows = [
+            { id: 'WOL-NFKC-A', month: '2026-06', order: 'ORDER-NFKC-30', normalizedOrder: 'order-nfkc-30', express: 'EXP-NFKC-30' },
+            { id: 'WOL-NFKC-B', month: '2026-06', order: 'ＯＲＤＥＲ－ＮＦＫＣ－３０', normalizedOrder: 'order-nfkc-30', express: 'ＥＸＰ－ＮＦＫＣ－３０' },
+            { id: 'WOL-NFKC-JULY', month: '2026-07', order: 'ORDER-NFKC-30', normalizedOrder: 'order-nfkc-30', express: 'EXP-NFKC-30' }
+        ];
+        for (const [index, row] of rows.entries()) {
+            await db.prepare(`INSERT INTO warehouse_outbound_lines
+              (id, batch_id, warehouse_id, shop_id, sales_unit_id, source_sku_code, source_product_name,
+               system_order_no, normalized_system_order_no, source_sub_order_no, normalized_source_sub_order_no,
+               normalized_source_sku_code, quantity, outbound_date, order_no, normalized_order_no, express_no, status, data_json)
+              VALUES (?, 'OBI-NFKC-RECONCILIATION', 'WH-RUNJIA', 'SHOP-TEST', 'SU-COMBO', 'SKU-COMBO', '组合装测试品',
+                ?, ?, ?, ?, 'sku-combo', 1, ?, ?, ?, ?, 'active', ?)`)
+                .run(row.id, `SYSTEM-NFKC-${index}`, `system-nfkc-${index}`, `SUB-NFKC-${index}`, `sub-nfkc-${index}`,
+                    `${row.month}-18`, row.order, row.normalizedOrder, row.express, packageData);
+        }
+        const june = await request(app).get('/api/outbound-dashboard/lines')
+            .set('Authorization', `Bearer ${admin}`).query({ dateFrom: '2026-06-01', dateTo: '2026-06-30', search: 'NFKC' }).expect(200);
+        expect(june.body.data).toHaveLength(2);
+        expect(new Set(june.body.data.map((row: { amountGroupId: string }) => row.amountGroupId)).size).toBe(1);
+        expect(june.body.data.map((row: { importedAllocationCents: number }) => row.importedAllocationCents)
+            .sort((left: number, right: number) => right - left)).toEqual([3000, 0]);
+        const juneGroupId = june.body.data[0].amountGroupId as string;
+        await db.prepare(`INSERT INTO month_close_batches (id, settlement_month, locked, status, diff_json, data_json)
+          VALUES (?, ?, ?, ?, ?, ?)`).run('MC-NFKC-JULY', '2026-07', 1, '已锁定', json({}), json({ settlementMonth: '2026-07', locked: true }));
+        await request(app).put(`/api/outbound-dashboard/amount-groups/${juneGroupId}/allocations`)
+            .set('Authorization', `Bearer ${admin}`)
+            .send({ allocations: june.body.data.map((row: { id: string }, index: number) => ({ lineId: row.id, amountCents: index === 0 ? 1800 : 1200 })) })
+            .expect(200);
+        expect(await db.prepare('SELECT COUNT(*) AS count FROM outbound_line_remarks WHERE line_id = ?').get('WOL-NFKC-JULY')).toEqual({ count: 0 });
+    });
     it('requires explicit confirmation before replacing one warehouse month without comparing CK identities', async () => {
         const app = await appForTest();
         const token = await adminToken(app);

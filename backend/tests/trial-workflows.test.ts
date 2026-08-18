@@ -94,6 +94,10 @@ describe('sales import, month close, and commission trial workflows', () => {
         await request(app).post('/api/month-close').set('Authorization', `Bearer ${token}`).send({ settlementMonth: '2026-06' }).expect(201);
         const locked = await request(app).post('/api/month-close/2026-06/lock').set('Authorization', `Bearer ${token}`).send({}).expect(200);
         expect(locked.body.data.locked).toBe(true);
+        expect(locked.body.data.outboundReconciliation).toMatchObject({ version: 1, factCount: 0 });
+        expect(locked.body.data.outboundReconciliation).not.toHaveProperty('facts');
+        expect(await app.locals.stagingDatabase.database.prepare(`SELECT snapshot_version FROM outbound_reconciliation_month_snapshots
+          WHERE settlement_month = ?`).get('2026-06')).toEqual({ snapshot_version: 1 });
         const previewCommission = await request(app)
             .post('/api/commission/preview')
             .set('Authorization', `Bearer ${token}`)

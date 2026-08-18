@@ -457,6 +457,12 @@ const migrations = [
     FOREIGN KEY (line_id) REFERENCES warehouse_outbound_lines(id),
     FOREIGN KEY (option_id) REFERENCES outbound_line_remark_options(id)
   )`,
+  `CREATE TABLE IF NOT EXISTS outbound_reconciliation_month_snapshots (
+    settlement_month TEXT PRIMARY KEY,
+    snapshot_version INTEGER NOT NULL,
+    captured_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    data_json JSONB NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS master_data_correction_tasks (
     id TEXT PRIMARY KEY,
     task_type TEXT NOT NULL,
@@ -1236,6 +1242,13 @@ async function ensureAdditiveSchema(db: PostgresExecutor) {
   await db.query('ALTER TABLE warehouse_outbound_lines ADD COLUMN IF NOT EXISTS source_sub_order_no TEXT');
   await db.query('ALTER TABLE warehouse_outbound_lines ADD COLUMN IF NOT EXISTS normalized_source_sub_order_no TEXT');
   await db.query('ALTER TABLE warehouse_outbound_lines ADD COLUMN IF NOT EXISTS normalized_source_sku_code TEXT');
+  await db.query("ALTER TABLE outbound_line_remark_options ADD COLUMN IF NOT EXISTS amount_rule TEXT NOT NULL DEFAULT 'keep_source'");
+  await db.query('ALTER TABLE outbound_line_remark_options ADD COLUMN IF NOT EXISTS allow_amount_override BOOLEAN NOT NULL DEFAULT FALSE');
+  await db.query("ALTER TABLE outbound_line_remarks ADD COLUMN IF NOT EXISTS amount_rule_snapshot TEXT NOT NULL DEFAULT 'keep_source'");
+  await db.query('ALTER TABLE outbound_line_remarks ADD COLUMN IF NOT EXISTS imported_allocation_cents INTEGER');
+  await db.query('ALTER TABLE outbound_line_remarks ADD COLUMN IF NOT EXISTS allocation_is_explicit BOOLEAN NOT NULL DEFAULT FALSE');
+  await db.query('ALTER TABLE outbound_line_remarks ADD COLUMN IF NOT EXISTS reconciled_amount_cents INTEGER');
+  await db.query('ALTER TABLE outbound_line_remarks ADD COLUMN IF NOT EXISTS amount_is_manual BOOLEAN NOT NULL DEFAULT FALSE');
   await db.query('ALTER TABLE platform_orders ADD COLUMN IF NOT EXISTS normalized_order_no TEXT');
   await db.query('ALTER TABLE staged_sales_orders ADD COLUMN IF NOT EXISTS normalized_order_no TEXT');
   await db.query('ALTER TABLE staged_sales_orders ADD COLUMN IF NOT EXISTS source_fingerprint TEXT');

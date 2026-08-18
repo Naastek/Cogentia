@@ -243,6 +243,47 @@ describe('login records and audit logs', () => {
         expect(response.body.data[0].action).toBe('auth.login');
         expect(response.body.meta.total).toBeGreaterThanOrEqual(1);
     });
+    it('redacts outbound reconciliation amounts from audit-only system administrators', async () => {
+        const app = await freshApp();
+        const db = app.locals.stagingDatabase.database;
+        const permissions = JSON.stringify(['audit.view']);
+        await db.prepare(`UPDATE roles SET permissions_json = ?, data_json = jsonb_set(data_json, '{permissions}', ?::jsonb)
+          WHERE id = 'system_admin'`).run(permissions, permissions);
+        await db.prepare(`INSERT INTO audit_logs (id, at, operator, action, target, data_json)
+          VALUES (?, ?, ?, ?, ?, ?)`).run(
+            'AUDIT-OUTBOUND-AMOUNTS',
+            new Date().toISOString(),
+            '王钧宇',
+            '分配出库包裹金额',
+            '金额组 OAG-SENSITIVE',
+            JSON.stringify({
+                groupId: 'OAG-SENSITIVE',
+                amountCents: 10,
+                importedAllocationCents: 20,
+                reconciledAmountCents: 30,
+                reconciliationDifferenceCents: 40,
+                sourceAmountCents: 50,
+                allocations: [{ lineId: 'WOL-SENSITIVE', amount: 60 }]
+            })
+        );
+        const auditOnlyAdmin = await login(app);
+        const response = await request(app)
+            .get('/api/audit-logs')
+            .query({ action: '分配出库包裹金额' })
+            .set('Authorization', `Bearer ${auditOnlyAdmin.token}`)
+            .expect(200);
+        const row = response.body.data.find((item: { id: string }) => item.id === 'AUDIT-OUTBOUND-AMOUNTS');
+        expect(row.payload).toEqual({
+            groupId: 'OAG-SENSITIVE',
+            amountCents: null,
+            importedAllocationCents: null,
+            reconciledAmountCents: null,
+            reconciliationDifferenceCents: null,
+            sourceAmountCents: null,
+            allocations: [{ lineId: 'WOL-SENSITIVE', amount: null }]
+        });
+        expect(JSON.stringify(row.payload)).not.toMatch(/\b(10|20|30|40|50|60)\b/);
+    });
     it('presents legacy outbound preview actions in task language without rewriting stored audit history', async () => {
         const app = await freshApp();
         const admin = await login(app);
