@@ -13,6 +13,7 @@
     "maintenance:apply-sales-attribution-roles": "node scripts/apply-sales-attribution-roles.mjs",
     "maintenance:repair-legacy-pending-goods": "node scripts/repair-legacy-pending-goods.mjs",
     "maintenance:repair-pending-goods-owners": "node scripts/repair-pending-goods-owners.mjs",
+    "maintenance:backfill-outbound-line-regions": "node scripts/backfill-outbound-line-regions.mjs",
     "maintenance:normalize-sales-amount-policy": "node scripts/normalize-sales-amount-policy.mjs",
     "maintenance:update-runjia-amount-mapping": "node scripts/update-runjia-amount-mapping.mjs",
     "maintenance:grant-integration-roles": "node scripts/grant-integration-roles.mjs",

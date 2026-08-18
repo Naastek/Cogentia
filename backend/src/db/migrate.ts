@@ -338,6 +338,16 @@ const migrations = [
     PRIMARY KEY (batch_id, row_no),
     FOREIGN KEY (batch_id) REFERENCES warehouse_outbound_import_batches(id)
   )`,
+  `CREATE TABLE IF NOT EXISTS warehouse_outbound_batch_affected_orders (
+    batch_id TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    shop_id TEXT NOT NULL,
+    normalized_order_no TEXT NOT NULL,
+    order_no TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (batch_id, platform, shop_id, normalized_order_no),
+    FOREIGN KEY (batch_id) REFERENCES warehouse_outbound_import_batches(id)
+  )`,
   // Outbound import writes fail closed before confirmation: shop_id is resolved only
   // from non-archived platform_shops and sales_unit_id only from formal sales_units.
   // These new finance-stage tables intentionally do not add DB-level foreign keys
@@ -371,6 +381,17 @@ const migrations = [
     data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (warehouse_id) REFERENCES warehouses(id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS warehouse_outbound_line_regions (
+    line_id TEXT PRIMARY KEY,
+    province_code TEXT,
+    province_name TEXT,
+    city_code TEXT,
+    city_name TEXT,
+    district_code TEXT,
+    district_name TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (line_id) REFERENCES warehouse_outbound_lines(id) ON DELETE CASCADE
   )`,
   `CREATE TABLE IF NOT EXISTS sales_order_attributions (
     id TEXT PRIMARY KEY,
@@ -802,6 +823,9 @@ const migrations = [
   'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_shop ON warehouse_outbound_lines(shop_id)',
   'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_sales_unit ON warehouse_outbound_lines(sales_unit_id)',
   'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_batch ON warehouse_outbound_lines(batch_id)',
+  'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_line_regions_province ON warehouse_outbound_line_regions(province_code)',
+  'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_line_regions_city ON warehouse_outbound_line_regions(city_code)',
+  'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_line_regions_district ON warehouse_outbound_line_regions(district_code)',
   'CREATE INDEX IF NOT EXISTS idx_outbound_line_region_corrections_province ON outbound_line_region_corrections(province_code)',
   'CREATE INDEX IF NOT EXISTS idx_outbound_line_region_corrections_city ON outbound_line_region_corrections(city_code)',
   'CREATE INDEX IF NOT EXISTS idx_outbound_line_region_corrections_district ON outbound_line_region_corrections(district_code)',
@@ -1146,6 +1170,28 @@ export async function applyIntegrityConstraints(db: PostgresExecutor) {
 }
 
 async function ensureAdditiveSchema(db: PostgresExecutor) {
+  await db.query(`CREATE TABLE IF NOT EXISTS warehouse_outbound_batch_affected_orders (
+    batch_id TEXT NOT NULL REFERENCES warehouse_outbound_import_batches(id),
+    platform TEXT NOT NULL,
+    shop_id TEXT NOT NULL,
+    normalized_order_no TEXT NOT NULL,
+    order_no TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (batch_id, platform, shop_id, normalized_order_no)
+  )`);
+  await db.query(`CREATE TABLE IF NOT EXISTS warehouse_outbound_line_regions (
+    line_id TEXT PRIMARY KEY REFERENCES warehouse_outbound_lines(id) ON DELETE CASCADE,
+    province_code TEXT,
+    province_name TEXT,
+    city_code TEXT,
+    city_name TEXT,
+    district_code TEXT,
+    district_name TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`);
+  await db.query('CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_line_regions_province ON warehouse_outbound_line_regions(province_code)');
+  await db.query('CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_line_regions_city ON warehouse_outbound_line_regions(city_code)');
+  await db.query('CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_line_regions_district ON warehouse_outbound_line_regions(district_code)');
   await db.query(`CREATE TABLE IF NOT EXISTS import_template_versions (
     id TEXT PRIMARY KEY,
     template_key TEXT NOT NULL,

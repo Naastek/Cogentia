@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { insertAuditLog } from '../../audit/requestAuditContext.js';
 import { OUTBOUND_AMOUNT_GRANULARITY } from '../../data/salesAmountPolicy.js';
 import type { StagingDatabase } from '../../db/connection.js';
+import { listOutboundBatchAffectedOrders } from '../outboundBatchAffectedOrders.js';
 export type SalesReconciliationState = 'waiting_platform' | 'waiting_outbound' | 'amount_short' | 'amount_over' | 'identity_conflict' | 'amount_attribution_pending' | 'historical_adjustment_pending' | 'price_missing' | 'reference_amount_warning' | 'ready' | 'posted';
 export type DealerPricingDateSource = 'platform_payment_date' | 'earliest_outbound_date';
 export type MissingDealerPrice = {
@@ -1339,6 +1340,7 @@ export async function reconcileOutboundBatch(db: StagingDatabase, batchId: strin
 export async function reaggregateAffectedOrders(db: StagingDatabase, sourceChange: SalesSourceChange, actor: SalesReconciliationActor) {
     let keys: SalesOrderKey[];
     if (sourceChange.type === 'outbound_batch') {
+        const projectedKeys = await listOutboundBatchAffectedOrders(db, sourceChange.batchId);
         const batchRow = await db.database.prepare('SELECT data_json FROM warehouse_outbound_import_batches WHERE id = ?').get(sourceChange.batchId) as { data_json: unknown } | undefined;
         const batchData = parseObject(batchRow?.data_json);
         const batchSummary = parseObject(batchData.summary);
@@ -1360,8 +1362,10 @@ export async function reaggregateAffectedOrders(db: StagingDatabase, sourceChang
             order_no: string;
             platform: string;
         }>;
-        keys = storedKeys.length > 0
-            ? storedKeys
+        keys = projectedKeys.length > 0
+            ? projectedKeys
+            : storedKeys.length > 0
+                ? storedKeys
             : rows.map((row) => ({ platform: row.platform, shopId: row.shop_id, orderNo: row.order_no }));
     }
     else if (sourceChange.type === 'platform_orders') {

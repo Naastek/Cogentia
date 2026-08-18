@@ -815,6 +815,12 @@ describe('warehouse outbound import stage 1 backend', () => {
             warehouseSalesRuleId: 'WSR-SNAPSHOT',
             region: { status: 'exact', provinceCode: '44', cityCode: '4403', districtCode: '440305' }
         });
+        expect(await db.database.prepare(`SELECT province_code, province_name, city_code, city_name, district_code, district_name
+          FROM warehouse_outbound_line_regions WHERE line_id = ?`).get(stored.id)).toEqual({
+            province_code: '44', province_name: '广东省',
+            city_code: '4403', city_name: '深圳市',
+            district_code: '440305', district_name: '南山区'
+        });
         const regions = await request(app).get('/api/outbound-dashboard/regions?level=province').set('Authorization', `Bearer ${token}`).expect(200);
         expect(regions.body.data.groups).toEqual(expect.arrayContaining([expect.objectContaining({ code: '44', name: '广东省', quantity: 3, recordCount: 1, orderCount: 1 })]));
         const quantityOnlyRegions = await request(app).get('/api/outbound-dashboard/regions?level=province&includeAmounts=false').set('Authorization', `Bearer ${token}`).expect(200);
@@ -856,6 +862,12 @@ describe('warehouse outbound import stage 1 backend', () => {
         ]));
         const db = app.locals.stagingDatabase as StagingDatabase;
         const lineIds = await db.database.prepare('SELECT id FROM warehouse_outbound_lines WHERE batch_id = ? ORDER BY id').all(preview.body.data.batchId) as Array<{ id: string }>;
+        await db.database.prepare('DELETE FROM warehouse_outbound_line_regions WHERE line_id = ?').run(lineIds[0]!.id);
+        const withLegacyFallback = await request(app).get('/api/outbound-dashboard/regions?level=province').set('Authorization', `Bearer ${token}`).expect(200);
+        expect(withLegacyFallback.body.data.groups).toEqual(expect.arrayContaining([
+            expect.objectContaining({ code: '44', rowCount: 1, quantity: 1 }),
+            expect.objectContaining({ code: '51', rowCount: 1, quantity: 2 })
+        ]));
         await db.database.prepare(`INSERT INTO outbound_line_duplicate_resolutions
           (issue_id, decision, canonical_line_id, line_ids_json, resolved_by)
           VALUES ('LEGACY-REGION-MERGE', 'merge', ?, ?, 'legacy-user')`)
@@ -1185,6 +1197,22 @@ describe('warehouse outbound import stage 1 backend', () => {
         const app = await appForTest();
         const token = await adminToken(app);
         const db = app.locals.stagingDatabase.database;
+        await db.prepare("UPDATE platform_shops SET data_json = jsonb_set(data_json, '{shopType}', to_jsonb('self_operated'::text)) WHERE id = 'SHOP-TEST'").run();
+        await db.prepare(`INSERT INTO platform_orders
+          (id, platform, shop_id, order_no, normalized_order_no, source_version, status, data_json)
+          VALUES ('PO-ORDER-A', '抖音', 'SHOP-TEST', 'ORDER-A', 'order-a', 1, 'active', ?)`)
+            .run(json({
+                id: 'PO-ORDER-A',
+                platform: '抖音',
+                shopId: 'SHOP-TEST',
+                orderNo: 'ORDER-A',
+                paidDate: '2026-06-03',
+                settlementMonth: '2026-06',
+                amountField: '买家实付',
+                amountCents: 1000,
+                sourceVersion: 1,
+                status: 'active'
+            }));
         const base = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0];
         const originalRows = [
             { ...base, rowNo: 1, sourceDocumentNo: 'CK-OLD-A', sourceSubOrderNo: 'SUB-A', orderNo: 'ORDER-A', expressNo: 'EXP-A', shippedAt: '2026-06-03', quantity: 2 },
@@ -1195,6 +1223,8 @@ describe('warehouse outbound import stage 1 backend', () => {
         expect(first.status, JSON.stringify(first.body)).toBe(201);
         await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
             .send({ batchId: first.body.data.batchId }).expect(200);
+        expect(jsonRecord((await db.prepare(`SELECT data_json FROM staged_sales_orders
+          WHERE order_no = 'ORDER-A' ORDER BY version_no DESC LIMIT 1`).get() as { data_json: string }).data_json).status).not.toBe('waiting_outbound');
 
         const replacementRows = [
             { ...base, rowNo: 1, systemOrderNo: 'SYSTEM-REPLACE', sourceDocumentNo: 'CK-NEW', sourceSubOrderNo: 'SUB-NEW', orderNo: 'ORDER-NEW', expressNo: 'EXP-NEW', shippedAt: '2026-06-08', quantity: 9 }
@@ -1207,6 +1237,17 @@ describe('warehouse outbound import stage 1 backend', () => {
             .expect((response) => expect(response.body.error.code).toBe('OUTBOUND_IMPORT_REPLACE_CONFIRMATION_REQUIRED'));
         await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
             .send({ batchId: replacement.body.data.batchId, confirmMonthlyOverwrite: true }).expect(200);
+        expect(await db.prepare(`SELECT order_no FROM warehouse_outbound_batch_affected_orders
+          WHERE batch_id = ? ORDER BY order_no`).all(replacement.body.data.batchId)).toEqual([
+            { order_no: 'ORDER-A' },
+            { order_no: 'ORDER-B' },
+            { order_no: 'ORDER-NEW' }
+        ]);
+        expect(jsonRecord((await db.prepare(`SELECT data_json FROM staged_sales_orders
+          WHERE order_no = 'ORDER-A' ORDER BY version_no DESC LIMIT 1`).get() as { data_json: string }).data_json)).toMatchObject({
+            orderNo: 'ORDER-A',
+            status: 'waiting_outbound'
+        });
         expect(await db.prepare(`SELECT order_no, quantity, system_order_no, normalized_system_order_no,
             source_sub_order_no, normalized_source_sub_order_no, normalized_source_sku_code
           FROM warehouse_outbound_lines WHERE status = 'active' ORDER BY order_no`).all()).toEqual([
@@ -2119,6 +2160,13 @@ describe('warehouse outbound import stage 1 backend', () => {
         expect(confirmed.body.data).toMatchObject({ status: 'confirmed', insertedRows: 2_001 });
         const lineCount = await db.database.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines WHERE batch_id = ?').get(batchId) as { count: number };
         expect(lineCount.count).toBe(2_001);
+        expect(await db.database.prepare(`SELECT COUNT(*) AS count
+          FROM warehouse_outbound_batch_affected_orders WHERE batch_id = ?`).get(batchId)).toEqual({ count: 1 });
+        const confirmedStorage = await db.database.prepare(`SELECT pg_column_size(data_json) AS batch_bytes, data_json
+          FROM warehouse_outbound_import_batches WHERE id = ?`).get(batchId) as { batch_bytes: number; data_json: unknown };
+        const confirmedData = jsonRecord(confirmedStorage.data_json);
+        expect(jsonRecord(confirmedData.summary)).not.toHaveProperty('affectedOrders');
+        expect(confirmedStorage.batch_bytes).toBeLessThan(256 * 1024);
     });
     it('resumes reconciliation after a background confirmation callback fails', async () => {
         const app = await appForTest();
@@ -3328,7 +3376,7 @@ describe('warehouse outbound import stage 1 backend', () => {
         expect(jsonRecord((await db.prepare(`SELECT data_json FROM staged_sales_orders
           WHERE order_no = 'ORDER-KEEP' ORDER BY version_no DESC LIMIT 1`).get() as { data_json: string }).data_json)).toMatchObject({
             orderNo: 'ORDER-KEEP',
-            status: 'identity_conflict'
+            status: 'waiting_outbound'
         });
         const replacedBatch = await db
             .prepare('SELECT status, data_json FROM warehouse_outbound_import_batches WHERE id = ?')
@@ -4347,6 +4395,12 @@ describe('warehouse outbound import stage 1 backend', () => {
         });
         const firstBatchId = previews[0].batchId;
         const secondBatchId = previews[1].batchId;
+        const secondStored = await db.prepare('SELECT data_json FROM warehouse_outbound_import_batches WHERE id = ?').get(secondBatchId) as { data_json: unknown };
+        const secondSummary = jsonRecord(jsonRecord(secondStored.data_json).summary);
+        expect(secondSummary).not.toHaveProperty('affectedOrders');
+        expect(jsonRecord(secondSummary.overwriteImpact).scopes).toEqual([]);
+        expect(await db.prepare(`SELECT COUNT(*) AS count
+          FROM warehouse_outbound_batch_affected_orders WHERE batch_id = ?`).get(secondBatchId)).toEqual({ count: 1 });
         expect(await db.prepare('SELECT status, batch_id FROM warehouse_outbound_lines').get()).toMatchObject({ status: 'active', batch_id: firstBatchId });
         const skuRows = await request(app).get('/api/outbound-dashboard/sku').set('Authorization', `Bearer ${token}`).expect(200);
         expect(skuRows.body.data).toEqual([expect.objectContaining({ salesUnitId: 'SU-COMBO', quantity: 3 })]);

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import type { StagingDatabase } from '../src/db/connection.js';
+import { persistOutboundBatchAffectedOrders } from '../src/workflows/outboundBatchAffectedOrders.js';
 import { listSalesReconciliationOrders, reaggregateAffectedOrders, reconcileSalesOrder, type SalesOrderKey } from '../src/workflows/salesData/reconciliation.js';
 import request from './helpers/request.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
@@ -113,6 +114,24 @@ describe('sales order reaggregation', () => {
         expect(await reaggregateAffectedOrders(db, {
             type: 'platform_orders', platform: '抖音', shopId: 'SHOP-SELF', orderNos: ['ORDER-PLATFORM-LATE']
         }, actor)).toEqual([expect.objectContaining({ status: 'posted', version: 3 })]);
+    });
+    it('reaggregates removed orders from the normalized batch projection without retaining them in batch JSON', async () => {
+        const db = await database();
+        await addPlatform(db, 'ORDER-NORMALIZED-AFFECTED', 1000);
+        await db.database.prepare(`INSERT INTO warehouse_outbound_import_batches
+          (id, warehouse_id, source_filename, template_type, settlement_month, status, row_count, validation_json, data_json)
+          VALUES ('OBI-NORMALIZED-AFFECTED', 'WH-A', 'replacement.xlsx', 'runjia_chuzhou', '2026-06', 'confirmed', 0, '{}', '{"summary":{}}')`).run();
+        await persistOutboundBatchAffectedOrders(db, 'OBI-NORMALIZED-AFFECTED', [
+            { platform: '抖音', shopId: 'SHOP-SELF', orderNo: 'ORDER-NORMALIZED-AFFECTED' }
+        ]);
+
+        expect(await reaggregateAffectedOrders(db, { type: 'outbound_batch', batchId: 'OBI-NORMALIZED-AFFECTED' }, actor)).toEqual([
+            expect.objectContaining({ orderNo: 'ORDER-NORMALIZED-AFFECTED', status: 'waiting_outbound' })
+        ]);
+        expect(await db.database.prepare(`SELECT COUNT(*) AS count
+          FROM warehouse_outbound_batch_affected_orders WHERE batch_id = ?`).get('OBI-NORMALIZED-AFFECTED')).toEqual({ count: 1 });
+        expect(jsonRecord((await db.database.prepare(`SELECT data_json FROM warehouse_outbound_import_batches
+          WHERE id = ?`).get('OBI-NORMALIZED-AFFECTED') as { data_json: unknown }).data_json)).toEqual({ summary: {} });
     });
     it('reaggregates orders removed by a monthly replacement from the retained batch summary', async () => {
         const db = await database();

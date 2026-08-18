@@ -8,6 +8,8 @@ import { nonNegativeMoneyFromDecimal } from './salesData/domain.js';
 import { ensureGoodsCorrectionTask } from './masterDataCorrections.js';
 import { getWarehouseImportTemplateBinding } from './importTemplates.js';
 import { outboundAmountGroupId, outboundPackageIdentity } from './outboundAmountIdentity.js';
+import { persistOutboundBatchAffectedOrders, uniqueOutboundBatchAffectedOrders, type OutboundBatchAffectedOrder } from './outboundBatchAffectedOrders.js';
+import { persistOutboundLineRegionProjection } from './outboundLineRegionProjection.js';
 import { correctedSalesRegion, isSalesRegionMatch, isTerminalSalesRegion, listSalesRegionOptions, listSalesRegionProvinces, matchSalesRegion, SALES_REGION_DATASET_VERSION, type SalesRegionMatch } from './salesRegions.js';
 type WarehouseResolution = {
     warehouseId: string;
@@ -1400,20 +1402,14 @@ function periodFromRows(rows: MatchedOutboundRow[]) {
         periodEnd: dates[dates.length - 1] ?? null
     };
 }
-type AffectedOutboundOrder = NonNullable<OutboundImportBatchPublic['affectedOrders']>[number];
-function uniqueAffectedOrders(rows: AffectedOutboundOrder[]) {
-    const orders = new Map<string, AffectedOutboundOrder>();
-    for (const row of rows) {
-        const platform = text(row.platform);
-        const shopId = text(row.shopId);
-        const orderNo = text(row.orderNo);
-        if (!platform || !shopId || !orderNo)
-            continue;
-        orders.set(`${platform}\u001f${shopId}\u001f${normalizedOrderIdentity(orderNo)}`, { platform, shopId, orderNo });
-    }
-    return Array.from(orders.values()).sort((left, right) => left.platform.localeCompare(right.platform) || left.shopId.localeCompare(right.shopId) || left.orderNo.localeCompare(right.orderNo));
-}
-async function affectedOrdersForConfirmation(db: StagingDatabase, rows: MatchedOutboundRow[], warehouseId: string, settlementMonth: string) {
+type AffectedOutboundOrder = OutboundBatchAffectedOrder;
+async function affectedOrdersForConfirmation(
+    db: StagingDatabase,
+    rows: MatchedOutboundRow[],
+    warehouseId: string,
+    settlementMonth: string,
+    replacementScope?: { start: string; end: string }
+) {
     const shopIds = uniqueSorted(rows.map((row) => text(row.shopId)).filter(Boolean));
     const shops = shopIds.length > 0
         ? await db.database.prepare(`SELECT id, platform FROM platform_shops WHERE id IN (${placeholders(shopIds)})`).all(...shopIds) as Array<{ id: string; platform: string }>
@@ -1425,7 +1421,13 @@ async function affectedOrdersForConfirmation(db: StagingDatabase, rows: MatchedO
         orderNo: text(row.orderNo)
     }));
     const systemOrders = uniqueSorted(rows.map((row) => normalizedOrderIdentity(row.systemOrderNo)).filter(Boolean));
-    const replaced = systemOrders.length > 0
+    const replaced = replacementScope
+        ? await db.database.prepare(`SELECT DISTINCT shop.platform, line.shop_id AS "shopId", line.order_no AS "orderNo"
+          FROM warehouse_outbound_lines line
+          JOIN platform_shops shop ON shop.id = line.shop_id
+          WHERE line.warehouse_id = ? AND line.outbound_date BETWEEN ? AND ? AND line.status = 'active'
+            AND line.order_no IS NOT NULL AND TRIM(line.order_no) <> ''`).all(warehouseId, replacementScope.start, replacementScope.end) as AffectedOutboundOrder[]
+        : systemOrders.length > 0
         ? await db.database.prepare(`SELECT DISTINCT shop.platform, line.shop_id AS "shopId", line.order_no AS "orderNo"
           FROM warehouse_outbound_lines line
           JOIN platform_shops shop ON shop.id = line.shop_id
@@ -1438,7 +1440,7 @@ async function affectedOrdersForConfirmation(db: StagingDatabase, rows: MatchedO
           WHERE line.warehouse_id = ? AND line.outbound_date LIKE ? AND line.status = 'active'
             AND line.order_no IS NOT NULL AND TRIM(line.order_no) <> ''`).all(warehouseId, `${settlementMonth}-%`) as AffectedOutboundOrder[]
         : [];
-    return uniqueAffectedOrders([...replaced, ...incoming]);
+    return uniqueOutboundBatchAffectedOrders([...replaced, ...incoming]);
 }
 function compactedBatchAuditSummary(batch: OutboundImportBatchPublic, input: {
     replacementBatchId: string;
@@ -2676,7 +2678,8 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
                 ? previewSummary.importScope ?? importScopeFromInput({}, settlementMonth)
                 : undefined;
         overwriteImpact = await overwriteImpactForRows(db, stored.warehouse_id, rows, settlementMonth, writeMode, previewSummary.importScope);
-        affectedOrders = await affectedOrdersForConfirmation(db, rows, stored.warehouse_id, settlementMonth);
+        affectedOrders = await affectedOrdersForConfirmation(db, rows, stored.warehouse_id, settlementMonth, replacementScope);
+        await persistOutboundBatchAffectedOrders(db, id, affectedOrders);
         for (const month of uniqueSorted(overwriteImpact.scopes.map((scope) => text(scope.outboundDate).slice(0, 7)).filter(Boolean)))
             await lockOpenSettlementMonth(db, month);
         const dateRange = {
@@ -2738,6 +2741,7 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
                 insertedRows += 1;
             }
         }
+        await persistOutboundLineRegionProjection(db, id);
         const confirmedStatus = backgroundConfirmation ? 'reconciling' : 'confirmed';
         const confirmedSummary = {
             ...previewSummary,
@@ -2747,7 +2751,7 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
             sourceFileRequired: false,
             postedAt: confirmedAt,
             postedBy: operator,
-            overwriteImpact,
+            overwriteImpact: { ...overwriteImpact, scopes: [] },
             insertedRows,
             ...(incrementalIdentity ? { updatedRows, unchangedRows } : {}),
             supersededRows,
@@ -2755,7 +2759,6 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
             replacedBatchCount,
             deletedRemarkCount,
             outboundDates,
-            affectedOrders,
             ...(backgroundConfirmation ? {
                 processing: {
                     stage: 'reconciling' as const,
@@ -4375,15 +4378,16 @@ export async function listOutboundDashboardRegions(db: StagingDatabase, query: R
         : level === 'district' && parentCode
             ? 'WHERE city_code = ?'
             : '';
-    const rows = await db.database.prepare(`WITH effective AS (
+    const rows = await db.database.prepare(`WITH effective AS MATERIALIZED (
         SELECT line.quantity,
-          CASE WHEN correction.line_id IS NOT NULL THEN NULLIF(correction.province_code, '') ELSE NULLIF(line.data_json #>> '{region,provinceCode}', '') END AS province_code,
-          CASE WHEN correction.line_id IS NOT NULL THEN NULLIF(correction.province_name, '') ELSE NULLIF(line.data_json #>> '{region,provinceName}', '') END AS province_name,
-          CASE WHEN correction.line_id IS NOT NULL THEN NULLIF(correction.city_code, '') ELSE NULLIF(line.data_json #>> '{region,cityCode}', '') END AS city_code,
-          CASE WHEN correction.line_id IS NOT NULL THEN NULLIF(correction.city_name, '') ELSE NULLIF(line.data_json #>> '{region,cityName}', '') END AS city_name,
-          CASE WHEN correction.line_id IS NOT NULL THEN NULLIF(correction.district_code, '') ELSE NULLIF(line.data_json #>> '{region,districtCode}', '') END AS district_code,
-          CASE WHEN correction.line_id IS NOT NULL THEN NULLIF(correction.district_name, '') ELSE NULLIF(line.data_json #>> '{region,districtName}', '') END AS district_name
+          CASE WHEN correction.line_id IS NOT NULL THEN NULLIF(correction.province_code, '') WHEN projected.line_id IS NOT NULL THEN projected.province_code ELSE NULLIF(line.data_json #>> '{region,provinceCode}', '') END AS province_code,
+          CASE WHEN correction.line_id IS NOT NULL THEN NULLIF(correction.province_name, '') WHEN projected.line_id IS NOT NULL THEN projected.province_name ELSE NULLIF(line.data_json #>> '{region,provinceName}', '') END AS province_name,
+          CASE WHEN correction.line_id IS NOT NULL THEN NULLIF(correction.city_code, '') WHEN projected.line_id IS NOT NULL THEN projected.city_code ELSE NULLIF(line.data_json #>> '{region,cityCode}', '') END AS city_code,
+          CASE WHEN correction.line_id IS NOT NULL THEN NULLIF(correction.city_name, '') WHEN projected.line_id IS NOT NULL THEN projected.city_name ELSE NULLIF(line.data_json #>> '{region,cityName}', '') END AS city_name,
+          CASE WHEN correction.line_id IS NOT NULL THEN NULLIF(correction.district_code, '') WHEN projected.line_id IS NOT NULL THEN projected.district_code ELSE NULLIF(line.data_json #>> '{region,districtCode}', '') END AS district_code,
+          CASE WHEN correction.line_id IS NOT NULL THEN NULLIF(correction.district_name, '') WHEN projected.line_id IS NOT NULL THEN projected.district_name ELSE NULLIF(line.data_json #>> '{region,districtName}', '') END AS district_name
         FROM warehouse_outbound_lines line
+        LEFT JOIN warehouse_outbound_line_regions projected ON projected.line_id = line.id
         LEFT JOIN outbound_line_region_corrections correction ON correction.line_id = line.id
         ${sqlFilter.whereSql}
       ), classified AS (
