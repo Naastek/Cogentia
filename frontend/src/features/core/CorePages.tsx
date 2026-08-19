@@ -859,11 +859,11 @@ const dashboardTrendScopeOptions: Array<{ label: string; value: DashboardTrendSc
   { label: '仓库', value: 'warehouse' }
 ];
 const dashboardTrendColors = [
-  'var(--color-brand-primary)',
-  'var(--chart-map-5)',
-  'var(--color-status-warning-dot)',
-  'var(--chart-waterfall-subtotal)',
-  'var(--color-status-success-dot)'
+  'var(--chart-categorical-1)',
+  'var(--chart-categorical-2)',
+  'var(--chart-categorical-3)',
+  'var(--chart-categorical-4)',
+  'var(--chart-categorical-5)'
 ];
 
 function dashboardDate(value: Date) {
@@ -1008,15 +1008,15 @@ function DashboardSalesTrend({ hiddenSeriesIds, onToggleSeries, options, results
     }),
     tooltip: {
       backgroundColor: theme.surface,
-      borderColor: theme.border,
+      borderColor: theme.tooltipBorder,
       order: 'valueDesc',
-      textStyle: { color: theme.text, fontFamily: theme.fontFamily },
+      textStyle: { color: theme.tooltipText, fontFamily: theme.fontFamily },
       trigger: 'axis'
     },
-    xAxis: { axisLabel: { color: theme.textMuted, formatter: formatDashboardTrendDate, hideOverlap: true }, axisLine: { lineStyle: { color: theme.border } }, axisTick: { show: false }, data: chartRows.map((row) => row.period), type: 'category' },
+    xAxis: { axisLabel: { color: theme.textMuted, formatter: formatDashboardTrendDate, hideOverlap: true }, axisLine: { lineStyle: { color: theme.axis } }, axisTick: { show: false }, data: chartRows.map((row) => row.period), type: 'category' },
     yAxis: [
-      ...(hasMoney ? [{ axisLabel: { color: theme.textMuted, formatter: (value: number) => formatDashboardTrendAxisMoney(Number(value)) }, axisLine: { show: false }, name: '销售额', splitLine: { lineStyle: { color: theme.border } }, type: 'value' }] : []),
-      ...(hasQuantity ? [{ axisLabel: { color: theme.textMuted, formatter: (value: number) => Number(value).toLocaleString('zh-CN') }, axisLine: { show: false }, name: '销量', position: hasMoney ? 'right' : 'left', splitLine: { lineStyle: { color: theme.border } }, type: 'value' }] : [])
+      ...(hasMoney ? [{ axisLabel: { color: theme.textMuted, formatter: (value: number) => formatDashboardTrendAxisMoney(Number(value)) }, axisLine: { show: false }, name: '销售额', splitLine: { lineStyle: { color: theme.gridline } }, type: 'value' }] : []),
+      ...(hasQuantity ? [{ axisLabel: { color: theme.textMuted, formatter: (value: number) => Number(value).toLocaleString('zh-CN') }, axisLine: { show: false }, name: '销量', position: hasMoney ? 'right' : 'left', splitLine: { lineStyle: { color: theme.gridline } }, type: 'value' }] : [])
     ]
   }), [chartRows, hasMoney, hasQuantity, options, results, visibleResults]);
   return (

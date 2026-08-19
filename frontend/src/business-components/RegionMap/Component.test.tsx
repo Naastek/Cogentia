@@ -18,17 +18,23 @@ vi.mock('@ds', async (importOriginal) => {
 });
 
 const chartTheme: ChartTheme = {
+  accent: '#0891b2',
+  axis: '#c8d8e5',
   background: '#fff',
   border: '#ddd',
   brand: '#123',
   categorical: ['#123'],
   fontFamily: 'sans-serif',
+  gridline: '#e8f0f6',
   numericFontFamily: 'sans-serif',
   palette: ['#111', '#222', '#333', '#444', '#555', '#666', '#777', '#888'],
   surface: '#fff',
   text: '#111',
   textMuted: '#555',
-  textSubtle: '#777'
+  textSubtle: '#777',
+  tooltipBorder: '#b8d2e3',
+  tooltipShadow: 'rgba(23, 109, 148, 0.16)',
+  tooltipText: '#111'
 };
 
 describe('RegionMap', () => {

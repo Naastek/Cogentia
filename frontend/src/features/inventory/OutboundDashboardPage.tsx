@@ -55,13 +55,14 @@ import {
 } from '../../api/services/outbound';
 import { OutboundImportWorkspace } from './OutboundImportPage';
 import { RegionAnalysisPanel } from './RegionAnalysisPanel';
-import { COLOR_VISION_ACCESSIBLE_SHOP_SERIES_COLORS } from './salesTrendPresentation';
+import { SHOP_SERIES_COLOR_COUNT, assignShopSeriesColorIndices } from './salesTrendPresentation';
 import './OutboundPages.css';
 
 type WorkspaceView = 'overview' | 'regions' | 'details' | 'dimensions' | 'corrections';
 type AnalysisDimension = 'sku' | 'product';
 type AnalysisKind = AnalysisDimension | 'shop-sku' | 'shop-product';
 type TrendMetric = 'quantity' | 'amount';
+type TrendChartType = 'bar' | 'line';
 type TrendAnalysisView = 'sku-quantity' | 'sku-amount' | 'product-quantity';
 type DashboardRow = OutboundShopSkuRow | OutboundSkuRow | OutboundProductRow | OutboundShopProductRow;
 
@@ -91,7 +92,7 @@ type WorkspaceResource = {
 type RankingRow = { id: string; entityId: string; shopId?: string; code: string; name: string; shopName?: string; quantity: number; amountCents?: number };
 type AnalysisSelection = Pick<RankingRow, 'id' | 'entityId' | 'shopId' | 'code' | 'name' | 'shopName'>;
 type TrendRow = { id: string; periodLabel: string; periodStart: string; quantity: number; amountCents: number; shopQuantities: Record<string, number>; shopAmounts: Record<string, number> };
-type ShopSeries = { id: string; name: string; color: string; quantity: number; amountCents: number };
+type ShopSeries = { id: string; name: string; color: string; colorIndex: number; quantity: number; amountCents: number };
 type EnrichedDashboardRow = DashboardRow & { id: string; salesAmount?: number };
 type AmountIssuePeer = NonNullable<OutboundDashboardLine['amountIssuePeers']>[number] & Record<string, unknown>;
 
@@ -159,6 +160,11 @@ const granularityOptions = [
   { value: 'year', label: '按年' }
 ];
 
+const trendChartTypeOptions = [
+  { value: 'bar', label: '柱状图' },
+  { value: 'line', label: '折线图' }
+];
+
 function navigateOutboundPage(href: string) {
   window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href } }));
 }
@@ -215,6 +221,10 @@ function migrateLegacyGranularityQuery(granularity: Exclude<OutboundDashboardGra
 function initialTrendMetric(fallback: TrendMetric = 'quantity'): TrendMetric {
   const value = new URLSearchParams(window.location.search).get('trendMetric');
   return value === 'amount' || value === 'quantity' ? value : fallback;
+}
+
+function initialTrendChartType(): TrendChartType {
+  return new URLSearchParams(window.location.search).get('chartType') === 'line' ? 'line' : 'bar';
 }
 
 function initialView(): WorkspaceView {
@@ -667,7 +677,7 @@ function ShopLegendPopover({ activeShopIds, allShopSeries, metric, onOpenChange,
   );
 }
 
-function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, data, dimension, granularity, loading, metric, onShopLegendOpenChange, onShopSelect, selection, shopLegendOpen, shopSeries }: { activeShopIds: string[]; allShopSeries: ShopSeries[]; canViewAmounts: boolean; data: TrendRow[]; dimension: AnalysisDimension; granularity: OutboundDashboardGranularity; loading: boolean; metric: TrendMetric; onShopLegendOpenChange: (open: boolean) => void; onShopSelect: (id: string) => void; selection: AnalysisSelection | null; shopLegendOpen: boolean; shopSeries: ShopSeries[] }) {
+function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, chartType, data, dimension, granularity, loading, metric, onChartTypeChange, onShopLegendOpenChange, onShopSelect, selection, shopLegendOpen, shopSeries }: { activeShopIds: string[]; allShopSeries: ShopSeries[]; canViewAmounts: boolean; chartType: TrendChartType; data: TrendRow[]; dimension: AnalysisDimension; granularity: OutboundDashboardGranularity; loading: boolean; metric: TrendMetric; onChartTypeChange: (value: string) => void; onShopLegendOpenChange: (open: boolean) => void; onShopSelect: (id: string) => void; selection: AnalysisSelection | null; shopLegendOpen: boolean; shopSeries: ShopSeries[] }) {
   const dimensionLabel = dimension === 'product' ? '产品' : '货品';
   const amountAvailable = canViewAmounts && dimension === 'sku';
   const effectiveMetric: TrendMetric = amountAvailable ? metric : 'quantity';
@@ -679,23 +689,81 @@ function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, data, dimens
   const formatValue = useCallback((value: number) => effectiveMetric === 'amount' ? formatRoundedCurrency(value) : `${formatQuantity(value)} 件`, [effectiveMetric]);
   const option = useMemo(() => (theme: ChartTheme) => {
     const category = data.map((row) => row.periodLabel);
-    const baseSeries = shopComparisonVisible ? shopSeries.map((shop, index) => {
-      const seriesColor = theme.categorical[index % theme.categorical.length];
-      return {
-        data: data.map((row) => effectiveMetric === 'amount' ? row.shopAmounts[shop.id] ?? 0 : row.shopQuantities[shop.id] ?? 0),
+    const totalValues = data.map((row) => effectiveMetric === 'amount' ? row.amountCents : row.quantity);
+    const shopValues = (shop: ShopSeries) => data.map((row) => effectiveMetric === 'amount' ? row.shopAmounts[shop.id] ?? 0 : row.shopQuantities[shop.id] ?? 0);
+    const lineSeries = shopComparisonVisible ? [
+      ...shopSeries.map((shop, index) => {
+        const seriesColor = theme.categorical[shop.colorIndex % theme.categorical.length];
+        return {
+          data: shopValues(shop),
+          emphasis: { focus: 'series' },
+          endLabel: { color: seriesColor, formatter: shop.name, show: index < 6 },
+          itemStyle: { color: seriesColor },
+          label: { color: seriesColor, formatter: ({ value }: { value: number }) => formatValue(value), fontFamily: theme.numericFontFamily, fontSize: 10, position: 'top', show: true },
+          labelLayout: { hideOverlap: true, moveOverlap: 'shiftY' },
+          lineStyle: { color: seriesColor, opacity: 0.78, width: 2 },
+          name: shop.name,
+          showSymbol: true,
+          symbolSize: 6,
+          type: 'line',
+          z: 3
+        };
+      }),
+      {
+        data: totalValues,
         emphasis: { focus: 'series' },
-        endLabel: { color: seriesColor, formatter: shop.name, show: index < 6 },
-        itemStyle: { color: seriesColor },
+        endLabel: { color: theme.text, fontWeight: 700, formatter: `${metricLabel}合计`, show: true },
+        itemStyle: { borderColor: theme.surface, borderWidth: 2, color: theme.text },
+        label: { color: theme.text, formatter: ({ value }: { value: number }) => formatValue(value), fontFamily: theme.numericFontFamily, fontWeight: 700, position: 'top', show: true },
         labelLayout: { hideOverlap: true, moveOverlap: 'shiftY' },
-        lineStyle: { color: seriesColor, width: index < 6 ? 2 : 1 },
+        lineStyle: { color: theme.text, shadowBlur: 3, shadowColor: theme.gridline, width: 4 },
+        name: `${metricLabel}合计`,
+        showSymbol: true,
+        symbolSize: 9,
+        type: 'line',
+        z: 10
+      }
+    ] : [{
+      data: totalValues,
+      itemStyle: { borderColor: theme.surface, borderWidth: 2, color: theme.brand },
+      label: { color: theme.text, formatter: ({ value }: { value: number }) => formatValue(value), fontFamily: theme.numericFontFamily, fontWeight: 700, position: 'top', show: true },
+      labelLayout: { hideOverlap: true },
+      lineStyle: { color: theme.brand, width: 4 },
+      name: metricLabel,
+      showSymbol: true,
+      symbolSize: 9,
+      type: 'line',
+      z: 10
+    }];
+    const barSeries = shopComparisonVisible ? [
+      ...shopSeries.map((shop) => {
+      const seriesColor = theme.categorical[shop.colorIndex % theme.categorical.length];
+      return {
+        barMaxWidth: 34,
+        data: shopValues(shop),
+        emphasis: { focus: 'series' },
+        itemStyle: { color: seriesColor },
         name: shop.name,
-        showSymbol: data.length <= 12,
-        symbolSize: 5,
-        type: 'line'
+        stack: 'shops',
+        type: 'bar'
       };
-    }) : [{
+      }),
+      {
+        barGap: '-100%',
+        barMaxWidth: 34,
+        data: totalValues,
+        itemStyle: { color: 'transparent' },
+        label: { color: theme.textMuted, formatter: ({ value }: { value: number }) => formatValue(value), fontFamily: theme.numericFontFamily, fontWeight: 700, position: 'top', show: true },
+        labelLayout: { hideOverlap: true },
+        name: `${metricLabel}合计`,
+        silent: true,
+        tooltip: { show: false },
+        type: 'bar',
+        z: 5
+      }
+    ] : [{
       barMaxWidth: 30,
-      data: data.map((row) => effectiveMetric === 'amount' ? row.amountCents : row.quantity),
+      data: totalValues,
       itemStyle: { borderRadius: [4, 4, 0, 0], color: effectiveMetric === 'amount' ? theme.palette[6] : theme.brand },
       label: {
         color: theme.textMuted,
@@ -708,35 +776,35 @@ function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, data, dimens
       type: 'bar'
     }];
     return {
-      aria: { description: `${scopeLabel}的${metricLabel}时间趋势图。`, enabled: true },
+      aria: { description: `${scopeLabel}的${metricLabel}时间趋势${chartType === 'bar' ? '柱状图' : '折线图'}。`, enabled: true },
       color: theme.categorical,
       dataZoom: data.length > 18 ? [{ end: 100, start: Math.max(0, 100 - (18 / data.length) * 100), type: 'inside' }, { bottom: 4, height: 18, type: 'slider' }] : undefined,
       grid: { bottom: data.length > 18 ? 54 : 32, left: 12, outerBoundsContain: 'axisLabel', outerBoundsMode: 'same', right: shopComparisonVisible ? 156 : 24, top: 30 },
-      series: baseSeries,
+      series: chartType === 'bar' ? barSeries : lineSeries,
       tooltip: {
-        axisPointer: { type: shopComparisonVisible ? 'line' : 'shadow' },
+        axisPointer: { type: chartType === 'bar' ? 'shadow' : 'line' },
         backgroundColor: theme.surface,
-        borderColor: theme.border,
+        borderColor: theme.tooltipBorder,
         order: 'valueDesc',
-        textStyle: { color: theme.text, fontFamily: theme.fontFamily },
+        textStyle: { color: theme.tooltipText, fontFamily: theme.fontFamily },
         trigger: 'axis',
         valueFormatter: (value: number) => formatValue(value)
       },
-      xAxis: { axisLabel: { color: theme.textMuted, hideOverlap: true }, axisLine: { lineStyle: { color: theme.border } }, axisTick: { show: false }, data: category, type: 'category' },
-      yAxis: { axisLabel: { color: theme.textMuted, formatter: (value: number) => effectiveMetric === 'amount' ? `¥${Math.round(value / 100).toLocaleString('zh-CN')}` : value.toLocaleString('zh-CN') }, axisLine: { show: false }, splitLine: { lineStyle: { color: theme.border } }, type: 'value' }
+      xAxis: { axisLabel: { color: theme.textMuted, hideOverlap: true }, axisLine: { lineStyle: { color: theme.axis } }, axisTick: { show: false }, data: category, type: 'category' },
+      yAxis: { axisLabel: { color: theme.textMuted, formatter: (value: number) => effectiveMetric === 'amount' ? `¥${Math.round(value / 100).toLocaleString('zh-CN')}` : value.toLocaleString('zh-CN') }, axisLine: { show: false }, splitLine: { lineStyle: { color: theme.gridline } }, type: 'value' }
     };
-  }, [data, effectiveMetric, formatValue, metricLabel, scopeLabel, shopComparisonVisible, shopSeries]);
+  }, [chartType, data, effectiveMetric, formatValue, metricLabel, scopeLabel, shopComparisonVisible, shopSeries]);
   return (
     <div aria-busy={loading} className="sales-volume__trend-panel">
       <SectionHeader
-        action={shopComparisonVisible ? <ShopLegendPopover activeShopIds={activeShopIds} allShopSeries={allShopSeries} metric={effectiveMetric} onOpenChange={onShopLegendOpenChange} onShopSelect={onShopSelect} open={shopLegendOpen} visibleShopCount={shopSeries.length} /> : null}
+        action={<div className="sales-volume__chart-actions"><SegmentedControl ariaLabel="图表类型" onValueChange={onChartTypeChange} options={trendChartTypeOptions} value={chartType} />{shopComparisonVisible ? <ShopLegendPopover activeShopIds={activeShopIds} allShopSeries={allShopSeries} metric={effectiveMetric} onOpenChange={onShopLegendOpenChange} onShopSelect={onShopSelect} open={shopLegendOpen} visibleShopCount={shopSeries.length} /> : null}</div>}
         description="趋势内容和时间单位只改变图表呈现；需要重点比较店铺时，在右侧店铺对比中选择。"
         title="销售趋势"
       />
       {loading && data.length === 0 ? <LoadingState label="正在加载销售趋势" /> : <>
         {loading ? <div className="sales-volume__inline-loading" role="status">正在更新图表…</div> : null}
-        <div className="sales-volume__chart" data-amount-series={effectiveMetric === 'amount' ? (shopComparisonVisible ? 'line-shops' : 'bar') : 'hidden'} data-chart-engine="echarts" data-chart-form={shopComparisonVisible ? 'line' : 'bar'} data-dimension={analysisKind(dimension, activeShopIds.length > 0)} data-granularity={granularity} data-periods={data.map((row) => row.periodLabel).join('|')} data-shop-series-count={shopComparisonVisible ? shopSeries.length : 0}>
-          <EChart ariaLabel={`${scopeLabel}的${metricLabel}时间趋势图${shopComparisonVisible ? `，店铺分色为${shopSeries.map((shop) => shop.name).join('、')}` : ''}`} attributes={{ 'data-amount-series': effectiveMetric === 'amount' ? (shopComparisonVisible ? 'line-shops' : 'bar') : 'hidden', 'data-chart-engine': 'echarts', 'data-chart-form': shopComparisonVisible ? 'line' : 'bar', 'data-dimension': analysisKind(dimension, activeShopIds.length > 0), 'data-granularity': granularity, 'data-periods': data.map((row) => row.periodLabel).join('|'), 'data-shop-series-count': shopComparisonVisible ? shopSeries.length : 0 }} height={460} option={option} />
+        <div className="sales-volume__chart" data-amount-series={effectiveMetric === 'amount' ? (shopComparisonVisible && chartType === 'bar' ? 'stacked-shops' : chartType) : 'hidden'} data-chart-engine="echarts" data-chart-form={chartType} data-dimension={analysisKind(dimension, activeShopIds.length > 0)} data-granularity={granularity} data-periods={data.map((row) => row.periodLabel).join('|')} data-point-labels={chartType === 'line' ? 'visible' : 'totals'} data-shop-series-count={shopComparisonVisible ? shopSeries.length : 0} data-total-series={chartType === 'line' ? 'visible' : 'labels'}>
+          <EChart ariaLabel={`${scopeLabel}的${metricLabel}时间趋势图，当前为${chartType === 'bar' ? '柱状图' : '折线图'}${shopComparisonVisible ? `，店铺分色为${shopSeries.map((shop) => shop.name).join('、')}` : ''}`} attributes={{ 'data-amount-series': effectiveMetric === 'amount' ? (shopComparisonVisible && chartType === 'bar' ? 'stacked-shops' : chartType) : 'hidden', 'data-chart-engine': 'echarts', 'data-chart-form': chartType, 'data-dimension': analysisKind(dimension, activeShopIds.length > 0), 'data-granularity': granularity, 'data-periods': data.map((row) => row.periodLabel).join('|'), 'data-point-labels': chartType === 'line' ? 'visible' : 'totals', 'data-shop-series-count': shopComparisonVisible ? shopSeries.length : 0, 'data-total-series': chartType === 'line' ? 'visible' : 'labels' }} height={460} option={option} />
         </div>
       </>}
     </div>
@@ -784,6 +852,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   const legacyAnalysisShopsRequested = useRef(initialLegacyAnalysisShopsRequested());
   const [analysisSelection, setAnalysisSelection] = useState<AnalysisSelection | null>(null);
   const [trendMetric, setTrendMetric] = useState<TrendMetric>(() => canViewAmounts ? initialTrendMetric('amount') : 'quantity');
+  const [trendChartType, setTrendChartType] = useState<TrendChartType>(() => initialTrendChartType());
   const [shopLegendOpen, setShopLegendOpen] = useState(false);
   const [filters, setFilters] = useState<OutboundDashboardFilters>(() => initialFilters());
   const filtersRef = useRef(filters);
@@ -835,12 +904,13 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
     window.history.replaceState({}, '', url);
   }, [analysisDimension]);
 
-  function syncQuery(next: { view?: WorkspaceView; analysisDimension?: AnalysisDimension; analysisShopIds?: string[]; trendMetric?: TrendMetric; filters?: OutboundDashboardFilters; amountIssue?: '' | 'any' | 'missing' | 'conflict' }) {
+  function syncQuery(next: { view?: WorkspaceView; analysisDimension?: AnalysisDimension; analysisShopIds?: string[]; trendMetric?: TrendMetric; trendChartType?: TrendChartType; filters?: OutboundDashboardFilters; amountIssue?: '' | 'any' | 'missing' | 'conflict' }) {
     const url = new URL(window.location.href);
     const nextView = next.view ?? view;
     const nextAnalysisDimension = next.analysisDimension ?? analysisDimension;
     const nextAnalysisShopIds = next.analysisShopIds ?? analysisShopIds;
     const nextTrendMetric = next.trendMetric ?? trendMetric;
+    const nextTrendChartType = next.trendChartType ?? trendChartType;
     const nextFilters = next.filters ?? filters;
     url.searchParams.set('view', nextView);
     url.searchParams.set('analysisDimension', nextAnalysisDimension);
@@ -851,6 +921,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
     url.searchParams.delete('ranking');
     url.searchParams.delete('trendGranularity');
     url.searchParams.set('trendMetric', nextTrendMetric);
+    url.searchParams.set('chartType', nextTrendChartType);
     for (const key of ['dateFrom', 'dateTo', 'warehouseId', 'shopId', 'salesUnitId', 'granularity'] as const) {
       const value = nextFilters[key];
       if (value) url.searchParams.set(key, value);
@@ -1154,6 +1225,12 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
     syncQuery({ analysisDimension: nextDimension, trendMetric: nextMetric });
   }
 
+  function changeTrendChartType(next: string) {
+    if (next !== 'bar' && next !== 'line') return;
+    setTrendChartType(next);
+    syncQuery({ trendChartType: next });
+  }
+
   function replaceFilters(next: OutboundDashboardFilters) {
     filtersRef.current = next;
     setFilters(next);
@@ -1268,13 +1345,21 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
       ...Array.from(totals.entries()).sort((a, b) => b[1].quantity - a[1].quantity).map(([id]) => id),
       ...analysisShopIds
     ]));
-    return ids.map((id, index) => {
+    const stableShopIds = [
+      ...options.shops.map((shop) => shop.id),
+      UNLINKED_SHOP_FILTER
+    ];
+    const stableShopIdSet = new Set(stableShopIds);
+    const colorIndices = assignShopSeriesColorIndices(stableShopIds, ids.filter((id) => !stableShopIdSet.has(id)));
+    return ids.map((id) => {
       const shop = options.shops.find((item) => item.id === id);
       const total = totals.get(id);
+      const colorIndex = colorIndices.get(id) ?? 0;
       return {
         id,
         name: total?.name ?? (shop ? shopDisplayName(shop.name, shop.platform) : id === UNLINKED_SHOP_FILTER ? '未关联店铺' : id),
-        color: COLOR_VISION_ACCESSIBLE_SHOP_SERIES_COLORS[index % COLOR_VISION_ACCESSIBLE_SHOP_SERIES_COLORS.length]!,
+        color: `var(--chart-categorical-${colorIndex % SHOP_SERIES_COLOR_COUNT + 1})`,
+        colorIndex,
         quantity: total?.quantity ?? 0,
         amountCents: total?.amountCents ?? 0
       };
@@ -1477,11 +1562,13 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
                         activeShopIds={analysisShopIds}
                         allShopSeries={allShopSeries}
                         canViewAmounts={canViewAmounts}
+                        chartType={trendChartType}
                         data={trendData}
                         dimension={analysisDimension}
                         granularity={filters.granularity ?? 'day'}
                         loading={resource.loading}
                         metric={displayedTrendMetric}
+                        onChartTypeChange={changeTrendChartType}
                         onShopLegendOpenChange={setShopLegendOpen}
                         onShopSelect={selectAnalysisShopFromLegend}
                         selection={analysisSelection}

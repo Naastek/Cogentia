@@ -1,17 +1,23 @@
 import type { EChartsCoreOption } from 'echarts/core';
 
 export type ChartTheme = {
+  accent: string;
+  axis: string;
   background: string;
   border: string;
   brand: string;
   categorical: string[];
   fontFamily: string;
+  gridline: string;
   numericFontFamily: string;
   palette: string[];
   surface: string;
   text: string;
   textMuted: string;
   textSubtle: string;
+  tooltipBorder: string;
+  tooltipShadow: string;
+  tooltipText: string;
 };
 
 export type ChartOption = EChartsCoreOption;

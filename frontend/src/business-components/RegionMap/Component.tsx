@@ -80,8 +80,8 @@ export function RegionMap({ groups, level, metric, onSelect, parentCode }: {
     aria: { decal: { show: true }, description: `${levelLabel(level)}销售地域分布，颜色越深代表${metricName}越高。`, enabled: true },
     tooltip: {
       backgroundColor: theme.surface,
-      borderColor: theme.border,
-      textStyle: { color: theme.text, fontFamily: theme.fontFamily },
+      borderColor: theme.tooltipBorder,
+      textStyle: { color: theme.tooltipText, fontFamily: theme.fontFamily },
       trigger: 'item',
       valueFormatter: (value: number) => `${metricName}：${Number(value).toLocaleString('zh-CN')}`
     },

@@ -58,12 +58,12 @@ export function RegionAnalysisPanel({ canCorrect, canViewAmounts, filters, reloa
     tooltip: {
       axisPointer: { type: 'shadow' },
       backgroundColor: theme.surface,
-      borderColor: theme.border,
-      textStyle: { color: theme.text, fontFamily: theme.fontFamily },
+      borderColor: theme.tooltipBorder,
+      textStyle: { color: theme.tooltipText, fontFamily: theme.fontFamily },
       valueFormatter: (value: number) => metric === 'amount' ? `¥${(value / 100).toLocaleString('zh-CN')}` : value.toLocaleString('zh-CN'),
       trigger: 'axis'
     },
-    xAxis: { axisLabel: { color: theme.textMuted }, axisLine: { lineStyle: { color: theme.border } }, splitLine: { lineStyle: { color: theme.border } }, type: 'value' },
+    xAxis: { axisLabel: { color: theme.textMuted }, axisLine: { lineStyle: { color: theme.axis } }, splitLine: { lineStyle: { color: theme.gridline } }, type: 'value' },
     yAxis: {
       axisLabel: { color: theme.text, fontFamily: theme.fontFamily, width: 96, overflow: 'truncate' },
       axisLine: { show: false },

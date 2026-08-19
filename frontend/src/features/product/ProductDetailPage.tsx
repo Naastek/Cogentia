@@ -6583,13 +6583,13 @@ function SalesTrendChart({ points }: { points: ProductSalesTrendPoint[] }) {
     legend: { data: ['销量', '净销售额'], textStyle: { color: theme.textMuted, fontFamily: theme.fontFamily }, top: 0 },
     tooltip: {
       backgroundColor: theme.surface,
-      borderColor: theme.border,
-      textStyle: { color: theme.text, fontFamily: theme.fontFamily },
+      borderColor: theme.tooltipBorder,
+      textStyle: { color: theme.tooltipText, fontFamily: theme.fontFamily },
       trigger: 'axis'
     },
-    xAxis: { axisLabel: { color: theme.textMuted, hideOverlap: true }, axisLine: { lineStyle: { color: theme.border } }, axisTick: { show: false }, data: points.map((point) => point.month), type: 'category' },
+    xAxis: { axisLabel: { color: theme.textMuted, hideOverlap: true }, axisLine: { lineStyle: { color: theme.axis } }, axisTick: { show: false }, data: points.map((point) => point.month), type: 'category' },
     yAxis: [
-      { axisLabel: { color: theme.textMuted, formatter: (value: number) => value.toLocaleString('zh-CN') }, axisLine: { show: false }, name: '件', splitLine: { lineStyle: { color: theme.border } }, type: 'value' },
+      { axisLabel: { color: theme.textMuted, formatter: (value: number) => value.toLocaleString('zh-CN') }, axisLine: { show: false }, name: '件', splitLine: { lineStyle: { color: theme.gridline } }, type: 'value' },
       { axisLabel: { color: theme.textMuted, formatter: (value: number) => `¥${value.toLocaleString('zh-CN')}` }, axisLine: { show: false }, name: '净销售额', position: 'right', splitLine: { show: false }, type: 'value' }
     ],
     series: [
@@ -6604,9 +6604,9 @@ function SalesTrendChart({ points }: { points: ProductSalesTrendPoint[] }) {
       },
       {
         data: points.map((point) => point.netSales),
-        endLabel: { color: theme.palette[6], formatter: ({ value }: { value: number }) => `¥${Number(value).toLocaleString('zh-CN')}`, show: true },
-        itemStyle: { color: theme.palette[6] },
-        lineStyle: { color: theme.palette[6], width: 2.5 },
+        endLabel: { color: theme.categorical[1], formatter: ({ value }: { value: number }) => `¥${Number(value).toLocaleString('zh-CN')}`, show: true },
+        itemStyle: { color: theme.categorical[1] },
+        lineStyle: { color: theme.categorical[1], width: 2.5 },
         name: '净销售额',
         showSymbol: points.length <= 12,
         smooth: 0.18,

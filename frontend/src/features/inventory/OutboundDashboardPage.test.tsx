@@ -3,12 +3,32 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApiClient } from '../../api/client';
 import { notification } from '../../design-system';
+import type { ChartTheme, EChartProps } from '../../design-system/components/EChart/types';
 import { setRuntimePermissions } from '../../lib/permission';
 import { OutboundDashboardPage } from './OutboundDashboardPage';
-import { COLOR_VISION_ACCESSIBLE_SHOP_SERIES_COLORS } from './salesTrendPresentation';
+import { SHOP_SERIES_COLOR_COUNT, assignShopSeriesColorIndices } from './salesTrendPresentation';
 
 type FetchCall = { body?: string; method: string; url: string };
 const originalFetch = globalThis.fetch;
+const chartCapture = vi.hoisted(() => ({ option: undefined as EChartProps['option'] | undefined }));
+
+vi.mock('@ds', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../design-system')>();
+  return {
+    ...actual,
+    EChart: (props: EChartProps) => {
+      chartCapture.option = props.option;
+      const OriginalEChart = actual.EChart;
+      return <OriginalEChart {...props} />;
+    }
+  };
+});
+
+const chartTheme: ChartTheme = {
+  accent: '#0891b2', axis: '#c8d8e5', background: '#fff', border: '#ddd', brand: '#173b63', categorical: ['#0072B2', '#D55E00'],
+  fontFamily: 'sans-serif', gridline: '#e8f0f6', numericFontFamily: 'monospace', palette: ['#1', '#2', '#3', '#4', '#5', '#6', '#1f6f50'],
+  surface: '#fff', text: '#1c232b', textMuted: '#5c626a', textSubtle: '#7a8188', tooltipBorder: '#b8d2e3', tooltipShadow: 'rgba(23, 109, 148, 0.16)', tooltipText: '#111'
+};
 
 function jsonResponse(payload: unknown, status = 200) {
   return new Response(JSON.stringify(payload), { headers: { 'Content-Type': 'application/json' }, status });
@@ -190,9 +210,16 @@ function hasRequest(calls: FetchCall[], path: string, params: Record<string, str
 }
 
 describe('OutboundDashboardPage', () => {
-  it('uses a color-vision-accessible shop palette', () => {
-    expect(COLOR_VISION_ACCESSIBLE_SHOP_SERIES_COLORS).toHaveLength(12);
-    expect(new Set(COLOR_VISION_ACCESSIBLE_SHOP_SERIES_COLORS).size).toBe(12);
+  it('keeps each shop on a distinct stable theme color when result ordering changes', () => {
+    const shopIds = ['SHOP-1', 'SHOP-12', 'SHOP-2', 'SHOP-11', 'SHOP-24'];
+    const initial = Object.fromEntries(assignShopSeriesColorIndices(shopIds));
+    const reordered = Object.fromEntries(assignShopSeriesColorIndices([...shopIds].reverse()));
+    const withHistoricalResult = Object.fromEntries(assignShopSeriesColorIndices(shopIds, ['ARCHIVED-10']));
+
+    expect(reordered).toEqual(initial);
+    expect(Object.fromEntries(shopIds.map((id) => [id, withHistoricalResult[id]]))).toEqual(initial);
+    expect(new Set(Object.values(initial)).size).toBe(shopIds.length);
+    expect(Object.values(initial).every((index) => index >= 0 && index < SHOP_SERIES_COLOR_COUNT)).toBe(true);
   });
 
   it('keeps the merged analysis controls readable across panel widths without native scrolling', () => {
@@ -222,6 +249,7 @@ describe('OutboundDashboardPage', () => {
     window.history.pushState({}, '', '/sales/volume');
     configureApiClient({ baseUrl: 'http://127.0.0.1:8787/api' });
     setRuntimePermissions(['inventory.view']);
+    chartCapture.option = undefined;
   });
 
   afterEach(() => {
@@ -955,7 +983,7 @@ describe('OutboundDashboardPage', () => {
     expect(screen.getByRole('button', { name: /SKU-YM-BOX 山药米饮箱装，销量 300/ })).toBeInTheDocument();
   });
 
-  it('renders sales amount as bars when the amount trend metric is selected', async () => {
+  it('restores stacked bars by default and keeps a labelled total line as an explicit alternative', async () => {
     installOutboundDashboardFetch();
     setRuntimePermissions(['sales.view']);
     render(<OutboundDashboardPage />);
@@ -966,14 +994,70 @@ describe('OutboundDashboardPage', () => {
     fireEvent.click(amountMetric);
     expect(amountMetric).toHaveAttribute('aria-pressed', 'true');
 
-    const trendChart = screen.getByRole('img', { name: /全部货品的销售金额时间趋势图，店铺分色为馥植抖音店 · 抖音、馥植京东店 · 京东/ });
-    expect(trendChart).toHaveAttribute('data-amount-series', 'line-shops');
+    let trendChart = screen.getByRole('img', { name: /全部货品的销售金额时间趋势图，当前为柱状图，店铺分色为馥植抖音店 · 抖音、馥植京东店 · 京东/ });
+    expect(trendChart).toHaveAttribute('data-amount-series', 'stacked-shops');
     expect(trendChart).toHaveAttribute('data-chart-engine', 'echarts');
-    expect(trendChart).toHaveAttribute('data-chart-form', 'line');
+    expect(trendChart).toHaveAttribute('data-chart-form', 'bar');
+    expect(trendChart).toHaveAttribute('data-point-labels', 'totals');
+    expect(trendChart).toHaveAttribute('data-total-series', 'labels');
     expect(trendChart).toHaveAttribute('data-shop-series-count', '2');
+    expect(chartCapture.option).toBeTypeOf('function');
+    const barOption = (chartCapture.option as (theme: ChartTheme) => { series: Array<Record<string, unknown>> })(chartTheme);
+    expect(barOption.series.slice(0, 2).map((series) => series.stack)).toEqual(['shops', 'shops']);
+    const shopColorIndices = assignShopSeriesColorIndices(['SHOP-DY', 'SHOP-JD', '__unlinked__']);
+    const expectedShopColors = ['SHOP-DY', 'SHOP-JD'].map((id) => chartTheme.categorical[(shopColorIndices.get(id) ?? 0) % chartTheme.categorical.length]);
+    expect(barOption.series.slice(0, 2).map((series) => (series.itemStyle as { color: string }).color)).toEqual(expectedShopColors);
+    expect(barOption.series.at(-1)).toMatchObject({
+      itemStyle: { color: 'transparent' },
+      label: { show: true },
+      silent: true,
+      tooltip: { show: false },
+      type: 'bar'
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '折线图' }));
+    trendChart = screen.getByRole('img', { name: /全部货品的销售金额时间趋势图，当前为折线图，店铺分色为馥植抖音店 · 抖音、馥植京东店 · 京东/ });
+    expect(trendChart).toHaveAttribute('data-chart-form', 'line');
+    expect(trendChart).toHaveAttribute('data-point-labels', 'visible');
+    expect(trendChart).toHaveAttribute('data-total-series', 'visible');
+    expect(new URLSearchParams(window.location.search).get('chartType')).toBe('line');
+    const lineOption = (chartCapture.option as (theme: ChartTheme) => { series: Array<Record<string, unknown>> })(chartTheme);
+    expect(lineOption.series).toHaveLength(3);
+    expect(lineOption.series.slice(0, 2).map((series) => (series.itemStyle as { color: string }).color)).toEqual(expectedShopColors);
+    expect(lineOption.series.slice(0, 2).every((series) => {
+      const label = series.label as { show?: boolean } | undefined;
+      return series.type === 'line' && series.showSymbol === true && label?.show === true;
+    })).toBe(true);
+    expect(lineOption.series.at(-1)).toMatchObject({
+      label: { fontWeight: 700, show: true },
+      lineStyle: { width: 4 },
+      name: '销售金额合计',
+      showSymbol: true,
+      symbolSize: 9,
+      type: 'line',
+      z: 10
+    });
+
     fireEvent.click(screen.getByRole('button', { name: '店铺对比（2）' }));
-    expect(screen.getByLabelText('店铺销售金额对比列表')).toHaveTextContent('¥268,520.00');
-    expect(screen.getByLabelText('店铺销售金额对比列表')).toHaveTextContent('¥100,000.00');
+    const shopLegend = screen.getByLabelText('店铺销售金额对比列表');
+    expect(shopLegend).toHaveTextContent('¥268,520.00');
+    expect(shopLegend).toHaveTextContent('¥100,000.00');
+    const legendColorVariables = Array.from(shopLegend.querySelectorAll('button i')).map((swatch) => swatch.getAttribute('style'));
+    expect(legendColorVariables).toEqual(['SHOP-DY', 'SHOP-JD'].map((id) => `background: var(--chart-categorical-${(shopColorIndices.get(id) ?? 0) + 1});`));
+  });
+
+  it('opens a line-chart deep link directly while keeping amount data permission-gated', async () => {
+    window.history.pushState({}, '', '/sales/volume?chartType=line&trendMetric=amount');
+    installOutboundDashboardFetch();
+    setRuntimePermissions(['inventory.view']);
+    render(<OutboundDashboardPage />);
+
+    const trendChart = await screen.findByRole('img', { name: /全部货品的销量时间趋势图，当前为折线图/ });
+    expect(screen.getByRole('button', { name: '折线图' })).toHaveAttribute('aria-pressed', 'true');
+    expect(trendChart).toHaveAttribute('data-amount-series', 'hidden');
+    const lineOption = (chartCapture.option as (theme: ChartTheme) => { series: Array<Record<string, unknown>> })(chartTheme);
+    expect(lineOption.series.at(-1)).toMatchObject({ name: '销量合计', type: 'line', z: 10 });
+    expect(lineOption.series.some((series) => String(series.name).includes('销售金额'))).toBe(false);
   });
 
   it('reuses the free combination in aggregate details without showing product amount', async () => {

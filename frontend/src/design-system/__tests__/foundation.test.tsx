@@ -828,6 +828,7 @@ describe('design-system foundation', () => {
         status: Record<string, Record<string, string>>;
         profit: Record<string, string>;
         trend: Record<string, string>;
+        chart: { categorical: string[]; primary: string; accent: string; axis: string; gridline: string; label: string; tooltipBg: string; tooltipBorder: string; tooltipShadow: string; tooltipText: string };
       };
       themes: {
         dark: {
@@ -844,6 +845,7 @@ describe('design-system foundation', () => {
             status: Record<string, Record<string, string>>;
             profit: Record<string, string>;
             trend: Record<string, string>;
+            chart: { categorical: string[]; primary: string; accent: string; axis: string; gridline: string; label: string; tooltipBg: string; tooltipBorder: string; tooltipShadow: string; tooltipText: string };
           };
           shadow: { xs: string; sm: string; md: string; lg: string; focus: string; role: Record<string, string> };
         };
@@ -876,6 +878,7 @@ describe('design-system foundation', () => {
       status: Record<string, Record<string, string>>;
       profit: Record<string, string>;
       trend: Record<string, string>;
+      chart: { categorical: string[]; primary: string; accent: string; axis: string; gridline: string; label: string; tooltipBg: string; tooltipBorder: string; tooltipShadow: string; tooltipText: string };
     }) => [
       ...semanticGroups.flatMap((group) =>
         Object.entries(color[group]).map(([name, value]) => [`--color-${group}-${kebabCase(name)}`, value] as const)
@@ -906,7 +909,10 @@ describe('design-system foundation', () => {
         Object.entries(values).map(([name, value]) => [`--color-status-${status}-${name === 'text' ? 'fg' : name}`, value] as const)
       ),
       ...Object.entries(color.profit).map(([name, value]) => [`--color-value-money-${kebabCase(name)}`, value] as const),
-      ...Object.entries(color.trend).map(([name, value]) => [`--color-value-trend-${kebabCase(name)}`, value] as const)
+      ...Object.entries(color.trend).map(([name, value]) => [`--color-value-trend-${kebabCase(name)}`, value] as const),
+      ...color.chart.categorical.map((value, index) => [`--chart-categorical-${index + 1}`, value] as const),
+      ...(['primary', 'accent', 'axis', 'gridline', 'label', 'tooltipBg', 'tooltipBorder', 'tooltipShadow', 'tooltipText'] as const)
+        .map((name) => [`--chart-${kebabCase(name)}`, color.chart[name]] as const)
     ];
 
     expect(documentedTokens).toEqual(runtimeTokens);

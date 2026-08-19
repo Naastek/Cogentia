@@ -30,12 +30,12 @@ export function ProfitWaterfall({ steps, mode = 'amount', caliperNote = '店铺�
     grid: { bottom: 36, left: 20, outerBoundsContain: 'axisLabel', outerBoundsMode: 'same', right: 24, top: 42 },
     tooltip: {
       backgroundColor: theme.surface,
-      borderColor: theme.border,
-      textStyle: { color: theme.text, fontFamily: theme.fontFamily },
+      borderColor: theme.tooltipBorder,
+      textStyle: { color: theme.tooltipText, fontFamily: theme.fontFamily },
       trigger: 'axis'
     },
-    xAxis: { axisLabel: { color: theme.textMuted, interval: 0, overflow: 'truncate', width: 96 }, axisLine: { lineStyle: { color: theme.border } }, axisTick: { show: false }, data: rows.map((row) => row.step.label), type: 'category' },
-    yAxis: { axisLabel: { color: theme.textMuted, formatter: (value: number) => sensitive ? '••••' : mode === 'percent' ? `${value.toFixed(0)}%` : `¥${value.toLocaleString('zh-CN')}` }, axisLine: { show: false }, splitLine: { lineStyle: { color: theme.border } }, type: 'value' },
+    xAxis: { axisLabel: { color: theme.textMuted, interval: 0, overflow: 'truncate', width: 96 }, axisLine: { lineStyle: { color: theme.axis } }, axisTick: { show: false }, data: rows.map((row) => row.step.label), type: 'category' },
+    yAxis: { axisLabel: { color: theme.textMuted, formatter: (value: number) => sensitive ? '••••' : mode === 'percent' ? `${value.toFixed(0)}%` : `¥${value.toLocaleString('zh-CN')}` }, axisLine: { show: false }, splitLine: { lineStyle: { color: theme.gridline } }, type: 'value' },
     series: [
       {
         data: rows.map((row) => ({ row, value: mode === 'percent' ? Math.abs(row.base / (base || 1) * 100) : Math.abs(row.base) })),

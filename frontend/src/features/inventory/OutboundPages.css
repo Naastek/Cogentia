@@ -966,6 +966,14 @@
   width: min(360px, 100%);
 }
 
+.sales-volume__chart-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
 .sales-region {
   display: grid;
   gap: var(--space-4);
@@ -1497,6 +1505,10 @@
   }
 
   .sales-volume__combination-actions {
+    justify-content: flex-start;
+  }
+
+  .sales-volume__chart-actions {
     justify-content: flex-start;
   }
 
