@@ -4882,10 +4882,29 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   }
 }
 
+.ds-echart-shell {
+  display: grid;
+  gap: var(--space-1);
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
 .ds-echart {
   inline-size: 100%;
   min-inline-size: 0;
   overflow: hidden;
+}
+
+.ds-echart__zoom-controls {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  min-block-size: calc(var(--control-height) - var(--space-1));
+}
+
+.ds-echart__zoom-controls .ds-button {
+  min-block-size: calc(var(--control-height) - var(--space-1));
+  padding: var(--space-1) var(--space-2);
 }
 
 .ds-chart-data-list {

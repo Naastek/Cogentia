@@ -30,4 +30,5 @@ export type EChartProps = {
   height?: number;
   onClick?: (event: ChartClickEvent) => void;
   option: ChartOption | ((theme: ChartTheme) => ChartOption);
+  zoomControls?: boolean;
 };

@@ -1,15 +1,27 @@
 import { useEffect, useRef } from 'react';
+import { ZoomIn, ZoomOut } from 'lucide-react';
 import * as echarts from 'echarts/core';
 import { BarChart, LineChart, MapChart } from 'echarts/charts';
 import { AriaComponent, DataZoomComponent, GridComponent, LegendComponent, TooltipComponent, VisualMapComponent } from 'echarts/components';
 import { LabelLayout } from 'echarts/features';
 import { SVGRenderer } from 'echarts/renderers';
 import type { ChartClickEvent, EChartProps } from './types';
+import { Button } from '../../primitives';
 import { createColdWhiteTechTheme, preserveChartInteractionState, resolveChartTheme } from './theme';
 
 echarts.use([AriaComponent, BarChart, DataZoomComponent, GridComponent, LabelLayout, LegendComponent, LineChart, MapChart, SVGRenderer, TooltipComponent, VisualMapComponent]);
 
-export function EChart({ ariaLabel, attributes, className = '', height = 320, onClick, option }: EChartProps) {
+function dataZoomRange(option: Record<string, unknown>) {
+  const dataZoom = Array.isArray(option.dataZoom) ? option.dataZoom[0] : option.dataZoom;
+  if (!dataZoom || typeof dataZoom !== 'object') return { end: 100, start: 0 };
+  const { end, start } = dataZoom as { end?: unknown; start?: unknown };
+  return {
+    end: typeof end === 'number' ? end : 100,
+    start: typeof start === 'number' ? start : 0
+  };
+}
+
+export function EChart({ ariaLabel, attributes, className = '', height = 320, onClick, option, zoomControls = false }: EChartProps) {
   const nodeRef = useRef<HTMLDivElement>(null);
   const optionRef = useRef(option);
   const clickRef = useRef(onClick);
@@ -55,5 +67,33 @@ export function EChart({ ariaLabel, attributes, className = '', height = 320, on
     chart.setOption({ animationDuration: 240, aria: { enabled: true }, backgroundColor: 'transparent', ...resolved }, { notMerge: true });
   }, [option]);
 
-  return <div {...attributes} aria-label={ariaLabel} className={`ds-echart ${className}`.trim()} data-chart-theme="cold-white-tech" ref={nodeRef} role="img" style={{ height }} />;
+  function adjustZoom(direction: 'in' | 'out') {
+    const node = nodeRef.current;
+    const chart = node ? echarts.getInstanceByDom(node) : undefined;
+    if (!chart) return;
+    const current = dataZoomRange(chart.getOption() as Record<string, unknown>);
+    const width = Math.max(0, current.end - current.start);
+    const delta = Math.max(2, width * 0.1);
+    const start = direction === 'in' ? current.start + delta : current.start - delta;
+    const end = direction === 'in' ? current.end - delta : current.end + delta;
+    if (direction === 'in' && end - start < 4) return;
+    chart.dispatchAction({
+      dataZoomIndex: 0,
+      end: Math.min(100, end),
+      start: Math.max(0, start),
+      type: 'dataZoom'
+    });
+  }
+
+  return (
+    <div className="ds-echart-shell">
+      <div {...attributes} aria-label={ariaLabel} className={`ds-echart ${className}`.trim()} data-chart-theme="cold-white-tech" ref={nodeRef} role="img" style={{ height }} />
+      {zoomControls ? (
+        <div aria-label="时间范围缩放" className="ds-echart__zoom-controls" role="group">
+          <Button aria-label="缩小时间范围" leadingIcon={<ZoomOut size={16} />} onClick={() => adjustZoom('out')} variant="ghost">缩小</Button>
+          <Button aria-label="放大时间范围" leadingIcon={<ZoomIn size={16} />} onClick={() => adjustZoom('in')} variant="ghost">放大</Button>
+        </div>
+      ) : null}
+    </div>
+  );
 }

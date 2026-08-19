@@ -1083,9 +1083,15 @@
 .sales-volume__chart {
   width: 100%;
   min-width: 0;
-  height: clamp(420px, 48vh, 620px);
+  height: auto;
   color: var(--color-text-secondary);
   font-variant-numeric: tabular-nums;
+}
+
+.sales-volume__chart-tooltip {
+  max-width: min(720px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow: auto;
 }
 
 .sales-volume__shop-legend-control {
@@ -1531,10 +1537,6 @@
 
   .sales-volume__line-search .ds-input {
     min-width: 0;
-  }
-
-  .sales-volume__chart {
-    height: 360px;
   }
 
   .sales-volume__shop-legend-popover .sales-volume__shop-legend {

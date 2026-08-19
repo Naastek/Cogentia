@@ -6,7 +6,7 @@ import { notification } from '../../design-system';
 import type { ChartTheme, EChartProps } from '../../design-system/components/EChart/types';
 import { setRuntimePermissions } from '../../lib/permission';
 import { OutboundDashboardPage } from './OutboundDashboardPage';
-import { SHOP_SERIES_COLOR_COUNT, assignShopSeriesColorIndices } from './salesTrendPresentation';
+import { SHOP_SERIES_COLOR_COUNT, assignShopSeriesColorIndices, initialMonthZoomStart, shouldShowShopPointLabels, softenChartSeriesColor } from './salesTrendPresentation';
 
 type FetchCall = { body?: string; method: string; url: string };
 const originalFetch = globalThis.fetch;
@@ -222,6 +222,21 @@ describe('OutboundDashboardPage', () => {
     expect(Object.values(initial).every((index) => index >= 0 && index < SHOP_SERIES_COLOR_COUNT)).toBe(true);
   });
 
+  it('keeps dense shop comparisons readable by leaving per-shop values to the complete tooltip', () => {
+    expect(shouldShowShopPointLabels(2, 18)).toBe(true);
+    expect(shouldShowShopPointLabels(3, 18)).toBe(false);
+    expect(shouldShowShopPointLabels(2, 31)).toBe(false);
+    expect(shouldShowShopPointLabels(8, 31)).toBe(false);
+  });
+
+  it('defaults the timeline viewport to the latest month at every supported aggregation density', () => {
+    expect(initialMonthZoomStart('day', 31)).toBe(0);
+    expect(initialMonthZoomStart('day', 62)).toBe(50);
+    expect(initialMonthZoomStart('week', 10)).toBe(50);
+    expect(initialMonthZoomStart('biweek', 6)).toBeCloseTo(66.67, 1);
+    expect(initialMonthZoomStart('month', 12)).toBeCloseTo(91.67, 1);
+  });
+
   it('keeps the merged analysis controls readable across panel widths without native scrolling', () => {
     const css = readFileSync('src/features/inventory/OutboundPages.css', 'utf8');
 
@@ -234,6 +249,7 @@ describe('OutboundDashboardPage', () => {
     expect(css).toMatch(/\.sales-volume__summary\s*\{[^}]*grid-template-columns:\s*repeat\(3, minmax\(180px, 1fr\)\) minmax\(240px, 0\.9fr\)/);
     expect(css).toMatch(/@media \(max-width: 1280px\)[\s\S]*?\.sales-volume__summary\s*\{[^}]*grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\)/);
     expect(css).toMatch(/\.sales-volume__executive-grid\s*\{[^}]*grid-template-columns:\s*repeat\(3/);
+    expect(css).toMatch(/\.sales-volume__chart\s*\{[^}]*height:\s*auto/);
   });
 
   it('uses the shared ECharts renderer instead of legacy chart components', () => {
@@ -1002,18 +1018,27 @@ describe('OutboundDashboardPage', () => {
     expect(trendChart).toHaveAttribute('data-total-series', 'labels');
     expect(trendChart).toHaveAttribute('data-shop-series-count', '2');
     expect(chartCapture.option).toBeTypeOf('function');
-    const barOption = (chartCapture.option as (theme: ChartTheme) => { series: Array<Record<string, unknown>> })(chartTheme);
+    const barOption = (chartCapture.option as (theme: ChartTheme) => { dataZoom: Array<Record<string, unknown>>; grid: Record<string, unknown>; series: Array<Record<string, unknown>>; tooltip: Record<string, unknown> })(chartTheme);
+    expect(barOption.tooltip).toMatchObject({ appendTo: 'body', confine: true, trigger: 'axis' });
+    expect(barOption.dataZoom).toEqual([
+      expect.objectContaining({ end: 100, start: 0, type: 'inside' }),
+      expect.objectContaining({ end: 100, show: true, start: 0, type: 'slider' })
+    ]);
+    expect(barOption.grid.right).toBe(24);
     expect(barOption.series.slice(0, 2).map((series) => series.stack)).toEqual(['shops', 'shops']);
     const shopColorIndices = assignShopSeriesColorIndices(['SHOP-DY', 'SHOP-JD', '__unlinked__']);
     const expectedShopColors = ['SHOP-DY', 'SHOP-JD'].map((id) => chartTheme.categorical[(shopColorIndices.get(id) ?? 0) % chartTheme.categorical.length]);
-    expect(barOption.series.slice(0, 2).map((series) => (series.itemStyle as { color: string }).color)).toEqual(expectedShopColors);
+    expect(barOption.series.slice(0, 2).map((series) => series.itemStyle)).toEqual(expectedShopColors.map((color) => expect.objectContaining({ borderColor: color, color: softenChartSeriesColor(color, chartTheme.surface) })));
     expect(barOption.series.at(-1)).toMatchObject({
       itemStyle: { color: 'transparent' },
-      label: { show: true },
+      label: { backgroundColor: chartTheme.surface, show: true },
+      labelLayout: { hideOverlap: false },
       silent: true,
       tooltip: { show: false },
       type: 'bar'
     });
+    expect(screen.getByRole('button', { name: '缩小时间范围' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '放大时间范围' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '折线图' }));
     trendChart = screen.getByRole('img', { name: /全部货品的销售金额时间趋势图，当前为折线图，店铺分色为馥植抖音店 · 抖音、馥植京东店 · 京东/ });

@@ -55,7 +55,7 @@ import {
 } from '../../api/services/outbound';
 import { OutboundImportWorkspace } from './OutboundImportPage';
 import { RegionAnalysisPanel } from './RegionAnalysisPanel';
-import { SHOP_SERIES_COLOR_COUNT, assignShopSeriesColorIndices } from './salesTrendPresentation';
+import { SHOP_SERIES_COLOR_COUNT, assignShopSeriesColorIndices, initialMonthZoomStart, shouldShowShopPointLabels, softenChartSeriesColor } from './salesTrendPresentation';
 import './OutboundPages.css';
 
 type WorkspaceView = 'overview' | 'regions' | 'details' | 'dimensions' | 'corrections';
@@ -686,22 +686,23 @@ function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, chartType, d
   const selectionLabel = selection ? [selection.code, selection.name].filter(Boolean).join(' · ') : '';
   const scopeLabel = selection ? `${shopScope}${selectionLabel}` : `${shopScope}全部${dimensionLabel}`;
   const shopComparisonVisible = allShopSeries.length > 0 || activeShopIds.length > 0;
+  const showShopPointLabels = shouldShowShopPointLabels(shopSeries.length, data.length);
   const formatValue = useCallback((value: number) => effectiveMetric === 'amount' ? formatRoundedCurrency(value) : `${formatQuantity(value)} 件`, [effectiveMetric]);
   const option = useMemo(() => (theme: ChartTheme) => {
     const category = data.map((row) => row.periodLabel);
     const totalValues = data.map((row) => effectiveMetric === 'amount' ? row.amountCents : row.quantity);
     const shopValues = (shop: ShopSeries) => data.map((row) => effectiveMetric === 'amount' ? row.shopAmounts[shop.id] ?? 0 : row.shopQuantities[shop.id] ?? 0);
+    const zoomStart = initialMonthZoomStart(granularity, data.length);
     const lineSeries = shopComparisonVisible ? [
-      ...shopSeries.map((shop, index) => {
+      ...shopSeries.map((shop) => {
         const seriesColor = theme.categorical[shop.colorIndex % theme.categorical.length];
         return {
           data: shopValues(shop),
           emphasis: { focus: 'series' },
-          endLabel: { color: seriesColor, formatter: shop.name, show: index < 6 },
           itemStyle: { color: seriesColor },
-          label: { color: seriesColor, formatter: ({ value }: { value: number }) => formatValue(value), fontFamily: theme.numericFontFamily, fontSize: 10, position: 'top', show: true },
-          labelLayout: { hideOverlap: true, moveOverlap: 'shiftY' },
-          lineStyle: { color: seriesColor, opacity: 0.78, width: 2 },
+          label: { backgroundColor: theme.surface, borderColor: seriesColor, borderRadius: 3, borderWidth: 0.5, color: seriesColor, formatter: ({ value }: { value: number }) => formatValue(value), fontFamily: theme.numericFontFamily, fontSize: 10, padding: [1, 3], position: 'top', show: showShopPointLabels },
+          labelLayout: { hideOverlap: false, moveOverlap: 'shiftY' },
+          lineStyle: { color: seriesColor, opacity: 0.92, width: 2.5 },
           name: shop.name,
           showSymbol: true,
           symbolSize: 6,
@@ -712,10 +713,9 @@ function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, chartType, d
       {
         data: totalValues,
         emphasis: { focus: 'series' },
-        endLabel: { color: theme.text, fontWeight: 700, formatter: `${metricLabel}合计`, show: true },
         itemStyle: { borderColor: theme.surface, borderWidth: 2, color: theme.text },
-        label: { color: theme.text, formatter: ({ value }: { value: number }) => formatValue(value), fontFamily: theme.numericFontFamily, fontWeight: 700, position: 'top', show: true },
-        labelLayout: { hideOverlap: true, moveOverlap: 'shiftY' },
+        label: { backgroundColor: theme.surface, borderRadius: 3, color: theme.text, formatter: ({ value }: { value: number }) => formatValue(value), fontFamily: theme.numericFontFamily, fontWeight: 700, padding: [1, 3], position: 'top', show: true },
+        labelLayout: { hideOverlap: false, moveOverlap: 'shiftY' },
         lineStyle: { color: theme.text, shadowBlur: 3, shadowColor: theme.gridline, width: 4 },
         name: `${metricLabel}合计`,
         showSymbol: true,
@@ -726,8 +726,8 @@ function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, chartType, d
     ] : [{
       data: totalValues,
       itemStyle: { borderColor: theme.surface, borderWidth: 2, color: theme.brand },
-      label: { color: theme.text, formatter: ({ value }: { value: number }) => formatValue(value), fontFamily: theme.numericFontFamily, fontWeight: 700, position: 'top', show: true },
-      labelLayout: { hideOverlap: true },
+      label: { backgroundColor: theme.surface, borderRadius: 3, color: theme.text, formatter: ({ value }: { value: number }) => formatValue(value), fontFamily: theme.numericFontFamily, fontWeight: 700, padding: [1, 3], position: 'top', show: true },
+      labelLayout: { hideOverlap: false, moveOverlap: 'shiftY' },
       lineStyle: { color: theme.brand, width: 4 },
       name: metricLabel,
       showSymbol: true,
@@ -742,7 +742,7 @@ function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, chartType, d
         barMaxWidth: 34,
         data: shopValues(shop),
         emphasis: { focus: 'series' },
-        itemStyle: { color: seriesColor },
+        itemStyle: { borderColor: seriesColor, borderWidth: 1, color: softenChartSeriesColor(seriesColor, theme.surface) },
         name: shop.name,
         stack: 'shops',
         type: 'bar'
@@ -753,8 +753,8 @@ function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, chartType, d
         barMaxWidth: 34,
         data: totalValues,
         itemStyle: { color: 'transparent' },
-        label: { color: theme.textMuted, formatter: ({ value }: { value: number }) => formatValue(value), fontFamily: theme.numericFontFamily, fontWeight: 700, position: 'top', show: true },
-        labelLayout: { hideOverlap: true },
+        label: { backgroundColor: theme.surface, borderRadius: 3, color: theme.text, formatter: ({ value }: { value: number }) => formatValue(value), fontFamily: theme.numericFontFamily, fontWeight: 700, padding: [1, 3], position: 'top', show: true },
+        labelLayout: { hideOverlap: false },
         name: `${metricLabel}合计`,
         silent: true,
         tooltip: { show: false },
@@ -764,28 +764,36 @@ function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, chartType, d
     ] : [{
       barMaxWidth: 30,
       data: totalValues,
-      itemStyle: { borderRadius: [4, 4, 0, 0], color: effectiveMetric === 'amount' ? theme.palette[6] : theme.brand },
+      itemStyle: { borderColor: effectiveMetric === 'amount' ? theme.palette[6] : theme.brand, borderRadius: [4, 4, 0, 0], borderWidth: 1, color: softenChartSeriesColor(effectiveMetric === 'amount' ? theme.palette[6] : theme.brand, theme.surface) },
       label: {
+        backgroundColor: theme.surface,
+        borderRadius: 3,
         color: theme.textMuted,
-        formatter: ({ dataIndex, value }: { dataIndex: number; value: number }) => data.length <= 8 || dataIndex === data.length - 1 ? formatValue(value) : '',
+        formatter: ({ value }: { value: number }) => formatValue(value),
         fontFamily: theme.numericFontFamily,
+        padding: [1, 3],
         position: 'top',
         show: true
       },
+      labelLayout: { hideOverlap: false },
       name: metricLabel,
       type: 'bar'
     }];
     return {
       aria: { description: `${scopeLabel}的${metricLabel}时间趋势${chartType === 'bar' ? '柱状图' : '折线图'}。`, enabled: true },
       color: theme.categorical,
-      dataZoom: data.length > 18 ? [{ end: 100, start: Math.max(0, 100 - (18 / data.length) * 100), type: 'inside' }, { bottom: 4, height: 18, type: 'slider' }] : undefined,
-      grid: { bottom: data.length > 18 ? 54 : 32, left: 12, outerBoundsContain: 'axisLabel', outerBoundsMode: 'same', right: shopComparisonVisible ? 156 : 24, top: 30 },
+      dataZoom: [{ end: 100, filterMode: 'filter', start: zoomStart, type: 'inside' }, { bottom: 8, end: 100, filterMode: 'filter', height: 20, show: true, start: zoomStart, type: 'slider' }],
+      grid: { bottom: 68, left: 12, outerBoundsContain: 'axisLabel', outerBoundsMode: 'same', right: 24, top: 30 },
       series: chartType === 'bar' ? barSeries : lineSeries,
       tooltip: {
+        appendTo: 'body',
         axisPointer: { type: chartType === 'bar' ? 'shadow' : 'line' },
         backgroundColor: theme.surface,
         borderColor: theme.tooltipBorder,
+        className: 'sales-volume__chart-tooltip ds-scrollarea',
+        confine: true,
         order: 'valueDesc',
+        renderMode: 'html',
         textStyle: { color: theme.tooltipText, fontFamily: theme.fontFamily },
         trigger: 'axis',
         valueFormatter: (value: number) => formatValue(value)
@@ -793,7 +801,7 @@ function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, chartType, d
       xAxis: { axisLabel: { color: theme.textMuted, hideOverlap: true }, axisLine: { lineStyle: { color: theme.axis } }, axisTick: { show: false }, data: category, type: 'category' },
       yAxis: { axisLabel: { color: theme.textMuted, formatter: (value: number) => effectiveMetric === 'amount' ? `¥${Math.round(value / 100).toLocaleString('zh-CN')}` : value.toLocaleString('zh-CN') }, axisLine: { show: false }, splitLine: { lineStyle: { color: theme.gridline } }, type: 'value' }
     };
-  }, [chartType, data, effectiveMetric, formatValue, metricLabel, scopeLabel, shopComparisonVisible, shopSeries]);
+  }, [chartType, data, effectiveMetric, formatValue, granularity, metricLabel, scopeLabel, shopComparisonVisible, shopSeries, showShopPointLabels]);
   return (
     <div aria-busy={loading} className="sales-volume__trend-panel">
       <SectionHeader
@@ -803,8 +811,8 @@ function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, chartType, d
       />
       {loading && data.length === 0 ? <LoadingState label="正在加载销售趋势" /> : <>
         {loading ? <div className="sales-volume__inline-loading" role="status">正在更新图表…</div> : null}
-        <div className="sales-volume__chart" data-amount-series={effectiveMetric === 'amount' ? (shopComparisonVisible && chartType === 'bar' ? 'stacked-shops' : chartType) : 'hidden'} data-chart-engine="echarts" data-chart-form={chartType} data-dimension={analysisKind(dimension, activeShopIds.length > 0)} data-granularity={granularity} data-periods={data.map((row) => row.periodLabel).join('|')} data-point-labels={chartType === 'line' ? 'visible' : 'totals'} data-shop-series-count={shopComparisonVisible ? shopSeries.length : 0} data-total-series={chartType === 'line' ? 'visible' : 'labels'}>
-          <EChart ariaLabel={`${scopeLabel}的${metricLabel}时间趋势图，当前为${chartType === 'bar' ? '柱状图' : '折线图'}${shopComparisonVisible ? `，店铺分色为${shopSeries.map((shop) => shop.name).join('、')}` : ''}`} attributes={{ 'data-amount-series': effectiveMetric === 'amount' ? (shopComparisonVisible && chartType === 'bar' ? 'stacked-shops' : chartType) : 'hidden', 'data-chart-engine': 'echarts', 'data-chart-form': chartType, 'data-dimension': analysisKind(dimension, activeShopIds.length > 0), 'data-granularity': granularity, 'data-periods': data.map((row) => row.periodLabel).join('|'), 'data-point-labels': chartType === 'line' ? 'visible' : 'totals', 'data-shop-series-count': shopComparisonVisible ? shopSeries.length : 0, 'data-total-series': chartType === 'line' ? 'visible' : 'labels' }} height={460} option={option} />
+        <div className="sales-volume__chart" data-amount-series={effectiveMetric === 'amount' ? (shopComparisonVisible && chartType === 'bar' ? 'stacked-shops' : chartType) : 'hidden'} data-chart-engine="echarts" data-chart-form={chartType} data-dimension={analysisKind(dimension, activeShopIds.length > 0)} data-granularity={granularity} data-periods={data.map((row) => row.periodLabel).join('|')} data-point-labels={chartType === 'line' && showShopPointLabels ? 'visible' : 'totals'} data-shop-series-count={shopComparisonVisible ? shopSeries.length : 0} data-total-series={chartType === 'line' ? 'visible' : 'labels'}>
+          <EChart ariaLabel={`${scopeLabel}的${metricLabel}时间趋势图，当前为${chartType === 'bar' ? '柱状图' : '折线图'}${shopComparisonVisible ? `，店铺分色为${shopSeries.map((shop) => shop.name).join('、')}` : ''}`} attributes={{ 'data-amount-series': effectiveMetric === 'amount' ? (shopComparisonVisible && chartType === 'bar' ? 'stacked-shops' : chartType) : 'hidden', 'data-chart-engine': 'echarts', 'data-chart-form': chartType, 'data-dimension': analysisKind(dimension, activeShopIds.length > 0), 'data-granularity': granularity, 'data-periods': data.map((row) => row.periodLabel).join('|'), 'data-point-labels': chartType === 'line' && showShopPointLabels ? 'visible' : 'totals', 'data-shop-series-count': shopComparisonVisible ? shopSeries.length : 0, 'data-total-series': chartType === 'line' ? 'visible' : 'labels' }} height={460} option={option} zoomControls />
         </div>
       </>}
     </div>
