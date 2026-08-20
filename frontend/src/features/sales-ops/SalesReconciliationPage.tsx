@@ -9,6 +9,7 @@ import {
   DetailDrawer,
   FeedbackNotice,
   FormField,
+  InfoTooltip,
   Input,
   KpiCard,
   ListPagePattern,
@@ -736,15 +737,18 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
         return (
           <div className="sales-reconciliation__amount-editor">
             <div className="sales-reconciliation__amount-editor-row">
-              <Input
-                aria-label={`出库明细 ${row.systemOrderNo || row.orderNo || row.id} 的${amountLabel}`}
-                disabled={pending}
-                inputMode="decimal"
-                onChange={(event) => changeLineAmount(row, event.target.value)}
-                placeholder={editable ? `${amountLabel}（元）` : undefined}
-                readOnly={!editable}
-                value={draft.amountText}
-              />
+              <div className="sales-reconciliation__amount-input">
+                <Input
+                  aria-label={`出库明细 ${row.systemOrderNo || row.orderNo || row.id} 的${amountLabel}`}
+                  disabled={pending}
+                  inputMode="decimal"
+                  onChange={(event) => changeLineAmount(row, event.target.value)}
+                  placeholder={editable ? `${amountLabel}（元）` : undefined}
+                  readOnly={!editable}
+                  value={draft.amountText}
+                />
+                {!editable ? <InfoTooltip content="由所选项目规则自动计算" label="对账金额计算说明" /> : null}
+              </div>
               <Button
                 aria-label={`保存出库明细 ${row.systemOrderNo || row.orderNo || row.id} 的对账`}
                 disabled={!draft.dirty || pending}
@@ -755,15 +759,15 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
                 variant="secondary"
               >保存</Button>
             </div>
-            <small className="sales-reconciliation__amount-hint">
-              {rule === 'manual_refund'
-                ? `填写正数退款金额；系统从 ${moneyInput(row.importedAllocationCents ?? 0)} 元中扣减`
-                : rule === 'manual_actual'
-                  ? '填写最终实际收到的金额'
-                  : rule === 'manual'
-                    ? '旧规则：填写最终对账金额，请更新项目规则'
-                    : '由所选项目规则自动计算'}
-            </small>
+            {editable ? (
+              <small className="sales-reconciliation__amount-hint">
+                {rule === 'manual_refund'
+                  ? `填写正数退款金额；系统从 ${moneyInput(row.importedAllocationCents ?? 0)} 元中扣减`
+                  : rule === 'manual_actual'
+                    ? '填写最终实际收到的金额'
+                    : '旧规则：填写最终对账金额，请更新项目规则'}
+              </small>
+            ) : null}
             {lineErrors[row.id] ? <small className="sales-reconciliation__field-error" role="alert">{lineErrors[row.id]}</small> : null}
             {row.amountGroupId && (row.amountGroupPeers?.length ?? 0) > 1 ? (
               <Button className="sales-reconciliation__split-trigger" leadingIcon={<Scissors aria-hidden size={15} />} onClick={() => setAllocationRow(row)} variant="ghost">拆分包裹金额</Button>

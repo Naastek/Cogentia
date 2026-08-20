@@ -145,6 +145,13 @@ describe('SalesReconciliationPage', () => {
     expect(container.querySelector('th[data-column-key="orderNo"]')).toHaveAttribute('data-frozen', 'left');
     expect(container.querySelector('th[data-column-key="remarkLabel"]')).toHaveAttribute('data-frozen', 'right');
     expect(container.querySelector('th[data-column-key="reconciledAmountCents"]')).toHaveAttribute('data-frozen', 'right');
+    expect(container.querySelector('.sales-reconciliation__amount-hint')).toBeNull();
+    const automaticAmountHelp = screen.getAllByRole('button', { name: '对账金额计算说明' })[0]!;
+    fireEvent.mouseEnter(automaticAmountHelp);
+    const automaticAmountTooltip = document.getElementById(automaticAmountHelp.getAttribute('aria-describedby') ?? '');
+    expect(automaticAmountTooltip).toHaveTextContent('由所选项目规则自动计算');
+    expect(automaticAmountTooltip).toHaveClass('ds-info-tooltip__content--visible');
+    fireEvent.mouseLeave(automaticAmountHelp);
 
     chooseSelectOption('仓库', '湖南仓');
     fireEvent.click(screen.getByRole('button', { name: '应用' }));
