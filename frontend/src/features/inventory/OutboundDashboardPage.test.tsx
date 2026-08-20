@@ -1019,9 +1019,17 @@ describe('OutboundDashboardPage', () => {
     expect(trendChart).toHaveAttribute('data-shop-series-count', '2');
     expect(chartCapture.option).toBeTypeOf('function');
     const barOption = (chartCapture.option as (theme: ChartTheme) => { dataZoom: Array<Record<string, unknown>>; grid: Record<string, unknown>; series: Array<Record<string, unknown>>; tooltip: Record<string, unknown> })(chartTheme);
-    expect(barOption.tooltip).toMatchObject({ appendTo: 'body', confine: true, trigger: 'axis' });
+    expect(barOption.tooltip).toMatchObject({
+      alwaysShowContent: false,
+      appendTo: 'body',
+      confine: true,
+      enterable: false,
+      hideDelay: 0,
+      trigger: 'axis',
+      triggerOn: 'mousemove|click'
+    });
     expect(barOption.dataZoom).toEqual([
-      expect.objectContaining({ end: 100, start: 0, type: 'inside' }),
+      expect.objectContaining({ end: 100, start: 0, type: 'inside', zoomOnMouseWheel: false }),
       expect.objectContaining({ end: 100, show: true, start: 0, type: 'slider' })
     ]);
     expect(barOption.grid.right).toBe(24);
