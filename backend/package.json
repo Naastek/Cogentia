@@ -12,6 +12,7 @@
     "maintenance:apply-mvp-role-profiles": "node scripts/apply-mvp-role-profiles.mjs",
     "maintenance:apply-sales-attribution-roles": "node scripts/apply-sales-attribution-roles.mjs",
     "maintenance:repair-legacy-pending-goods": "node scripts/repair-legacy-pending-goods.mjs",
+    "maintenance:repair-legacy-data": "node scripts/repair-legacy-data.mjs",
     "maintenance:repair-pending-goods-owners": "node scripts/repair-pending-goods-owners.mjs",
     "maintenance:backfill-outbound-line-regions": "node scripts/backfill-outbound-line-regions.mjs",
     "maintenance:normalize-sales-amount-policy": "node scripts/normalize-sales-amount-policy.mjs",

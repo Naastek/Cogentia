@@ -48,6 +48,7 @@ describe('SalesExceptionPage', () => {
           sourceDetails: { sourceCount: 1, sourceIdsMasked: true }, resolutionTarget: { label: '维护经销商价格', href: '/sales/shops?shopId=SHOP-1&panel=dealer-prices' }, recalculable: true
         } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
+      await new Promise((resolve) => setTimeout(resolve, 25));
       const rows = afterRecalculate ? [{
         id: 'reconciliation:SSO-2:reference_amount_warning', type: 'reference_amount_warning', title: '参考金额差异', severity: 'warning', state: 'reference_amount_warning', status: 'open',
         platform: '天猫', shopId: 'SHOP-2', orderNo: 'ORDER-2', skuCodes: [], warehouses: ['湖南仓'], settlementMonth: '2026-06', recalculable: true
@@ -74,7 +75,7 @@ describe('SalesExceptionPage', () => {
     await waitFor(() => expect(calls.at(-1)).not.toContain('platform='));
     expect(screen.queryByRole('button', { name: '清空筛选' })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByText('ORDER-1').closest('tr')!);
+    fireEvent.click((await screen.findByText('ORDER-1')).closest('tr')!);
     fireEvent.click(screen.getByRole('button', { name: '查看 ORDER-1' }));
     const drawer = await screen.findByRole('dialog', { name: '异常详情' });
     expect(within(drawer).getByText('源记录 1 条（标识已隐藏）')).toBeInTheDocument();

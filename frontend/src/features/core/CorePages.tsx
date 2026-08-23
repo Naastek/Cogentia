@@ -1035,7 +1035,7 @@ function DashboardSalesTrend({ hiddenSeriesIds, onToggleSeries, options, results
         data-series-count={visibleResults.length}
         role="group"
       >
-        <EChart ariaLabel={`销售趋势折线图，共 ${chartRows.length} 个日期点、${visibleResults.length} 条可见折线`} height={360} option={chartOption} />
+        {chartRows.length > 0 ? <EChart ariaLabel={`销售趋势折线图，共 ${chartRows.length} 个日期点、${visibleResults.length} 条可见折线`} height={360} option={chartOption} /> : null}
         {chartRows.length === 0 ? <div className="core-page__dashboard-trend-empty" role="status"><strong>当前周期暂无趋势数据</strong><span>请检查时间范围、数据指标和业务筛选条件。</span></div> : null}
         <ol aria-label="销售趋势明细" className="core-page__dashboard-trend-details">
           {chartRows.map((row) => <li key={row.period}>{row.period}：{visibleResults.map((result) => `${dashboardTrendSeriesLabel(result.config, options)} ${row[result.config.id] == null ? '无数据' : dashboardTrendValue(Number(row[result.config.id]), result.config.metric)}`).join('；')}</li>)}

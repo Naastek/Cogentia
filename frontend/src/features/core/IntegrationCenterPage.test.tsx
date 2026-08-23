@@ -259,18 +259,21 @@ describe('IntegrationCenterPage', () => {
       if (url.pathname.endsWith('/integration/api-keys/APIK-EXTERNAL-EDIT/scopes') && init?.method === 'PATCH') {
         return jsonResponse({ ...keys[0], scopes: ['products.read', 'inventory.read'] });
       }
-      if (url.pathname.endsWith('/integration/api-keys')) return jsonResponse(keys);
+      if (url.pathname.endsWith('/integration/api-keys')) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        return jsonResponse(keys);
+      }
       if (url.pathname.endsWith('/integration/api-access-logs')) return jsonResponse([]);
       return jsonResponse([]);
     }) as typeof fetch;
 
     render(<ApiKeysPage route={route} />);
     expect(await screen.findByRole('heading', { name: '全部 API 密钥' })).toBeInTheDocument();
-    expect(screen.getByText('外部仓库接入')).toBeInTheDocument();
-    expect(screen.getByText('内部分析接入')).toBeInTheDocument();
+    const externalKey = await screen.findByText('外部仓库接入');
+    expect(await screen.findByText('内部分析接入')).toBeInTheDocument();
     expect(requestedUrls.some((url) => url.includes('/integration/api-keys?purpose='))).toBe(false);
 
-    fireEvent.click(screen.getByText('外部仓库接入'));
+    fireEvent.click(externalKey);
     fireEvent.click(await screen.findByRole('button', { name: '权限' }));
     expect(await screen.findByRole('dialog', { name: '修改可读取数据' })).toBeInTheDocument();
     const productsScope = await screen.findByLabelText(/产品档案/);

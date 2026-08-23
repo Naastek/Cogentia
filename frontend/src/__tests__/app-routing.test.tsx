@@ -565,7 +565,7 @@ describe('app routing', () => {
     render(<App />);
 
     expect(await screen.findByRole('heading', { name: '产品中心' })).toBeInTheDocument();
-    expect(requests.some((url) => url.endsWith('/products/list-projection'))).toBe(true);
+    await waitFor(() => expect(requests.some((url) => url.endsWith('/products/list-projection'))).toBe(true));
   });
 
   it('blocks direct access to goods details hidden by role page visibility', async () => {

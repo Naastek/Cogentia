@@ -8,6 +8,7 @@ import { openStagingDatabase } from '../src/db/connection.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { testDatabaseUrl } from './helpers/postgresTestDatabase.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
+import { verifiedMaintenanceBackupEnv } from './helpers/maintenanceBackup.js';
 
 const scriptPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'repair-legacy-pending-goods.mjs');
 const wrapperPath = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'scripts', 'repair-legacy-pending-goods.sh');
@@ -40,9 +41,9 @@ describe('legacy pending goods repair script', () => {
   it('requires explicit post-backup confirmation and is executable', () => {
     expect(() => accessSync(scriptPath, constants.X_OK)).not.toThrow();
     expect(() => accessSync(wrapperPath, constants.X_OK)).not.toThrow();
-    const result = spawnSync(process.execPath, [scriptPath], { encoding: 'utf8', env: { ...process.env } });
+    const result = spawnSync(process.execPath, [scriptPath, '--apply'], { encoding: 'utf8', env: { ...process.env, DATABASE_URL: 'postgresql://unused' } });
     expect(result.status).toBe(2);
-    expect(result.stderr).toContain('after a verified PostgreSQL backup');
+    expect(result.stderr).toContain('CONFIRM_PENDING_GOODS_REPAIR=YES');
   });
 
   it('uses the application lock order for explicit status backfills', () => {
@@ -131,9 +132,15 @@ describe('legacy pending goods repair script', () => {
       DATABASE_URL: databaseUrl,
       CONFIRM_PENDING_GOODS_REPAIR: 'YES',
       PENDING_STATUS_BACKFILL_CODES: 'FZ-LEGACY-STATUS',
-      EXPECTED_PENDING_STATUS_BACKFILL_COUNT: '1'
+      EXPECTED_PENDING_STATUS_BACKFILL_COUNT: '1',
+      ...verifiedMaintenanceBackupEnv(dir)
     };
-    const firstOutput = execFileSync(process.execPath, [scriptPath], { encoding: 'utf8', env });
+    const dryRun = execFileSync(process.execPath, [scriptPath], { encoding: 'utf8', env });
+    expect(dryRun).toContain('mode: dry-run');
+    const afterDryRun = openStagingDatabase(databaseUrl);
+    expect(await afterDryRun.database.prepare("SELECT COUNT(*)::integer AS count FROM audit_logs WHERE action = '修正历史待维护货品'").get()).toEqual({ count: 0 });
+    await afterDryRun.close();
+    const firstOutput = execFileSync(process.execPath, [scriptPath, '--apply'], { encoding: 'utf8', env });
     expect(firstOutput).toContain('merged into existing goods: 1');
     expect(firstOutput).toContain('repaired as pending goods: 1');
     expect(firstOutput).toContain('backfilled missing pending status: 1');
@@ -191,7 +198,7 @@ describe('legacy pending goods repair script', () => {
     ).get()).toEqual({ count: 3 });
     await repaired.close();
 
-    const secondOutput = execFileSync(process.execPath, [scriptPath], { encoding: 'utf8', env });
+    const secondOutput = execFileSync(process.execPath, [scriptPath, '--apply'], { encoding: 'utf8', env });
     expect(secondOutput).toContain('all legacy pending goods already current');
     const afterSecond = openStagingDatabase(databaseUrl);
     expect(await afterSecond.database.prepare(

@@ -752,6 +752,8 @@ describe('OutboundImportPage', () => {
     installOutboundImportFetch([confirmablePreview()]);
     render(<OutboundImportPage />);
 
+    await screen.findByRole('combobox', { name: '导入仓库' });
+
     fireEvent.click(screen.getByRole('button', { name: '精确日期' }));
 
     expect(screen.queryByRole('button', { name: /数据月份/ })).not.toBeInTheDocument();
@@ -796,6 +798,7 @@ describe('OutboundImportPage', () => {
     expect(previewParams?.get('dateTo')).toBeTruthy();
     const confirmCall = calls.find((call) => call.url.endsWith('/outbound-import/confirm'));
     expect(confirmCall?.body).toMatchObject({ confirmScopeOverwrite: true });
+    expect(await within(previewDialog).findByRole('button', { name: '已确认导入' })).toBeDisabled();
   });
 
   it('reads the workbook automatically and keeps the field mapping selectors visible before checking', async () => {

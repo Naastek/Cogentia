@@ -51,8 +51,7 @@ if [[ "$*" == *"pg_dump"* ]]; then printf 'fake-custom-format-archive'; fi
         PGDATABASE: 'trada',
         DATABASE_URL: 'postgresql://trada:trada-strong-password@trada-postgres:5432/trada',
         AUTH_SECRET: 'trada-auth-secret-that-is-definitely-long-enough',
-        NODE_ENV: 'development',
-        ENABLE_LEGACY_DATA_REPAIR: 'true'
+        NODE_ENV: 'development'
       },
       encoding: 'utf8'
     });
@@ -123,7 +122,10 @@ if [[ "$*" == *" psql "* ]]; then cat >> "$FAKE_DOCKER_LOG"; fi
     expect(calls).toContain('SELECT pg_terminate_backend(pid)');
     expect(calls).toContain('DROP SCHEMA IF EXISTS public CASCADE');
     expect(calls).toContain('CREATE SCHEMA public AUTHORIZATION CURRENT_USER');
+    expect(calls.indexOf('pg_dump --username=compose_service_user')).toBeLessThan(calls.indexOf('DROP SCHEMA IF EXISTS public CASCADE'));
     expect(calls.indexOf('DROP SCHEMA IF EXISTS public CASCADE')).toBeLessThan(calls.lastIndexOf('pg_restore --username=compose_service_user'));
+    expect(restore.stdout).toContain('Fresh rollback backup written and verified');
+    expect(restore.stdout).toContain('Pre-restore rollback backup retained');
   });
 
   it('blocks a legacy project SQLite volume until cutover is explicitly confirmed', () => {
@@ -220,6 +222,7 @@ set -euo pipefail
 if [[ "$*" == *" config" ]]; then printf 'volumes:\n  postgres-data:\n    name: cogentia-staging_postgres-data\n'; fi
 if [[ "$*" == *" ps --status running --services"* ]]; then printf 'postgres\n'; fi
 if [[ "$*" == *" ps -a --format "* && "$*" == *" backend" ]]; then printf '%s\n' "\${FAKE_BACKEND_STATE:-restarting}"; fi
+if [[ "$*" == *"pg_dump"* ]]; then printf 'fresh-current-custom-format-archive'; fi
 if [[ "$*" == *" psql "* ]]; then cat >/dev/null; fi
 `);
     chmodSync(fakeDocker, 0o755);
@@ -257,6 +260,7 @@ set -euo pipefail
 printf '%s\n' "$*" >> "$FAKE_DOCKER_LOG"
 if [[ "$*" == *" config" ]]; then printf 'volumes:\n  postgres-data:\n    name: cogentia-staging_postgres-data\n'; fi
 if [[ "$*" == *" ps --status running --services"* ]]; then printf 'postgres\n'; fi
+if [[ "$*" == *"pg_dump"* ]]; then printf 'fresh-current-custom-format-archive'; fi
 if [[ "$*" == *" psql "* ]]; then cat >> "$FAKE_DOCKER_LOG"; fi
 if [[ "$*" == *"pg_restore --username="* ]]; then exit 9; fi
 `);

@@ -7,18 +7,20 @@ import { describe, expect, it } from 'vitest';
 import { openStagingDatabase } from '../src/db/connection.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { testDatabaseUrl } from './helpers/postgresTestDatabase.js';
+import { verifiedMaintenanceBackupEnv } from './helpers/maintenanceBackup.js';
 
 const script = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'apply-sales-attribution-roles.mjs');
 
 describe('sales attribution role maintenance', () => {
   it('requires explicit backup confirmation', () => {
-    const result = spawnSync(process.execPath, [script], { encoding: 'utf8', env: { ...process.env, DATABASE_URL: '' } });
+    const result = spawnSync(process.execPath, [script, '--apply'], { encoding: 'utf8', env: { ...process.env, DATABASE_URL: 'postgresql://unused' } });
     expect(result.status).toBe(2);
-    expect(result.stderr).toContain('verified PostgreSQL backup');
+    expect(result.stderr).toContain('CONFIRM_SALES_ATTRIBUTION_ROLE_UPDATE=YES');
   });
 
   it('updates only the approved permission delta and is idempotent', async () => {
-    const databaseUrl = await testDatabaseUrl(join(mkdtempSync(join(tmpdir(), 'sales-attribution-roles-')), 'db.sqlite'));
+    const dir = mkdtempSync(join(tmpdir(), 'sales-attribution-roles-'));
+    const databaseUrl = await testDatabaseUrl(join(dir, 'db.sqlite'));
     const db = openStagingDatabase(databaseUrl);
     await runMigrations(db);
     for (const role of [
@@ -40,11 +42,13 @@ describe('sales attribution role maintenance', () => {
       PGUSER: decodeURIComponent(parsedDatabaseUrl.username),
       PGPASSWORD: decodeURIComponent(parsedDatabaseUrl.password),
       PGDATABASE: decodeURIComponent(parsedDatabaseUrl.pathname.slice(1)),
-      CONFIRM_SALES_ATTRIBUTION_ROLE_UPDATE: 'YES'
+      CONFIRM_SALES_ATTRIBUTION_ROLE_UPDATE: 'YES',
+      ...verifiedMaintenanceBackupEnv(dir)
     };
-    expect(execFileSync(process.execPath, [script], { encoding: 'utf8', env: discreteEnv })).toContain('updated target roles: 4');
-    const env = { ...process.env, DATABASE_URL: databaseUrl, CONFIRM_SALES_ATTRIBUTION_ROLE_UPDATE: 'YES' };
-    expect(execFileSync(process.execPath, [script], { encoding: 'utf8', env })).toContain('all target roles already current');
+    expect(execFileSync(process.execPath, [script], { encoding: 'utf8', env: discreteEnv })).toContain('mode: dry-run');
+    expect(execFileSync(process.execPath, [script, '--apply'], { encoding: 'utf8', env: discreteEnv })).toContain('updated target roles: 4');
+    const env = { ...process.env, DATABASE_URL: databaseUrl, CONFIRM_SALES_ATTRIBUTION_ROLE_UPDATE: 'YES', VERIFIED_POSTGRES_BACKUP: discreteEnv.VERIFIED_POSTGRES_BACKUP, PG_RESTORE_BIN: discreteEnv.PG_RESTORE_BIN };
+    expect(execFileSync(process.execPath, [script, '--apply'], { encoding: 'utf8', env })).toContain('all target roles already current');
     const after = openStagingDatabase(databaseUrl);
     const assistant = await after.database.prepare("SELECT permissions_json FROM roles WHERE id = 'sales_assistant'").get<{ permissions_json: string }>();
     const assistantData = await after.database.prepare("SELECT data_json FROM roles WHERE id = 'sales_assistant'").get<{ data_json: string }>();

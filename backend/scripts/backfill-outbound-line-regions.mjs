@@ -1,22 +1,23 @@
 #!/usr/bin/env node
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
+import { isApplyRequested, requireApplySafety } from './maintenance-safety.mjs';
 
 const { Client } = pg;
+const apply = isApplyRequested();
 const databaseUrl = process.env.DATABASE_URL;
 const discreteKeys = ['PGHOST', 'PGPORT', 'PGUSER', 'PGPASSWORD', 'PGDATABASE'];
 const missingDiscreteKeys = discreteKeys.filter((key) => !process.env[key]);
-const expectedCount = Number(process.env.EXPECTED_OUTBOUND_REGION_PROJECTION_COUNT);
+const expectedCountRaw = process.env.EXPECTED_OUTBOUND_REGION_PROJECTION_COUNT;
+const expectedCount = Number(expectedCountRaw);
 
-if (process.env.CONFIRM_OUTBOUND_REGION_PROJECTION_BACKFILL !== 'YES') {
-  console.error('Set CONFIRM_OUTBOUND_REGION_PROJECTION_BACKFILL=YES only after a verified PostgreSQL backup.');
-  process.exit(2);
-}
 if (!databaseUrl && missingDiscreteKeys.length > 0) {
   console.error(`Set DATABASE_URL or complete PostgreSQL connection variables; missing: ${missingDiscreteKeys.join(', ')}.`);
   process.exit(2);
 }
-if (!Number.isInteger(expectedCount) || expectedCount < 0) {
+
+await requireApplySafety({ apply, confirmationVariable: 'CONFIRM_OUTBOUND_REGION_PROJECTION_BACKFILL' });
+if (apply && (!expectedCountRaw || !Number.isInteger(expectedCount) || expectedCount < 0)) {
   console.error('EXPECTED_OUTBOUND_REGION_PROJECTION_COUNT must be the exact non-negative missing-row count reviewed before execution.');
   process.exit(2);
 }
@@ -42,13 +43,20 @@ try {
       SELECT 1 FROM warehouse_outbound_line_regions projected WHERE projected.line_id = line.id
     )`);
   const missingCount = Number(before.rows[0]?.count ?? 0);
-  if (missingCount !== expectedCount) {
+  if (apply && missingCount !== expectedCount) {
     throw new Error(`Expected ${expectedCount} missing outbound region projections, found ${missingCount}; no rows were changed.`);
   }
 
   if (missingCount === 0) {
-    await client.query('COMMIT');
+    await client.query(apply ? 'COMMIT' : 'ROLLBACK');
+    console.log(`mode: ${apply ? 'apply' : 'dry-run'}`);
+    console.log('missing projections before: 0');
     console.log('all outbound line region projections already current');
+  } else if (!apply) {
+    await client.query('ROLLBACK');
+    console.log('mode: dry-run');
+    console.log(`missing projections before: ${missingCount}`);
+    console.log(`would backfill outbound line region projections: ${missingCount}`);
   } else {
     const inserted = await client.query(`WITH source AS MATERIALIZED (
       SELECT line.id AS line_id, line.data_json -> 'region' AS region_json
@@ -84,6 +92,9 @@ try {
       JSON.stringify({ insertedRows: inserted.rowCount, expectedRows: expectedCount })
     ]);
     await client.query('COMMIT');
+    console.log('mode: apply');
+    console.log(`missing projections before: ${missingCount}`);
+    console.log('missing projections after: 0');
     console.log(`backfilled outbound line region projections: ${inserted.rowCount}`);
   }
 } catch (error) {

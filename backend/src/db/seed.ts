@@ -162,30 +162,6 @@ async function seedImportTemplates(db: PostgresExecutor) {
       [warehouseId, kind, templateId]
     );
   }
-  for (const [warehouseId, previousTemplateId, templateId, bindingVersion, updatedBy] of [
-    ['WH-AH-CZ', 'IT-OUTBOUND-RUNJIA-V1', 'IT-OUTBOUND-RUNJIA-V3', 1, '系统初始化'],
-    ['WH-AH-CZ', 'IT-OUTBOUND-RUNJIA-V2', 'IT-OUTBOUND-RUNJIA-V3', 1, '系统初始化'],
-    ['WH-AH-CZ', 'IT-OUTBOUND-RUNJIA-V2', 'IT-OUTBOUND-RUNJIA-V3', 2, '系统升级'],
-    ['WH-HN-CZ', 'IT-OUTBOUND-JINGFA-V1', 'IT-OUTBOUND-JINGFA-V2', 1, '系统初始化']
-  ] as const) {
-    await db.query(
-      `UPDATE warehouse_import_template_bindings
-       SET template_id = $3,
-           binding_version = binding_version + 1,
-           updated_by = '系统升级',
-           updated_at = CURRENT_TIMESTAMP
-       WHERE warehouse_id = $1
-         AND import_kind = 'outbound'
-         AND template_id = $2
-         AND binding_version = $4
-         AND updated_by = $5
-         AND ($1 <> 'WH-AH-CZ' OR NOT EXISTS (
-           SELECT 1 FROM warehouse_sales_rules
-            WHERE warehouse_id = $1 AND template_type = 'runjia_chuzhou'
-         ))`,
-      [warehouseId, previousTemplateId, templateId, bindingVersion, updatedBy]
-    );
-  }
 }
 
 async function seedWarehouseMasterData(db: PostgresExecutor) {
@@ -211,7 +187,7 @@ export async function seedStagingDatabase(db: StagingDatabase) {
     await seedImportTemplates(transaction);
     await transaction.query(
       `INSERT INTO app_metadata (key, value, updated_at) VALUES ('staging_seed_initialized', 'true', CURRENT_TIMESTAMP)
-       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = CURRENT_TIMESTAMP`
+       ON CONFLICT (key) DO NOTHING`
     );
   });
 }

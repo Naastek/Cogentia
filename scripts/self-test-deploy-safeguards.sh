@@ -51,7 +51,7 @@ expect_failure() {
 
 base_env="$tmp/base.env"
 write_env "$base_env"
-expect_success "valid PostgreSQL staging environment" env -u AUTH_SECRET -u DATABASE_URL -u POSTGRES_PASSWORD -u NODE_ENV -u ENABLE_LEGACY_DATA_REPAIR COGENTIA_DEPLOY_ENV="$base_env" bash scripts/require-staging-env.sh
+expect_success "valid PostgreSQL staging environment" env -u AUTH_SECRET -u DATABASE_URL -u POSTGRES_PASSWORD -u NODE_ENV COGENTIA_DEPLOY_ENV="$base_env" bash scripts/require-staging-env.sh
 
 discrete_env="$tmp/discrete.env"
 write_env "$discrete_env" "DATABASE_URL=" "PGHOST=postgres" "PGUSER=cogentia" "PGPASSWORD=valid/pass#word?100%" "PGDATABASE=cogentia"
@@ -59,17 +59,10 @@ expect_success "valid discrete PostgreSQL staging environment" env -u AUTH_SECRE
 
 node_env_file="$tmp/node-env-development.env"
 write_env "$node_env_file" "NODE_ENV=development"
-expect_failure "NODE_ENV from env file is not production" env -u AUTH_SECRET -u DATABASE_URL -u POSTGRES_PASSWORD -u NODE_ENV -u ENABLE_LEGACY_DATA_REPAIR COGENTIA_DEPLOY_ENV="$node_env_file" bash scripts/require-staging-env.sh
+expect_failure "NODE_ENV from env file is not production" env -u AUTH_SECRET -u DATABASE_URL -u POSTGRES_PASSWORD -u NODE_ENV COGENTIA_DEPLOY_ENV="$node_env_file" bash scripts/require-staging-env.sh
 grep -q "NODE_ENV" "$last_stderr"
 
-expect_success "NODE_ENV from another shell context is ignored" env -u AUTH_SECRET -u DATABASE_URL -u POSTGRES_PASSWORD -u NODE_ENV -u ENABLE_LEGACY_DATA_REPAIR COGENTIA_DEPLOY_ENV="$base_env" NODE_ENV=development bash scripts/require-staging-env.sh
-
-legacy_file="$tmp/legacy-repair.env"
-write_env "$legacy_file" "ENABLE_LEGACY_DATA_REPAIR=true"
-expect_failure "legacy repair switch from env file" env -u AUTH_SECRET -u DATABASE_URL -u POSTGRES_PASSWORD -u NODE_ENV -u ENABLE_LEGACY_DATA_REPAIR COGENTIA_DEPLOY_ENV="$legacy_file" bash scripts/require-staging-env.sh
-grep -q "ENABLE_LEGACY_DATA_REPAIR=true" "$last_stderr"
-
-expect_success "legacy repair switch from another shell context is ignored" env -u AUTH_SECRET -u DATABASE_URL -u POSTGRES_PASSWORD -u NODE_ENV -u ENABLE_LEGACY_DATA_REPAIR COGENTIA_DEPLOY_ENV="$base_env" ENABLE_LEGACY_DATA_REPAIR=true bash scripts/require-staging-env.sh
+expect_success "NODE_ENV from another shell context is ignored" env -u AUTH_SECRET -u DATABASE_URL -u POSTGRES_PASSWORD -u NODE_ENV COGENTIA_DEPLOY_ENV="$base_env" NODE_ENV=development bash scripts/require-staging-env.sh
 
 invalid_database_url="$tmp/invalid-database-url.env"
 write_env "$invalid_database_url" "DATABASE_URL=postgresql://user:password@localhost:5432/database"

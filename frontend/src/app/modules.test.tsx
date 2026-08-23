@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { AppNavigationProvider, AppShell } from '../design-system/layout/AppShell';
 import { setRuntimeUser } from '../lib/permission';
 import {
@@ -328,7 +328,7 @@ describe('AppShell layout contract', () => {
     expect(styles).not.toContain('.ds-app-shell--with-topbar');
   });
 
-  it('opens a labelled mobile navigation drawer and closes it after navigation', () => {
+  it('opens a labelled mobile navigation drawer and closes it after navigation', async () => {
     const onNavigate = vi.fn();
     render(
       <AppShell activeCenter="workbench" activePage="workbench" navModel={appNavCenters} onNavigate={onNavigate} permissions={['dashboard.view']}>
@@ -344,5 +344,6 @@ describe('AppShell layout contract', () => {
     fireEvent.click(within(drawer).getByRole('link', { name: '仪表盘' }));
     expect(onNavigate).toHaveBeenCalledWith('/workbench');
     expect(screen.getByRole('dialog', { name: '主导航' })).toHaveAttribute('data-state', 'closing');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '主导航' })).not.toBeInTheDocument());
   });
 });

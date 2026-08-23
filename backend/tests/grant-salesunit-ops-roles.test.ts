@@ -1,5 +1,5 @@
 import { testDatabaseUrl } from "./helpers/postgresTestDatabase.js";
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { accessSync, constants, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -7,7 +7,9 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openStagingDatabase } from '../src/db/connection.js';
 import { runMigrations } from '../src/db/migrate.js';
+import { verifiedMaintenanceBackupEnv } from './helpers/maintenanceBackup.js';
 const scriptPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'grant-salesunit-ops-roles.mjs');
+const wrapperPath = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'scripts', 'grant-salesunit-ops-roles.sh');
 function json(value: unknown) {
     return JSON.stringify(value);
 }
@@ -29,6 +31,10 @@ describe('grant-salesunit-ops-roles maintenance script', () => {
     });
     it('is directly executable for container maintenance', () => {
         expect(() => accessSync(scriptPath, constants.X_OK)).not.toThrow();
+        expect(() => accessSync(wrapperPath, constants.X_OK)).not.toThrow();
+        const result = spawnSync(process.execPath, [scriptPath, '--apply'], { encoding: 'utf8', env: { ...process.env, DATABASE_URL: 'postgresql://unused' } });
+        expect(result.status).toBe(2);
+        expect(result.stderr).toContain('CONFIRM_SALESUNIT_OPS_ROLE_GRANT=YES');
     });
     it('idempotently grants only target roles and proves non-target roles are unchanged', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'rbos-grant-salesunit-'));
@@ -54,7 +60,18 @@ describe('grant-salesunit-ops-roles maintenance script', () => {
         await insert(roleRow('finance', ['dashboard.view', 'profit.field.view']));
         const beforeFinance = await db.database.prepare('SELECT permissions_json, data_json FROM roles WHERE id = ?').get('finance');
         await db.close();
-        const firstOutput = execFileSync(process.execPath, [scriptPath], { encoding: 'utf8', env: { ...process.env, DATABASE_URL: databaseUrl } });
+        const env = {
+            ...process.env,
+            DATABASE_URL: databaseUrl,
+            CONFIRM_SALESUNIT_OPS_ROLE_GRANT: 'YES',
+            ...verifiedMaintenanceBackupEnv(dir)
+        };
+        const dryRunOutput = execFileSync(process.execPath, [scriptPath], { encoding: 'utf8', env });
+        expect(dryRunOutput).toContain('mode: dry-run');
+        const afterDryRun = openStagingDatabase(databaseUrl);
+        expect(await afterDryRun.database.prepare("SELECT COUNT(*)::integer AS count FROM audit_logs WHERE action = '授予货品运营权限'").get()).toEqual({ count: 0 });
+        await afterDryRun.close();
+        const firstOutput = execFileSync(process.execPath, [scriptPath, '--apply'], { encoding: 'utf8', env });
         expect(firstOutput).toContain('ecommerce_manager');
         expect(firstOutput).toContain('supply_chain');
         expect(firstOutput).toContain('other roles unchanged: ok');
@@ -70,6 +87,7 @@ describe('grant-salesunit-ops-roles maintenance script', () => {
         expect(await afterFirst.database.prepare('SELECT permissions_json, data_json FROM roles WHERE id = ?').get('finance')).toEqual(beforeFinance);
         expect(await afterFirst.database.prepare('SELECT id FROM permissions WHERE id = ?').get('salesUnit.view')).toEqual({ id: 'salesUnit.view' });
         expect(await afterFirst.database.prepare('SELECT id FROM permissions WHERE id = ?').get('salesUnit.edit')).toEqual({ id: 'salesUnit.edit' });
+        expect(await afterFirst.database.prepare("SELECT COUNT(*)::integer AS count FROM audit_logs WHERE action = '授予货品运营权限'").get()).toEqual({ count: 2 });
         const snapshotAfterFirst = await afterFirst.database.prepare('SELECT id, permissions_json, data_json FROM roles ORDER BY id').all();
         await afterFirst.close();
         const parsedUrl = new URL(databaseUrl);
@@ -82,7 +100,12 @@ describe('grant-salesunit-ops-roles maintenance script', () => {
             PGDATABASE: decodeURIComponent(parsedUrl.pathname.slice(1))
         };
         delete discreteEnv.DATABASE_URL;
-        const secondOutput = execFileSync(process.execPath, [scriptPath], { encoding: 'utf8', env: discreteEnv });
+        Object.assign(discreteEnv, {
+            CONFIRM_SALESUNIT_OPS_ROLE_GRANT: 'YES',
+            VERIFIED_POSTGRES_BACKUP: env.VERIFIED_POSTGRES_BACKUP,
+            PG_RESTORE_BIN: env.PG_RESTORE_BIN
+        });
+        const secondOutput = execFileSync(process.execPath, [scriptPath, '--apply'], { encoding: 'utf8', env: discreteEnv });
         expect(secondOutput).toContain('already granted; no updates needed');
         const afterSecond = openStagingDatabase(databaseUrl);
         expect(await afterSecond.database.prepare('SELECT id, permissions_json, data_json FROM roles ORDER BY id').all()).toEqual(snapshotAfterFirst);

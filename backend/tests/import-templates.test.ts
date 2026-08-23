@@ -680,7 +680,7 @@ describe('import template API', () => {
     });
   });
 
-  it('upgrades untouched foundation outbound bindings while preserving operator-selected versions', async () => {
+  it('preserves existing bindings and only inserts missing foundation bindings', async () => {
     const app = await appForTest();
     const database = app.locals.stagingDatabase as StagingDatabase;
     await database.query(
@@ -690,44 +690,31 @@ describe('import template API', () => {
     );
     await database.query(
       `UPDATE warehouse_import_template_bindings
-       SET template_id = 'IT-OUTBOUND-JINGFA-V1', binding_version = 3, updated_by = '测试管理员'
+       SET template_id = 'IT-OUTBOUND-JINGFA-V1', binding_version = 4, updated_by = '测试管理员'
        WHERE warehouse_id = 'WH-HN-CZ' AND import_kind = 'outbound'`
     );
+    await database.query(
+      `DELETE FROM warehouse_import_template_bindings
+       WHERE warehouse_id = 'WH-AH-CZ' AND import_kind = 'inventory'`
+    );
+
     await seedStagingDatabase(database);
 
-    const bindings = (await database.query<{ warehouse_id: string; template_id: string; binding_version: number; updated_by: string }>(
-      `SELECT warehouse_id, template_id, binding_version, updated_by
-       FROM warehouse_import_template_bindings
-       WHERE warehouse_id IN ('WH-AH-CZ', 'WH-HN-CZ') AND import_kind = 'outbound'
-       ORDER BY warehouse_id`
-    )).rows;
-    expect(bindings).toEqual([
-      { warehouse_id: 'WH-AH-CZ', template_id: 'IT-OUTBOUND-RUNJIA-V3', binding_version: 2, updated_by: '系统升级' },
-      { warehouse_id: 'WH-HN-CZ', template_id: 'IT-OUTBOUND-JINGFA-V1', binding_version: 3, updated_by: '测试管理员' }
-    ]);
-    await database.query(
-      `UPDATE warehouse_import_template_bindings
-       SET template_id = 'IT-OUTBOUND-RUNJIA-V2', binding_version = 2, updated_by = '系统升级'
-       WHERE warehouse_id = 'WH-AH-CZ' AND import_kind = 'outbound'`
-    );
-    await seedStagingDatabase(database);
     expect(await database.database.prepare(
       `SELECT template_id, binding_version, updated_by
        FROM warehouse_import_template_bindings
        WHERE warehouse_id = 'WH-AH-CZ' AND import_kind = 'outbound'`
-    ).get()).toEqual({ template_id: 'IT-OUTBOUND-RUNJIA-V3', binding_version: 3, updated_by: '系统升级' });
-
-    await database.query(
-      `UPDATE warehouse_import_template_bindings
-       SET template_id = 'IT-OUTBOUND-RUNJIA-V2', binding_version = 4, updated_by = '测试管理员'
-       WHERE warehouse_id = 'WH-AH-CZ' AND import_kind = 'outbound'`
-    );
-    await seedStagingDatabase(database);
+    ).get()).toEqual({ template_id: 'IT-OUTBOUND-RUNJIA-V1', binding_version: 1, updated_by: '系统初始化' });
     expect(await database.database.prepare(
       `SELECT template_id, binding_version, updated_by
        FROM warehouse_import_template_bindings
-       WHERE warehouse_id = 'WH-AH-CZ' AND import_kind = 'outbound'`
-    ).get()).toEqual({ template_id: 'IT-OUTBOUND-RUNJIA-V2', binding_version: 4, updated_by: '测试管理员' });
+       WHERE warehouse_id = 'WH-HN-CZ' AND import_kind = 'outbound'`
+    ).get()).toEqual({ template_id: 'IT-OUTBOUND-JINGFA-V1', binding_version: 4, updated_by: '测试管理员' });
+    expect(await database.database.prepare(
+      `SELECT template_id, binding_version, updated_by
+       FROM warehouse_import_template_bindings
+       WHERE warehouse_id = 'WH-AH-CZ' AND import_kind = 'inventory'`
+    ).get()).toEqual({ template_id: 'IT-INVENTORY-STANDARD-V1', binding_version: 1, updated_by: '系统初始化' });
   });
 
   it('does not auto-upgrade a Runjia binding while existing sales rules still require the explicit backed-up maintenance flow', async () => {

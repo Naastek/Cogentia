@@ -57,7 +57,7 @@ npm run typecheck && npm test && npm run build && npm run lint && npm audit
 
 ## 4. 硬约束（不可违反）
 
-1. **迁移不得破坏数据**：`migrate.ts` 只能新增表/列/索引；默认路径下不得 `DROP`、`DELETE`、`UPDATE` 或重写用户数据。任何一次性修复脚本必须显式开关（如 `ENABLE_LEGACY_DATA_REPAIR`）且默认关闭，并在执行前要求备份。
+1. **迁移不得破坏数据**：`migrate.ts` 只能新增表/列/索引；默认路径下不得 `DROP`、`DELETE`、`UPDATE` 或重写用户数据。任何一次性修复都必须移入独立维护脚本，默认只读预演，并在执行前要求精确确认和经 `pg_restore --list` 校验的 `pg_dump -Fc` 备份。
 2. **种子只补缺失基础数据**：`seed.ts` 只能用 `ON CONFLICT DO NOTHING` 或在“表为空/全新库”判定下补齐角色、权限、字典等基础数据，**不得覆盖或污染已有业务数据**；新增种子逻辑必须保留 `staging_seed_initialized` / 计数判定。
 3. **财务写入必须后端校验 + 事务**：财务、成本、报价、利润、提成、费用、月结相关写入，金额/数量/比例必须在后端校验（有效数字、非负、范围），且多表写入用事务包裹。前端校验只是体验，不构成边界。
 4. **锁账期不可写**：月结锁定后，对该 `settlementMonth` 的报价、费用、校正、业绩归因、提成快照等写入必须返回 409（`SETTLEMENT_MONTH_LOCKED`）。新增任何按月归属的写接口，必须接入锁检查。
@@ -88,7 +88,7 @@ npm run typecheck && npm test && npm run build && npm run lint && npm audit
 产品中心、货品中心及其底层兼容产品/销售单元记录承载真实数据，必须按正式系统运维：
 
 - **备份是硬性要求**：用 `scripts/backup-postgres.sh` 生成并校验 custom-format 档案；定期用 `scripts/restore-postgres.sh` 在隔离环境演练恢复。配置定时任务、异地留存与保留策略。
-- **`ENABLE_LEGACY_DATA_REPAIR` 严禁对真实数据开启**：它会盲替换 `data_json`、删除用户/角色、重建产品编码，可能损坏真实产品数据。仅限一次性迁移、且执行前必须完整备份。生产环境不得设置该变量。
+- **历史数据修复不随启动执行**：`maintenance:repair-legacy-data` 默认只读预演；应用仅支持明确标识的本地/预发目标，并要求 `--apply`、精确确认和经 `pg_restore --list` 校验的 `pg_dump -Fc` 备份。生产部署没有启动开关。
 - **数据库完整性约束**：兼容存储中的 `products.product_code`、`sales_units.sales_unit_code`、`sales_unit_warehouse_codes.shipping_code` 与 `(product_catalog_options.kind, code)` 仍由迁移中的完整性检查守护。产品编码和货品编号必须各自唯一；若发现这些兼容字段中的历史冲突，只能报告并人工确认，不得在默认迁移中覆盖历史值。
 - **本阶段不做破坏性合并**：不得因货品模型统一而删除旧表、重写历史外键、重算历史金额，或把旧货品编号映射批量改成新的事实来源。任何后续显式回填都必须先备份、先只读核数、默认关闭并可审计。
 - **限流/吊销持久化**：正式使用建议把登录失败限流与令牌吊销改为持久化 + IP 维度，避免重启失效与单账号锁定。

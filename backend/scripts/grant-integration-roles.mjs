@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
+import { isApplyRequested, requireApplySafety } from './maintenance-safety.mjs';
 
 const { Client } = pg;
+const apply = isApplyRequested();
 const permissionGrants = new Map([
   ['ecommerce_manager', ['integration.view', 'integration.manage']],
   ['system_admin', ['integration.view', 'integration.manage', 'integration.credentials.manage', 'api.view', 'api.manage', 'api.salesAmount.field.view', 'api.inventoryValue.field.view']]
@@ -12,14 +14,12 @@ const databaseUrl = process.env.DATABASE_URL;
 const discreteKeys = ['PGHOST', 'PGPORT', 'PGUSER', 'PGPASSWORD', 'PGDATABASE'];
 const missingDiscreteKeys = discreteKeys.filter((key) => !process.env[key]);
 
-if (process.env.CONFIRM_INTEGRATION_PERMISSION_GRANT !== 'YES') {
-  console.error('Set CONFIRM_INTEGRATION_PERMISSION_GRANT=YES after a verified PostgreSQL backup.');
-  process.exit(2);
-}
 if (!databaseUrl && missingDiscreteKeys.length > 0) {
   console.error(`Set DATABASE_URL or complete PostgreSQL connection variables; missing: ${missingDiscreteKeys.join(', ')}.`);
   process.exit(2);
 }
+
+await requireApplySafety({ apply, confirmationVariable: 'CONFIRM_INTEGRATION_PERMISSION_GRANT' });
 
 function jsonValue(value, label, array) {
   const parsed = typeof value === 'string' ? JSON.parse(value) : value;
@@ -54,11 +54,13 @@ try {
   await client.query('SELECT id FROM roles WHERE id = ANY($1::text[]) ORDER BY id FOR UPDATE', [targetRoleIds]);
   const beforeOtherRoles = await snapshotOtherRoles(client);
   const allPermissions = Array.from(new Set(Array.from(permissionGrants.values()).flat())).sort();
-  for (const permission of allPermissions) {
-    await client.query(
-      'INSERT INTO permissions (id, description) VALUES ($1, NULL) ON CONFLICT (id) DO NOTHING',
-      [permission]
-    );
+  if (apply) {
+    for (const permission of allPermissions) {
+      await client.query(
+        'INSERT INTO permissions (id, description) VALUES ($1, NULL) ON CONFLICT (id) DO NOTHING',
+        [permission]
+      );
+    }
   }
   let updateCount = 0;
   for (const roleId of targetRoleIds) {
@@ -74,31 +76,36 @@ try {
     const roleData = jsonValue(row.data_json, `${roleId}.data_json`, false);
     const updated = JSON.stringify(before) !== JSON.stringify(after)
       || JSON.stringify(roleData.permissions) !== JSON.stringify(after);
-    console.log(`${roleId}: ${updated ? 'updated' : 'already granted'}`);
+    console.log(`${roleId}: ${updated ? (apply ? 'updated' : 'would update') : 'already granted'}`);
     if (!updated) continue;
-    await client.query(
-      'UPDATE roles SET permissions_json = $1, data_json = $2::jsonb, updated_at = CURRENT_TIMESTAMP WHERE id = $3',
-      [JSON.stringify(after), JSON.stringify({ ...roleData, permissions: after }), roleId]
-    );
-    await client.query(
-      `INSERT INTO audit_logs (id, at, operator, action, target, data_json, session_jti)
-       VALUES ($1, CURRENT_TIMESTAMP, $2, $3, $4, $5::jsonb, NULL)`,
-      [
-        `AUDIT-${randomUUID()}`,
-        'system-maintenance',
-        '授予平台连接权限',
-        row.label,
-        JSON.stringify({ roleId, addedPermissions })
-      ]
-    );
+    if (apply) {
+      await client.query(
+        'UPDATE roles SET permissions_json = $1, data_json = $2::jsonb, updated_at = CURRENT_TIMESTAMP WHERE id = $3',
+        [JSON.stringify(after), JSON.stringify({ ...roleData, permissions: after }), roleId]
+      );
+      await client.query(
+        `INSERT INTO audit_logs (id, at, operator, action, target, data_json, session_jti)
+         VALUES ($1, CURRENT_TIMESTAMP, $2, $3, $4, $5::jsonb, NULL)`,
+        [
+          `AUDIT-${randomUUID()}`,
+          'system-maintenance',
+          '授予平台连接权限',
+          row.label,
+          JSON.stringify({ roleId, addedPermissions })
+        ]
+      );
+    }
     updateCount += 1;
   }
   if (await snapshotOtherRoles(client) !== beforeOtherRoles) {
     throw new Error('Non-target roles changed; rolling back.');
   }
-  await client.query('COMMIT');
+  await client.query(apply ? 'COMMIT' : 'ROLLBACK');
+  console.log(`mode: ${apply ? 'apply' : 'dry-run'}`);
+  console.log(`target roles before: ${targetRoleIds.length}`);
+  console.log(`target roles requiring update after: ${apply ? 0 : updateCount}`);
   console.log('other roles unchanged: ok');
-  console.log(updateCount === 0 ? 'already granted; no updates needed' : `updated target roles: ${updateCount}`);
+  console.log(updateCount === 0 ? 'already granted; no updates needed' : `${apply ? 'updated target roles' : 'target roles requiring update'}: ${updateCount}`);
 } catch (error) {
   await client.query('ROLLBACK').catch(() => undefined);
   throw error;

@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
+import { isApplyRequested, requireApplySafety } from './maintenance-safety.mjs';
 
 const { Client } = pg;
+const apply = isApplyRequested();
 
 const capabilities = {
   dashboard: { read: ['dashboard.view'], manage: [] },
@@ -75,14 +77,12 @@ const managedPermissions = new Set([
   'product.field.view'
 ]);
 
-if (process.env.CONFIRM_MVP_ROLE_PROFILE_UPDATE !== 'YES') {
-  console.error('Set CONFIRM_MVP_ROLE_PROFILE_UPDATE=YES only after a verified PostgreSQL backup.');
-  process.exit(2);
-}
 if (!databaseUrl && missingDiscreteKeys.length > 0) {
   console.error(`Set DATABASE_URL or complete PostgreSQL connection variables; missing: ${missingDiscreteKeys.join(', ')}.`);
   process.exit(2);
 }
+
+await requireApplySafety({ apply, confirmationVariable: 'CONFIRM_MVP_ROLE_PROFILE_UPDATE' });
 
 function jsonValue(value, label, array) {
   const parsed = typeof value === 'string' ? JSON.parse(value) : value;
@@ -134,11 +134,13 @@ try {
   await client.query('SELECT id FROM roles WHERE id = ANY($1::text[]) ORDER BY id FOR UPDATE', [targetRoleIds]);
   const beforeOtherRoles = await snapshotOtherRoles(client);
   const allPermissions = [...new Set(Object.values(capabilities).flatMap(({ read, manage }) => [...read, ...manage]))].sort();
-  for (const permission of allPermissions) {
-    await client.query(
-      'INSERT INTO permissions (id, description) VALUES ($1, NULL) ON CONFLICT (id) DO NOTHING',
-      [permission]
-    );
+  if (apply) {
+    for (const permission of allPermissions) {
+      await client.query(
+        'INSERT INTO permissions (id, description) VALUES ($1, NULL) ON CONFLICT (id) DO NOTHING',
+        [permission]
+      );
+    }
   }
 
   let updateCount = 0;
@@ -179,32 +181,39 @@ try {
     const changed = JSON.stringify([...before].sort()) !== JSON.stringify(after)
       || JSON.stringify(roleData.visiblePages ?? null) !== JSON.stringify(null)
       || JSON.stringify(normalizedProfile(roleData.accessProfile ?? {})) !== JSON.stringify(profile);
-    console.log(`${roleId}: ${changed ? 'updated' : 'already current'}`);
+    console.log(`${roleId}: ${changed ? (apply ? 'updated' : 'would update') : 'already current'}`);
     if (!changed) continue;
-    await client.query(
-      'UPDATE roles SET permissions_json = $1, data_json = $2::jsonb, updated_at = CURRENT_TIMESTAMP WHERE id = $3',
-      [JSON.stringify(after), JSON.stringify(nextRoleData), roleId]
-    );
-    await client.query(
-      `INSERT INTO audit_logs (id, at, operator, action, target, data_json, session_jti)
-       VALUES ($1, CURRENT_TIMESTAMP, $2, $3, $4, $5::jsonb, NULL)`,
-      [
-        `AUDIT-${randomUUID()}`,
-        'system-maintenance',
-        '应用首期业务权限矩阵',
-        row.label,
-        JSON.stringify({ roleId, beforePermissions: before, afterPermissions: after, accessProfile: profile })
-      ]
-    );
+    if (apply) {
+      await client.query(
+        'UPDATE roles SET permissions_json = $1, data_json = $2::jsonb, updated_at = CURRENT_TIMESTAMP WHERE id = $3',
+        [JSON.stringify(after), JSON.stringify(nextRoleData), roleId]
+      );
+      await client.query(
+        `INSERT INTO audit_logs (id, at, operator, action, target, data_json, session_jti)
+         VALUES ($1, CURRENT_TIMESTAMP, $2, $3, $4, $5::jsonb, NULL)`,
+        [
+          `AUDIT-${randomUUID()}`,
+          'system-maintenance',
+          '应用首期业务权限矩阵',
+          row.label,
+          JSON.stringify({ roleId, beforePermissions: before, afterPermissions: after, accessProfile: profile })
+        ]
+      );
+    }
     updateCount += 1;
   }
 
   if (await snapshotOtherRoles(client) !== beforeOtherRoles) {
     throw new Error('Non-target roles changed; rolling back.');
   }
-  await client.query('COMMIT');
+  await client.query(apply ? 'COMMIT' : 'ROLLBACK');
+  console.log(`mode: ${apply ? 'apply' : 'dry-run'}`);
+  console.log(`target roles before: ${targetRoleIds.length}`);
+  console.log(`target roles requiring update after: ${apply ? 0 : updateCount}`);
   console.log('other roles unchanged: ok');
-  console.log(updateCount === 0 ? 'all target roles already current' : `updated target roles: ${updateCount}`);
+  console.log(updateCount === 0
+    ? 'all target roles already current'
+    : `${apply ? 'updated target roles' : 'target roles requiring update'}: ${updateCount}`);
 } catch (error) {
   await client.query('ROLLBACK').catch(() => undefined);
   throw error;

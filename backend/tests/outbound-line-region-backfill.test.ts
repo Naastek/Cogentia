@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { openStagingDatabase } from '../src/db/connection.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { testDatabaseUrl } from './helpers/postgresTestDatabase.js';
+import { verifiedMaintenanceBackupEnv } from './helpers/maintenanceBackup.js';
 
 const scriptPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'backfill-outbound-line-regions.mjs');
 const wrapperPath = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'scripts', 'backfill-outbound-line-regions.sh');
@@ -21,9 +22,9 @@ describe('outbound line region projection backfill', () => {
   it('requires explicit post-backup confirmation and an exact reviewed count', () => {
     expect(() => accessSync(scriptPath, constants.X_OK)).not.toThrow();
     expect(() => accessSync(wrapperPath, constants.X_OK)).not.toThrow();
-    const result = spawnSync(process.execPath, [scriptPath], { encoding: 'utf8', env: { ...process.env } });
+    const result = spawnSync(process.execPath, [scriptPath, '--apply'], { encoding: 'utf8', env: { ...process.env, DATABASE_URL: 'postgresql://unused', EXPECTED_OUTBOUND_REGION_PROJECTION_COUNT: '0' } });
     expect(result.status).toBe(2);
-    expect(result.stderr).toContain('after a verified PostgreSQL backup');
+    expect(result.stderr).toContain('CONFIRM_OUTBOUND_REGION_PROJECTION_BACKFILL=YES');
   });
 
   it('backfills only missing derived projections, audits once, and is idempotent', async () => {
@@ -52,9 +53,10 @@ describe('outbound line region projection backfill', () => {
       ...process.env,
       DATABASE_URL: databaseUrl,
       CONFIRM_OUTBOUND_REGION_PROJECTION_BACKFILL: 'YES',
-      EXPECTED_OUTBOUND_REGION_PROJECTION_COUNT: '2'
+      EXPECTED_OUTBOUND_REGION_PROJECTION_COUNT: '2',
+      ...verifiedMaintenanceBackupEnv(dir)
     };
-    const staleExpectation = spawnSync(process.execPath, [scriptPath], {
+    const staleExpectation = spawnSync(process.execPath, [scriptPath, '--apply'], {
       encoding: 'utf8',
       env: { ...env, EXPECTED_OUTBOUND_REGION_PROJECTION_COUNT: '1' }
     });
@@ -64,7 +66,15 @@ describe('outbound line region projection backfill', () => {
     expect(await afterRejectedExpectation.database.prepare('SELECT COUNT(*)::integer AS count FROM warehouse_outbound_line_regions').get()).toEqual({ count: 0 });
     await afterRejectedExpectation.close();
 
-    const output = execFileSync(process.execPath, [scriptPath], { encoding: 'utf8', env });
+    const dryRun = execFileSync(process.execPath, [scriptPath], {
+      encoding: 'utf8',
+      env: { ...env, EXPECTED_OUTBOUND_REGION_PROJECTION_COUNT: undefined }
+    });
+    expect(dryRun).toContain('would backfill outbound line region projections: 2');
+    const afterDryRun = openStagingDatabase(databaseUrl);
+    expect(await afterDryRun.database.prepare('SELECT COUNT(*)::integer AS count FROM warehouse_outbound_line_regions').get()).toEqual({ count: 0 });
+    await afterDryRun.close();
+    const output = execFileSync(process.execPath, [scriptPath, '--apply'], { encoding: 'utf8', env });
     expect(output).toContain('backfilled outbound line region projections: 2');
 
     const verified = openStagingDatabase(databaseUrl);
@@ -76,7 +86,7 @@ describe('outbound line region projection backfill', () => {
     expect(await verified.database.prepare("SELECT COUNT(*)::integer AS count FROM audit_logs WHERE action = '回填出库地域查询投影'").get()).toEqual({ count: 1 });
     await verified.close();
 
-    const secondOutput = execFileSync(process.execPath, [scriptPath], {
+    const secondOutput = execFileSync(process.execPath, [scriptPath, '--apply'], {
       encoding: 'utf8',
       env: { ...env, EXPECTED_OUTBOUND_REGION_PROJECTION_COUNT: '0' }
     });

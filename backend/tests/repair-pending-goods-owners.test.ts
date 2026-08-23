@@ -8,6 +8,7 @@ import { openStagingDatabase } from '../src/db/connection.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { testDatabaseUrl } from './helpers/postgresTestDatabase.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
+import { verifiedMaintenanceBackupEnv } from './helpers/maintenanceBackup.js';
 
 const scriptPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'repair-pending-goods-owners.mjs');
 const wrapperPath = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'scripts', 'repair-pending-goods-owners.sh');
@@ -37,9 +38,9 @@ describe('pending goods owner repair script', () => {
   it('requires explicit post-backup confirmation and is executable', () => {
     expect(() => accessSync(scriptPath, constants.X_OK)).not.toThrow();
     expect(() => accessSync(wrapperPath, constants.X_OK)).not.toThrow();
-    const result = spawnSync(process.execPath, [scriptPath], { encoding: 'utf8', env: { ...process.env } });
+    const result = spawnSync(process.execPath, [scriptPath, '--apply'], { encoding: 'utf8', env: { ...process.env, DATABASE_URL: 'postgresql://unused', PENDING_GOODS_OWNER_REPAIR_CODES: 'X', EXPECTED_PENDING_GOODS_OWNER_REPAIR_COUNT: '1', PENDING_GOODS_OWNER_ID: 'U' } });
     expect(result.status).toBe(2);
-    expect(result.stderr).toContain('after a verified PostgreSQL backup');
+    expect(result.stderr).toContain('CONFIRM_PENDING_GOODS_OWNER_REPAIR=YES');
   });
 
   it('repairs only the explicit pending set and is idempotent', async () => {
@@ -68,9 +69,16 @@ describe('pending goods owner repair script', () => {
       CONFIRM_PENDING_GOODS_OWNER_REPAIR: 'YES',
       PENDING_GOODS_OWNER_REPAIR_CODES: 'PENDING-1,PENDING-2',
       EXPECTED_PENDING_GOODS_OWNER_REPAIR_COUNT: '2',
-      PENDING_GOODS_OWNER_ID: 'U-ECM-01'
+      PENDING_GOODS_OWNER_ID: 'U-ECM-01',
+      ...verifiedMaintenanceBackupEnv(dir)
     };
-    const firstOutput = execFileSync(process.execPath, [scriptPath], { encoding: 'utf8', env });
+    const dryRunOutput = execFileSync(process.execPath, [scriptPath], { encoding: 'utf8', env });
+    expect(dryRunOutput).toContain('mode: dry-run');
+    expect(dryRunOutput).toContain('pending-goods owners requiring update: 2');
+    const afterDryRun = openStagingDatabase(databaseUrl);
+    expect(await afterDryRun.database.prepare("SELECT COUNT(*)::integer AS count FROM audit_logs WHERE action = '修正待校正货品维护负责人'").get()).toEqual({ count: 0 });
+    await afterDryRun.close();
+    const firstOutput = execFileSync(process.execPath, [scriptPath, '--apply'], { encoding: 'utf8', env });
     expect(firstOutput).toContain('validated pending goods: 2');
     expect(firstOutput).toContain('updated pending-goods owners: 2');
     expect(firstOutput).toContain('assigned owner: U-ECM-01 / 陈君权');
@@ -89,7 +97,7 @@ describe('pending goods owner repair script', () => {
     ).get()).toEqual({ count: 2 });
     await repaired.close();
 
-    const secondOutput = execFileSync(process.execPath, [scriptPath], { encoding: 'utf8', env });
+    const secondOutput = execFileSync(process.execPath, [scriptPath, '--apply'], { encoding: 'utf8', env });
     expect(secondOutput).toContain('validated pending goods: 2');
     expect(secondOutput).toContain('updated pending-goods owners: 0');
     const afterSecond = openStagingDatabase(databaseUrl);

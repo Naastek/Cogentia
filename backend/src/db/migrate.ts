@@ -871,137 +871,6 @@ const migrations = [
   'CREATE INDEX IF NOT EXISTS idx_table_preferences_user ON table_preferences(user_id, table_key)'
 ];
 
-const seedAccountLogins = [
-  { id: 'U-ADMIN-01', legacyEmail: 'admin@example.com', loginAccount: 'junyu', passwordResetRequired: 0 },
-  { id: 'U-PM-01', legacyEmail: 'product@example.com', loginAccount: 'caiyan', passwordResetRequired: 1 },
-  { id: 'U-ECM-01', legacyEmail: 'ecommerce@example.com', loginAccount: 'chenjunquan', passwordResetRequired: 1 },
-  { id: 'U-SALES-01', legacyEmail: 'sales@example.com', loginAccount: 'chenbinghong', passwordResetRequired: 1 },
-  { id: 'U-SA-01', legacyEmail: 'assistant@example.com', loginAccount: 'wangjiaojiao', passwordResetRequired: 1 },
-  { id: 'U-MKT-01', legacyEmail: 'marketing@example.com', loginAccount: 'huangshimin', passwordResetRequired: 1 },
-  { id: 'U-SCM-01', legacyEmail: 'supply@example.com', loginAccount: 'liuxiaoyang', passwordResetRequired: 1 },
-  { id: 'U-SCM-02', legacyEmail: 'lizizhao@example.com', loginAccount: 'lizizhao', passwordResetRequired: 1 },
-  { id: 'U-SUP-01', legacyEmail: 'supervisor@example.com', loginAccount: 'liangpan', passwordResetRequired: 1 },
-  { id: 'U-FIN-01', legacyEmail: 'finance@example.com', loginAccount: 'tina', passwordResetRequired: 1 }
-];
-
-const canonicalUserIdReplacements = [
-  ['U-PRODUCT-', 'U-PM-'],
-  ['U-ECOMMERCE-', 'U-ECM-'],
-  ['U-ECOM-', 'U-ECM-'],
-  ['U-ASSISTANT-', 'U-SA-'],
-  ['U-MARKETING-', 'U-MKT-'],
-  ['U-SUPPLY-', 'U-SCM-'],
-  ['U-SUPERVISOR-', 'U-SUP-'],
-  ['U-FINANCE-', 'U-FIN-']
-] as const;
-
-const jsonDataTables = [
-  'users',
-  'products',
-  'product_catalog_options',
-  'product_cost_versions',
-  'product_price_versions',
-  'sales_units',
-  'sales_units_optional',
-  'sales_unit_components',
-  'product_relations',
-  'warehouses',
-  'sales_unit_warehouse_codes',
-  'inventory_snapshots',
-  'warehouse_goods_inventory_snapshots',
-  'channel_quotes',
-  'platform_shops',
-  'quote_history',
-  'influencer_commissions',
-  'profit_expense_ledger',
-  'month_close_snapshots',
-  'performance_attributions',
-  'sales_import_batches',
-  'warehouse_outbound_import_batches',
-  'warehouse_outbound_lines',
-  'outbound_line_remarks',
-  'sales_order_attributions',
-  'sales_order_attribution_revisions',
-  'master_data_correction_tasks',
-  'platform_shop_aliases',
-  'warehouse_shop_mappings',
-  'sales_orders',
-  'owner_assignment_rules',
-  'correction_rows',
-  'month_close_batches',
-  'commission_plan_versions',
-  'commission_settlement_snapshots',
-  'platform_order_import_batches',
-  'platform_orders',
-  'staged_sales_orders',
-  'posted_sales_lines',
-  'sales_data_exceptions',
-  'dealer_price_versions',
-  'dealer_price_import_batches',
-  'warehouse_sales_rules',
-  'sales_refund_records',
-  'sales_refund_lines',
-  'sales_refund_events',
-  'sales_refund_adjustments',
-  'sales_adjustment_versions',
-  'sales_historical_source_adjustments',
-  'api_keys',
-  'audit_logs'
-] as const;
-
-async function canonicalizeUserIds(db: PostgresExecutor) {
-  for (const [fromPrefix, toPrefix] of canonicalUserIdReplacements) {
-    const rows = await queryRows<{ id: string }>(db, 'SELECT id FROM users WHERE id LIKE $1', [`${fromPrefix}%`]);
-    for (const row of rows) {
-      const nextId = row.id.replace(fromPrefix, toPrefix);
-      await db.query(
-        `UPDATE users
-         SET id = $1,
-             data_json = jsonb_set(replace(data_json::text, $2, $3)::jsonb, '{id}', to_jsonb($1::text)),
-             updated_at = CURRENT_TIMESTAMP
-         WHERE id = $4
-           AND NOT EXISTS (SELECT 1 FROM users WHERE id = $5)`,
-        [nextId, row.id, nextId, row.id, nextId]
-      );
-      await db.query('DELETE FROM users WHERE id = $1 AND EXISTS (SELECT 1 FROM users WHERE id = $2)', [row.id, nextId]);
-    }
-
-    for (const tableName of jsonDataTables) {
-      await db.query(`UPDATE ${tableName} SET data_json = replace(data_json::text, $1, $2)::jsonb WHERE data_json::text LIKE $3`, [
-        fromPrefix,
-        toPrefix,
-        `%${fromPrefix}%`
-      ]);
-    }
-  }
-}
-
-async function runLegacyDataRepair(db: PostgresExecutor) {
-  await canonicalizeUserIds(db);
-  for (const account of seedAccountLogins) {
-    await db.query(
-      `UPDATE users
-       SET email = $1,
-           data_json = data_json || jsonb_build_object(
-             'loginAccount', $2::text, 'email', $3::text, 'legacyEmail', $4::text, 'passwordResetRequired', $5::boolean
-           ),
-           updated_at = CURRENT_TIMESTAMP
-       WHERE id = $6 AND email = $7`,
-      [account.loginAccount, account.loginAccount, account.loginAccount, account.legacyEmail, Boolean(account.passwordResetRequired), account.id, account.legacyEmail]
-    );
-  }
-  await db.query(
-    `UPDATE users
-     SET role_id = 'system_admin',
-         data_json = data_json || '{"roleId":"system_admin","role":"系统管理员","roleLabel":"系统管理员"}'::jsonb,
-         updated_at = CURRENT_TIMESTAMP
-     WHERE role_id = 'retail_director'
-       AND EXISTS (SELECT 1 FROM roles WHERE id = 'system_admin')`
-  );
-  await db.query("DELETE FROM users WHERE id IN ('U-DIRECTOR-01', 'U-VIEWER-01', 'U-NEW-11')");
-  await db.query("DELETE FROM roles WHERE id IN ('retail_director', 'executive_viewer')");
-}
-
 /**
  * Formalise data-integrity invariants that the application layer already
  * maintains, but only when the existing data permits it. Creating a UNIQUE
@@ -1323,43 +1192,9 @@ async function ensureAdditiveSchema(db: PostgresExecutor) {
   await db.query('CREATE INDEX IF NOT EXISTS idx_integration_sync_jobs_connector ON integration_sync_jobs(connector_id, created_at)');
   await db.query('CREATE UNIQUE INDEX IF NOT EXISTS idx_integration_sync_cursors_resource_unique ON integration_sync_cursors(connector_id, resource_type)');
   await db.query('CREATE INDEX IF NOT EXISTS idx_integration_credentials_connector_status ON integration_credentials(connector_id, status, created_at)');
-  // Preserve every currently recoverable source-shop value before future replacement imports compact or remove their source rows.
-  await db.query(`INSERT INTO warehouse_shop_field_history
-    (id, warehouse_id, batch_id, source_shop_value, occurrence_count, first_seen_at, last_seen_at)
-    SELECT 'WH-SHOP-HIST-' || md5(batch.warehouse_id || chr(31) || batch.id || chr(31) || source.value),
-      batch.warehouse_id, batch.id, source.value, source.occurrence_count, batch.created_at, batch.created_at
-    FROM warehouse_outbound_import_batches batch
-    CROSS JOIN LATERAL (
-      SELECT source_row.value ->> 'shopName' AS value, COUNT(*)::INTEGER AS occurrence_count
-      FROM jsonb_array_elements(
-        CASE WHEN jsonb_typeof(batch.data_json -> 'sourceRows') = 'array'
-          THEN batch.data_json -> 'sourceRows' ELSE '[]'::jsonb END
-      ) AS source_row(value)
-      WHERE TRIM(COALESCE(source_row.value ->> 'shopName', '')) <> ''
-        AND NOT (
-          lower(TRIM(source_row.value ->> 'shopName')) = 'na'
-          AND lower(TRIM(COALESCE(source_row.value ->> 'skuCode', ''))) IN ('', 'na')
-          AND lower(TRIM(COALESCE(source_row.value ->> 'orderNo', ''))) IN ('', 'na')
-        )
-      GROUP BY source_row.value ->> 'shopName'
-    ) source
-    ON CONFLICT (id) DO NOTHING`);
-  await db.query(`INSERT INTO warehouse_shop_field_history
-    (id, warehouse_id, batch_id, source_shop_value, occurrence_count, first_seen_at, last_seen_at)
-    SELECT 'WH-SHOP-HIST-' || md5(warehouse_id || chr(31) || batch_id || chr(31) || raw_shop_name),
-      warehouse_id, batch_id, raw_shop_name, COUNT(*)::INTEGER, MIN(created_at), MAX(created_at)
-    FROM warehouse_outbound_lines
-    WHERE raw_shop_name IS NOT NULL AND TRIM(raw_shop_name) <> ''
-    GROUP BY warehouse_id, batch_id, raw_shop_name
-    ON CONFLICT (id) DO NOTHING`);
 }
 
 export async function runMigrations(db: StagingDatabase) {
-  if (process.env.ENABLE_LEGACY_DATA_REPAIR === 'true' && process.env.NODE_ENV === 'production') {
-    const message = 'ENABLE_LEGACY_DATA_REPAIR cannot run in production.';
-    console.warn(`[migrate] ${message}`);
-    throw new Error(message);
-  }
   const client = await db.pool.connect();
   let locked = false;
   try {
@@ -1370,9 +1205,6 @@ export async function runMigrations(db: StagingDatabase) {
     try {
     for (const migration of migrations) {
       await client.query(migration);
-    }
-    if (process.env.ENABLE_LEGACY_DATA_REPAIR === 'true') {
-      await runLegacyDataRepair(client);
     }
       await ensureAdditiveSchema(client);
       await applyIntegrityConstraints(client);

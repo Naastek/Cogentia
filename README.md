@@ -98,7 +98,7 @@ npm run db:bootstrap-admin -- \
 `SEED_PERMISSION_SYNC_ROLE_IDS` 配置不会触发角色权限改写。业务数据应来自数据库迁移、
 后台维护或受控导入。
 
-既有数据库启用平台连接中心时，不依赖 seed 覆盖角色。完成并验证 `pg_dump -Fc` 备份后，显式运行 `CONFIRM_INTEGRATION_PERMISSION_GRANT=YES bash scripts/grant-integration-roles.sh`；包装脚本会解析部署 env，并在后端容器内执行维护命令。它只为 `ecommerce_manager` 补齐查看/配置权限、为 `system_admin` 补齐查看/配置/凭据管理权限，并写入审计日志。
+既有数据库启用平台连接中心时，不依赖 seed 覆盖角色。先运行 `bash scripts/grant-integration-roles.sh` 只读预演；完成并验证 `pg_dump -Fc` 备份后，再显式运行 `CONFIRM_INTEGRATION_PERMISSION_GRANT=YES VERIFIED_POSTGRES_BACKUP=/absolute/path/to/verified.dump bash scripts/grant-integration-roles.sh --apply`。包装脚本会解析部署 env、复核备份，并在后端容器内执行维护命令。它只为 `ecommerce_manager` 补齐查看/配置权限、为 `system_admin` 补齐查看/配置/凭据管理权限，并写入审计日志。
 
 ## 检查
 
@@ -125,7 +125,18 @@ HTTP 层依赖和文件循环依赖。详细规则见 [docs/architecture.md](doc
 
 - `ENABLE_FUTURE_WRITE_APIS=false`：默认关闭尚未正式开放的未来阶段写接口。财务、月结、业绩、提成等模块正式开放前，不得在预发/生产打开。
 - `ENABLE_INTEGRATION_WRITES=false`：默认关闭平台连接写入。开放人工授权工作台时必须同时配置独立的 `INTEGRATION_CREDENTIALS_KEY`（32 字节 hex 或 base64url）；该密钥不得与 `AUTH_SECRET` 共用。
-- `ENABLE_LEGACY_DATA_REPAIR=false`：历史数据修复默认关闭，生产环境禁止开启；一次性修复必须先备份并单独验证。
+- 历史数据修复已从启动迁移中移出，统一使用部署 wrapper 预演。脚本只结构化更新旧登录字段与角色归属，并以 `sourceRows` 优先补齐店铺字段历史；不会批量替换 JSON、删除用户或删除角色：
+
+```bash
+COGENTIA_DEPLOY_ENV=/absolute/path/to/deploy.env bash scripts/repair-legacy-data.sh
+
+COGENTIA_DEPLOY_ENV=/absolute/path/to/deploy.env \
+CONFIRM_LEGACY_DATA_REPAIR=YES_REPAIR_LEGACY_DATA \
+VERIFIED_POSTGRES_BACKUP=/absolute/path/to/verified.dump \
+bash scripts/repair-legacy-data.sh --apply
+```
+
+  apply 只允许 resolved project 为 `cogentia-local` 或 `cogentia-staging`，wrapper 会把经两次校验的备份复制进目标 backend 容器，并把精确 deployment/project identity 传给维护命令；裸 `DATABASE_URL` 写入会被拒绝。
 
 ## 预发部署
 
@@ -214,7 +225,7 @@ Compose 中的 PostgreSQL 服务使用命名卷持久化。备份脚本在容器
 COGENTIA_DEPLOY_ENV=/path/to/deploy.env bash scripts/backup-postgres.sh
 ```
 
-恢复前必须停止 backend。恢复脚本先验证档案，要求输入 `RESTORE`，终止目标库的其他连接并完整重建 `public` schema，然后以 `--clean --if-exists --exit-on-error --single-transaction` 恢复：
+恢复前必须停止 backend。恢复脚本先验证传入档案，要求输入 `RESTORE`，再为目标库当前状态创建并用 `pg_restore --list` 校验一份独立的 `pg_dump -Fc` 回滚备份；只有这份新备份成功后，才会终止目标库的其他连接并完整重建 `public` schema，然后以 `--clean --if-exists --exit-on-error --single-transaction` 恢复：
 
 ```bash
 COGENTIA_DEPLOY_ENV=/path/to/deploy.env scripts/compose.sh --env-file /path/to/deploy.env -f docker-compose.staging.yml stop backend
@@ -223,7 +234,7 @@ COGENTIA_DEPLOY_ENV=/path/to/deploy.env bash scripts/restore-postgres.sh backend
 COGENTIA_DEPLOY_ENV=/path/to/deploy.env scripts/compose.sh --env-file /path/to/deploy.env -f docker-compose.staging.yml start backend
 ```
 
-不要在恢复前执行 `staging-down.sh` 或 `docker compose down`：恢复依赖正在运行且挂载原 `postgres-data` 卷的 PostgreSQL 服务。恢复脚本会拒绝 PostgreSQL 未运行、未就绪或 backend 仍在运行的环境。`public` schema 会被整体删除并重建，因此备份之后新增的表、索引及数据不会混入恢复态。档案导入在单个事务内完成；若导入失败，事务会回滚且不会留下半恢复对象，此时目标 `public` schema 保持为空，脚本会要求继续停住 backend、修复或更换档案后重试。
+不要在恢复前执行 `staging-down.sh` 或 `docker compose down`：恢复依赖正在运行且挂载原 `postgres-data` 卷的 PostgreSQL 服务。恢复脚本会拒绝 PostgreSQL 未运行、未就绪、backend 仍在运行，或当前库回滚备份创建/校验失败的环境。`public` schema 会被整体删除并重建，因此备份之后新增的表、索引及数据不会混入恢复态。档案导入在单个事务内完成；若导入失败，事务会回滚且不会留下半恢复对象，此时目标 `public` schema 保持为空，脚本会输出并保留刚创建的回滚备份路径，要求继续停住 backend、修复或更换档案后重试。
 
 两个脚本均按部署约定解析 `COGENTIA_DEPLOY_ENV`/`.env`，并将同一个、已验证项目身份的 env 文件交给 Compose。容器内的 `pg_dump`/`pg_restore` 始终使用初始化 Compose PostgreSQL 服务的 `POSTGRES_USER` 和 `POSTGRES_DB`；如果文件内同时设置的 `PGUSER`/`PGDATABASE` 与之不同，脚本会明确拒绝，不会静默备份或恢复到另一个目标。调用 shell 中残留的同名变量不会覆盖该文件。后端容器使用离散 `PG*` 参数连接数据库，`POSTGRES_PASSWORD` 即使包含 `/`、`#`、`?`、`%` 等 URL 保留字符也无需手工编码。
 

@@ -149,7 +149,8 @@ docker compose -f docker-compose.staging.yml config --quiet
 
 ```bash
 CONFIRM_SALES_ATTRIBUTION_ROLE_UPDATE=YES \
-bash scripts/apply-sales-attribution-roles.sh
+VERIFIED_POSTGRES_BACKUP=/absolute/path/to/verified.dump \
+bash scripts/apply-sales-attribution-roles.sh --apply
 ```
 
 该事务仅为销售助理、系统管理员、财务和销售角色追加或移除销售归属/月结权限，并写入操作日志；重复执行不会重复改写。

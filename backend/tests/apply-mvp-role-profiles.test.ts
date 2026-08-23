@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { openStagingDatabase } from '../src/db/connection.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { testDatabaseUrl } from './helpers/postgresTestDatabase.js';
+import { verifiedMaintenanceBackupEnv } from './helpers/maintenanceBackup.js';
 
 const scriptPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'apply-mvp-role-profiles.mjs');
 const wrapperPath = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'scripts', 'apply-mvp-role-profiles.sh');
@@ -32,9 +33,9 @@ describe('MVP role profile maintenance script', () => {
   it('requires explicit post-backup confirmation and is executable', () => {
     expect(() => accessSync(scriptPath, constants.X_OK)).not.toThrow();
     expect(() => accessSync(wrapperPath, constants.X_OK)).not.toThrow();
-    const result = spawnSync(process.execPath, [scriptPath], { encoding: 'utf8', env: { ...process.env } });
+    const result = spawnSync(process.execPath, [scriptPath, '--apply'], { encoding: 'utf8', env: { ...process.env, DATABASE_URL: 'postgresql://unused' } });
     expect(result.status).toBe(2);
-    expect(result.stderr).toContain('after a verified PostgreSQL backup');
+    expect(result.stderr).toContain('CONFIRM_MVP_ROLE_PROFILE_UPDATE=YES');
   });
 
   it('applies approved profiles idempotently, audits targets, and preserves non-target roles', async () => {
@@ -62,8 +63,14 @@ describe('MVP role profile maintenance script', () => {
     ).get();
     await db.close();
 
-    const env = { ...process.env, DATABASE_URL: databaseUrl, CONFIRM_MVP_ROLE_PROFILE_UPDATE: 'YES' };
-    const firstOutput = execFileSync(process.execPath, [scriptPath], { encoding: 'utf8', env });
+    const env = { ...process.env, DATABASE_URL: databaseUrl, CONFIRM_MVP_ROLE_PROFILE_UPDATE: 'YES', ...verifiedMaintenanceBackupEnv(dir) };
+    const dryRunOutput = execFileSync(process.execPath, [scriptPath], { encoding: 'utf8', env });
+    expect(dryRunOutput).toContain('mode: dry-run');
+    expect(dryRunOutput).toContain('target roles requiring update: 6');
+    const afterDryRun = openStagingDatabase(databaseUrl);
+    expect(await afterDryRun.database.prepare("SELECT COUNT(*)::integer AS count FROM audit_logs WHERE action = '应用首期业务权限矩阵'").get()).toEqual({ count: 0 });
+    await afterDryRun.close();
+    const firstOutput = execFileSync(process.execPath, [scriptPath, '--apply'], { encoding: 'utf8', env });
     expect(firstOutput).toContain('updated target roles: 6');
 
     const afterFirst = openStagingDatabase(databaseUrl);
@@ -123,7 +130,7 @@ describe('MVP role profile maintenance script', () => {
     ).get()).toEqual({ count: targetRoleIds.length });
     await afterFirst.close();
 
-    const secondOutput = execFileSync(process.execPath, [scriptPath], { encoding: 'utf8', env });
+    const secondOutput = execFileSync(process.execPath, [scriptPath, '--apply'], { encoding: 'utf8', env });
     expect(secondOutput).toContain('all target roles already current');
     const afterSecond = openStagingDatabase(databaseUrl);
     expect(await afterSecond.database.prepare(

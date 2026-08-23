@@ -68,18 +68,6 @@ fail_if_non_production_node_env() {
   fi
 }
 
-fail_if_legacy_repair_enabled() {
-  local source="$1"
-  local value="$2"
-  value="$(strip_env_value "$value")"
-  case "$(printf '%s' "$value" | tr '[:upper:]' '[:lower:]')" in
-    true)
-      echo "ENABLE_LEGACY_DATA_REPAIR=true from $source is forbidden for staging/production deploys." >&2
-      exit 1
-      ;;
-  esac
-}
-
 # Keep this predicate in sync with isPlaceholderDatabasePassword in backend/src/config.ts.
 is_placeholder_database_password() {
   case "$1" in
@@ -174,7 +162,5 @@ if [ -z "$postgres_password" ] || is_placeholder_database_password "$postgres_pa
 fi
 
 fail_if_non_production_node_env "$COGENTIA_RESOLVED_ENV_FILE" "$(read_env_file_value NODE_ENV)"
-
-fail_if_legacy_repair_enabled "$COGENTIA_RESOLVED_ENV_FILE" "$(read_env_file_value ENABLE_LEGACY_DATA_REPAIR)"
 
 "$SCRIPT_DIR/check-postgres-volume-drift.sh"

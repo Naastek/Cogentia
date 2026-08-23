@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
+import { isApplyRequested, requireApplySafety } from './maintenance-safety.mjs';
 
 const { Client } = pg;
+const apply = isApplyRequested();
 const databaseUrl = process.env.DATABASE_URL;
 const discreteKeys = ['PGHOST', 'PGPORT', 'PGUSER', 'PGPASSWORD', 'PGDATABASE'];
 const missingDiscreteKeys = discreteKeys.filter((key) => !process.env[key]);
@@ -14,14 +16,12 @@ const pendingStatusBackfillCodes = Array.from(new Set(
 )).sort();
 const expectedPendingStatusBackfillCount = Number(process.env.EXPECTED_PENDING_STATUS_BACKFILL_COUNT || 0);
 
-if (process.env.CONFIRM_PENDING_GOODS_REPAIR !== 'YES') {
-  console.error('Set CONFIRM_PENDING_GOODS_REPAIR=YES only after a verified PostgreSQL backup.');
-  process.exit(2);
-}
 if (!databaseUrl && missingDiscreteKeys.length > 0) {
   console.error(`Set DATABASE_URL or complete PostgreSQL connection variables; missing: ${missingDiscreteKeys.join(', ')}.`);
   process.exit(2);
 }
+
+await requireApplySafety({ apply, confirmationVariable: 'CONFIRM_PENDING_GOODS_REPAIR' });
 if (pendingStatusBackfillCodes.length > 0
   && (!Number.isInteger(expectedPendingStatusBackfillCount)
     || expectedPendingStatusBackfillCount !== pendingStatusBackfillCodes.length)) {
@@ -165,6 +165,11 @@ try {
 
     if (targets.length === 1) {
       const target = targets[0];
+      if (!apply) {
+        mergedCount += 1;
+        console.log(`${candidate.id}: would merge into ${candidate.shipping_code}`);
+        continue;
+      }
       await client.query(`SELECT id FROM ${target.table_name} WHERE id = $1 FOR UPDATE`, [target.id]);
       const mappingResult = await client.query(
         `UPDATE sales_unit_warehouse_codes
@@ -212,6 +217,11 @@ try {
       continue;
     }
 
+    if (!apply) {
+      repairedCount += 1;
+      console.log(`${candidate.id}: would repair as ${candidate.shipping_code}`);
+      continue;
+    }
     const legacyData = {
       ...record(candidate.data_json, `${candidate.id}.data_json`),
       salesUnitId: candidate.id,
@@ -317,6 +327,11 @@ try {
 
   let statusBackfillCount = 0;
   for (const candidate of missingStatusCandidates) {
+    if (!apply) {
+      statusBackfillCount += 1;
+      console.log(`${candidate.id}: would backfill pending status for ${candidate.sales_unit_code}`);
+      continue;
+    }
     const currentData = record(candidate.data_json, `${candidate.id}.data_json`);
     const repairedData = {
       ...currentData,
@@ -348,13 +363,18 @@ try {
     console.log(`${candidate.id}: backfilled pending status for ${candidate.sales_unit_code}`);
   }
 
-  await client.query('COMMIT');
+  await client.query(apply ? 'COMMIT' : 'ROLLBACK');
+  console.log(`mode: ${apply ? 'apply' : 'dry-run'}`);
+  console.log(`legacy candidates before: ${candidates.length}`);
+  console.log(`pending-status candidates before: ${missingStatusCandidates.length}`);
+  console.log(`repair candidates after: ${apply ? 0 : candidates.length + missingStatusCandidates.length}`);
   if (candidates.length === 0 && missingStatusCandidates.length === 0) {
     console.log('all legacy pending goods already current');
   } else {
-    console.log(`merged into existing goods: ${mergedCount}`);
-    console.log(`repaired as pending goods: ${repairedCount}`);
-    console.log(`backfilled missing pending status: ${statusBackfillCount}`);
+    const verb = apply ? '' : 'would be ';
+    console.log(`${verb}merged into existing goods: ${mergedCount}`);
+    console.log(`${verb}repaired as pending goods: ${repairedCount}`);
+    console.log(`${verb}backfilled missing pending status: ${statusBackfillCount}`);
   }
 } catch (error) {
   await client.query('ROLLBACK').catch(() => undefined);

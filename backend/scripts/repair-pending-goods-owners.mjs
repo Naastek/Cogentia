@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
+import { isApplyRequested, requireApplySafety } from './maintenance-safety.mjs';
 
 const { Client } = pg;
+const apply = isApplyRequested();
 const databaseUrl = process.env.DATABASE_URL;
 const discreteKeys = ['PGHOST', 'PGPORT', 'PGUSER', 'PGPASSWORD', 'PGDATABASE'];
 const missingDiscreteKeys = discreteKeys.filter((key) => !process.env[key]);
@@ -16,10 +18,6 @@ const expectedCount = Number(process.env.EXPECTED_PENDING_GOODS_OWNER_REPAIR_COU
 const assigneeId = String(process.env.PENDING_GOODS_OWNER_ID || '').trim();
 const placeholderOwner = '待电商负责人校正';
 
-if (process.env.CONFIRM_PENDING_GOODS_OWNER_REPAIR !== 'YES') {
-  console.error('Set CONFIRM_PENDING_GOODS_OWNER_REPAIR=YES only after a verified PostgreSQL backup.');
-  process.exit(2);
-}
 if (!databaseUrl && missingDiscreteKeys.length > 0) {
   console.error(`Set DATABASE_URL or complete PostgreSQL connection variables; missing: ${missingDiscreteKeys.join(', ')}.`);
   process.exit(2);
@@ -34,6 +32,8 @@ if (!assigneeId) {
   console.error('PENDING_GOODS_OWNER_ID is required.');
   process.exit(2);
 }
+
+await requireApplySafety({ apply, confirmationVariable: 'CONFIRM_PENDING_GOODS_OWNER_REPAIR' });
 
 function record(value, label) {
   const parsed = typeof value === 'string' ? JSON.parse(value) : value;
@@ -115,6 +115,10 @@ try {
   for (const target of targets) {
     const data = record(target.data_json, `${target.id}.data_json`);
     if (data.owner === owner) continue;
+    if (!apply) {
+      updatedCount += 1;
+      continue;
+    }
     const nextData = { ...data, owner };
     await client.query(
       `UPDATE sales_units_optional
@@ -135,9 +139,11 @@ try {
     updatedCount += 1;
   }
 
-  await client.query('COMMIT');
+  await client.query(apply ? 'COMMIT' : 'ROLLBACK');
+  console.log(`mode: ${apply ? 'apply' : 'dry-run'}`);
   console.log(`validated pending goods: ${targets.length}`);
-  console.log(`updated pending-goods owners: ${updatedCount}`);
+  console.log(`${apply ? 'updated pending-goods owners' : 'pending-goods owners requiring update'}: ${updatedCount}`);
+  console.log(`pending-goods owners requiring update after: ${apply ? 0 : updatedCount}`);
   console.log(`assigned owner: ${owner}`);
 } catch (error) {
   await client.query('ROLLBACK').catch(() => undefined);

@@ -53,6 +53,34 @@ if [ "$confirmation" != "RESTORE" ]; then
   exit 1
 fi
 
+rollback_backup_dir="${RESTORE_ROLLBACK_BACKUP_DIR:-$ROOT/backend/backups}"
+mkdir -p "$rollback_backup_dir"
+rollback_backup_dir="$(cd "$rollback_backup_dir" && pwd -P)"
+rollback_backup="$rollback_backup_dir/cogentia-pre-restore-$(date +%Y%m%d-%H%M%S)-$$.dump"
+umask 077
+
+cleanup_failed_rollback_backup() {
+  rm -f "$rollback_backup"
+}
+trap cleanup_failed_rollback_backup ERR
+
+if ! "${compose[@]}" exec -T postgres \
+  pg_dump --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" \
+  --format=custom --no-owner --no-privileges >"$rollback_backup"; then
+  cleanup_failed_rollback_backup
+  trap - ERR
+  echo "Refusing to reset public: fresh rollback backup of the current target database failed." >&2
+  exit 1
+fi
+if [ ! -s "$rollback_backup" ] || ! "${compose[@]}" exec -T postgres pg_restore --list <"$rollback_backup" >/dev/null; then
+  cleanup_failed_rollback_backup
+  trap - ERR
+  echo "Refusing to reset public: fresh rollback backup is empty or failed pg_restore --list validation." >&2
+  exit 1
+fi
+trap - ERR
+echo "Fresh rollback backup written and verified: $rollback_backup"
+
 # An archive only knows about objects that existed when it was created. Reset the
 # whole application schema first so tables introduced after an old backup cannot
 # survive and contaminate the restored state.
@@ -70,8 +98,10 @@ if ! "${compose[@]}" exec -T postgres \
   pg_restore --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" \
   --clean --if-exists --no-owner --no-privileges --exit-on-error --single-transaction <"$backup_file"; then
   echo "PostgreSQL restore failed. The pg_restore transaction was rolled back; because public was reset first, the target public schema is empty rather than partially restored." >&2
-  echo "Keep backend stopped, repair or replace the archive, then rerun this restore command." >&2
+  echo "Keep backend stopped. The verified pre-restore rollback archive is: $rollback_backup" >&2
+  echo "Repair or replace the incoming archive, or restore the rollback archive above." >&2
   exit 1
 fi
 
 echo "PostgreSQL restore completed: $backup_file"
+echo "Pre-restore rollback backup retained: $rollback_backup"

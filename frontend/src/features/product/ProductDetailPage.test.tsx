@@ -1181,7 +1181,9 @@ describe('ProductListPage price display modes', () => {
     const drawer = await screen.findByRole('dialog', { name: '新增货品' });
 
     fireEvent.change(within(drawer).getByLabelText('货品名称'), { target: { value: '错误组合商品' } });
-    fireEvent.click(within(drawer).getByRole('checkbox', { name: /价格口径测试产品.*TB-TC-PRICE-001/i }));
+    const primaryProduct = within(drawer).getByRole('checkbox', { name: /价格口径测试产品.*TB-TC-PRICE-001/i });
+    fireEvent.click(primaryProduct);
+    await waitFor(() => expect(primaryProduct).not.toBeChecked());
     fireEvent.click(within(drawer).getByRole('button', { name: '新增货品' }));
 
     await expectFloatingNotification('至少选择一个组成产品。');

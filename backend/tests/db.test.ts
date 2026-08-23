@@ -9,6 +9,8 @@ import { createPostgresRepositories } from '../src/db/repositories/postgresRepos
 import { seedStagingDatabase } from '../src/db/seed.js';
 import { canonicalPermissions } from '../src/data/seed.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
+// @ts-expect-error -- the standalone maintenance command is intentionally plain ESM.
+import { runLegacyDataRepair } from '../scripts/repair-legacy-data.mjs';
 const requiredTables = [
     'users',
     'roles',
@@ -132,7 +134,7 @@ describe('SQLite staging persistence', () => {
             await Promise.all([first.close(), second.close()]);
         }
     });
-    it('backfills recoverable warehouse shop field history once across repeated migrations', async () => {
+    it('moves recoverable warehouse shop field history out of migrations into explicit maintenance', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'rbos-shop-field-history-'));
         dirs.push(dir);
         const database = openStagingDatabase(await testDatabaseUrl(join(dir, 'staging.sqlite')));
@@ -153,10 +155,18 @@ describe('SQLite staging persistence', () => {
 
             await runMigrations(database);
             await expect(database.database.prepare(`SELECT source_shop_value, occurrence_count
-              FROM warehouse_shop_field_history WHERE warehouse_id = ?`).all('WH-HISTORY')).resolves.toEqual([
-                { source_shop_value: '历史来源店', occurrence_count: 2 }
-            ]);
-            await runMigrations(database);
+              FROM warehouse_shop_field_history WHERE warehouse_id = ?`).all('WH-HISTORY')).resolves.toEqual([]);
+            const client = await database.pool.connect();
+            try {
+                await expect(runLegacyDataRepair(client, { apply: false })).resolves.toMatchObject({ mode: 'dry-run', status: 'pending' });
+                await expect(database.database.prepare(`SELECT source_shop_value, occurrence_count
+                  FROM warehouse_shop_field_history WHERE warehouse_id = ?`).all('WH-HISTORY')).resolves.toEqual([]);
+                await expect(runLegacyDataRepair(client, { apply: true })).resolves.toMatchObject({ mode: 'apply', status: 'applied' });
+                await expect(runLegacyDataRepair(client, { apply: true })).resolves.toMatchObject({ mode: 'apply', status: 'already-current' });
+            }
+            finally {
+                client.release();
+            }
             await expect(database.database.prepare(`SELECT source_shop_value, occurrence_count
               FROM warehouse_shop_field_history WHERE warehouse_id = ?`).all('WH-HISTORY')).resolves.toEqual([
                 { source_shop_value: '历史来源店', occurrence_count: 2 }
@@ -421,8 +431,8 @@ describe('SQLite staging persistence', () => {
          VALUES (?, ?, ?, ?, ?)`)
             .run('system_admin', '系统管理员', '王钧宇', JSON.stringify(['system.view']), JSON.stringify({ id: 'system_admin', label: '系统管理员', code: 'ADMIN', name: '王钧宇', permissions: ['system.view'] }));
         await db.database
-            .prepare(`INSERT INTO app_metadata (key, value)
-         VALUES ('staging_seed_initialized', 'true')`)
+            .prepare(`INSERT INTO app_metadata (key, value, updated_at)
+         VALUES ('staging_seed_initialized', 'custom-marker', '2026-01-02T03:04:05.000Z')`)
             .run();
         await seedStagingDatabase(db);
         const role = await db.database.prepare('SELECT permissions_json FROM roles WHERE id = ?').get('system_admin') as {
@@ -430,6 +440,10 @@ describe('SQLite staging persistence', () => {
         };
         const permissions = JSON.parse(role.permissions_json) as string[];
         expect(permissions).toEqual(['system.view']);
+        expect(await db.database.prepare('SELECT value, updated_at FROM app_metadata WHERE key = ?').get('staging_seed_initialized')).toEqual({
+            value: 'custom-marker',
+            updated_at: '2026-01-02T03:04:05.000Z'
+        });
         await db.close();
     });
     it('adds missing canonical foundation rows to an initialized imported database without touching business data', async () => {
@@ -507,30 +521,28 @@ describe('SQLite staging persistence', () => {
         expect(supplyChainPermissions).toEqual(['dashboard.view']);
         await db.close();
     });
-    it('blocks legacy data repair in production even when the dangerous switch is set', async () => {
+    it('ignores the obsolete legacy repair switch without rewriting stored data', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-prod-repair-'));
         dirs.push(dir);
         const db = openStagingDatabase(await testDatabaseUrl(await testDatabaseUrl(join(dir, 'staging.sqlite'))));
-        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        await runMigrations(db);
+        await db.database.prepare(`INSERT INTO roles (id, label, name, permissions_json, data_json)
+          VALUES ('retail_director', '历史角色', '历史角色', '[]', '{"id":"retail_director"}')`).run();
+        await db.database.prepare(`INSERT INTO users (id, email, name, role_id, data_json)
+          VALUES ('U-DIRECTOR-01', 'director@example.com', '历史用户', 'retail_director',
+            '{"id":"U-DIRECTOR-01","roleId":"retail_director"}')`).run();
         setEnv('NODE_ENV', 'production');
         setEnv('ENABLE_LEGACY_DATA_REPAIR', 'true');
         try {
-            await expect(runMigrations(db)).rejects.toThrow(/ENABLE_LEGACY_DATA_REPAIR cannot run in production/);
-            expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('ENABLE_LEGACY_DATA_REPAIR cannot run in production'));
+            await expect(runMigrations(db)).resolves.toBeUndefined();
+            await expect(db.database.prepare('SELECT id, role_id FROM users WHERE id = ?').get('U-DIRECTOR-01'))
+                .resolves.toEqual({ id: 'U-DIRECTOR-01', role_id: 'retail_director' });
+            await expect(db.database.prepare('SELECT id FROM roles WHERE id = ?').get('retail_director'))
+                .resolves.toEqual({ id: 'retail_director' });
         }
         finally {
-            warnSpy.mockRestore();
             await db.close();
         }
-    });
-    it('keeps non-production legacy data repair compatible with every JSON-backed table', async () => {
-        const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-legacy-repair-'));
-        dirs.push(dir);
-        const db = openStagingDatabase(await testDatabaseUrl(await testDatabaseUrl(join(dir, 'staging.sqlite'))));
-        setEnv('NODE_ENV', 'test');
-        setEnv('ENABLE_LEGACY_DATA_REPAIR', 'true');
-        await expect(runMigrations(db)).resolves.toBeUndefined();
-        await db.close();
     });
     it('formalises product-code and catalog-code uniqueness on clean databases', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-unique-'));

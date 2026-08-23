@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { openStagingDatabase } from '../src/db/connection.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { testDatabaseUrl } from './helpers/postgresTestDatabase.js';
+import { verifiedMaintenanceBackupEnv } from './helpers/maintenanceBackup.js';
 
 const scriptPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'grant-integration-roles.mjs');
 const wrapperPath = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'scripts', 'grant-integration-roles.sh');
@@ -31,9 +32,9 @@ describe('grant integration roles maintenance script', () => {
   it('requires explicit post-backup confirmation and is executable', () => {
     expect(() => accessSync(scriptPath, constants.X_OK)).not.toThrow();
     expect(() => accessSync(wrapperPath, constants.X_OK)).not.toThrow();
-    const result = spawnSync(process.execPath, [scriptPath], { encoding: 'utf8', env: { ...process.env } });
+    const result = spawnSync(process.execPath, [scriptPath, '--apply'], { encoding: 'utf8', env: { ...process.env, DATABASE_URL: 'postgresql://unused' } });
     expect(result.status).toBe(2);
-    expect(result.stderr).toContain('after a verified PostgreSQL backup');
+    expect(result.stderr).toContain('CONFIRM_INTEGRATION_PERMISSION_GRANT=YES');
   });
 
   it('resolves the deploy env and executes the grant inside the backend container', () => {
@@ -57,7 +58,8 @@ describe('grant integration roles maintenance script', () => {
     const args = readFileSync(capturePath, 'utf8');
     expect(args).toContain('compose\n--project-name\ncogentia-local\n--env-file\n');
     expect(args).toContain(`${envPath}\n`);
-    expect(args).toContain('exec\n-T\n-e\nCONFIRM_INTEGRATION_PERMISSION_GRANT=YES\nbackend\nnpm\nrun\nmaintenance:grant-integration-roles');
+    expect(args).toContain('exec\n-T\nbackend\nnpm\nrun\nmaintenance:grant-integration-roles');
+    expect(args).not.toContain('CONFIRM_INTEGRATION_PERMISSION_GRANT');
   });
 
   it('idempotently grants only the scoped integration permissions and audits changes', async () => {
@@ -81,8 +83,10 @@ describe('grant integration roles maintenance script', () => {
     ).get();
     await db.close();
 
-    const env = { ...process.env, DATABASE_URL: databaseUrl, CONFIRM_INTEGRATION_PERMISSION_GRANT: 'YES' };
-    const firstOutput = execFileSync(process.execPath, [scriptPath], { encoding: 'utf8', env });
+    const env = { ...process.env, DATABASE_URL: databaseUrl, CONFIRM_INTEGRATION_PERMISSION_GRANT: 'YES', ...verifiedMaintenanceBackupEnv(dir) };
+    const dryRunOutput = execFileSync(process.execPath, [scriptPath], { encoding: 'utf8', env });
+    expect(dryRunOutput).toContain('mode: dry-run');
+    const firstOutput = execFileSync(process.execPath, [scriptPath, '--apply'], { encoding: 'utf8', env });
     expect(firstOutput).toContain('updated target roles: 2');
 
     const afterFirst = openStagingDatabase(databaseUrl);
@@ -117,7 +121,7 @@ describe('grant integration roles maintenance script', () => {
     ]);
     await afterFirst.close();
 
-    const secondOutput = execFileSync(process.execPath, [scriptPath], { encoding: 'utf8', env });
+    const secondOutput = execFileSync(process.execPath, [scriptPath, '--apply'], { encoding: 'utf8', env });
     expect(secondOutput).toContain('already granted; no updates needed');
     const afterSecond = openStagingDatabase(databaseUrl);
     expect(await afterSecond.database.prepare(

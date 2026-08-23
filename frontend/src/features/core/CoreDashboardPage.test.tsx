@@ -250,6 +250,30 @@ describe('CoreDashboardPage', () => {
     expect(screen.queryByLabelText('正在加载净销售额')).not.toBeInTheDocument();
   });
 
+  it('does not initialize the trend chart when the selected period has no data', async () => {
+    if (!dashboardRoute) throw new Error('workbench route is missing');
+    setRuntimeUser({
+      id: 'U-SA-01', roleId: 'sales_assistant', name: '销售助理', label: '销售助理',
+      permissions: ['dashboard.view', 'sales.view', 'outbound.view'], source: 'real'
+    });
+    globalThis.fetch = (async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/sales-dashboard-v2/summary')) {
+        return jsonResponse({ data: { lineCount: 0, grossSalesCents: 0, grossQuantity: 0, confirmedRefundCents: 0, returnedQuantity: 0, netSalesCents: 0, netQuantity: 0 } });
+      }
+      if (url.pathname.endsWith('/outbound-dashboard/summary')) return jsonResponse({ data: { totalQuantity: 0 } });
+      if (url.pathname.endsWith('/outbound-dashboard/shop-sku')) return jsonResponse({ data: [] });
+      if (url.pathname.endsWith('/sales-dashboard-v2/filter-options')) return jsonResponse({ data: { platforms: [], shops: [], salesUnits: [], combinations: [], warehouses: [] } });
+      if (url.pathname.endsWith('/outbound-dashboard/regions')) return jsonResponse({ data: { groups: [], summary: {} } });
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<DashboardPage route={dashboardRoute} />);
+
+    expect(await screen.findByText('当前周期暂无趋势数据')).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: '销售趋势折线图，共 0 个日期点、0 条可见折线' })).not.toBeInTheDocument();
+  });
+
   it('does not call product-domain APIs when a dashboard-only user lacks their permissions', async () => {
     if (!dashboardRoute) {
       throw new Error('workbench route is missing');

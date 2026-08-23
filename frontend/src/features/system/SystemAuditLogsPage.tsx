@@ -260,7 +260,7 @@ export function SystemAuditLogsPage({ route }: { route: RouteDefinition }) {
       { key: 'at', title: '时间', type: 'date', render: (row) => <DateText format="datetime" value={row.at} /> },
       { key: 'action', title: '动作' },
       { key: 'target', title: '对象' },
-      { key: 'id', title: '载荷', render: (row) => <pre className="audit-page__payload">{payloadText(row.payload)}</pre> }
+      { key: 'id', title: '载荷', render: (row) => <pre className="audit-page__payload ds-scrollarea">{payloadText(row.payload)}</pre> }
     ],
     []
   );
