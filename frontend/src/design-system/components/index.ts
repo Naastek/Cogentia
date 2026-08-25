@@ -21,4 +21,5 @@ export * from './PromptDialog';
 export * from './SectionNav';
 export * from './SectionHeader';
 export * from './Tabs';
+export * from './TruncatedText';
 export * from './VersionTimeline';

@@ -15,6 +15,7 @@ export interface Column<T = Record<string, unknown>> {
   type?: 'text' | 'money' | 'percent' | 'date' | 'quantity' | 'status';
   sensitive?: boolean;
   render?: (row: T) => ReactNode;
+  truncate?: (row: T) => string;
 }
 
 export function isColumnReorderable<T>(column: Column<T>) {

@@ -39,5 +39,6 @@
 ## Follow-up polish
 
 - P3: production data with multiple periods will make the line series visually richer than the single-period QA fixture. This does not affect layout or interaction acceptance.
+- Latest focused QA: [`design-qa-reconciliation.md`](design-qa-reconciliation.md).
 
 final result: passed

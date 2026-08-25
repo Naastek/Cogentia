@@ -967,6 +967,10 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   min-width: var(--ds-table-min-width, max-content);
 }
 
+.ds-table--fixed-layout {
+  table-layout: fixed;
+}
+
 .ds-table th,
 .ds-table td {
   box-sizing: border-box;

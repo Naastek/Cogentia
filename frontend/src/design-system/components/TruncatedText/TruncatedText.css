@@ -1,0 +1,33 @@
+.ds-truncated-text {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ds-truncated-text[data-overflowing='true'] {
+  cursor: help;
+}
+
+.ds-truncated-text:focus-visible {
+  border-radius: var(--radius-xs);
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.ds-truncated-text__tooltip-content {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  word-break: break-word;
+}
+
+@media (hover: none) {
+  .ds-truncated-text {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+  }
+}

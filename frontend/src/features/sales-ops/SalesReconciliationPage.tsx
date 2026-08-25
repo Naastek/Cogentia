@@ -612,22 +612,23 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
 
   const sourceHeaders = useMemo(() => sourceHeadersForRows(rows), [rows]);
   const columns = useMemo<Array<Column<OutboundDashboardLine>>>(() => [
-    { key: 'warehouseName', title: '仓库', minWidth: 170, frozen: 'left', sortable: true },
-    { key: 'systemOrderNo', title: '系统单号', minWidth: 180, frozen: 'left', render: (row) => row.systemOrderNo || '—' },
-    { key: 'sourceSubOrderNo', title: '明细子单号', minWidth: 180, render: (row) => row.sourceSubOrderNo || '—' },
-    { key: 'sourceDocumentNo', title: '出库单号', minWidth: 180, render: (row) => row.sourceDocumentNo || '未填写' },
-    { key: 'orderNo', title: '订单号', minWidth: 190, frozen: 'left', render: (row) => row.orderNo || '未填写' },
+    { key: 'warehouseName', title: '仓库', minWidth: 170, frozen: 'left', sortable: true, truncate: (row) => row.warehouseName },
+    { key: 'systemOrderNo', title: '系统单号', minWidth: 180, frozen: 'left', render: (row) => row.systemOrderNo || '—', truncate: (row) => row.systemOrderNo || '' },
+    { key: 'sourceSubOrderNo', title: '明细子单号', minWidth: 180, render: (row) => row.sourceSubOrderNo || '—', truncate: (row) => row.sourceSubOrderNo || '' },
+    { key: 'sourceDocumentNo', title: '出库单号', minWidth: 180, render: (row) => row.sourceDocumentNo || '未填写', truncate: (row) => row.sourceDocumentNo || '' },
+    { key: 'orderNo', title: '订单号', minWidth: 190, frozen: 'left', render: (row) => row.orderNo || '未填写', truncate: (row) => row.orderNo || '' },
     { key: 'outboundDate', title: '出库日期', type: 'date', width: 124, sortable: true },
-    { key: 'shopName', title: '店铺 · 平台', minWidth: 180, render: (row) => shopDisplayName(row.shopName, row.shopPlatform) },
-    { key: 'expressNo', title: '快递单号', minWidth: 180, render: (row) => row.expressNo || '未填写' },
-    { key: 'salesUnitCode', title: '货品编号', minWidth: 150, render: (row) => row.salesUnitCode || row.sourceSkuCode || '—' },
-    { key: 'salesUnitName', title: '货品名称', minWidth: 180, render: (row) => row.salesUnitName || row.sourceProductName || '—' },
+    { key: 'shopName', title: '店铺 · 平台', minWidth: 180, render: (row) => shopDisplayName(row.shopName, row.shopPlatform), truncate: (row) => shopDisplayName(row.shopName, row.shopPlatform) },
+    { key: 'expressNo', title: '快递单号', minWidth: 180, render: (row) => row.expressNo || '未填写', truncate: (row) => row.expressNo || '' },
+    { key: 'salesUnitCode', title: '货品编号', minWidth: 150, render: (row) => row.salesUnitCode || row.sourceSkuCode || '—', truncate: (row) => row.salesUnitCode || row.sourceSkuCode || '' },
+    { key: 'salesUnitName', title: '货品名称', minWidth: 180, render: (row) => row.salesUnitName || row.sourceProductName || '—', truncate: (row) => row.salesUnitName || row.sourceProductName || '' },
     { key: 'quantity', title: '数量', type: 'quantity', width: 96 },
     ...sourceHeaders.map((header, index) => ({
       key: `sourceValue-${index}`,
       title: `原表 · ${header}`,
       minWidth: 160,
-      render: (row: OutboundDashboardLine) => sourceCell(row.sourceValues?.[header]) || '—'
+      render: (row: OutboundDashboardLine) => sourceCell(row.sourceValues?.[header]) || '—',
+      truncate: (row: OutboundDashboardLine) => sourceCell(row.sourceValues?.[header])
     } as Column<OutboundDashboardLine>)),
     ...(canViewAmounts ? [{
       key: 'importedAllocationCents',
@@ -641,9 +642,9 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
         </div>
       )
     } as Column<OutboundDashboardLine>] : []),
-    { key: 'remarkUpdatedBy', title: '项目更新人', minWidth: 140, render: (row) => row.remarkUpdatedBy || '—' },
+    { key: 'remarkUpdatedBy', title: '项目更新人', minWidth: 140, render: (row) => row.remarkUpdatedBy || '—', truncate: (row) => row.remarkUpdatedBy || '' },
     { key: 'remarkUpdatedAt', title: '项目更新时间', width: 172, render: (row) => <DateText format="datetime" value={row.remarkUpdatedAt} /> },
-    { key: 'sourceFilename', title: '来源文件', minWidth: 220 },
+    { key: 'sourceFilename', title: '来源文件', minWidth: 220, truncate: (row) => row.sourceFilename || '' },
     ...(canViewAmounts ? [{ key: 'amountStatus', title: '金额状态', width: 132, render: (row: OutboundDashboardLine) => <StatusBadge label={amountStatusLabel(row.amountStatus)} size="sm" status={amountStatusSemantic(row.amountStatus)} /> } as Column<OutboundDashboardLine>] : []),
     {
       key: 'remarkLabel',

@@ -104,7 +104,7 @@ function installFetch({ firstLinePatchGate }: { firstLinePatchGate?: Promise<voi
     if (parsed.pathname.endsWith('/outbound-dashboard/lines')) {
       return jsonResponse({
         data: [{
-          id: 'OBL-1', batchId: 'OBI-1', sourceFilename: '8月湖南仓.xlsx', warehouseId: 'WH-HN', warehouseName: '湖南仓',
+          id: 'OBL-1', batchId: 'OBI-1', sourceFilename: '2026-08-湖南仓-本地验收-超长来源文件名称-用于验证省略号与悬停完整提示.xlsx', warehouseId: 'WH-HN', warehouseName: '湖南仓',
           shopId: 'SHOP-1', shopName: '旗舰店', shopPlatform: '天猫', salesUnitId: 'SU-1', salesUnitCode: 'YMD-01', salesUnitName: '山药米饮',
           sourceSkuCode: 'YMD-01', sourceProductName: '山药米饮', quantity: 2, outboundDate: '2026-08-05', paidDate: '2026-08-04',
           systemOrderNo: 'SYSTEM-1001', sourceSubOrderNo: 'SUB-1001', sourceValues: { '客服备注': '保留原表备注', '收件人电话': '13800000000' },
@@ -195,6 +195,51 @@ describe('SalesReconciliationPage', () => {
     const css = readFileSync(resolve(process.cwd(), 'src/features/sales-ops/SalesReconciliationPage.css'), 'utf8');
     expect(css).toContain('@media (min-width: 1025px) and (pointer: fine)');
     expect(css).toMatch(/\.sales-reconciliation-page \.ds-table-density-compact\s*\{[^}]*--control-height:\s*30px;[^}]*--table-cell-padding-y:\s*var\(--space-2\);/s);
+  });
+
+  it('uses one-line ellipsis on hover-capable screens and restores wrapping without hover', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/design-system/components/TruncatedText/TruncatedText.css'), 'utf8');
+    expect(css).toMatch(/\.ds-truncated-text\s*\{[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap;/s);
+    expect(css).toMatch(/@media \(hover:\s*none\)\s*\{[^}]*\.ds-truncated-text\s*\{[^}]*overflow:\s*visible;[^}]*white-space:\s*normal;/s);
+  });
+
+  it('keeps long reconciliation facts on one line and exposes the full value on hover and focus', async () => {
+    const scrollWidthDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollWidth');
+    const clientWidthDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+    Object.defineProperty(HTMLElement.prototype, 'scrollWidth', {
+      configurable: true,
+      get() { return this.classList.contains('ds-truncated-text') ? 320 : 0; }
+    });
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true,
+      get() { return this.classList.contains('ds-truncated-text') ? 120 : 0; }
+    });
+
+    try {
+      installFetch();
+      render(<SalesReconciliationPage />);
+
+      const orderNumber = await screen.findByText('ORDER-1001');
+      expect(orderNumber).toHaveClass('ds-truncated-text');
+      expect(orderNumber).toHaveAttribute('tabindex', '0');
+      expect(orderNumber.closest('table')).toHaveClass('ds-table--fixed-layout');
+      const sourceFilenameColumn = document.querySelector('col[data-column-key="sourceFilename"]') as HTMLTableColElement | null;
+      expect(Number.parseFloat(sourceFilenameColumn?.style.width ?? '')).toBeLessThanOrEqual(280);
+
+      fireEvent.mouseEnter(orderNumber);
+      await waitFor(() => expect(orderNumber).toHaveAttribute('aria-describedby'));
+      expect(document.getElementById(orderNumber.getAttribute('aria-describedby') ?? '')).toHaveTextContent('ORDER-1001');
+
+      fireEvent.mouseLeave(orderNumber);
+      fireEvent.focus(orderNumber);
+      await waitFor(() => expect(orderNumber).toHaveAttribute('aria-describedby'));
+      expect(document.getElementById(orderNumber.getAttribute('aria-describedby') ?? '')).toHaveTextContent('ORDER-1001');
+    } finally {
+      if (scrollWidthDescriptor) Object.defineProperty(HTMLElement.prototype, 'scrollWidth', scrollWidthDescriptor);
+      else Reflect.deleteProperty(HTMLElement.prototype, 'scrollWidth');
+      if (clientWidthDescriptor) Object.defineProperty(HTMLElement.prototype, 'clientWidth', clientWidthDescriptor);
+      else Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth');
+    }
   });
 
   it('allows different rows to save concurrently without dropping the second change', async () => {

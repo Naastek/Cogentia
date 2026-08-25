@@ -11,6 +11,7 @@ import { LoadingState } from '../LoadingState';
 import { NoPermissionState } from '../NoPermissionState';
 import { displayStatus } from '../../tokens/status-map';
 import { isColumnHideable, isColumnReorderable, normalizeColumnOrder, normalizeHiddenColumnKeys, type Column, type DataTableFilterDef, type DataTableFilterValue, type DataTableProps, type SortState } from './types';
+import { TruncatedText } from '../TruncatedText';
 import { useTablePreferences } from './useTablePreferences';
 import './DataTable.css';
 
@@ -214,6 +215,12 @@ function renderCell<T extends Record<string, unknown>>(column: Column<T>, row: T
     return <UserReferenceCell displayName={userReference.displayName} userCode={userReference.userCode} />;
   }
   return value === null || value === undefined || value === '' ? <span className="ds-value ds-value--empty">—</span> : String(value);
+}
+
+function renderTableCell<T extends Record<string, unknown>>(column: Column<T>, row: T) {
+  const content = renderCell(column, row);
+  const overflowText = column.truncate?.(row).trim();
+  return overflowText ? <TruncatedText text={overflowText}>{content}</TruncatedText> : content;
 }
 
 function renderRowActionMenuContent(content: ReactNode) {
@@ -544,6 +551,10 @@ function columnSizing<T extends Record<string, unknown>>(column: Column<T>, rows
   if (typeof column.width === 'number') {
     const preferredWidth = clampWidth(column.width, baseMinWidth, maxWidth ?? tableColumnManualMaxWidth);
     return { align, maxWidth, minWidth: baseMinWidth, preferredWidth };
+  }
+
+  if (column.truncate) {
+    return { align, maxWidth, minWidth: baseMinWidth, preferredWidth: baseMinWidth };
   }
 
   const preferredWidth = maxWidth ? Math.min(Math.max(baseMinWidth, minContentWidth), maxWidth) : Math.max(baseMinWidth, minContentWidth);
@@ -2079,7 +2090,14 @@ export function DataTable<T extends Record<string, unknown>>({
               }
             }}
           >
-            <table className={fit === 'content' ? 'ds-table ds-table--fit-content' : 'ds-table'} style={tableStyle}>
+            <table
+              className={[
+                'ds-table',
+                fit === 'content' ? 'ds-table--fit-content' : '',
+                displayColumns.some((column) => column.truncate) ? 'ds-table--fixed-layout' : ''
+              ].filter(Boolean).join(' ')}
+              style={tableStyle}
+            >
               <colgroup>
                 {selection ? <col style={{ width: 48 }} /> : null}
                 {displayColumns.map((column, index) => (
@@ -2350,10 +2368,11 @@ export function DataTable<T extends Record<string, unknown>>({
                             data-column-dragging={draggingColumnKey === column.key || undefined}
                             data-column-drop-indicator={columnDropIndicator?.key === column.key ? columnDropIndicator.placement : undefined}
                             data-frozen={frozenPlacement?.side}
+                            data-truncate={column.truncate ? true : undefined}
                             key={column.key}
                             style={frozenCellStyle(sizing, frozenPlacement)}
                           >
-                            {renderCell(column, row)}
+                            {renderTableCell(column, row)}
                           </td>
                         );
                       })}

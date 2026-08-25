@@ -66,6 +66,10 @@
   box-shadow: inset -3px 0 0 var(--color-brand-primary);
 }
 
+.ds-table td[data-truncate='true'] {
+  overflow: hidden;
+}
+
 .ds-table-column-drag-preview {
   position: fixed;
   top: -10000px;
