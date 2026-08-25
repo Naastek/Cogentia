@@ -329,6 +329,42 @@ export function apiGet<T>(path: string, options: ApiGetOptions = {}): Promise<Ap
   return request;
 }
 
+function responseFilename(response: Response) {
+  const contentDisposition = response.headers.get('Content-Disposition') ?? '';
+  const encoded = contentDisposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+  if (!encoded) return undefined;
+  try {
+    return decodeURIComponent(encoded.trim());
+  } catch {
+    return undefined;
+  }
+}
+
+export async function apiDownload(path: string, fallbackFilename: string) {
+  const requestToken = getStoredAuthToken();
+  const response = await fetch(joinUrl(apiClientConfig.baseUrl, path), {
+    method: 'GET',
+    headers: requestHeadersForToken(requestToken, {
+      Accept: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    })
+  });
+  await recordApiResponse(response, requestToken, path);
+  if (!response.ok) await throwApiError(response, requestToken);
+
+  const objectUrl = URL.createObjectURL(await response.blob());
+  const anchor = document.createElement('a');
+  anchor.href = objectUrl;
+  anchor.download = responseFilename(response) ?? fallbackFilename;
+  anchor.hidden = true;
+  document.body.append(anchor);
+  try {
+    anchor.click();
+  } finally {
+    anchor.remove();
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 export async function apiPost<TResponse, TBody extends Record<string, unknown> = Record<string, unknown>>(
   path: string,
   body: TBody

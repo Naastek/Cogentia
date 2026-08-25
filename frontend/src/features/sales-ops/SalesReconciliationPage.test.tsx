@@ -1,24 +1,30 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApiClient } from '../../api/client';
 import { setRuntimePermissions } from '../../lib/permission';
 import { SalesReconciliationPage } from './SalesReconciliationPage';
 
-const writeExcelFileMocks = vi.hoisted(() => ({
-  toFile: vi.fn().mockResolvedValue(undefined),
-  writeExcelFile: vi.fn()
-}));
-
-vi.mock('write-excel-file/browser', () => ({
-  default: writeExcelFileMocks.writeExcelFile.mockImplementation(() => ({ toFile: writeExcelFileMocks.toFile }))
-}));
-
 const originalFetch = globalThis.fetch;
+const originalCreateObjectUrl = URL.createObjectURL;
+const originalRevokeObjectUrl = URL.revokeObjectURL;
+const originalAnchorClick = HTMLAnchorElement.prototype.click;
 
 type RequestCall = { method: string; url: string; body?: string };
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+function workbookResponse() {
+  return new Response(new Uint8Array([0x50, 0x4b, 0x03, 0x04]), {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': "attachment; filename*=UTF-8''%E6%9C%88%E5%BA%A6%E5%87%BA%E5%BA%93%E5%AF%B9%E8%B4%A6_2026-08.xlsx"
+    }
+  });
 }
 
 function chooseSelectOption(label: string, option: string) {
@@ -94,7 +100,8 @@ function installFetch({ firstLinePatchGate }: { firstLinePatchGate?: Promise<voi
         remarkUpdatedAt: '2026-08-11T08:30:00Z'
       } });
     }
-    if (parsed.pathname.endsWith('/outbound-dashboard/lines') || parsed.pathname.endsWith('/outbound-dashboard/lines/export')) {
+    if (parsed.pathname.endsWith('/outbound-dashboard/lines/export')) return workbookResponse();
+    if (parsed.pathname.endsWith('/outbound-dashboard/lines')) {
       return jsonResponse({
         data: [{
           id: 'OBL-1', batchId: 'OBI-1', sourceFilename: '8月湖南仓.xlsx', warehouseId: 'WH-HN', warehouseName: '湖南仓',
@@ -125,12 +132,16 @@ describe('SalesReconciliationPage', () => {
   beforeEach(() => {
     configureApiClient({ baseUrl: 'http://sales-reconciliation.test/api' });
     setRuntimePermissions(['salesData.view', 'salesData.import', 'sales.view', 'quote.field.view', 'export.excel']);
-    writeExcelFileMocks.writeExcelFile.mockClear();
-    writeExcelFileMocks.toFile.mockClear();
+    URL.createObjectURL = vi.fn(() => 'blob:monthly-reconciliation');
+    URL.revokeObjectURL = vi.fn();
+    HTMLAnchorElement.prototype.click = vi.fn();
   });
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
+    URL.createObjectURL = originalCreateObjectUrl;
+    URL.revokeObjectURL = originalRevokeObjectUrl;
+    HTMLAnchorElement.prototype.click = originalAnchorClick;
     setRuntimePermissions([]);
   });
 
@@ -175,7 +186,15 @@ describe('SalesReconciliationPage', () => {
     await waitFor(() => expect(calls.some((call) => call.method === 'PATCH' && call.url.endsWith('/outbound-dashboard/lines/OBL-1/remark') && call.body?.includes('"amountInputCents":2000'))).toBe(true));
     fireEvent.click(screen.getByRole('button', { name: '导出对账单' }));
     await waitFor(() => expect(calls.filter((call) => call.url.includes('/outbound-dashboard/lines/export')).length).toBe(1));
-    await waitFor(() => expect(writeExcelFileMocks.toFile).toHaveBeenCalledWith(expect.stringContaining('月度出库对账')));
+    await waitFor(() => expect(HTMLAnchorElement.prototype.click).toHaveBeenCalledTimes(1));
+    expect(URL.createObjectURL).toHaveBeenCalledWith(expect.any(Blob));
+    expect(document.querySelector('a[download="月度出库对账_2026-08.xlsx"]')).toBeNull();
+  });
+
+  it('keeps editable reconciliation rows at workstation density', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/features/sales-ops/SalesReconciliationPage.css'), 'utf8');
+    expect(css).toContain('@media (min-width: 1025px) and (pointer: fine)');
+    expect(css).toMatch(/\.sales-reconciliation-page \.ds-table-density-compact\s*\{[^}]*--control-height:\s*30px;[^}]*--table-cell-padding-y:\s*var\(--space-2\);/s);
   });
 
   it('allows different rows to save concurrently without dropping the second change', async () => {

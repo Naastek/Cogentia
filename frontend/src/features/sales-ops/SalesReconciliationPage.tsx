@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Save, Scissors, Settings2 } from 'lucide-react';
-import writeExcelFile from 'write-excel-file/browser';
 import {
   AppShell,
   Button,
@@ -25,9 +24,9 @@ import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import { notifyApiError } from '../../app/feedbackAdapter';
 import {
   createOutboundRemarkOption,
+  downloadOutboundDashboardLines,
   getOutboundReconciliationSummary,
   listOutboundDashboardFilters,
-  listOutboundDashboardExportLines,
   listOutboundDashboardLines,
   listOutboundRemarkOptions,
   saveOutboundLineRemark,
@@ -227,10 +226,6 @@ function syncQuery(filters: ReconciliationFilterValue, page: number) {
   window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
 }
 
-async function loadAllLines(filters: OutboundDashboardLineFilters) {
-  return (await listOutboundDashboardExportLines(filters)).data;
-}
-
 function sourceHeadersForRows(rows: OutboundDashboardLine[]) {
   const headers = new Set<string>();
   for (const row of rows) for (const header of Object.keys(row.sourceValues ?? {})) headers.add(header);
@@ -239,45 +234,6 @@ function sourceHeadersForRows(rows: OutboundDashboardLine[]) {
 
 function sourceCell(value: unknown) {
   return value === undefined || value === null ? '' : String(value);
-}
-
-async function exportStatement(rows: OutboundDashboardLine[], month: string, canViewAmounts: boolean) {
-  const sourceHeaders = sourceHeadersForRows(rows);
-  const header = ['出库日期', '仓库', '系统单号', '明细子单号', '店铺 · 平台', '出库单号', '订单号', '快递单号', '货品编号', '货品名称', '数量', ...sourceHeaders.map((value) => `原表 · ${value}`), '对账项目', '项目更新人', '项目更新时间'];
-  if (canViewAmounts) header.push('导入金额', '导入分配金额', '对账金额', '金额差异', '金额状态');
-  header.push('来源文件');
-  const data = rows.map((row) => {
-    const values: Array<string | number> = [
-      row.outboundDate,
-      row.warehouseName,
-      row.systemOrderNo || '',
-      row.sourceSubOrderNo || '',
-      shopDisplayName(row.shopName, row.shopPlatform),
-      row.sourceDocumentNo || '',
-      row.orderNo || '',
-      row.expressNo || '',
-      row.salesUnitCode || row.sourceSkuCode || '',
-      row.salesUnitName || row.sourceProductName || '',
-      row.quantity,
-      ...sourceHeaders.map((header) => sourceCell(row.sourceValues?.[header])),
-      row.remarkLabel || '',
-      row.remarkUpdatedBy || '',
-      row.remarkUpdatedAt || ''
-    ];
-    if (canViewAmounts) values.push(
-      row.amountCents === undefined ? '' : row.amountCents / 100,
-      row.importedAllocationCents === undefined ? '' : row.importedAllocationCents / 100,
-      row.reconciledAmountCents === undefined ? '' : row.reconciledAmountCents / 100,
-      row.reconciliationDifferenceCents === undefined ? '' : row.reconciliationDifferenceCents / 100,
-      amountStatusLabel(row.amountStatus)
-    );
-    values.push(row.sourceFilename);
-    return values;
-  });
-  await writeExcelFile([header, ...data], {
-    sheet: '月度出库对账',
-    columns: header.map((title) => ({ width: Math.max(12, Math.min(28, title.length + 10)) }))
-  }).toFile(`月度出库对账_${month}.xlsx`);
 }
 
 function ProjectSettingsDrawer({
@@ -817,8 +773,11 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
     if (exporting) return;
     setExporting(true);
     try {
-      const rowsToExport = await loadAllLines({ ...serverFilters(filters, 1), page: 1, pageSize: 100 });
-      await exportStatement(rowsToExport, validMonth(textFilter(filters.month)), canViewAmounts);
+      const month = validMonth(textFilter(filters.month));
+      await downloadOutboundDashboardLines(
+        { ...serverFilters(filters, 1), page: 1, pageSize: 100 },
+        `月度出库对账_${month}.xlsx`
+      );
     } catch (failure) {
       notifyApiError(failure, '对账明细导出失败，请重试。', { dedupeKey: 'sales-reconciliation-export' });
     } finally {

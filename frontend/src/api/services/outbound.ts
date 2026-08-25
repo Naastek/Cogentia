@@ -1,4 +1,4 @@
-import { apiGet, apiPatch, apiPost, apiPostBinary, apiPut } from '../client';
+import { apiDownload, apiGet, apiPatch, apiPost, apiPostBinary, apiPut } from '../client';
 import type { ApiResponse } from '../types';
 
 const DASHBOARD_READ_CACHE_TTL_MS = 5 * 60_000;
@@ -640,8 +640,8 @@ export function getOutboundReconciliationSummary(filters: OutboundDashboardLineF
   return apiGet(`/outbound-dashboard/reconciliation-summary${queryString(filters)}`);
 }
 
-export function listOutboundDashboardExportLines(filters: OutboundDashboardLineFilters): Promise<ApiResponse<OutboundDashboardLine[]>> {
-  return apiGet(`/outbound-dashboard/lines/export${queryString(filters)}`);
+export function downloadOutboundDashboardLines(filters: OutboundDashboardLineFilters, fallbackFilename: string) {
+  return apiDownload(`/outbound-dashboard/lines/export${queryString(filters)}`, fallbackFilename);
 }
 
 export function listOutboundRemarkOptions(): Promise<ApiResponse<OutboundRemarkOption[]>> {

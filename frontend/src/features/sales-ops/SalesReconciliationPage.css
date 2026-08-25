@@ -18,6 +18,13 @@
   max-height: min(64vh, 760px);
 }
 
+@media (min-width: 1025px) and (pointer: fine) {
+  .sales-reconciliation-page .ds-table-density-compact {
+    --control-height: 30px;
+    --table-cell-padding-y: var(--space-2);
+  }
+}
+
 .sales-reconciliation-page .ds-table td[data-column-key='remarkLabel'] .ds-select {
   width: 100%;
   min-width: 180px;

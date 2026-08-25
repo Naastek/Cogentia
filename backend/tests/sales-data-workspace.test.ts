@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { strFromU8, unzipSync } from 'fflate';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import type { StagingDatabase } from '../src/db/connection.js';
@@ -107,9 +108,25 @@ describe('sales data workspace amounts', () => {
         ]));
         expect(response.body.data.summary.salesAmountCents).toBe(22000);
         const exportedLines = await request(app).get('/api/outbound-dashboard/lines/export?dateFrom=2026-07-01&dateTo=2026-07-31&page=2&pageSize=1')
-            .set('Authorization', `Bearer ${admin}`).expect(200);
-        expect(exportedLines.body.meta).toEqual(expect.objectContaining({ total: 3, page: 1, pageSize: 3 }));
-        expect(exportedLines.body.data).toHaveLength(3);
+            .set('Authorization', `Bearer ${admin}`)
+            .buffer(true)
+            .parse((response, callback) => {
+                const chunks: Buffer[] = [];
+                response.on('data', (chunk: Buffer) => chunks.push(chunk));
+                response.on('end', () => callback(null, Buffer.concat(chunks)));
+            })
+            .expect(200);
+        expect(exportedLines.headers['content-type']).toContain('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        expect(exportedLines.headers['content-disposition']).toContain("filename*=UTF-8''");
+        expect(Buffer.isBuffer(exportedLines.body)).toBe(true);
+        const workbook = unzipSync(exportedLines.body as Uint8Array);
+        const workbookXml = Object.entries(workbook)
+            .filter(([path]) => path.endsWith('.xml'))
+            .map(([, bytes]) => strFromU8(bytes))
+            .join('\n');
+        expect(workbookXml).toContain('月度出库对账');
+        expect(workbookXml).toContain('ORDER-1');
+        expect(workbookXml).toContain('ORDER-2');
         const missingExportRange = await request(app).get('/api/outbound-dashboard/lines/export')
             .set('Authorization', `Bearer ${admin}`).expect(422);
         expect(missingExportRange.body.error.code).toBe('OUTBOUND_EXPORT_DATE_RANGE_INVALID');

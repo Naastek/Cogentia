@@ -23,6 +23,7 @@ import { createManualSalesOrders, createOwnerAssignmentRule, listOwnerAssignment
 import { assignSalesAttributions, getSalesMonthClosePreflight, listSalesAttributions, listSalesAttributionUsers, previewSalesAttributions, SalesAttributionError } from './workflows/salesAttribution.js';
 import { captureOutboundReconciliationSnapshot, confirmOutboundImport, getOutboundDashboardSummary, getOutboundImportBatch, getOutboundReconciliationSummary, getSalesDataWorkspaceAmounts, listOutboundImportTaskHistory, listOutboundDashboardFilters, listOutboundDashboardLines, listOutboundDashboardProduct, listOutboundDashboardRegions, listOutboundDashboardShopProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, listOutboundDashboardWarehouse, listOutboundRegionCorrections, OUTBOUND_ASYNC_CONFIRM_ROW_THRESHOLD, OUTBOUND_ASYNC_PREVIEW_ROW_THRESHOLD, previewOutboundImport, queueOutboundImportConfirmation, queueOutboundImportPreview, queueOutboundImportRecheck, readOnlyOutboundImportBatch, recheckOutboundImport, resolveOutboundDuplicateIssue, resumeOutboundImportConfirmations, resumeOutboundImportPreviews, sanitizeOutboundImportBatch, saveOutboundRegionCorrection, scheduleOutboundImportConfirmation, scheduleOutboundImportPreview } from './workflows/outboundImport.js';
 import { createOutboundRemarkOption, listOutboundRemarkOptions, saveOutboundAmountAllocations, saveOutboundLineRemark, updateOutboundRemarkOption } from './workflows/outboundReconciliation.js';
+import { buildOutboundReconciliationWorkbook, outboundReconciliationFilename } from './workflows/outboundReconciliationXlsx.js';
 import { listSalesRegionOptions } from './workflows/salesRegions.js';
 import { completeProductCreationRequest, createProductCreationRequest, deleteProductCreationRequest, listGoodsCorrectionTasks, listProductCreationRequests, rejectProductCreationRequest, saveGoodsCorrectionTask } from './workflows/masterDataCorrections.js';
 import { OUTBOUND_WORKBOOK_UPLOAD_LIMITS, inspectOutboundWorkbookBuffer, parseOutboundWorkbookBuffer, reconcileOutboundFieldMapping, type OutboundWorkbookSelection } from './workflows/outboundXlsx.js';
@@ -4445,19 +4446,25 @@ export async function createApp(options: CreateAppOptions = {}) {
         const database = requireDatabase(initialized.database, response);
         if (!database) return;
         try {
+            const canViewAmounts = hasApiPermission(response, 'quote.field.view');
             const result = await listOutboundDashboardLines(
                 database,
                 { ...request.query, dateFrom, dateTo } as Record<string, unknown>,
                 {
                     canViewSourceValues: hasApiPermission(response, 'sales.view'),
-                    canViewQuoteAmounts: hasApiPermission(response, 'quote.field.view'),
+                    canViewQuoteAmounts: canViewAmounts,
                     canViewCost: hasApiPermission(response, 'cost.field.view'),
                     canViewPrice: hasApiPermission(response, 'price.field.view'),
                     canViewProfit: hasApiPermission(response, 'profit.field.view')
                 },
                 { allRows: true, maxRows: outboundDashboardExportMaxRows }
             );
-            sendData(response, result.rows, { total: result.total, page: result.page, pageSize: result.pageSize });
+            const workbook = await buildOutboundReconciliationWorkbook(result.rows, canViewAmounts);
+            const filename = outboundReconciliationFilename(dateFrom.slice(0, 7));
+            response.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+            response.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`);
+            response.setHeader('Cache-Control', 'private, no-store');
+            response.send(workbook);
         }
         catch (error) {
             if (sendWorkflowError(response, error)) return;
