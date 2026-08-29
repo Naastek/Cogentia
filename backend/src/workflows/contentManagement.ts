@@ -1,0 +1,398 @@
+import { randomUUID } from 'node:crypto';
+import { queryOne, queryRows, type PostgresExecutor, type StagingDatabase } from '../db/connection.js';
+
+export class ContentManagementError extends Error {
+  constructor(public readonly status: number, public readonly code: string, message: string) { super(message); }
+}
+
+export type ContentMetricsPermission = { canViewMetrics: boolean };
+export const contentSources = [
+  { key: 'douyin_open', label: '抖音开放平台', capability: '账号与自营视频指标', status: 'not_configured' },
+  { key: 'oceanengine', label: '巨量引擎／千川', capability: '投流消耗与平台支付归因', status: 'not_configured' },
+  { key: 'douyin_shop', label: '抖店', capability: '商品与支付订单归因', status: 'not_configured' },
+  { key: 'selected_alliance', label: '精选联盟', capability: '达人分销视频与结算关联', status: 'not_configured' },
+  { key: 'douyin_miniprogram', label: '抖音小程序推广', capability: '小程序任务内容与转化关联', status: 'not_configured' },
+  { key: 'manual', label: '手工录入／导入', capability: '已明确标记的本地补录数据', status: 'available' }
+] as const;
+export function contentPaymentRoi(adSpendCents: number, attributedPaymentCents: number) {
+  return adSpendCents > 0 ? Number((attributedPaymentCents / adSpendCents).toFixed(4)) : null;
+}
+
+function contentFreshnessStatus(value: unknown) {
+  if (typeof value !== 'string' || !value) return 'unavailable';
+  const observedAt = Date.parse(value);
+  if (!Number.isFinite(observedAt)) return 'unavailable';
+  const ageHours = Math.max(0, (Date.now() - observedAt) / 3_600_000);
+  if (ageHours <= 6) return 'fresh';
+  if (ageHours <= 48) return 'delayed';
+  return 'stale';
+}
+
+const groupFields = new Set(['account', 'accountGroup', 'creator', 'ownershipType', 'product', 'promotionScene', 'label', 'reviewStatus', 'promotionStatus', 'owner', 'source', 'identityStatus', 'publishedDay', 'publishedMonth']);
+const filterFields = new Set(['accountId', 'accountGroupId', 'creatorId', 'ownershipType', 'productId', 'promotionSceneId', 'labelId', 'reviewStatus', 'promotionStatus', 'ownerName', 'source', 'identityStatus', 'keyword', 'publishedFrom', 'publishedTo']);
+const contentReviewStatuses = new Set(['pending', 'reviewed', 'approved']);
+const contentPromotionStatuses = new Set(['pending_mapping', 'none', 'confirmed', 'promoting', 'promoted', 'paused', 'organic']);
+type Filter = Record<string, string[] | undefined>;
+
+function stringValue(value: unknown, max = 240) { return typeof value === 'string' ? value.trim().slice(0, max) : ''; }
+function stringArray(value: unknown, max = 30) { return Array.isArray(value) ? Array.from(new Set(value.map((item) => stringValue(item, 100)).filter(Boolean))).slice(0, max) : []; }
+function jsonArray(value: unknown) { if (Array.isArray(value)) return value; if (typeof value !== 'string') return []; try { const parsed = JSON.parse(value); return Array.isArray(parsed) ? parsed : []; } catch { return []; } }
+function uniqueViolation(error: unknown) { return Boolean(error && typeof error === 'object' && 'code' in error && error.code === '23505'); }
+function masked<T extends Record<string, unknown>>(row: T, canViewMetrics: boolean): T {
+  if (canViewMetrics) return row;
+  const result = { ...row } as Record<string, unknown>;
+  for (const key of ['adSpendCents', 'attributedPaymentCents', 'ordersCount', 'paymentRoi']) result[key] = null;
+  return result as T;
+}
+function queryValues(value: unknown) {
+  const raw = Array.isArray(value) ? value : [value];
+  return Array.from(new Set(raw.flatMap((item) => typeof item === 'string' ? item.split(',') : []).map((item) => item.trim()).filter(Boolean))).slice(0, 100);
+}
+export function normalizeContentFilters(input: Record<string, unknown>): Filter {
+  const result: Filter = {};
+  const aliases: Record<string, string> = { search: 'keyword', dateFrom: 'publishedFrom', dateTo: 'publishedTo', scene: 'promotionSceneId', label: 'labelId', ownership: 'ownershipType' };
+  for (const field of filterFields) {
+    const values = queryValues(input[field] ?? input[`${field}s`]);
+    if (values.length) result[field] = values;
+  }
+  for (const [from, to] of Object.entries(aliases)) {
+    const values = queryValues(input[from]);
+    if (values.length) result[to] = [...new Set([...(result[to] ?? []), ...values])];
+  }
+  return result;
+}
+function where(filters: Filter, values: unknown[]) {
+  const clauses = ["v.status <> 'archived'"];
+  const addAny = (column: string, list?: string[]) => { if (list?.length) { values.push(list); clauses.push(`${column} = ANY($${values.length}::text[])`); } };
+  addAny('v.account_id', filters.accountId); addAny('v.creator_id', filters.creatorId); addAny('v.ownership_type', filters.ownershipType); addAny('v.product_id', filters.productId); addAny('v.review_status', filters.reviewStatus); addAny('v.promotion_status', filters.promotionStatus); addAny('v.owner_name', filters.ownerName);
+  if (filters.source?.length) {
+    values.push(filters.source);
+    clauses.push(`(v.source_primary = ANY($${values.length}::text[]) OR EXISTS (SELECT 1 FROM content_metric_daily source_metric WHERE source_metric.video_id=v.id AND source_metric.source_key = ANY($${values.length}::text[])) OR EXISTS (SELECT 1 FROM content_video_external_identities source_identity WHERE source_identity.video_id=v.id AND source_identity.source_key = ANY($${values.length}::text[])))`);
+  }
+  if (filters.publishedFrom?.[0]) { values.push(filters.publishedFrom[0]); clauses.push(`SUBSTR(v.published_at, 1, 10) >= $${values.length}`); }
+  if (filters.publishedTo?.[0]) { values.push(filters.publishedTo[0]); clauses.push(`SUBSTR(v.published_at, 1, 10) <= $${values.length}`); }
+  if (filters.keyword?.length) { values.push(filters.keyword.map((item) => `%${item}%`)); clauses.push(`(v.id ILIKE ANY($${values.length}::text[]) OR v.title ILIKE ANY($${values.length}::text[]) OR a.account_name ILIKE ANY($${values.length}::text[]) OR COALESCE(c.creator_name, '') ILIKE ANY($${values.length}::text[]) OR COALESCE(p.product_name, '') ILIKE ANY($${values.length}::text[]))`); }
+  if (filters.accountGroupId?.length) { values.push(filters.accountGroupId); clauses.push(`EXISTS (SELECT 1 FROM content_account_group_members agm WHERE agm.account_id = v.account_id AND agm.group_id = ANY($${values.length}::text[]))`); }
+  if (filters.promotionSceneId?.length) { values.push(filters.promotionSceneId); clauses.push(`EXISTS (SELECT 1 FROM content_video_promotion_scenes vs WHERE vs.video_id = v.id AND vs.scene_id = ANY($${values.length}::text[]))`); }
+  if (filters.labelId?.length) { values.push(filters.labelId); clauses.push(`EXISTS (SELECT 1 FROM content_video_labels vl WHERE vl.video_id = v.id AND vl.label_id = ANY($${values.length}::text[]))`); }
+  if (filters.identityStatus?.length) {
+    values.push(filters.identityStatus);
+    clauses.push(`${identityStatusExpression} = ANY($${values.length}::text[])`);
+  }
+  return clauses.join(' AND ');
+}
+// Financial aggregates fail closed: a total is only authoritative when every
+// effective daily row supplies that field. This keeps unavailable data as NULL
+// while preserving an explicitly supplied zero as a real zero.
+const completeMetricSumSql = (field: 'ad_spend_cents' | 'attributed_payment_cents' | 'orders_count') =>
+  `CASE WHEN COUNT(m.metric_exists) = 0 OR COUNT(m.${field}) <> COUNT(m.metric_exists) THEN NULL ELSE SUM(m.${field})::bigint END`;
+const metricSql = `COALESCE(SUM(m.play_count), 0)::bigint AS play_count, COALESCE(SUM(m.like_count), 0)::bigint AS like_count, COALESCE(SUM(m.comment_count), 0)::bigint AS comment_count, COALESCE(SUM(m.share_count), 0)::bigint AS share_count, ${completeMetricSumSql('ad_spend_cents')} AS ad_spend_cents, ${completeMetricSumSql('attributed_payment_cents')} AS attributed_payment_cents, ${completeMetricSumSql('orders_count')} AS orders_count, MAX(m.source_fresh_at) AS fresh_at, CASE WHEN COUNT(m.metric_exists) = 0 THEN 'not_available' WHEN BOOL_AND(m.coverage_status = 'complete') THEN 'complete' ELSE 'partial' END AS coverage_status`;
+const contentSourcePriority = `CASE v.ownership_type WHEN 'self_operated' THEN 'douyin_open' WHEN 'selected_alliance' THEN 'selected_alliance' WHEN 'douyin_miniprogram' THEN 'douyin_miniprogram' ELSE 'manual' END`;
+// One canonical effective row is produced for every video/day. A source only wins a
+// metric when it actually supplies that field (NULL means unavailable; 0 is a real zero).
+// This prevents official and manual rows for the same day from being summed twice.
+const effectiveMetricDailyJoin = `LEFT JOIN LATERAL (
+  SELECT d.metric_date,
+    (array_agg(d.play_count ORDER BY d.content_priority, d.source_key) FILTER (WHERE d.play_count IS NOT NULL))[1] AS play_count,
+    (array_agg(d.like_count ORDER BY d.content_priority, d.source_key) FILTER (WHERE d.like_count IS NOT NULL))[1] AS like_count,
+    (array_agg(d.comment_count ORDER BY d.content_priority, d.source_key) FILTER (WHERE d.comment_count IS NOT NULL))[1] AS comment_count,
+    (array_agg(d.share_count ORDER BY d.content_priority, d.source_key) FILTER (WHERE d.share_count IS NOT NULL))[1] AS share_count,
+    (array_agg(d.ad_spend_cents ORDER BY d.spend_priority, d.source_key) FILTER (WHERE d.ad_spend_cents IS NOT NULL))[1] AS ad_spend_cents,
+    (array_agg(d.attributed_payment_cents ORDER BY d.payment_priority, d.source_key) FILTER (WHERE d.attributed_payment_cents IS NOT NULL))[1] AS attributed_payment_cents,
+    (array_agg(d.orders_count ORDER BY d.payment_priority, d.source_key) FILTER (WHERE d.orders_count IS NOT NULL))[1] AS orders_count,
+    MAX(d.source_fresh_at) AS source_fresh_at,
+    CASE WHEN BOOL_AND(d.coverage_status = 'complete') THEN 'complete' ELSE 'partial' END AS coverage_status,
+    1 AS metric_exists
+  FROM (
+    SELECT raw.*,
+      CASE raw.source_key WHEN ${contentSourcePriority} THEN 1 WHEN 'douyin_open' THEN 2 WHEN 'manual' THEN 3 ELSE 9 END AS content_priority,
+      CASE raw.source_key WHEN 'oceanengine' THEN 1 WHEN ${contentSourcePriority} THEN 2 WHEN 'manual' THEN 3 ELSE 9 END AS spend_priority,
+      CASE raw.source_key WHEN 'douyin_shop' THEN 1 WHEN 'oceanengine' THEN 2 WHEN ${contentSourcePriority} THEN 3 WHEN 'manual' THEN 4 ELSE 9 END AS payment_priority
+    FROM content_metric_daily raw WHERE raw.video_id = v.id
+  ) d
+  GROUP BY d.metric_date
+) m ON TRUE`;
+const joins = `FROM content_videos v JOIN content_accounts a ON a.id = v.account_id LEFT JOIN content_creators c ON c.id = v.creator_id LEFT JOIN products p ON p.product_id = v.product_id ${effectiveMetricDailyJoin}`;
+const identityStatusExpression = `(CASE WHEN NOT EXISTS (SELECT 1 FROM content_video_external_identities identity_any WHERE identity_any.video_id=v.id) THEN 'unmatched' WHEN EXISTS (SELECT 1 FROM content_video_external_identities identity_pending WHERE identity_pending.video_id=v.id AND COALESCE(identity_pending.verification_status, CASE WHEN identity_pending.verified_at IS NOT NULL THEN 'confirmed' ELSE 'pending' END) <> 'confirmed') THEN 'pending' ELSE 'confirmed' END)`;
+
+function videoSelect() {
+  return `SELECT v.id, v.title, v.account_id, v.creator_id, v.ownership_type, v.product_id, v.promotion_status, v.review_status, v.owner_name, v.published_at, v.cover_url, v.source_primary, v.source_fresh_at, v.note, a.account_name, c.creator_name, p.product_code, p.product_name,
+    COALESCE((SELECT jsonb_agg(jsonb_build_object('id', scene.id, 'name', scene.name) ORDER BY scene.name) FROM content_video_promotion_scenes vps JOIN content_promotion_scenes scene ON scene.id=vps.scene_id WHERE vps.video_id=v.id), '[]'::jsonb) AS promotion_scenes,
+    COALESCE((SELECT jsonb_agg(jsonb_build_object('id', label.id, 'name', label.name, 'color', label.color) ORDER BY label.name) FROM content_video_labels vl JOIN content_labels label ON label.id=vl.label_id WHERE vl.video_id=v.id), '[]'::jsonb) AS labels,
+    COALESCE((SELECT jsonb_agg(jsonb_build_object('id', account_group.id, 'name', account_group.name) ORDER BY account_group.name) FROM content_account_group_members account_group_member JOIN content_account_groups account_group ON account_group.id=account_group_member.group_id WHERE account_group_member.account_id=v.account_id AND account_group.status='active'), '[]'::jsonb) AS account_groups,
+    COALESCE((SELECT array_agg(DISTINCT content_source.source_key ORDER BY content_source.source_key) FROM (SELECT v.source_primary AS source_key UNION SELECT source_metric.source_key FROM content_metric_daily source_metric WHERE source_metric.video_id=v.id UNION SELECT source_identity.source_key FROM content_video_external_identities source_identity WHERE source_identity.video_id=v.id) content_source), ARRAY[v.source_primary]) AS source_kinds,
+    ${identityStatusExpression} AS identity_status,
+    ${metricSql}
+    ${joins}`;
+}
+const videoGroupBy = 'v.id, a.account_name, c.creator_name, p.product_code, p.product_name, v.title, v.account_id, v.creator_id, v.ownership_type, v.product_id, v.promotion_status, v.review_status, v.owner_name, v.published_at, v.cover_url, v.source_primary, v.source_fresh_at, v.note';
+async function readContentVideoBusinessFields(database: PostgresExecutor, id: string) {
+  const row = await queryOne<Record<string, unknown>>(database, `SELECT v.title, v.product_id, v.promotion_status, v.review_status, v.owner_name, v.note,
+    COALESCE((SELECT array_agg(scene_id ORDER BY scene_id) FROM content_video_promotion_scenes WHERE video_id=v.id), ARRAY[]::text[]) AS scene_ids,
+    COALESCE((SELECT array_agg(label_id ORDER BY label_id) FROM content_video_labels WHERE video_id=v.id), ARRAY[]::text[]) AS label_ids
+    FROM content_videos v WHERE v.id=$1`, [id]);
+  if (!row) return null;
+  return {
+    title: row.title ?? null,
+    productId: row.product_id ?? null,
+    promotionStatus: row.promotion_status ?? null,
+    reviewStatus: row.review_status ?? null,
+    ownerName: row.owner_name ?? null,
+    note: row.note ?? null,
+    sceneIds: Array.isArray(row.scene_ids) ? row.scene_ids : [],
+    labelIds: Array.isArray(row.label_ids) ? row.label_ids : []
+  };
+}
+function mapVideo(row: Record<string, unknown>) {
+  const spend = row.ad_spend_cents == null ? null : Number(row.ad_spend_cents);
+  const payment = row.attributed_payment_cents == null ? null : Number(row.attributed_payment_cents);
+  const orders = row.orders_count == null ? null : Number(row.orders_count);
+  return {
+    id: row.id, title: row.title, accountId: row.account_id, accountName: row.account_name, creatorId: row.creator_id, creatorName: row.creator_name,
+    ownershipType: row.ownership_type, productId: row.product_id, productCode: row.product_code, productName: row.product_name, promotionStatus: row.promotion_status,
+    reviewStatus: row.review_status, ownerName: row.owner_name, publishedAt: row.published_at, coverUrl: row.cover_url, source: row.source_primary,
+    freshnessAt: row.fresh_at ?? row.source_fresh_at, coverage: row.coverage_status, note: row.note,
+    promotionScenes: jsonArray(row.promotion_scenes), labels: jsonArray(row.labels), accountGroups: jsonArray(row.account_groups), sourceKinds: Array.isArray(row.source_kinds) ? row.source_kinds : [row.source_primary].filter(Boolean), identityStatus: row.identity_status,
+    playCount: Number(row.play_count ?? 0), likeCount: Number(row.like_count ?? 0), commentCount: Number(row.comment_count ?? 0), shareCount: Number(row.share_count ?? 0),
+    adSpendCents: spend, attributedPaymentCents: payment, ordersCount: orders,
+    paymentRoi: spend == null || payment == null ? null : contentPaymentRoi(spend, payment)
+  };
+}
+
+export async function listContentVideos(database: StagingDatabase, input: Record<string, unknown>, permissions: ContentMetricsPermission) {
+  const filters = normalizeContentFilters(input); const values: unknown[] = []; const clause = where(filters, values);
+  const page = Math.max(1, Number(input.page ?? 1) || 1); const pageSize = Math.min(200, Math.max(1, Number(input.pageSize ?? 50) || 50));
+  const sortBy = stringValue(input.sortBy, 40);
+  const sortDirection = stringValue(input.sortDirection, 8).toLowerCase() === 'asc' ? 'ASC' : 'DESC';
+  const sortExpression = ({
+    publishedAt: 'v.published_at',
+    views: 'COALESCE(SUM(m.play_count),0)',
+    paymentRoi: `CASE WHEN COUNT(m.metric_exists)>0 AND COUNT(m.ad_spend_cents)=COUNT(m.metric_exists) AND COUNT(m.attributed_payment_cents)=COUNT(m.metric_exists) AND SUM(m.ad_spend_cents)>0 THEN SUM(m.attributed_payment_cents)::numeric / SUM(m.ad_spend_cents)::numeric ELSE NULL END`
+  } as Record<string, string>)[sortBy] ?? 'v.published_at';
+  values.push(pageSize, (page - 1) * pageSize);
+  const rows = await queryRows<Record<string, unknown>>(database, `${videoSelect()} WHERE ${clause} GROUP BY ${videoGroupBy} ORDER BY ${sortExpression} ${sortDirection} NULLS LAST, v.published_at DESC NULLS LAST, v.created_at DESC, v.id ASC LIMIT $${values.length - 1} OFFSET $${values.length}`, values);
+  const countValues: unknown[] = []; const countClause = where(filters, countValues);
+  const count = await queryOne<{ count: number }>(database, `SELECT COUNT(*)::int AS count FROM content_videos v JOIN content_accounts a ON a.id=v.account_id LEFT JOIN content_creators c ON c.id=v.creator_id LEFT JOIN products p ON p.product_id=v.product_id WHERE ${countClause}`, countValues);
+  return { rows: rows.map(mapVideo).map((row) => masked(row, permissions.canViewMetrics)), page, pageSize, total: count?.count ?? 0, permissions };
+}
+
+export async function getContentVideo(database: StagingDatabase, id: string, permissions: ContentMetricsPermission) {
+  const row = await queryOne<Record<string, unknown>>(database, `${videoSelect()} WHERE v.id = $1 GROUP BY ${videoGroupBy}`, [id]);
+  if (!row) throw new ContentManagementError(404, 'CONTENT_VIDEO_NOT_FOUND', '未找到该视频。');
+  const [scenes, labels, identities, trend] = await Promise.all([
+    queryRows<{ id: string; name: string }>(database, 'SELECT s.id, s.name FROM content_promotion_scenes s JOIN content_video_promotion_scenes vs ON vs.scene_id=s.id WHERE vs.video_id=$1 ORDER BY s.name', [id]),
+    queryRows<{ id: string; name: string; color: string | null }>(database, 'SELECT l.id, l.name, l.color FROM content_labels l JOIN content_video_labels vl ON vl.label_id=l.id WHERE vl.video_id=$1 ORDER BY l.name', [id]),
+    queryRows<Record<string, unknown>>(database, `SELECT source_key AS "source", external_video_id AS "externalVideoId", external_url AS "externalUrl", verified_at AS "verifiedAt", COALESCE(verification_status, CASE WHEN verified_at IS NOT NULL THEN 'confirmed' ELSE 'pending' END) AS status, verification_method AS "verificationMethod", verified_by AS "verifiedBy" FROM content_video_external_identities WHERE video_id=$1 ORDER BY source_key`, [id]),
+    queryRows<Record<string, unknown>>(database, `SELECT m.metric_date AS "date", COALESCE(m.play_count,0)::bigint AS "playCount", COALESCE(m.like_count,0)::bigint AS "likeCount", COALESCE(m.comment_count,0)::bigint AS "commentCount", COALESCE(m.share_count,0)::bigint AS "shareCount", m.ad_spend_cents AS "adSpendCents", m.attributed_payment_cents AS "attributedPaymentCents" FROM content_videos v ${effectiveMetricDailyJoin} WHERE v.id=$1 ORDER BY m.metric_date`, [id])
+  ]);
+  return { video: masked(mapVideo(row), permissions.canViewMetrics), scenes, labels, identities, trend: permissions.canViewMetrics ? trend : trend.map((item) => ({ ...item, adSpendCents: null, attributedPaymentCents: null })), permissions };
+}
+
+export async function updateContentVideo(database: StagingDatabase, id: string, input: Record<string, unknown>, actor: string) {
+  const existing = await queryOne<{ id: string }>(database, 'SELECT id FROM content_videos WHERE id=$1 AND status <> $2', [id, 'archived']);
+  if (!existing) throw new ContentManagementError(404, 'CONTENT_VIDEO_NOT_FOUND', '未找到该视频。');
+  const title = stringValue(input.title, 500); const note = stringValue(input.note, 3000); const ownerName = stringValue(input.ownerName, 120);
+  const productId = input.productId === null ? null : stringValue(input.productId, 120) || undefined;
+  if (productId) { const product = await queryOne(database, 'SELECT product_id FROM products WHERE product_id=$1 AND status NOT IN ($2, $3)', [productId, 'archived', '已归档']); if (!product) throw new ContentManagementError(422, 'CONTENT_PRODUCT_INVALID', '关联产品不存在或已归档。'); }
+  const updateSql: string[] = []; const values: unknown[] = [];
+  const add = (column: string, value: unknown) => { values.push(value); updateSql.push(`${column}=$${values.length}`); };
+  if (title) add('title', title); if ('note' in input) add('note', note || null); if ('ownerName' in input) add('owner_name', ownerName || null); if ('productId' in input) add('product_id', productId ?? null);
+  for (const field of ['promotionStatus', 'reviewStatus'] as const) {
+    if (!(field in input)) continue;
+    const value = stringValue(input[field], 80);
+    const allowed = field === 'promotionStatus' ? contentPromotionStatuses : contentReviewStatuses;
+    if (!allowed.has(value)) throw new ContentManagementError(422, 'CONTENT_STATUS_INVALID', '复盘或推广状态不受支持。');
+    add(field === 'promotionStatus' ? 'promotion_status' : 'review_status', value);
+  }
+  const sceneIds = stringArray(input.sceneIds); const labelIds = stringArray(input.labelIds);
+  await database.transaction(async (tx) => {
+    const locked = await queryOne<{ id: string }>(tx, "SELECT id FROM content_videos WHERE id=$1 AND status <> 'archived' FOR UPDATE", [id]);
+    if (!locked) throw new ContentManagementError(404, 'CONTENT_VIDEO_NOT_FOUND', '未找到该视频。');
+    const before = await readContentVideoBusinessFields(tx, id);
+    const validateIds = async (table: 'content_promotion_scenes' | 'content_labels', ids: string[], code: string, message: string) => {
+      if (!ids.length) return;
+      const found = await queryRows<{ id: string }>(tx, `SELECT id FROM ${table} WHERE id = ANY($1::text[]) AND status = 'active'`, [ids]);
+      if (found.length !== ids.length) throw new ContentManagementError(422, code, message);
+    };
+    if ('sceneIds' in input) await validateIds('content_promotion_scenes', sceneIds, 'CONTENT_SCENE_INVALID', '存在不存在或已停用的推广场景。');
+    if ('labelIds' in input) await validateIds('content_labels', labelIds, 'CONTENT_LABEL_INVALID', '存在不存在或已停用的数据标签。');
+    if (updateSql.length) { updateSql.push('updated_at=CURRENT_TIMESTAMP'); values.push(id); await tx.query(`UPDATE content_videos SET ${updateSql.join(', ')} WHERE id=$${values.length}`, values); }
+    if ('sceneIds' in input) { await tx.query('DELETE FROM content_video_promotion_scenes WHERE video_id=$1', [id]); for (const sceneId of sceneIds) await tx.query('INSERT INTO content_video_promotion_scenes(video_id, scene_id) SELECT $1, id FROM content_promotion_scenes WHERE id=$2 AND status=$3 ON CONFLICT DO NOTHING', [id, sceneId, 'active']); }
+    if ('labelIds' in input) { await tx.query('DELETE FROM content_video_labels WHERE video_id=$1', [id]); for (const labelId of labelIds) await tx.query('INSERT INTO content_video_labels(video_id, label_id) SELECT $1, id FROM content_labels WHERE id=$2 AND status=$3 ON CONFLICT DO NOTHING', [id, labelId, 'active']); }
+    const after = await readContentVideoBusinessFields(tx, id);
+    await tx.query('INSERT INTO content_change_logs(id, video_id, action, actor_name, summary_json) VALUES($1,$2,$3,$4,$5)', [randomUUID(), id, 'content.video.updated', actor, JSON.stringify({ changedFields: Object.keys(input).filter((key) => !['adSpendCents', 'attributedPaymentCents'].includes(key)), before, after })]);
+  });
+  return { id, updated: true };
+}
+
+export async function getContentDashboard(database: StagingDatabase, input: Record<string, unknown>, permissions: ContentMetricsPermission) {
+  const filters = normalizeContentFilters(input); const values: unknown[] = []; const clause = where(filters, values);
+  const summary = await queryOne<Record<string, unknown>>(database, `SELECT COUNT(DISTINCT v.id)::int AS videos, COUNT(DISTINCT v.account_id)::int AS accounts, ${metricSql} ${joins} WHERE ${clause}`, values);
+  const trendValues: unknown[] = []; const trendClause = where(filters, trendValues);
+  const trend = await queryRows<Record<string, unknown>>(database, `SELECT m.metric_date AS "date", COALESCE(SUM(m.play_count),0)::bigint AS "playCount", ${completeMetricSumSql('ad_spend_cents')} AS "adSpendCents", ${completeMetricSumSql('attributed_payment_cents')} AS "attributedPaymentCents" ${joins} WHERE ${trendClause} AND m.metric_date IS NOT NULL GROUP BY m.metric_date ORDER BY m.metric_date`, trendValues);
+  const groupRows = await getGroupAnalysis(database, { ...input, groupBy: stringValue(input.groupBy) || 'account' }, permissions);
+  const rankValues: unknown[] = []; const rankClause = where(filters, rankValues);
+  const rankings = await queryRows<Record<string, unknown>>(database, `${videoSelect()} WHERE ${rankClause} GROUP BY ${videoGroupBy} ORDER BY COALESCE(SUM(m.play_count),0) DESC LIMIT 8`, rankValues);
+  const base = summary ?? {};
+  const spend = base.ad_spend_cents == null ? null : Number(base.ad_spend_cents);
+  const payment = base.attributed_payment_cents == null ? null : Number(base.attributed_payment_cents);
+  const orders = base.orders_count == null ? null : Number(base.orders_count);
+  const safeSummary = masked({ videos: Number(base.videos ?? 0), accounts: Number(base.accounts ?? 0), playCount: Number(base.play_count ?? 0), likeCount: Number(base.like_count ?? 0), commentCount: Number(base.comment_count ?? 0), shareCount: Number(base.share_count ?? 0), adSpendCents: spend, attributedPaymentCents: payment, ordersCount: orders, paymentRoi: spend == null || payment == null ? null : contentPaymentRoi(spend, payment) }, permissions.canViewMetrics);
+  return { summary: safeSummary, trend: permissions.canViewMetrics ? trend : trend.map((item) => ({ ...item, adSpendCents: null, attributedPaymentCents: null })), groupRows: groupRows.rows, rankings: rankings.map(mapVideo).map((row) => masked(row, permissions.canViewMetrics)), freshness: { latestAt: base.fresh_at ?? null, status: contentFreshnessStatus(base.fresh_at), sources: 'source_primary + daily metrics' }, coverage: { status: base.coverage_status ?? 'not_available', note: '以各已接入或手工补录源的最近同步时间与覆盖状态为准。' }, permissions };
+}
+
+export async function getGroupAnalysis(database: StagingDatabase, input: Record<string, unknown>, permissions: ContentMetricsPermission) {
+  const groupBy = stringValue(input.groupBy) || 'account'; if (!groupFields.has(groupBy)) throw new ContentManagementError(422, 'CONTENT_GROUP_FIELD_INVALID', '该字段暂不支持分组。');
+  const filters = normalizeContentFilters(input); const values: unknown[] = []; const clause = where(filters, values);
+  const identityExpression = identityStatusExpression;
+  const group = ({
+    account: ['a.id', 'a.account_name'],
+    accountGroup: ["COALESCE(ag.id, '__ungrouped__')", "COALESCE(ag.name, '未分组')"],
+    creator: ["COALESCE(c.id, '__self_operated__')", "COALESCE(c.creator_name, '自营账号')"],
+    ownershipType: ['v.ownership_type', 'v.ownership_type'],
+    product: ["COALESCE(p.product_id, '__unlinked__')", "COALESCE(p.product_name, '待关联产品')"],
+    promotionScene: ["COALESCE(s.id, '__unmarked_scene__')", "COALESCE(s.name, '未标记场景')"],
+    label: ["COALESCE(l.id, '__unmarked_label__')", "COALESCE(l.name, '未标记标签')"],
+    reviewStatus: ['v.review_status', 'v.review_status'],
+    promotionStatus: ['v.promotion_status', 'v.promotion_status'],
+    owner: ["COALESCE(v.owner_name, '未分配负责人')", "COALESCE(v.owner_name, '未分配负责人')"],
+    source: ['source_dimension.value', 'source_dimension.value'],
+    identityStatus: [identityExpression, identityExpression],
+    publishedDay: ["COALESCE(SUBSTR(v.published_at,1,10), '未发布')", "COALESCE(SUBSTR(v.published_at,1,10), '未发布')"],
+    publishedMonth: ["COALESCE(SUBSTR(v.published_at,1,7), '未发布')", "COALESCE(SUBSTR(v.published_at,1,7), '未发布')"]
+  } as Record<string, [string, string]>)[groupBy];
+  const extraJoins = groupBy === 'accountGroup' ? " LEFT JOIN content_account_group_members agm ON agm.account_id=v.account_id LEFT JOIN content_account_groups ag ON ag.id=agm.group_id AND ag.status='active'" : groupBy === 'promotionScene' ? " LEFT JOIN content_video_promotion_scenes vps ON vps.video_id=v.id LEFT JOIN content_promotion_scenes s ON s.id=vps.scene_id AND s.status='active'" : groupBy === 'label' ? " LEFT JOIN content_video_labels vl ON vl.video_id=v.id LEFT JOIN content_labels l ON l.id=vl.label_id AND l.status='active'" : groupBy === 'source' ? ' CROSS JOIN LATERAL (SELECT v.source_primary AS value UNION SELECT source_metric.source_key FROM content_metric_daily source_metric WHERE source_metric.video_id=v.id UNION SELECT source_identity.source_key FROM content_video_external_identities source_identity WHERE source_identity.video_id=v.id) source_dimension' : '';
+  const groupExpressions = group[0] === group[1] ? group[0] : `${group[0]}, ${group[1]}`;
+  const rows = await queryRows<Record<string, unknown>>(database, `SELECT ${group[0]} AS "key", ${group[1]} AS "value", COUNT(DISTINCT v.id)::int AS "videos", COALESCE(SUM(m.play_count),0)::bigint AS "playCount", COALESCE(SUM(m.like_count),0)::bigint AS "likeCount", COALESCE(SUM(m.comment_count),0)::bigint AS "commentCount", COALESCE(SUM(m.share_count),0)::bigint AS "shareCount", ${completeMetricSumSql('ad_spend_cents')} AS "adSpendCents", ${completeMetricSumSql('attributed_payment_cents')} AS "attributedPaymentCents", CASE WHEN COUNT(m.metric_exists)>0 AND COUNT(m.ad_spend_cents)=COUNT(m.metric_exists) AND COUNT(m.attributed_payment_cents)=COUNT(m.metric_exists) AND SUM(m.ad_spend_cents)>0 THEN ROUND((SUM(m.attributed_payment_cents)::numeric / SUM(m.ad_spend_cents)::numeric),4) ELSE NULL END AS "paymentRoi", MAX(m.source_fresh_at) AS "freshnessAt", CASE WHEN COUNT(m.metric_exists)=0 THEN 'not_available' WHEN BOOL_AND(m.coverage_status='complete') THEN 'complete' ELSE 'partial' END AS coverage ${joins}${extraJoins} WHERE ${clause} GROUP BY ${groupExpressions} ORDER BY "playCount" DESC, "value" ASC` , values);
+  const overlap = groupBy === 'accountGroup' || groupBy === 'promotionScene' || groupBy === 'label' || groupBy === 'source';
+  return { groupBy, rows: rows.map((row) => masked(row, permissions.canViewMetrics)), warning: overlap ? '该多选字段的分组会重复计入同一视频；各分组之和不可直接相加。' : null, permissions };
+}
+
+export async function listContentOptions(database: StagingDatabase) {
+  const [accounts, groups, creators, products, scenes, labels, sourceKinds, owners] = await Promise.all([
+    queryRows(database, "SELECT id, account_name AS \"name\", account_handle AS \"handle\" FROM content_accounts WHERE status='active' ORDER BY account_name"),
+    queryRows(database, "SELECT id, name FROM content_account_groups WHERE status='active' ORDER BY name"),
+    queryRows(database, "SELECT id, creator_name AS \"name\", creator_type AS \"type\" FROM content_creators WHERE status='active' ORDER BY creator_name"),
+    queryRows(database, "SELECT product_id AS id, product_name AS \"name\", product_code AS \"code\" FROM products WHERE status NOT IN ('archived','已归档') ORDER BY product_code"),
+    queryRows(database, "SELECT id, name FROM content_promotion_scenes WHERE status='active' ORDER BY name"),
+    queryRows(database, "SELECT id, name, color FROM content_labels WHERE status='active' ORDER BY name"),
+    queryRows(database, `SELECT source_key AS id, source_key AS name FROM (
+      SELECT source_primary AS source_key FROM content_videos WHERE status <> 'archived'
+      UNION
+      SELECT source_key FROM content_metric_daily
+      UNION
+      SELECT source_key FROM content_video_external_identities
+    ) content_source_kinds WHERE source_key <> '' ORDER BY source_key`),
+    queryRows(database, "SELECT DISTINCT owner_name AS id, owner_name AS name FROM content_videos WHERE status <> 'archived' AND COALESCE(owner_name, '') <> '' ORDER BY owner_name")
+  ]);
+  return { accounts, groups, creators, products, scenes, labels, sourceKinds, owners, filterFields: [...filterFields], groupFields: [...groupFields], ownershipTypes: ['self_operated', 'selected_alliance', 'douyin_miniprogram'] };
+}
+export async function listContentAccounts(database: StagingDatabase) {
+  const [rows, creators] = await Promise.all([
+    queryRows<Record<string, unknown>>(database, `SELECT a.id, a.platform, a.account_name AS "accountName", a.account_handle AS "accountHandle", a.status, ARRAY_REMOVE(ARRAY_AGG(DISTINCT g.name),NULL) AS groups, COUNT(DISTINCT v.id)::int AS "videoCount", MAX(m.source_fresh_at) AS "freshnessAt" FROM content_accounts a LEFT JOIN content_account_group_members gm ON gm.account_id=a.id LEFT JOIN content_account_groups g ON g.id=gm.group_id LEFT JOIN content_videos v ON v.account_id=a.id AND v.status <> 'archived' LEFT JOIN content_metric_daily m ON m.video_id=v.id GROUP BY a.id ORDER BY a.account_name`),
+    queryRows<Record<string, unknown>>(database, `SELECT c.id, c.creator_name AS "creatorName", c.creator_handle AS "creatorHandle", c.creator_type AS "creatorType", c.status, COUNT(DISTINCT v.id)::int AS "videoCount", MAX(m.source_fresh_at) AS "freshnessAt" FROM content_creators c LEFT JOIN content_videos v ON v.creator_id=c.id AND v.status <> 'archived' LEFT JOIN content_metric_daily m ON m.video_id=v.id GROUP BY c.id ORDER BY c.creator_name`)
+  ]);
+  return { rows, creators };
+}
+export async function listContentAccountGroups(database: StagingDatabase) {
+  return { rows: await queryRows(database, `SELECT g.id, g.name, g.status, COUNT(gm.account_id)::int AS "accountCount", ARRAY_REMOVE(ARRAY_AGG(gm.account_id),NULL) AS "accountIds" FROM content_account_groups g LEFT JOIN content_account_group_members gm ON gm.group_id=g.id GROUP BY g.id ORDER BY g.name`) };
+}
+export async function createContentAccountGroup(database: StagingDatabase, input: Record<string, unknown>, actor: string) {
+  const name = stringValue(input.name, 80); if (!name) throw new ContentManagementError(422, 'CONTENT_ACCOUNT_GROUP_NAME_REQUIRED', '请输入账号组名称。');
+  const accountIds = stringArray(input.accountIds, 200); const id = randomUUID();
+  if (!accountIds.length) throw new ContentManagementError(422, 'CONTENT_ACCOUNT_GROUP_MEMBERS_REQUIRED', '请至少选择一个账号。');
+  try {
+    await database.transaction(async (tx) => {
+      const accounts = await queryRows<{ id: string }>(tx, "SELECT id FROM content_accounts WHERE id = ANY($1::text[]) AND status='active'", [accountIds]);
+      if (accounts.length !== accountIds.length) throw new ContentManagementError(422, 'CONTENT_ACCOUNT_GROUP_MEMBER_INVALID', '存在不存在或已停用的账号。');
+      await tx.query('INSERT INTO content_account_groups(id,name,status) VALUES($1,$2,$3)', [id, name, 'active']);
+      for (const accountId of accountIds) await tx.query('INSERT INTO content_account_group_members(group_id,account_id) SELECT $1,id FROM content_accounts WHERE id=$2 AND status=$3 ON CONFLICT DO NOTHING', [id, accountId, 'active']);
+      await tx.query('INSERT INTO content_change_logs(id, action, actor_name, summary_json) VALUES($1,$2,$3,$4)', [randomUUID(), 'content.account-group.created', actor, JSON.stringify({ groupId: id, accountCount: accountIds.length })]);
+    });
+  } catch (error) {
+    if (error instanceof ContentManagementError) throw error;
+    throw new ContentManagementError(409, 'CONTENT_ACCOUNT_GROUP_DUPLICATE', '账号组名称已存在。');
+  }
+  return { id, name, accountIds };
+}
+export async function updateContentAccountGroup(database: StagingDatabase, id: string, input: Record<string, unknown>, actor: string) {
+  const name = stringValue(input.name, 80); const accountIds = stringArray(input.accountIds, 200);
+  if ('name' in input && !name) throw new ContentManagementError(422, 'CONTENT_ACCOUNT_GROUP_NAME_REQUIRED', '请输入账号组名称。');
+  if ('accountIds' in input && !accountIds.length) throw new ContentManagementError(422, 'CONTENT_ACCOUNT_GROUP_MEMBERS_REQUIRED', '请至少选择一个账号。');
+  const existing = await queryOne<{ id: string }>(database, "SELECT id FROM content_account_groups WHERE id=$1 AND status='active'", [id]);
+  if (!existing) throw new ContentManagementError(404, 'CONTENT_ACCOUNT_GROUP_NOT_FOUND', '未找到该账号组。');
+  try {
+    await database.transaction(async (tx) => {
+      if (name) await tx.query('UPDATE content_account_groups SET name=$1, updated_at=CURRENT_TIMESTAMP WHERE id=$2', [name, id]);
+      if ('accountIds' in input) {
+        const accounts = await queryRows<{ id: string }>(tx, "SELECT id FROM content_accounts WHERE id = ANY($1::text[]) AND status='active'", [accountIds]);
+        if (accounts.length !== accountIds.length) throw new ContentManagementError(422, 'CONTENT_ACCOUNT_GROUP_MEMBER_INVALID', '存在不存在或已停用的账号。');
+        await tx.query('DELETE FROM content_account_group_members WHERE group_id=$1', [id]);
+        for (const accountId of accountIds) await tx.query('INSERT INTO content_account_group_members(group_id,account_id) SELECT $1,id FROM content_accounts WHERE id=$2 AND status=$3 ON CONFLICT DO NOTHING', [id, accountId, 'active']);
+      }
+      await tx.query('INSERT INTO content_change_logs(id, action, actor_name, summary_json) VALUES($1,$2,$3,$4)', [randomUUID(), 'content.account-group.updated', actor, JSON.stringify({ groupId: id, renamed: Boolean(name), accountCount: 'accountIds' in input ? accountIds.length : undefined })]);
+    });
+  } catch (error) {
+    if (error instanceof ContentManagementError) throw error;
+    if (uniqueViolation(error)) throw new ContentManagementError(409, 'CONTENT_ACCOUNT_GROUP_DUPLICATE', '账号组名称已存在。');
+    throw error;
+  }
+  return { id, updated: true };
+}
+export async function listContentPromotionScenes(database: StagingDatabase) {
+  return { rows: await queryRows(database, "SELECT id,name,status,created_at AS \"createdAt\" FROM content_promotion_scenes WHERE status='active' ORDER BY name") };
+}
+export async function createContentPromotionScene(database: StagingDatabase, input: Record<string, unknown>) {
+  const name = stringValue(input.name, 80); if (!name) throw new ContentManagementError(422, 'CONTENT_SCENE_NAME_REQUIRED', '请输入推广场景名称。');
+  const id = randomUUID();
+  try { await database.query('INSERT INTO content_promotion_scenes(id,name,status) VALUES($1,$2,$3)', [id, name, 'active']); }
+  catch { throw new ContentManagementError(409, 'CONTENT_SCENE_DUPLICATE', '该推广场景已存在。'); }
+  return { id, name };
+}
+export async function listContentSources(database: StagingDatabase) {
+  const runs = await queryRows<Record<string, unknown>>(database, `SELECT DISTINCT ON (source_key) source_key AS "sourceKey", status, started_at AS "startedAt", finished_at AS "finishedAt", freshness_at AS "freshnessAt", coverage_status AS coverage FROM content_sync_runs ORDER BY source_key, started_at DESC`);
+  const runBySource = new Map(runs.map((run) => [String(run.sourceKey), run]));
+  return contentSources.map((source) => {
+    const run = runBySource.get(source.key);
+    const successfulManualRun = source.key === 'manual' && (run?.status === 'completed' || run?.status === 'success');
+    return {
+      ...source,
+      status: successfulManualRun ? 'available' : 'not_configured',
+      integration: source.key === 'manual' ? 'manual' : 'unconfigured',
+      lastRunStatus: run?.status ?? null,
+      startedAt: run?.startedAt ?? null,
+      finishedAt: run?.finishedAt ?? null,
+      freshnessAt: run?.freshnessAt ?? null,
+      coverage: run?.coverage ?? (source.key === 'manual' ? 'not_imported' : 'not_configured'),
+      summary: syncRunSummary(run?.status, run?.coverage)
+    };
+  });
+}
+function syncRunSummary(status: unknown, coverage: unknown) {
+  const normalizedStatus = stringValue(status, 40) || 'not_configured';
+  const normalizedCoverage = stringValue(coverage, 40) || 'not_configured';
+  const coverageLabel = ({ complete: '完整覆盖', partial: '部分覆盖', manual_only: '仅手工录入', not_imported: '尚未导入', not_available: '暂无可用指标', not_configured: '未配置' } as Record<string, string>)[normalizedCoverage] ?? '待验证';
+  if (normalizedStatus === 'completed' || normalizedStatus === 'success') return `同步完成；覆盖状态：${coverageLabel}。`;
+  if (normalizedStatus === 'failed' || normalizedStatus === 'error') return '同步未完成；请由具备同步管理权限的人员检查配置。';
+  if (normalizedStatus === 'running') return '同步进行中。';
+  return `尚未配置或未执行同步；覆盖状态：${coverageLabel}。`;
+}
+export async function listContentSyncRuns(database: StagingDatabase) {
+  const rows = await queryRows<Record<string, unknown>>(database, 'SELECT id, source_key AS "sourceKey", status, started_at AS "startedAt", finished_at AS "finishedAt", freshness_at AS "freshnessAt", coverage_status AS coverage, records_read AS "recordsRead", records_written AS "recordsWritten" FROM content_sync_runs ORDER BY started_at DESC LIMIT 100');
+  return { rows: rows.map((row) => ({ ...row, summary: syncRunSummary(row.status, row.coverage) })) };
+}
+export async function createContentLabel(database: StagingDatabase, input: Record<string, unknown>) { const name = stringValue(input.name, 80); if (!name) throw new ContentManagementError(422, 'CONTENT_LABEL_NAME_REQUIRED', '请输入标签名称。'); const id = randomUUID(); try { await database.query('INSERT INTO content_labels(id,name,color,status) VALUES($1,$2,$3,$4)', [id, name, stringValue(input.color, 30) || null, 'active']); } catch { throw new ContentManagementError(409, 'CONTENT_LABEL_DUPLICATE', '该标签已存在。'); } return { id, name }; }
+export async function listContentLabels(database: StagingDatabase) { return { rows: await queryRows(database, "SELECT id,name,color,status,created_at AS \"createdAt\" FROM content_labels WHERE status='active' ORDER BY name") }; }
+export async function listContentSavedViews(database: StagingDatabase, userId: string) { return { rows: await queryRows(database, 'SELECT id,name,view_kind AS "viewKind",config_json AS "config",false AS "isShared",updated_at AS "updatedAt" FROM content_saved_views WHERE user_id=$1 ORDER BY updated_at DESC', [userId]) }; }
+export async function createContentSavedView(database: StagingDatabase, userId: string, input: Record<string, unknown>) {
+  const name=stringValue(input.name,80); const viewKind=stringValue(input.viewKind,80) || 'videos';
+  if (!name) throw new ContentManagementError(422,'CONTENT_VIEW_NAME_REQUIRED','请输入视图名称。');
+  if (!['videos', 'dashboard'].includes(viewKind)) throw new ContentManagementError(422, 'CONTENT_VIEW_KIND_INVALID', '该视图类型不受支持。');
+  if (input.isShared === true) throw new ContentManagementError(422, 'CONTENT_VIEW_SHARING_UNSUPPORTED', '当前版本仅支持个人保存视图。');
+  if (!input.config || typeof input.config !== 'object' || Array.isArray(input.config)) throw new ContentManagementError(422, 'CONTENT_VIEW_CONFIG_INVALID', '保存视图配置格式不正确。');
+  const config = input.config as Record<string, unknown>; const serializedConfig = JSON.stringify(config);
+  if (Buffer.byteLength(serializedConfig, 'utf8') > 16 * 1024) throw new ContentManagementError(422, 'CONTENT_VIEW_CONFIG_TOO_LARGE', '保存视图配置过大。');
+  const id=randomUUID(); const isShared=false;
+  await database.query('INSERT INTO content_saved_views(id,user_id,name,view_kind,config_json,is_shared) VALUES($1,$2,$3,$4,$5,$6)', [id,userId,name,viewKind,serializedConfig,isShared]);
+  return {id,name,viewKind,config,isShared};
+}

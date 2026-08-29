@@ -72,6 +72,7 @@ import { ExternalSalesMetricsError, getExternalSalesMetrics } from './workflows/
 import { ExternalInventoryError, getExternalInventory } from './workflows/integrations/externalInventory.js';
 import { ExternalGoodsSalesError, getExternalGoodsSales } from './workflows/integrations/externalGoodsSales.js';
 import { AiAnalysisError, runBusinessAnalysis } from './workflows/ai/businessAnalysis.js';
+import { ContentManagementError, createContentAccountGroup, createContentLabel, createContentPromotionScene, createContentSavedView, getContentDashboard, getContentVideo, getGroupAnalysis, listContentAccountGroups, listContentAccounts, listContentLabels, listContentOptions, listContentPromotionScenes, listContentSavedViews, listContentSources, listContentSyncRuns, listContentVideos, updateContentAccountGroup, updateContentVideo } from './workflows/contentManagement.js';
 interface CreateAppOptions {
     repositories?: RepositoryBundle;
     database?: StagingDatabase;
@@ -2111,6 +2112,118 @@ export async function createApp(options: CreateAppOptions = {}) {
             }
             throw error;
         }
+    });
+    // 内容管理独立于集成中心：这里仅消费经过授权或明确手工补录的数据，
+    // 不把任何尚未配置凭证的平台能力误报为已接入。
+    const contentMetricsPermission = (response: Response) => ({ canViewMetrics: hasApiPermission(response, 'content.metrics.field.view') });
+    const sendContentError = (error: unknown, response: Response) => {
+        if (error instanceof ContentManagementError) {
+            sendError(response, error.status, error.code, error.message);
+            return true;
+        }
+        return false;
+    };
+    app.get('/api/content/filter-options', requirePermission('content.view'), async (_request, response) => {
+        const database = requireDatabase(initialized.database, response); if (!database) return;
+        sendData(response, await listContentOptions(database));
+    });
+    app.get('/api/content/videos', requirePermission('content.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response); if (!database) return;
+        const result = await listContentVideos(database, request.query as Record<string, unknown>, contentMetricsPermission(response));
+        sendData(response, result.rows, { page: result.page, pageSize: result.pageSize, total: result.total });
+    });
+    app.get('/api/content/videos/:videoId', requirePermission('content.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response); if (!database) return;
+        try { sendData(response, await getContentVideo(database, request.params.videoId, contentMetricsPermission(response))); }
+        catch (error) { if (!sendContentError(error, response)) throw error; }
+    });
+    app.patch('/api/content/videos/:videoId', requirePermission('content.manage'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response); if (!database) return;
+        try {
+            const result = await updateContentVideo(database, request.params.videoId, (request.body ?? {}) as Record<string, unknown>, operatorName(response));
+            await repositories.audit.record(operatorName(response), 'content.video.updated', request.params.videoId, requestAuditPayload(request, { fields: Object.keys((request.body ?? {}) as Record<string, unknown>).filter((key) => !/spend|payment|roi|raw/i.test(key)) }));
+            sendData(response, result);
+        } catch (error) { if (!sendContentError(error, response)) throw error; }
+    });
+    app.get('/api/content/dashboard', requirePermission('content.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response); if (!database) return;
+        try { sendData(response, await getContentDashboard(database, request.query as Record<string, unknown>, contentMetricsPermission(response))); }
+        catch (error) { if (!sendContentError(error, response)) throw error; }
+    });
+    app.get('/api/content/groups', requirePermission('content.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response); if (!database) return;
+        try { sendData(response, await getGroupAnalysis(database, request.query as Record<string, unknown>, contentMetricsPermission(response))); }
+        catch (error) { if (!sendContentError(error, response)) throw error; }
+    });
+    app.get('/api/content/accounts', requirePermission('content.view'), async (_request, response) => {
+        const database = requireDatabase(initialized.database, response); if (!database) return;
+        sendData(response, await listContentAccounts(database));
+    });
+    app.get('/api/content/account-groups', requirePermission('content.view'), async (_request, response) => {
+        const database = requireDatabase(initialized.database, response); if (!database) return;
+        sendData(response, await listContentAccountGroups(database));
+    });
+    app.post('/api/content/account-groups', requirePermission('content.manage'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response); if (!database) return;
+        try {
+            const result = await createContentAccountGroup(database, (request.body ?? {}) as Record<string, unknown>, operatorName(response));
+            await repositories.audit.record(operatorName(response), 'content.account-group.created', result.id, requestAuditPayload(request, { name: result.name, accountCount: result.accountIds.length }));
+            sendData(response, result);
+        } catch (error) { if (!sendContentError(error, response)) throw error; }
+    });
+    app.patch('/api/content/account-groups/:groupId', requirePermission('content.manage'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response); if (!database) return;
+        try {
+            const result = await updateContentAccountGroup(database, request.params.groupId, (request.body ?? {}) as Record<string, unknown>, operatorName(response));
+            await repositories.audit.record(operatorName(response), 'content.account-group.updated', result.id, requestAuditPayload(request, { fields: Object.keys((request.body ?? {}) as Record<string, unknown>) }));
+            sendData(response, result);
+        } catch (error) { if (!sendContentError(error, response)) throw error; }
+    });
+    app.get('/api/content/promotion-scenes', requirePermission('content.view'), async (_request, response) => {
+        const database = requireDatabase(initialized.database, response); if (!database) return;
+        sendData(response, await listContentPromotionScenes(database));
+    });
+    app.post('/api/content/promotion-scenes', requirePermission('content.manage'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response); if (!database) return;
+        try {
+            const result = await createContentPromotionScene(database, (request.body ?? {}) as Record<string, unknown>);
+            await repositories.audit.record(operatorName(response), 'content.promotion-scene.created', result.id, requestAuditPayload(request, { name: result.name }));
+            sendData(response, result);
+        } catch (error) { if (!sendContentError(error, response)) throw error; }
+    });
+    app.get('/api/content/labels', requirePermission('content.view'), async (_request, response) => {
+        const database = requireDatabase(initialized.database, response); if (!database) return;
+        sendData(response, await listContentLabels(database));
+    });
+    app.post('/api/content/labels', requirePermission('content.manage'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response); if (!database) return;
+        try {
+            const result = await createContentLabel(database, (request.body ?? {}) as Record<string, unknown>);
+            await repositories.audit.record(operatorName(response), 'content.label.created', result.id, requestAuditPayload(request, { name: result.name }));
+            sendData(response, result);
+        } catch (error) { if (!sendContentError(error, response)) throw error; }
+    });
+    app.get('/api/content/saved-views', requirePermission('content.view'), async (_request, response) => {
+        const database = requireDatabase(initialized.database, response); if (!database) return;
+        const user = response.locals.user as AuthenticatedUser;
+        sendData(response, await listContentSavedViews(database, user.id));
+    });
+    app.post('/api/content/saved-views', requirePermission('content.manage'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response); if (!database) return;
+        try {
+            const user = response.locals.user as AuthenticatedUser;
+            const result = await createContentSavedView(database, user.id, (request.body ?? {}) as Record<string, unknown>);
+            await repositories.audit.record(operatorName(response), 'content.saved-view.created', result.id, requestAuditPayload(request, { name: result.name, viewKind: result.viewKind }));
+            sendData(response, result);
+        } catch (error) { if (!sendContentError(error, response)) throw error; }
+    });
+    app.get('/api/content/sources', requirePermission('content.view'), async (_request, response) => {
+        const database = requireDatabase(initialized.database, response); if (!database) return;
+        sendData(response, await listContentSources(database));
+    });
+    app.get('/api/content/sync-runs', requirePermission('content.view'), async (_request, response) => {
+        const database = requireDatabase(initialized.database, response); if (!database) return;
+        sendData(response, await listContentSyncRuns(database));
     });
     app.use(['/api/products', '/api/products-readiness', '/api/product-catalog'], requireProductCenterRole);
     app.get('/api/products', requirePermission('product.view'), async (_request, response) => {

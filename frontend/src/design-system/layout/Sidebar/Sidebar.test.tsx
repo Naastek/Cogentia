@@ -22,6 +22,7 @@ const adminPermissions = [
   'performance.view',
   'profit.view',
   'api.view',
+  'content.view',
   'monthClose.view'
 ];
 const sidebarPreferenceStorage = new Map<string, string>();

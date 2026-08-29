@@ -53,6 +53,10 @@ export function IntegrationIcon(props: SidebarIconProps) {
   return <IconFrame {...props}><path d="M8.5 8.5 6 6m9.5 9.5L18 18M15.5 8.5 18 6M8.5 15.5 6 18" {...strokeProps} /><circle cx="12" cy="12" r="4.5" {...strokeProps} /><circle cx="5" cy="5" r="1.5" {...strokeProps} /><circle cx="19" cy="5" r="1.5" {...strokeProps} /><circle cx="5" cy="19" r="1.5" {...strokeProps} /><circle cx="19" cy="19" r="1.5" {...strokeProps} /></IconFrame>;
 }
 
+export function ContentManagementIcon(props: SidebarIconProps) {
+  return <IconFrame {...props}><rect height="16" rx="2.5" width="18" x="3" y="4" {...strokeProps} /><path d="m10 9 5 3-5 3V9Z" {...strokeProps} /><path d="M6.5 7.5h1M6.5 16.5h11" {...strokeProps} /></IconFrame>;
+}
+
 export function MonthCloseIcon(props: SidebarIconProps) {
   return <IconFrame {...props}><rect height="17" rx="2.5" width="18" x="3" y="4" {...strokeProps} /><path d="M7 2.5v3M17 2.5v3M3 8.5h18m-13.5 5 3 3 6-6" {...strokeProps} /></IconFrame>;
 }

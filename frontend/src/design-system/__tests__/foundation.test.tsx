@@ -8,6 +8,7 @@ import {
   PercentText,
   DateText,
   QuantityText,
+  RatioText,
   StatusBadge,
   KpiCard,
   DataTable,
@@ -130,12 +131,21 @@ describe('design-system foundation', () => {
       expect(resolveStatus('已保存')).toBe('success');
       expect(resolveStatus('已生成快照')).toBe('success');
       expect(resolveStatus('已核算')).toBe('success');
+      expect(resolveStatus('已更新')).toBe('success');
+      expect(resolveStatus('已确认映射')).toBe('success');
+      expect(resolveStatus('手工可用')).toBe('success');
       expect(resolveStatus('月结锁定')).toBe('locked');
       expect(resolveStatus('待锁账')).toBe('pending');
+      expect(resolveStatus('待验证')).toBe('pending');
+      expect(resolveStatus('未配置')).toBe('pending');
       expect(resolveStatus('待发布')).toBe('pending');
       expect(resolveStatus('待维护')).toBe('pending');
       expect(resolveStatus('待校正')).toBe('pending');
       expect(resolveStatus('试销中')).toBe('pending');
+      expect(resolveStatus('部分覆盖')).toBe('warning');
+      expect(resolveStatus('待更新')).toBe('warning');
+      expect(resolveStatus('未匹配')).toBe('warning');
+      expect(resolveStatus('异常')).toBe('danger');
       expect(resolveStatus('已归档')).toBe('archived');
       expect(resolveStatus('unknown')).toBe('disabled');
       expect(warn).toHaveBeenCalledWith('[design-system] Unknown status "unknown", falling back to disabled.');
@@ -153,6 +163,8 @@ describe('design-system foundation', () => {
         <DateText value="2026-05-20T10:12:00+08:00" format="datetime" />
         <DateText range={['2026-01-01', null]} />
         <QuantityText value={4820} unit="件" warn />
+        <RatioText value={2.5} />
+        <RatioText sensitive value={1.5} />
       </div>
     );
 
@@ -162,6 +174,8 @@ describe('design-system foundation', () => {
     expect(screen.getByText('2026-05-20 10:12')).toBeInTheDocument();
     expect(screen.getByText('2026-01-01 ~ 至今')).toBeInTheDocument();
     expect(screen.getByText('4,820 件')).toBeInTheDocument();
+    expect(screen.getByText('2.50×')).toBeInTheDocument();
+    expect(screen.getAllByText('••••')).toHaveLength(1);
   });
 
   it('uses Chinese units when abbreviating money values', () => {

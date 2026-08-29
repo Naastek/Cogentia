@@ -188,7 +188,7 @@ paths:
           required: true
           schema: { type: string, enum: [day, month] }
       responses:
-        '200': { description: Aggregate summary and trend; salesAmountCents is expressed in cents }
+        '200': { description: Complete non-paginated aggregate summary and trend for all warehouses in the date range; coverage lists included warehouses and marks missing/conflicting amounts as partial; salesAmountCents is expressed in cents }
         '401': { description: Invalid, expired, or revoked API key }
         '403': { description: API key lacks sales.metrics.read scope }
         '422': { description: Invalid parameters or a range longer than 366 days }
@@ -271,8 +271,9 @@ paths:
         - name: pageSize
           in: query
           schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+          description: Follow pagination.nextPage while pagination.hasMore is true; the current page alone is not a complete list.
       responses:
-        '200': { description: Posted facts when present; otherwise current outbound quantities and latest imported amounts, with null and "没有配置" for missing amounts }
+        '200': { description: Posted facts when present; otherwise current outbound quantities and latest imported amounts, with null and "没有配置" for missing amounts. Pagination includes totalPages, returned, hasMore, and nextPage. }
         '401': { description: Invalid, expired, or revoked API key }
         '403': { description: API key lacks goods.sales.read scope }
         '422': { description: Invalid dates, range longer than 366 days, or unsupported groupBy }

@@ -12,6 +12,8 @@ export type AccessCapabilityId =
   | 'inventory'
   | 'shops'
   | 'integrations'
+  | 'contentManagement'
+  | 'contentMetrics'
   | 'systemUsers'
   | 'systemRoles'
   | 'audit';
@@ -127,6 +129,24 @@ export const accessCapabilities: AccessCapability[] = [
     levels: ['none', 'read', 'manage'],
     readPermissions: ['api.view'],
     managePermissions: ['api.manage', 'api.salesAmount.field.view', 'api.inventoryValue.field.view']
+  },
+  {
+    id: 'contentManagement',
+    group: '内容管理',
+    label: '内容与同步管理',
+    description: '查看内容、账号与趋势；可操作时允许维护视频标记并管理同步。',
+    levels: ['none', 'read', 'manage'],
+    readPermissions: ['content.view'],
+    managePermissions: ['content.manage', 'content.sync.manage']
+  },
+  {
+    id: 'contentMetrics',
+    group: '内容管理',
+    label: '投流与支付指标',
+    description: '查看投流消耗、归因支付金额、订单数和平台支付 ROI。',
+    levels: ['none', 'read'],
+    readPermissions: ['content.metrics.field.view'],
+    managePermissions: []
   },
   {
     id: 'systemUsers',

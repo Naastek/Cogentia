@@ -34,6 +34,20 @@ function positiveInteger(value: unknown, fallback: number, maximum: number) {
   return Number.isSafeInteger(parsed) && parsed > 0 ? Math.min(parsed, maximum) : fallback;
 }
 
+function pagination(total: number, page: number, pageSize: number, returned: number) {
+  const totalPages = total === 0 ? 0 : Math.ceil(total / pageSize);
+  const hasMore = page < totalPages;
+  return {
+    total,
+    page,
+    pageSize,
+    totalPages,
+    returned,
+    hasMore,
+    nextPage: hasMore ? page + 1 : null
+  };
+}
+
 function parseObject(value: unknown) {
   try {
     const parsed = typeof value === 'string' ? JSON.parse(value) as unknown : value;
@@ -234,27 +248,28 @@ export async function getExternalGoodsSales(db: StagingDatabase, query: Record<s
       goodsId: goodsId || null,
       dataQuality: dynamic.quality,
       rows,
-      pagination: { total: dynamic.rows.length, page, pageSize }
+      pagination: pagination(dynamic.rows.length, page, pageSize, rows.length)
     };
   }
+  const rows = result.rows.map((row) => ({
+    id: row.key,
+    code: row.code ?? null,
+    name: row.label,
+    groupBy,
+    grossQuantity: row.grossQuantity,
+    returnedQuantity: row.returnedQuantity,
+    netQuantity: row.netQuantity,
+    grossSalesCents: row.grossSalesCents,
+    confirmedRefundCents: row.confirmedRefundCents,
+    netSalesCents: row.netSalesCents
+  }));
   return {
     metricBasis: 'formal_posted_sales',
     basisReason: '查询范围内存在正式过账销售，已采用正式过账口径。',
     period: { dateFrom, dateTo },
     groupBy,
     goodsId: goodsId || null,
-    rows: result.rows.map((row) => ({
-      id: row.key,
-      code: row.code ?? null,
-      name: row.label,
-      groupBy,
-      grossQuantity: row.grossQuantity,
-      returnedQuantity: row.returnedQuantity,
-      netQuantity: row.netQuantity,
-      grossSalesCents: row.grossSalesCents,
-      confirmedRefundCents: row.confirmedRefundCents,
-      netSalesCents: row.netSalesCents
-    })),
-    pagination: { total: result.total, page: result.page, pageSize: result.pageSize }
+    rows,
+    pagination: pagination(result.total, result.page, result.pageSize, rows.length)
   };
 }

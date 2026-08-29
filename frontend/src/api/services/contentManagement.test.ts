@@ -1,0 +1,137 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearApiGetCache, configureApiClient } from '../client';
+import { createContentSavedView, getContentAccounts, getContentDashboard, getContentSavedViews, getContentSources, getContentVideo } from './contentManagement';
+
+const originalFetch = globalThis.fetch;
+
+function jsonResponse(data: unknown, meta?: Record<string, unknown>) {
+  return new Response(JSON.stringify({ data, ...(meta ? { meta } : {}) }), {
+    status: 200,
+    headers: { 'content-type': 'application/json' }
+  });
+}
+
+describe('content management API adapter', () => {
+  beforeEach(() => {
+    configureApiClient({ baseUrl: 'http://content.test/api' });
+    clearApiGetCache();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
+    clearApiGetCache();
+  });
+
+  it('computes daily platform-payment ROI and interaction totals without averaging row ROI', async () => {
+    globalThis.fetch = vi.fn(async () => jsonResponse({
+      summary: { videos: 2, playCount: 3000, likeCount: 12, commentCount: 3, shareCount: 2, adSpendCents: 10000, attributedPaymentCents: 25000, paymentRoi: 2.5 },
+      trend: [
+        { date: '2026-08-27', playCount: 1200, adSpendCents: 0, attributedPaymentCents: 8000 },
+        { date: '2026-08-28', playCount: 1800, adSpendCents: 10000, attributedPaymentCents: 17000 },
+        { date: '2026-08-29', playCount: 900, adSpendCents: 5000, attributedPaymentCents: null }
+      ],
+      groupRows: [{ key: 'product:P-1', value: '产品 A', videos: 2, playCount: 3000, likeCount: 12, commentCount: 3, shareCount: 2, adSpendCents: 10000, attributedPaymentCents: 25000, paymentRoi: 2.5 }],
+      freshness: { latestAt: new Date().toISOString() },
+      coverage: { status: 'partial', note: '手动数据覆盖' }
+    })) as typeof fetch;
+
+    const result = await getContentDashboard();
+
+    expect(result.data.summary).toMatchObject({ videoCount: 2, views: 3000, interactions: 17, paymentRoi: 2.5 });
+    expect(result.data.trend.map((point) => point.paymentRoi)).toEqual([null, 1.7, null]);
+    expect(result.data.groupRows[0]).toMatchObject({ key: 'product:P-1', label: '产品 A', interactions: 17, paymentRoi: 2.5 });
+    expect(result.data.freshness?.status).toBe('fresh');
+    expect(result.data.coverage?.[0]?.value).toBe('手动数据覆盖');
+    expect(result.data.coverage?.[0]?.status).toBe('部分覆盖');
+  });
+
+  it('preserves stable field IDs and external source identity for drawer edits and detail drill-down', async () => {
+    globalThis.fetch = vi.fn(async () => jsonResponse({
+      video: {
+        id: 'CV-1', title: '本地验收视频', accountId: 'CA-1', accountName: '官方账号', creatorId: 'CR-1', creatorName: '达人甲', ownershipType: 'douyin_miniprogram', productId: 'P-1', productName: '产品 A', reviewStatus: 'reviewed', promotionStatus: 'promoting', ownerName: '内容负责人', note: '下周复盘', sourceKinds: ['manual', 'douyin_open'], identityStatus: 'confirmed', freshnessAt: new Date().toISOString(), playCount: 1200, adSpendCents: 10000, attributedPaymentCents: 25000, paymentRoi: 2.5
+      },
+      scenes: [{ id: 'SCENE-1', name: '新品冷启动' }],
+      labels: [{ id: 'LABEL-1', name: '爆款候选' }],
+      identities: [{ source: 'douyin_open', externalVideoId: '735000000001' }],
+      trend: [
+        { date: '2026-08-28', playCount: 1200, adSpendCents: 10000, attributedPaymentCents: 25000 },
+        { date: '2026-08-29', playCount: 900, adSpendCents: 5000, attributedPaymentCents: null }
+      ]
+    })) as typeof fetch;
+
+    const result = await getContentVideo('CV-1');
+
+    expect(result.data).toMatchObject({ creatorId: 'CR-1', ownership: 'douyin_miniprogram', promotionSceneIds: ['SCENE-1'], labelIds: ['LABEL-1'], ownerName: '内容负责人', reviewStatus: 'reviewed', promotionStatus: 'promoting', note: '下周复盘' });
+    expect(result.data.identities).toEqual([{ source: 'douyin_open', externalId: '735000000001', status: '' }]);
+    expect(result.data.trend?.map((point) => point.paymentRoi)).toEqual([2.5, null]);
+  });
+
+  it('maps complete dashboard coverage to a truthful business status', async () => {
+    globalThis.fetch = vi.fn(async () => jsonResponse({
+      summary: {},
+      trend: [],
+      groupRows: [],
+      freshness: {},
+      coverage: { status: 'complete' }
+    })) as typeof fetch;
+
+    const result = await getContentDashboard('?coverage-case=complete');
+
+    expect(result.data.coverage?.[0]).toMatchObject({ value: '数据覆盖完整', status: '完整覆盖' });
+  });
+
+  it('normalizes operational accounts and both influencer types into one directory', async () => {
+    globalThis.fetch = vi.fn(async () => jsonResponse({
+      rows: [{ id: 'CA-1', platform: 'douyin', accountName: '馥植官方号', accountHandle: 'fuzhi', status: 'active', groups: ['自营矩阵'], videoCount: 3, freshnessAt: '2026-08-28T10:00:00Z' }],
+      creators: [
+        { id: 'CR-1', creatorName: '联盟达人', creatorHandle: 'creator-a', creatorType: 'selected_alliance', status: 'active', videoCount: 2 },
+        { id: 'CR-2', creatorName: '小程序达人', creatorType: 'douyin_miniprogram', status: 'active', videoCount: 1 }
+      ]
+    })) as typeof fetch;
+
+    const result = await getContentAccounts();
+
+    expect(result.data.accounts[0]).toMatchObject({ sourceId: 'CA-1', entityKind: 'account', name: '馥植官方号', groups: ['自营矩阵'], videoCount: 3 });
+    expect(result.data.creators).toEqual([
+      expect.objectContaining({ id: 'creator:CR-1', sourceId: 'CR-1', entityKind: 'creator', type: 'selected_alliance', videoCount: 2 }),
+      expect.objectContaining({ id: 'creator:CR-2', sourceId: 'CR-2', entityKind: 'creator', type: 'douyin_miniprogram', videoCount: 1 })
+    ]);
+  });
+
+  it('keeps the submitted saved-view config when the write response omits it', async () => {
+    globalThis.fetch = vi.fn(async () => jsonResponse({ id: 'VIEW-1', name: '近 30 天自营内容' })) as typeof fetch;
+
+    const config = { filters: { ownerships: ['self_operated'] }, groupBy: 'product' };
+    const result = await createContentSavedView({ name: '近 30 天自营内容', viewKind: 'videos', config });
+
+    expect(result.data).toEqual({ id: 'VIEW-1', name: '近 30 天自营内容', config });
+  });
+
+  it('parses PostgreSQL JSON text when loading a saved view', async () => {
+    globalThis.fetch = vi.fn(async () => jsonResponse({ rows: [{
+      id: 'VIEW-2',
+      name: '薯条账号',
+      config: JSON.stringify({ filters: { accountIds: ['ACCOUNT-2'] }, groupBy: 'account' })
+    }] })) as typeof fetch;
+
+    const result = await getContentSavedViews();
+
+    expect(result.data[0]?.config).toEqual({ filters: { accountIds: ['ACCOUNT-2'] }, groupBy: 'account' });
+  });
+
+  it('renders every known source coverage code as business-facing Chinese and preserves stale freshness', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-08-28T12:00:00Z'));
+    globalThis.fetch = vi.fn(async () => jsonResponse([
+      { key: 'manual', label: '手工录入／导入', status: 'available', capability: '本地补录', coverage: 'manual_only', freshnessAt: '2026-08-25T08:00:00Z' },
+      { key: 'douyin_open', label: '抖音开放平台', status: 'not_configured', capability: '自营视频', coverage: 'not_configured' }
+    ])) as typeof fetch;
+
+    const result = await getContentSources();
+
+    expect(result.data.map((source) => source.coverage)).toEqual(['仅手工录入数据', '尚未配置数据源']);
+    expect(result.data.map((source) => source.freshness.status)).toEqual(['stale', 'unavailable']);
+  });
+});

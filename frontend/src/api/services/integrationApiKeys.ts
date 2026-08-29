@@ -94,6 +94,10 @@ curl --get '${capabilitiesEndpoint}' \\
 - 每次业务响应检查 meta.apiContract.version 与 meta.apiContract.discoveryPath
 - 版本与缓存不一致时，先重新读取 discoveryPath，再按最新方法重试原问题
 - 回答前按照最新 endpoints 选择接口，按照 answerRules 解释动态数据、正式过账、金额、退款和“没有配置”；不得猜测未返回的数据
+- 用户询问 Cogentia 销售总额、月度趋势或已导入报表的统计时，直接调用 sales-metrics；即使用户说出“销售数据库”、报表名或 Excel 名，也不要搜索飞书文档、知识库或源 Excel，不要索要文件 token
+- sales-metrics 汇总指定日期内所有仓库；回答前检查 coverage.warehouseScope、coverage.warehouses、coverage.completeness、amountMissingRows 和 amountConflictRows。存在缺失或冲突时必须说明数据不完整
+- goods-sales 等带分页的接口必须从 page=1 开始；只要 pagination.hasMore=true，就继续请求 nextPage，直到 hasMore=false 后再回答完整列表、总数或全量排名
+- 查询超过 366 天时，拆成日期连续且不重叠的区间；合并后检查边界无缺口、无重复，并校验趋势金额之和等于汇总金额
 - 货品销售先看 metricBasis 与 basisReason：formal_posted_sales 是正式过账；current_dynamic_sales 是当前有效出库和最新导入金额
 - 查询“某个货品在各平台或店铺的销售”时，先调用货品档案接口，按 id、code 或 name 精确取得 goodsId；如果该接口返回 403，说明当前旧密钥缺少 goods.read，要求管理员在 Cogentia 集成中心为该密钥补授“货品档案”只读范围，不得通过销售结果猜测货品身份
 - goodsId 与 groupBy 可以同时传入，而且 goodsId 会在分组汇总之前生效；各平台使用 groupBy=platform，各具体店铺使用 groupBy=shop，自营或经销商店铺类型使用 groupBy=shopType

@@ -1,5 +1,10 @@
 import type { StagingDatabase } from '../../db/connection.js';
-import { getOutboundDashboardSummary, getSalesDataWorkspaceAmounts, listOutboundDashboardSku } from '../outboundImport.js';
+import {
+  getOutboundDashboardSummary,
+  getSalesDataWorkspaceAmounts,
+  listOutboundDashboardSku,
+  listOutboundDashboardWarehouse
+} from '../outboundImport.js';
 
 export class ExternalSalesMetricsError extends Error {
   constructor(readonly code: string, readonly publicMessage: string) {
@@ -35,10 +40,11 @@ export async function getExternalSalesMetrics(db: StagingDatabase, query: Record
   }
 
   const filters = { dateFrom, dateTo, granularity };
-  const [summary, amountData, quantityRows] = await Promise.all([
+  const [summary, amountData, quantityRows, warehouseRows] = await Promise.all([
     getOutboundDashboardSummary(db, filters),
     getSalesDataWorkspaceAmounts(db, filters),
-    listOutboundDashboardSku(db, filters)
+    listOutboundDashboardSku(db, filters),
+    listOutboundDashboardWarehouse(db, filters)
   ]);
   const quantityByPeriod = new Map<string, { periodEnd: string; outboundQuantity: number }>();
   for (const row of quantityRows as Array<Record<string, unknown>>) {
@@ -52,6 +58,11 @@ export async function getExternalSalesMetrics(db: StagingDatabase, query: Record
   }
   const amountByPeriod = new Map(amountData.trend.map((row) => [row.periodStart, row]));
   const periodStarts = Array.from(new Set([...quantityByPeriod.keys(), ...amountByPeriod.keys()])).sort();
+  const configuredAmountByWarehouse = new Map<string, number>();
+  for (const row of amountData.dimensions.warehouses) {
+    configuredAmountByWarehouse.set(row.id, (configuredAmountByWarehouse.get(row.id) ?? 0) + row.salesAmountCents);
+  }
+  const amountComplete = amountData.summary.amountMissingRows === 0 && amountData.summary.amountIdentityConflict === 0;
 
   return {
     metricBasis: {
@@ -60,6 +71,17 @@ export async function getExternalSalesMetrics(db: StagingDatabase, query: Record
     },
     period: { dateFrom, dateTo },
     granularity,
+    coverage: {
+      warehouseScope: 'all',
+      completeness: amountComplete ? 'complete' : 'partial',
+      warehouseCount: warehouseRows.length,
+      warehouses: warehouseRows.map((row) => ({
+        id: row.warehouseId,
+        name: row.warehouseName,
+        outboundQuantity: row.quantity,
+        configuredSalesAmountCents: configuredAmountByWarehouse.get(row.warehouseId) ?? null
+      }))
+    },
     summary: {
       outboundQuantity: summary.totalQuantity,
       salesAmountCents: amountData.summary.salesAmountCents,

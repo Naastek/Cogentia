@@ -9,6 +9,7 @@ export * from './Panel';
 export * from './PercentText';
 export * from './DateText';
 export * from './QuantityText';
+export * from './RatioText';
 export * from './SegmentedControl';
 export * from './Select';
 export * from './StatusBadge';

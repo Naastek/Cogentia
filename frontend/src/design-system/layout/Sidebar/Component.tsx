@@ -33,6 +33,7 @@ import {
   PerformanceIcon,
   ProductIcon,
   ProfitIcon,
+  ContentManagementIcon,
   SalesOperationsIcon,
   SourcesIcon,
   SystemManagementIcon,
@@ -50,6 +51,7 @@ const centerIcons = {
   inventory: InventoryFulfillmentIcon,
   performance: PerformanceIcon,
   profit: ProfitIcon,
+  content: ContentManagementIcon,
   integration: IntegrationIcon,
   'month-close': MonthCloseIcon,
   system: SystemManagementIcon

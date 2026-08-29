@@ -49,6 +49,22 @@ describe('page permission suppression map', () => {
             'api.inventoryValue.field.view'
         ]);
     });
+    it('maps the independent content management center to its preview pages', () => {
+        expect(pagePermissionMap['content.view']).toEqual([
+            'content.content-overview',
+            'content.content-groups',
+            'content.content-videos',
+            'content.content-roi',
+            'content.content-accounts',
+            'content.content-sources'
+        ]);
+        expect(effectivePermissionsForPages(['content.view', 'content.metrics.field.view'], ['content.content-overview'])).toEqual([
+            'content.view',
+            'content.metrics.field.view'
+        ]);
+        expect(resolveAuditActionPage('content.video.updated')).toEqual({ pageKey: 'content.content-videos', fallbackLabel: '内容管理·视频数据' });
+        expect(resolveAuditActionPage('content.account-group.updated')).toEqual({ pageKey: 'content.content-accounts', fallbackLabel: '内容管理·账号与达人' });
+    });
     it('registers sales data, exception, and refund pages with separate read and write permissions', () => {
         expect(pagePermissionMap['salesData.view']).toEqual([
             'sales.sales-data-import',

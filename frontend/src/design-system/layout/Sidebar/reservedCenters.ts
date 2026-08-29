@@ -67,7 +67,7 @@ export const reservedCenters: NavCenter[] = [
     label: zhCN.nav.inventory,
     description: '查看分仓库存、维护库存快照并处理库存预警',
     developmentStage: '1.0',
-    developmentOrder: 5,
+    developmentOrder: 6,
     pages: [{ id: 'inventory', label: zhCN.nav.inventory, href: '/inventory', permission: 'inventory.view', releaseStatus: 'released' }]
   },
   {
@@ -75,9 +75,25 @@ export const reservedCenters: NavCenter[] = [
     label: zhCN.nav.monthClose,
     description: '执行月结锁定、差异校正和回溯检查',
     developmentStage: '1.0',
-    developmentOrder: 6,
+    developmentOrder: 7,
     permission: 'monthClose.view',
     pages: [{ id: 'month-close', label: zhCN.nav.monthClose, href: '/month-close', permission: 'monthClose.view', releaseStatus: 'reserved' }]
+  },
+  {
+    id: 'content',
+    label: zhCN.nav.contentManagement,
+    description: '以统一视频管理自营和达人内容，并汇总内容、投流及支付回报数据',
+    developmentStage: '1.0',
+    developmentOrder: 5,
+    permission: 'content.view',
+    pages: [
+      { id: 'content-overview', label: zhCN.nav.contentOverview, href: '/content', permission: 'content.view', releaseStatus: 'preview' },
+      { id: 'content-groups', label: zhCN.nav.contentGroups, href: '/content/groups', permission: 'content.view', releaseStatus: 'preview' },
+      { id: 'content-videos', label: zhCN.nav.contentVideos, href: '/content/videos', permission: 'content.view', releaseStatus: 'preview' },
+      { id: 'content-roi', label: zhCN.nav.contentRoi, href: '/content/roi', permission: 'content.view', releaseStatus: 'preview' },
+      { id: 'content-accounts', label: zhCN.nav.contentAccounts, href: '/content/accounts', permission: 'content.view', releaseStatus: 'preview' },
+      { id: 'content-sources', label: zhCN.nav.contentSources, href: '/content/sources', permission: 'content.view', releaseStatus: 'preview' }
+    ]
   },
   {
     id: 'integration',
@@ -98,7 +114,7 @@ export const reservedCenters: NavCenter[] = [
     label: zhCN.nav.systemAdmin,
     description: '管理用户、角色、权限、日志和备份',
     developmentStage: '1.0',
-    developmentOrder: 7,
+    developmentOrder: 9,
     pages: [
       { id: 'users', label: zhCN.nav.userList, href: '/system/users', permission: 'system.view', releaseStatus: 'released' },
       { id: 'system-roles', label: zhCN.nav.roles, href: '/system/roles', permission: 'system.view', releaseStatus: 'released' },

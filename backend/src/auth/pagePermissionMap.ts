@@ -1,4 +1,8 @@
 export const pagePermissionMap = {
+  'content.view': ['content.content-overview', 'content.content-groups', 'content.content-videos', 'content.content-roi', 'content.content-accounts', 'content.content-sources'],
+  'content.manage': ['content.content-videos', 'content.content-accounts'],
+  'content.metrics.field.view': ['content.content-overview', 'content.content-groups', 'content.content-videos', 'content.content-roi'],
+  'content.sync.manage': ['content.content-sources'],
   'api.view': ['integration.ai-data-analysis', 'integration.external-api', 'integration.integration-import-templates', 'integration.integration-export-logs'],
   'api.manage': ['integration.ai-data-analysis', 'integration.external-api'],
   'api.salesAmount.field.view': ['integration.ai-data-analysis', 'integration.external-api'],
@@ -94,6 +98,22 @@ export type PermissionMetadata = {
 };
 
 export const permissionMetadata = {
+  'content.view': {
+    label: '内容管理查看',
+    description: '查看内容总览、账号、达人、视频多维表、数据源状态和非敏感内容指标。'
+  },
+  'content.manage': {
+    label: '内容管理维护',
+    description: '维护视频的单一产品关联、推广场景、数据标签、审核状态和备注。'
+  },
+  'content.metrics.field.view': {
+    label: '内容投流与支付指标查看',
+    description: '查看投流消耗、归因支付金额、订单数和平台支付 ROI；缺少时这些字段脱敏。'
+  },
+  'content.sync.manage': {
+    label: '内容数据同步管理',
+    description: '查看和管理内容数据源的同步任务；未配置的外部数据源不会被视为已接入。'
+  },
   'product.view': {
     label: '产品资料查看',
     description: '查看产品基础、成本、价格、单位与库存绑定资料。'
@@ -342,6 +362,9 @@ export const permissionDependencies = {
   'monthClose.lock': ['monthClose.view'],
   'performance.edit': ['performance.view'],
   'commission.preview': ['performance.view'],
+  'content.manage': ['content.view'],
+  'content.metrics.field.view': ['content.view'],
+  'content.sync.manage': ['content.view'],
   'user.manage': ['system.view'],
   'role.manage': ['system.view'],
   'api.manage': ['api.view', 'api.salesAmount.field.view', 'api.inventoryValue.field.view'],
@@ -447,6 +470,11 @@ export const auditActionPageMappings: readonly AuditActionPageMapping[] = [
   { prefix: '保存平台接入草稿', pageKey: 'integration.integration-connectors', fallbackLabel: '平台连接中心' },
   { prefix: '保存平台授权凭证', pageKey: 'integration.integration-connectors', fallbackLabel: '平台连接中心' },
   { prefix: '更新平台人工授权步骤', pageKey: 'integration.integration-connectors', fallbackLabel: '平台连接中心' },
+  { prefix: 'content.video.', pageKey: 'content.content-videos', fallbackLabel: '内容管理·视频数据' },
+  { prefix: 'content.account-group.', pageKey: 'content.content-accounts', fallbackLabel: '内容管理·账号与达人' },
+  { prefix: 'content.promotion-scene.', pageKey: 'content.content-videos', fallbackLabel: '内容管理·视频数据' },
+  { prefix: 'content.label.', pageKey: 'content.content-videos', fallbackLabel: '内容管理·视频数据' },
+  { prefix: 'content.saved-view.', pageKey: 'content.content-videos', fallbackLabel: '内容管理·视频数据' },
   { prefix: '预览销售导入', fallbackLabel: '销售入账(未开放页面)' },
   { prefix: '检查销售导入文件', fallbackLabel: '销售入账(未开放页面)' },
   { prefix: '保存销售导入记录', fallbackLabel: '销售入账(未开放页面)' },

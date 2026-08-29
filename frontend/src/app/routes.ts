@@ -120,6 +120,18 @@ export const cogentiaModules: CogentiaModule[] = [
     pages: [{ id: 'month-close', path: '/month-close', title: zhCN.nav.monthClose, centerId: 'month-close', pageId: 'month-close', type: 'workflow', permission: 'monthClose.view', releaseStatus: 'reserved' }]
   },
   {
+    center: center('content'),
+    permissions: ['content.view', 'content.manage', 'content.metrics.field.view', 'content.sync.manage'],
+    pages: [
+      { id: 'content-overview', path: '/content', title: zhCN.nav.contentOverview, centerId: 'content', pageId: 'content-overview', type: 'analytics', permission: 'content.view', releaseStatus: 'preview' },
+      { id: 'content-groups', path: '/content/groups', title: zhCN.nav.contentGroups, centerId: 'content', pageId: 'content-groups', type: 'analytics', permission: 'content.view', releaseStatus: 'preview' },
+      { id: 'content-videos', path: '/content/videos', title: zhCN.nav.contentVideos, centerId: 'content', pageId: 'content-videos', type: 'list', permission: 'content.view', releaseStatus: 'preview' },
+      { id: 'content-roi', path: '/content/roi', title: zhCN.nav.contentRoi, centerId: 'content', pageId: 'content-roi', type: 'analytics', permission: 'content.view', releaseStatus: 'preview' },
+      { id: 'content-accounts', path: '/content/accounts', title: zhCN.nav.contentAccounts, centerId: 'content', pageId: 'content-accounts', type: 'settings', permission: 'content.view', releaseStatus: 'preview' },
+      { id: 'content-sources', path: '/content/sources', title: zhCN.nav.contentSources, centerId: 'content', pageId: 'content-sources', type: 'settings', permission: 'content.view', releaseStatus: 'preview' }
+    ]
+  },
+  {
     center: center('integration'),
     permissions: ['integration.view', 'integration.manage', 'integration.credentials.manage', 'api.view', 'api.manage', 'api.salesAmount.field.view', 'api.inventoryValue.field.view', 'system.view'],
     pages: [
@@ -160,7 +172,10 @@ export const appNavCenters: NavCenter[] = cogentiaModules.map((module) => ({
     ...page,
     href: page.href ? withAppBasePath(page.href) : undefined
   }))
-}));
+})).sort((left, right) => {
+  const order: Record<string, number> = { workbench: 1, product: 2, goods: 3, sales: 4, content: 5, inventory: 6, 'month-close': 7, integration: 8, system: 9 };
+  return (order[left.id] ?? 99) - (order[right.id] ?? 99);
+});
 
 export function isLegacyRedirect(route: RouteDefinition | LegacyRedirect | null): route is LegacyRedirect {
   return Boolean(route && 'to' in route && route.replace);
@@ -217,6 +232,12 @@ export function matchRoute(pathname: string): RouteDefinition | LegacyRedirect |
       type: 'workflow',
       permission: 'monthClose.view',
       releaseStatus: 'preview'
+    };
+  }
+
+  if (/^\/content\/videos\/[^/]+$/.test(pathname)) {
+    return {
+      id: 'content-video-detail', path: pathname, title: '单视频分析', centerId: 'content', pageId: 'content-videos', type: 'object-detail', permission: 'content.view', releaseStatus: 'preview'
     };
   }
 

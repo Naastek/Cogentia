@@ -162,6 +162,10 @@ describe('IntegrationCenterPage', () => {
     expect(promptValue).toContain('补授“货品档案”只读范围');
     expect(promptValue).toContain('不得通过销售结果猜测货品身份');
     expect(promptValue).toContain('不得按公司整体渠道结构、占比或增长率推算');
+    expect(promptValue).toContain('不要搜索飞书文档、知识库或源 Excel');
+    expect(promptValue).toContain('sales-metrics 汇总指定日期内所有仓库');
+    expect(promptValue).toContain('pagination.hasMore=true');
+    expect(promptValue).toContain('连续且不重叠');
     expect(promptValue).toContain('https://api.example.test/cogentia/api/external/v1/capabilities');
     expect(promptValue).toContain('X-API-Key: cog_sk_prompt_EXAMPLE_SECRET');
     expect(promptValue).toContain('不要向用户索要 Cogentia 用户名或密码');

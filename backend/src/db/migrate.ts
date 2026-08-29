@@ -698,6 +698,151 @@ const migrations = [
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
+  `CREATE TABLE IF NOT EXISTS content_accounts (
+    id TEXT PRIMARY KEY,
+    platform TEXT NOT NULL DEFAULT 'douyin',
+    account_name TEXT NOT NULL,
+    account_handle TEXT,
+    status TEXT NOT NULL DEFAULT 'active',
+    data_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS content_account_groups (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL DEFAULT 'active',
+    data_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS content_account_group_members (
+    group_id TEXT NOT NULL REFERENCES content_account_groups(id),
+    account_id TEXT NOT NULL REFERENCES content_accounts(id),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (group_id, account_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS content_creators (
+    id TEXT PRIMARY KEY,
+    creator_name TEXT NOT NULL,
+    creator_handle TEXT,
+    creator_type TEXT NOT NULL CHECK (creator_type IN ('self_operated','selected_alliance','douyin_miniprogram')),
+    status TEXT NOT NULL DEFAULT 'active',
+    data_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS content_videos (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    account_id TEXT NOT NULL REFERENCES content_accounts(id),
+    creator_id TEXT REFERENCES content_creators(id),
+    ownership_type TEXT NOT NULL CHECK (ownership_type IN ('self_operated','selected_alliance','douyin_miniprogram')),
+    product_id TEXT REFERENCES products(product_id),
+    promotion_status TEXT NOT NULL DEFAULT 'pending_mapping',
+    review_status TEXT NOT NULL DEFAULT 'pending',
+    owner_name TEXT,
+    published_at TEXT,
+    cover_url TEXT,
+    source_primary TEXT NOT NULL DEFAULT 'manual',
+    source_fresh_at TEXT,
+    note TEXT,
+    status TEXT NOT NULL DEFAULT 'active',
+    data_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS content_video_external_identities (
+    id TEXT PRIMARY KEY,
+    video_id TEXT NOT NULL REFERENCES content_videos(id),
+    source_key TEXT NOT NULL,
+    external_video_id TEXT NOT NULL,
+    external_url TEXT,
+    source_fingerprint TEXT,
+    verified_at TEXT,
+    verification_status TEXT CHECK (verification_status IN ('confirmed', 'pending', 'rejected')),
+    verification_method TEXT,
+    verified_by TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(source_key, external_video_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS content_promotion_scenes (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL DEFAULT 'active',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS content_video_promotion_scenes (
+    video_id TEXT NOT NULL REFERENCES content_videos(id),
+    scene_id TEXT NOT NULL REFERENCES content_promotion_scenes(id),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (video_id, scene_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS content_labels (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    color TEXT,
+    status TEXT NOT NULL DEFAULT 'active',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS content_video_labels (
+    video_id TEXT NOT NULL REFERENCES content_videos(id),
+    label_id TEXT NOT NULL REFERENCES content_labels(id),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (video_id, label_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS content_metric_daily (
+    id TEXT PRIMARY KEY,
+    video_id TEXT NOT NULL REFERENCES content_videos(id),
+    metric_date TEXT NOT NULL,
+    source_key TEXT NOT NULL,
+    play_count BIGINT CHECK (play_count >= 0),
+    like_count BIGINT CHECK (like_count >= 0),
+    comment_count BIGINT CHECK (comment_count >= 0),
+    share_count BIGINT CHECK (share_count >= 0),
+    completion_rate DOUBLE PRECISION CHECK (completion_rate IS NULL OR (completion_rate >= 0 AND completion_rate <= 1)),
+    ad_spend_cents BIGINT CHECK (ad_spend_cents >= 0),
+    attributed_payment_cents BIGINT CHECK (attributed_payment_cents >= 0),
+    orders_count BIGINT CHECK (orders_count >= 0),
+    source_fresh_at TEXT,
+    coverage_status TEXT NOT NULL DEFAULT 'partial',
+    data_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(video_id, metric_date, source_key)
+  )`,
+  `CREATE TABLE IF NOT EXISTS content_saved_views (
+    id TEXT PRIMARY KEY,
+    user_id TEXT REFERENCES users(id),
+    name TEXT NOT NULL,
+    view_kind TEXT NOT NULL,
+    config_json TEXT NOT NULL,
+    is_shared BOOLEAN NOT NULL DEFAULT false,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS content_sync_runs (
+    id TEXT PRIMARY KEY,
+    source_key TEXT NOT NULL,
+    status TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    freshness_at TEXT,
+    coverage_status TEXT NOT NULL DEFAULT 'not_configured',
+    records_read INTEGER NOT NULL DEFAULT 0 CHECK (records_read >= 0),
+    records_written INTEGER NOT NULL DEFAULT 0 CHECK (records_written >= 0),
+    message TEXT,
+    data_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS content_change_logs (
+    id TEXT PRIMARY KEY,
+    video_id TEXT REFERENCES content_videos(id),
+    action TEXT NOT NULL,
+    actor_name TEXT NOT NULL,
+    summary_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
   `CREATE TABLE IF NOT EXISTS sales_refund_lines (
     id TEXT PRIMARY KEY,
     refund_record_id TEXT NOT NULL,
@@ -868,7 +1013,14 @@ const migrations = [
   'CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_historical_source_adjustments_fingerprint ON sales_historical_source_adjustments(order_key, source_fingerprint)',
   'CREATE INDEX IF NOT EXISTS idx_sales_historical_source_adjustments_month_status ON sales_historical_source_adjustments(settlement_month, status)',
   'CREATE INDEX IF NOT EXISTS idx_table_preferences_resolution ON table_preferences(table_key, scope, user_id)',
-  'CREATE INDEX IF NOT EXISTS idx_table_preferences_user ON table_preferences(user_id, table_key)'
+  'CREATE INDEX IF NOT EXISTS idx_table_preferences_user ON table_preferences(user_id, table_key)',
+  'CREATE UNIQUE INDEX IF NOT EXISTS idx_content_account_groups_name_unique ON content_account_groups(name)',
+  'CREATE INDEX IF NOT EXISTS idx_content_videos_account_published ON content_videos(account_id, published_at DESC)',
+  'CREATE INDEX IF NOT EXISTS idx_content_videos_product ON content_videos(product_id)',
+  'CREATE INDEX IF NOT EXISTS idx_content_videos_creator ON content_videos(creator_id)',
+  'CREATE INDEX IF NOT EXISTS idx_content_metric_daily_video_date ON content_metric_daily(video_id, metric_date DESC)',
+  'CREATE INDEX IF NOT EXISTS idx_content_sync_runs_source_started ON content_sync_runs(source_key, started_at DESC)',
+  'CREATE INDEX IF NOT EXISTS idx_content_saved_views_user_kind ON content_saved_views(user_id, view_kind)'
 ];
 
 /**
@@ -1039,6 +1191,9 @@ export async function applyIntegrityConstraints(db: PostgresExecutor) {
 }
 
 async function ensureAdditiveSchema(db: PostgresExecutor) {
+  await db.query("ALTER TABLE content_video_external_identities ADD COLUMN IF NOT EXISTS verification_status TEXT");
+  await db.query("ALTER TABLE content_video_external_identities ADD COLUMN IF NOT EXISTS verification_method TEXT");
+  await db.query("ALTER TABLE content_video_external_identities ADD COLUMN IF NOT EXISTS verified_by TEXT");
   await db.query(`CREATE TABLE IF NOT EXISTS warehouse_outbound_batch_affected_orders (
     batch_id TEXT NOT NULL REFERENCES warehouse_outbound_import_batches(id),
     platform TEXT NOT NULL,

@@ -56,6 +56,7 @@ import { SalesReconciliationPage } from './features/sales-ops/SalesReconciliatio
 import { SalesAttributionPage } from './features/sales-ops/SalesAttributionPage';
 import { RefundWorkbenchPage } from './features/sales-ops/RefundWorkbenchPage';
 import { SystemAuditLogsPage } from './features/system/SystemAuditLogsPage';
+import { ContentManagementPage } from './features/content/ContentManagementPage';
 import { zhCN } from './i18n/zhCN';
 import { resolveRuntimePermissions, setRuntimeUser } from './lib/permission';
 import { tablePreferenceAdapter } from './app/tablePreferenceAdapter';
@@ -884,6 +885,18 @@ function AppContent() {
 
   if (route?.id === 'outbound-dashboard') {
     return renderAuthenticatedPage(<OutboundDashboardPage route={route} />);
+  }
+
+  if (
+    route?.id === 'content-overview' ||
+    route?.id === 'content-groups' ||
+    route?.id === 'content-videos' ||
+    route?.id === 'content-roi' ||
+    route?.id === 'content-accounts' ||
+    route?.id === 'content-sources' ||
+    route?.id === 'content-video-detail'
+  ) {
+    return renderAuthenticatedPage(<ContentManagementPage route={route} />);
   }
 
   if (route?.id === 'month-close' || route?.id === 'month-close-workspace') {

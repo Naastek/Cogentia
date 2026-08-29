@@ -86,6 +86,17 @@ describe('business access profile', () => {
     });
   });
 
+  it('keeps sensitive content metrics independent from ordinary content access', () => {
+    const result = applyAccessProfile([], { contentManagement: 'read', contentMetrics: 'none' });
+
+    expect(result.permissions).toContain('content.view');
+    expect(result.permissions).not.toContain('content.metrics.field.view');
+    expect(deriveAccessProfile(['content.view', 'content.metrics.field.view'])).toMatchObject({
+      contentManagement: 'read',
+      contentMetrics: 'read'
+    });
+  });
+
   it('keeps the matrix limited to released business capabilities', () => {
     expect(accessCapabilities.map((capability) => capability.id)).toEqual([
       'dashboard',
@@ -99,6 +110,8 @@ describe('business access profile', () => {
       'inventory',
       'shops',
       'integrations',
+      'contentManagement',
+      'contentMetrics',
       'systemUsers',
       'systemRoles',
       'audit'

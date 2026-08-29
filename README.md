@@ -5,7 +5,7 @@
 模块开放状态（1.0 进行中，权威状态见 `frontend/src/app/routes.ts`）：
 
 - **已发布**：工作台、产品、货品、销售运营读取与工作流、库存履约、平台连接配置、账户/用户/角色/操作日志。产品、货品、成本、价格等包含真实业务数据。
-- **预览/保留**：利润、业绩、月结、API Key、导入模板等。部分后端读取和试算已经可用，但未来阶段写接口仍由能力开关关闭，不能按“页面存在”判断正式开放。
+- **预览/保留**：内容管理、利润、业绩、月结、API Key、导入模板等。部分后端读取和试算已经可用，但正式数据接入或未来阶段写接口仍未开放，不能按“页面存在”判断正式开放。
 
 当前模块分层、依赖方向和运行边界见 [docs/architecture.md](docs/architecture.md)；强制安全规则见 [AGENTS.md](AGENTS.md)。
 
@@ -99,6 +99,8 @@ npm run db:bootstrap-admin -- \
 后台维护或受控导入。
 
 既有数据库启用平台连接中心时，不依赖 seed 覆盖角色。先运行 `bash scripts/grant-integration-roles.sh` 只读预演；完成并验证 `pg_dump -Fc` 备份后，再显式运行 `CONFIRM_INTEGRATION_PERMISSION_GRANT=YES VERIFIED_POSTGRES_BACKUP=/absolute/path/to/verified.dump bash scripts/grant-integration-roles.sh --apply`。包装脚本会解析部署 env、复核备份，并在后端容器内执行维护命令。它只为 `ecommerce_manager` 补齐查看/配置权限、为 `system_admin` 补齐查看/配置/凭据管理权限，并写入审计日志。
+
+既有数据库验收内容管理预览版也不依赖 seed 覆盖角色。先运行 `bash scripts/grant-content-roles.sh` 只读预演；完成并验证 `pg_dump -Fc` 备份后，再显式运行 `CONFIRM_CONTENT_PERMISSION_GRANT=YES VERIFIED_POSTGRES_BACKUP=/absolute/path/to/verified.dump bash scripts/grant-content-roles.sh --apply`。该操作只为 `ecommerce_manager`、`marketing_manager`、`system_admin` 补齐内容查看、维护、同步与敏感指标权限，为 `supervisor` 补齐查看与敏感指标权限，并在保留现有权限和页面限制的前提下写入审计日志。
 
 ## 检查
 
@@ -272,6 +274,8 @@ bash scripts/staging-up.sh
 - `/sales/data-import`
 - `/integration/api-keys`
 - `/integration/import-templates`
+- `/content`、`/content/groups`、`/content/videos`、`/content/videos/:videoId`
+- `/content/roi`、`/content/accounts`、`/content/sources`
 
 平台连接中心 `/integration/connectors` 当前为 `reserved`，不进入业务导航。
 
@@ -287,6 +291,11 @@ bash scripts/staging-up.sh
   服务端配置草稿和加密凭据继续保留，不删除、不回显。销售额和销量的正式口径继续以
   已确认的仓库出库数据为准。后续重新启动平台接入时，可在现有七个平台接入档案、
   可中断续接草稿和版本化加密凭据基础上继续实施真实同步 Adapter。
+- 内容管理预览版已提供统一视频、账号/达人、业务标签、趋势和平台支付 ROI 的业务工作台；
+  正式平台适配器和生产可用的手工导入通道均未开放，因此导航保持预览状态，外部与手工
+  来源只显示“未配置/待验证”。本地验收数据只能由显式 fixture 写入且标记为手动来源。
+  完整口径和接入边界见
+  [docs/content-management.md](docs/content-management.md)。
 - 连接凭据只通过独立权限和 `INTEGRATION_CREDENTIALS_KEY` 加密保存，绝不回显；`.env` 不应提交。
 - 产品中心与货品中心已作为正式系统使用：产品承载成本/价格/单位/库存绑定，货品承载货品编号及组成产品；底层旧销售单元命名仍在兼容期，必须按 [CLAUDE.md](CLAUDE.md) 的“正式使用须知”执行备份与数据保护。
 - 利润、业绩和月结读取页面已经发布；其中受控写操作仍由 `ENABLE_FUTURE_WRITE_APIS=false` 默认封口。正式开放这些写能力前必须完成口径确认、端到端 UAT、恢复演练和发布决策（见 [CLAUDE.md](CLAUDE.md)“财务写能力正式开放前必做”）。
@@ -298,6 +307,7 @@ bash scripts/staging-up.sh
 - [docs/development-standards.md](docs/development-standards.md)：日常开发、评审、验收与发布的统一执行入口。
 - [CLAUDE.md](CLAUDE.md)：长期背景、已知边界和开放前清单。
 - [docs/architecture.md](docs/architecture.md)：当前模块、依赖方向和 Adapter seam。
+- [docs/content-management.md](docs/content-management.md)：内容管理的行粒度、指标、页面、权限与数据接入边界。
 - [UI_SYSTEM_CONTRACT.md](UI_SYSTEM_CONTRACT.md)：UI 分层、交互和验收规则。
 - [docs/api/README.md](docs/api/README.md)：API envelope 与契约维护说明。
 - [docs/postgres-cutover.md](docs/postgres-cutover.md)：仅用于旧 SQLite → PostgreSQL 切换。

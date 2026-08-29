@@ -1,4 +1,46 @@
-# Sales data workspace design QA
+# Content management design QA
+
+## Evidence
+
+- Selected visual target: `/Users/junyu/.codex/generated_images/01a047cc-985a-7960-8b05-1e180033528e/exec-42e7d99f-7362-4822-95ec-b0e18f059196.png`
+- Final implementation screenshot: `artifacts/design-qa/content-management-implementation.png`
+- Side-by-side comparison: `artifacts/design-qa/content-management-comparison.png`
+- Viewport: desktop CSS viewport `1440 x 1000`; responsive checks at `1120 x 900` and `720 x 900`.
+- State: authenticated local system administrator; five canonical-video rows grouped by product across three accounts and two creator types; 21-day trends; manual-source-only fixture.
+
+## Findings
+
+- No actionable P0, P1, or P2 mismatch remains.
+- Information hierarchy: the selected target's page tabs, cross-field filters, KPI ribbon, grouping control, grouped canonical-video table, source/mapping state, and quick field-edit journey are preserved. The final user-selected module name is `内容管理`; the concept image's provisional `抖音内容数据` name is intentionally not copied.
+- Product-system fit: the implementation uses Cogentia's existing sidebar, public `@ds` components, spacing, radii, color tokens, chart wrapper, table preference controls, drawers, loading/error states, and `ds-scrollarea`. It does not introduce a parallel visual system.
+- Data density: the target's single dense toolbar is adapted into wrapped Design System filters so every required field remains usable at narrower widths. At 1120 px and 720 px, document scroll width equals viewport width; the data table retains its own bounded horizontal workspace.
+- Data semantics: platform payment ROI is consistently described as payment amount divided by ad spend. Zero-spend ranges remain uncomputed rather than displaying a false zero. Overlapping multi-select groups explicitly warn that group totals cannot be added.
+- Assets: three local acceptance thumbnails are real generated raster assets sized for table cells. No emoji, placeholder box, CSS art, handwritten SVG, or invented external-platform icon is used.
+- Accessibility: named tabs, filters, selectors, buttons, tables, notices, and chart labels are present. The first pass exposed `NaN` in a zero-spend single-video chart, and the final browser pass caught the same risk in a mixed-ROI group chart. Non-calculable values now remain `null`, all-zero ranges omit the ROI series, and every visible chart has an explicit business description that matches its actual series. When sensitive metrics are unavailable, the ROI chart is withheld instead of relabelling a playback fallback as ROI.
+- Runtime: navigation, filtering/grouping, label creation, single-product selection, field save, account-group creation, detail drill-down, total/group/ROI dashboards, and source truthfulness were exercised in the local browser. A clean final tab returned no runtime errors, no `NaN`/`Infinity`, no raw coverage codes, and no unknown Design System status warnings.
+
+## Comparison history
+
+1. Pass 1 confirmed the target hierarchy but found a P2 accessibility/data-presentation defect: the single-video ROI chart announced `NaN` for days whose ad spend was zero.
+2. Fix: conditionally omit the ROI series when the selected range has no calculable values, keep spend/payment bars at zero, and add a visible notice explaining why ROI is uncomputed.
+3. Pass 2: the combined source/implementation comparison preserves the intended dense operations-workspace shape while remaining within the Cogentia Design System.
+4. Final semantic pass: group-chart missing ROI values use `null` plus a permission-aware chart description, the ROI page hides its chart when metric access is absent, and all content freshness/coverage/mapping labels resolve through the shared status map. Browser semantics contain no `NaN`; no P0/P1/P2 issue remains.
+
+## Primary interactions tested
+
+- Log in and open the independent top-level `内容管理` center.
+- Traverse total overview, grouped analysis, canonical-video table, platform-payment ROI, accounts/creators, source/sync, and single-video detail.
+- Search by unified video identifier and switch grouping dimensions, including identity status.
+- Create a data label, assign one Product Center product, change owner/review state, save, and reopen the detail.
+- Create a two-account overlapping account group and verify both selected-alliance and mini-program creator rows.
+- Verify external connectors stay `未配置` while the explicitly manual local source is `手工可用`.
+- Render at desktop, tablet, and narrow widths without document-level horizontal overflow.
+
+final result: passed
+
+---
+
+# Sales data workspace design QA (historical)
 
 ## Evidence
 

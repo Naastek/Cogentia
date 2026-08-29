@@ -20,12 +20,24 @@ describe('Cogentia module registry', () => {
       'sales',
       'inventory',
       'month-close',
+      'content',
       'integration',
       'system'
     ]);
 
     // Product and goods are separate top-level centers with independent role gates.
-    expect(appNavCenters).toHaveLength(8);
+    expect(appNavCenters).toHaveLength(9);
+    expect(appNavCenters.map((center) => center.id)).toEqual([
+      'workbench',
+      'product',
+      'goods',
+      'sales',
+      'content',
+      'inventory',
+      'month-close',
+      'integration',
+      'system'
+    ]);
     expect(appNavCenters.find((center) => center.id === 'product')).toEqual(
       expect.objectContaining({ allowedRoleIds: ['product_manager', 'supply_chain', 'system_admin'] })
     );
@@ -56,6 +68,13 @@ describe('Cogentia module registry', () => {
     );
     expect(routeDefinitions.find((route) => route.id === 'sales-shops')).toEqual(
       expect.objectContaining({ path: '/sales/shops', centerId: 'sales', pageId: 'sales-shops', permission: 'sales.view', anyPermissions: ['platformShop.manage', 'inventory.view', 'inventory.manage'], type: 'settings', releaseStatus: 'released' })
+    );
+    expect(routeDefinitions.find((route) => route.id === 'content-videos')).toEqual(
+      expect.objectContaining({ path: '/content/videos', centerId: 'content', pageId: 'content-videos', permission: 'content.view', type: 'list', releaseStatus: 'preview' })
+    );
+    expect(routeDefinitions.filter((route) => route.centerId === 'content')).toHaveLength(6);
+    expect(matchRoute('/content/videos/video-fixture-001')).toEqual(
+      expect.objectContaining({ id: 'content-video-detail', centerId: 'content', pageId: 'content-videos', permission: 'content.view', releaseStatus: 'preview' })
     );
     expect(routeDefinitions.find((route) => route.id === 'sales-data-import')).toEqual(
       expect.objectContaining({

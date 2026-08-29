@@ -8,7 +8,7 @@ export const USERS_READ_SCOPE = 'users.read';
 export const PRODUCTS_READ_SCOPE = 'products.read';
 export const COSTS_READ_SCOPE = 'costs.read';
 export const GOODS_READ_SCOPE = 'goods.read';
-export const EXTERNAL_API_CONTRACT_VERSION = '2026-08-17.1';
+export const EXTERNAL_API_CONTRACT_VERSION = '2026-08-28.1';
 export const EXTERNAL_API_DISCOVERY_PATH = '/api/external/v1/capabilities';
 
 export type IntegrationApiKeyScopeDefinition = {
@@ -46,7 +46,16 @@ export function externalApiCapabilities() {
       { path: '/api/external/v1/products', purpose: '读取产品基础档案', requiredScope: PRODUCTS_READ_SCOPE },
       { path: '/api/external/v1/costs', purpose: '读取产品最新成本版本', requiredScope: COSTS_READ_SCOPE },
       { path: '/api/external/v1/goods', purpose: '读取货品基础档案与组成产品', requiredScope: GOODS_READ_SCOPE },
-      { path: '/api/external/v1/sales-metrics', purpose: '销售汇总与日/月趋势', requiredScope: SALES_METRICS_READ_SCOPE, requiredQuery: ['dateFrom', 'dateTo', 'granularity'] },
+      {
+        path: '/api/external/v1/sales-metrics',
+        purpose: '销售总额与日/月趋势；源报表名称只用于说明口径，不需要读取源文件 token',
+        requiredScope: SALES_METRICS_READ_SCOPE,
+        requiredQuery: ['dateFrom', 'dateTo', 'granularity'],
+        warehouseScope: '指定日期内所有仓库；coverage.warehouses 返回纳入统计的仓库及已配置金额小计。',
+        maximumInclusiveDays: 366,
+        longerRangeAction: '拆成日期连续且互不重叠、每段不超过 366 天的查询，再按 periodStart 合并。',
+        pagination: { required: false, completeResponse: true }
+      },
       { path: '/api/external/v1/inventory', purpose: '仓库库存数量与成本/销售价货值', requiredScope: INVENTORY_READ_SCOPE, optionalQuery: ['cutoffDate', 'warehouseId', 'goodsId'], missingValue: '没有配置' },
       {
         path: '/api/external/v1/goods-sales',
@@ -54,6 +63,11 @@ export function externalApiCapabilities() {
         requiredScope: GOODS_SALES_READ_SCOPE,
         requiredQuery: ['dateFrom', 'dateTo'],
         optionalQuery: ['groupBy', 'goodsId', 'page', 'pageSize'],
+        pagination: {
+          defaultPageSize: 20,
+          maximumPageSize: 100,
+          completionRule: '从 page=1 开始；pagination.hasMore=true 时按 nextPage 继续，直至 hasMore=false，才可声称已取得完整列表。'
+        },
         groupBy: {
           default: 'goods',
           values: ['goods', 'platform', 'shop', 'shopType', 'warehouse'],
@@ -90,6 +104,10 @@ export function externalApiCapabilities() {
     ],
     answerRules: [
       '金额字段以分为单位，展示人民币时除以 100。',
+      '用户询问 Cogentia 销售总额、月度趋势或已导入源报表的统计时，直接调用 sales-metrics；即使用户说出“销售数据库”、报表名或 Excel 名，也不要搜索飞书文档、知识库或源 Excel，不要索要文件 token。只有用户明确要求核验尚未导入的源文件时，才说明现有 API 不读取原文件。',
+      'sales-metrics 汇总指定日期内所有仓库；回答前读取 coverage，coverage.completeness=partial 或 amountMissingRows/amountConflictRows 非零时必须明确说明数据不完整，不得把已配置金额当完整总额。',
+      '任何带 pagination 的接口都必须从 page=1 开始，并在 pagination.hasMore=true 时继续请求 nextPage；只有 hasMore=false 后才能回答完整列表、总数或全量排名。',
+      '日期范围超过接口上限时，拆成日期连续且不重叠的区间；合并后校验各段边界无缺口、无重复，并校验趋势金额之和等于汇总金额。',
       '库存货值 status=not_configured 时回答“没有配置”，不得按 0 处理。',
       '货品销售先读取 metricBasis：formal_posted_sales 表示正式过账，current_dynamic_sales 表示当前动态数据。',
       '询问某个货品在各平台、店铺、店铺类型或仓库的销售时，goodsId 与 groupBy 必须组合使用；goodsId 会先筛选货品，再按 groupBy 聚合。',
