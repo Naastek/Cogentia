@@ -21,7 +21,7 @@ import { sendData, sendError } from './types.js';
 import { confirmSalesImport, createCorrection, createMonthCloseBatch, createPerformanceAttribution, getMonthCloseBatch, lockMonthClose, previewCommission, previewSalesImport, snapshotCommission, WorkflowError } from './workflows/trialWorkflows.js';
 import { createManualSalesOrders, createOwnerAssignmentRule, listOwnerAssignmentRules, listSalesDashboardSummary, listSalesOrders, listSalesRefunds, SalesOperationError, updateOwnerAssignmentRule } from './workflows/salesOperations.js';
 import { assignSalesAttributions, getSalesMonthClosePreflight, listSalesAttributions, listSalesAttributionUsers, previewSalesAttributions, SalesAttributionError } from './workflows/salesAttribution.js';
-import { captureOutboundReconciliationSnapshot, confirmOutboundImport, getOutboundDashboardSummary, getOutboundImportBatch, getOutboundReconciliationSummary, getSalesDataWorkspaceAmounts, listOutboundImportTaskHistory, listOutboundDashboardFilters, listOutboundDashboardLines, listOutboundDashboardProduct, listOutboundDashboardRegions, listOutboundDashboardShopProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, listOutboundDashboardWarehouse, listOutboundRegionCorrections, OUTBOUND_ASYNC_CONFIRM_ROW_THRESHOLD, OUTBOUND_ASYNC_PREVIEW_ROW_THRESHOLD, previewOutboundImport, queueOutboundImportConfirmation, queueOutboundImportPreview, queueOutboundImportRecheck, readOnlyOutboundImportBatch, recheckOutboundImport, resolveOutboundDuplicateIssue, resumeOutboundImportConfirmations, resumeOutboundImportPreviews, sanitizeOutboundImportBatch, saveOutboundRegionCorrection, scheduleOutboundImportConfirmation, scheduleOutboundImportPreview } from './workflows/outboundImport.js';
+import { captureOutboundReconciliationSnapshot, confirmOutboundImport, finalizeOutboundImportConfirmation, getOutboundDashboardSummary, getOutboundImportBatch, getOutboundReconciliationSummary, getSalesDataWorkspaceAmounts, listOutboundImportTaskHistory, listOutboundDashboardFilters, listOutboundDashboardLines, listOutboundDashboardProduct, listOutboundDashboardRegions, listOutboundDashboardShopProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, listOutboundDashboardWarehouse, listOutboundRegionCorrections, OUTBOUND_ASYNC_CONFIRM_ROW_THRESHOLD, OUTBOUND_ASYNC_PREVIEW_ROW_THRESHOLD, previewOutboundImport, queueOutboundImportConfirmation, queueOutboundImportPreview, queueOutboundImportRecheck, readOnlyOutboundImportBatch, recheckOutboundImport, resolveOutboundDuplicateIssue, resumeOutboundImportConfirmations, resumeOutboundImportPreviews, sanitizeOutboundImportBatch, saveOutboundRegionCorrection, scheduleOutboundImportConfirmation, scheduleOutboundImportPreview } from './workflows/outboundImport.js';
 import { createOutboundRemarkOption, listOutboundRemarkOptions, saveOutboundAmountAllocations, saveOutboundLineRemark, updateOutboundRemarkOption } from './workflows/outboundReconciliation.js';
 import { buildOutboundReconciliationWorkbook, outboundReconciliationFilename } from './workflows/outboundReconciliationXlsx.js';
 import { listSalesRegionOptions } from './workflows/salesRegions.js';
@@ -54,7 +54,7 @@ import {
     IntegrationApiKeyError,
     integrationApiKeyScopeDefinitions,
     isIntegrationApiKeyPurpose,
-    listIntegrationApiAccessLogs,
+    listIntegrationApiAccessLogPage,
     listIntegrationApiKeys,
     recordIntegrationApiAccess,
     revokeIntegrationApiKey,
@@ -71,6 +71,7 @@ import {
 import { ExternalSalesMetricsError, getExternalSalesMetrics } from './workflows/integrations/externalSalesMetrics.js';
 import { ExternalInventoryError, getExternalInventory } from './workflows/integrations/externalInventory.js';
 import { ExternalGoodsSalesError, getExternalGoodsSales } from './workflows/integrations/externalGoodsSales.js';
+import { consistentExternalRead, ExternalReadContractError, paginateExternalRows, parseExternalSearch } from './workflows/integrations/externalReadContract.js';
 import { AiAnalysisError, runBusinessAnalysis } from './workflows/ai/businessAnalysis.js';
 import { ContentManagementError, createContentAccountGroup, createContentLabel, createContentPromotionScene, createContentSavedView, getContentDashboard, getContentVideo, getGroupAnalysis, listContentAccountGroups, listContentAccounts, listContentLabels, listContentOptions, listContentPromotionScenes, listContentSavedViews, listContentSources, listContentSyncRuns, listContentVideos, updateContentAccountGroup, updateContentVideo } from './workflows/contentManagement.js';
 interface CreateAppOptions {
@@ -100,6 +101,24 @@ const outboundDashboardExportMaxRows = 50_000;
 const externalApiRateLimitPerMinute = 120;
 const externalApiSourceRateLimitPerMinute = 180;
 const aiAnalysisRateLimitPerMinute = 12;
+
+function externalSearchText(value: unknown) {
+    return parseExternalSearch(value);
+}
+
+function matchesExternalSearch(row: unknown, query: Record<string, unknown>) {
+    const search = externalSearchText(query.q);
+    if (!search) return true;
+    return JSON.stringify(row).toLocaleLowerCase('zh-CN').includes(search);
+}
+
+function paginateExternalPayload<T extends Record<string, unknown> & { rows: unknown[] }>(
+    payload: T,
+    query: Record<string, unknown>
+) {
+    const { rows, pagination } = paginateExternalRows(payload.rows.filter((row) => matchesExternalSearch(row, query)), query);
+    return { ...payload, rows, pagination };
+}
 function asyncHandler(handler: RequestHandler): RequestHandler {
     return (request: Request, response: Response, next: NextFunction) => {
         Promise.resolve(handler(request, response, next)).catch(next);
@@ -1687,8 +1706,25 @@ export async function createApp(options: CreateAppOptions = {}) {
             sendError(response, 403, 'INTEGRATION_PURPOSE_FORBIDDEN', '当前角色没有该集成模块的访问权限。');
             return;
         }
-        const rows = await listIntegrationApiAccessLogs(database, Number(request.query.limit ?? 100), purpose ? [purpose] : allowedPurposes);
-        sendData(response, rows, { total: rows.length });
+        try {
+            const page = await listIntegrationApiAccessLogPage(database, {
+                page: request.query.page === undefined ? undefined : Number(request.query.page),
+                pageSize: request.query.pageSize === undefined && request.query.limit === undefined
+                    ? undefined
+                    : Number(request.query.pageSize ?? request.query.limit),
+                purposes: purpose ? [purpose] : allowedPurposes,
+                snapshot: typeof request.query.snapshot === 'string'
+                    ? request.query.snapshot
+                    : request.query.snapshot === undefined ? undefined : '__invalid__'
+            });
+            sendData(response, page.rows, page.pagination);
+        } catch (error) {
+            if (error instanceof IntegrationApiKeyError) {
+                sendError(response, error.statusCode, error.code, error.publicMessage);
+                return;
+            }
+            throw error;
+        }
     });
     app.get('/api/external/v1/sales-metrics', async (request, response) => {
         const database = requireDatabase(initialized.database, response);
@@ -1708,15 +1744,18 @@ export async function createApp(options: CreateAppOptions = {}) {
             sendError(response, 401, 'INVALID_API_KEY', 'API 密钥无效、已过期或已撤销。');
             return;
         }
+        const record = async (statusCode: number) => recordIntegrationApiAccess(database, apiKey, {
+            method: request.method,
+            path: request.path,
+            statusCode,
+            ip: request.ip,
+            userAgent: request.get('user-agent'),
+            requestId: response.locals.requestId,
+            query: request.query,
+            clientContractVersion: request.get('X-Cogentia-Contract-Version')
+        });
         if (!apiKey.scopes.includes(SALES_METRICS_READ_SCOPE)) {
-            await recordIntegrationApiAccess(database, apiKey, {
-                method: request.method,
-                path: request.path,
-                statusCode: 403,
-                ip: request.ip,
-                userAgent: request.get('user-agent'),
-                requestId: response.locals.requestId
-            });
+            await record(403);
             sendError(response, 403, 'API_KEY_SCOPE_FORBIDDEN', '该密钥没有读取销售指标的授权范围。');
             return;
         }
@@ -1726,44 +1765,35 @@ export async function createApp(options: CreateAppOptions = {}) {
             limit: externalApiRateLimitPerMinute
         });
         if (!apiKeyRateLimit.allowed) {
-            await recordIntegrationApiAccess(database, apiKey, {
-                method: request.method,
-                path: request.path,
-                statusCode: 429,
-                ip: request.ip,
-                userAgent: request.get('user-agent'),
-                requestId: response.locals.requestId
-            });
+            await record(429);
             response.setHeader('Retry-After', String(apiKeyRateLimit.retryAfterSeconds));
             sendError(response, 429, 'EXTERNAL_API_RATE_LIMITED', '调用过于频繁，请稍后重试。');
             return;
         }
         try {
-            const metrics = await getExternalSalesMetrics(database, request.query as Record<string, unknown>);
-            await recordIntegrationApiAccess(database, apiKey, {
-                method: request.method,
-                path: request.path,
-                statusCode: 200,
-                ip: request.ip,
-                userAgent: request.get('user-agent'),
-                requestId: response.locals.requestId
+            const query = request.query as Record<string, unknown>;
+            const result = await consistentExternalRead(
+                database,
+                query,
+                () => getExternalSalesMetrics(database, query),
+                { requireSettledOutbound: true }
+            );
+            await record(200);
+            response.setHeader('Cache-Control', 'no-store');
+            sendData(response, result.data, {
+                apiContract: externalApiContractMeta(),
+                dataRevision: result.dataRevision,
+                generatedAt: result.generatedAt
             });
-            response.setHeader('Cache-Control', 'private, max-age=60');
-            sendData(response, metrics, { apiContract: externalApiContractMeta() });
         }
         catch (error) {
-            if (error instanceof ExternalSalesMetricsError) {
-                await recordIntegrationApiAccess(database, apiKey, {
-                    method: request.method,
-                    path: request.path,
-                    statusCode: 422,
-                    ip: request.ip,
-                    userAgent: request.get('user-agent'),
-                    requestId: response.locals.requestId
-                });
-                sendError(response, 422, error.code, error.publicMessage);
+            if (error instanceof ExternalSalesMetricsError || error instanceof ExternalReadContractError) {
+                const statusCode = error instanceof ExternalReadContractError ? error.statusCode : 422;
+                await record(statusCode);
+                sendError(response, statusCode, error.code, error.publicMessage);
                 return;
             }
+            await record(500);
             throw error;
         }
     });
@@ -1772,7 +1802,8 @@ export async function createApp(options: CreateAppOptions = {}) {
         scope: string | undefined,
         scopeMessage: string,
         loader: (database: StagingDatabase, query: Record<string, unknown>) => Promise<unknown>,
-        isValidationError: (error: unknown) => error is { code: string; publicMessage: string }
+        isValidationError: (error: unknown) => error is { code: string; publicMessage: string },
+        requireSettledOutbound = false
     ) => {
         app.get(path, async (request, response) => {
             const database = requireDatabase(initialized.database, response);
@@ -1796,7 +1827,9 @@ export async function createApp(options: CreateAppOptions = {}) {
                 statusCode,
                 ip: request.ip,
                 userAgent: request.get('user-agent'),
-                requestId: response.locals.requestId
+                requestId: response.locals.requestId,
+                query: request.query,
+                clientContractVersion: request.get('X-Cogentia-Contract-Version')
             });
             if (scope && !apiKey.scopes.includes(scope)) {
                 await record(403);
@@ -1813,16 +1846,28 @@ export async function createApp(options: CreateAppOptions = {}) {
                 return;
             }
             try {
-                const data = await loader(database, request.query as Record<string, unknown>);
+                const query = request.query as Record<string, unknown>;
+                const result = await consistentExternalRead(
+                    database,
+                    query,
+                    () => loader(database, query),
+                    { requireSettledOutbound }
+                );
                 await record(200);
-                response.setHeader('Cache-Control', 'private, max-age=60');
-                sendData(response, data, { apiContract: externalApiContractMeta() });
+                response.setHeader('Cache-Control', 'no-store');
+                sendData(response, result.data, {
+                    apiContract: externalApiContractMeta(),
+                    dataRevision: result.dataRevision,
+                    generatedAt: result.generatedAt
+                });
             } catch (error) {
-                if (isValidationError(error)) {
-                    await record(422);
-                    sendError(response, 422, error.code, error.publicMessage);
+                if (isValidationError(error) || error instanceof ExternalReadContractError) {
+                    const statusCode = error instanceof ExternalReadContractError ? error.statusCode : 422;
+                    await record(statusCode);
+                    sendError(response, statusCode, error.code, error.publicMessage);
                     return;
                 }
+                await record(500);
                 throw error;
             }
         });
@@ -1841,14 +1886,14 @@ export async function createApp(options: CreateAppOptions = {}) {
         '/api/external/v1/users',
         USERS_READ_SCOPE,
         '该密钥没有读取用户列表的授权范围。',
-        async () => {
+        async (_database, query) => {
             const rows = (await repositories.users.listUsers()).map((user) => ({
                 id: user.id,
                 name: user.name,
                 role: { id: user.roleId, label: user.roleLabel, status: user.roleStatus },
                 status: user.status
-            }));
-            return { rows, total: rows.length };
+            })).sort((left, right) => left.id.localeCompare(right.id));
+            return paginateExternalPayload({ rows }, query);
         },
         (error): error is never => {
             void error;
@@ -1859,7 +1904,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         '/api/external/v1/products',
         PRODUCTS_READ_SCOPE,
         '该密钥没有读取产品档案的授权范围。',
-        async (database) => {
+        async (database, query) => {
             const rows = await database.database.prepare(`SELECT
                 product_id AS id,
                 product_code AS code,
@@ -1873,7 +1918,7 @@ export async function createApp(options: CreateAppOptions = {}) {
                 status,
                 updated_at AS "updatedAt"
               FROM products ORDER BY product_code`).all();
-            return { rows, total: rows.length };
+            return paginateExternalPayload({ rows }, query);
         },
         (error): error is never => {
             void error;
@@ -1884,7 +1929,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         '/api/external/v1/costs',
         COSTS_READ_SCOPE,
         '该密钥没有读取成本版本的授权范围。',
-        async (database) => {
+        async (database, query) => {
             const sourceRows = await database.database.prepare(`SELECT DISTINCT ON (products.product_id)
                 products.product_id AS "productId",
                 products.product_code AS "productCode",
@@ -1902,7 +1947,7 @@ export async function createApp(options: CreateAppOptions = {}) {
                 product: { id: row.productId, code: row.productCode, name: row.productName },
                 latestCostVersion: JSON.parse(row.latestCostVersionJson) as unknown
             }));
-            return { rows, total: rows.length, amountUnit: 'CNY' };
+            return paginateExternalPayload({ rows, amountUnit: 'CNY' }, query);
         },
         (error): error is never => {
             void error;
@@ -1913,7 +1958,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         '/api/external/v1/goods',
         GOODS_READ_SCOPE,
         '该密钥没有读取货品档案的授权范围。',
-        async (database) => {
+        async (database, query) => {
             const rows = await database.database.prepare(`WITH all_goods AS (
                 SELECT id, sales_unit_code, status, data_json FROM sales_units
                 UNION ALL
@@ -1937,7 +1982,7 @@ export async function createApp(options: CreateAppOptions = {}) {
               LEFT JOIN products ON products.product_id = sales_unit_components.product_id
               GROUP BY all_goods.id, all_goods.sales_unit_code, all_goods.status, all_goods.data_json
               ORDER BY all_goods.sales_unit_code`).all();
-            return { rows, total: rows.length, excludedFields: ['cost', 'price', 'profit', 'salesAmount'] };
+            return paginateExternalPayload({ rows, excludedFields: ['cost', 'price', 'profit', 'salesAmount'] }, query);
         },
         (error): error is never => {
             void error;
@@ -1948,7 +1993,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         '/api/external/v1/inventory',
         INVENTORY_READ_SCOPE,
         '该密钥没有读取库存与货值的授权范围。',
-        getExternalInventory,
+        async (database, query) => paginateExternalPayload(await getExternalInventory(database, query), { ...query, q: undefined }),
         (error): error is ExternalInventoryError => error instanceof ExternalInventoryError
     );
     installExternalReadRoute(
@@ -1956,7 +2001,8 @@ export async function createApp(options: CreateAppOptions = {}) {
         GOODS_SALES_READ_SCOPE,
         '该密钥没有读取货品销售数据的授权范围。',
         getExternalGoodsSales,
-        (error): error is ExternalGoodsSalesError => error instanceof ExternalGoodsSalesError
+        (error): error is ExternalGoodsSalesError => error instanceof ExternalGoodsSalesError,
+        true
     );
     app.get('/api/ai/status', requireAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view', 'sales.view']), (_request, response) => {
         sendData(response, {
@@ -4408,9 +4454,9 @@ export async function createApp(options: CreateAppOptions = {}) {
             const current = id ? await getOutboundImportBatch(database, id) : undefined;
             const queued = Boolean(current && current.rowCount > OUTBOUND_ASYNC_CONFIRM_ROW_THRESHOLD
                 && ['previewed', 'confirming', 'reconciling'].includes(current.status));
-            const batch = queued
+            let batch = queued
                 ? await queueOutboundImportConfirmation(database, input, operatorName(response))
-                : await confirmOutboundImport(database, input, operatorName(response));
+                : await confirmOutboundImport(database, { ...input, backgroundConfirmation: true }, operatorName(response));
             if (!batch) {
                 sendError(response, 404, 'NOT_FOUND', '找不到这次导入。');
                 return;
@@ -4422,13 +4468,17 @@ export async function createApp(options: CreateAppOptions = {}) {
                 scheduleOutboundImportConfirmation(database, batch.batchId, reconcileConfirmedOutboundImport);
                 response.status(202);
             }
-            else await reaggregateAffectedOrders(database, {
-                type: 'outbound_batch',
-                batchId: id
-            }, {
-                name: operatorName(response),
-                id: (response.locals.user as AuthenticatedUser | undefined)?.id
-            });
+            else {
+                await reaggregateAffectedOrders(database, {
+                    type: 'outbound_batch',
+                    batchId: id
+                }, {
+                    name: operatorName(response),
+                    id: (response.locals.user as AuthenticatedUser | undefined)?.id
+                });
+                await finalizeOutboundImportConfirmation(database, id);
+                batch = { ...batch, status: 'confirmed', processing: undefined };
+            }
             sendData(response, sanitizeOutboundImportBatch(batch, hasApiPermission(response, 'quote.field.view')));
         }
         catch (error) {

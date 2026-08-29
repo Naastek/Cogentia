@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { insertAuditLog } from '../audit/requestAuditContext.js';
 import { OUTBOUND_AMOUNT_GRANULARITY } from '../data/salesAmountPolicy.js';
 import type { StagingDatabase } from '../db/connection.js';
+import { readExternalApiDataRevisionToken } from '../db/externalApiDataRevision.js';
 import { WorkflowError } from './trialWorkflows.js';
 import type { OutboundTemplateType, StandardOutboundImportRow } from './outboundXlsx.js';
 import { nonNegativeMoneyFromDecimal } from './salesData/domain.js';
@@ -256,7 +257,21 @@ type SalesAmountContribution = {
     attributedUserRole: string;
     region?: SalesRegionMatch;
 };
-type OutboundDetailAmountStatus = 'included' | 'package_shared' | 'missing' | 'conflict';
+export type OutboundDetailAmountStatus = 'included' | 'package_shared' | 'missing' | 'conflict';
+export type OutboundAmountAnalysisRow = {
+    id: string;
+    warehouse_id: string;
+    shop_id: string;
+    system_order_no?: string | null;
+    source_sub_order_no?: string | null;
+    source_sku_code?: string | null;
+    outbound_date: string;
+    order_no?: string | null;
+    express_no?: string | null;
+    remark_imported_allocation_cents?: number | null;
+    remark_allocation_is_explicit?: boolean | null;
+    data_json: unknown;
+};
 type OutboundDetailSourceRow = {
     id: string;
     batch_id: string;
@@ -294,7 +309,7 @@ type OutboundDetailSourceRow = {
     data_json: unknown;
     region_correction_json?: unknown;
 };
-type OutboundDetailAmountState = {
+export type OutboundDetailAmountState = {
     status: OutboundDetailAmountStatus;
     amountCents?: number;
     issueId?: string;
@@ -2885,7 +2900,7 @@ export async function queueOutboundImportConfirmation(db: StagingDatabase, input
 type OutboundConfirmationCompletion = (batchId: string, operator: string) => Promise<void>;
 const scheduledOutboundImportConfirmations = new Set<string>();
 
-async function finalizeQueuedOutboundImportConfirmation(db: StagingDatabase, id: string) {
+export async function finalizeOutboundImportConfirmation(db: StagingDatabase, id: string) {
     await withTransaction(db, async () => {
         const stored = await db.database.prepare('SELECT status, data_json FROM warehouse_outbound_import_batches WHERE id = ? FOR UPDATE').get(id) as { status: string; data_json: unknown } | undefined;
         if (!stored || stored.status !== 'reconciling') return;
@@ -2917,7 +2932,7 @@ async function processQueuedOutboundImportConfirmation(db: StagingDatabase, id: 
             await confirmOutboundImport(db, { ...queued!, batchId: id, backgroundConfirmation: true }, operator);
         }
         await onConfirmed(id, operator);
-        await finalizeQueuedOutboundImportConfirmation(db, id);
+        await finalizeOutboundImportConfirmation(db, id);
     }
     finally {
         try {
@@ -3617,7 +3632,7 @@ export async function getOutboundDashboardSummary(db: StagingDatabase, query: Re
 function amountIssueId(type: NonNullable<OutboundDetailAmountState['issueType']>, identity: string) {
     return `AMT-${createHash('sha256').update(`${type}\u001f${identity}`).digest('hex').slice(0, 16).toUpperCase()}`;
 }
-function detailAmountSnapshot(row: OutboundDetailSourceRow) {
+function detailAmountSnapshot(row: OutboundAmountAnalysisRow) {
     const data = parseJson<Record<string, unknown>>({ data_json: row.data_json }) ?? {};
     const amount = data.sourceAmountCents;
     return {
@@ -3626,10 +3641,10 @@ function detailAmountSnapshot(row: OutboundDetailSourceRow) {
         granularity: text(data.amountGranularity)
     };
 }
-function analyzeOutboundDetailAmounts(rows: OutboundDetailSourceRow[]) {
+export function analyzeOutboundDetailAmounts(rows: OutboundAmountAnalysisRow[]) {
     const states = new Map<string, OutboundDetailAmountState>();
-    const packageGroups = new Map<string, OutboundDetailSourceRow[]>();
-    const allAmountGroups = new Map<string, OutboundDetailSourceRow[]>();
+    const packageGroups = new Map<string, OutboundAmountAnalysisRow[]>();
+    const allAmountGroups = new Map<string, OutboundAmountAnalysisRow[]>();
     const snapshots = new Map(rows.map((row) => [row.id, detailAmountSnapshot(row)]));
     for (const row of rows) {
         const snapshot = snapshots.get(row.id)!;
@@ -4182,18 +4197,7 @@ export function clearSalesDataWorkspaceAmountCache() {
 }
 
 async function salesDataWorkspaceAmountRevision(db: StagingDatabase) {
-    const row = await db.database.prepare(`SELECT
-        (SELECT CONCAT(COUNT(*), ':', COALESCE(MAX(created_at), '')) FROM warehouse_outbound_lines) AS lines,
-        (SELECT CONCAT(COUNT(*), ':', COALESCE(MAX(posted_at), '')) FROM warehouse_outbound_import_batches) AS batches,
-        (SELECT CONCAT(COUNT(*), ':', COALESCE(MAX(updated_at), '')) FROM outbound_line_region_corrections) AS regions,
-        (SELECT CONCAT(COUNT(*), ':', COALESCE(MAX(updated_at), '')) FROM sales_order_attributions) AS attributions,
-        (SELECT CONCAT(COUNT(*), ':', COALESCE(MAX(updated_at), '')) FROM sales_units) AS sales_units,
-        (SELECT CONCAT(COUNT(*), ':', COALESCE(MAX(updated_at), '')) FROM sales_units_optional) AS optional_sales_units,
-        (SELECT CONCAT(COUNT(*), ':', COALESCE(MAX(created_at), '')) FROM sales_unit_components) AS components,
-        (SELECT CONCAT(COUNT(*), ':', COALESCE(MAX(updated_at), '')) FROM products) AS products,
-        (SELECT CONCAT(COUNT(*), ':', COALESCE(MAX(updated_at), '')) FROM warehouses) AS warehouses,
-        (SELECT CONCAT(COUNT(*), ':', COALESCE(MAX(updated_at), '')) FROM platform_shops) AS shops`).get() as Record<string, unknown>;
-    return JSON.stringify(row);
+    return readExternalApiDataRevisionToken(db);
 }
 
 async function cachedSalesDataWorkspaceAmountBase(db: StagingDatabase, filters: OutboundDashboardFilters) {

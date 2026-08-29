@@ -56,6 +56,7 @@ type DashboardLine = {
     warehouseId: string;
     warehouseName: string;
     businessDate: string;
+    sourceOutboundLineIds: string[];
     grossSalesCents: number;
     grossQuantity: number;
     confirmedRefundCents: number;
@@ -242,6 +243,7 @@ async function dashboardLines(db: StagingDatabase) {
             warehouseId,
             warehouseName: warehouseNames.get(warehouseId) ?? warehouseId,
             businessDate: dates[0] ?? `${text(line.settlementMonth || staged.settlementMonth)}-01`,
+            sourceOutboundLineIds: sourceIds,
             grossSalesCents: gross,
             grossQuantity: quantity,
             confirmedRefundCents: effect.refundCents,
@@ -294,6 +296,17 @@ function matchesFilter(line: DashboardLine, filters: NetSalesDashboardFilters) {
 }
 async function filteredLines(db: StagingDatabase, filters: NetSalesDashboardFilters) {
     return (await dashboardLines(db)).filter((line) => matchesFilter(line, filters));
+}
+export async function listNetSalesCoverageFacts(db: StagingDatabase, filters: NetSalesDashboardFilters = {}) {
+    return (await filteredLines(db, filters)).map((line) => ({
+        platform: line.platform,
+        shopId: line.shopId,
+        orderNo: line.orderNo,
+        salesUnitId: line.salesUnitId,
+        salesUnitCode: line.salesUnitCode,
+        businessDate: line.businessDate,
+        sourceOutboundLineIds: [...line.sourceOutboundLineIds]
+    }));
 }
 export async function getNetSalesSummary(db: StagingDatabase, filters: NetSalesDashboardFilters = {}) {
     return summaryFor(await filteredLines(db, filters));

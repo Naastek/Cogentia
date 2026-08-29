@@ -131,6 +131,53 @@ describe('SQLite to PostgreSQL cutover', () => {
     expect(indexes.rows.map((row) => row.indexname)).toContain('idx_products_product_code');
     expect(indexes.rows.map((row) => row.indexname)).not.toContain('idx_products_product_code_unique');
     expect(Number((await db.query<{ count: string }>('SELECT COUNT(*)::bigint AS count FROM products')).rows[0].count)).toBe(2);
+    expect((await db.query<{ scope: string; revision: string; lastTransactionId: string | null }>(
+      `SELECT scope, revision::text AS revision, last_transaction_id AS "lastTransactionId"
+       FROM external_api_data_revisions`
+    )).rows).toEqual([{ scope: 'business', revision: '2', lastTransactionId: expect.any(String) }]);
+    await db.close();
+  });
+
+  it('refuses a previously used revision bootstrap even when business tables were emptied', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cogentia-cutover-used-target-'));
+    dirs.push(dir);
+    const sourcePath = join(dir, 'used-target.sqlite');
+    const createFixture = spawnSync(process.execPath, ['--input-type=module', '--eval', `
+      import { DatabaseSync } from ${JSON.stringify(`node:${'sqlite'}`)};
+      const source = new DatabaseSync(${JSON.stringify(sourcePath)});
+      source.exec(${JSON.stringify(`
+        CREATE TABLE products (
+          product_id TEXT PRIMARY KEY,
+          product_code TEXT NOT NULL,
+          product_name TEXT NOT NULL,
+          status TEXT NOT NULL,
+          data_json TEXT NOT NULL
+        );
+        INSERT INTO products VALUES
+          ('P-USED-TARGET', 'USED-TARGET-001', '已使用目标库保护', '启用',
+           '{"productId":"P-USED-TARGET","productCode":"USED-TARGET-001"}');
+      `)});
+      source.close();
+    `], { encoding: 'utf8', env: { ...process.env, NODE_OPTIONS: '--disable-warning=ExperimentalWarning' } });
+    expect(createFixture.status, createFixture.stderr).toBe(0);
+
+    const databaseUrl = await testDatabaseUrl(`cutover-used-target-${dir}`);
+    const db = openStagingDatabase(databaseUrl);
+    await runMigrations(db);
+    await db.query(
+      `UPDATE external_api_data_revisions
+       SET revision = 2, last_transaction_id = 'previous-transaction'
+       WHERE scope = 'business'`
+    );
+
+    const migration = spawnSync(process.execPath, [resolve(__dirname, '../../scripts/migrate-sqlite-to-postgres.mjs'), '--source', sourcePath, '--confirm'], {
+      cwd: resolve(__dirname, '../..'),
+      env: { ...process.env, ...discretePostgresEnv(databaseUrl), NODE_OPTIONS: '--disable-warning=ExperimentalWarning' },
+      encoding: 'utf8'
+    });
+    expect(migration.status).not.toBe(0);
+    expect(migration.stderr).toContain('not in its pristine migrated bootstrap state');
+    expect(Number((await db.query<{ count: string }>('SELECT COUNT(*)::bigint AS count FROM products')).rows[0].count)).toBe(0);
     await db.close();
   });
 

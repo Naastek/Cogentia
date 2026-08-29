@@ -8,6 +8,8 @@ import { DatabaseSync } from 'node:sqlite';
 
 const requireFromBackend = createRequire(new URL('../backend/package.json', import.meta.url));
 const { Client } = requireFromBackend('pg');
+const EXTERNAL_API_REVISION_TABLE = 'external_api_data_revisions';
+const EXTERNAL_API_REVISION_SCOPE = 'business';
 const args = process.argv.slice(2);
 let dryRun = false;
 let confirm = false;
@@ -90,6 +92,32 @@ function sourceTables(database) {
     )
     .all()
     .map((row) => String(row.name));
+}
+
+async function assertEmptyOrPristineBootstrapTable(client, table) {
+  if (table !== EXTERNAL_API_REVISION_TABLE) {
+    const targetCount = Number((await client.query(`SELECT COUNT(*)::bigint AS count FROM ${quoteIdentifier(table)}`)).rows[0].count);
+    if (targetCount !== 0) throw new Error(`Target table ${table} is not empty (${targetCount} rows). Refusing to merge or overwrite data.`);
+    return;
+  }
+
+  const bootstrapRows = (
+    await client.query(
+      `SELECT scope, revision::text AS revision, last_transaction_id
+       FROM ${quoteIdentifier(EXTERNAL_API_REVISION_TABLE)}
+       ORDER BY scope`
+    )
+  ).rows;
+  const pristine = bootstrapRows.length === 1
+    && bootstrapRows[0].scope === EXTERNAL_API_REVISION_SCOPE
+    && bootstrapRows[0].revision === '1'
+    && bootstrapRows[0].last_transaction_id === null;
+  if (!pristine) {
+    throw new Error(
+      `Target table ${EXTERNAL_API_REVISION_TABLE} is not in its pristine migrated bootstrap state. ` +
+      'Refusing to import into a previously used or modified database.'
+    );
+  }
 }
 
 function sourceColumns(database, table) {
@@ -357,6 +385,12 @@ assertNoPendingWal(sourcePath);
 const source = openImmutableSource(sourcePath);
 try {
   const tables = sourceTables(source);
+  if (tables.includes(EXTERNAL_API_REVISION_TABLE)) {
+    throw new Error(
+      `SQLite source unexpectedly contains reserved PostgreSQL metadata table ${EXTERNAL_API_REVISION_TABLE}. ` +
+      'Refusing to discard or overwrite revision metadata.'
+    );
+  }
   const counts = tables.map((table) => ({ table, sourceCount: sourceCount(source, table) }));
   warnSourceJsonPrecision(scanSourceJsonPrecision(source, tables));
 
@@ -382,8 +416,7 @@ try {
       ).rows.map((row) => String(row.table_name));
       if (targetTables.length === 0) throw new Error('Target schema has no tables. Run PostgreSQL migrations first.');
       for (const table of targetTables) {
-        const targetCount = Number((await client.query(`SELECT COUNT(*)::bigint AS count FROM ${quoteIdentifier(table)}`)).rows[0].count);
-        if (targetCount !== 0) throw new Error(`Target table ${table} is not empty (${targetCount} rows). Refusing to merge or overwrite data.`);
+        await assertEmptyOrPristineBootstrapTable(client, table);
       }
 
       await removePreImportIntegrityIndexes(client);

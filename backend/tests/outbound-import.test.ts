@@ -7,7 +7,8 @@ import { zipSync, strToU8 } from 'fflate';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import type { StagingDatabase } from '../src/db/connection.js';
-import { getOutboundDashboardSummary, identifyWarehouseFromFilename, listOutboundDashboardProduct, listOutboundDashboardShopProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, normalizeLookupValue, queueOutboundImportConfirmation, scheduleOutboundImportConfirmation } from '../src/workflows/outboundImport.js';
+import { getOutboundDashboardSummary, identifyWarehouseFromFilename, listOutboundDashboardProduct, listOutboundDashboardShopProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, normalizeLookupValue, queueOutboundImportConfirmation, resumeOutboundImportConfirmations, scheduleOutboundImportConfirmation } from '../src/workflows/outboundImport.js';
+import { reaggregateAffectedOrders } from '../src/workflows/salesData/reconciliation.js';
 import { SALES_REGION_DATASET_VERSION } from '../src/workflows/salesRegions.js';
 import { inspectOutboundWorkbookBuffer, OUTBOUND_WORKBOOK_UPLOAD_LIMITS, parseOutboundWorkbookBuffer, parseOutboundWorkbookFile, type StandardOutboundImportRow, type WarehouseOutboundImportSettings } from '../src/workflows/outboundXlsx.js';
 import request from './helpers/request.js';
@@ -2185,8 +2186,12 @@ describe('warehouse outbound import stage 1 backend', () => {
             });
         expect(preview.status, JSON.stringify(preview.body)).toBe(201);
         const batchId = preview.body.data.batchId as string;
-        await queueOutboundImportConfirmation(db, { batchId }, '后台恢复测试');
+        const queued = await queueOutboundImportConfirmation(db, { batchId }, '后台恢复测试');
+        expect(queued).toMatchObject({ status: 'confirming', processing: { stage: 'confirming' } });
+        const callbackStatuses: string[] = [];
         scheduleOutboundImportConfirmation(db, batchId, async () => {
+            const duringCallback = await db.database.prepare('SELECT status FROM warehouse_outbound_import_batches WHERE id = ?').get(batchId) as { status: string };
+            callbackStatuses.push(duringCallback.status);
             throw new Error('simulated reconciliation failure');
         });
         let failed: { status: string; data_json: unknown } | undefined;
@@ -2197,11 +2202,15 @@ describe('warehouse outbound import stage 1 backend', () => {
                 && jsonRecord(jsonRecord(jsonRecord(failed.data_json).summary).processing).stage === 'failed') break;
         }
         expect(failed?.status).toBe('reconciling');
+        expect(callbackStatuses).toEqual(['reconciling']);
         expect(jsonRecord(jsonRecord(failed!.data_json).summary).processing).toMatchObject({ stage: 'failed' });
         await new Promise((resolve) => setTimeout(resolve, 25));
         let callbacks = 0;
-        scheduleOutboundImportConfirmation(db, batchId, async () => {
+        await resumeOutboundImportConfirmations(db, async (resumedBatchId, operator) => {
             callbacks += 1;
+            const duringCallback = await db.database.prepare('SELECT status FROM warehouse_outbound_import_batches WHERE id = ?').get(resumedBatchId) as { status: string };
+            callbackStatuses.push(duringCallback.status);
+            await reaggregateAffectedOrders(db, { type: 'outbound_batch', batchId: resumedBatchId }, { name: operator });
         });
         let recovered: { status: string } | undefined;
         for (let attempt = 0; attempt < 100; attempt += 1) {
@@ -2211,6 +2220,7 @@ describe('warehouse outbound import stage 1 backend', () => {
         }
         expect(recovered?.status).toBe('confirmed');
         expect(callbacks).toBe(1);
+        expect(callbackStatuses).toEqual(['reconciling', 'reconciling']);
         expect(await db.database.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines WHERE batch_id = ?').get(batchId)).toEqual({ count: 1 });
     });
     it('keeps matched rows aligned when a skipped row repeats the displayed row number', async () => {

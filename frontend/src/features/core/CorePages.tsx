@@ -15,6 +15,7 @@ import {
   EmptyState,
   ErrorState,
   FeedbackNotice,
+  Input,
   KpiCard,
   LoadingState,
   Modal,
@@ -5737,6 +5738,9 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
   const canManageRoles = usePermission('role.manage') || runtimeUser?.roleId === 'system_admin';
   const [apiKeys, setApiKeys] = useState<IntegrationApiKeyRecord[]>([]);
   const [accessLogs, setAccessLogs] = useState<IntegrationApiAccessLog[]>([]);
+  const [accessLogNextPage, setAccessLogNextPage] = useState<number | null>(null);
+  const [accessLogSnapshot, setAccessLogSnapshot] = useState<string | null>(null);
+  const [loadingMoreAccessLogs, setLoadingMoreAccessLogs] = useState(false);
   const [scopeOptions, setScopeOptions] = useState<IntegrationApiKeyScopeOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -5745,7 +5749,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
   const [setupStep, setSetupStep] = useState(1);
   const [creating, setCreating] = useState(false);
   const [keyName, setKeyName] = useState(defaultKeyName);
-  const [expiresInDays, setExpiresInDays] = useState('365');
+  const [expiresInDays, setExpiresInDays] = useState(isInternalAi ? '90' : '365');
   const [selectedScopes, setSelectedScopes] = useState<string[]>(['sales.metrics.read', 'inventory.read', 'goods.sales.read']);
   const [createdKey, setCreatedKey] = useState<CreatedIntegrationApiKey | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<IntegrationApiKeyRecord | null>(null);
@@ -5774,13 +5778,15 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
     setLoading(true);
     setLoadError(null);
     try {
-      const [nextKeys, nextLogs, nextScopeOptions] = await Promise.all([
+      const [nextKeys, nextLogPage, nextScopeOptions] = await Promise.all([
         listIntegrationApiKeys(isGlobalAdminView ? undefined : purpose),
         listIntegrationApiAccessLogs(isGlobalAdminView ? undefined : purpose),
         listIntegrationApiKeyScopes()
       ]);
       setApiKeys(nextKeys);
-      setAccessLogs(nextLogs);
+      setAccessLogs(nextLogPage.rows);
+      setAccessLogNextPage(nextLogPage.pagination.nextPage);
+      setAccessLogSnapshot(nextLogPage.pagination.snapshot);
       setScopeOptions(nextScopeOptions);
     } catch (error) {
       setLoadError(getApiErrorMessage(error, '集成配置加载失败，请检查登录状态和权限。'));
@@ -5788,6 +5794,25 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
       setLoading(false);
     }
   }, [isGlobalAdminView, purpose]);
+
+  const loadMoreAccessLogs = useCallback(async () => {
+    if (!accessLogNextPage || loadingMoreAccessLogs) return;
+    setLoadingMoreAccessLogs(true);
+    try {
+      const nextLogPage = await listIntegrationApiAccessLogs(
+        isGlobalAdminView ? undefined : purpose,
+        accessLogNextPage,
+        100,
+        accessLogSnapshot
+      );
+      setAccessLogs((current) => [...current, ...nextLogPage.rows.filter((row) => !current.some((item) => item.id === row.id))]);
+      setAccessLogNextPage(nextLogPage.pagination.nextPage);
+    } catch (error) {
+      setMessage(getApiErrorMessage(error, '更多访问记录加载失败，请稍后重试。'));
+    } finally {
+      setLoadingMoreAccessLogs(false);
+    }
+  }, [accessLogNextPage, accessLogSnapshot, isGlobalAdminView, loadingMoreAccessLogs, purpose]);
 
   useEffect(() => {
     void reload();
@@ -5821,6 +5846,8 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
     createdAt: formatIntegrationDate(apiKey.createdAt, '—'),
     expiresAt: formatIntegrationDate(apiKey.expiresAt, '—'),
     lastUsedAt: formatIntegrationDate(apiKey.lastUsedAt),
+    connection: apiKey.connectionStatus === 'connected' ? '已连接' : apiKey.connectionStatus === 'stale' ? '待升级' : '待验证',
+    connectionAt: formatIntegrationDate(apiKey.lastBusinessCallAt ?? apiKey.lastCapabilitiesAt),
     status: displayStatus(apiKey)
   })), [displayedApiKeys, displayApiKeyScopes, displayStatus, formatIntegrationDate]);
 
@@ -5830,6 +5857,8 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
     keyName: log.keyName,
     keyPrefix: `${log.keyPrefix}…`,
     endpoint: `${log.method} ${log.path}`,
+    query: Object.keys(log.requestQuery).length > 0 ? JSON.stringify(log.requestQuery) : '—',
+    contractVersion: log.clientContractVersion ?? '未声明',
     statusCode: log.statusCode,
     requestId: log.requestId ?? '—',
     status: log.statusCode < 400 ? '成功' : '失败'
@@ -5859,7 +5888,12 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
     setRevoking(true);
     try {
       const revoked = await revokeIntegrationApiKey(revokeTarget.id);
-      setApiKeys((current) => current.map((apiKey) => apiKey.id === revoked.id ? revoked : apiKey));
+      setApiKeys((current) => current.map((apiKey) => apiKey.id === revoked.id ? {
+        ...revoked,
+        connectionStatus: apiKey.connectionStatus,
+        lastCapabilitiesAt: apiKey.lastCapabilitiesAt,
+        lastBusinessCallAt: apiKey.lastBusinessCallAt
+      } : apiKey));
       setMessage(`${revoked.name} 已撤销，后续调用会立即拒绝。`);
       setRevokeTarget(null);
     } catch (error) {
@@ -5890,7 +5924,12 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
     setMessage('');
     try {
       const updated = await updateIntegrationApiKeyScopes(scopeTarget.id, selectedScopes);
-      setApiKeys((current) => current.map((apiKey) => apiKey.id === updated.id ? updated : apiKey));
+      setApiKeys((current) => current.map((apiKey) => apiKey.id === updated.id ? {
+        ...updated,
+        connectionStatus: apiKey.connectionStatus,
+        lastCapabilitiesAt: apiKey.lastCapabilitiesAt,
+        lastBusinessCallAt: apiKey.lastBusinessCallAt
+      } : apiKey));
       setMessage(`${updated.name} 的可读取数据已更新，后续请求立即按新权限执行。`);
       setScopeTarget(null);
     } catch (error) {
@@ -5903,25 +5942,32 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
   function createdAccessPrompt() {
     if (!createdKey) return '';
     return buildIntegrationAccessInstructions({
-      secret: createdKey.secret,
       endpoint: integrationSalesMetricsEndpoint(),
       purpose
     });
+  }
+
+  async function copyCreatedSecret() {
+    if (!createdKey) return;
+    const copied = await writeClipboardText(createdKey.secret);
+    setMessage(copied
+      ? '一次性密钥已复制；请立即存入调用端的安全凭证库。'
+      : '浏览器未允许复制，请手动选择一次性密钥。');
   }
 
   async function copyCreatedAccessPrompt() {
     if (!createdKey) return;
     const copied = await writeClipboardText(createdAccessPrompt());
     setMessage(copied
-      ? '完整接入说明已复制，可直接发送给已授权调用方。'
-      : '浏览器未允许复制，请手动选择完整接入说明。');
+      ? '非秘密接入说明已复制，可发送给已授权调用方。'
+      : '浏览器未允许复制，请手动选择非秘密接入说明。');
   }
 
   function openSetup() {
     if (!canManageApiKeys) return;
     setSetupStep(1);
     setKeyName(defaultKeyName);
-    setExpiresInDays('365');
+    setExpiresInDays(isInternalAi ? '90' : '365');
     setSelectedScopes(['goods.read', 'sales.metrics.read', 'inventory.read', 'goods.sales.read'].filter((scope) => scopeOptions.some((option) => option.id === scope && option.grantable)));
     setCreateOpen(true);
   }
@@ -6030,6 +6076,8 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
               { key: 'scope', title: '可读取数据', width: 260 },
               { key: 'owner', title: '创建人', sortable: true, width: 120 },
               { key: 'expiresAt', title: '到期时间', sortable: true, width: 180 },
+              { key: 'connection', title: '接入验证', sortable: true, width: 110 },
+              { key: 'connectionAt', title: '最近验证', sortable: true, width: 180 },
               { key: 'lastUsedAt', title: '最近调用', sortable: true, width: 180 },
               statusColumn,
               {
@@ -6062,13 +6110,23 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
           />
         )}
       </Section>
-      <Section title="最近访问" description="记录密钥标识、请求路径、结果和请求编号，不记录完整密钥或响应数据。">
+      <Section
+        action={accessLogNextPage ? (
+          <Button loading={loadingMoreAccessLogs} loadingLabel="正在加载" onClick={() => void loadMoreAccessLogs()} variant="secondary">
+            加载更多
+          </Button>
+        ) : undefined}
+        title="最近访问"
+        description="记录密钥标识、请求路径、脱敏查询条件、客户端契约版本、结果和请求编号；不记录完整密钥或响应数据。"
+      >
         <DataTable<CoreRow>
           columns={[
             { key: 'at', title: '时间', sortable: true, width: 180 },
             { key: 'keyName', title: '密钥', sortable: true, width: 200 },
             { key: 'keyPrefix', title: '标识', width: 170 },
             { key: 'endpoint', title: '接口', width: 280 },
+            { key: 'query', title: '脱敏查询', width: 260 },
+            { key: 'contractVersion', title: '客户端契约', width: 160 },
             { key: 'statusCode', title: 'HTTP', type: 'quantity', width: 90 },
             { key: 'requestId', title: '请求编号', width: 220 },
             statusColumn
@@ -6164,7 +6222,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
                     ]}
                     value={expiresInDays}
                   />
-                  <small>默认有效期为一年；每个用户最多同时保留 3 个有效 API 密钥。</small>
+                  <small>{isInternalAi ? '内部 AI 默认 90 天；确认仍在使用后再轮换续期。' : '对外 API 默认一年。'}每个用户最多同时保留 3 个有效 API 密钥。</small>
                 </label>
               </div>
             ) : null}
@@ -6233,25 +6291,34 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
         </div>
       </Modal>
       <Modal
-        closeOnBackdrop
-        closeOnEscape
-        description={`这是唯一一次显示含密钥的完整${isInternalAi ? '接入 Prompt' : 'API 接入说明'}。复制后可直接发送给已授权的${isInternalAi ? '内部 AI 工具' : '调用系统'}。`}
+        closeOnBackdrop={false}
+        closeOnEscape={false}
+        description="一次性密钥与可分享说明已分开。密钥只进入调用端安全凭证库；说明可单独发送给接入负责人。"
         onOpenChange={(open) => !open && setCreatedKey(null)}
         open={createdKey !== null}
         size="lg"
-        title="完整接入说明已生成"
+        title="凭证与接入说明已生成"
       >
         <div className="core-page__modal-shell core-page__integration-modal-shell">
           <div className="core-page__modal-body ds-scrollarea">
-            <FeedbackNotice tone="warning">说明内含完整密钥，仅显示一次。请只发送给已授权的{isInternalAi ? 'Claw Config 等内部 AI 工具' : '调用系统负责人'}，勿发到群聊、普通文档或代码仓库。</FeedbackNotice>
+            <FeedbackNotice tone="warning">下面的一次性密钥仅显示一次。只复制到调用端的安全凭证库，不要粘贴到飞书对话、群聊、普通文档、AI Prompt、日志或代码仓库。</FeedbackNotice>
             <label className="core-page__write-field">
-              <span>{isInternalAi ? '完整接入 Prompt' : '完整 API 接入说明'}（含密钥，仅显示一次）</span>
+              <span>一次性 API 密钥（机密）</span>
+              <Input aria-label="一次性 API 密钥" readOnly value={createdKey?.secret ?? ''} />
+              <small>在接入端将它保存为 COGENTIA_API_KEY；如果接入端没有独立的安全凭证存储，请不要接入。</small>
+            </label>
+            <div className="core-page__row-actions">
+              <Button leadingIcon={<Copy aria-hidden size={16} />} onClick={() => void copyCreatedSecret()} variant="primary">复制一次性密钥</Button>
+            </div>
+            <FeedbackNotice tone="info">下面的说明不含密钥，可发送给已授权的{isInternalAi ? '内部 AI 工具配置负责人' : '调用系统负责人'}。密钥请通过上方独立步骤配置。</FeedbackNotice>
+            <label className="core-page__write-field">
+              <span>{isInternalAi ? '非秘密接入 Prompt' : '非秘密 API 接入说明'}</span>
               <textarea className="ds-input ds-scrollarea" readOnly rows={18} value={createdAccessPrompt()} />
             </label>
           </div>
           <div className="core-page__modal-footer">
-            <Button leadingIcon={<Copy aria-hidden size={16} />} onClick={() => void copyCreatedAccessPrompt()} variant="primary">复制完整接入说明</Button>
-            <Button onClick={() => setCreatedKey(null)} variant="secondary">我已保存</Button>
+            <Button leadingIcon={<Copy aria-hidden size={16} />} onClick={() => void copyCreatedAccessPrompt()} variant="secondary">复制非秘密接入说明</Button>
+            <Button onClick={() => setCreatedKey(null)} variant="primary">我已安全保存密钥</Button>
           </div>
         </div>
       </Modal>

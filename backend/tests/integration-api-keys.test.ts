@@ -58,7 +58,8 @@ describe('integration API keys and external sales metrics', () => {
       VALUES ('WGIS-LEGACY', '2026-08-10', 'WH-EXT', 'SU-LEGACY', 'SKU-LEGACY', '历史组合货品', 2, '有效', '{}')`).run();
     await db.database.prepare(`INSERT INTO warehouse_outbound_import_batches
       (id, warehouse_id, source_filename, template_type, status, row_count, validation_json, data_json)
-      VALUES ('OBI-EXT', 'WH-EXT', 'external.xlsx', 'test', 'confirmed', 2, '{}', '{}')`).run();
+      VALUES ('OBI-EXT', 'WH-EXT', 'external.xlsx', 'test', 'confirmed', 2, '{}',
+        '{"summary":{"writeMode":"replace_month","settlementMonth":"2026-08","importScope":{"start":"2026-08-01","end":"2026-08-31"}}}')`).run();
     const insertLine = db.database.prepare(`INSERT INTO warehouse_outbound_lines
       (id, batch_id, warehouse_id, shop_id, sales_unit_id, raw_shop_name, source_sku_code, quantity,
        outbound_date, order_no, normalized_order_no, express_no, status, data_json)
@@ -122,12 +123,17 @@ describe('integration API keys and external sales metrics', () => {
       },
       period: { dateFrom: '2026-08-01', dateTo: '2026-08-31' },
       granularity: 'day',
-      coverage: {
+      coverage: expect.objectContaining({
         warehouseScope: 'all',
-        completeness: 'complete',
-        warehouseCount: 1,
-        warehouses: [{ id: 'WH-EXT', name: '外部接口仓', outboundQuantity: 5, configuredSalesAmountCents: 30000 }]
-      },
+        completeness: 'partial',
+        amountCompleteness: 'complete',
+        sourceCompleteness: 'partial',
+        warehouseCount: 3,
+        warehouses: expect.arrayContaining([expect.objectContaining({
+          id: 'WH-EXT', name: '外部接口仓', outboundQuantity: 5, configuredSalesAmountCents: 30000,
+          sourceDataStatus: 'covered', coveredMonths: ['2026-08'], observedMonths: ['2026-08'], expectedMonths: ['2026-08']
+        })])
+      }),
       summary: {
         outboundQuantity: 5,
         salesAmountCents: 30000,
@@ -151,7 +157,181 @@ describe('integration API keys and external sales metrics', () => {
         statusCode: 200
       })
     ]);
+    expect(logs.body.meta).toEqual(expect.objectContaining({
+      page: 1,
+      pageSize: 100,
+      returned: 1,
+      snapshot: expect.any(String)
+    }));
     expect(JSON.stringify(logs.body)).not.toContain(created.body.data.secret);
+    await request(app).get('/api/integration/api-access-logs?page=0')
+      .set('Authorization', `Bearer ${admin}`).expect(422)
+      .expect((response) => expect(response.body.error.code).toBe('API_ACCESS_LOG_PAGINATION_INVALID'));
+    await request(app).get('/api/integration/api-access-logs?pageSize=101')
+      .set('Authorization', `Bearer ${admin}`).expect(422)
+      .expect((response) => expect(response.body.error.code).toBe('API_ACCESS_LOG_PAGINATION_INVALID'));
+    await request(app).get('/api/integration/api-access-logs?snapshot=invalid')
+      .set('Authorization', `Bearer ${admin}`).expect(422)
+      .expect((response) => expect(response.body.error.code).toBe('API_ACCESS_LOG_SNAPSHOT_INVALID'));
+  });
+
+  it('defaults internal AI credentials to 90 days and external API credentials to 365 days', async () => {
+    const app = await setup();
+    const admin = await login(app, 'junyu', 'Admin123321');
+    const internal = await request(app)
+      .post('/api/integration/api-keys')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ name: '内部默认有效期', purpose: 'internal_ai' })
+      .expect(201);
+    const external = await request(app)
+      .post('/api/integration/api-keys')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ name: '外部默认有效期', purpose: 'external_api' })
+      .expect(201);
+
+    const internalDays = (new Date(internal.body.data.expiresAt).getTime() - Date.now()) / 86_400_000;
+    const externalDays = (new Date(external.body.data.expiresAt).getTime() - Date.now()) / 86_400_000;
+    expect(internalDays).toBeGreaterThan(89.9);
+    expect(internalDays).toBeLessThanOrEqual(90);
+    expect(externalDays).toBeGreaterThan(364.9);
+    expect(externalDays).toBeLessThanOrEqual(365);
+  });
+
+  it('fails closed when an active warehouse has no source rows in the requested period', async () => {
+    const app = await setup();
+    const db = app.locals.stagingDatabase as StagingDatabase;
+    const admin = await login(app, 'junyu', 'Admin123321');
+    const created = await request(app)
+      .post('/api/integration/api-keys')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ name: '仓库覆盖核验', expiresInDays: 30, purpose: 'internal_ai' })
+      .expect(201);
+    await db.database.prepare("INSERT INTO warehouses (id, name, status, data_json) VALUES ('WH-NO-IMPORT', '未导入仓', 'active', '{}')").run();
+    await db.database.prepare("INSERT INTO warehouses (id, name, status, data_json) VALUES ('WH-DISABLED', '已停用仓', '停用', '{}')").run();
+
+    const metrics = await request(app)
+      .get('/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-09-30&granularity=month')
+      .set('X-API-Key', created.body.data.secret)
+      .expect(200);
+
+    expect(metrics.body.data.coverage).toMatchObject({
+      completeness: 'partial',
+      amountCompleteness: 'complete',
+      sourceCompleteness: 'partial',
+      warehouseCount: 4,
+      warehouses: expect.arrayContaining([
+        expect.objectContaining({ id: 'WH-NO-IMPORT', name: '未导入仓', sourceDataStatus: 'no_source_rows', outboundQuantity: 0, configuredSalesAmountCents: null, coveredMonths: [], observedMonths: [], expectedMonths: ['2026-08', '2026-09'] }),
+        expect.objectContaining({ id: 'WH-EXT', sourceDataStatus: 'partial_month_coverage', coveredMonths: ['2026-08'], observedMonths: ['2026-08'], expectedMonths: ['2026-08', '2026-09'] })
+      ])
+    });
+    expect(JSON.stringify(metrics.body.data.coverage)).not.toContain('WH-DISABLED');
+  });
+
+  it('keeps an unposted goods line when another goods item in the same order is already posted', async () => {
+    const app = await setup();
+    const db = app.locals.stagingDatabase as StagingDatabase;
+    const admin = await login(app, 'junyu', 'Admin123321');
+    const created = await request(app)
+      .post('/api/integration/api-keys')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ name: '同单多货品核验', expiresInDays: 30, purpose: 'external_api' })
+      .expect(201);
+    await db.database.prepare(`INSERT INTO warehouse_outbound_lines
+      (id, batch_id, warehouse_id, shop_id, sales_unit_id, raw_shop_name, source_sku_code, quantity,
+       outbound_date, order_no, normalized_order_no, express_no, status, data_json)
+      VALUES ('OUT-EXT-SAME-ORDER-OTHER-GOODS', 'OBI-EXT', 'WH-EXT', 'SHOP-EXT', 'SU-NO-VALUE', '外部接口店', 'SKU-NO-VALUE', 1,
+        '2026-08-01', 'SECRET-ORDER-1', 'secret-order-1', 'SECRET-EXPRESS-OTHER', 'active',
+        '{"sourceAmountCents":700,"sourceAmountField":"销售金额","amountGranularity":"line"}')`).run();
+
+    const allGoods = await request(app)
+      .get('/api/external/v1/goods-sales?dateFrom=2026-08-01&dateTo=2026-08-31&groupBy=goods')
+      .set('X-API-Key', created.body.data.secret)
+      .expect(200);
+    expect(allGoods.body.data).toMatchObject({
+      metricBasis: 'mixed_formal_and_current_dynamic_sales',
+      rows: expect.arrayContaining([
+        expect.objectContaining({ id: 'SU-EXT', netQuantity: 5, netSalesCents: 30_000 }),
+        expect.objectContaining({ id: 'SU-NO-VALUE', netQuantity: 1, netSalesCents: 700 })
+      ])
+    });
+
+    const onlyOtherGoods = await request(app)
+      .get('/api/external/v1/goods-sales?dateFrom=2026-08-01&dateTo=2026-08-31&groupBy=goods&goodsId=SU-NO-VALUE')
+      .set('X-API-Key', created.body.data.secret)
+      .expect(200);
+    expect(onlyOtherGoods.body.data.rows).toEqual([
+      expect.objectContaining({ id: 'SU-NO-VALUE', netQuantity: 1, netSalesCents: 700 })
+    ]);
+  });
+
+  it('falls back to valid current outbound data when a matching formal line is malformed', async () => {
+    const app = await setup();
+    const db = app.locals.stagingDatabase as StagingDatabase;
+    const admin = await login(app, 'junyu', 'Admin123321');
+    const created = await request(app)
+      .post('/api/integration/api-keys')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ name: '正式行异常回退', expiresInDays: 30, purpose: 'external_api' })
+      .expect(201);
+    await db.database.prepare(`UPDATE posted_sales_lines
+      SET data_json = data_json - 'sourceAmountCents' - 'packageAmountCents'
+      WHERE id = 'PSL-EXT'`).run();
+
+    const result = await request(app)
+      .get('/api/external/v1/goods-sales?dateFrom=2026-08-01&dateTo=2026-08-01&groupBy=goods')
+      .set('X-API-Key', created.body.data.secret)
+      .expect(200);
+
+    expect(result.body.data).toMatchObject({
+      metricBasis: 'current_dynamic_sales',
+      rows: [expect.objectContaining({ id: 'SU-EXT', netQuantity: 2, netSalesCents: 12_000 })]
+    });
+  });
+
+  it('marks source coverage complete only for confirmed full replacement scopes', async () => {
+    const app = await setup();
+    const db = app.locals.stagingDatabase as StagingDatabase;
+    const admin = await login(app, 'junyu', 'Admin123321');
+    const created = await request(app)
+      .post('/api/integration/api-keys')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ name: '来源覆盖证据', expiresInDays: 30, purpose: 'internal_ai' })
+      .expect(201);
+    await db.database.prepare("UPDATE warehouses SET status = 'archived' WHERE id <> 'WH-EXT'").run();
+
+    const complete = await request(app)
+      .get('/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-31&granularity=month')
+      .set('X-API-Key', created.body.data.secret)
+      .expect(200);
+    expect(complete.body.data.coverage).toMatchObject({
+      completeness: 'complete',
+      sourceCompleteness: 'complete',
+      warehouseCount: 1,
+      warehouses: [expect.objectContaining({
+        id: 'WH-EXT',
+        sourceDataStatus: 'covered',
+        coveredMonths: ['2026-08'],
+        observedMonths: ['2026-08']
+      })]
+    });
+
+    await db.database.prepare(`UPDATE warehouse_outbound_import_batches
+      SET data_json = '{"summary":{"writeMode":"incremental"}}'::jsonb
+      WHERE id = 'OBI-EXT'`).run();
+    const unverified = await request(app)
+      .get('/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-31&granularity=month')
+      .set('X-API-Key', created.body.data.secret)
+      .expect(200);
+    expect(unverified.body.data.coverage).toMatchObject({
+      completeness: 'partial',
+      sourceCompleteness: 'partial',
+      warehouses: [expect.objectContaining({
+        id: 'WH-EXT',
+        sourceDataStatus: 'observed_only',
+        coveredMonths: [],
+        observedMonths: ['2026-08']
+      })]
+    });
   });
 
   it('aggregates every warehouse and month to the source-sheet SUMIFS totals', async () => {
@@ -209,11 +389,13 @@ describe('integration API keys and external sales metrics', () => {
     expect(metrics.body.data.summary.salesAmountCents).toBe(64_081_635);
     expect(metrics.body.data.coverage).toMatchObject({
       warehouseScope: 'all',
-      completeness: 'complete',
-      warehouseCount: 2,
+      completeness: 'partial',
+      amountCompleteness: 'complete',
+      sourceCompleteness: 'partial',
+      warehouseCount: 5,
       warehouses: expect.arrayContaining([
-        expect.objectContaining({ id: 'WH-RUNJIA', name: '润佳仓' }),
-        expect.objectContaining({ id: 'WH-CHENZHOU', name: '郴州仓' })
+        expect.objectContaining({ id: 'WH-RUNJIA', name: '润佳仓', sourceDataStatus: 'observed_only', coveredMonths: [], observedMonths: ['2025-03', '2025-04', '2025-05', '2025-06', '2025-07', '2025-08'] }),
+        expect.objectContaining({ id: 'WH-CHENZHOU', name: '郴州仓', sourceDataStatus: 'observed_only', coveredMonths: [], observedMonths: ['2025-03', '2025-04', '2025-05', '2025-06', '2025-07', '2025-08'] })
       ])
     });
     expect(metrics.body.data.trend.map((row: { periodStart: string; salesAmountCents: number }) => [row.periodStart, row.salesAmountCents])).toEqual([
@@ -251,7 +433,7 @@ describe('integration API keys and external sales metrics', () => {
 
     const inventory = await request(app).get('/api/external/v1/inventory?warehouseId=WH-EXT')
       .set('X-API-Key', secret).expect(200);
-    expect(inventory.body.meta.apiContract).toEqual({ version: '2026-08-28.1', discoveryPath: '/api/external/v1/capabilities' });
+    expect(inventory.body.meta.apiContract).toEqual({ version: '2026-08-29.1', discoveryPath: '/api/external/v1/capabilities' });
     expect(inventory.body.data.summary).toMatchObject({
       rowCount: 3,
       totalQuantity: 9,
@@ -281,28 +463,61 @@ describe('integration API keys and external sales metrics', () => {
       })
     ]));
 
+    const filteredInventory = await request(app).get('/api/external/v1/inventory?warehouseId=WH-EXT&q=未配置')
+      .set('X-API-Key', secret).expect(200);
+    expect(filteredInventory.body.data.summary).toMatchObject({
+      rowCount: 1,
+      totalQuantity: 3,
+      configuredCostValueCents: 0,
+      costValueNotConfiguredRows: 1,
+      configuredSalesPriceValueCents: 0,
+      salesPriceValueNotConfiguredRows: 1
+    });
+    expect(filteredInventory.body.data.rows).toHaveLength(1);
+    expect(filteredInventory.body.data.rows[0].item.id).toBe('SU-NO-VALUE');
+
+    await db.database.prepare(`INSERT INTO warehouse_outbound_lines
+      (id, batch_id, warehouse_id, shop_id, sales_unit_id, raw_shop_name, source_sku_code, quantity,
+       outbound_date, order_no, normalized_order_no, express_no, status, data_json)
+      VALUES ('OUT-EXT-REPLACEMENT', 'OBI-EXT', 'WH-EXT', 'SHOP-EXT', 'SU-EXT', '外部接口店', 'SKU-EXT', 2,
+        '2026-08-01', 'SECRET-ORDER-1', 'secret-order-1', 'SECRET-EXPRESS-1', 'active',
+        '{"sourceAmountCents":12000,"sourceAmountField":"销售金额","amountGranularity":"line"}')`).run();
+
     const byGoods = await request(app)
       .get('/api/external/v1/goods-sales?dateFrom=2026-08-01&dateTo=2026-08-31&groupBy=goods')
       .set('Authorization', `Bearer ${secret}`).expect(200);
     expect(byGoods.body.data).toMatchObject({
-      metricBasis: 'formal_posted_sales',
+      metricBasis: 'mixed_formal_and_current_dynamic_sales',
       groupBy: 'goods',
-      rows: [{ id: 'SU-EXT', code: 'SKU-EXT', name: '接口货品', grossQuantity: 2, netQuantity: 2, grossSalesCents: 12000, netSalesCents: 12000 }],
-      pagination: { total: 1, page: 1, pageSize: 20, totalPages: 1, returned: 1, hasMore: false, nextPage: null }
+      rows: [{ id: 'SU-EXT', code: 'SKU-EXT', name: '接口货品', grossQuantity: 5, netQuantity: 5, grossSalesCents: 30000, netSalesCents: 30000 }],
+      pagination: { total: 1, page: 1, pageSize: 100, totalPages: 1, returned: 1, hasMore: false, nextPage: null }
     });
     const byWarehouse = await request(app)
       .get('/api/external/v1/goods-sales?dateFrom=2026-08-01&dateTo=2026-08-31&groupBy=warehouse&goodsId=SU-EXT')
       .set('X-API-Key', secret).expect(200);
-    expect(byWarehouse.body.data.rows[0]).toMatchObject({ id: 'WH-EXT', name: '外部接口仓', netQuantity: 2, netSalesCents: 12000 });
+    expect(byWarehouse.body.data.rows[0]).toMatchObject({ id: 'WH-EXT', name: '外部接口仓', netQuantity: 5, netSalesCents: 30000 });
     const byPlatformForGoods = await request(app)
       .get('/api/external/v1/goods-sales?dateFrom=2026-08-01&dateTo=2026-08-31&goodsId=SU-EXT&groupBy=platform')
       .set('X-API-Key', secret).expect(200);
     expect(byPlatformForGoods.body.data).toMatchObject({
-      metricBasis: 'formal_posted_sales',
+      metricBasis: 'mixed_formal_and_current_dynamic_sales',
       goodsId: 'SU-EXT',
       groupBy: 'platform',
-      rows: [{ id: '天猫', name: '天猫', netQuantity: 2, netSalesCents: 12000 }]
+      rows: [{ id: '天猫', name: '天猫', netQuantity: 5, netSalesCents: 30000 }]
     });
+
+    await db.database.prepare(`INSERT INTO sales_refund_records (id, posted_order_id, status, data_json)
+      VALUES ('REF-EXT', 'SSO-EXT', 'confirmed', '{}'::jsonb)`).run();
+    await db.database.prepare(`INSERT INTO sales_refund_lines (id, refund_record_id, posted_sales_line_id, status, data_json)
+      VALUES ('RFL-EXT', 'REF-EXT', 'PSL-EXT', 'active', ?::jsonb)`)
+      .run(JSON.stringify({ refundAmountCents: 2_000, returnedQuantity: 1 }));
+    const mixedWithFormalRefund = await request(app)
+      .get('/api/external/v1/goods-sales?dateFrom=2026-08-01&dateTo=2026-08-31&groupBy=goods')
+      .set('X-API-Key', secret).expect(200);
+    expect(mixedWithFormalRefund.body.data.rows).toEqual([expect.objectContaining({
+      id: 'SU-EXT', grossQuantity: 5, returnedQuantity: 1, netQuantity: 4,
+      grossSalesCents: 30_000, confirmedRefundCents: 2_000, netSalesCents: 28_000
+    })]);
 
     const currentDynamic = await request(app)
       .get('/api/external/v1/goods-sales?dateFrom=2026-08-02&dateTo=2026-08-02&groupBy=goods')
@@ -346,6 +561,18 @@ describe('integration API keys and external sales metrics', () => {
     expect(secondPage.body.data.pagination).toEqual({
       total: 2, page: 2, pageSize: 1, totalPages: 2, returned: 1, hasMore: false, nextPage: null
     });
+    await request(app)
+      .get('/api/external/v1/goods-sales?dateFrom=2026-08-02&dateTo=2026-08-02&page=invalid')
+      .set('X-API-Key', secret).expect(422)
+      .expect((response) => expect(response.body.error.code).toBe('EXTERNAL_PAGE_INVALID'));
+    await request(app)
+      .get('/api/external/v1/goods-sales?dateFrom=2026-08-02&dateTo=2026-08-02&pageSize=101')
+      .set('X-API-Key', secret).expect(422)
+      .expect((response) => expect(response.body.error.code).toBe('EXTERNAL_PAGESIZE_TOO_LARGE'));
+    await request(app)
+      .get('/api/external/v1/goods-sales?dateFrom=2026-08-02&dateTo=2026-08-02&sortBy=unknown')
+      .set('X-API-Key', secret).expect(422)
+      .expect((response) => expect(response.body.error.code).toBe('EXTERNAL_GOODS_SALES_SORT_INVALID'));
 
     await db.database.prepare(`INSERT INTO warehouse_outbound_lines
       (id, batch_id, warehouse_id, shop_id, sales_unit_id, raw_shop_name, source_sku_code, quantity,
@@ -367,7 +594,7 @@ describe('integration API keys and external sales metrics', () => {
 
     const capabilities = await request(app).get('/api/external/v1/capabilities').set('X-API-Key', secret).expect(200);
     expect(capabilities.body.data).toMatchObject({
-      contractVersion: '2026-08-28.1',
+      contractVersion: '2026-08-29.1',
       endpoints: expect.arrayContaining([
         expect.objectContaining({ path: '/api/external/v1/inventory', requiredScope: 'inventory.read' }),
         expect.objectContaining({
@@ -391,12 +618,13 @@ describe('integration API keys and external sales metrics', () => {
               query: expect.objectContaining({ goodsId: 'SU-EXAMPLE', groupBy: 'platform' })
             })
           ]),
-          dataSelection: expect.stringContaining('当前有效出库数量')
+          dataSelection: expect.stringContaining('订单与货品权威身份')
         })
       ]),
       answerRules: expect.arrayContaining([
         expect.stringContaining('不要搜索飞书文档'),
-        expect.stringContaining('所有仓库'),
+        expect.stringContaining('所有启用仓库'),
+        expect.stringContaining('observed_only'),
         expect.stringContaining('pagination.hasMore'),
         expect.stringContaining('连续且不重叠'),
         expect.stringContaining('不得按公司整体渠道结构'),
@@ -410,8 +638,46 @@ describe('integration API keys and external sales metrics', () => {
       .expect((response) => expect(response.body.error.code).toBe('API_KEY_SCOPE_FORBIDDEN'));
   });
 
+  it('fails closed for mixed amount granularity, missing package identity, and outbound reconciliation', async () => {
+    const app = await setup();
+    const db = app.locals.stagingDatabase as StagingDatabase;
+    const admin = await login(app, 'junyu', 'Admin123321');
+    const created = await request(app).post('/api/integration/api-keys')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ name: '金额冲突防护', expiresInDays: 30, purpose: 'external_api' })
+      .expect(201);
+    const secret = created.body.data.secret as string;
+
+    await db.database.prepare(`INSERT INTO warehouse_outbound_lines
+      (id, batch_id, warehouse_id, shop_id, sales_unit_id, raw_shop_name, source_sku_code, quantity,
+       outbound_date, order_no, normalized_order_no, express_no, status, data_json)
+      VALUES ('OUT-EXT-MIXED', 'OBI-EXT', 'WH-EXT', 'SHOP-EXT', 'SU-EXT', '外部接口店', 'SKU-EXT', 1,
+        '2026-08-02', 'SECRET-ORDER-2', 'secret-order-2', 'SECRET-EXPRESS-2', 'active',
+        '{"sourceAmountCents":18000,"sourceAmountField":"包裹金额","amountGranularity":"package"}'),
+       ('OUT-EXT-NO-IDENTITY', 'OBI-EXT', 'WH-EXT', NULL, 'SU-EXT', '未关联店铺', 'SKU-EXT', 1,
+        '2026-08-03', NULL, NULL, NULL, 'active',
+        '{"sourceAmountCents":500,"sourceAmountField":"销售金额","amountGranularity":"line"}')`).run();
+
+    const mixed = await request(app)
+      .get('/api/external/v1/goods-sales?dateFrom=2026-08-02&dateTo=2026-08-03&groupBy=goods')
+      .set('X-API-Key', secret).expect(200);
+    expect(mixed.body.data.dataQuality).toMatchObject({ amountMissingRows: 0, amountConflictRows: 3 });
+    expect(mixed.body.data.rows).toEqual([expect.objectContaining({ id: 'SU-EXT', netSalesCents: null })]);
+
+    await db.database.prepare("UPDATE warehouse_outbound_import_batches SET status = 'reconciling' WHERE id = 'OBI-EXT'").run();
+    await request(app)
+      .get('/api/external/v1/goods-sales?dateFrom=2026-08-01&dateTo=2026-08-31')
+      .set('X-API-Key', secret).expect(409)
+      .expect((response) => expect(response.body.error.code).toBe('EXTERNAL_SALES_RECONCILIATION_PENDING'));
+    await request(app)
+      .get('/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-31&granularity=month')
+      .set('X-API-Key', secret).expect(409)
+      .expect((response) => expect(response.body.error.code).toBe('EXTERNAL_SALES_RECONCILIATION_PENDING'));
+  });
+
   it('supports modular data scopes and applies administrator scope changes immediately', async () => {
     const app = await setup();
+    const db = app.locals.stagingDatabase as StagingDatabase;
     const admin = await login(app, 'junyu', 'Admin123321');
     const catalog = await request(app)
       .get('/api/integration/api-key-scopes')
@@ -437,6 +703,24 @@ describe('integration API keys and external sales metrics', () => {
     const users = await request(app).get('/api/external/v1/users').set('X-API-Key', secret).expect(200);
     expect(users.body.data.rows[0]).toEqual(expect.objectContaining({ id: expect.any(String), name: expect.any(String), role: expect.any(Object), status: expect.any(String) }));
     expect(JSON.stringify(users.body)).not.toMatch(/loginAccount|email|permissions|passwordHash|tokenVersion/);
+    const usersPage = await request(app).get('/api/external/v1/users?page=1&pageSize=1')
+      .set('X-API-Key', secret)
+      .set('X-Cogentia-Contract-Version', '2026-08-29.1')
+      .expect(200);
+    expect(usersPage.headers['cache-control']).toBe('no-store');
+    expect(usersPage.body.data.pagination).toMatchObject({ page: 1, pageSize: 1, returned: 1, hasMore: true, nextPage: 2 });
+    expect(usersPage.body.meta).toMatchObject({
+      apiContract: { version: '2026-08-29.1', discoveryPath: '/api/external/v1/capabilities' },
+      dataRevision: expect.stringMatching(/^v1\.[A-Za-z0-9_-]{32,64}$/),
+      generatedAt: expect.any(String)
+    });
+    const firstRevision = usersPage.body.meta.dataRevision as string;
+    await db.database.prepare("INSERT INTO warehouses (id, name, status, data_json) VALUES ('WH-REVISION-CHANGE', '版本变化仓', 'active', '{}')").run();
+    await request(app).get(`/api/external/v1/users?page=2&pageSize=1&dataRevision=${encodeURIComponent(firstRevision)}`)
+      .set('X-API-Key', secret)
+      .set('X-Cogentia-Contract-Version', '2026-08-29.1')
+      .expect(409)
+      .expect((response) => expect(response.body.error.code).toBe('EXTERNAL_DATA_REVISION_CHANGED'));
     const products = await request(app).get('/api/external/v1/products').set('X-API-Key', secret).expect(200);
     expect(products.body.data.rows).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: 'P-EXT', code: 'P-EXT', name: '接口产品' })

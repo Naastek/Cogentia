@@ -1,4 +1,5 @@
 import type { StagingDatabase } from '../../db/connection.js';
+import { parseExternalSearch } from './externalReadContract.js';
 
 export class ExternalInventoryError extends Error {
   constructor(readonly code: string, readonly publicMessage: string) {
@@ -71,6 +72,7 @@ export async function getExternalInventory(db: StagingDatabase, query: Record<st
   }
   const warehouseId = text(query.warehouseId);
   const goodsId = text(query.goodsId);
+  const search = parseExternalSearch(query.q);
   const parameters: unknown[] = [];
   const warehouseFilter = warehouseId ? 'AND snapshot.warehouse_id = ?' : '';
   if (warehouseId) parameters.push(warehouseId);
@@ -107,7 +109,16 @@ export async function getExternalInventory(db: StagingDatabase, query: Record<st
     WHERE snapshot.status IN ('active', '有效', '启用') ${legacyWarehouseFilter} AND ${legacyDateFilter}
     ORDER BY warehouse.name, snapshot.product_code`).all(...legacyParameters) as SnapshotRow[];
   const selected = [...goodsRows, ...legacyRows.filter((row) => !authoritative.has(`${row.warehouse_id}\u001f${row.cutoff_date}`))]
-    .filter((row) => !goodsId || row.item_id === goodsId);
+    .filter((row) => !goodsId || row.item_id === goodsId)
+    .filter((row) => !search || [
+      row.cutoff_date,
+      row.warehouse_id,
+      row.warehouse_name,
+      row.item_type,
+      row.item_id,
+      row.item_code,
+      row.item_name
+    ].some((value) => text(value).toLocaleLowerCase('zh-CN').includes(search)));
   const goodsIds = Array.from(new Set(selected.filter((row) => row.item_type === 'goods').map((row) => row.item_id)));
   const placeholders = goodsIds.map(() => '?').join(', ');
   const unitRows = goodsIds.length === 0 ? [] : await db.database.prepare(`SELECT id, product_id, data_json FROM (
@@ -180,7 +191,7 @@ export async function getExternalInventory(db: StagingDatabase, query: Record<st
   }));
   return {
     metricBasis: 'latest_inventory_snapshot_per_warehouse',
-    filters: { cutoffDate: requestedDate || null, warehouseId: warehouseId || null, goodsId: goodsId || null },
+    filters: { cutoffDate: requestedDate || null, warehouseId: warehouseId || null, goodsId: goodsId || null, q: search || null },
     summary: {
       rowCount: rows.length,
       totalQuantity: rows.reduce((sum, row) => sum + row.quantity, 0),

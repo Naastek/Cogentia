@@ -4,11 +4,18 @@ export interface ApiMeta {
   page?: number;
   pageSize?: number;
   total?: number;
+  totalPages?: number;
+  returned?: number;
+  hasMore?: boolean;
+  nextPage?: number | null;
+  snapshot?: string | null;
   requestId?: string;
   permissionPageMap?: Record<string, string[]>;
   deletedAliases?: number;
   referenceCounts?: Record<string, number>;
   apiContract?: { version: string; discoveryPath: string };
+  dataRevision?: string;
+  generatedAt?: string;
 }
 
 export interface ApiResponse<T> {

@@ -40,6 +40,10 @@ describe('runMigrations legacy data safety boundary', () => {
     expect(executedSql).not.toContain('DELETE FROM roles');
     expect(executedSql).not.toContain("SET role_id = 'system_admin'");
     expect(executedSql).not.toContain("SET email = $1");
-    expect(statements.some((statement) => /^(INSERT|UPDATE|DELETE)\b/i.test(statement.trim()))).toBe(false);
+    const dataStatements = statements.filter((statement) => /^(INSERT|UPDATE|DELETE)\b/i.test(statement.trim()));
+    expect(dataStatements).toHaveLength(1);
+    expect(dataStatements[0].replace(/\s+/g, ' ').trim()).toBe(
+      'INSERT INTO external_api_data_revisions (scope, revision) VALUES ($1, 1) ON CONFLICT (scope) DO NOTHING'
+    );
   });
 });

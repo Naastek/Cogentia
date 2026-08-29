@@ -25,6 +25,51 @@ function inclusiveDays(dateFrom: string, dateTo: string) {
   return Math.floor((Date.parse(`${dateTo}T00:00:00Z`) - Date.parse(`${dateFrom}T00:00:00Z`)) / 86_400_000) + 1;
 }
 
+function inclusiveMonths(dateFrom: string, dateTo: string) {
+  const result: string[] = [];
+  const cursor = new Date(`${dateFrom.slice(0, 7)}-01T00:00:00Z`);
+  const last = dateTo.slice(0, 7);
+  while (cursor.toISOString().slice(0, 7) <= last) {
+    result.push(cursor.toISOString().slice(0, 7));
+    cursor.setUTCMonth(cursor.getUTCMonth() + 1);
+  }
+  return result;
+}
+
+function record(value: unknown) {
+  try {
+    const parsed = typeof value === 'string' ? JSON.parse(value) as unknown : value;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+  } catch {
+    return {};
+  }
+}
+
+function calendarMonthEnd(month: string) {
+  const next = new Date(`${month}-01T00:00:00Z`);
+  next.setUTCMonth(next.getUTCMonth() + 1);
+  next.setUTCDate(0);
+  return next.toISOString().slice(0, 10);
+}
+
+function authoritativeCoveredMonths(dataJson: unknown, expectedMonths: string[]) {
+  const summary = record(record(dataJson).summary);
+  const writeMode = String(summary.writeMode ?? '');
+  const importScope = record(summary.importScope);
+  let start = String(importScope.start ?? '');
+  let end = String(importScope.end ?? '');
+  if (writeMode === 'replace_month') {
+    const month = String(summary.settlementMonth ?? '');
+    if (!/^\d{4}-\d{2}$/.test(month)) return [];
+    start ||= `${month}-01`;
+    end ||= calendarMonthEnd(month);
+  } else if (writeMode !== 'replace_scope') {
+    return [];
+  }
+  if (!isoCalendarDate(start) || !isoCalendarDate(end) || start > end) return [];
+  return expectedMonths.filter((month) => start <= `${month}-01` && end >= calendarMonthEnd(month));
+}
+
 export async function getExternalSalesMetrics(db: StagingDatabase, query: Record<string, unknown>) {
   const dateFrom = isoCalendarDate(query.dateFrom ?? query.date_from);
   const dateTo = isoCalendarDate(query.dateTo ?? query.date_to);
@@ -40,11 +85,24 @@ export async function getExternalSalesMetrics(db: StagingDatabase, query: Record
   }
 
   const filters = { dateFrom, dateTo, granularity };
-  const [summary, amountData, quantityRows, warehouseRows] = await Promise.all([
+  const [summary, amountData, quantityRows, warehouseRows, activeWarehouses, sourceMonthRows, confirmedBatches] = await Promise.all([
     getOutboundDashboardSummary(db, filters),
     getSalesDataWorkspaceAmounts(db, filters),
     listOutboundDashboardSku(db, filters),
-    listOutboundDashboardWarehouse(db, filters)
+    listOutboundDashboardWarehouse(db, filters),
+    db.database.prepare(`SELECT id, name
+      FROM warehouses
+      WHERE status IN ('active', '启用')
+      ORDER BY name, id`).all() as Promise<Array<{ id: string; name: string }>>,
+    db.database.prepare(`SELECT warehouse_id, SUBSTR(outbound_date, 1, 7) AS source_month
+      FROM warehouse_outbound_lines
+      WHERE status = 'active' AND outbound_date BETWEEN ? AND ?
+      GROUP BY warehouse_id, SUBSTR(outbound_date, 1, 7)
+      ORDER BY warehouse_id, source_month`).all(dateFrom, dateTo) as Promise<Array<{ warehouse_id: string; source_month: string }>>,
+    db.database.prepare(`SELECT warehouse_id, data_json
+      FROM warehouse_outbound_import_batches
+      WHERE status = 'confirmed'
+      ORDER BY posted_at, id`).all() as Promise<Array<{ warehouse_id: string; data_json: unknown }>>
   ]);
   const quantityByPeriod = new Map<string, { periodEnd: string; outboundQuantity: number }>();
   for (const row of quantityRows as Array<Record<string, unknown>>) {
@@ -63,6 +121,27 @@ export async function getExternalSalesMetrics(db: StagingDatabase, query: Record
     configuredAmountByWarehouse.set(row.id, (configuredAmountByWarehouse.get(row.id) ?? 0) + row.salesAmountCents);
   }
   const amountComplete = amountData.summary.amountMissingRows === 0 && amountData.summary.amountIdentityConflict === 0;
+  const warehouseById = new Map(warehouseRows.map((row) => [row.warehouseId, row]));
+  const expectedMonths = inclusiveMonths(dateFrom, dateTo);
+  const sourceMonthsByWarehouse = new Map<string, Set<string>>();
+  for (const row of sourceMonthRows) {
+    const months = sourceMonthsByWarehouse.get(row.warehouse_id) ?? new Set<string>();
+    months.add(row.source_month);
+    sourceMonthsByWarehouse.set(row.warehouse_id, months);
+  }
+  const coveredMonthsByWarehouse = new Map<string, Set<string>>();
+  for (const batch of confirmedBatches) {
+    const months = coveredMonthsByWarehouse.get(batch.warehouse_id) ?? new Set<string>();
+    for (const month of authoritativeCoveredMonths(batch.data_json, expectedMonths)) months.add(month);
+    coveredMonthsByWarehouse.set(batch.warehouse_id, months);
+  }
+  // Source completeness is evidence based: an incremental import or the mere
+  // presence of one row in a month cannot prove that the rest of that month was loaded.
+  // Only a confirmed replacement whose declared scope covers the full month counts.
+  const sourceComplete = activeWarehouses.every((warehouse) => {
+    const covered = coveredMonthsByWarehouse.get(warehouse.id) ?? new Set<string>();
+    return expectedMonths.every((month) => covered.has(month));
+  });
 
   return {
     metricBasis: {
@@ -73,14 +152,30 @@ export async function getExternalSalesMetrics(db: StagingDatabase, query: Record
     granularity,
     coverage: {
       warehouseScope: 'all',
-      completeness: amountComplete ? 'complete' : 'partial',
-      warehouseCount: warehouseRows.length,
-      warehouses: warehouseRows.map((row) => ({
-        id: row.warehouseId,
-        name: row.warehouseName,
-        outboundQuantity: row.quantity,
-        configuredSalesAmountCents: configuredAmountByWarehouse.get(row.warehouseId) ?? null
-      }))
+      completeness: amountComplete && sourceComplete ? 'complete' : 'partial',
+      amountCompleteness: amountComplete ? 'complete' : 'partial',
+      sourceCompleteness: sourceComplete ? 'complete' : 'partial',
+      warehouseCount: activeWarehouses.length,
+      warehouses: activeWarehouses.map((warehouse) => {
+        const source = warehouseById.get(warehouse.id);
+        const observedMonths = sourceMonthsByWarehouse.get(warehouse.id) ?? new Set<string>();
+        const coveredMonths = coveredMonthsByWarehouse.get(warehouse.id) ?? new Set<string>();
+        const allMonthsCovered = expectedMonths.every((month) => coveredMonths.has(month));
+        return {
+          id: warehouse.id,
+          name: warehouse.name,
+          outboundQuantity: source ? source.quantity : 0,
+          configuredSalesAmountCents: source ? configuredAmountByWarehouse.get(warehouse.id) ?? null : null,
+          sourceDataStatus: allMonthsCovered
+            ? 'covered'
+            : observedMonths.size === 0 && coveredMonths.size === 0
+              ? 'no_source_rows'
+              : coveredMonths.size === 0 ? 'observed_only' : 'partial_month_coverage',
+          coveredMonths: Array.from(coveredMonths).sort(),
+          observedMonths: Array.from(observedMonths).sort(),
+          expectedMonths
+        };
+      })
     },
     summary: {
       outboundQuantity: summary.totalQuantity,
