@@ -491,6 +491,14 @@
   background: var(--color-surface-overlay);
 }
 
+.core-page__modal-shell.core-page__integration-modal-shell {
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+.core-page__integration-modal-shell > .core-page__modal-body {
+  min-height: 0;
+}
+
 .core-page__modal-shell.core-page__warehouse-import-settings {
   width: 100%;
   height: 100%;
@@ -894,12 +902,36 @@
 }
 
 .core-page__integration-scope-list .ds-field {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto;
   align-content: start;
+  align-items: start;
+  width: 100%;
   min-width: 0;
+  gap: var(--space-1) var(--space-2);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-sm);
   background: var(--color-surface-sunken);
   padding: var(--space-3);
+}
+
+.core-page__integration-scope-list .ds-field > input {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  margin-top: 0.15em;
+}
+
+.core-page__integration-scope-list .ds-field > span {
+  min-width: 0;
+}
+
+.core-page__integration-scope-list .ds-value {
+  grid-column: 2;
+  grid-row: 2;
+  line-height: var(--line-height-relaxed);
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .core-page__integration-review dl {

@@ -6089,9 +6089,10 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
         description={`第 ${setupStep} 步，共 3 步 · ${setupSteps[setupStep - 1]?.title}`}
         onOpenChange={(open) => !creating && setCreateOpen(open)}
         open={createOpen}
+        size="lg"
         title={isInternalAi ? '配置内部 AI 数据分析' : '配置对外 API'}
       >
-        <div className="core-page__modal-shell">
+        <div className="core-page__modal-shell core-page__integration-modal-shell">
           <div className="core-page__modal-body ds-scrollarea">
             <ol className="core-page__integration-progress" aria-label="当前配置进度">
               {setupSteps.map((step, index) => (
@@ -6204,9 +6205,10 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
         description={`${scopeTarget?.name ?? '该密钥'} · ${scopeTarget?.keyPrefix ?? ''}…`}
         onOpenChange={(open) => !open && !savingScopes && setScopeTarget(null)}
         open={scopeTarget !== null}
+        size="lg"
         title="修改可读取数据"
       >
-        <div className="core-page__modal-shell">
+        <div className="core-page__modal-shell core-page__integration-modal-shell">
           <div className="core-page__modal-body ds-scrollarea">
             <FeedbackNotice tone="info">保存后无需重新生成密钥；服务器会从下一次请求开始按新权限执行。</FeedbackNotice>
             <div className="core-page__integration-scope-list" aria-label="修改可读取数据">
@@ -6236,9 +6238,10 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
         description={`这是唯一一次显示含密钥的完整${isInternalAi ? '接入 Prompt' : 'API 接入说明'}。复制后可直接发送给已授权的${isInternalAi ? '内部 AI 工具' : '调用系统'}。`}
         onOpenChange={(open) => !open && setCreatedKey(null)}
         open={createdKey !== null}
+        size="lg"
         title="完整接入说明已生成"
       >
-        <div className="core-page__modal-shell">
+        <div className="core-page__modal-shell core-page__integration-modal-shell">
           <div className="core-page__modal-body ds-scrollarea">
             <FeedbackNotice tone="warning">说明内含完整密钥，仅显示一次。请只发送给已授权的{isInternalAi ? 'Claw Config 等内部 AI 工具' : '调用系统负责人'}，勿发到群聊、普通文档或代码仓库。</FeedbackNotice>
             <label className="core-page__write-field">

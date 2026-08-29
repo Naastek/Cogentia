@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApiClient } from '../../api/client';
@@ -86,6 +87,30 @@ describe('IntegrationCenterPage', () => {
     expect(screen.getByRole('button', { name: '开始配置' })).toBeDisabled();
     expect(screen.getByRole('heading', { name: '配置对外 API' })).toBeInTheDocument();
     expect(screen.getByText('暂无对外 API 密钥')).toBeInTheDocument();
+  });
+
+  it('keeps the API scope chooser readable inside a bounded wide modal', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'integration-external-api');
+    if (!route) throw new Error('integration-external-api route is missing');
+    setRuntimeUser({ id: 'U-ADMIN', roleId: 'system_admin', name: '管理员', label: '系统管理员', permissions: ['api.view'], source: 'real' });
+
+    render(<ApiKeysPage route={route} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: '开始配置' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: '开始配置' }));
+
+    const dialog = screen.getByRole('dialog', { name: '配置对外 API' });
+    expect(dialog).toHaveClass('ds-overlay-surface--modal-lg');
+
+    const styles = readFileSync(`${process.cwd()}/src/features/core/CorePages.css`, 'utf8');
+    const modalShellRule = styles.match(/\.core-page__modal-shell\.core-page__integration-modal-shell\s*\{([^}]*)\}/)?.[1] ?? '';
+    const scopeCardRule = styles.match(/\.core-page__integration-scope-list \.ds-field\s*\{([^}]*)\}/)?.[1] ?? '';
+    const scopeDescriptionRule = styles.match(/\.core-page__integration-scope-list \.ds-value\s*\{([^}]*)\}/)?.[1] ?? '';
+
+    expect(modalShellRule).toContain('grid-template-rows: minmax(0, 1fr) auto');
+    expect(scopeCardRule).toContain('display: grid');
+    expect(scopeCardRule).toContain('grid-template-columns: auto minmax(0, 1fr)');
+    expect(scopeDescriptionRule).toContain('white-space: normal');
+    expect(scopeDescriptionRule).toContain('overflow-wrap: anywhere');
   });
 
   it('uses the current user as caller and defaults new external keys to one year', async () => {
