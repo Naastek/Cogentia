@@ -222,9 +222,20 @@ describe('内容管理 API', () => {
       setupGuide: { status: 'verified', verifiedAt: '2026-08-30', portal: { url: 'https://developer.open-douyin.com/' } }
     });
     expect(douyin.setupGuide.steps).toEqual(expect.arrayContaining([
-      expect.objectContaining({ key: 'callback', location: '应用 → 设置 → 开发配置 → 授权回调地址', blocker: expect.stringContaining('尚未生成'), completionMode: 'adapter' }),
-      expect.objectContaining({ key: 'permissions', location: '应用 → 能力管理', description: expect.stringContaining('user_info、video.list、video.data、fans.data') })
+      expect.objectContaining({ key: 'callback', location: '应用 → 设置 → 开发配置 → 授权回调地址', blocker: '系统尚未提供有效回调地址，当前不能继续。', completionMode: 'adapter' }),
+      expect.objectContaining({ key: 'permissions', location: '应用 → 能力管理', description: '申请账号资料、视频列表、视频表现、互动和粉丝等全部当前可申请的只读内容数据权限；最终以平台审批结果为准。' })
     ]));
+    const visibleGuideText = [
+      douyin.setupGuide.summary,
+      douyin.setupGuide.portal.label,
+      douyin.setupGuide.securityNotice,
+      ...douyin.setupGuide.steps.flatMap((step: { title: string; location: string; description: string; validation: string; actionLabel: string | null; blocker: string | null; requiredInputs: Array<{ label: string; description: string }> }) => [
+        step.title, step.location, step.description, step.validation, step.actionLabel ?? '', step.blocker ?? '', ...step.requiredInputs.flatMap((input) => [input.label, input.description])
+      ])
+    ].join(' ');
+    expect(visibleGuideText).not.toMatch(/Adapter|适配器|端点|user_info|video\.list|video\.data|fans\.data|access token|refresh token/i);
+    expect(visibleGuideText).toContain('Client Key（应用标识）');
+    expect(douyin.setupGuide.securityNotice).toContain('密钥、令牌、授权码或账号密码');
     expect(douyin).not.toHaveProperty('availableScopes');
     expect(sources.body.data.find((source: { key: string }) => source.key === 'oceanengine').readiness).toEqual({
       setupProgress: { developerIdentityVerified: false, applicationCreated: false, callbackConfigured: false, permissionsRequested: false },

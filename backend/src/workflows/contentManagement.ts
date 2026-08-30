@@ -17,10 +17,10 @@ export const contentSources = [
 
 const contentSourceScopeDefinitions = {
   douyin_open: [
-    { id: 'account_profile', label: '账号基础', description: '申请 user_info；授权后以平台实际返回的账号基础字段为准。' },
-    { id: 'video_performance', label: '视频表现', description: '申请 video.list、video.data；授权后以平台实际返回的视频与指标字段为准。' },
+    { id: 'account_profile', label: '账号基础', description: '账号资料；以平台审批后实际提供的信息为准。' },
+    { id: 'video_performance', label: '视频表现', description: '视频列表与视频表现；以平台审批后实际提供的指标为准。' },
     { id: 'engagement_metrics', label: '互动数据', description: '随平台获批的视频数据读取实际返回的互动指标，不承诺平台未返回字段。' },
-    { id: 'follower_metrics', label: '粉丝数据', description: '申请 fans.data；是否可用及返回口径取决于账号资格与平台审批。' }
+    { id: 'follower_metrics', label: '粉丝数据', description: '粉丝数量、增长与画像汇总；是否可用以账号资格和平台审批为准。' }
   ],
   oceanengine: [
     { id: 'campaign_performance', label: '投放表现', description: '计划、单元与素材的投放表现汇总。' },
@@ -104,7 +104,7 @@ function validateReadinessInput(sourceKey: ContentSourceKey, input: unknown) {
   }
   const inputKeys = Object.keys(input);
   if (inputKeys.length !== 1 || inputKeys[0] !== 'setupProgress') {
-    throw new ContentManagementError(422, 'CONTENT_SOURCE_READINESS_INVALID', '请求只能包含 setupProgress；不接受密钥、令牌或其他平台凭据。');
+    throw new ContentManagementError(422, 'CONTENT_SOURCE_READINESS_INVALID', '请求只能包含 setupProgress；不接受密钥、令牌、授权码或账号密码。');
   }
   if (!isPlainRecord(input.setupProgress)) {
     throw new ContentManagementError(422, 'CONTENT_SOURCE_SETUP_PROGRESS_INVALID', '接入步骤格式不正确。');
@@ -125,7 +125,7 @@ function validateReadinessInput(sourceKey: ContentSourceKey, input: unknown) {
     .map((step) => step.progressKey));
   const invalidCompletedKey = setupProgressKeys.find((key) => setupProgress[key] && !writableProgressKeys.has(key));
   if (invalidCompletedKey) {
-    throw new ContentManagementError(422, 'CONTENT_SOURCE_SETUP_PROGRESS_NOT_WRITABLE', '只能标记指南中可人工确认且未受阻的步骤；适配器或平台状态不能手工改写。');
+    throw new ContentManagementError(422, 'CONTENT_SOURCE_SETUP_PROGRESS_NOT_WRITABLE', '只能标记指南中可人工确认且未受阻的步骤；系统连接状态不能手工改写。');
   }
   return { setupProgress };
 }
@@ -157,9 +157,9 @@ const contentSourceSetupGuides: Record<ContentSourceKey, SetupGuide> = {
   douyin_open: {
     status: 'verified',
     verifiedAt: '2026-08-30',
-    summary: '按抖音开放平台完成开发者入驻、网站应用、回调和权限申请。平台控制台标签可能随平台更新调整；以链接中的官方说明为准。',
+    summary: '按抖音开放平台完成开发者入驻、创建网站应用、设置回调地址并申请数据权限。平台控制台标签可能随平台更新调整；以链接中的官方说明为准。',
     portal: { label: '抖音开放平台', url: douyinPortal, loginRequired: true },
-    securityNotice: '本页只会提示填写 Client Key；不得在浏览器、此接口或审计记录中填写 Client Secret、access token、refresh token 或授权码。Client Secret 仅能在未来已验证的服务端安全配置通道中保管。',
+    securityNotice: '为保障账号安全，请不要在此页面填写密钥、令牌、授权码或账号密码。',
     steps: [
       {
         key: 'developer_identity', progressKey: 'developerIdentityVerified', title: '完成开发者身份认证', location: '账号 → 账号中心 → 身份&角色',
@@ -173,26 +173,19 @@ const contentSourceSetupGuides: Record<ContentSourceKey, SetupGuide> = {
         actionUrl: 'https://developer.open-douyin.com/docs/resource/zh-CN/developer/introduction/apps', actionLabel: '查看官方应用类型与创建说明', blocker: null, completionMode: 'manual',
         requiredInputs: [
           { label: '应用基础资料', kind: 'platform_input', description: '在“创建网站应用”页面按当前表单填写真实应用与网站资料；未在官方说明中固定的字段以页面实际必填项为准。' },
-          { label: 'Client Key', kind: 'copy_to_cogentia', description: '应用创建后记录 Client Key，仅在 Cogentia 后续开放的安全配置页面填写；不要填写 Client Secret、令牌或授权码。' }
+          { label: 'Client Key（应用标识）', kind: 'copy_to_cogentia', description: '应用创建后记录平台展示的 Client Key；仅在系统后续开放的安全配置页面提交，且不提交密钥、令牌、授权码或账号密码。' }
         ]
       },
       {
         key: 'callback', progressKey: 'callbackConfigured', title: '配置授权回调地址', location: '应用 → 设置 → 开发配置 → 授权回调地址',
-        description: '回调地址必须使用 Cogentia 生成并验证的 HTTPS 地址后再粘贴到开放平台。', validation: '开放平台保存了 Cogentia 验证通过的授权回调地址。',
-        actionUrl: 'https://developer.open-douyin.com/docs/resource/zh-CN/dop/develop/openapi/account-permission/douyin-get-permission-code/', actionLabel: '查看官方授权码与回调约束', blocker: '当前 Cogentia 尚未生成或验证授权回调端点，不能完成此步骤，也不能开始授权。', completionMode: 'adapter',
-        requiredInputs: [{ label: 'Cogentia 授权回调地址', kind: 'platform_input', description: '未来由 Cogentia 生成并验证后复制到此字段；当前没有可填写的有效地址。' }]
+        description: '系统尚未提供可填写的有效回调地址，因此当前不能继续后续授权。', validation: '待系统提供有效地址后，再在开放平台保存该地址。',
+        actionUrl: 'https://developer.open-douyin.com/docs/resource/zh-CN/dop/develop/openapi/account-permission/douyin-get-permission-code/', actionLabel: '查看官方回调设置说明', blocker: '系统尚未提供有效回调地址，当前不能继续。', completionMode: 'adapter', requiredInputs: []
       },
       {
         key: 'permissions', progressKey: 'permissionsRequested', title: '申请内容数据权限', location: '应用 → 能力管理',
-        description: '申请固定权限 user_info、video.list、video.data、fans.data。粉丝相关能力以账号主体、应用类型和平台审批结果为准；未获批时不得把粉丝范围写成已接入。', validation: '在“能力管理”中能看到上述权限已提交，并以平台审批状态为准。',
+        description: '申请账号资料、视频列表、视频表现、互动和粉丝等全部当前可申请的只读内容数据权限；最终以平台审批结果为准。', validation: '在“能力管理”中确认申请已提交，并以平台审批状态为准。',
         actionUrl: 'https://developer.open-douyin.com/docs/resource/zh-CN/dop/develop/sdk/mobile-app/permission/overall-permission/', actionLabel: '查看官方权限与回调总说明', blocker: null, completionMode: 'manual',
-        requiredInputs: [{ label: '申请权限', kind: 'platform_input', description: '仅申请 user_info、video.list、video.data、fans.data；粉丝权限是否可用以平台审批与账号资格为准。' }]
-      },
-      {
-        key: 'client_key_reference', progressKey: null, title: '核对 Client Key 使用方式', location: '应用详情 → 基础信息',
-        description: '仅使用平台展示的 Client Key 进行后续客户端标识；敏感凭据不应复制到浏览器或本接口。', validation: '确认客户端流程不会收集或传输 Client Secret、token、授权码。',
-        actionUrl: 'https://developer.open-douyin.com/docs/resource/zh-CN/dop/develop/openapi/common-params/', actionLabel: '查看官方通用参数说明', blocker: 'Cogentia 尚未开放经过验证的授权 Adapter；保存本页进度不代表已连接。', completionMode: 'adapter',
-        requiredInputs: [{ label: 'Client Key', kind: 'copy_to_cogentia', description: '只允许后续经安全配置页提供 Client Key；Client Secret 只可在服务端密钥保管，不在此页输入。' }]
+        requiredInputs: [{ label: '申请权限', kind: 'platform_input', description: '申请全部当前可申请的只读内容数据权限；粉丝数据是否可用以账号资格和平台审批为准。' }]
       }
     ]
   },
@@ -203,24 +196,24 @@ const contentSourceSetupGuides: Record<ContentSourceKey, SetupGuide> = {
   manual: {
     status: 'manual', verifiedAt: null, summary: '该来源不需要平台授权；请通过正式手工导入流程录入已人工确认的本地数据。',
     portal: { label: 'Cogentia 内容管理', url: null, loginRequired: true },
-    securityNotice: '手工导入仅接受业务数据文件；不得在导入文件、备注或准备进度中写入平台密钥、令牌或口令。',
+    securityNotice: '手工导入只接受业务数据文件；请不要在文件或备注中填写密钥、令牌、授权码或账号密码。',
     steps: [{
       key: 'manual_import', progressKey: null, title: '导入经确认的本地数据', location: '内容管理 → 数据源与同步 → 手工录入／导入',
       description: '使用正式导入流程上传或补录已核对的数据，并保留来源与人工确认记录。', validation: '成功导入记录存在后，手工来源才会显示可用。',
-      actionUrl: null, actionLabel: null, blocker: null, completionMode: 'manual', requiredInputs: [{ label: '本地业务数据', kind: 'platform_input', description: '上传或填写经过人工确认的业务数据，不包含任何平台凭据。' }]
+      actionUrl: null, actionLabel: null, blocker: null, completionMode: 'manual', requiredInputs: [{ label: '本地业务数据', kind: 'platform_input', description: '上传或填写经过人工确认的业务数据，不包含密钥、令牌、授权码或账号密码。' }]
     }]
   }
 };
 
 function unavailableGuide(label: string): SetupGuide {
   return {
-    status: 'unavailable', verifiedAt: null, summary: `${label} 尚无已验证的 Cogentia 授权 Adapter，不能提供平台控制台操作路径。`,
+    status: 'unavailable', verifiedAt: null, summary: `${label} 当前尚未提供经过验证的系统接入流程，不能提供平台控制台操作路径。`,
     portal: { label, url: null, loginRequired: true },
-    securityNotice: '不要向 Cogentia 浏览器页面或准备进度接口提交 Client Secret、令牌、授权码或其他平台凭据。',
+    securityNotice: '为保障账号安全，请不要在此页面填写密钥、令牌、授权码或账号密码。',
     steps: [{
-      key: 'adapter_required', progressKey: null, title: '等待已验证的适配器', location: 'Cogentia 数据源与同步',
-      description: '待平台规则、授权范围、服务端安全配置和适配器均验证后，系统才会提供对应的平台引导。', validation: '适配器、授权和一次服务端验读均已通过后才会变更接入状态。',
-      actionUrl: null, actionLabel: null, blocker: '当前没有已验证的适配器或平台路径；保存准备进度不能建立连接。', completionMode: 'adapter', requiredInputs: []
+      key: 'adapter_required', progressKey: null, title: '当前不能继续接入', location: 'Cogentia 数据源与同步',
+      description: '待平台规则、授权范围、系统安全配置和实际数据读取均验证后，系统才会提供对应的平台操作指引。', validation: '授权和一次实际数据读取均通过后，接入状态才会变更。',
+      actionUrl: null, actionLabel: null, blocker: '当前没有可继续执行的系统接入流程；保存准备进度不能建立连接。', completionMode: 'adapter', requiredInputs: []
     }]
   };
 }

@@ -1,3 +1,35 @@
+# Design QA — 单任务数据源接入向导（2026-08-30 最终版）
+
+- Source image: `/Users/junyu/.codex/generated_images/01a05138-7837-72c3-a078-423edae067b8/exec-03fdd8d9-a888-4faf-9a36-e375a22fa061.png`
+- Implementation screenshot: `/Users/junyu/.codex/visualizations/2026/08/30/01a05138-7837-72c3-a078-423edae067b8/data-sources-option1-final-desktop.png`
+- Combined comparison input: `/Users/junyu/.codex/visualizations/2026/08/30/01a05138-7837-72c3-a078-423edae067b8/data-sources-option1-comparison.png`
+- Responsive screenshot: `/Users/junyu/.codex/visualizations/2026/08/30/01a05138-7837-72c3-a078-423edae067b8/data-sources-option1-mobile.png`
+- Route: `http://127.0.0.1:5176/content/sources`
+- Reference and implementation: 1487 × 1058 CSS pixels and raster pixels, device pixel ratio 1
+- Responsive viewport: 720 × 900 CSS pixels and raster pixels, device pixel ratio 1
+- State: isolated `cogentia_sources_option1_local` database; local system administrator; Douyin Open selected; all preparation steps initially incomplete; zero sync records; real callback, authorization and synchronization remain unavailable
+
+## Full and focused comparison
+
+The combined image places the selected option on the left and the implementation on the right at the same desktop viewport and state. The implementation preserves the chosen split workspace, compact source directory, one expanded current task, collapsed future tasks, a single all-data promise, collapsed help, and collapsed synchronization history. It deliberately keeps Cogentia's production sidebar, typography, status tokens, spacing and Lucide icon set; no unverified Douyin brand asset was introduced.
+
+The implementation is slightly more compact than the concept because it removes decorative whitespace and turns the concept's generic numbered action list into exact platform path, completion evidence and required information from the verified guide. A separate focused crop was not needed: the complete source directory, selected source, current task and all future rows are visible together in both 1487 × 1058 inputs, so the combined full-view comparison already covers the only primary journey.
+
+## Findings and iteration history
+
+1. The duplicate in-page Content Management tab strip and the previous equal-weight four-step header are absent. Navigation exists only in the product sidebar and source directory.
+2. The first screen states that account, video, interaction and fan data will all be requested without selection. Raw scope names and internal terms such as `Adapter`, endpoint and `setupProgress` are not visible.
+3. Exactly one current step opens by default. Each task provides a platform path, completion check, required information and official HTTPS action; future tasks remain collapsed. Opening a future task does not relabel it as the current task.
+4. Manual completion saves immediately and survived a browser reload. The flow advanced from identity verification to application creation and then to the unavailable callback step. The local state was restored to the initial incomplete preview after verification.
+5. The callback step has no completion control and plainly says that the system has not supplied a valid callback address. No control claims that authorization, connection or synchronization has succeeded.
+6. P1 correction: a pending save originally could return after the user switched sources and overwrite the new source's draft. The result and rollback are now scoped to the originating source key, with a deferred-request regression test.
+7. P2 corrections: explicit closed state keeps a collapsed task closed across renders; nested coverage/guide cards were flattened; a redundant fifth Client Key task and duplicate blocker notice were removed; security and permission copy was rewritten in user language while preserving `Client Key` as the actual platform field to locate.
+8. The desktop and 720-pixel responsive views report no document or application horizontal overflow. The responsive shell switches to the mobile app bar, all bounded source scrolling keeps `ds-scrollarea`, only public `@ds` controls are used, keyboard focus styling is visible, and final browser warning/error logs are empty.
+
+Final result: passed
+
+---
+
 # Design QA — 数据源逐步接入引导（2026-08-30 修订）
 
 - Source image: `/var/folders/_y/63mhj5m95j1_7zx_dkfws6780000gn/T/codex-clipboard-18d45e45-992d-4b3b-ae35-26278182b53b.png`
