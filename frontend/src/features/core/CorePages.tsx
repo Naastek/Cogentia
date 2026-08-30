@@ -5978,9 +5978,31 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
   }
 
   function toggleScope(scopeId: string, checked: boolean) {
-    setSelectedScopes((current) => checked
-      ? Array.from(new Set([...current, scopeId]))
-      : current.filter((scope) => scope !== scopeId));
+    setSelectedScopes((current) => {
+      const next = new Set(current);
+      if (checked) {
+        next.add(scopeId);
+        for (const requiredScope of scopeOptions.find((scope) => scope.id === scopeId)?.requiresScopes ?? []) {
+          next.add(requiredScope);
+        }
+      } else {
+        next.delete(scopeId);
+        for (const dependent of scopeOptions.filter((scope) => (scope.requiresScopes ?? []).includes(scopeId))) {
+          next.delete(dependent.id);
+        }
+      }
+      return Array.from(next);
+    });
+  }
+
+  function scopeDescription(scope: IntegrationApiKeyScopeOption, editing = false) {
+    const labels = new Map(scopeOptions.map((option) => [option.id, option.label]));
+    const requiredScopes = scope.requiresScopes ?? [];
+    const dependency = requiredScopes.length > 0
+      ? ` · 同时选择${requiredScopes.map((id) => labels.get(id) ?? id).join('、')}`
+      : '';
+    const unavailable = !scope.grantable && (!editing || !selectedScopes.includes(scope.id)) ? ' · 当前账号无权新增授权' : '';
+    return `${scope.description}${scope.sensitive ? ' · 敏感数据' : ''}${dependency}${unavailable}`;
   }
 
   function openRolePermissions() {
@@ -6166,7 +6188,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
                   {scopeOptions.map((scope) => (
                     <Checkbox
                       checked={selectedScopes.includes(scope.id)}
-                      description={`${scope.description}${scope.sensitive ? ' · 敏感数据' : ''}${!scope.grantable ? ' · 当前账号无权新增授权' : ''}`}
+                      description={scopeDescription(scope)}
                       disabled={!scope.grantable && !selectedScopes.includes(scope.id)}
                       id={`integration-create-scope-${scope.id}`}
                       key={scope.id}
@@ -6273,7 +6295,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
               {scopeOptions.map((scope) => (
                 <Checkbox
                   checked={selectedScopes.includes(scope.id)}
-                  description={`${scope.description}${scope.sensitive ? ' · 敏感数据' : ''}${!scope.grantable && !selectedScopes.includes(scope.id) ? ' · 当前账号无权新增授权' : ''}`}
+                  description={scopeDescription(scope, true)}
                   disabled={!scope.grantable && !selectedScopes.includes(scope.id)}
                   id={`integration-edit-scope-${scope.id}`}
                   key={scope.id}

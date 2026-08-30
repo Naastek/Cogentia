@@ -142,6 +142,85 @@ describe('内容管理 API', () => {
     expect(sources.body.data.find((source: { key: string }) => source.key === 'manual').summary).not.toContain('manual_only');
   });
 
+  it('persists source readiness without granting access, connecting a source, or accepting sensitive fields', async () => {
+    const app = await appForTest();
+    const admin = await token(app, 'junyu', 'Admin123321');
+    const contentReader = await token(app, 'content-read', 'NoMetrics123!');
+    const checklist = {
+      accountQualified: true,
+      managerPermissionConfirmed: false,
+      materialsPrepared: true,
+      securityCommitmentAccepted: false
+    };
+
+    await request(app)
+      .post('/api/content/sources/douyin_open/readiness')
+      .set('Authorization', `Bearer ${contentReader}`)
+      .send({ selectedScopes: ['account_profile'], checklist })
+      .expect(403);
+    await request(app)
+      .post('/api/content/sources/not-a-source/readiness')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ selectedScopes: [], checklist })
+      .expect(404);
+    await request(app)
+      .post('/api/content/sources/douyin_open/readiness')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ selectedScopes: ['ad_spend'], checklist })
+      .expect(422);
+    await request(app)
+      .post('/api/content/sources/douyin_open/readiness')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ selectedScopes: ['account_profile'], checklist: { ...checklist, materialsPrepared: 'yes' } })
+      .expect(422);
+    await request(app)
+      .post('/api/content/sources/douyin_open/readiness')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ selectedScopes: ['x'.repeat(5 * 1024)], checklist })
+      .expect(422);
+    await request(app)
+      .post('/api/content/sources/douyin_open/readiness')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ selectedScopes: ['account_profile'], checklist, accessToken: 'secret-must-not-be-accepted' })
+      .expect(422);
+
+    const saved = await request(app)
+      .post('/api/content/sources/douyin_open/readiness')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ selectedScopes: ['account_profile', 'video_performance'], checklist })
+      .expect(200);
+    expect(saved.body.data).toMatchObject({
+      sourceKey: 'douyin_open',
+      readiness: { selectedScopes: ['account_profile', 'video_performance'], checklist, updatedAt: expect.any(String) }
+    });
+
+    const sources = await request(app).get('/api/content/sources').set('Authorization', `Bearer ${admin}`).expect(200);
+    const douyin = sources.body.data.find((source: { key: string }) => source.key === 'douyin_open');
+    expect(douyin).toMatchObject({
+      status: 'not_configured',
+      integration: 'unconfigured',
+      availableScopes: [
+        { id: 'account_profile', label: '账号基础', description: expect.any(String) },
+        { id: 'video_performance', label: '视频表现', description: expect.any(String) },
+        { id: 'engagement_metrics', label: '互动数据', description: expect.any(String) },
+        { id: 'follower_metrics', label: '粉丝数据', description: expect.any(String) }
+      ],
+      readiness: { selectedScopes: ['account_profile', 'video_performance'], checklist, updatedAt: expect.any(String) }
+    });
+    expect(sources.body.data.find((source: { key: string }) => source.key === 'oceanengine').readiness).toEqual({
+      selectedScopes: [],
+      checklist: {
+        accountQualified: false,
+        managerPermissionConfirmed: false,
+        materialsPrepared: false,
+        securityCommitmentAccepted: false
+      },
+      updatedAt: null
+    });
+    expect(JSON.stringify(saved.body.data)).not.toMatch(/secret|token/i);
+    expect(JSON.stringify(sources.body.data)).not.toContain('secret-must-not-be-accepted');
+  });
+
   it('uses one effective source per metric field and does not double-count same-day source rows', async () => {
     const app = await appForTest(); const admin = await token(app, 'junyu', 'Admin123321'); const database = app.locals.stagingDatabase!;
     const run = (sql: string, ...values: unknown[]) => database.database.prepare(sql).run(...values);

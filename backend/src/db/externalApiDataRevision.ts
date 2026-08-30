@@ -25,7 +25,19 @@ export const externalApiRevisionTables = [
   'posted_sales_lines',
   'sales_refund_records',
   'sales_refund_lines',
-  'sales_refund_adjustments'
+  'sales_refund_adjustments',
+  'content_accounts',
+  'content_account_groups',
+  'content_account_group_members',
+  'content_creators',
+  'content_videos',
+  'content_video_external_identities',
+  'content_promotion_scenes',
+  'content_video_promotion_scenes',
+  'content_labels',
+  'content_video_labels',
+  'content_metric_daily',
+  'content_sync_runs'
 ] as const;
 
 export async function ensureExternalApiDataRevisionSchema(db: PostgresExecutor) {

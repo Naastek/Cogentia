@@ -836,6 +836,13 @@ const migrations = [
     data_json JSONB NOT NULL DEFAULT '{}'::jsonb,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
+  `CREATE TABLE IF NOT EXISTS content_source_readiness (
+    source_key TEXT PRIMARY KEY,
+    selected_scopes_json TEXT NOT NULL DEFAULT '[]',
+    checklist_json TEXT NOT NULL DEFAULT '{"accountQualified":false,"managerPermissionConfirmed":false,"materialsPrepared":false,"securityCommitmentAccepted":false}',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
   `CREATE TABLE IF NOT EXISTS content_change_logs (
     id TEXT PRIMARY KEY,
     video_id TEXT REFERENCES content_videos(id),

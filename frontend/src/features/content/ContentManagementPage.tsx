@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { BookmarkPlus, ChevronRight, Database, RefreshCw, Video } from 'lucide-react';
-import { Button, DataTable, DatePicker, DateText, DetailDrawer, EChart, EmptyState, ErrorState, FeedbackNotice, Input, LoadingState, MoneyText, MultiSelect, NoPermissionState, PageHeader, QuantityText, RatioText, SectionHeader, Select, StatusBadge } from '@ds';
+import { BookmarkPlus, ChevronRight, Check, Database, RefreshCw, Search, Video } from 'lucide-react';
+import { Button, Checkbox, DataTable, DatePicker, DateText, DetailDrawer, EChart, EmptyState, ErrorState, FeedbackNotice, Input, LoadingState, MoneyText, MultiSelect, NoPermissionState, PageHeader, QuantityText, RatioText, SectionHeader, SectionNav, Select, StatusBadge } from '@ds';
 import type { Column, DateRangeValue, SortState } from '@ds';
 import { getApiErrorMessage } from '../../api/errorGuidance';
-import { createContentAccountGroup, createContentLabel, createContentSavedView, getContentAccountGroups, getContentAccounts, getContentDashboard, getContentFilterOptions, getContentSavedViews, getContentSources, getContentSyncRuns, getContentVideo, getContentVideos, patchContentAccountGroup, patchContentVideo, type ContentAccountGroup, type ContentDashboard, type ContentDirectoryRow, type ContentFilterOptions, type ContentFreshness, type ContentSavedView, type ContentSource, type ContentSyncRun, type ContentVideoRow } from '../../api/services/contentManagement';
+import { createContentAccountGroup, createContentLabel, createContentSavedView, getContentAccountGroups, getContentAccounts, getContentDashboard, getContentFilterOptions, getContentSavedViews, getContentSources, getContentSyncRuns, getContentVideo, getContentVideos, patchContentAccountGroup, patchContentVideo, saveContentSourceReadiness, type ContentAccountGroup, type ContentDashboard, type ContentDirectoryRow, type ContentFilterOptions, type ContentFreshness, type ContentSavedView, type ContentSourceReadiness, type ContentSourceWithReadiness, type ContentSyncRun, type ContentVideoRow } from '../../api/services/contentManagement';
 import type { RouteDefinition } from '../../app/routes';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
 import { hasPermission } from '../../lib/permission';
@@ -191,17 +191,135 @@ function AccountsPage() {
   return <div className="content-entity-page"><FeedbackNotice tone="info" title="账号分组可并行查看">账号可归入多个业务分组；多分组汇总会标记为不可相加。达人按精选联盟与小程序推广分别标识。</FeedbackNotice>{!canManage ? <FeedbackNotice tone="info" title="当前为只读权限">需要 content.manage 权限才能新建或调整账号分组。</FeedbackNotice> : null}<section className="content-group-manager"><SectionHeader title="账号分组" description="选择一个或多个账号建立业务分组；成员重复出现在不同分组时，汇总不相加。" /><div className="content-inline-form"><Input aria-label="账号分组名称" disabled={!canManage} onChange={(event) => setGroupName(event.target.value)} placeholder="例如：馥植自营矩阵" value={groupName} /><MultiSelect ariaLabel="分组成员" disabled={!canManage} onValueChange={setGroupAccounts} options={accounts.map((row) => ({ value: row.sourceId, label: row.name }))} placeholder="选择账号成员" value={groupAccounts} /><Button disabled={!canManage} onClick={() => void saveGroup()} variant="primary">{editingGroup ? '保存分组' : '新建分组'}</Button>{editingGroup ? <Button onClick={() => { setEditingGroup(null); setGroupName(''); setGroupAccounts([]); }} variant="ghost">取消</Button> : null}</div><div className="content-group-list">{groups.map((group) => <Button disabled={!canManage} key={group.id} onClick={() => { setEditingGroup(group); setGroupName(group.name); setGroupAccounts(group.accountIds); }} trailingIcon={<ChevronRight size={15} />} variant="secondary">{group.name}（{group.accountIds.length} 个账号）</Button>)}{groups.length === 0 ? <span className="content-muted">尚未创建账号分组。</span> : null}</div></section><div className="content-table-section"><SectionHeader title="全部账号与达人" description={`${accounts.length} 个运营账号，${creators.length} 个达人；可在总览与分组分析中继续按对象筛选。`} /><DataTable columns={columns} emptyState={{ title: '暂无账号与达人' }} preferenceKey="content.accounts" quickSearch rowKey="id" rows={rows} toolbar={{ densityToggle: true, columnToggle: true }} /></div></div>;
 }
 
-function SourcesPage() { const [sources, setSources] = useState<ContentSource[]>([]); const [runs, setRuns] = useState<ContentSyncRun[]>([]); const [loading, setLoading] = useState(true); const [error, setError] = useState<string | null>(null); const reload = useCallback(() => { setLoading(true); void Promise.all([getContentSources(), getContentSyncRuns()]).then(([sourceResult, runResult]) => { setSources(sourceResult.data); setRuns(runResult.data); }).catch((cause) => setError(getApiErrorMessage(cause))).finally(() => setLoading(false)); }, []); useEffect(() => { reload(); }, [reload]); if (loading) return <LoadingState label="正在加载数据源状态" skeleton={{ rows: 5, variant: 'chart' }} />; if (error) return <ErrorState description={error} title="数据源状态无法加载" onRetry={reload} />; const columns: Array<Column<ContentSyncRun>> = [{ key: 'sourceKind', title: '数据源', render: (row) => sourceLabel[row.sourceKind] }, { key: 'status', title: '结果', render: (row) => <StatusBadge status={row.status} /> }, { key: 'startedAt', title: '开始时间', render: (row) => row.startedAt ? <DateText format="datetime" value={row.startedAt} /> : '—' }, { key: 'completedAt', title: '完成时间', render: (row) => row.completedAt ? <DateText format="datetime" value={row.completedAt} /> : '—' }, { key: 'summary', title: '说明', minWidth: 260, render: (row) => row.summary ?? '—' }]; return <div className="content-sources"><FeedbackNotice tone="warning" title="外部接口不会被伪装为已接入">未取得平台资质、授权与实测结果的数据源，会保持“未配置”或“待验证”；手工导入只会显示“手工可用”。</FeedbackNotice><div className="content-source-grid">{sources.map((source) => <article key={source.kind}><div><Database size={18} /><StatusBadge status={source.status === 'available' ? '手工可用' : source.status === 'connected' ? '已连接' : source.status === 'pending_verification' ? '待验证' : source.status === 'error' ? '异常' : '未配置'} /></div><h3>{source.name}</h3><p>{source.description}</p><small>{source.coverage ?? '尚无已验证覆盖范围'}</small><Freshness freshness={source.freshness} /></article>)}</div><div className="content-table-section"><SectionHeader title="同步记录" description="记录手动导入和已经过授权的自动同步；不会将待验证适配器标记为成功。" /><DataTable<ContentSyncRun> columns={columns} emptyState={{ title: '暂无同步记录' }} preferenceKey="content.sync-runs" rowKey="id" rows={runs} toolbar={{ densityToggle: true }} /></div></div>; }
+const sourceStatusLabel = (status: ContentSourceWithReadiness['status']) => ({
+  available: '手工可用',
+  connected: '已连接',
+  pending_verification: '待验证',
+  error: '异常',
+  unconfigured: '未配置'
+}[status]);
+
+const readinessChecklist = [
+  { key: 'accountQualified', label: '已完成主体认证或资质核验', description: '确认所选平台账号、店铺或主体符合接入要求。' },
+  { key: 'managerPermissionConfirmed', label: '已确认具备数据管理权限', description: '确认有权限发起或配合平台授权。' },
+  { key: 'materialsPrepared', label: '已准备接入申请材料', description: '按平台接入说明整理申请材料。' },
+  { key: 'securityCommitmentAccepted', label: '已确认数据使用与安全承诺', description: '仅在获批范围内使用数据。' }
+] as const;
+
+function SourcesPage() {
+  const [sources, setSources] = useState<ContentSourceWithReadiness[]>([]);
+  const [runs, setRuns] = useState<ContentSyncRun[]>([]);
+  const [selectedKey, setSelectedKey] = useState('');
+  const [query, setQuery] = useState('');
+  const [draft, setDraft] = useState<ContentSourceReadiness | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const canManageSync = hasPermission('content.sync.manage');
+  const reload = useCallback(() => {
+    setLoading(true);
+    setError(null);
+    void Promise.all([getContentSources(), getContentSyncRuns()])
+      .then(([sourceResult, runResult]) => {
+        setSources(sourceResult.data);
+        setRuns(runResult.data);
+        setSelectedKey((current) => sourceResult.data.some((source) => source.kind === current) ? current : (sourceResult.data[0]?.kind ?? ''));
+      })
+      .catch((cause) => setError(getApiErrorMessage(cause)))
+      .finally(() => setLoading(false));
+  }, []);
+  useEffect(() => { reload(); }, [reload]);
+  const selectedSource = sources.find((source) => source.kind === selectedKey) ?? null;
+  useEffect(() => { setDraft(selectedSource?.readiness ?? null); }, [selectedSource]);
+  if (loading) return <LoadingState label="正在加载数据源状态" skeleton={{ rows: 5, variant: 'chart' }} />;
+  if (error) return <ErrorState description={error} title="数据源状态无法加载" onRetry={reload} />;
+  const visibleSources = sources.filter((source) => `${source.name} ${source.description}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+  const readiness = draft ?? selectedSource?.readiness;
+  const allChecklistComplete = readiness ? Object.values(readiness.checklist).every(Boolean) : false;
+  const hasSelectedScopes = Boolean(readiness?.selectedScopes.length);
+  const canStartAuthorization = selectedSource?.status === 'connected';
+  const authorizationReason = selectedSource?.kind === 'manual'
+    ? '手工导入暂未开放在线授权；请按导入模板完成补录。'
+    : canStartAuthorization
+      ? '该数据源已完成平台连接，无需再次发起授权。'
+      : !hasSelectedScopes
+        ? '请先选择需要获取的数据范围。'
+        : !allChecklistComplete
+          ? '请先完成接入前置条件并保存准备进度。'
+          : '当前版本仅支持保存接入准备；平台授权开通后会在此处提供。';
+  const saveReadiness = async () => {
+    if (!selectedSource || !readiness || !canManageSync || selectedSource.kind === 'manual') return;
+    setSaving(true);
+    const operation = beginAppOperation('正在保存接入准备', { dedupeKey: `content-source-readiness:${selectedSource.kind}` });
+    try {
+      const result = await saveContentSourceReadiness(selectedSource.kind, readiness);
+      setSources((current) => current.map((source) => source.kind === selectedSource.kind ? { ...source, readiness: result.data } : source));
+      setDraft(result.data);
+      operation.update({ message: '接入准备已保存。', tone: 'success' });
+    } catch (cause) {
+      operation.dismiss();
+      notifyApiError(cause, getApiErrorMessage(cause), { dedupeKey: `content-source-readiness-error:${selectedSource.kind}` });
+    } finally { setSaving(false); }
+  };
+  const columns: Array<Column<ContentSyncRun>> = [
+    { key: 'sourceKind', title: '数据源', render: (row) => sourceLabel[row.sourceKind] ?? row.sourceKind },
+    { key: 'status', title: '结果', render: (row) => <StatusBadge status={row.status} /> },
+    { key: 'startedAt', title: '开始时间', render: (row) => row.startedAt ? <DateText format="datetime" value={row.startedAt} /> : '—' },
+    { key: 'summary', title: '说明', render: (row) => row.summary ?? '—' }
+  ];
+  if (!selectedSource || !readiness) return <EmptyState title="暂无可配置的数据源" description="数据源目录加载完成后将在这里显示。" />;
+  return <div className="content-sources">
+    <div className="content-sources__workspace">
+      <aside className="content-sources__directory" aria-label="数据源目录">
+        <SectionHeader title="数据源目录" description="选择一个数据源，完成接入准备。" />
+        <Input aria-label="搜索数据源" leadingAdornment={<Search size={16} />} onChange={(event) => setQuery(event.target.value)} placeholder="搜索数据源" type="search" value={query} />
+        <SectionNav active={selectedSource.kind} ariaLabel="数据源目录" className="content-sources__source-nav ds-scrollarea" items={visibleSources.map((source) => ({ key: source.kind, label: source.name, meta: <StatusBadge status={sourceStatusLabel(source.status)} />, hint: source.description }))} onChange={setSelectedKey} variant="detailed" />
+        {visibleSources.length === 0 ? <EmptyState title="没有匹配的数据源" description="调整搜索条件后重试。" /> : null}
+      </aside>
+      <section className="content-sources__detail" aria-labelledby="selected-source-title">
+        <header className="content-sources__detail-header">
+          <div className="content-sources__source-title"><Database aria-hidden="true" size={24} /><div><h2 id="selected-source-title">{selectedSource.name}</h2><p>{selectedSource.description}</p></div></div>
+          <div className="content-sources__source-status"><StatusBadge status={sourceStatusLabel(selectedSource.status)} /><Button leadingIcon={<RefreshCw size={15} />} onClick={reload} variant="secondary">刷新状态</Button></div>
+        </header>
+        <div className="content-sources__steps" aria-label="接入流程">
+          <div data-active="true"><span className="content-sources__step-index">1</span><strong>选择数据范围</strong><small>确定需要接入的指标</small></div>
+          <div><span className="content-sources__step-index">2</span><strong>准备接入材料</strong><small>按指引提交并确认材料</small></div>
+          <div><span className="content-sources__step-index">3</span><strong>等待系统开通</strong><small>平台核验通过后可授权</small></div>
+        </div>
+        <FeedbackNotice tone="info" title={selectedSource.kind === 'manual' ? '手工导入仅支持本地补录' : '当前仅支持接入准备；自动授权与同步尚未开放'}>
+          {selectedSource.kind === 'manual' ? '请使用既定模板导入已标记的本地补录数据；不会将手工导入标记为外部接口已连接。' : '保存所需数据范围与材料准备状态后，可将接入要求交给平台管理员继续处理。'}
+        </FeedbackNotice>
+        <div className="content-sources__forms">
+          <section className="content-sources__form-card">
+            <SectionHeader title="需要的数据范围" description="请勾选需要获取的范围；只保存平台允许的范围。" />
+            {selectedSource.availableScopes.length ? <div className="content-sources__scope-list ds-scrollarea">{selectedSource.availableScopes.map((scope) => <Checkbox checked={readiness.selectedScopes.includes(scope.id)} description={scope.description} disabled={!canManageSync || selectedSource.kind === 'manual'} id={`source-${selectedSource.kind}-scope-${scope.id}`} key={scope.id} label={scope.label} onChange={(event) => setDraft((current) => current ? { ...current, selectedScopes: event.target.checked ? [...current.selectedScopes, scope.id] : current.selectedScopes.filter((id) => id !== scope.id) } : current)} />)}</div> : <EmptyState title="平台尚未返回可选数据范围" description="请等待平台接入能力配置完成后再选择。" />}
+          </section>
+          <section className="content-sources__form-card">
+            <SectionHeader title="接入前置条件" description="确认具备平台授权和安全使用条件。" />
+            <div className="content-sources__checklist ds-scrollarea">{readinessChecklist.map((item) => <Checkbox checked={readiness.checklist[item.key]} description={item.description} disabled={!canManageSync || selectedSource.kind === 'manual'} id={`source-${selectedSource.kind}-${item.key}`} key={item.key} label={<><span className="content-sources__checkmark">{readiness.checklist[item.key] ? <Check aria-hidden="true" size={14} /> : null}</span>{item.label}</>} onChange={(event) => setDraft((current) => current ? { ...current, checklist: { ...current.checklist, [item.key]: event.target.checked } } : current)} />)}</div>
+          </section>
+        </div>
+        {!canManageSync ? <FeedbackNotice tone="info" title="当前为只读权限">需要 content.sync.manage 权限才能保存数据范围和接入准备进度。</FeedbackNotice> : null}
+        <footer className="content-sources__actions"><Button disabled={!canManageSync || saving || selectedSource.kind === 'manual'} onClick={() => void saveReadiness()} variant="primary">保存准备进度</Button><div><Button disabled variant="secondary">开始授权</Button><small>{authorizationReason}</small></div></footer>
+      </section>
+    </div>
+    <details className="content-sources__sync-records">
+      <summary><span><strong>同步记录</strong><small>{runs.length} 条记录</small></span><ChevronRight aria-hidden="true" size={18} /></summary>
+      <p>记录手动导入和已经过授权的自动同步；待验证适配器不会被标记为成功。</p>
+      {runs.length ? <DataTable<ContentSyncRun> columns={columns} density="compact" preferenceKey="content.sync-runs" rowKey="id" rows={runs} toolbar={{ densityToggle: true }} /> : <EmptyState title="暂无同步记录" description="授权开通或完成首次导入后，会在这里显示同步结果。" />}
+    </details>
+  </div>;
+}
 
 function FullDetail({ videoId, metricAccess }: { videoId: string; metricAccess: boolean }) { const [video, setVideo] = useState<ContentVideoRow | null>(null); const [error, setError] = useState<string | null>(null); useEffect(() => { void getContentVideo(videoId).then((result) => setVideo(result.data)).catch((cause) => setError(getApiErrorMessage(cause))); }, [videoId]); if (error) return <ErrorState description={error} title="视频分析无法加载" />; if (!video) return <LoadingState label="正在加载单视频分析" skeleton={{ rows: 5, variant: 'chart' }} />; const dashboard: ContentDashboard = { summary: { videoCount: 1, views: video.metrics.views, interactions: (video.metrics.likes ?? 0) + (video.metrics.comments ?? 0) + (video.metrics.shares ?? 0), paymentRoi: video.metrics.paymentRoi, adSpendCents: video.metrics.adSpendCents, paymentCents: video.metrics.paymentCents }, trend: video.trend ?? [], groupRows: [] }; return <><div className="content-backlink"><Button onClick={() => navigate('/content/videos')} variant="ghost">返回视频数据</Button></div><KpiStrip dashboard={dashboard} metricAccess={metricAccess} /><div className="content-full-detail"><section><SectionHeader title="视频概况" /><dl><dt>标题</dt><dd>{video.title}</dd><dt>账号</dt><dd>{video.accountName ?? '—'}</dd><dt>达人</dt><dd>{video.creatorName ?? '自营内容'}</dd><dt>产品</dt><dd>{video.productName ?? '待关联'}</dd><dt>推广场景</dt><dd>{(video.promotionScenes ?? []).join('、') || '—'}</dd><dt>数据标签</dt><dd>{(video.labels ?? []).join('、') || '—'}</dd><dt>外部身份</dt><dd>{(video.identities ?? []).map((identity) => `${sourceLabel[identity.source] ?? identity.source}：${identity.externalId}（${identityStatusLabel[identity.status ?? ''] ?? '待确认'}）`).join('；') || '待确认映射'}</dd></dl></section><section><TrendChart dashboard={dashboard} metricAccess={metricAccess} /><TrendChart dashboard={dashboard} metricAccess={metricAccess} roi /><Freshness freshness={video.freshness} /></section></div></>; }
 
 export function ContentManagementPage({ route }: { route: RouteDefinition }) {
   const mode: ContentPageMode = route.id === 'content-groups' ? 'groups' : route.id === 'content-videos' ? 'videos' : route.id === 'content-roi' ? 'roi' : route.id === 'content-accounts' ? 'accounts' : route.id === 'content-sources' ? 'sources' : route.id === 'content-video-detail' ? 'detail' : 'overview';
   const [filters, setFilters] = useState(initialFilters); const [videoPage, setVideoPage] = useState(1); const [videoSort, setVideoSort] = useState<SortState>({ field: 'publishedAt', direction: 'desc' }); const resource = useContentResource(filters, videoPage, videoSort); const [selectedId, setSelectedId] = useState<string | null>(null); const metricAccess = resource.canViewMetrics || hasPermission('content.metrics.field.view'); const canView = hasPermission('content.view'); const updateFilters = useCallback((next: FilterState) => { setFilters(next); setVideoPage(1); }, []);
-  const tabs = [{ key: 'overview', label: '总览' }, { key: 'groups', label: '分组分析' }, { key: 'videos', label: '视频数据' }, { key: 'roi', label: '投流与 ROI' }, { key: 'accounts', label: '账号与达人' }, { key: 'sources', label: '数据源与同步' }]; const paths: Record<string, string> = { overview: '/content', groups: '/content/groups', videos: '/content/videos', roi: '/content/roi', accounts: '/content/accounts', sources: '/content/sources' };
   if (!canView) return <NoPermissionState requiredPermission="content.view" />;
   const title = mode === 'groups' ? '内容分组分析' : mode === 'videos' ? '视频数据' : mode === 'roi' ? '投流与 ROI' : mode === 'accounts' ? '账号与达人' : mode === 'sources' ? '数据源与同步' : mode === 'detail' ? '单视频分析' : '内容管理';
-  return <main className="content-management"><PageHeader description="以一条统一视频为一行，汇总自营、精选联盟与小程序推广内容；展示的覆盖与新鲜度均来自实际数据源。" meta={<Freshness freshness={resource.dashboard?.freshness} />} primaryAction={{ key: 'refresh', label: '刷新数据', icon: <RefreshCw size={16} />, onClick: () => void resource.reload() }} tabs={{ items: tabs, active: mode === 'detail' ? 'videos' : mode, onChange: (value: string) => navigate(paths[value] ?? '/content') }} title={title} />
+  const description = mode === 'sources' ? '选择要接入或补录的数据源，完成准备后可申请开通与同步。' : '以一条统一视频为一行，汇总自营、精选联盟与小程序推广内容；展示的覆盖与新鲜度均来自实际数据源。';
+  return <main className="content-management"><PageHeader description={description} meta={mode === 'sources' ? undefined : <Freshness freshness={resource.dashboard?.freshness} />} primaryAction={mode === 'sources' ? undefined : { key: 'refresh', label: '刷新数据', icon: <RefreshCw size={16} />, onClick: () => void resource.reload() }} title={title} />
     {resource.loading && mode !== 'accounts' && mode !== 'sources' ? <LoadingState label="正在汇总内容数据" skeleton={{ rows: 6, variant: 'chart' }} /> : null}{resource.error && mode !== 'accounts' && mode !== 'sources' ? <ErrorState description={resource.error} title="内容数据无法加载" onRetry={() => void resource.reload()} /> : null}
     {!resource.loading && !resource.error && mode === 'overview' ? <Overview dashboard={resource.dashboard} filters={filters} metricAccess={metricAccess} onOpenVideos={() => navigate('/content/videos')} options={resource.options} setFilters={updateFilters} /> : null}
     {!resource.loading && !resource.error && mode === 'groups' ? <><ContentFilters filters={filters} onChange={updateFilters} options={resource.options} /><KpiStrip dashboard={resource.dashboard} metricAccess={metricAccess} /><div className="content-overview-grid"><GroupChart dashboard={resource.dashboard} metricAccess={metricAccess} /><GroupTable dashboard={resource.dashboard} groupBy={filters.groupBy} metricAccess={metricAccess} /></div></> : null}

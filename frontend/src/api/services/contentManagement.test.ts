@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearApiGetCache, configureApiClient } from '../client';
-import { createContentSavedView, getContentAccounts, getContentDashboard, getContentSavedViews, getContentSources, getContentVideo } from './contentManagement';
+import { createContentSavedView, getContentAccounts, getContentDashboard, getContentSavedViews, getContentSources, getContentVideo, saveContentSourceReadiness } from './contentManagement';
 
 const originalFetch = globalThis.fetch;
 
@@ -133,5 +133,46 @@ describe('content management API adapter', () => {
 
     expect(result.data.map((source) => source.coverage)).toEqual(['仅手工录入数据', '尚未配置数据源']);
     expect(result.data.map((source) => source.freshness.status)).toEqual(['stale', 'unavailable']);
+  });
+
+  it('uses the backend-provided readiness and scope contract without deriving a connected state', async () => {
+    globalThis.fetch = vi.fn(async () => jsonResponse([{
+      key: 'douyin_open', label: '抖音开放平台', status: 'pending_verification', capability: '账号与自营视频指标',
+      availableScopes: [{ id: 'account', label: '账号基础', description: '账号基本信息' }],
+      readiness: {
+        selectedScopes: ['account'],
+        checklist: { accountQualified: true, managerPermissionConfirmed: false, materialsPrepared: false, securityCommitmentAccepted: false },
+        updatedAt: '2026-08-30T10:00:00.000Z'
+      }
+    }])) as typeof fetch;
+
+    const result = await getContentSources();
+
+    expect(result.data[0]).toMatchObject({
+      status: 'pending_verification',
+      availableScopes: [{ id: 'account', label: '账号基础', description: '账号基本信息' }],
+      readiness: { selectedScopes: ['account'], checklist: { accountQualified: true, managerPermissionConfirmed: false } }
+    });
+  });
+
+  it('saves source readiness through the scoped POST endpoint', async () => {
+    globalThis.fetch = vi.fn(async () => jsonResponse({ sourceKey: 'douyin_open', readiness: {
+      selectedScopes: ['account'],
+      checklist: { accountQualified: true, managerPermissionConfirmed: true, materialsPrepared: false, securityCommitmentAccepted: false },
+      updatedAt: '2026-08-30T11:00:00.000Z'
+    } })) as typeof fetch;
+    const readiness = {
+      selectedScopes: ['account'],
+      checklist: { accountQualified: true, managerPermissionConfirmed: true, materialsPrepared: false, securityCommitmentAccepted: false },
+      updatedAt: null
+    };
+
+    const result = await saveContentSourceReadiness('douyin_open', readiness);
+
+    const request = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0]?.[1] as RequestInit;
+    expect(globalThis.fetch).toHaveBeenCalledWith('http://content.test/api/content/sources/douyin_open/readiness', expect.objectContaining({ method: 'POST' }));
+    expect(JSON.parse(String(request.body))).toEqual({ selectedScopes: ['account'], checklist: readiness.checklist });
+    expect(String(request.body)).not.toContain('updatedAt');
+    expect(result.data).toMatchObject({ selectedScopes: ['account'], checklist: { managerPermissionConfirmed: true }, updatedAt: '2026-08-30T11:00:00.000Z' });
   });
 });

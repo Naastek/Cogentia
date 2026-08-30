@@ -44,4 +44,15 @@ describe('integration API key access instructions', () => {
     expect(prompt).toContain('dataRevision');
     expect(prompt).toContain('连续且不重叠');
   });
+
+  it('discovers content endpoints and treats unconfigured sources as missing rather than zero', () => {
+    const prompt = buildIntegrationAccessInstructions({ endpoint, purpose: 'internal_ai' });
+
+    expect(prompt).toContain('/external/v1/content-videos');
+    expect(prompt).toContain('/external/v1/content-metrics');
+    expect(prompt).toContain('/external/v1/content-sources');
+    expect(prompt).toContain('sourceAvailability.status=not_configured');
+    expect(prompt).toContain('不能解释为真实业务零值');
+    expect(prompt).toContain('content.metrics.read');
+  });
 });

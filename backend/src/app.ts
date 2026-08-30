@@ -50,6 +50,8 @@ import {
     createIntegrationApiKey,
     deleteIntegrationApiKey,
     COSTS_READ_SCOPE,
+    CONTENT_METRICS_READ_SCOPE,
+    CONTENT_READ_SCOPE,
     GOODS_READ_SCOPE,
     IntegrationApiKeyError,
     integrationApiKeyScopeDefinitions,
@@ -71,9 +73,10 @@ import {
 import { ExternalSalesMetricsError, getExternalSalesMetrics } from './workflows/integrations/externalSalesMetrics.js';
 import { ExternalInventoryError, getExternalInventory } from './workflows/integrations/externalInventory.js';
 import { ExternalGoodsSalesError, getExternalGoodsSales } from './workflows/integrations/externalGoodsSales.js';
+import { ExternalContentError, getExternalContentMetrics, getExternalContentSources, getExternalContentVideos } from './workflows/integrations/externalContent.js';
 import { consistentExternalRead, ExternalReadContractError, paginateExternalRows, parseExternalSearch } from './workflows/integrations/externalReadContract.js';
 import { AiAnalysisError, runBusinessAnalysis } from './workflows/ai/businessAnalysis.js';
-import { ContentManagementError, createContentAccountGroup, createContentLabel, createContentPromotionScene, createContentSavedView, getContentDashboard, getContentVideo, getGroupAnalysis, listContentAccountGroups, listContentAccounts, listContentLabels, listContentOptions, listContentPromotionScenes, listContentSavedViews, listContentSources, listContentSyncRuns, listContentVideos, updateContentAccountGroup, updateContentVideo } from './workflows/contentManagement.js';
+import { ContentManagementError, createContentAccountGroup, createContentLabel, createContentPromotionScene, createContentSavedView, getContentDashboard, getContentVideo, getGroupAnalysis, listContentAccountGroups, listContentAccounts, listContentLabels, listContentOptions, listContentPromotionScenes, listContentSavedViews, listContentSources, listContentSyncRuns, listContentVideos, saveContentSourceReadiness, updateContentAccountGroup, updateContentVideo } from './workflows/contentManagement.js';
 interface CreateAppOptions {
     repositories?: RepositoryBundle;
     database?: StagingDatabase;
@@ -1570,6 +1573,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             label: scope.label,
             description: scope.description,
             sensitive: scope.sensitive,
+            requiresScopes: scope.requiresScopes ?? [],
             grantable: grantable.has(scope.id)
         })));
     });
@@ -1801,7 +1805,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         path: string,
         scope: string | undefined,
         scopeMessage: string,
-        loader: (database: StagingDatabase, query: Record<string, unknown>) => Promise<unknown>,
+        loader: (database: StagingDatabase, query: Record<string, unknown>, scopes: readonly string[]) => Promise<unknown>,
         isValidationError: (error: unknown) => error is { code: string; publicMessage: string },
         requireSettledOutbound = false
     ) => {
@@ -1850,7 +1854,7 @@ export async function createApp(options: CreateAppOptions = {}) {
                 const result = await consistentExternalRead(
                     database,
                     query,
-                    () => loader(database, query),
+                    () => loader(database, query, apiKey.scopes),
                     { requireSettledOutbound }
                 );
                 await record(200);
@@ -2003,6 +2007,30 @@ export async function createApp(options: CreateAppOptions = {}) {
         getExternalGoodsSales,
         (error): error is ExternalGoodsSalesError => error instanceof ExternalGoodsSalesError,
         true
+    );
+    installExternalReadRoute(
+        '/api/external/v1/content-videos',
+        CONTENT_READ_SCOPE,
+        '该密钥没有读取内容数据的授权范围。',
+        (database, query, scopes) => getExternalContentVideos(database, query, scopes.includes(CONTENT_METRICS_READ_SCOPE)),
+        (error): error is ExternalContentError => error instanceof ExternalContentError
+    );
+    installExternalReadRoute(
+        '/api/external/v1/content-metrics',
+        CONTENT_READ_SCOPE,
+        '该密钥没有读取内容数据的授权范围。',
+        (database, query, scopes) => getExternalContentMetrics(database, query, scopes.includes(CONTENT_METRICS_READ_SCOPE)),
+        (error): error is ExternalContentError => error instanceof ExternalContentError
+    );
+    installExternalReadRoute(
+        '/api/external/v1/content-sources',
+        CONTENT_READ_SCOPE,
+        '该密钥没有读取内容数据的授权范围。',
+        getExternalContentSources,
+        (error): error is never => {
+            void error;
+            return false;
+        }
     );
     app.get('/api/ai/status', requireAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view', 'sales.view']), (_request, response) => {
         sendData(response, {
@@ -2266,6 +2294,18 @@ export async function createApp(options: CreateAppOptions = {}) {
     app.get('/api/content/sources', requirePermission('content.view'), async (_request, response) => {
         const database = requireDatabase(initialized.database, response); if (!database) return;
         sendData(response, await listContentSources(database));
+    });
+    app.post('/api/content/sources/:sourceKey/readiness', requirePermission('content.sync.manage'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response); if (!database) return;
+        try {
+            const result = await saveContentSourceReadiness(database, request.params.sourceKey, request.body);
+            await repositories.audit.record(operatorName(response), 'content.source-readiness.updated', result.sourceKey, requestAuditPayload(request, {
+                sourceKey: result.sourceKey,
+                selectedScopeCount: result.readiness.selectedScopes.length,
+                completedChecklistCount: Object.values(result.readiness.checklist).filter(Boolean).length
+            }));
+            sendData(response, result);
+        } catch (error) { if (!sendContentError(error, response)) throw error; }
     });
     app.get('/api/content/sync-runs', requirePermission('content.view'), async (_request, response) => {
         const database = requireDatabase(initialized.database, response); if (!database) return;

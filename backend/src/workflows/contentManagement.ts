@@ -14,6 +14,129 @@ export const contentSources = [
   { key: 'douyin_miniprogram', label: '抖音小程序推广', capability: '小程序任务内容与转化关联', status: 'not_configured' },
   { key: 'manual', label: '手工录入／导入', capability: '已明确标记的本地补录数据', status: 'available' }
 ] as const;
+
+const contentSourceScopeDefinitions = {
+  douyin_open: [
+    { id: 'account_profile', label: '账号基础', description: '账号基本信息、运营主体与认证状态。' },
+    { id: 'video_performance', label: '视频表现', description: '视频播放、点赞、分享与完播等表现指标。' },
+    { id: 'engagement_metrics', label: '互动数据', description: '评论、转发、点赞及互动趋势。' },
+    { id: 'follower_metrics', label: '粉丝数据', description: '粉丝数量、增长与画像汇总。' }
+  ],
+  oceanengine: [
+    { id: 'campaign_performance', label: '投放表现', description: '计划、单元与素材的投放表现汇总。' },
+    { id: 'ad_spend', label: '投流消耗', description: '平台投放消耗与预算执行数据。' },
+    { id: 'attributed_payment', label: '支付归因', description: '平台口径的支付与转化归因数据。' }
+  ],
+  douyin_shop: [
+    { id: 'product_catalog', label: '商品数据', description: '商品目录、SKU 与上下架状态。' },
+    { id: 'order_attribution', label: '订单归因', description: '支付订单与内容、商品的归因关系。' },
+    { id: 'payment_metrics', label: '支付指标', description: '支付金额、订单数与转化汇总。' }
+  ],
+  selected_alliance: [
+    { id: 'creator_profile', label: '达人资料', description: '达人身份、合作关系与账号基础资料。' },
+    { id: 'distribution_videos', label: '分销视频', description: '达人分销视频及其关联商品。' },
+    { id: 'settlement_attribution', label: '结算归因', description: '佣金结算与内容转化的关联数据。' }
+  ],
+  douyin_miniprogram: [
+    { id: 'task_content', label: '任务内容', description: '小程序推广任务及其关联内容。' },
+    { id: 'conversion_metrics', label: '转化指标', description: '任务访问、下单与支付转化汇总。' }
+  ],
+  manual: [
+    { id: 'local_import', label: '本地导入', description: '上传或填写经人工确认的本地补录数据。' }
+  ]
+} as const satisfies Record<(typeof contentSources)[number]['key'], readonly { id: string; label: string; description: string }[]>;
+
+const readinessChecklistKeys = [
+  'accountQualified',
+  'managerPermissionConfirmed',
+  'materialsPrepared',
+  'securityCommitmentAccepted'
+] as const;
+
+type ContentSourceKey = keyof typeof contentSourceScopeDefinitions;
+type ReadinessChecklistKey = (typeof readinessChecklistKeys)[number];
+type ContentSourceReadiness = {
+  selectedScopes: string[];
+  checklist: Record<ReadinessChecklistKey, boolean>;
+  updatedAt: string | null;
+};
+
+const emptyReadinessChecklist = (): Record<ReadinessChecklistKey, boolean> => ({
+  accountQualified: false,
+  managerPermissionConfirmed: false,
+  materialsPrepared: false,
+  securityCommitmentAccepted: false
+});
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function parseStoredReadiness(row: Record<string, unknown> | undefined): ContentSourceReadiness {
+  const selectedScopes = jsonArray(row?.selectedScopes).filter((scope): scope is string => typeof scope === 'string');
+  let storedChecklist: unknown = row?.checklist;
+  if (typeof storedChecklist === 'string') {
+    try { storedChecklist = JSON.parse(storedChecklist); } catch { storedChecklist = null; }
+  }
+  const checklist = emptyReadinessChecklist();
+  if (isPlainRecord(storedChecklist)) {
+    for (const key of readinessChecklistKeys) checklist[key] = storedChecklist[key] === true;
+  }
+  return {
+    selectedScopes,
+    checklist,
+    updatedAt: typeof row?.updatedAt === 'string' ? row.updatedAt : null
+  };
+}
+
+function contentSourceKey(value: unknown): ContentSourceKey {
+  const key = typeof value === 'string' ? value : '';
+  if (!(key in contentSourceScopeDefinitions)) {
+    throw new ContentManagementError(404, 'CONTENT_SOURCE_NOT_FOUND', '未找到该数据源。');
+  }
+  return key as ContentSourceKey;
+}
+
+function validateReadinessInput(sourceKey: ContentSourceKey, input: unknown) {
+  if (!isPlainRecord(input)) {
+    throw new ContentManagementError(422, 'CONTENT_SOURCE_READINESS_INVALID', '接入准备内容格式不正确。');
+  }
+  let serialized = '';
+  try { serialized = JSON.stringify(input); } catch { /* rejected below */ }
+  if (!serialized || Buffer.byteLength(serialized, 'utf8') > 4 * 1024) {
+    throw new ContentManagementError(422, 'CONTENT_SOURCE_READINESS_TOO_LARGE', '接入准备内容不能超过 4 KB。');
+  }
+  const inputKeys = Object.keys(input);
+  if (inputKeys.length !== 2 || !inputKeys.includes('selectedScopes') || !inputKeys.includes('checklist')) {
+    throw new ContentManagementError(422, 'CONTENT_SOURCE_READINESS_INVALID', '请求只能包含 selectedScopes 和 checklist。');
+  }
+  if (!Array.isArray(input.selectedScopes) || input.selectedScopes.some((scope) => typeof scope !== 'string')) {
+    throw new ContentManagementError(422, 'CONTENT_SOURCE_SCOPE_INVALID', '请选择该数据源支持的数据范围。');
+  }
+  const selectedScopes = Array.from(new Set(input.selectedScopes));
+  if (selectedScopes.length !== input.selectedScopes.length || selectedScopes.length > contentSourceScopeDefinitions[sourceKey].length) {
+    throw new ContentManagementError(422, 'CONTENT_SOURCE_SCOPE_INVALID', '数据范围存在重复或超出允许数量。');
+  }
+  const allowedScopes = new Set<string>(contentSourceScopeDefinitions[sourceKey].map((scope) => scope.id));
+  if (selectedScopes.some((scope) => !allowedScopes.has(scope))) {
+    throw new ContentManagementError(422, 'CONTENT_SOURCE_SCOPE_INVALID', '所选数据范围不属于该数据源。');
+  }
+  if (!isPlainRecord(input.checklist)) {
+    throw new ContentManagementError(422, 'CONTENT_SOURCE_CHECKLIST_INVALID', '接入前置条件格式不正确。');
+  }
+  const checklistKeys = Object.keys(input.checklist);
+  if (checklistKeys.length !== readinessChecklistKeys.length || checklistKeys.some((key) => !readinessChecklistKeys.includes(key as ReadinessChecklistKey))) {
+    throw new ContentManagementError(422, 'CONTENT_SOURCE_CHECKLIST_INVALID', '接入前置条件必须完整且不能包含其他字段。');
+  }
+  const checklist = emptyReadinessChecklist();
+  for (const key of readinessChecklistKeys) {
+    if (typeof input.checklist[key] !== 'boolean') {
+      throw new ContentManagementError(422, 'CONTENT_SOURCE_CHECKLIST_INVALID', '接入前置条件必须使用布尔值。');
+    }
+    checklist[key] = input.checklist[key];
+  }
+  return { selectedScopes, checklist };
+}
 export function contentPaymentRoi(adSpendCents: number, attributedPaymentCents: number) {
   return adSpendCents > 0 ? Number((attributedPaymentCents / adSpendCents).toFixed(4)) : null;
 }
@@ -350,13 +473,18 @@ export async function createContentPromotionScene(database: StagingDatabase, inp
   return { id, name };
 }
 export async function listContentSources(database: StagingDatabase) {
-  const runs = await queryRows<Record<string, unknown>>(database, `SELECT DISTINCT ON (source_key) source_key AS "sourceKey", status, started_at AS "startedAt", finished_at AS "finishedAt", freshness_at AS "freshnessAt", coverage_status AS coverage FROM content_sync_runs ORDER BY source_key, started_at DESC`);
+  const [runs, readinessRows] = await Promise.all([
+    queryRows<Record<string, unknown>>(database, `SELECT DISTINCT ON (source_key) source_key AS "sourceKey", status, started_at AS "startedAt", finished_at AS "finishedAt", freshness_at AS "freshnessAt", coverage_status AS coverage FROM content_sync_runs ORDER BY source_key, started_at DESC`),
+    queryRows<Record<string, unknown>>(database, `SELECT source_key AS "sourceKey", selected_scopes_json AS "selectedScopes", checklist_json AS checklist, updated_at AS "updatedAt" FROM content_source_readiness`)
+  ]);
   const runBySource = new Map(runs.map((run) => [String(run.sourceKey), run]));
+  const readinessBySource = new Map(readinessRows.map((row) => [String(row.sourceKey), parseStoredReadiness(row)]));
   return contentSources.map((source) => {
     const run = runBySource.get(source.key);
     const successfulManualRun = source.key === 'manual' && (run?.status === 'completed' || run?.status === 'success');
     return {
       ...source,
+      availableScopes: contentSourceScopeDefinitions[source.key],
       status: successfulManualRun ? 'available' : 'not_configured',
       integration: source.key === 'manual' ? 'manual' : 'unconfigured',
       lastRunStatus: run?.status ?? null,
@@ -364,9 +492,20 @@ export async function listContentSources(database: StagingDatabase) {
       finishedAt: run?.finishedAt ?? null,
       freshnessAt: run?.freshnessAt ?? null,
       coverage: run?.coverage ?? (source.key === 'manual' ? 'not_imported' : 'not_configured'),
-      summary: syncRunSummary(run?.status, run?.coverage)
+      summary: syncRunSummary(run?.status, run?.coverage),
+      readiness: readinessBySource.get(source.key) ?? parseStoredReadiness(undefined)
     };
   });
+}
+
+export async function saveContentSourceReadiness(database: StagingDatabase, sourceKeyInput: unknown, input: unknown) {
+  const sourceKey = contentSourceKey(sourceKeyInput);
+  const readiness = validateReadinessInput(sourceKey, input);
+  const row = await queryOne<Record<string, unknown>>(database, `INSERT INTO content_source_readiness(source_key, selected_scopes_json, checklist_json)
+    VALUES($1,$2,$3)
+    ON CONFLICT(source_key) DO UPDATE SET selected_scopes_json=EXCLUDED.selected_scopes_json, checklist_json=EXCLUDED.checklist_json, updated_at=CURRENT_TIMESTAMP
+    RETURNING source_key AS "sourceKey", selected_scopes_json AS "selectedScopes", checklist_json AS checklist, updated_at AS "updatedAt"`, [sourceKey, JSON.stringify(readiness.selectedScopes), JSON.stringify(readiness.checklist)]);
+  return { sourceKey, readiness: parseStoredReadiness(row) };
 }
 function syncRunSummary(status: unknown, coverage: unknown) {
   const normalizedStatus = stringValue(status, 40) || 'not_configured';

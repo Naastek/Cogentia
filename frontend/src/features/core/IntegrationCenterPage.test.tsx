@@ -22,7 +22,9 @@ const scopeCatalog = [
   { id: 'goods.read', label: '货品档案', description: '货品基础档案。', sensitive: false, grantable: true },
   { id: 'sales.metrics.read', label: '销售汇总', description: '销售额和销量。', sensitive: true, grantable: true },
   { id: 'inventory.read', label: '库存与货值', description: '库存数量与货值。', sensitive: true, grantable: true },
-  { id: 'goods.sales.read', label: '货品销售', description: '货品销售汇总。', sensitive: true, grantable: true }
+  { id: 'goods.sales.read', label: '货品销售', description: '货品销售汇总。', sensitive: true, grantable: true },
+  { id: 'content.read', label: '内容数据', description: '规范视频、账号、播放和互动。', sensitive: false, grantable: true },
+  { id: 'content.metrics.read', label: '内容敏感指标', description: '投流、支付和 ROI。', sensitive: true, grantable: true, requiresScopes: ['content.read'] }
 ];
 
 function jsonResponse(data: unknown, status = 200) {
@@ -114,6 +116,29 @@ describe('IntegrationCenterPage', () => {
     expect(scopeDescriptionRule).toContain('overflow-wrap: anywhere');
   });
 
+  it('selects and removes the base content scope together with sensitive content metrics', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'integration-external-api');
+    if (!route) throw new Error('integration-external-api route is missing');
+    setRuntimeUser({ id: 'U-ADMIN', roleId: 'system_admin', name: '管理员', label: '系统管理员', permissions: ['api.view'], source: 'real' });
+
+    render(<ApiKeysPage route={route} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: '开始配置' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: '开始配置' }));
+    const content = screen.getByRole('checkbox', { name: /^内容数据 / });
+    const sensitive = screen.getByRole('checkbox', { name: /^内容敏感指标 / });
+    expect(content).not.toBeChecked();
+    expect(sensitive).not.toBeChecked();
+
+    fireEvent.click(sensitive);
+    expect(sensitive).toBeChecked();
+    expect(content).toBeChecked();
+    expect(screen.getByText(/同时选择内容数据/)).toBeInTheDocument();
+
+    fireEvent.click(content);
+    expect(content).not.toBeChecked();
+    expect(sensitive).not.toBeChecked();
+  });
+
   it('uses the current user as caller and defaults new external keys to one year', async () => {
     const route = routeDefinitions.find((item) => item.id === 'integration-external-api');
     if (!route) throw new Error('integration-external-api route is missing');
@@ -188,6 +213,10 @@ describe('IntegrationCenterPage', () => {
     expect(promptValue).toContain('groupBy=shop');
     expect(promptValue).toContain('如果该接口返回 403');
     expect(promptValue).toContain('补授“货品档案”只读范围');
+    expect(promptValue).toContain('/external/v1/content-videos');
+    expect(promptValue).toContain('/external/v1/content-metrics');
+    expect(promptValue).toContain('/external/v1/content-sources');
+    expect(promptValue).toContain('sourceAvailability.status=not_configured');
     expect(promptValue).toContain('不得通过销售结果猜测货品身份');
     expect(promptValue).toContain('不得按公司整体渠道结构、占比或增长率推算');
     expect(promptValue).toContain('不得转而搜索飞书文件、知识库或源 Excel');

@@ -11,6 +11,21 @@ export interface ContentDashboard { summary: { videoCount: number; views: number
 export interface ContentFilterOptions { accounts?: ContentOption[]; accountGroups?: ContentOption[]; products?: ContentOption[]; creators?: ContentOption[]; scenes?: ContentOption[]; labels?: ContentOption[]; sourceKinds?: ContentOption[]; owners?: ContentOption[]; }
 export interface ContentVideoPage { rows: ContentVideoRow[]; total: number; canViewMetrics?: boolean; freshness?: ContentFreshness; }
 export interface ContentSource { kind: ContentSourceKind; name: string; status: 'connected' | 'available' | 'unconfigured' | 'pending_verification' | 'error'; description: string; latestAt?: string | null; freshness: ContentFreshness; coverage?: string; }
+export interface ContentSourceScope { id: string; label: string; description?: string; }
+export interface ContentSourceReadiness extends Record<string, unknown> {
+  selectedScopes: string[];
+  checklist: {
+    accountQualified: boolean;
+    managerPermissionConfirmed: boolean;
+    materialsPrepared: boolean;
+    securityCommitmentAccepted: boolean;
+  };
+  updatedAt?: string | null;
+}
+export interface ContentSourceWithReadiness extends ContentSource {
+  availableScopes: ContentSourceScope[];
+  readiness: ContentSourceReadiness;
+}
 export interface ContentSyncRun extends Record<string, unknown> { id: string; sourceKind: ContentSourceKind; status: string; startedAt: string; completedAt?: string | null; summary?: string; }
 export interface ContentSavedView { id: string; name: string; config: { filters?: Record<string, unknown>; groupBy?: string }; }
 export interface ContentAccountGroup extends Record<string, unknown> { id: string; name: string; accountIds: string[]; }
@@ -68,7 +83,35 @@ export async function getContentAccounts() { const response = await apiGet<unkno
 export async function getContentAccountGroups() { const response = await apiGet<unknown>('/content/account-groups'); return normalizeResponse(response, (value) => array(object(value).rows ?? value).map((item) => { const row = object(item); return { id: stringValue(row.id), name: stringValue(row.name), accountIds: array(row.accountIds).map(stringValue) } as ContentAccountGroup; })); }
 export function createContentAccountGroup(body: { name: string; accountIds: string[] }) { return apiPost<ContentAccountGroup>('/content/account-groups', body); }
 export function patchContentAccountGroup(id: string, body: { name?: string; accountIds?: string[] }) { return apiPatch<ContentAccountGroup>(`/content/account-groups/${encodeURIComponent(id)}`, body); }
-export async function getContentSources() { const response = await apiGet<unknown>('/content/sources'); return normalizeResponse(response, (value) => array(value).map((item): ContentSource => { const row = object(item); const rawStatus = stringValue(row.status); const status: ContentSource['status'] = rawStatus === 'available' ? 'available' : rawStatus === 'connected' ? 'connected' : rawStatus === 'pending_verification' ? 'pending_verification' : rawStatus === 'error' ? 'error' : 'unconfigured'; const latestAt = stringValue(row.freshnessAt) || null; return { kind: stringValue(row.key ?? row.kind), name: stringValue(row.label ?? row.name), status, description: stringValue(row.capability ?? row.description), latestAt, freshness: status === 'connected' || status === 'available' ? derivedFreshness(latestAt) : { latestAt, status: 'unavailable' }, coverage: coverageText(row.coverage) || stringValue(row.capability) }; })); }
+const defaultReadiness = (): ContentSourceReadiness => ({
+  selectedScopes: [],
+  checklist: {
+    accountQualified: false,
+    managerPermissionConfirmed: false,
+    materialsPrepared: false,
+    securityCommitmentAccepted: false
+  },
+  updatedAt: null
+});
+function normalizeSourceReadiness(value: unknown): ContentSourceReadiness {
+  const outer = object(value); const row = object(outer.readiness ?? outer); const checklist = object(row.checklist);
+  return {
+    selectedScopes: array(row.selectedScopes).map(stringValue).filter(Boolean),
+    checklist: {
+      accountQualified: Boolean(checklist.accountQualified),
+      managerPermissionConfirmed: Boolean(checklist.managerPermissionConfirmed),
+      materialsPrepared: Boolean(checklist.materialsPrepared),
+      securityCommitmentAccepted: Boolean(checklist.securityCommitmentAccepted)
+    },
+    updatedAt: stringValue(row.updatedAt) || null
+  };
+}
+export async function getContentSources() { const response = await apiGet<unknown>('/content/sources'); return normalizeResponse(response, (value) => array(value).map((item): ContentSourceWithReadiness => { const row = object(item); const rawStatus = stringValue(row.status); const status: ContentSource['status'] = rawStatus === 'available' ? 'available' : rawStatus === 'connected' ? 'connected' : rawStatus === 'pending_verification' ? 'pending_verification' : rawStatus === 'error' ? 'error' : 'unconfigured'; const latestAt = stringValue(row.freshnessAt) || null; const availableScopes = array(row.availableScopes).map((scope): ContentSourceScope => { const entry = object(scope); return { id: stringValue(entry.id ?? entry.key ?? entry.value), label: stringValue(entry.label ?? entry.name ?? entry.id), description: stringValue(entry.description) || undefined }; }).filter((scope) => Boolean(scope.id && scope.label)); return { kind: stringValue(row.key ?? row.kind), name: stringValue(row.label ?? row.name), status, description: stringValue(row.capability ?? row.description), latestAt, freshness: status === 'connected' || status === 'available' ? derivedFreshness(latestAt) : { latestAt, status: 'unavailable' }, coverage: coverageText(row.coverage) || stringValue(row.capability), availableScopes, readiness: row.readiness ? normalizeSourceReadiness(row.readiness) : defaultReadiness() }; })); }
+export async function saveContentSourceReadiness(sourceKey: string, readiness: ContentSourceReadiness) {
+  const body = { selectedScopes: readiness.selectedScopes, checklist: readiness.checklist };
+  const response = await apiPost<unknown>(`/content/sources/${encodeURIComponent(sourceKey)}/readiness`, body);
+  return normalizeResponse(response, normalizeSourceReadiness);
+}
 export async function getContentSyncRuns() { const response = await apiGet<unknown>('/content/sync-runs'); return normalizeResponse(response, (value) => array(object(value).rows).map((item): ContentSyncRun => { const row = object(item); return { id: stringValue(row.id), sourceKind: stringValue(row.sourceKey ?? row.sourceKind), status: stringValue(row.status), startedAt: stringValue(row.startedAt), completedAt: stringValue(row.finishedAt) || null, summary: stringValue(row.summary ?? row.message) }; })); }
 export async function getContentSavedViews() { const response = await apiGet<unknown>('/content/saved-views'); return normalizeResponse(response, (value) => array(object(value).rows).map((item): ContentSavedView => { const row = object(item); return { id: stringValue(row.id), name: stringValue(row.name), config: jsonObject(row.config) as ContentSavedView['config'] }; })); }
 export async function createContentSavedView(body: { name: string; viewKind: 'videos' | 'dashboard'; config: Record<string, unknown>; isShared?: boolean }) { const response = await apiPost<unknown>('/content/saved-views', body); return normalizeResponse(response, (value): ContentSavedView => { const row = object(value); const returnedConfig = object(row.config); return { id: stringValue(row.id), name: stringValue(row.name) || body.name, config: (Object.keys(returnedConfig).length ? returnedConfig : body.config) as ContentSavedView['config'] }; }); }

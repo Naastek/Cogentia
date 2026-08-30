@@ -1,4 +1,36 @@
-# Content management design QA
+# Design QA — 数据源与同步
+
+- Source image: `/Users/junyu/.codex/generated_images/01a05138-7837-72c3-a078-423edae067b8/exec-9e228d42-0611-46de-8dc9-573f201acbb0.png`
+- Implementation screenshot: `/private/tmp/cogentia-sources-final-1586x992.png`
+- Combined comparison input: `/private/tmp/cogentia-sources-final-comparison.png`
+- Narrow screenshot: `/private/tmp/cogentia-sources-narrow-768x900.png`
+- Route: `http://127.0.0.1:5174/content/sources`
+- Reference and implementation viewport: 1586 × 992 CSS pixels
+- Device pixel ratio: 1
+- State: system administrator; Douyin Open selected; all readiness scopes and checklist items saved; external authorization still unavailable
+
+## Full and focused comparison
+
+The combined comparison places the reference on the left and the implementation on the right at the same viewport and state. The implementation preserves the selected two-column information architecture: searchable source directory, selected-source header, three readiness stages, explicit unavailable-authorization notice, two parallel preparation panels, persistent save action, disabled authorization action, and collapsed sync history.
+
+The production shell and Design System remain authoritative, so the implementation keeps Cogentia's dark operational sidebar, existing typography, status tokens, spacing, borders, button language, and Lucide icon set instead of replacing the global shell or introducing unverified platform-brand assets. The visible structure, density, hierarchy, action placement, and source states match the chosen direction without duplicating the Content Management navigation above the page.
+
+## Findings and correction history
+
+1. The first integrated pass exposed an API response/body mismatch for saved readiness. The adapter was corrected to send only the two accepted fields and to unwrap the server's `{ sourceKey, readiness }` response.
+2. Source-independent checklist copy replaced Douyin-only wording so every catalog item remains accurate.
+3. Every bounded scrolling region now uses `ds-scrollarea`; a 768 × 900 breakpoint check confirmed a one-column workspace with no horizontal overflow (`scrollWidth === clientWidth`).
+4. A failed-first-load regression was corrected so retry clears the previous error and restores the workspace.
+5. Browser acceptance confirmed search, source switching, save feedback, persistence after reload and backend restart, disabled authorization, manual-only state, read-only controls, collapsed/expanded sync history, and the absence of duplicate page tablists.
+6. Final browser console inspection returned no warnings or errors. The 1586 × 992 implementation had no horizontal overflow.
+
+No blocking visual mismatch remains. The remaining differences are deliberate product-system constraints rather than missing UI: Cogentia's established shell is retained, and platform authorization remains disabled until a real adapter exists.
+
+Final result: passed
+
+---
+
+# Content management design QA (historical)
 
 ## Evidence
 

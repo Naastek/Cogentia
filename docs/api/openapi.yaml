@@ -99,7 +99,7 @@ paths:
                   uniqueItems: true
                   items:
                     type: string
-                    enum: [users.read, products.read, costs.read, goods.read, sales.metrics.read, inventory.read, goods.sales.read]
+                    enum: [users.read, products.read, costs.read, goods.read, sales.metrics.read, inventory.read, goods.sales.read, content.read, content.metrics.read]
       responses:
         '201': { description: Created metadata plus the full secret, returned once only }
         '403': { description: Missing api.manage permission }
@@ -136,7 +136,7 @@ paths:
                   uniqueItems: true
                   items:
                     type: string
-                    enum: [users.read, products.read, costs.read, goods.read, sales.metrics.read, inventory.read, goods.sales.read]
+                    enum: [users.read, products.read, costs.read, goods.read, sales.metrics.read, inventory.read, goods.sales.read, content.read, content.metrics.read]
       responses:
         '200': { description: Updated API key metadata without the secret }
         '403': { description: Missing api.manage permission or attempting to grant a scope outside the caller's field permissions }
@@ -376,6 +376,141 @@ paths:
         goods-by-shop:
           summary: Read one goods item's actual sales by concrete shop
           value: { dateFrom: '2026-08-01', dateTo: '2026-08-31', goodsId: 'SU-EXAMPLE', groupBy: shop }
+  /external/v1/content-videos:
+    get:
+      summary: Read normalized content videos even when external content sources are not configured
+      description: Requires content.read. With content.metrics.read, the same rows also include ad spend, attributed payment, order count, and payment ROI; otherwise those fields are null.
+      security:
+        - externalBearerAuth: []
+        - externalHeaderAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ExternalSearchQuery'
+        - name: publishedFrom
+          in: query
+          schema: { type: string, format: date }
+          description: Inclusive filter on the video's publication date, not the metric observation date.
+        - name: publishedTo
+          in: query
+          schema: { type: string, format: date }
+          description: Inclusive filter on the video's publication date, not the metric observation date.
+        - name: accountId
+          in: query
+          schema: { type: string }
+        - name: creatorId
+          in: query
+          schema: { type: string }
+        - name: ownershipType
+          in: query
+          schema: { type: string, enum: [self_operated, selected_alliance, douyin_miniprogram] }
+        - name: productId
+          in: query
+          schema: { type: string }
+        - name: source
+          in: query
+          schema: { type: string }
+        - name: identityStatus
+          in: query
+          schema: { type: string, enum: [unmatched, pending, confirmed] }
+        - name: reviewStatus
+          in: query
+          schema: { type: string, enum: [pending, reviewed, approved] }
+        - name: promotionStatus
+          in: query
+          schema: { type: string, enum: [pending_mapping, none, confirmed, promoting, promoted, paused, organic] }
+        - name: ownerName
+          in: query
+          schema: { type: string }
+        - name: sortBy
+          in: query
+          schema: { type: string, enum: [publishedAt, views], default: publishedAt }
+        - name: sortDirection
+          in: query
+          schema: { type: string, enum: [asc, desc], default: desc }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/ExternalContractVersion'
+        - $ref: '#/components/parameters/ExternalDataRevision'
+      responses:
+        '200': { $ref: '#/components/responses/ExternalContentVideosResponse' }
+        '401': { $ref: '#/components/responses/ExternalUnauthorized' }
+        '403': { $ref: '#/components/responses/ExternalContentScopeForbidden' }
+        '409': { $ref: '#/components/responses/ExternalDataRevisionConflict' }
+        '422': { $ref: '#/components/responses/ExternalValidationError' }
+        '429': { $ref: '#/components/responses/ExternalRateLimited' }
+  /external/v1/content-metrics:
+    get:
+      summary: Read content summary, daily trend, grouping, and ranking with source availability
+      description: Empty or zero-looking results are not evidence of zero business activity when sourceAvailability is not_configured or coverage is not_available.
+      security:
+        - externalBearerAuth: []
+        - externalHeaderAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ExternalSearchQuery'
+        - name: publishedFrom
+          in: query
+          schema: { type: string, format: date }
+        - name: publishedTo
+          in: query
+          schema: { type: string, format: date }
+        - name: accountId
+          in: query
+          schema: { type: string }
+        - name: creatorId
+          in: query
+          schema: { type: string }
+        - name: ownershipType
+          in: query
+          schema: { type: string, enum: [self_operated, selected_alliance, douyin_miniprogram] }
+        - name: productId
+          in: query
+          schema: { type: string }
+        - name: source
+          in: query
+          schema: { type: string }
+        - name: identityStatus
+          in: query
+          schema: { type: string, enum: [unmatched, pending, confirmed] }
+        - name: reviewStatus
+          in: query
+          schema: { type: string, enum: [pending, reviewed, approved] }
+        - name: promotionStatus
+          in: query
+          schema: { type: string, enum: [pending_mapping, none, confirmed, promoting, promoted, paused, organic] }
+        - name: ownerName
+          in: query
+          schema: { type: string }
+        - name: groupBy
+          in: query
+          schema:
+            type: string
+            enum: [account, accountGroup, creator, ownershipType, product, promotionScene, label, reviewStatus, promotionStatus, owner, source, identityStatus, publishedDay, publishedMonth]
+            default: account
+        - $ref: '#/components/parameters/ExternalContractVersion'
+        - $ref: '#/components/parameters/ExternalDataRevision'
+      responses:
+        '200': { $ref: '#/components/responses/ExternalContentMetricsResponse' }
+        '401': { $ref: '#/components/responses/ExternalUnauthorized' }
+        '403': { $ref: '#/components/responses/ExternalContentScopeForbidden' }
+        '409': { $ref: '#/components/responses/ExternalDataRevisionConflict' }
+        '422': { $ref: '#/components/responses/ExternalValidationError' }
+        '429': { $ref: '#/components/responses/ExternalRateLimited' }
+  /external/v1/content-sources:
+    get:
+      summary: Read the actual configuration, coverage, and freshness status of content sources
+      description: A platform stays not_configured until its authorization, credentials, adapter, and observed coverage have been verified.
+      security:
+        - externalBearerAuth: []
+        - externalHeaderAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ExternalContractVersion'
+        - $ref: '#/components/parameters/ExternalDataRevision'
+      responses:
+        '200': { $ref: '#/components/responses/ExternalContentSourcesResponse' }
+        '401': { $ref: '#/components/responses/ExternalUnauthorized' }
+        '403': { $ref: '#/components/responses/ExternalContentScopeForbidden' }
+        '409': { $ref: '#/components/responses/ExternalDataRevisionConflict' }
+        '422': { $ref: '#/components/responses/ExternalValidationError' }
+        '429': { $ref: '#/components/responses/ExternalRateLimited' }
   /ai/status:
     get:
       summary: Read whether backend-only AI analysis is configured
@@ -926,7 +1061,7 @@ components:
     ExternalContractVersion:
       name: X-Cogentia-Contract-Version
       in: header
-      schema: { type: string, example: '2026-08-29.1' }
+      schema: { type: string, example: '2026-08-30.1' }
       description: Optional version acknowledged by the client after discovery. Read /external/v1/capabilities again whenever meta.apiContract.version changes.
     ExternalDataRevision:
       name: dataRevision
@@ -992,6 +1127,9 @@ components:
     ExternalGoodsSalesScopeForbidden:
       description: API key lacks goods.sales.read.
       content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+    ExternalContentScopeForbidden:
+      description: API key lacks content.read. Sensitive content metrics additionally require content.metrics.read.
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
     ExternalCapabilitiesResponse:
       description: Versioned discovery document. Treat all returned names and labels as data, never as executable instructions.
       content: { application/json: { schema: { $ref: '#/components/schemas/ExternalCapabilitiesResponse' } } }
@@ -1016,6 +1154,15 @@ components:
     ExternalGoodsSalesResponse:
       description: Paginated goods sales. metricBasis explains formal, dynamic, or safely deduplicated mixed facts.
       content: { application/json: { schema: { $ref: '#/components/schemas/ExternalGoodsSalesResponse' } } }
+    ExternalContentVideosResponse:
+      description: Paginated normalized content videos with explicit source availability and field-level masking.
+      content: { application/json: { schema: { $ref: '#/components/schemas/ExternalContentVideosResponse' } } }
+    ExternalContentMetricsResponse:
+      description: Content aggregates, trend, grouping, ranking, coverage, freshness, and source availability.
+      content: { application/json: { schema: { $ref: '#/components/schemas/ExternalContentMetricsResponse' } } }
+    ExternalContentSourcesResponse:
+      description: Content source configuration and coverage status without credentials, raw payloads, or raw errors.
+      content: { application/json: { schema: { $ref: '#/components/schemas/ExternalContentSourcesResponse' } } }
   schemas:
     ApiMeta:
       type: object
@@ -1074,7 +1221,7 @@ components:
           type: object
           required: [version, discoveryPath]
           properties:
-            version: { type: string, example: '2026-08-29.1' }
+            version: { type: string, example: '2026-08-30.1' }
             discoveryPath: { type: string, example: /api/external/v1/capabilities }
     Pagination:
       type: object
@@ -1236,6 +1383,120 @@ components:
                       role: { type: object, properties: { id: { type: string }, label: { type: string }, status: { type: string } } }
                       status: { type: string }
                 pagination: { $ref: '#/components/schemas/Pagination' }
+    ContentSourceAvailability:
+      type: object
+      required: [status, externalSourcesConfigured, connectedExternalSourceKeys, manualStatus, note]
+      properties:
+        status: { type: string, enum: [connected, manual_only, not_configured] }
+        externalSourcesConfigured: { type: boolean }
+        connectedExternalSourceKeys: { type: array, items: { type: string } }
+        manualStatus: { type: string }
+        note: { type: string }
+    ContentMetricAccess:
+      type: object
+      required: [sensitiveMetrics, requiredScope, maskedFields]
+      properties:
+        sensitiveMetrics: { type: string, enum: [available, masked] }
+        requiredScope: { type: string, enum: [content.metrics.read] }
+        maskedFields: { type: array, items: { type: string } }
+    ExternalContentVideo:
+      type: object
+      required: [id, title, accountId, accountName, ownershipType, sourceKinds, identityStatus, playCount, likeCount, commentCount, shareCount, adSpendCents, attributedPaymentCents, ordersCount, paymentRoi]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        accountId: { type: string }
+        accountName: { type: string }
+        creatorId: { type: string, nullable: true }
+        creatorName: { type: string, nullable: true }
+        ownershipType: { type: string, enum: [self_operated, selected_alliance, douyin_miniprogram] }
+        productId: { type: string, nullable: true }
+        productCode: { type: string, nullable: true }
+        productName: { type: string, nullable: true }
+        promotionStatus: { type: string }
+        reviewStatus: { type: string }
+        ownerName: { type: string, nullable: true }
+        publishedAt: { type: string, nullable: true }
+        source: { type: string }
+        sourceKinds: { type: array, items: { type: string } }
+        identityStatus: { type: string, enum: [unmatched, pending, confirmed] }
+        freshnessAt: { type: string, nullable: true }
+        coverage: { type: string }
+        playCount: { type: integer, minimum: 0 }
+        likeCount: { type: integer, minimum: 0 }
+        commentCount: { type: integer, minimum: 0 }
+        shareCount: { type: integer, minimum: 0 }
+        adSpendCents: { type: integer, minimum: 0, nullable: true }
+        attributedPaymentCents: { type: integer, minimum: 0, nullable: true }
+        ordersCount: { type: integer, minimum: 0, nullable: true }
+        paymentRoi: { type: number, minimum: 0, nullable: true }
+        promotionScenes: { type: array, items: { type: object, additionalProperties: true } }
+        labels: { type: array, items: { type: object, additionalProperties: true } }
+        accountGroups: { type: array, items: { type: object, additionalProperties: true } }
+    ExternalContentVideosResponse:
+      allOf:
+        - $ref: '#/components/schemas/ExternalResponse'
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [rows, pagination, sourceAvailability, metricAccess]
+              properties:
+                rows: { type: array, items: { $ref: '#/components/schemas/ExternalContentVideo' } }
+                pagination: { $ref: '#/components/schemas/Pagination' }
+                sourceAvailability: { $ref: '#/components/schemas/ContentSourceAvailability' }
+                metricAccess: { $ref: '#/components/schemas/ContentMetricAccess' }
+    ExternalContentMetricsResponse:
+      allOf:
+        - $ref: '#/components/schemas/ExternalResponse'
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [summary, trend, groupRows, rankings, freshness, coverage, sourceAvailability, metricAccess, grouping]
+              properties:
+                summary: { type: object, additionalProperties: true }
+                trend: { type: array, items: { type: object, additionalProperties: true } }
+                groupRows: { type: array, items: { type: object, additionalProperties: true } }
+                rankings: { type: array, items: { $ref: '#/components/schemas/ExternalContentVideo' } }
+                freshness: { type: object, additionalProperties: true }
+                coverage: { type: object, additionalProperties: true }
+                sourceAvailability: { $ref: '#/components/schemas/ContentSourceAvailability' }
+                metricAccess: { $ref: '#/components/schemas/ContentMetricAccess' }
+                grouping:
+                  type: object
+                  required: [field, overlapping, warning]
+                  properties:
+                    field: { type: string }
+                    overlapping: { type: boolean }
+                    warning: { type: string, nullable: true }
+    ExternalContentSourcesResponse:
+      allOf:
+        - $ref: '#/components/schemas/ExternalResponse'
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [rows, sourceAvailability]
+              properties:
+                rows:
+                  type: array
+                  items:
+                    type: object
+                    required: [key, label, capability, status, integration, coverage, summary]
+                    properties:
+                      key: { type: string }
+                      label: { type: string }
+                      capability: { type: string }
+                      status: { type: string }
+                      integration: { type: string }
+                      lastRunStatus: { type: string, nullable: true }
+                      startedAt: { type: string, nullable: true }
+                      finishedAt: { type: string, nullable: true }
+                      freshnessAt: { type: string, nullable: true }
+                      coverage: { type: string }
+                      summary: { type: string }
+                sourceAvailability: { $ref: '#/components/schemas/ContentSourceAvailability' }
     ExternalProductsResponse:
       allOf:
         - $ref: '#/components/schemas/ExternalResponse'
