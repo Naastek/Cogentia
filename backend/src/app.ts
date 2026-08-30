@@ -2299,10 +2299,14 @@ export async function createApp(options: CreateAppOptions = {}) {
         const database = requireDatabase(initialized.database, response); if (!database) return;
         try {
             const result = await saveContentSourceReadiness(database, request.params.sourceKey, request.body);
+            const completedSetupStepKeys = Object.entries(result.readiness.setupProgress)
+                .filter(([, completed]) => completed)
+                .map(([key]) => key);
             await repositories.audit.record(operatorName(response), 'content.source-readiness.updated', result.sourceKey, requestAuditPayload(request, {
                 sourceKey: result.sourceKey,
-                selectedScopeCount: result.readiness.selectedScopes.length,
-                completedChecklistCount: Object.values(result.readiness.checklist).filter(Boolean).length
+                coverageMode: 'all_supported',
+                completedSetupStepCount: completedSetupStepKeys.length,
+                completedSetupStepKeys
             }));
             sendData(response, result);
         } catch (error) { if (!sendContentError(error, response)) throw error; }

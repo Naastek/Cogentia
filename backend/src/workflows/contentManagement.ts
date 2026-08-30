@@ -17,10 +17,10 @@ export const contentSources = [
 
 const contentSourceScopeDefinitions = {
   douyin_open: [
-    { id: 'account_profile', label: '账号基础', description: '账号基本信息、运营主体与认证状态。' },
-    { id: 'video_performance', label: '视频表现', description: '视频播放、点赞、分享与完播等表现指标。' },
-    { id: 'engagement_metrics', label: '互动数据', description: '评论、转发、点赞及互动趋势。' },
-    { id: 'follower_metrics', label: '粉丝数据', description: '粉丝数量、增长与画像汇总。' }
+    { id: 'account_profile', label: '账号基础', description: '申请 user_info；授权后以平台实际返回的账号基础字段为准。' },
+    { id: 'video_performance', label: '视频表现', description: '申请 video.list、video.data；授权后以平台实际返回的视频与指标字段为准。' },
+    { id: 'engagement_metrics', label: '互动数据', description: '随平台获批的视频数据读取实际返回的互动指标，不承诺平台未返回字段。' },
+    { id: 'follower_metrics', label: '粉丝数据', description: '申请 fans.data；是否可用及返回口径取决于账号资格与平台审批。' }
   ],
   oceanengine: [
     { id: 'campaign_performance', label: '投放表现', description: '计划、单元与素材的投放表现汇总。' },
@@ -46,26 +46,24 @@ const contentSourceScopeDefinitions = {
   ]
 } as const satisfies Record<(typeof contentSources)[number]['key'], readonly { id: string; label: string; description: string }[]>;
 
-const readinessChecklistKeys = [
-  'accountQualified',
-  'managerPermissionConfirmed',
-  'materialsPrepared',
-  'securityCommitmentAccepted'
-] as const;
-
 type ContentSourceKey = keyof typeof contentSourceScopeDefinitions;
-type ReadinessChecklistKey = (typeof readinessChecklistKeys)[number];
+const setupProgressKeys = [
+  'developerIdentityVerified',
+  'applicationCreated',
+  'callbackConfigured',
+  'permissionsRequested'
+] as const;
+type SetupProgressKey = (typeof setupProgressKeys)[number];
 type ContentSourceReadiness = {
-  selectedScopes: string[];
-  checklist: Record<ReadinessChecklistKey, boolean>;
+  setupProgress: Record<SetupProgressKey, boolean>;
   updatedAt: string | null;
 };
 
-const emptyReadinessChecklist = (): Record<ReadinessChecklistKey, boolean> => ({
-  accountQualified: false,
-  managerPermissionConfirmed: false,
-  materialsPrepared: false,
-  securityCommitmentAccepted: false
+const emptySetupProgress = (): Record<SetupProgressKey, boolean> => ({
+  developerIdentityVerified: false,
+  applicationCreated: false,
+  callbackConfigured: false,
+  permissionsRequested: false
 });
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -73,18 +71,16 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function parseStoredReadiness(row: Record<string, unknown> | undefined): ContentSourceReadiness {
-  const selectedScopes = jsonArray(row?.selectedScopes).filter((scope): scope is string => typeof scope === 'string');
-  let storedChecklist: unknown = row?.checklist;
-  if (typeof storedChecklist === 'string') {
-    try { storedChecklist = JSON.parse(storedChecklist); } catch { storedChecklist = null; }
+  let storedProgress: unknown = row?.setupProgress;
+  if (typeof storedProgress === 'string') {
+    try { storedProgress = JSON.parse(storedProgress); } catch { storedProgress = null; }
   }
-  const checklist = emptyReadinessChecklist();
-  if (isPlainRecord(storedChecklist)) {
-    for (const key of readinessChecklistKeys) checklist[key] = storedChecklist[key] === true;
+  const setupProgress = emptySetupProgress();
+  if (isPlainRecord(storedProgress)) {
+    for (const key of setupProgressKeys) setupProgress[key] = storedProgress[key] === true;
   }
   return {
-    selectedScopes,
-    checklist,
+    setupProgress,
     updatedAt: typeof row?.updatedAt === 'string' ? row.updatedAt : null
   };
 }
@@ -107,35 +103,126 @@ function validateReadinessInput(sourceKey: ContentSourceKey, input: unknown) {
     throw new ContentManagementError(422, 'CONTENT_SOURCE_READINESS_TOO_LARGE', '接入准备内容不能超过 4 KB。');
   }
   const inputKeys = Object.keys(input);
-  if (inputKeys.length !== 2 || !inputKeys.includes('selectedScopes') || !inputKeys.includes('checklist')) {
-    throw new ContentManagementError(422, 'CONTENT_SOURCE_READINESS_INVALID', '请求只能包含 selectedScopes 和 checklist。');
+  if (inputKeys.length !== 1 || inputKeys[0] !== 'setupProgress') {
+    throw new ContentManagementError(422, 'CONTENT_SOURCE_READINESS_INVALID', '请求只能包含 setupProgress；不接受密钥、令牌或其他平台凭据。');
   }
-  if (!Array.isArray(input.selectedScopes) || input.selectedScopes.some((scope) => typeof scope !== 'string')) {
-    throw new ContentManagementError(422, 'CONTENT_SOURCE_SCOPE_INVALID', '请选择该数据源支持的数据范围。');
+  if (!isPlainRecord(input.setupProgress)) {
+    throw new ContentManagementError(422, 'CONTENT_SOURCE_SETUP_PROGRESS_INVALID', '接入步骤格式不正确。');
   }
-  const selectedScopes = Array.from(new Set(input.selectedScopes));
-  if (selectedScopes.length !== input.selectedScopes.length || selectedScopes.length > contentSourceScopeDefinitions[sourceKey].length) {
-    throw new ContentManagementError(422, 'CONTENT_SOURCE_SCOPE_INVALID', '数据范围存在重复或超出允许数量。');
+  const progressKeys = Object.keys(input.setupProgress);
+  if (progressKeys.length !== setupProgressKeys.length || progressKeys.some((key) => !setupProgressKeys.includes(key as SetupProgressKey))) {
+    throw new ContentManagementError(422, 'CONTENT_SOURCE_SETUP_PROGRESS_INVALID', '接入步骤必须完整且不能包含其他字段。');
   }
-  const allowedScopes = new Set<string>(contentSourceScopeDefinitions[sourceKey].map((scope) => scope.id));
-  if (selectedScopes.some((scope) => !allowedScopes.has(scope))) {
-    throw new ContentManagementError(422, 'CONTENT_SOURCE_SCOPE_INVALID', '所选数据范围不属于该数据源。');
-  }
-  if (!isPlainRecord(input.checklist)) {
-    throw new ContentManagementError(422, 'CONTENT_SOURCE_CHECKLIST_INVALID', '接入前置条件格式不正确。');
-  }
-  const checklistKeys = Object.keys(input.checklist);
-  if (checklistKeys.length !== readinessChecklistKeys.length || checklistKeys.some((key) => !readinessChecklistKeys.includes(key as ReadinessChecklistKey))) {
-    throw new ContentManagementError(422, 'CONTENT_SOURCE_CHECKLIST_INVALID', '接入前置条件必须完整且不能包含其他字段。');
-  }
-  const checklist = emptyReadinessChecklist();
-  for (const key of readinessChecklistKeys) {
-    if (typeof input.checklist[key] !== 'boolean') {
-      throw new ContentManagementError(422, 'CONTENT_SOURCE_CHECKLIST_INVALID', '接入前置条件必须使用布尔值。');
+  const setupProgress = emptySetupProgress();
+  for (const key of setupProgressKeys) {
+    if (typeof input.setupProgress[key] !== 'boolean') {
+      throw new ContentManagementError(422, 'CONTENT_SOURCE_SETUP_PROGRESS_INVALID', '接入步骤必须使用布尔值。');
     }
-    checklist[key] = input.checklist[key];
+    setupProgress[key] = input.setupProgress[key];
   }
-  return { selectedScopes, checklist };
+  const writableProgressKeys = new Set(contentSourceSetupGuides[sourceKey].steps
+    .filter((step) => step.completionMode === 'manual' && step.progressKey && !step.blocker)
+    .map((step) => step.progressKey));
+  const invalidCompletedKey = setupProgressKeys.find((key) => setupProgress[key] && !writableProgressKeys.has(key));
+  if (invalidCompletedKey) {
+    throw new ContentManagementError(422, 'CONTENT_SOURCE_SETUP_PROGRESS_NOT_WRITABLE', '只能标记指南中可人工确认且未受阻的步骤；适配器或平台状态不能手工改写。');
+  }
+  return { setupProgress };
+}
+
+type SetupGuideProgressKey = SetupProgressKey | null;
+type SetupGuide = {
+  status: 'verified' | 'unavailable' | 'manual';
+  verifiedAt: string | null;
+  summary: string;
+  portal: { label: string; url: string | null; loginRequired: boolean };
+  securityNotice: string;
+  steps: Array<{
+    key: string;
+    progressKey: SetupGuideProgressKey;
+    title: string;
+    location: string;
+    description: string;
+    validation: string;
+    actionUrl: string | null;
+    actionLabel: string | null;
+    blocker: string | null;
+    completionMode: 'manual' | 'adapter';
+    requiredInputs: Array<{ label: string; kind: 'platform_input' | 'copy_to_cogentia' | 'secret_server_only'; description: string }>;
+  }>;
+};
+
+const douyinPortal = 'https://developer.open-douyin.com/';
+const contentSourceSetupGuides: Record<ContentSourceKey, SetupGuide> = {
+  douyin_open: {
+    status: 'verified',
+    verifiedAt: '2026-08-30',
+    summary: '按抖音开放平台完成开发者入驻、网站应用、回调和权限申请。平台控制台标签可能随平台更新调整；以链接中的官方说明为准。',
+    portal: { label: '抖音开放平台', url: douyinPortal, loginRequired: true },
+    securityNotice: '本页只会提示填写 Client Key；不得在浏览器、此接口或审计记录中填写 Client Secret、access token、refresh token 或授权码。Client Secret 仅能在未来已验证的服务端安全配置通道中保管。',
+    steps: [
+      {
+        key: 'developer_identity', progressKey: 'developerIdentityVerified', title: '完成开发者身份认证', location: '账号 → 账号中心 → 身份&角色',
+        description: '登录抖音开放平台，按开发者入驻要求完成主体身份与角色认证。', validation: '在“身份&角色”中确认认证状态已通过。',
+        actionUrl: 'https://developer.open-douyin.com/docs/resource/zh-CN/developer/join/join-into-developer-platform', actionLabel: '查看官方开发者入驻说明', blocker: null, completionMode: 'manual',
+        requiredInputs: [{ label: '主体认证材料', kind: 'platform_input', description: '在抖音开放平台按当前入驻表单提交真实主体资料；具体字段和证明材料以账号类型与官方页面为准。' }]
+      },
+      {
+        key: 'website_application', progressKey: 'applicationCreated', title: '创建网站应用', location: '控制台 → 网站应用 → 创建网站应用',
+        description: '创建与 Cogentia 对接的网站应用，并按官方说明填写应用基础资料。', validation: '应用已创建且可进入应用详情页。',
+        actionUrl: 'https://developer.open-douyin.com/docs/resource/zh-CN/developer/introduction/apps', actionLabel: '查看官方应用类型与创建说明', blocker: null, completionMode: 'manual',
+        requiredInputs: [
+          { label: '应用基础资料', kind: 'platform_input', description: '在“创建网站应用”页面按当前表单填写真实应用与网站资料；未在官方说明中固定的字段以页面实际必填项为准。' },
+          { label: 'Client Key', kind: 'copy_to_cogentia', description: '应用创建后记录 Client Key，仅在 Cogentia 后续开放的安全配置页面填写；不要填写 Client Secret、令牌或授权码。' }
+        ]
+      },
+      {
+        key: 'callback', progressKey: 'callbackConfigured', title: '配置授权回调地址', location: '应用 → 设置 → 开发配置 → 授权回调地址',
+        description: '回调地址必须使用 Cogentia 生成并验证的 HTTPS 地址后再粘贴到开放平台。', validation: '开放平台保存了 Cogentia 验证通过的授权回调地址。',
+        actionUrl: 'https://developer.open-douyin.com/docs/resource/zh-CN/dop/develop/openapi/account-permission/douyin-get-permission-code/', actionLabel: '查看官方授权码与回调约束', blocker: '当前 Cogentia 尚未生成或验证授权回调端点，不能完成此步骤，也不能开始授权。', completionMode: 'adapter',
+        requiredInputs: [{ label: 'Cogentia 授权回调地址', kind: 'platform_input', description: '未来由 Cogentia 生成并验证后复制到此字段；当前没有可填写的有效地址。' }]
+      },
+      {
+        key: 'permissions', progressKey: 'permissionsRequested', title: '申请内容数据权限', location: '应用 → 能力管理',
+        description: '申请固定权限 user_info、video.list、video.data、fans.data。粉丝相关能力以账号主体、应用类型和平台审批结果为准；未获批时不得把粉丝范围写成已接入。', validation: '在“能力管理”中能看到上述权限已提交，并以平台审批状态为准。',
+        actionUrl: 'https://developer.open-douyin.com/docs/resource/zh-CN/dop/develop/sdk/mobile-app/permission/overall-permission/', actionLabel: '查看官方权限与回调总说明', blocker: null, completionMode: 'manual',
+        requiredInputs: [{ label: '申请权限', kind: 'platform_input', description: '仅申请 user_info、video.list、video.data、fans.data；粉丝权限是否可用以平台审批与账号资格为准。' }]
+      },
+      {
+        key: 'client_key_reference', progressKey: null, title: '核对 Client Key 使用方式', location: '应用详情 → 基础信息',
+        description: '仅使用平台展示的 Client Key 进行后续客户端标识；敏感凭据不应复制到浏览器或本接口。', validation: '确认客户端流程不会收集或传输 Client Secret、token、授权码。',
+        actionUrl: 'https://developer.open-douyin.com/docs/resource/zh-CN/dop/develop/openapi/common-params/', actionLabel: '查看官方通用参数说明', blocker: 'Cogentia 尚未开放经过验证的授权 Adapter；保存本页进度不代表已连接。', completionMode: 'adapter',
+        requiredInputs: [{ label: 'Client Key', kind: 'copy_to_cogentia', description: '只允许后续经安全配置页提供 Client Key；Client Secret 只可在服务端密钥保管，不在此页输入。' }]
+      }
+    ]
+  },
+  oceanengine: unavailableGuide('巨量引擎／千川'),
+  douyin_shop: unavailableGuide('抖店'),
+  selected_alliance: unavailableGuide('精选联盟'),
+  douyin_miniprogram: unavailableGuide('抖音小程序推广'),
+  manual: {
+    status: 'manual', verifiedAt: null, summary: '该来源不需要平台授权；请通过正式手工导入流程录入已人工确认的本地数据。',
+    portal: { label: 'Cogentia 内容管理', url: null, loginRequired: true },
+    securityNotice: '手工导入仅接受业务数据文件；不得在导入文件、备注或准备进度中写入平台密钥、令牌或口令。',
+    steps: [{
+      key: 'manual_import', progressKey: null, title: '导入经确认的本地数据', location: '内容管理 → 数据源与同步 → 手工录入／导入',
+      description: '使用正式导入流程上传或补录已核对的数据，并保留来源与人工确认记录。', validation: '成功导入记录存在后，手工来源才会显示可用。',
+      actionUrl: null, actionLabel: null, blocker: null, completionMode: 'manual', requiredInputs: [{ label: '本地业务数据', kind: 'platform_input', description: '上传或填写经过人工确认的业务数据，不包含任何平台凭据。' }]
+    }]
+  }
+};
+
+function unavailableGuide(label: string): SetupGuide {
+  return {
+    status: 'unavailable', verifiedAt: null, summary: `${label} 尚无已验证的 Cogentia 授权 Adapter，不能提供平台控制台操作路径。`,
+    portal: { label, url: null, loginRequired: true },
+    securityNotice: '不要向 Cogentia 浏览器页面或准备进度接口提交 Client Secret、令牌、授权码或其他平台凭据。',
+    steps: [{
+      key: 'adapter_required', progressKey: null, title: '等待已验证的适配器', location: 'Cogentia 数据源与同步',
+      description: '待平台规则、授权范围、服务端安全配置和适配器均验证后，系统才会提供对应的平台引导。', validation: '适配器、授权和一次服务端验读均已通过后才会变更接入状态。',
+      actionUrl: null, actionLabel: null, blocker: '当前没有已验证的适配器或平台路径；保存准备进度不能建立连接。', completionMode: 'adapter', requiredInputs: []
+    }]
+  };
 }
 export function contentPaymentRoi(adSpendCents: number, attributedPaymentCents: number) {
   return adSpendCents > 0 ? Number((attributedPaymentCents / adSpendCents).toFixed(4)) : null;
@@ -475,7 +562,7 @@ export async function createContentPromotionScene(database: StagingDatabase, inp
 export async function listContentSources(database: StagingDatabase) {
   const [runs, readinessRows] = await Promise.all([
     queryRows<Record<string, unknown>>(database, `SELECT DISTINCT ON (source_key) source_key AS "sourceKey", status, started_at AS "startedAt", finished_at AS "finishedAt", freshness_at AS "freshnessAt", coverage_status AS coverage FROM content_sync_runs ORDER BY source_key, started_at DESC`),
-    queryRows<Record<string, unknown>>(database, `SELECT source_key AS "sourceKey", selected_scopes_json AS "selectedScopes", checklist_json AS checklist, updated_at AS "updatedAt" FROM content_source_readiness`)
+    queryRows<Record<string, unknown>>(database, `SELECT source_key AS "sourceKey", setup_progress_json AS "setupProgress", updated_at AS "updatedAt" FROM content_source_readiness`)
   ]);
   const runBySource = new Map(runs.map((run) => [String(run.sourceKey), run]));
   const readinessBySource = new Map(readinessRows.map((row) => [String(row.sourceKey), parseStoredReadiness(row)]));
@@ -484,7 +571,8 @@ export async function listContentSources(database: StagingDatabase) {
     const successfulManualRun = source.key === 'manual' && (run?.status === 'completed' || run?.status === 'success');
     return {
       ...source,
-      availableScopes: contentSourceScopeDefinitions[source.key],
+      dataCoverage: { mode: 'all_supported' as const, scopes: contentSourceScopeDefinitions[source.key] },
+      setupGuide: contentSourceSetupGuides[source.key],
       status: successfulManualRun ? 'available' : 'not_configured',
       integration: source.key === 'manual' ? 'manual' : 'unconfigured',
       lastRunStatus: run?.status ?? null,
@@ -501,10 +589,10 @@ export async function listContentSources(database: StagingDatabase) {
 export async function saveContentSourceReadiness(database: StagingDatabase, sourceKeyInput: unknown, input: unknown) {
   const sourceKey = contentSourceKey(sourceKeyInput);
   const readiness = validateReadinessInput(sourceKey, input);
-  const row = await queryOne<Record<string, unknown>>(database, `INSERT INTO content_source_readiness(source_key, selected_scopes_json, checklist_json)
-    VALUES($1,$2,$3)
-    ON CONFLICT(source_key) DO UPDATE SET selected_scopes_json=EXCLUDED.selected_scopes_json, checklist_json=EXCLUDED.checklist_json, updated_at=CURRENT_TIMESTAMP
-    RETURNING source_key AS "sourceKey", selected_scopes_json AS "selectedScopes", checklist_json AS checklist, updated_at AS "updatedAt"`, [sourceKey, JSON.stringify(readiness.selectedScopes), JSON.stringify(readiness.checklist)]);
+  const row = await queryOne<Record<string, unknown>>(database, `INSERT INTO content_source_readiness(source_key, setup_progress_json)
+    VALUES($1,$2)
+    ON CONFLICT(source_key) DO UPDATE SET setup_progress_json=EXCLUDED.setup_progress_json, updated_at=CURRENT_TIMESTAMP
+    RETURNING source_key AS "sourceKey", setup_progress_json AS "setupProgress", updated_at AS "updatedAt"`, [sourceKey, JSON.stringify(readiness.setupProgress)]);
   return { sourceKey, readiness: parseStoredReadiness(row) };
 }
 function syncRunSummary(status: unknown, coverage: unknown) {

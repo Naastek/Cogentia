@@ -115,11 +115,10 @@ HTTP 200，但 `sourceAvailability.status` 必须是 `not_configured`，列表�
 ## 数据源接入准备
 
 `内容管理 → 数据源与同步` 以左侧数据源目录作为唯一的页内导航，不再重复侧边栏中的内容管理子页签。
-选中来源后，工作区展示服务端返回的可申请数据范围、四项接入前置条件和已保存的准备进度。
+选中来源后，工作区展示服务端返回的全量支持数据范围、逐步平台接入指引和已保存的准备进度。范围由服务端固定为该来源的全部已支持范围，用户不需要、也不能通过准备接口选择或缩小范围。
 
-- `GET /api/content/sources` 同时返回 `availableScopes` 与 `readiness`；这两个字段只表示可申请范围和内部准备状态。
-- `POST /api/content/sources/:sourceKey/readiness` 只接受 `selectedScopes` 与完整布尔 checklist，并在服务端以
-  `content.sync.manage` 强制权限。密钥、令牌和平台原始响应不属于该接口。
+- `GET /api/content/sources` 返回 `dataCoverage: { mode: 'all_supported', scopes }`、只读 `setupGuide` 与 `readiness`。`setupGuide` 的“已核验”只表示平台操作说明已核对，不表示适配器、授权或同步已完成。
+- `POST /api/content/sources/:sourceKey/readiness` 只接受完整的 `setupProgress` 布尔对象（`developerIdentityVerified`、`applicationCreated`、`callbackConfigured`、`permissionsRequested`），并在服务端以 `content.sync.manage` 强制权限。它严格拒绝未知字段以及任何密钥、令牌或平台原始响应；旧 `selected_scopes_json` 与 `checklist_json` 仅保留，不会被此接口重写。
 - 保存准备进度不会把来源改成“已连接”。只有真实授权、可用 Adapter 与服务端验读结果才能改变集成状态；
   在此之前“开始授权”和自动同步保持不可用。
 - 手工来源继续由成功的显式导入记录决定是否显示“手工可用”，不会因为准备进度而伪装成外部平台已接入。

@@ -135,35 +135,34 @@ describe('content management API adapter', () => {
     expect(result.data.map((source) => source.freshness.status)).toEqual(['stale', 'unavailable']);
   });
 
-  it('uses the backend-provided readiness and scope contract without deriving a connected state', async () => {
+  it('uses the backend-provided guide and all-supported coverage contract without deriving a connected state', async () => {
     globalThis.fetch = vi.fn(async () => jsonResponse([{
       key: 'douyin_open', label: '抖音开放平台', status: 'pending_verification', capability: '账号与自营视频指标',
-      availableScopes: [{ id: 'account', label: '账号基础', description: '账号基本信息' }],
       readiness: {
-        selectedScopes: ['account'],
-        checklist: { accountQualified: true, managerPermissionConfirmed: false, materialsPrepared: false, securityCommitmentAccepted: false },
+        setupProgress: { developerIdentityVerified: true, applicationCreated: false, callbackConfigured: false, permissionsRequested: false },
         updatedAt: '2026-08-30T10:00:00.000Z'
-      }
+      },
+      dataCoverage: { mode: 'all_supported', scopes: [{ id: 'account_profile', label: '账号基础', description: '账号基本信息。' }, { id: 'video_performance', label: '视频表现', description: '视频指标。' }] },
+      setupGuide: { status: 'verified', verifiedAt: null, summary: '按官方路径准备。', portal: { label: '抖音开放平台', url: 'https://open.douyin.com/', loginRequired: true }, securityNotice: '仅申请必要的只读权限。', steps: [{ key: 'identity', progressKey: 'developerIdentityVerified', title: '核验开发者身份', location: '抖音开放平台 > 开发者中心', description: '提交主体资料。', validation: '审核通过截图。', actionUrl: null, actionLabel: null, blocker: null, completionMode: 'manual', requiredInputs: [{ label: 'Client Key', kind: 'copy_to_cogentia', description: '保存至受控位置。' }] }] }
     }])) as typeof fetch;
 
     const result = await getContentSources();
 
     expect(result.data[0]).toMatchObject({
       status: 'pending_verification',
-      availableScopes: [{ id: 'account', label: '账号基础', description: '账号基本信息' }],
-      readiness: { selectedScopes: ['account'], checklist: { accountQualified: true, managerPermissionConfirmed: false } }
+      dataCoverage: { mode: 'all_supported', scopes: [{ id: 'account_profile', label: '账号基础', description: '账号基本信息。' }, { id: 'video_performance', label: '视频表现', description: '视频指标。' }] },
+      readiness: { setupProgress: { developerIdentityVerified: true, applicationCreated: false } },
+      setupGuide: { portal: { label: '抖音开放平台', url: 'https://open.douyin.com/', loginRequired: true }, steps: [expect.objectContaining({ progressKey: 'developerIdentityVerified', completionMode: 'manual', requiredInputs: [{ label: 'Client Key', kind: 'copy_to_cogentia', description: '保存至受控位置。' }] })] }
     });
   });
 
   it('saves source readiness through the scoped POST endpoint', async () => {
     globalThis.fetch = vi.fn(async () => jsonResponse({ sourceKey: 'douyin_open', readiness: {
-      selectedScopes: ['account'],
-      checklist: { accountQualified: true, managerPermissionConfirmed: true, materialsPrepared: false, securityCommitmentAccepted: false },
+      setupProgress: { developerIdentityVerified: true, applicationCreated: true, callbackConfigured: false, permissionsRequested: false },
       updatedAt: '2026-08-30T11:00:00.000Z'
     } })) as typeof fetch;
     const readiness = {
-      selectedScopes: ['account'],
-      checklist: { accountQualified: true, managerPermissionConfirmed: true, materialsPrepared: false, securityCommitmentAccepted: false },
+      setupProgress: { developerIdentityVerified: true, applicationCreated: true, callbackConfigured: false, permissionsRequested: false },
       updatedAt: null
     };
 
@@ -171,8 +170,9 @@ describe('content management API adapter', () => {
 
     const request = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0]?.[1] as RequestInit;
     expect(globalThis.fetch).toHaveBeenCalledWith('http://content.test/api/content/sources/douyin_open/readiness', expect.objectContaining({ method: 'POST' }));
-    expect(JSON.parse(String(request.body))).toEqual({ selectedScopes: ['account'], checklist: readiness.checklist });
+    expect(JSON.parse(String(request.body))).toEqual({ setupProgress: readiness.setupProgress });
+    expect(String(request.body)).not.toContain('selectedScopes');
     expect(String(request.body)).not.toContain('updatedAt');
-    expect(result.data).toMatchObject({ selectedScopes: ['account'], checklist: { managerPermissionConfirmed: true }, updatedAt: '2026-08-30T11:00:00.000Z' });
+    expect(result.data).toMatchObject({ setupProgress: { applicationCreated: true }, updatedAt: '2026-08-30T11:00:00.000Z' });
   });
 });

@@ -1,3 +1,33 @@
+# Design QA — 数据源逐步接入引导（2026-08-30 修订）
+
+- Source image: `/var/folders/_y/63mhj5m95j1_7zx_dkfws6780000gn/T/codex-clipboard-18d45e45-992d-4b3b-ae35-26278182b53b.png`
+- Implementation screenshot: `/Users/junyu/DevProjects/Cogentia/.artifacts/data-sources-guided-desktop.png`
+- Combined comparison input: `/private/tmp/cogentia-design-compare/combined.png`
+- Narrow screenshot: `/Users/junyu/DevProjects/Cogentia/.artifacts/data-sources-guided-narrow.png`
+- Route: `http://127.0.0.1:5174/content/sources`
+- Reference and implementation CSS viewport: 2346 × 1552; the in-app browser capture excludes its host chrome
+- Responsive viewport: 768 × 900 CSS pixels
+- State: isolated `cogentia_sources_local` database; system administrator and content-read-only accounts; Douyin Open selected; developer identity and website application progress saved; real callback, OAuth, adapter, and synchronization remain unavailable
+
+## Full and focused comparison
+
+The combined comparison uses the user's rejected selection/checklist screen as the source and the current implementation at the same desktop viewport. The revised page keeps Cogentia's established shell and split source-directory workspace while replacing the selectable scope form with a read-only, visible explanation of every currently supported data group. The primary task is now a linear guide: exact platform location, action, completion test, information to fill or record, and an official HTTPS reference for each verified Douyin step.
+
+The guide is deliberately longer than the previous first-viewport form because it now contains the information the user asked for. Scannability is preserved through numbered cards, stable field labels, visible scope descriptions, contextual security notices, and a collapsed synchronization history. Cogentia's existing dark operational sidebar, public `@ds` components, spacing, radii, typography, status tokens, and Lucide icons remain authoritative.
+
+## Findings and correction history
+
+1. Data scopes are no longer user-selectable. The server returns `all_supported`, and the UI visibly explains account, video, interaction, and fan coverage plus the platform-approval caveat.
+2. Raw implementation values such as `verified`, `copy_to_cogentia`, and permission codes were replaced with Chinese task language. DTO values are closed unions and unknown values fail closed.
+3. The first review found that a direct API caller could mark the adapter-owned callback step complete. The backend now permits `true` only for manual, unblocked guide steps and returns 422 for callback or unavailable-source progress; focused regression tests cover both paths.
+4. Browser acceptance confirmed administrator save feedback, persistence after reload, read-only disabled controls, unavailable-adapter wording, manual-import separation, disabled authorization, and zero synchronization records without any false connected state.
+5. At 768 × 900, the workflow, coverage, action area, definition list, and required-input rows collapse to one column. The document reports `scrollWidth === clientWidth` and has no horizontal overflow.
+6. Desktop and narrow screenshots were inspected directly, then the old and new states were inspected together in the combined comparison. No blocking typography, spacing, border, cropping, or hierarchy issue remains.
+
+Final result: passed
+
+---
+
 # Design QA — 数据源与同步
 
 - Source image: `/Users/junyu/.codex/generated_images/01a05138-7837-72c3-a078-423edae067b8/exec-9e228d42-0611-46de-8dc9-573f201acbb0.png`

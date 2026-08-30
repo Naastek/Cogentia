@@ -840,6 +840,7 @@ const migrations = [
     source_key TEXT PRIMARY KEY,
     selected_scopes_json TEXT NOT NULL DEFAULT '[]',
     checklist_json TEXT NOT NULL DEFAULT '{"accountQualified":false,"managerPermissionConfirmed":false,"materialsPrepared":false,"securityCommitmentAccepted":false}',
+    setup_progress_json TEXT NOT NULL DEFAULT '{"developerIdentityVerified":false,"applicationCreated":false,"callbackConfigured":false,"permissionsRequested":false}',
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
@@ -1199,6 +1200,8 @@ export async function applyIntegrityConstraints(db: PostgresExecutor) {
 }
 
 async function ensureAdditiveSchema(db: PostgresExecutor) {
+  // Legacy selected scopes/checklist rows remain intact for audit and rollback; new onboarding progress uses its own additive column.
+  await db.query("ALTER TABLE content_source_readiness ADD COLUMN IF NOT EXISTS setup_progress_json TEXT NOT NULL DEFAULT '{\"developerIdentityVerified\":false,\"applicationCreated\":false,\"callbackConfigured\":false,\"permissionsRequested\":false}'");
   await db.query("ALTER TABLE content_video_external_identities ADD COLUMN IF NOT EXISTS verification_status TEXT");
   await db.query("ALTER TABLE content_video_external_identities ADD COLUMN IF NOT EXISTS verification_method TEXT");
   await db.query("ALTER TABLE content_video_external_identities ADD COLUMN IF NOT EXISTS verified_by TEXT");

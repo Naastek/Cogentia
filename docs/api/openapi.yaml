@@ -497,7 +497,7 @@ paths:
   /external/v1/content-sources:
     get:
       summary: Read the actual configuration, coverage, and freshness status of content sources
-      description: A platform stays not_configured until its authorization, credentials, adapter, and observed coverage have been verified.
+      description: A platform stays not_configured until its authorization, credentials, adapter, and observed coverage have been verified. Internal onboarding guides, readiness progress, and supported-data coverage are intentionally excluded from this external contract.
       security:
         - externalBearerAuth: []
         - externalHeaderAuth: []

@@ -146,52 +146,65 @@ describe('内容管理 API', () => {
     const app = await appForTest();
     const admin = await token(app, 'junyu', 'Admin123321');
     const contentReader = await token(app, 'content-read', 'NoMetrics123!');
-    const checklist = {
-      accountQualified: true,
-      managerPermissionConfirmed: false,
-      materialsPrepared: true,
-      securityCommitmentAccepted: false
+    const setupProgress = {
+      developerIdentityVerified: true,
+      applicationCreated: true,
+      callbackConfigured: false,
+      permissionsRequested: false
     };
 
     await request(app)
       .post('/api/content/sources/douyin_open/readiness')
       .set('Authorization', `Bearer ${contentReader}`)
-      .send({ selectedScopes: ['account_profile'], checklist })
+      .send({ setupProgress })
       .expect(403);
     await request(app)
       .post('/api/content/sources/not-a-source/readiness')
       .set('Authorization', `Bearer ${admin}`)
-      .send({ selectedScopes: [], checklist })
+      .send({ setupProgress })
       .expect(404);
     await request(app)
       .post('/api/content/sources/douyin_open/readiness')
       .set('Authorization', `Bearer ${admin}`)
-      .send({ selectedScopes: ['ad_spend'], checklist })
+      .send({ selectedScopes: ['ad_spend'], checklist: {} })
       .expect(422);
     await request(app)
       .post('/api/content/sources/douyin_open/readiness')
       .set('Authorization', `Bearer ${admin}`)
-      .send({ selectedScopes: ['account_profile'], checklist: { ...checklist, materialsPrepared: 'yes' } })
+      .send({ setupProgress: { ...setupProgress, applicationCreated: 'yes' } })
       .expect(422);
     await request(app)
       .post('/api/content/sources/douyin_open/readiness')
       .set('Authorization', `Bearer ${admin}`)
-      .send({ selectedScopes: ['x'.repeat(5 * 1024)], checklist })
+      .send({ setupProgress, padding: 'x'.repeat(5 * 1024) })
       .expect(422);
     await request(app)
       .post('/api/content/sources/douyin_open/readiness')
       .set('Authorization', `Bearer ${admin}`)
-      .send({ selectedScopes: ['account_profile'], checklist, accessToken: 'secret-must-not-be-accepted' })
+      .send({ setupProgress, accessToken: 'secret-must-not-be-accepted' })
       .expect(422);
+    await request(app)
+      .post('/api/content/sources/douyin_open/readiness')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ setupProgress: { ...setupProgress, callbackConfigured: true } })
+      .expect(422);
+    await request(app)
+      .post('/api/content/sources/oceanengine/readiness')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ setupProgress: { ...setupProgress, developerIdentityVerified: true } })
+      .expect(422);
+
+    await app.locals.stagingDatabase!.database.prepare(`INSERT INTO content_source_readiness(source_key, selected_scopes_json, checklist_json)
+      VALUES(?,?,?)`).run('douyin_open', JSON.stringify(['legacy_scope']), JSON.stringify({ accountQualified: true }));
 
     const saved = await request(app)
       .post('/api/content/sources/douyin_open/readiness')
       .set('Authorization', `Bearer ${admin}`)
-      .send({ selectedScopes: ['account_profile', 'video_performance'], checklist })
+      .send({ setupProgress })
       .expect(200);
     expect(saved.body.data).toMatchObject({
       sourceKey: 'douyin_open',
-      readiness: { selectedScopes: ['account_profile', 'video_performance'], checklist, updatedAt: expect.any(String) }
+      readiness: { setupProgress, updatedAt: expect.any(String) }
     });
 
     const sources = await request(app).get('/api/content/sources').set('Authorization', `Bearer ${admin}`).expect(200);
@@ -199,26 +212,37 @@ describe('内容管理 API', () => {
     expect(douyin).toMatchObject({
       status: 'not_configured',
       integration: 'unconfigured',
-      availableScopes: [
+      dataCoverage: { mode: 'all_supported', scopes: [
         { id: 'account_profile', label: '账号基础', description: expect.any(String) },
         { id: 'video_performance', label: '视频表现', description: expect.any(String) },
         { id: 'engagement_metrics', label: '互动数据', description: expect.any(String) },
         { id: 'follower_metrics', label: '粉丝数据', description: expect.any(String) }
-      ],
-      readiness: { selectedScopes: ['account_profile', 'video_performance'], checklist, updatedAt: expect.any(String) }
+      ] },
+      readiness: { setupProgress, updatedAt: expect.any(String) },
+      setupGuide: { status: 'verified', verifiedAt: '2026-08-30', portal: { url: 'https://developer.open-douyin.com/' } }
     });
+    expect(douyin.setupGuide.steps).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: 'callback', location: '应用 → 设置 → 开发配置 → 授权回调地址', blocker: expect.stringContaining('尚未生成'), completionMode: 'adapter' }),
+      expect.objectContaining({ key: 'permissions', location: '应用 → 能力管理', description: expect.stringContaining('user_info、video.list、video.data、fans.data') })
+    ]));
+    expect(douyin).not.toHaveProperty('availableScopes');
     expect(sources.body.data.find((source: { key: string }) => source.key === 'oceanengine').readiness).toEqual({
-      selectedScopes: [],
-      checklist: {
-        accountQualified: false,
-        managerPermissionConfirmed: false,
-        materialsPrepared: false,
-        securityCommitmentAccepted: false
-      },
+      setupProgress: { developerIdentityVerified: false, applicationCreated: false, callbackConfigured: false, permissionsRequested: false },
       updatedAt: null
     });
+    expect(sources.body.data.find((source: { key: string }) => source.key === 'oceanengine').setupGuide).toMatchObject({ status: 'unavailable', steps: [expect.objectContaining({ blocker: expect.any(String), completionMode: 'adapter' })] });
     expect(JSON.stringify(saved.body.data)).not.toMatch(/secret|token/i);
     expect(JSON.stringify(sources.body.data)).not.toContain('secret-must-not-be-accepted');
+    const legacy = await app.locals.stagingDatabase!.database.prepare(`SELECT selected_scopes_json AS "selectedScopes", checklist_json AS checklist, setup_progress_json AS "setupProgress"
+      FROM content_source_readiness WHERE source_key=?`).get('douyin_open') as { selectedScopes: string; checklist: string; setupProgress: string };
+    expect(JSON.parse(legacy.selectedScopes)).toEqual(['legacy_scope']);
+    expect(JSON.parse(legacy.checklist)).toEqual({ accountQualified: true });
+    expect(JSON.parse(legacy.setupProgress)).toEqual(setupProgress);
+    const audit = await app.locals.stagingDatabase!.database.prepare(`SELECT data_json AS data FROM audit_logs
+      WHERE action=? ORDER BY created_at DESC LIMIT 1`).get('content.source-readiness.updated') as { data: string };
+    const auditData = JSON.parse(audit.data) as Record<string, unknown>;
+    expect(auditData).toMatchObject({ coverageMode: 'all_supported', completedSetupStepCount: 2, completedSetupStepKeys: ['developerIdentityVerified', 'applicationCreated'] });
+    expect(JSON.stringify(auditData)).not.toMatch(/setupProgress|callbackConfigured|permissionsRequested|secret|token/i);
   });
 
   it('uses one effective source per metric field and does not double-count same-day source rows', async () => {

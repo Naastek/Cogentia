@@ -11,20 +11,50 @@ export interface ContentDashboard { summary: { videoCount: number; views: number
 export interface ContentFilterOptions { accounts?: ContentOption[]; accountGroups?: ContentOption[]; products?: ContentOption[]; creators?: ContentOption[]; scenes?: ContentOption[]; labels?: ContentOption[]; sourceKinds?: ContentOption[]; owners?: ContentOption[]; }
 export interface ContentVideoPage { rows: ContentVideoRow[]; total: number; canViewMetrics?: boolean; freshness?: ContentFreshness; }
 export interface ContentSource { kind: ContentSourceKind; name: string; status: 'connected' | 'available' | 'unconfigured' | 'pending_verification' | 'error'; description: string; latestAt?: string | null; freshness: ContentFreshness; coverage?: string; }
-export interface ContentSourceScope { id: string; label: string; description?: string; }
 export interface ContentSourceReadiness extends Record<string, unknown> {
-  selectedScopes: string[];
-  checklist: {
-    accountQualified: boolean;
-    managerPermissionConfirmed: boolean;
-    materialsPrepared: boolean;
-    securityCommitmentAccepted: boolean;
+  setupProgress: {
+    developerIdentityVerified: boolean;
+    applicationCreated: boolean;
+    callbackConfigured: boolean;
+    permissionsRequested: boolean;
   };
   updatedAt?: string | null;
 }
+export interface ContentSourceDataCoverage {
+  mode: 'all_supported';
+  scopes: Array<{ id: string; label: string; description: string }>;
+}
+export type ContentSourceGuideInputKind = 'platform_input' | 'copy_to_cogentia' | 'secret_server_only';
+export interface ContentSourceGuideInput {
+  label: string;
+  kind: ContentSourceGuideInputKind;
+  description: string;
+}
+export interface ContentSourceGuideStep {
+  key: string;
+  progressKey: keyof ContentSourceReadiness['setupProgress'] | null;
+  title: string;
+  location: string;
+  description: string;
+  validation: string;
+  actionUrl: string | null;
+  actionLabel: string | null;
+  blocker: string | null;
+  completionMode: 'manual' | 'adapter';
+  requiredInputs: ContentSourceGuideInput[];
+}
+export interface ContentSourceSetupGuide {
+  status: 'verified' | 'unavailable' | 'manual';
+  verifiedAt: string | null;
+  summary: string;
+  portal: { label: string; url: string | null; loginRequired: boolean };
+  securityNotice: string | null;
+  steps: ContentSourceGuideStep[];
+}
 export interface ContentSourceWithReadiness extends ContentSource {
-  availableScopes: ContentSourceScope[];
   readiness: ContentSourceReadiness;
+  dataCoverage: ContentSourceDataCoverage;
+  setupGuide: ContentSourceSetupGuide;
 }
 export interface ContentSyncRun extends Record<string, unknown> { id: string; sourceKind: ContentSourceKind; status: string; startedAt: string; completedAt?: string | null; summary?: string; }
 export interface ContentSavedView { id: string; name: string; config: { filters?: Record<string, unknown>; groupBy?: string }; }
@@ -84,31 +114,50 @@ export async function getContentAccountGroups() { const response = await apiGet<
 export function createContentAccountGroup(body: { name: string; accountIds: string[] }) { return apiPost<ContentAccountGroup>('/content/account-groups', body); }
 export function patchContentAccountGroup(id: string, body: { name?: string; accountIds?: string[] }) { return apiPatch<ContentAccountGroup>(`/content/account-groups/${encodeURIComponent(id)}`, body); }
 const defaultReadiness = (): ContentSourceReadiness => ({
-  selectedScopes: [],
-  checklist: {
-    accountQualified: false,
-    managerPermissionConfirmed: false,
-    materialsPrepared: false,
-    securityCommitmentAccepted: false
-  },
+  setupProgress: { developerIdentityVerified: false, applicationCreated: false, callbackConfigured: false, permissionsRequested: false },
   updatedAt: null
 });
 function normalizeSourceReadiness(value: unknown): ContentSourceReadiness {
-  const outer = object(value); const row = object(outer.readiness ?? outer); const checklist = object(row.checklist);
+  const outer = object(value); const row = object(outer.readiness ?? outer); const setupProgress = object(row.setupProgress);
   return {
-    selectedScopes: array(row.selectedScopes).map(stringValue).filter(Boolean),
-    checklist: {
-      accountQualified: Boolean(checklist.accountQualified),
-      managerPermissionConfirmed: Boolean(checklist.managerPermissionConfirmed),
-      materialsPrepared: Boolean(checklist.materialsPrepared),
-      securityCommitmentAccepted: Boolean(checklist.securityCommitmentAccepted)
+    setupProgress: {
+      developerIdentityVerified: Boolean(setupProgress.developerIdentityVerified),
+      applicationCreated: Boolean(setupProgress.applicationCreated),
+      callbackConfigured: Boolean(setupProgress.callbackConfigured),
+      permissionsRequested: Boolean(setupProgress.permissionsRequested)
     },
     updatedAt: stringValue(row.updatedAt) || null
   };
 }
-export async function getContentSources() { const response = await apiGet<unknown>('/content/sources'); return normalizeResponse(response, (value) => array(value).map((item): ContentSourceWithReadiness => { const row = object(item); const rawStatus = stringValue(row.status); const status: ContentSource['status'] = rawStatus === 'available' ? 'available' : rawStatus === 'connected' ? 'connected' : rawStatus === 'pending_verification' ? 'pending_verification' : rawStatus === 'error' ? 'error' : 'unconfigured'; const latestAt = stringValue(row.freshnessAt) || null; const availableScopes = array(row.availableScopes).map((scope): ContentSourceScope => { const entry = object(scope); return { id: stringValue(entry.id ?? entry.key ?? entry.value), label: stringValue(entry.label ?? entry.name ?? entry.id), description: stringValue(entry.description) || undefined }; }).filter((scope) => Boolean(scope.id && scope.label)); return { kind: stringValue(row.key ?? row.kind), name: stringValue(row.label ?? row.name), status, description: stringValue(row.capability ?? row.description), latestAt, freshness: status === 'connected' || status === 'available' ? derivedFreshness(latestAt) : { latestAt, status: 'unavailable' }, coverage: coverageText(row.coverage) || stringValue(row.capability), availableScopes, readiness: row.readiness ? normalizeSourceReadiness(row.readiness) : defaultReadiness() }; })); }
+function normalizeDataCoverage(value: unknown): ContentSourceDataCoverage {
+  const row = object(value);
+  return { mode: 'all_supported', scopes: array(row.scopes).map((item) => { const scope = object(item); return { id: stringValue(scope.id), label: stringValue(scope.label), description: stringValue(scope.description) }; }).filter((scope) => Boolean(scope.id && scope.label)) };
+}
+function normalizeSetupGuide(value: unknown): ContentSourceSetupGuide {
+  const row = object(value);
+  const progressKeys = new Set<keyof ContentSourceReadiness['setupProgress']>(['developerIdentityVerified', 'applicationCreated', 'callbackConfigured', 'permissionsRequested']);
+  const inputKinds = new Set<ContentSourceGuideInputKind>(['platform_input', 'copy_to_cogentia', 'secret_server_only']);
+  return {
+    status: row.status === 'verified' || row.status === 'manual' ? row.status : 'unavailable',
+    verifiedAt: stringValue(row.verifiedAt) || null,
+    summary: stringValue(row.summary),
+    portal: (() => { const portal = object(row.portal); return { label: stringValue(portal.label), url: stringValue(portal.url) || null, loginRequired: Boolean(portal.loginRequired) }; })(),
+    securityNotice: stringValue(row.securityNotice) || null,
+    steps: array(row.steps).map((item): ContentSourceGuideStep => {
+      const step = object(item); const progressKey = stringValue(step.progressKey);
+      return {
+        key: stringValue(step.key), progressKey: progressKeys.has(progressKey as keyof ContentSourceReadiness['setupProgress']) ? progressKey as keyof ContentSourceReadiness['setupProgress'] : null,
+        title: stringValue(step.title), location: stringValue(step.location), description: stringValue(step.description), validation: stringValue(step.validation),
+        actionUrl: stringValue(step.actionUrl) || null, actionLabel: stringValue(step.actionLabel) || null, blocker: stringValue(step.blocker) || null,
+        completionMode: step.completionMode === 'manual' ? 'manual' : 'adapter',
+        requiredInputs: array(step.requiredInputs).map((input): ContentSourceGuideInput => { const entry = object(input); const kind = stringValue(entry.kind); return { label: stringValue(entry.label), kind: inputKinds.has(kind as ContentSourceGuideInputKind) ? kind as ContentSourceGuideInputKind : 'secret_server_only', description: stringValue(entry.description) }; }).filter((input) => Boolean(input.label))
+      };
+    }).filter((step) => Boolean(step.key && step.title))
+  };
+}
+export async function getContentSources() { const response = await apiGet<unknown>('/content/sources'); return normalizeResponse(response, (value) => array(value).map((item): ContentSourceWithReadiness => { const row = object(item); const rawStatus = stringValue(row.status); const status: ContentSource['status'] = rawStatus === 'available' ? 'available' : rawStatus === 'connected' ? 'connected' : rawStatus === 'pending_verification' ? 'pending_verification' : rawStatus === 'error' ? 'error' : 'unconfigured'; const latestAt = stringValue(row.freshnessAt) || null; return { kind: stringValue(row.key ?? row.kind), name: stringValue(row.label ?? row.name), status, description: stringValue(row.capability ?? row.description), latestAt, freshness: status === 'connected' || status === 'available' ? derivedFreshness(latestAt) : { latestAt, status: 'unavailable' }, coverage: coverageText(row.coverage) || stringValue(row.capability), readiness: row.readiness ? normalizeSourceReadiness(row.readiness) : defaultReadiness(), dataCoverage: normalizeDataCoverage(row.dataCoverage), setupGuide: normalizeSetupGuide(row.setupGuide) }; })); }
 export async function saveContentSourceReadiness(sourceKey: string, readiness: ContentSourceReadiness) {
-  const body = { selectedScopes: readiness.selectedScopes, checklist: readiness.checklist };
+  const body = { setupProgress: readiness.setupProgress };
   const response = await apiPost<unknown>(`/content/sources/${encodeURIComponent(sourceKey)}/readiness`, body);
   return normalizeResponse(response, normalizeSourceReadiness);
 }

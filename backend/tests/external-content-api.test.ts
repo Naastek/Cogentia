@@ -228,12 +228,11 @@ describe('external content API', () => {
     await request(app).post('/api/content/sources/douyin_open/readiness')
       .set('Authorization', `Bearer ${admin}`)
       .send({
-        selectedScopes: ['account_profile', 'video_performance'],
-        checklist: {
-          accountQualified: true,
-          managerPermissionConfirmed: false,
-          materialsPrepared: true,
-          securityCommitmentAccepted: false
+        setupProgress: {
+          developerIdentityVerified: true,
+          applicationCreated: true,
+          callbackConfigured: false,
+          permissionsRequested: false
         }
       }).expect(200);
     const key = await createKey(app, admin, ['content.read']);
@@ -244,7 +243,9 @@ describe('external content API', () => {
     expect(douyin).toMatchObject({ key: 'douyin_open', status: 'not_configured', integration: 'unconfigured' });
     expect(douyin).not.toHaveProperty('readiness');
     expect(douyin).not.toHaveProperty('availableScopes');
-    expect(JSON.stringify(sources.body)).not.toContain('accountQualified');
+    expect(douyin).not.toHaveProperty('dataCoverage');
+    expect(douyin).not.toHaveProperty('setupGuide');
+    expect(JSON.stringify(sources.body)).not.toContain('developerIdentityVerified');
     expect(JSON.stringify(sources.body)).not.toContain('video_performance');
   });
 

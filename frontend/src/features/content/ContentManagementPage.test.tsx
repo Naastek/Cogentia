@@ -18,20 +18,26 @@ function errorResponse(message: string) {
 const sourceRows = [
   {
     key: 'douyin_open', label: '抖音开放平台', status: 'pending_verification', capability: '账号与自营视频指标',
-    availableScopes: [
-      { id: 'account', label: '账号基础', description: '账号基本信息、认证信息。' },
-      { id: 'video', label: '视频表现', description: '播放量、点赞、分享等。' }
-    ],
     readiness: {
-      selectedScopes: ['account'],
-      checklist: { accountQualified: true, managerPermissionConfirmed: false, materialsPrepared: false, securityCommitmentAccepted: false },
+      setupProgress: { developerIdentityVerified: true, applicationCreated: false, callbackConfigured: false, permissionsRequested: false },
       updatedAt: '2026-08-30T10:00:00.000Z'
+    },
+    dataCoverage: { mode: 'all_supported', scopes: [{ id: 'account_profile', label: '账号基础', description: '账号信息。' }, { id: 'video_performance', label: '视频表现', description: '视频指标。' }, { id: 'engagement_metrics', label: '互动数据', description: '互动指标。' }, { id: 'follower_metrics', label: '粉丝数据', description: '粉丝指标。' }] },
+    setupGuide: {
+      status: 'verified', verifiedAt: null, summary: '按抖音开放平台的官方路径准备应用与权限。', portal: { label: '抖音开放平台', url: 'https://open.douyin.com/', loginRequired: true }, securityNotice: 'Client Secret 只能保存在受控的服务端密钥库，不能复制到页面或日志。',
+      steps: [
+        { key: 'identity', progressKey: 'developerIdentityVerified', title: '完成开发者身份核验', location: '抖音开放平台 > 开发者中心 > 账号认证', description: '使用与运营主体一致的开发者账号完成认证。', validation: '后台显示认证通过。', actionUrl: 'https://open.douyin.com/', actionLabel: '打开抖音开放平台', blocker: null, completionMode: 'manual', requiredInputs: [{ label: '主体名称', kind: 'platform_input', description: '与认证主体保持一致。' }] },
+        { key: 'application', progressKey: 'applicationCreated', title: '创建应用并填写回调', location: '抖音开放平台 > 应用管理 > 创建应用', description: '创建自研应用并按平台要求填写基础资料。', validation: '应用后台生成 Client Key。', actionUrl: 'https://open.douyin.com/', actionLabel: '前往应用管理', blocker: null, completionMode: 'manual', requiredInputs: [{ label: 'Client Key', kind: 'copy_to_cogentia', description: '仅记录到受控凭证库。' }] },
+        { key: 'callback', progressKey: 'callbackConfigured', title: '配置回调地址', location: '抖音开放平台 > 应用管理 > 授权配置', description: '等待 Cogentia 提供真实的授权回调地址。', validation: '平台保存回调配置。', actionUrl: null, actionLabel: null, blocker: 'Cogentia 适配器尚未提供回调地址，暂时不要填写占位 URL。', completionMode: 'adapter', requiredInputs: [{ label: '授权回调 URL', kind: 'platform_input', description: '由 Cogentia 适配器生成。' }] },
+        { key: 'authorization', progressKey: 'permissionsRequested', title: '申请只读权限', location: '抖音开放平台 > 应用管理 > 权限申请', description: '按照业务所需申请官方支持的只读权限。', validation: '平台审核结果可见。', actionUrl: null, actionLabel: null, blocker: null, completionMode: 'manual', requiredInputs: [] }
+      ]
     }
   },
   {
     key: 'douyin_shop', label: '抖店', status: 'unconfigured', capability: '商品与订单归因',
-    availableScopes: [{ id: 'orders', label: '订单归因', description: '订单与商品归因。' }],
-    readiness: { selectedScopes: [], checklist: { accountQualified: false, managerPermissionConfirmed: false, materialsPrepared: false, securityCommitmentAccepted: false } }
+    readiness: { setupProgress: { developerIdentityVerified: false, applicationCreated: false, callbackConfigured: false, permissionsRequested: false } },
+    dataCoverage: { mode: 'all_supported', scopes: [{ id: 'order_attribution', label: '商品与支付订单归因', description: '订单关联。' }] },
+    setupGuide: { status: 'unavailable', verifiedAt: null, summary: '等待官方接入说明确认。', portal: { label: '', url: null, loginRequired: false }, securityNotice: '', steps: [] }
   }
 ];
 
@@ -65,7 +71,7 @@ describe('ContentManagementPage data sources', () => {
     clearApiGetCache();
   });
 
-  it('selects, filters, saves readiness, and keeps empty sync records collapsed without table preferences', async () => {
+  it('shows an all-data guided onboarding path, saves only manual progress, and keeps empty sync records collapsed', async () => {
     setRuntimePermissions(['content.view', 'content.sync.manage']);
     renderSources();
 
@@ -74,6 +80,15 @@ describe('ContentManagementPage data sources', () => {
     const syncRecords = screen.getByText('同步记录').closest('details');
     expect(syncRecords).not.toHaveAttribute('open');
     expect(screen.queryByText('列设置')).not.toBeInTheDocument();
+    expect(screen.getByText('已默认包含全部支持数据')).toBeInTheDocument();
+    expect(screen.getByText('视频表现')).toBeInTheDocument();
+    expect(screen.getByText('抖音开放平台 > 应用管理 > 创建应用')).toBeInTheDocument();
+    expect(screen.getByText('Client Key')).toBeInTheDocument();
+    expect(screen.getByText(/Client Secret 只能保存在受控的服务端密钥库/)).toBeInTheDocument();
+    expect(screen.getByText(/尚未提供回调地址/)).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: /视频表现|账号基础|互动数据|粉丝数据/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '开始授权' })).toBeDisabled();
+    expect(screen.queryByText('已连接')).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索数据源' }), { target: { value: '抖店' } });
     fireEvent.click(screen.getByRole('button', { name: /抖店/ }));
@@ -81,14 +96,17 @@ describe('ContentManagementPage data sources', () => {
 
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索数据源' }), { target: { value: '开放' } });
     fireEvent.click(screen.getByRole('button', { name: /抖音开放平台/ }));
-    const videoScope = await screen.findByRole('checkbox', { name: /视频表现/ });
-    fireEvent.click(videoScope);
-    fireEvent.click(screen.getByRole('button', { name: '保存准备进度' }));
+    const applicationProgress = (await screen.findAllByRole('checkbox', { name: /标记为已完成/ }))[1];
+    fireEvent.click(applicationProgress);
+    fireEvent.click(screen.getByRole('button', { name: '保存人工完成进度' }));
 
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith(
       'http://content.test/api/content/sources/douyin_open/readiness',
-      expect.objectContaining({ method: 'POST', body: expect.stringContaining('"video"') })
+      expect.objectContaining({ method: 'POST', body: expect.stringContaining('"setupProgress"') })
     ));
+    const readinessRequest = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.find(([input]) => String(input).endsWith('/content/sources/douyin_open/readiness'))?.[1] as RequestInit;
+    expect(JSON.parse(String(readinessRequest.body))).toEqual({ setupProgress: expect.objectContaining({ applicationCreated: true }) });
+    expect(String(readinessRequest.body)).not.toContain('selectedScopes');
     fireEvent.click(screen.getByText('同步记录'));
     expect(syncRecords).toHaveAttribute('open');
     expect(screen.getByText('暂无同步记录')).toBeInTheDocument();
@@ -99,8 +117,8 @@ describe('ContentManagementPage data sources', () => {
     renderSources();
 
     expect(await screen.findByText('当前为只读权限')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '保存准备进度' })).toBeDisabled();
-    expect(screen.getByRole('checkbox', { name: /账号基础/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '保存人工完成进度' })).toBeDisabled();
+    expect(screen.getAllByRole('checkbox', { name: /标记为已完成/ }).every((control) => (control as HTMLInputElement).disabled)).toBe(true);
   });
 
   it('clears a failed load error when retrying sources succeeds', async () => {
