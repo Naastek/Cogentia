@@ -87,12 +87,12 @@ export const reservedCenters: NavCenter[] = [
     developmentOrder: 5,
     permission: 'content.view',
     pages: [
-      { id: 'content-overview', label: zhCN.nav.contentOverview, href: '/content', permission: 'content.view', releaseStatus: 'preview' },
-      { id: 'content-groups', label: zhCN.nav.contentGroups, href: '/content/groups', permission: 'content.view', releaseStatus: 'preview' },
-      { id: 'content-videos', label: zhCN.nav.contentVideos, href: '/content/videos', permission: 'content.view', releaseStatus: 'preview' },
-      { id: 'content-roi', label: zhCN.nav.contentRoi, href: '/content/roi', permission: 'content.view', releaseStatus: 'preview' },
-      { id: 'content-accounts', label: zhCN.nav.contentAccounts, href: '/content/accounts', permission: 'content.view', releaseStatus: 'preview' },
-      { id: 'content-sources', label: zhCN.nav.contentSources, href: '/content/sources', permission: 'content.view', releaseStatus: 'preview' }
+      { id: 'content-overview', label: zhCN.nav.contentOverview, href: '/content', permission: 'content.view', releaseStatus: 'released' },
+      { id: 'content-groups', label: zhCN.nav.contentGroups, href: '/content/groups', permission: 'content.view', releaseStatus: 'released' },
+      { id: 'content-videos', label: zhCN.nav.contentVideos, href: '/content/videos', permission: 'content.view', releaseStatus: 'released' },
+      { id: 'content-roi', label: zhCN.nav.contentRoi, href: '/content/roi', permission: 'content.view', releaseStatus: 'released' },
+      { id: 'content-accounts', label: zhCN.nav.contentAccounts, href: '/content/accounts', permission: 'content.view', releaseStatus: 'released' },
+      { id: 'content-sources', label: zhCN.nav.contentSources, href: '/content/sources', permission: 'content.view', releaseStatus: 'released' }
     ]
   },
   {

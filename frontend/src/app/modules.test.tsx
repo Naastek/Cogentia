@@ -70,11 +70,11 @@ describe('Cogentia module registry', () => {
       expect.objectContaining({ path: '/sales/shops', centerId: 'sales', pageId: 'sales-shops', permission: 'sales.view', anyPermissions: ['platformShop.manage', 'inventory.view', 'inventory.manage'], type: 'settings', releaseStatus: 'released' })
     );
     expect(routeDefinitions.find((route) => route.id === 'content-videos')).toEqual(
-      expect.objectContaining({ path: '/content/videos', centerId: 'content', pageId: 'content-videos', permission: 'content.view', type: 'list', releaseStatus: 'preview' })
+      expect.objectContaining({ path: '/content/videos', centerId: 'content', pageId: 'content-videos', permission: 'content.view', type: 'list', releaseStatus: 'released' })
     );
     expect(routeDefinitions.filter((route) => route.centerId === 'content')).toHaveLength(6);
     expect(matchRoute('/content/videos/video-fixture-001')).toEqual(
-      expect.objectContaining({ id: 'content-video-detail', centerId: 'content', pageId: 'content-videos', permission: 'content.view', releaseStatus: 'preview' })
+      expect.objectContaining({ id: 'content-video-detail', centerId: 'content', pageId: 'content-videos', permission: 'content.view', releaseStatus: 'released' })
     );
     expect(routeDefinitions.find((route) => route.id === 'sales-data-import')).toEqual(
       expect.objectContaining({

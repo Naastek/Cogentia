@@ -4,8 +4,8 @@
 
 模块开放状态（1.0 进行中，权威状态见 `frontend/src/app/routes.ts`）：
 
-- **已发布**：工作台、产品、货品、销售运营读取与工作流、库存履约、平台连接配置、账户/用户/角色/操作日志。产品、货品、成本、价格等包含真实业务数据。
-- **预览/保留**：内容管理、利润、业绩、月结、API Key、导入模板等。部分后端读取和试算已经可用，但正式数据接入或未来阶段写接口仍未开放，不能按“页面存在”判断正式开放。
+- **已发布**：工作台、产品、货品、销售运营读取与工作流、内容管理工作台、库存履约、平台连接配置、账户/用户/角色/操作日志。内容管理的数据源页面会如实区分已接入、未配置和不可用状态。
+- **预览/保留**：利润、业绩、月结、API Key、导入模板等。部分后端读取和试算已经可用，但正式数据接入或未来阶段写接口仍未开放，不能按“页面存在”判断正式开放。
 
 当前模块分层、依赖方向和运行边界见 [docs/architecture.md](docs/architecture.md)；强制安全规则见 [AGENTS.md](AGENTS.md)。
 
@@ -100,7 +100,7 @@ npm run db:bootstrap-admin -- \
 
 既有数据库启用平台连接中心时，不依赖 seed 覆盖角色。先运行 `bash scripts/grant-integration-roles.sh` 只读预演；完成并验证 `pg_dump -Fc` 备份后，再显式运行 `CONFIRM_INTEGRATION_PERMISSION_GRANT=YES VERIFIED_POSTGRES_BACKUP=/absolute/path/to/verified.dump bash scripts/grant-integration-roles.sh --apply`。包装脚本会解析部署 env、复核备份，并在后端容器内执行维护命令。它只为 `ecommerce_manager` 补齐查看/配置权限、为 `system_admin` 补齐查看/配置/凭据管理权限，并写入审计日志。
 
-既有数据库验收内容管理预览版也不依赖 seed 覆盖角色。先运行 `bash scripts/grant-content-roles.sh` 只读预演；完成并验证 `pg_dump -Fc` 备份后，再显式运行 `CONFIRM_CONTENT_PERMISSION_GRANT=YES VERIFIED_POSTGRES_BACKUP=/absolute/path/to/verified.dump bash scripts/grant-content-roles.sh --apply`。该操作只为 `ecommerce_manager`、`marketing_manager`、`system_admin` 补齐内容查看、维护、同步与敏感指标权限，为 `supervisor` 补齐查看与敏感指标权限，并在保留现有权限和页面限制的前提下写入审计日志。
+既有数据库启用内容管理也不依赖 seed 覆盖角色。先运行 `bash scripts/grant-content-roles.sh` 只读预演；完成并验证 `pg_dump -Fc` 备份后，再显式运行 `CONFIRM_CONTENT_PERMISSION_GRANT=YES VERIFIED_POSTGRES_BACKUP=/absolute/path/to/verified.dump bash scripts/grant-content-roles.sh --apply`。该操作只为 `ecommerce_manager`、`marketing_manager`、`system_admin` 补齐内容查看、维护、同步与敏感指标权限，为 `supervisor` 补齐查看与敏感指标权限，并在保留现有权限和页面限制的前提下写入审计日志。
 
 ## 检查
 
@@ -291,9 +291,9 @@ bash scripts/staging-up.sh
   服务端配置草稿和加密凭据继续保留，不删除、不回显。销售额和销量的正式口径继续以
   已确认的仓库出库数据为准。后续重新启动平台接入时，可在现有七个平台接入档案、
   可中断续接草稿和版本化加密凭据基础上继续实施真实同步 Adapter。
-- 内容管理预览版已提供统一视频、账号/达人、业务标签、趋势和平台支付 ROI 的业务工作台；
-  正式平台适配器和生产可用的手工导入通道均未开放，因此导航保持预览状态，外部与手工
-  来源只显示“未配置/待验证”。本地验收数据只能由显式 fixture 写入且标记为手动来源。
+- 内容管理工作台已正式发布，提供统一视频、账号/达人、业务标签、趋势和平台支付 ROI；
+  正式平台适配器和生产可用的手工导入通道仍未开放，外部与手工来源必须如实显示
+  “未配置/待验证”。本地验收数据只能由显式 fixture 写入且标记为手动来源。
   完整口径和接入边界见
   [docs/content-management.md](docs/content-management.md)。
 - 连接凭据只通过独立权限和 `INTEGRATION_CREDENTIALS_KEY` 加密保存，绝不回显；`.env` 不应提交。

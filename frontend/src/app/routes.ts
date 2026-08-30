@@ -123,12 +123,12 @@ export const cogentiaModules: CogentiaModule[] = [
     center: center('content'),
     permissions: ['content.view', 'content.manage', 'content.metrics.field.view', 'content.sync.manage'],
     pages: [
-      { id: 'content-overview', path: '/content', title: zhCN.nav.contentOverview, centerId: 'content', pageId: 'content-overview', type: 'analytics', permission: 'content.view', releaseStatus: 'preview' },
-      { id: 'content-groups', path: '/content/groups', title: zhCN.nav.contentGroups, centerId: 'content', pageId: 'content-groups', type: 'analytics', permission: 'content.view', releaseStatus: 'preview' },
-      { id: 'content-videos', path: '/content/videos', title: zhCN.nav.contentVideos, centerId: 'content', pageId: 'content-videos', type: 'list', permission: 'content.view', releaseStatus: 'preview' },
-      { id: 'content-roi', path: '/content/roi', title: zhCN.nav.contentRoi, centerId: 'content', pageId: 'content-roi', type: 'analytics', permission: 'content.view', releaseStatus: 'preview' },
-      { id: 'content-accounts', path: '/content/accounts', title: zhCN.nav.contentAccounts, centerId: 'content', pageId: 'content-accounts', type: 'settings', permission: 'content.view', releaseStatus: 'preview' },
-      { id: 'content-sources', path: '/content/sources', title: zhCN.nav.contentSources, centerId: 'content', pageId: 'content-sources', type: 'settings', permission: 'content.view', releaseStatus: 'preview' }
+      { id: 'content-overview', path: '/content', title: zhCN.nav.contentOverview, centerId: 'content', pageId: 'content-overview', type: 'analytics', permission: 'content.view', releaseStatus: 'released' },
+      { id: 'content-groups', path: '/content/groups', title: zhCN.nav.contentGroups, centerId: 'content', pageId: 'content-groups', type: 'analytics', permission: 'content.view', releaseStatus: 'released' },
+      { id: 'content-videos', path: '/content/videos', title: zhCN.nav.contentVideos, centerId: 'content', pageId: 'content-videos', type: 'list', permission: 'content.view', releaseStatus: 'released' },
+      { id: 'content-roi', path: '/content/roi', title: zhCN.nav.contentRoi, centerId: 'content', pageId: 'content-roi', type: 'analytics', permission: 'content.view', releaseStatus: 'released' },
+      { id: 'content-accounts', path: '/content/accounts', title: zhCN.nav.contentAccounts, centerId: 'content', pageId: 'content-accounts', type: 'settings', permission: 'content.view', releaseStatus: 'released' },
+      { id: 'content-sources', path: '/content/sources', title: zhCN.nav.contentSources, centerId: 'content', pageId: 'content-sources', type: 'settings', permission: 'content.view', releaseStatus: 'released' }
     ]
   },
   {
@@ -237,7 +237,7 @@ export function matchRoute(pathname: string): RouteDefinition | LegacyRedirect |
 
   if (/^\/content\/videos\/[^/]+$/.test(pathname)) {
     return {
-      id: 'content-video-detail', path: pathname, title: '单视频分析', centerId: 'content', pageId: 'content-videos', type: 'object-detail', permission: 'content.view', releaseStatus: 'preview'
+      id: 'content-video-detail', path: pathname, title: '单视频分析', centerId: 'content', pageId: 'content-videos', type: 'object-detail', permission: 'content.view', releaseStatus: 'released'
     };
   }
 

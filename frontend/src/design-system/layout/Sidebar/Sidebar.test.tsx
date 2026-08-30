@@ -94,12 +94,14 @@ describe('Sidebar', () => {
       '货品中心',
       '销售运营中心',
       '库存中心',
+      '内容管理',
       '集成中心',
       '系统管理'
     ]);
     expect(screen.queryByRole('link', { name: '月结与校正' })).not.toBeInTheDocument();
     expect(screen.queryByText(/(?:1\.0|development|2\.0|3\.0|4\.0) 版本/)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: '集成中心' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '内容管理' })).toHaveAttribute('href', '/content');
     fireEvent.click(screen.getByRole('button', { name: '展开集成中心页面' }));
     expect(screen.getAllByRole('link').filter((link) => ['AI 集成', 'API 集成'].includes(link.textContent?.trim() ?? '')).map((link) => link.textContent?.trim())).toEqual(['AI 集成', 'API 集成']);
   });
@@ -285,7 +287,7 @@ describe('Sidebar', () => {
       />
     );
 
-    expect(container.querySelectorAll('.ds-nav__icon')).toHaveLength(7);
+    expect(container.querySelectorAll('.ds-nav__icon')).toHaveLength(8);
     expect(container.querySelectorAll('.ds-nav__icon.lucide')).toHaveLength(0);
     expect(container.querySelectorAll('.ds-sidebar__account-actions svg')).toHaveLength(3);
     expect(container.querySelectorAll('.ds-sidebar__account-actions svg.lucide')).toHaveLength(3);
