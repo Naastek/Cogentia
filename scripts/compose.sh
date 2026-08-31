@@ -75,6 +75,17 @@ else
   exit 1
 fi
 
+# Compose performs variable interpolation in the client process. On hosts where
+# Docker requires sudo, the default sudo environment policy would otherwise
+# discard the immutable release identity and silently apply the `local` label.
+case "${docker_cmd[0]}" in
+  sudo|*/sudo)
+    if [ -n "${COGENTIA_RELEASE_SHA:-}" ]; then
+      docker_cmd=("${docker_cmd[0]}" --preserve-env=COGENTIA_RELEASE_SHA "${docker_cmd[@]:1}")
+    fi
+    ;;
+esac
+
 exec env \
   -u COMPOSE_PROJECT_NAME \
   -u POSTGRES_USER -u POSTGRES_DB -u POSTGRES_PASSWORD -u POSTGRES_BIND -u POSTGRES_PORT \

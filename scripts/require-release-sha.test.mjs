@@ -7,6 +7,7 @@ import test from 'node:test';
 
 const repositoryRoot = process.cwd();
 const gateSource = join(repositoryRoot, 'scripts', 'require-release-sha.sh');
+const composeSource = join(repositoryRoot, 'scripts', 'compose.sh');
 const stagingUpSource = join(repositoryRoot, 'scripts', 'staging-up.sh');
 const stagingReleaseUpSource = join(repositoryRoot, 'scripts', 'staging-release-up.sh');
 
@@ -154,4 +155,47 @@ test('refuses direct staging startup from a mutable Git worktree', () => {
   });
   assert.equal(result.status, 64);
   assert.match(result.stderr, /mutable Git worktree is refused/);
+});
+
+test('preserves the immutable release SHA when Compose requires sudo', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'cogentia-compose-release-sha-'));
+  const scriptsDirectory = join(directory, 'scripts');
+  const fakeBin = join(directory, 'fake-bin');
+  const envFile = join(directory, 'deploy.env');
+  const releaseLog = join(directory, 'release.log');
+  run('mkdir', ['-p', scriptsDirectory, fakeBin], directory);
+  copyFileSync(composeSource, join(scriptsDirectory, 'compose.sh'));
+  writeFileSync(envFile, 'COGENTIA_DEPLOYMENT_ID=cogentia\nCOMPOSE_PROJECT_NAME=cogentia-staging\n');
+  writeFileSync(join(fakeBin, 'sudo'), [
+    '#!/usr/bin/env bash',
+    'set -euo pipefail',
+    'if [ "${1:-}" = "--preserve-env=COGENTIA_RELEASE_SHA" ]; then',
+    '  shift',
+    'else',
+    '  unset COGENTIA_RELEASE_SHA',
+    'fi',
+    'exec "$@"'
+  ].join('\n'));
+  writeFileSync(join(fakeBin, 'docker'), [
+    '#!/usr/bin/env bash',
+    'set -euo pipefail',
+    '[ "${1:-}" = "compose" ]',
+    'printf "%s" "${COGENTIA_RELEASE_SHA:-missing}" > "$FAKE_DOCKER_RELEASE_LOG"'
+  ].join('\n'));
+  run('chmod', ['+x', join(scriptsDirectory, 'compose.sh'), join(fakeBin, 'sudo'), join(fakeBin, 'docker')], directory);
+  const sha = 'b'.repeat(40);
+
+  const result = spawnSync('bash', ['scripts/compose.sh', '--env-file', envFile, '-f', 'fixture.yml', 'config'], {
+    cwd: directory,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      PATH: `${fakeBin}:${process.env.PATH ?? ''}`,
+      COGENTIA_DOCKER: 'sudo docker',
+      COGENTIA_RELEASE_SHA: sha,
+      FAKE_DOCKER_RELEASE_LOG: releaseLog
+    }
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(run('cat', [releaseLog], directory), sha);
 });
