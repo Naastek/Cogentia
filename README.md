@@ -105,11 +105,15 @@ npm run db:bootstrap-admin -- \
 ## 检查
 
 ```bash
+cd frontend
+npm run e2e:install # 首次运行或 Playwright 升级后执行一次
+cd ..
 bash scripts/check-all.sh
 ```
 
 该脚本会先运行架构边界检查及其正反向回归测试，再安装前后端依赖并运行
-typecheck、test、build、lint、npm audit。架构检查用于阻止前后端互相导入、
+typecheck、test、build、lint、Playwright 金丝雀和有界 npm audit；它不会在门禁中下载浏览器。
+架构检查用于阻止前后端互相导入、
 Design System 反向依赖业务层、跨 Feature 深层导入、Repository/Workflow 泄漏
 HTTP 层依赖和文件循环依赖。详细规则见 [docs/architecture.md](docs/architecture.md)。
 
@@ -193,10 +197,17 @@ cp .env.example .env
 
 编辑 `.env`，填入该服务器自己的真实部署值和强随机 `AUTH_SECRET`。`.env` 必须留在服务器本地，不能提交、不能复制到仓库文档或审计日志中。
 
-启动：
+隔离本地环境（`COMPOSE_PROJECT_NAME=cogentia-local`）启动：
 
 ```bash
 bash scripts/staging-up.sh
+```
+
+服务器预发环境（`COMPOSE_PROJECT_NAME=cogentia-staging`）只接受完整 40 位 commit SHA，并从该 commit 的不可变归档构建；直接运行 `staging-up.sh` 会失败关闭：
+
+```bash
+git rev-parse HEAD
+bash scripts/staging-release-up.sh <full-40-character-commit-sha>
 ```
 
 构建但不启动：
@@ -217,7 +228,7 @@ bash scripts/staging-down.sh
 curl "http://127.0.0.1:${STAGING_HTTP_PORT:-8080}/health"
 ```
 
-前端通过 Nginx 提供静态文件，并将 `/api` 代理到后端。后端健康检查为 `/health`。
+前端通过 Nginx 提供静态文件，并将 `/api` 代理到后端。`/live` 只表示进程存活；容器与发布使用的 `/health` 会查询 PostgreSQL，就绪时返回 200，数据库不可用时返回 503。
 
 ## PostgreSQL 备份与恢复
 
@@ -246,8 +257,9 @@ COGENTIA_DEPLOY_ENV=/path/to/deploy.env scripts/compose.sh --env-file /path/to/d
 ## 更新部署
 
 ```bash
-git pull
-bash scripts/staging-up.sh
+git pull --ff-only
+git rev-parse HEAD
+bash scripts/staging-release-up.sh <full-40-character-commit-sha>
 ```
 
 从旧 SQLite 部署首次升级到 PostgreSQL 版本时，不能直接执行普通 `staging-up.sh`。预检只检查当前 Cogentia Compose 项目的精确 PostgreSQL/SQLite 卷及其归属标签，不枚举或读取 Trada、HWSC 等其他项目的 SQL 卷。发现当前项目的遗留 SQLite 卷且未设置切换完成标志时会阻断启动。请先完整执行 [PostgreSQL 切换手册](docs/postgres-cutover.md)；只有迁移核数和后端验证全部通过后，才在部署 env 中设置 `COGENTIA_SQLITE_CUTOVER_DONE=true` 并启动。

@@ -10,7 +10,7 @@ ENV VITE_APP_BASE_PATH=$VITE_APP_BASE_PATH
 ENV VITE_ASSET_BASE=$VITE_ASSET_BASE
 
 COPY package*.json ./
-RUN npm ci
+RUN npm ci --no-audit
 
 COPY index.html tsconfig*.json vite.config.ts ./
 COPY scripts ./scripts

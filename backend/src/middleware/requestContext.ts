@@ -43,7 +43,6 @@ export function requestContext(users: UserRepository, authSecret: string, revoke
         actorValid && user && user.status === '启用' && user.roleStatus === '启用' && user.tokenVersion === claims?.tokenVersion ? user : undefined;
       const effectiveActor = authenticatedUser && authenticatedActor ? withEffectivePermissions(authenticatedActor) : undefined;
       const effectiveUser = authenticatedUser ? withEffectivePermissions(authenticatedUser) : undefined;
-      response.locals.requestId = request.header('x-request-id') ?? `req-${Date.now()}`;
       response.locals.authClaims = authenticatedUser ? claims : undefined;
       response.locals.actorUser = effectiveActor;
       response.locals.user = effectiveUser;

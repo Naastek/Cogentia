@@ -17,6 +17,9 @@ import type { AuthenticatedUser, PlatformShopType, ProductCatalogKind, ProductLi
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { requestContext } from './middleware/requestContext.js';
 import { requireAnyPermission, requirePermission, requirePermissionOrRoleIds, requireRoleIds } from './middleware/rbac.js';
+import { backendLogger, safeErrorMetadata } from './observability/logger.js';
+import { loggableRequestId, requestIdContext } from './observability/requestId.js';
+import { requestLogging } from './observability/requestLogging.js';
 import { sendData, sendError } from './types.js';
 import { confirmSalesImport, createCorrection, createMonthCloseBatch, createPerformanceAttribution, getMonthCloseBatch, lockMonthClose, previewCommission, previewSalesImport, snapshotCommission, WorkflowError } from './workflows/trialWorkflows.js';
 import { createManualSalesOrders, createOwnerAssignmentRule, listOwnerAssignmentRules, listSalesDashboardSummary, listSalesOrders, listSalesRefunds, SalesOperationError, updateOwnerAssignmentRule } from './workflows/salesOperations.js';
@@ -185,12 +188,17 @@ function grantableIntegrationApiKeyScopes(user: AuthenticatedUser) {
 }
 async function createDefaultRepositories(databaseUrl: string) {
     const database = openStagingDatabase(databaseUrl);
-    await runMigrations(database);
-    await seedStagingDatabase(database);
-    return {
-        database,
-        repositories: createPostgresRepositories(database)
-    };
+    try {
+        await runMigrations(database);
+        await seedStagingDatabase(database);
+        return {
+            database,
+            repositories: createPostgresRepositories(database)
+        };
+    } catch (error) {
+        await database.close().catch(() => undefined);
+        throw error;
+    }
 }
 function switchOperator(response: Response): AuthenticatedUser | undefined {
     return (response.locals.actorUser as AuthenticatedUser | undefined) ?? response.locals.user;
@@ -1260,6 +1268,8 @@ export async function createApp(options: CreateAppOptions = {}) {
     };
     app.locals.stagingDatabase = initialized.database;
     app.set('trust proxy', ['loopback', 'linklocal', 'uniquelocal']);
+    app.use(requestIdContext);
+    app.use(requestLogging());
     app.use(cors({ origin: corsOrigin(config), exposedHeaders: ['x-renewed-auth-token'] }));
     app.use(express.json({ limit: '1mb' }));
     app.use(requestContext(repositories.users, config.authSecret, revokedTokenIds));
@@ -1275,14 +1285,27 @@ export async function createApp(options: CreateAppOptions = {}) {
         }
         next();
     });
-    app.use((request, _response, next) => {
-        if (config.environment !== 'test') {
-            console.info(`${request.method} ${request.path}`);
-        }
-        next();
-    });
-    app.get('/health', (_request, response) => {
+    app.get('/live', (_request, response) => {
         sendData(response, { status: 'ok', environment: config.environment });
+    });
+    app.get('/health', async (_request, response) => {
+        if (!initialized.database) {
+            sendError(response, 503, 'DATABASE_UNAVAILABLE', '数据库暂不可用，请稍后重试。');
+            return;
+        }
+        try {
+            await initialized.database.query('SELECT 1');
+            sendData(response, { status: 'ready', environment: config.environment });
+        } catch (error) {
+            if (config.environment !== 'test') {
+                backendLogger.error({
+                    event: 'postgres_readiness_failed',
+                    requestId: loggableRequestId(response.locals.requestId),
+                    error: safeErrorMetadata(error)
+                });
+            }
+            sendError(response, 503, 'DATABASE_UNAVAILABLE', '数据库暂不可用，请稍后重试。');
+        }
     });
     app.get('/api/capabilities', (_request, response) => {
         sendData(response, {
@@ -5378,10 +5401,10 @@ export async function createApp(options: CreateAppOptions = {}) {
     app.use(notFound);
     app.use(errorHandler);
     if (initialized.database) void resumeOutboundImportPreviews(initialized.database).catch((error) => {
-        console.error('[outbound-import] failed to resume pending previews', error);
+        backendLogger.error({ event: 'outbound_import_resume_failed', phase: 'preview', error: safeErrorMetadata(error) });
     });
     if (initialized.database) void resumeOutboundImportConfirmations(initialized.database, reconcileConfirmedOutboundImport).catch((error) => {
-        console.error('[outbound-import] failed to resume pending confirmations', error);
+        backendLogger.error({ event: 'outbound_import_resume_failed', phase: 'confirmation', error: safeErrorMetadata(error) });
     });
     return app;
 }

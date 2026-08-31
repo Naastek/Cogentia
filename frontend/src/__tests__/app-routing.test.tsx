@@ -2854,10 +2854,10 @@ describe('app routing', () => {
     expect(screen.getByRole('menu', { name: '滁州润佳 仓库操作' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('menuitem', { name: '店铺匹配' }));
     const shopMappingDialog = await screen.findByRole('dialog', { name: '滁州润佳 · 店铺字段匹配' });
-    expect(within(shopMappingDialog).getByText('润佳旗舰店-库存字段')).toBeInTheDocument();
-    expect(within(shopMappingDialog).getByText('润佳历史店')).toBeInTheDocument();
-    expect(within(shopMappingDialog).getByText('18')).toBeInTheDocument();
-    chooseSelectOption(within(shopMappingDialog).getByRole('combobox', { name: '润佳旗舰店-库存字段 对应系统店铺' }), '馥植广荟官方旗舰店 / SHOP-DY-FZGH');
+    expect(await within(shopMappingDialog).findByText('润佳旗舰店-库存字段')).toBeInTheDocument();
+    expect(await within(shopMappingDialog).findByText('润佳历史店')).toBeInTheDocument();
+    expect(await within(shopMappingDialog).findByText('18')).toBeInTheDocument();
+    chooseSelectOption(await within(shopMappingDialog).findByRole('combobox', { name: '润佳旗舰店-库存字段 对应系统店铺' }), '馥植广荟官方旗舰店 / SHOP-DY-FZGH');
     fireEvent.click(within(shopMappingDialog).getByRole('button', { name: '保存匹配（1）' }));
     await waitFor(() => expect(requests).toContainEqual({
       method: 'PUT',

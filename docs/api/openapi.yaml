@@ -733,13 +733,25 @@ paths:
       responses:
         '200':
           description: Logout acknowledgement
-  /health:
+  /live:
     get:
-      summary: Health check
+      summary: Process liveness check; does not prove database readiness
       security: []
       responses:
         '200':
-          description: Service health
+          description: Backend process is alive; data.status is ok
+  /health:
+    get:
+      summary: PostgreSQL-backed readiness check used by containers and releases
+      security: []
+      responses:
+        '200':
+          description: Backend can query PostgreSQL; data.status is ready
+        '503':
+          description: PostgreSQL is unavailable; error.code is DATABASE_UNAVAILABLE
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
   /products:
     get:
       summary: List products

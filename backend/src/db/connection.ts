@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Pool, types, type PoolClient, type PoolConfig, type QueryResult, type QueryResultRow } from 'pg';
+import { backendLogger, safeErrorMetadata } from '../observability/logger.js';
 
 types.setTypeParser(20, (value) => Number(value));
 // Keep the repository boundary stable: JSON/JSONB columns are stored and queried natively,
@@ -136,10 +137,9 @@ export function openStagingDatabase(databaseUrl: string): StagingDatabase {
   const pool = new Pool(poolConfig(databaseUrl));
   pool.on('error', (error) => {
     // pg removes an errored idle client from the pool; consuming this event prevents EventEmitter from terminating the process.
-    console.error('[postgres] idle pool client failed and was discarded', {
-      name: error.name,
-      message: error.message,
-      code: 'code' in error ? String(error.code) : undefined
+    backendLogger.error({
+      event: 'postgres_idle_client_discarded',
+      error: safeErrorMetadata(error)
     });
   });
   const transactionStorage = new AsyncLocalStorage<PoolClient>();

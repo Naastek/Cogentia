@@ -31,6 +31,8 @@ describe('PostgreSQL operations scripts', () => {
 set -euo pipefail
 printf '%s\n' "$*" >> "$FAKE_DOCKER_LOG"
 if [[ "$*" == *" config" ]]; then printf 'volumes:\n  postgres-data:\n    name: cogentia-staging_postgres-data\n'; fi
+if [[ "$*" == *"volume inspect --format"* && "$*" == *"postgres-data" ]]; then printf 'cogentia-staging|postgres-data\n'; exit 0; fi
+if [[ "$*" == *"volume inspect --format"* && "$*" == *"sqlite-data" ]]; then printf 'Error response from daemon: no such volume\n' >&2; exit 1; fi
 if [[ "$*" == *"pg_dump"* ]]; then printf 'fake-custom-format-archive'; fi
 `);
     chmodSync(fakeDocker, 0o755);
@@ -84,6 +86,8 @@ if [[ "$*" == *"pg_dump"* ]]; then printf 'fake-custom-format-archive'; fi
 set -euo pipefail
 printf '%s\n' "$*" >> "$FAKE_DOCKER_LOG"
 if [[ "$*" == *" config" ]]; then printf 'volumes:\n  postgres-data:\n    name: cogentia-staging_postgres-data\n'; fi
+if [[ "$*" == *"volume inspect --format"* && "$*" == *"postgres-data" ]]; then printf 'cogentia-staging|postgres-data\n'; exit 0; fi
+if [[ "$*" == *"volume inspect --format"* && "$*" == *"sqlite-data" ]]; then printf 'Error response from daemon: no such volume\n' >&2; exit 1; fi
 if [[ "$*" == *"pg_dump"* ]]; then printf 'fake-custom-format-archive'; fi
 if [[ "$*" == *" ps --status running --services"* ]]; then printf 'postgres\n'; fi
 if [[ "$*" == *" psql "* ]]; then cat >> "$FAKE_DOCKER_LOG"; fi
@@ -147,8 +151,8 @@ if [[ "$*" == *" psql "* ]]; then cat >> "$FAKE_DOCKER_LOG"; fi
 set -euo pipefail
 if [[ "$*" == "info" ]]; then exit 0; fi
 if [[ "$*" == *" config" ]]; then printf 'name: cogentia-staging\nvolumes:\n  postgres-data:\n    name: cogentia-staging_postgres-data\n'; exit 0; fi
-if [[ "$*" == "volume inspect cogentia-staging_sqlite-data" ]]; then printf '{}\n'; exit 0; fi
-if [[ "$*" == *"volume inspect --format"* ]]; then exit 1; fi
+if [[ "$*" == *"volume inspect --format"* && "$*" == *"cogentia-staging_postgres-data" ]]; then printf 'cogentia-staging|postgres-data\n'; exit 0; fi
+if [[ "$*" == *"volume inspect --format"* && "$*" == *"cogentia-staging_sqlite-data" ]]; then printf 'cogentia-staging|sqlite-data\n'; exit 0; fi
 exit 1
 `);
     chmodSync(fakeDocker, 0o755);
@@ -186,6 +190,8 @@ set -euo pipefail
 printf '%s\n' "$*" >> "$FAKE_DOCKER_LOG"
 if [[ "$*" == "info" ]]; then exit 0; fi
 if [[ "$*" == *" config" ]]; then printf 'name: cogentia-staging\nvolumes:\n  postgres-data:\n    name: cogentia-staging_postgres-data\n'; exit 0; fi
+if [[ "$*" == *"volume inspect --format"* && "$*" == *"cogentia-staging_postgres-data" ]]; then printf 'cogentia-staging|postgres-data\n'; exit 0; fi
+if [[ "$*" == *"volume inspect --format"* && "$*" == *"cogentia-staging_sqlite-data" ]]; then printf 'Error response from daemon: no such volume: cogentia-staging_sqlite-data\n' >&2; exit 1; fi
 if [[ "$*" == *"volume ls"* ]]; then printf 'trada_postgres-data\nhwsc_postgres-data\n'; exit 0; fi
 exit 1
 `);
@@ -198,6 +204,124 @@ exit 1
     expect(calls).not.toContain('volume ls');
     expect(calls).not.toContain('trada');
     expect(calls).not.toContain('hwsc');
+  });
+
+  it('allows only Docker explicit no-such-volume forms as absent for both Cogentia volumes', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cogentia-pg-volume-missing-'));
+    dirs.push(dir);
+    const envFile = join(dir, 'deploy.env');
+    const fakeDocker = join(dir, 'fake-docker');
+    writeFileSync(envFile, [
+      'NODE_ENV=production',
+      'COGENTIA_DEPLOYMENT_ID=cogentia',
+      'COMPOSE_PROJECT_NAME=cogentia-staging',
+      'POSTGRES_USER=cogentia',
+      'POSTGRES_DB=cogentia',
+      'POSTGRES_PASSWORD=strong-password',
+      'DATABASE_URL=',
+      'AUTH_SECRET=volume-missing-auth-secret-that-is-definitely-long-enough'
+    ].join('\n'));
+    writeFileSync(fakeDocker, `#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$*" == "info" ]]; then exit 0; fi
+if [[ "$*" == *" config" ]]; then printf 'volumes:\n  postgres-data:\n    name: cogentia-staging_postgres-data\n'; exit 0; fi
+if [[ "$*" == *"volume inspect --format"* && "$*" == *"postgres-data" ]]; then printf '[]\n'; exit 1; fi
+if [[ "$*" == *"volume inspect --format"* && "$*" == *"sqlite-data" ]]; then printf 'Error response from daemon: no such volume: %s\n' "\${@: -1}" >&2; exit 1; fi
+exit 1
+`);
+    chmodSync(fakeDocker, 0o755);
+    const root = resolve(__dirname, '../..');
+    const env = { ...process.env, COGENTIA_DEPLOY_ENV: envFile, COGENTIA_DOCKER: fakeDocker, NODE_ENV: undefined, AUTH_SECRET: undefined, DATABASE_URL: undefined, POSTGRES_PASSWORD: undefined };
+    const preflight = spawnSync('bash', ['scripts/require-staging-env.sh'], { cwd: root, env, encoding: 'utf8' });
+    expect(preflight.status, preflight.stderr).toBe(0);
+    expect(preflight.stderr).toContain("postgres-data volume 'cogentia-staging_postgres-data' does not exist yet");
+    expect(preflight.stderr).not.toContain('legacy SQLite volume');
+  });
+
+  it('fails closed when either Cogentia volume inspect fails for a reason other than no such volume', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cogentia-pg-volume-inspect-failure-'));
+    dirs.push(dir);
+    const envFile = join(dir, 'deploy.env');
+    const fakeDocker = join(dir, 'fake-docker');
+    writeFileSync(envFile, [
+      'NODE_ENV=production',
+      'COGENTIA_DEPLOYMENT_ID=cogentia',
+      'COMPOSE_PROJECT_NAME=cogentia-staging',
+      'POSTGRES_USER=cogentia',
+      'POSTGRES_DB=cogentia',
+      'POSTGRES_PASSWORD=strong-password',
+      'DATABASE_URL=',
+      'AUTH_SECRET=volume-inspect-failure-auth-secret-that-is-definitely-long-enough'
+    ].join('\n'));
+    writeFileSync(fakeDocker, `#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$*" == "info" ]]; then exit 0; fi
+if [[ "$*" == *" config" ]]; then printf 'volumes:\n  postgres-data:\n    name: cogentia-staging_postgres-data\n'; exit 0; fi
+if [[ "$*" == *"volume inspect --format"* && "$*" == *"postgres-data" ]]; then printf 'permission denied while contacting Docker daemon\n' >&2; exit 1; fi
+exit 1
+`);
+    chmodSync(fakeDocker, 0o755);
+    const root = resolve(__dirname, '../..');
+    const env = { ...process.env, COGENTIA_DEPLOY_ENV: envFile, COGENTIA_DOCKER: fakeDocker, NODE_ENV: undefined, AUTH_SECRET: undefined, DATABASE_URL: undefined, POSTGRES_PASSWORD: undefined };
+    const preflight = spawnSync('bash', ['scripts/require-staging-env.sh'], { cwd: root, env, encoding: 'utf8' });
+    expect(preflight.status).toBe(1);
+    expect(preflight.stderr).toContain("Unable to inspect Cogentia volume 'cogentia-staging_postgres-data'");
+    expect(preflight.stderr).toContain('permission denied');
+
+    writeFileSync(fakeDocker, `#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$*" == "info" ]]; then exit 0; fi
+if [[ "$*" == *" config" ]]; then printf 'volumes:\n  postgres-data:\n    name: cogentia-staging_postgres-data\n'; exit 0; fi
+if [[ "$*" == *"volume inspect --format"* && "$*" == *"postgres-data" ]]; then printf 'cogentia-staging|postgres-data\n'; exit 0; fi
+if [[ "$*" == *"volume inspect --format"* && "$*" == *"sqlite-data" ]]; then printf 'Docker daemon temporarily unavailable\n' >&2; exit 1; fi
+exit 1
+`);
+    const legacyPreflight = spawnSync('bash', ['scripts/require-staging-env.sh'], { cwd: root, env, encoding: 'utf8' });
+    expect(legacyPreflight.status).toBe(1);
+    expect(legacyPreflight.stderr).toContain("Unable to inspect Cogentia volume 'cogentia-staging_sqlite-data'");
+    expect(legacyPreflight.stderr).toContain('temporarily unavailable');
+  });
+
+  it('rejects labels that do not prove ownership for either the PostgreSQL or legacy SQLite volume', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cogentia-pg-volume-labels-'));
+    dirs.push(dir);
+    const envFile = join(dir, 'deploy.env');
+    const fakeDocker = join(dir, 'fake-docker');
+    writeFileSync(envFile, [
+      'NODE_ENV=production',
+      'COGENTIA_DEPLOYMENT_ID=cogentia',
+      'COMPOSE_PROJECT_NAME=cogentia-staging',
+      'POSTGRES_USER=cogentia',
+      'POSTGRES_DB=cogentia',
+      'POSTGRES_PASSWORD=strong-password',
+      'DATABASE_URL=',
+      'AUTH_SECRET=volume-labels-auth-secret-that-is-definitely-long-enough'
+    ].join('\n'));
+    writeFileSync(fakeDocker, `#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$*" == "info" ]]; then exit 0; fi
+if [[ "$*" == *" config" ]]; then printf 'volumes:\n  postgres-data:\n    name: cogentia-staging_postgres-data\n'; exit 0; fi
+if [[ "$*" == *"volume inspect --format"* && "$*" == *"cogentia-staging_postgres-data" ]]; then printf 'trada-production|postgres-data\n'; exit 0; fi
+exit 1
+`);
+    chmodSync(fakeDocker, 0o755);
+    const root = resolve(__dirname, '../..');
+    const env = { ...process.env, COGENTIA_DEPLOY_ENV: envFile, COGENTIA_DOCKER: fakeDocker, NODE_ENV: undefined, AUTH_SECRET: undefined, DATABASE_URL: undefined, POSTGRES_PASSWORD: undefined };
+    const postgresMismatch = spawnSync('bash', ['scripts/require-staging-env.sh'], { cwd: root, env, encoding: 'utf8' });
+    expect(postgresMismatch.status).toBe(1);
+    expect(postgresMismatch.stderr).toContain("Volume 'cogentia-staging_postgres-data' is not owned by Cogentia Compose project");
+
+    writeFileSync(fakeDocker, `#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$*" == "info" ]]; then exit 0; fi
+if [[ "$*" == *" config" ]]; then printf 'volumes:\n  postgres-data:\n    name: cogentia-staging_postgres-data\n'; exit 0; fi
+if [[ "$*" == *"volume inspect --format"* && "$*" == *"cogentia-staging_postgres-data" ]]; then printf 'cogentia-staging|postgres-data\n'; exit 0; fi
+if [[ "$*" == *"volume inspect --format"* && "$*" == *"cogentia-staging_sqlite-data" ]]; then printf 'trada-production|sqlite-data\n'; exit 0; fi
+exit 1
+`);
+    const sqliteMismatch = spawnSync('bash', ['scripts/require-staging-env.sh'], { cwd: root, env, encoding: 'utf8' });
+    expect(sqliteMismatch.status).toBe(1);
+    expect(sqliteMismatch.stderr).toContain("Volume 'cogentia-staging_sqlite-data' is not owned by Cogentia Compose project");
   });
 
   it('rejects every non-stopped backend state and allows an exited backend', () => {
@@ -220,6 +344,8 @@ exit 1
     writeFileSync(fakeDocker, `#!/usr/bin/env bash
 set -euo pipefail
 if [[ "$*" == *" config" ]]; then printf 'volumes:\n  postgres-data:\n    name: cogentia-staging_postgres-data\n'; fi
+if [[ "$*" == *"volume inspect --format"* && "$*" == *"postgres-data" ]]; then printf 'cogentia-staging|postgres-data\n'; exit 0; fi
+if [[ "$*" == *"volume inspect --format"* && "$*" == *"sqlite-data" ]]; then printf 'Error response from daemon: no such volume\n' >&2; exit 1; fi
 if [[ "$*" == *" ps --status running --services"* ]]; then printf 'postgres\n'; fi
 if [[ "$*" == *" ps -a --format "* && "$*" == *" backend" ]]; then printf '%s\n' "\${FAKE_BACKEND_STATE:-restarting}"; fi
 if [[ "$*" == *"pg_dump"* ]]; then printf 'fresh-current-custom-format-archive'; fi
@@ -259,6 +385,8 @@ if [[ "$*" == *" psql "* ]]; then cat >/dev/null; fi
 set -euo pipefail
 printf '%s\n' "$*" >> "$FAKE_DOCKER_LOG"
 if [[ "$*" == *" config" ]]; then printf 'volumes:\n  postgres-data:\n    name: cogentia-staging_postgres-data\n'; fi
+if [[ "$*" == *"volume inspect --format"* && "$*" == *"postgres-data" ]]; then printf 'cogentia-staging|postgres-data\n'; exit 0; fi
+if [[ "$*" == *"volume inspect --format"* && "$*" == *"sqlite-data" ]]; then printf 'Error response from daemon: no such volume\n' >&2; exit 1; fi
 if [[ "$*" == *" ps --status running --services"* ]]; then printf 'postgres\n'; fi
 if [[ "$*" == *"pg_dump"* ]]; then printf 'fresh-current-custom-format-archive'; fi
 if [[ "$*" == *" psql "* ]]; then cat >> "$FAKE_DOCKER_LOG"; fi
@@ -353,6 +481,8 @@ printf '%s\n' "$*" >> "$FAKE_DOCKER_LOG"
     writeFileSync(fakeDocker, `#!/usr/bin/env bash
 set -euo pipefail
 if [[ "$*" == *" config" ]]; then printf 'volumes:\n  postgres-data:\n    name: cogentia-staging_postgres-data\n'; fi
+if [[ "$*" == *"volume inspect --format"* && "$*" == *"postgres-data" ]]; then printf 'cogentia-staging|postgres-data\n'; exit 0; fi
+if [[ "$*" == *"volume inspect --format"* && "$*" == *"sqlite-data" ]]; then printf 'Error response from daemon: no such volume\n' >&2; exit 1; fi
 `);
     chmodSync(fakeDocker, 0o755);
     const root = resolve(__dirname, '../..');
@@ -415,6 +545,8 @@ if [[ "$*" == *" config" ]]; then printf 'volumes:\n  postgres-data:\n    name: 
     writeFileSync(fakeDocker, `#!/usr/bin/env bash
 set -euo pipefail
 if [[ "$*" == *" config" ]]; then printf 'volumes:\n  postgres-data:\n    name: cogentia-staging_postgres-data\n'; fi
+if [[ "$*" == *"volume inspect --format"* && "$*" == *"postgres-data" ]]; then printf 'cogentia-staging|postgres-data\n'; exit 0; fi
+if [[ "$*" == *"volume inspect --format"* && "$*" == *"sqlite-data" ]]; then printf 'Error response from daemon: no such volume\n' >&2; exit 1; fi
 `);
     chmodSync(fakeDocker, 0o755);
     const root = resolve(__dirname, '../..');

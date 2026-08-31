@@ -68,17 +68,37 @@ if [ "$current_volume" != "$expected_volume" ]; then
   exit 1
 fi
 
-# Inspect only Cogentia's exact volume. Never enumerate another project's SQL
-# volumes: server-wide discovery couples unrelated deployments and leaks context.
-volume_labels="$("${docker_cmd[@]}" volume inspect --format '{{ index .Labels "com.docker.compose.project" }}|{{ index .Labels "com.docker.compose.volume" }}' "$current_volume" 2>/dev/null || true)"
-if [ -n "$volume_labels" ] && [ "$volume_labels" != "$compose_project_name|postgres-data" ]; then
-  echo "Volume '$current_volume' is not owned by Cogentia Compose project '$compose_project_name'; refusing startup." >&2
+inspect_cogentia_volume() {
+  local volume="$1"
+  local expected_compose_volume="$2"
+  local labels
+  if labels="$("${docker_cmd[@]}" volume inspect --format '{{ index .Labels "com.docker.compose.project" }}|{{ index .Labels "com.docker.compose.volume" }}' "$volume" 2>&1)"; then
+    if [ "$labels" != "$compose_project_name|$expected_compose_volume" ]; then
+      echo "Volume '$volume' is not owned by Cogentia Compose project '$compose_project_name' as '$expected_compose_volume'; refusing startup." >&2
+      exit 1
+    fi
+    return 0
+  fi
+
+  # A missing volume is normal before Compose creates it. Do not turn an API,
+  # permission, daemon, or formatting failure into a false 'missing' result.
+  if [ "$labels" = "[]" ] || printf '%s\n' "$labels" | grep -Fqi 'no such volume'; then
+    return 3
+  fi
+
+  echo "Unable to inspect Cogentia volume '$volume'; refusing startup: ${labels:-Docker returned no diagnostic}." >&2
   exit 1
+}
+
+# Inspect only Cogentia's exact volumes. Never enumerate another project's SQL
+# volumes: server-wide discovery couples unrelated deployments and leaks context.
+inspect_cogentia_volume "$current_volume" postgres-data || current_volume_missing=$?
+if [ "${current_volume_missing:-0}" -eq 3 ]; then
+  echo "Cogentia postgres-data volume '$current_volume' does not exist yet; Compose may create it." >&2
 fi
 
 legacy_sqlite_volume="${compose_project_name}_sqlite-data"
-legacy_sqlite_inspect="$("${docker_cmd[@]}" volume inspect "$legacy_sqlite_volume" 2>/dev/null || true)"
-if [ -n "$legacy_sqlite_inspect" ]; then
+if inspect_cogentia_volume "$legacy_sqlite_volume" sqlite-data; then
   cutover_done="$(read_env_value COGENTIA_SQLITE_CUTOVER_DONE)"
   if [ "$cutover_done" != "true" ]; then
     echo "Cogentia legacy SQLite volume '$legacy_sqlite_volume' exists, but COGENTIA_SQLITE_CUTOVER_DONE=true is not set." >&2
@@ -86,4 +106,9 @@ if [ -n "$legacy_sqlite_inspect" ]; then
     exit 1
   fi
   echo "WARNING: Cogentia legacy SQLite volume '$legacy_sqlite_volume' is retained as a rollback point." >&2
+else
+  legacy_sqlite_volume_missing=$?
+  if [ "$legacy_sqlite_volume_missing" -ne 3 ]; then
+    exit "$legacy_sqlite_volume_missing"
+  fi
 fi

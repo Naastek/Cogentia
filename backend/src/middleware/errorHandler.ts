@@ -1,4 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
+import { backendLogger, safeErrorMetadata } from '../observability/logger.js';
+import { loggableRequestId } from '../observability/requestId.js';
 import { sendError } from '../types.js';
 
 export function notFound(_request: Request, response: Response) {
@@ -87,11 +89,21 @@ function isPayloadTooLarge(error: unknown) {
   return payload.status === 413 || payload.type === 'entity.too.large';
 }
 
+function isInvalidJson(error: unknown) {
+  const payload = error as { status?: unknown; type?: unknown };
+  return payload.status === 400 && payload.type === 'entity.parse.failed';
+}
+
 export function errorHandler(error: unknown, _request: Request, response: Response, _next: NextFunction) {
   void _next;
 
   if (isPayloadTooLarge(error)) {
     sendError(response, 413, 'PAYLOAD_TOO_LARGE', payloadLimitMessage(error));
+    return;
+  }
+
+  if (isInvalidJson(error)) {
+    sendError(response, 400, 'INVALID_JSON_PAYLOAD', '请求内容不是有效的 JSON。');
     return;
   }
 
@@ -102,10 +114,14 @@ export function errorHandler(error: unknown, _request: Request, response: Respon
     return;
   }
 
-  // Unexpected server fault: log full detail server-side for diagnosis, but
-  // never expose the internal message (it can leak SQL, paths, schema, etc.).
+  // Unexpected server fault: keep the event classifiable server-side, but never
+  // expose or log the raw message (it can leak SQL, paths, schema, etc.).
   if (process.env.NODE_ENV !== 'test') {
-    console.error('[errorHandler] unexpected error', error);
+    backendLogger.error({
+      event: 'unexpected_request_error',
+      requestId: loggableRequestId(response.locals.requestId),
+      error: safeErrorMetadata(error)
+    });
   }
   sendError(response, 500, 'INTERNAL_ERROR', '服务器内部错误，请稍后再试或联系管理员。');
 }

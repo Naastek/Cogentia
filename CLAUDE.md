@@ -36,7 +36,7 @@ npm run typecheck && npm test && npm run build && npm run lint && npm audit
 
 整库一键：`bash scripts/check-all.sh`。该命令先运行架构检查器测试和生产源码扫描，再执行前后端全部门禁；不要用单独跑某个 package 的测试替代最终整库校验。
 
-部署相关：为 Compose 提供校验用的 `POSTGRES_PASSWORD` / `AUTH_SECRET` 后运行 `docker compose -f docker-compose.staging.yml config --quiet`；改动 Dockerfile/依赖/Node 版本时必须运行 `staging-build.sh` 验证镜像可构建，再用 `staging-up.sh` 和健康检查验证容器可启动。
+部署相关：为 Compose 提供校验用的 `POSTGRES_PASSWORD` / `AUTH_SECRET` 后运行 `docker compose -f docker-compose.staging.yml config --quiet`；改动 Dockerfile/依赖/Node 版本时必须运行 `staging-build.sh` 验证镜像可构建。`cogentia-local` 可用 `staging-up.sh` 启动；`cogentia-staging` 必须使用 `staging-release-up.sh <完整 40 位 SHA>` 从不可变 commit 归档构建，再验证 `/live`、PostgreSQL-backed `/health` 和受保护 API。
 
 ## 3. 架构关键事实（改前先了解）
 

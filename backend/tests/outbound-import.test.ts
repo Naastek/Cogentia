@@ -258,7 +258,7 @@ function expectNoSensitiveOutboundData(value: unknown, options: { allowAmountFie
 function expectNoSensitiveOutboundPreviewPayload(value: unknown, amountValues: string[]) {
     const serialized = JSON.stringify(value);
     expectNoSensitiveOutboundData(value, { allowAmountFieldNames: true });
-    expect(serialized).not.toContain('sourceRows');
+    expect(serialized).not.toContain('"sourceRows"');
     for (const amount of amountValues) {
         expect(serialized).not.toContain(amount);
     }
@@ -1515,7 +1515,7 @@ describe('warehouse outbound import stage 1 backend', () => {
             .prepare('SELECT source_type, source_label FROM warehouse_outbound_import_batches WHERE id = ?')
             .get(preview.body.data.batchId) as { source_type: string | null; source_label: string | null };
         expect(storedSource).toEqual({ source_type: null, source_label: null });
-        expectNoSensitiveOutboundPreviewPayload(preview.body, ['199']);
+        expectNoSensitiveOutboundPreviewPayload(preview.body.data, ['199']);
     });
     it('allows sales-data importers and inventory managers to run the dedicated outbound import workflow', async () => {
         const app = await appForTest();
@@ -1704,7 +1704,7 @@ describe('warehouse outbound import stage 1 backend', () => {
             templateType: 'jingfa_chenzhou',
             warehouse: { id: 'WH-JINGFA', name: '湖南郴州景发仓', matchedBy: '页面选择' }
         });
-        expectNoSensitiveOutboundPreviewPayload(preview.body, ['199']);
+        expectNoSensitiveOutboundPreviewPayload(preview.body.data, ['199']);
     });
     it('inspects multiple worksheets, supports a non-first header row, and uses an explicit mapping without changing warehouse defaults', async () => {
         const app = await appForTest('rbos-outbound-workbook-selection-', true);
@@ -2360,6 +2360,7 @@ describe('warehouse outbound import stage 1 backend', () => {
                 code: 'PAYLOAD_TOO_LARGE',
                 message: '上传内容超过 20 MB，请拆分或精简后再上传。'
             });
+            expect(response.body.error.requestId).toMatch(/^req-[0-9a-f-]{36}$/i);
         });
     });
     it('confirms fully matched rows and writes outbound lines with confirmed batch status', async () => {

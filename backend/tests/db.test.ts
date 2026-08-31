@@ -8,6 +8,7 @@ import { runMigrations } from '../src/db/migrate.js';
 import { createPostgresRepositories } from '../src/db/repositories/postgresRepositories.js';
 import { seedStagingDatabase } from '../src/db/seed.js';
 import { canonicalPermissions } from '../src/data/seed.js';
+import { backendLogger } from '../src/observability/logger.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
 // @ts-expect-error -- the standalone maintenance command is intentionally plain ESM.
 import { runLegacyDataRepair } from '../scripts/repair-legacy-data.mjs';
@@ -211,15 +212,14 @@ describe('SQLite staging persistence', () => {
         const database = openStagingDatabase(await testDatabaseUrl(join(dir, 'staging.sqlite')));
         const client = await database.pool.connect();
         client.release();
-        const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const log = vi.spyOn(backendLogger, 'error').mockImplementation(() => undefined);
         try {
             expect(() => database.pool.emit('error', Object.assign(new Error('synthetic idle disconnect'), { code: '57P01' }), client)).not.toThrow();
             await expect(database.query<{ value: number }>('SELECT 1::int AS value')).resolves.toMatchObject({ rows: [{ value: 1 }] });
-            expect(log).toHaveBeenCalledWith('[postgres] idle pool client failed and was discarded', expect.objectContaining({
-                name: 'Error',
-                message: 'synthetic idle disconnect',
-                code: '57P01'
-            }));
+            expect(log).toHaveBeenCalledWith({
+                event: 'postgres_idle_client_discarded',
+                error: { name: 'Error', code: '57P01' }
+            });
         }
         finally {
             log.mockRestore();

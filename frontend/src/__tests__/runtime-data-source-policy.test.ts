@@ -33,6 +33,10 @@ function walkFiles(root: string): string[] {
 }
 
 describe('runtime data source policy', () => {
+  it('keeps Docker dependency installation separate from the explicit bounded audit gate', () => {
+    const dockerfile = readFileSync(join(projectRoot, 'Dockerfile'), 'utf8');
+    expect(dockerfile).toContain('npm ci --no-audit');
+  });
   it('ships only the backend data source in production code', () => {
     const sourceFiles = [
       ...walkFiles(join(projectRoot, 'src')).filter((path) => !path.includes('__tests__')),
@@ -87,6 +91,7 @@ describe('runtime data source policy', () => {
     for (const header of ['X-Content-Type-Options', 'X-Frame-Options', 'Referrer-Policy', 'Content-Security-Policy']) {
       expect(nginxConfig).toContain(header);
     }
+    expect(nginxConfig).toMatch(/location\s+=\s+\/live\s*\{[^}]*proxy_pass\s+http:\/\/backend:8787\/live;/s);
     expect(dockerfile).toContain('FROM node:24-slim AS build');
     expect(dockerfile).not.toContain('node:25');
   });

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppShell, Button, DataTable, DatePicker, DetailDrawer, ErrorState, FeedbackNotice, Input, KpiCard, LoadingState, PageHeader, Select, StatusBadge } from '@ds';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
 import type { Column } from '@ds';
@@ -44,6 +44,12 @@ export function SalesExceptionPage({ route, futureWriteApis = false }: { route?:
   const [selected, setSelected] = useState<SalesExceptionItem | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [recalculating, setRecalculating] = useState(false);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   async function load(nextFilters: SalesExceptionFilters = filters) {
     setLoading(true);
@@ -102,7 +108,7 @@ export function SalesExceptionPage({ route, futureWriteApis = false }: { route?:
       operation.dismiss();
       notifyApiError(failure, '重新计算失败，请稍后重试。', { dedupeKey: `sales-exception-recalculate-${selected.id}` });
     } finally {
-      setRecalculating(false);
+      if (mounted.current) setRecalculating(false);
     }
   }
 

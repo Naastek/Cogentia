@@ -3,10 +3,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import request from './helpers/request.js';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { openStagingDatabase } from '../src/db/connection.js';
 import { runMigrations } from '../src/db/migrate.js';
+import { createPostgresRepositories } from '../src/db/repositories/postgresRepositories.js';
+import { seedStagingDatabase } from '../src/db/seed.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
 describe('backend API foundation', () => {
     type TestApp = Awaited<ReturnType<typeof createApp>>;
@@ -93,6 +95,83 @@ describe('backend API foundation', () => {
             .expect(200);
         return await tokenFor(app, loginAccount, nextPassword);
     }
+    it('keeps liveness independent while health reports PostgreSQL readiness', async () => {
+        const app = await appForTest('rbos-api-health-');
+        const incomingRequestId = '550e8400-e29b-41d4-a716-446655440000';
+
+        const ready = await request(app)
+            .get('/health')
+            .set('x-request-id', incomingRequestId)
+            .expect(200);
+        expect(ready.body.data).toMatchObject({ status: 'ready' });
+        expect(ready.body.meta.requestId).toBe(incomingRequestId);
+        await request(app).get('/live').expect(200).expect((response) => {
+            expect(response.body.data).toMatchObject({ status: 'ok' });
+        });
+
+        const database = app.locals.stagingDatabase!;
+        const unavailable = vi.spyOn(database, 'query').mockRejectedValue(new Error('simulated PostgreSQL outage'));
+
+        await request(app).get('/health').expect(503).expect((response) => {
+            expect(response.body.error.code).toBe('DATABASE_UNAVAILABLE');
+        });
+        await request(app).get('/live').expect(200).expect((response) => {
+            expect(response.body.data).toMatchObject({ status: 'ok' });
+        });
+        unavailable.mockRestore();
+    });
+    it('preserves safe inbound request IDs and replaces invalid IDs with unique generated IDs', async () => {
+        const app = await appForTest('rbos-api-request-id-');
+        const safeRequestId = 'req-550e8400-e29b-41d4-a716-446655440000';
+        const safe = await request(app).get('/live').set('x-request-id', safeRequestId).expect(200);
+        expect(safe.body.meta.requestId).toBe(safeRequestId);
+
+        const invalid = 'not a safe request id';
+        const first = await request(app).get('/live').set('x-request-id', invalid).expect(200);
+        const second = await request(app).get('/live').set('x-request-id', invalid).expect(200);
+        expect(first.body.meta.requestId).toMatch(/^req-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+        expect(second.body.meta.requestId).toMatch(/^req-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+        expect(first.body.meta.requestId).not.toBe(invalid);
+        expect(second.body.meta.requestId).not.toBe(first.body.meta.requestId);
+
+        const tokenShaped = await request(app).get('/live').set('x-request-id', 'eyJhbGciOiJIUzI1Ni.token.signature').expect(200);
+        expect(tokenShaped.body.meta.requestId).toMatch(/^req-[0-9a-f-]{36}$/i);
+        expect(tokenShaped.body.meta.requestId).not.toContain('eyJhbGci');
+
+        const numericIdentityShaped = await request(app).get('/live').set('x-request-id', 'req-13800138000').expect(200);
+        expect(numericIdentityShaped.body.meta.requestId).toMatch(/^req-[0-9a-f-]{36}$/i);
+        expect(numericIdentityShaped.body.meta.requestId).not.toBe('req-13800138000');
+    });
+    it('assigns a request ID before parsing JSON and rejects malformed payloads cleanly', async () => {
+        const app = await appForTest('rbos-api-invalid-json-');
+        const response = await request(app)
+            .post('/api/auth/login')
+            .set('content-type', 'application/json')
+            .send('{"loginAccount":')
+            .expect(400);
+        expect(response.body.error.code).toBe('INVALID_JSON_PAYLOAD');
+        expect(response.body.error.requestId).toMatch(/^req-[0-9a-f-]{36}$/i);
+    });
+    it('keeps a request ID when authenticated-user lookup fails before route dispatch', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'rbos-api-auth-context-failure-'));
+        dirs.push(dir);
+        const database = openStagingDatabase(await testDatabaseUrl(join(dir, 'staging.sqlite')));
+        await runMigrations(database);
+        await seedStagingDatabase(database);
+        await seedDefaultTestUsers(database);
+        const repositories = createPostgresRepositories(database);
+        const app = await createApp({ database, repositories });
+        apps.push(app);
+        const token = await adminToken(app);
+        vi.spyOn(repositories.users, 'getUserById').mockRejectedValue(new Error('simulated auth repository outage'));
+
+        const response = await request(app)
+            .get('/api/auth/me')
+            .set('authorization', `Bearer ${token}`)
+            .expect(500);
+        expect(response.body.error.code).toBe('INTERNAL_ERROR');
+        expect(response.body.error.requestId).toMatch(/^req-[0-9a-f-]{36}$/i);
+    });
     async function createSettledUserWithRole(app: TestApp, admin: string, input: {
         role: string;
         code: string;
@@ -220,7 +299,7 @@ describe('backend API foundation', () => {
     it('serves health status', async () => {
         const app = await appForTest();
         const response = await request(app).get('/health').expect(200);
-        expect(response.body.data.status).toBe('ok');
+        expect(response.body.data.status).toBe('ready');
     });
     it('persists isolated table preferences with personal-over-system precedence and restore-by-delete', async () => {
         const app = await appForTest('rbos-api-table-preferences-');

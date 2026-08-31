@@ -5,11 +5,11 @@ FROM node:24-slim AS build
 WORKDIR /app/backend
 
 COPY package*.json ./
-RUN npm ci
+RUN npm ci --no-audit
 
 COPY tsconfig*.json eslint.config.js ./
 COPY src ./src
-RUN npm run build && npm prune --omit=dev
+RUN npm run build && npm prune --omit=dev --no-audit
 
 FROM node:24-slim AS runtime
 

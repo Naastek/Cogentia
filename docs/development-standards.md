@@ -68,6 +68,8 @@ docker compose -f docker-compose.staging.yml config --quiet
 
 依赖、Dockerfile、Node、PostgreSQL 或运行时变更还必须运行 `bash scripts/staging-build.sh`。
 
+首次运行或 Playwright 升级后，先在 `frontend` 执行一次 `npm run e2e:install`。`check-all.sh` 不在门禁中下载浏览器；浏览器缺失会让 E2E 明确失败，避免 CDN 不可用时把其他检查无限挂起。随后脚本会运行使用动态空闲端口的隔离前端金丝雀；它验证登录、首次改密校验和权限边界的浏览器交互，但其 API fixture 不代表真实 PostgreSQL，也不证明后端 RBAC 或改密成功。CI 的浏览器安装有 10 分钟上限，失败时 trace/screenshot 统一上传自 `output/playwright`。数据库就绪和完整用户旅程仍必须按下一节使用 `cogentia-local` 的真实 backend/frontend/PostgreSQL 验收。
+
 ### 3.4 本地运行验收与示例数据
 
 每次可运行的代码、配置或业务行为改动在整库门禁通过后，还必须完成本地运行验收：
@@ -79,6 +81,8 @@ docker compose -f docker-compose.staging.yml config --quiet
 5. 用浏览器/API 实际走通受影响路径，并在交付中提供本地 URL、健康状态、示例数据名称或 ID、登录/权限前提、检查路径与结果。不能完成任一步时，将任务报告为未完成并说明阻塞项。
 
 示例数据同样受真实后端权限、校验、事务、脱敏和月结锁约束，不得包含真实客户、员工、账号、价格、成本、利润或密钥。用户未要求清理时保留在隔离本地库中供复查；需要清理时优先通过正式归档/删除能力处理，不得重置数据库。
+
+backend 运行日志统一为 Pino JSON。HTTP 请求只记录 request ID、方法、Express 路由模板、状态码和耗时；禁止记录原始 URL、查询参数、headers、body、令牌、用户资料或财务字段。异常日志只记录事件类型和安全错误分类，原始错误信息不得进入日志。
 
 ## 4. 前端与 Design System 验收
 
@@ -135,13 +139,15 @@ docker compose -f docker-compose.staging.yml config --quiet
 | schema、数据修复、导入或实时数据流 | 必须 | `pg_dump -Fc` 且 `pg_restore --list` 验证，变更前后核数 |
 | 依赖、Docker 或运行时 | 视数据影响决定 | `staging-build.sh`、Compose 配置、容器和数据库健康 |
 
-发布使用 Git checkout：精确暂存目标文件、提交、推送部署仓库、服务器 `git pull --ff-only`，然后运行环境预检和 `bash scripts/staging-up.sh`。发布后分别验证：
+发布使用 Git checkout：精确暂存目标文件、提交、推送部署仓库、服务器 `git pull --ff-only`。在服务器上先读取并人工核对待发布的完整 40 位 commit SHA；工作树必须完全干净，且 `HEAD` 必须恰好等于该 SHA。生产/预发式 Compose 启动只能使用 `bash scripts/staging-release-up.sh <full-40-character-commit-sha>`：它会在读取部署环境或执行任何 Compose/网络操作前失败关闭地验证上述条件，再通过 `git archive` 从批准 SHA 创建临时不可变构建上下文，随后才运行环境预检、构建和启动；backend/frontend 容器同时写入 `com.cogentia.release-sha` 标签。`cogentia-staging` 直接从可变 Git 工作树运行 `staging-up.sh` 会被拒绝；该入口只保留给隔离的 `cogentia-local`。发布后分别验证：
 
 1. 本地、远端和服务器提交一致。
 2. PostgreSQL、backend、frontend 容器状态正确。
 3. 内部与公网健康检查成功。
 4. 公共页面返回 200，受保护接口未登录返回 401。
 5. 变更后的静态资源或 API 行为已实际生效。
+
+GitHub Actions 位于 `.github/workflows/ci.yml`，作为 GitHub 镜像或未来 GitHub 主仓库的只读质量门禁：PR/`main` push 并行验证契约、前端和后端；夜间及手动触发运行完整 `check-all.sh`。它不保存生产密钥、不运行 SSH，也不执行部署。当前权威 `origin` 为私有服务器裸仓库，因此在 GitHub 成为合并入口并启用 `main` 分支保护前，Actions 结果只能提供可追溯验证，不能被描述为不可绕过的发布门禁。
 
 服务器地址、密钥、端口、Nginx 片段和私有运维记录不得写入仓库。
 
