@@ -90,6 +90,24 @@
 周期。真实适配器与正式手工导入通道均未开放，预发不得写入本地样例；只有隔离的
 `cogentia-local` 数据库可由显式、默认关闭的验收 fixture 写入明确标记的手工来源数据。
 
+数据域不等于需要重复创建的开发者应用。依据 2026-08-31 核验的官方资料，配置关系按以下边界展示，
+但各域的授权、验读、覆盖与同步状态仍独立保存，不能因共享应用而自动继承“已接入”：
+
+- 抖音自营内容：单独准备抖音开放平台移动／网站应用，并逐个授权内容账号。官方的视频数据能力
+  分别说明了移动／网站应用与小程序应用的申请路径，因此小程序应用不能继承移动／网站应用的完成状态。
+- 巨量商业开放平台：作为一个配置单元覆盖巨量营销、千川等商业投放业务线；投放账户授权不能由
+  抖音内容账号或抖店授权代替。
+- 抖店：单独准备抖店开放平台应用并逐店授权。精选联盟 API 位于抖店开放平台 API 目录中，因此
+  不重复创建第二套开发者应用；但仍需对应权限包，以及接口要求的达人、抖客、机构或团长授权。
+- 抖音小程序推广：依赖目标小程序应用、appId、小程序上线状态、达人推广挂载能力和推广计划入驻，
+  是独立于内容移动／网站应用的配置单元。
+- 手工录入／导入：不需要外部平台应用或账号授权，只由成功的正式导入记录决定是否可用。
+
+上述关系的官方依据分别为[抖音视频数据能力](https://developer.open-douyin.com/capacity-center-page/capacity-detail/7180522194714230845)、
+[巨量商业开放平台](https://open.oceanengine.com/)、[抖店精选联盟 API](https://op.jinritemai.com/docs/api-docs/61)
+和[抖音小程序推广计划](https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/open-capacity/business/advertiser/popularize)。
+第三方平台规则发生变化时，必须更新服务端配置元数据的核验日期和关系后，页面才可改变“单独配置／包含”表达。
+
 普通内容查看权限只能看到结构化同步结果（完成、运行中、未完成及覆盖状态）；外部接口
 原始错误消息、令牌和响应载荷不得通过同步记录接口返回。详细诊断将由
 `content.sync.manage` 的后续管理接口承载，并仍需服务端脱敏。
@@ -117,7 +135,7 @@ HTTP 200，但 `sourceAvailability.status` 必须是 `not_configured`，列表�
 `内容管理 → 数据源与同步` 以左侧数据源目录作为唯一的页内导航，不再重复侧边栏中的内容管理子页签。
 选中来源后，工作区展示服务端返回的全量支持数据范围、逐步平台接入指引和已保存的准备进度。范围由服务端固定为该来源的全部已支持范围，用户不需要、也不能通过准备接口选择或缩小范围。
 
-- `GET /api/content/sources` 返回 `dataCoverage: { mode: 'all_supported', scopes }`、只读 `setupGuide` 与 `readiness`。`setupGuide` 的“已核验”只表示平台操作说明已核对，不表示适配器、授权或同步已完成。
+- `GET /api/content/sources` 返回 `dataCoverage: { mode: 'all_supported', scopes }`、只读 `configuration`、`setupGuide` 与 `readiness`。`configuration` 由服务端声明当前的独立配置、包含关系、仍需单独完成的授权和官方核验来源；`setupGuide` 的“已核验”只表示平台操作说明已核对，不表示适配器、授权或同步已完成。
 - `POST /api/content/sources/:sourceKey/readiness` 只接受完整的 `setupProgress` 布尔对象（`developerIdentityVerified`、`applicationCreated`、`callbackConfigured`、`permissionsRequested`），并在服务端以 `content.sync.manage` 强制权限。它严格拒绝未知字段以及任何密钥、令牌或平台原始响应；旧 `selected_scopes_json` 与 `checklist_json` 仅保留，不会被此接口重写。
 - 保存准备进度不会把来源改成“已连接”。只有真实授权、可用 Adapter 与服务端验读结果才能改变集成状态；
   在此之前“开始授权”和自动同步保持不可用。

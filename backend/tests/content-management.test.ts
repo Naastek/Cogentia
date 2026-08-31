@@ -212,6 +212,13 @@ describe('内容管理 API', () => {
     expect(douyin).toMatchObject({
       status: 'not_configured',
       integration: 'unconfigured',
+      configuration: {
+        mode: 'standalone',
+        groupKey: 'douyin_content_application',
+        setupOwnerKey: 'douyin_open',
+        badgeLabel: '单独配置',
+        officialReference: { verifiedAt: '2026-08-31' }
+      },
       dataCoverage: { mode: 'all_supported', scopes: [
         { id: 'account_profile', label: '账号基础', description: expect.any(String) },
         { id: 'video_performance', label: '视频表现', description: expect.any(String) },
@@ -237,11 +244,28 @@ describe('内容管理 API', () => {
     expect(visibleGuideText).toContain('Client Key（应用标识）');
     expect(douyin.setupGuide.securityNotice).toContain('密钥、令牌、授权码或账号密码');
     expect(douyin).not.toHaveProperty('availableScopes');
-    expect(sources.body.data.find((source: { key: string }) => source.key === 'oceanengine').readiness).toEqual({
+    const oceanengine = sources.body.data.find((source: { key: string }) => source.key === 'oceanengine');
+    const douyinShop = sources.body.data.find((source: { key: string }) => source.key === 'douyin_shop');
+    const selectedAlliance = sources.body.data.find((source: { key: string }) => source.key === 'selected_alliance');
+    const miniProgram = sources.body.data.find((source: { key: string }) => source.key === 'douyin_miniprogram');
+    const manual = sources.body.data.find((source: { key: string }) => source.key === 'manual');
+    expect(oceanengine.readiness).toEqual({
       setupProgress: { developerIdentityVerified: false, applicationCreated: false, callbackConfigured: false, permissionsRequested: false },
       updatedAt: null
     });
-    expect(sources.body.data.find((source: { key: string }) => source.key === 'oceanengine').setupGuide).toMatchObject({ status: 'unavailable', steps: [expect.objectContaining({ blocker: expect.any(String), completionMode: 'adapter' })] });
+    expect(oceanengine).toMatchObject({ configuration: { mode: 'standalone', groupKey: 'oceanengine_application', includedCapabilities: expect.arrayContaining(['千川投放与归因数据']) } });
+    expect(oceanengine.setupGuide).toMatchObject({ status: 'unavailable', steps: [expect.objectContaining({ blocker: expect.any(String), completionMode: 'adapter' })] });
+    expect(douyinShop).toMatchObject({ configuration: { mode: 'standalone', groupKey: 'douyin_shop_application', includedCapabilities: expect.arrayContaining(['精选联盟 API 能力（需额外权限与授权）']) } });
+    expect(selectedAlliance).toMatchObject({ configuration: {
+      mode: 'included',
+      groupKey: 'douyin_shop_application',
+      setupOwnerKey: 'douyin_shop',
+      badgeLabel: '复用抖店应用',
+      sharedSetup: expect.arrayContaining(['抖店开放平台应用']),
+      additionalSetup: expect.arrayContaining(['申请对应精选联盟 API 权限包'])
+    } });
+    expect(miniProgram).toMatchObject({ configuration: { mode: 'standalone', groupKey: 'douyin_miniprogram_application', badgeLabel: '小程序单独配置' } });
+    expect(manual).toMatchObject({ configuration: { mode: 'manual', setupOwnerKey: null, badgeLabel: '无需平台配置', officialReference: null } });
     expect(JSON.stringify(saved.body.data)).not.toMatch(/secret|token/i);
     expect(JSON.stringify(sources.body.data)).not.toContain('secret-must-not-be-accepted');
     const legacy = await app.locals.stagingDatabase!.database.prepare(`SELECT selected_scopes_json AS "selectedScopes", checklist_json AS checklist, setup_progress_json AS "setupProgress"

@@ -133,6 +133,8 @@ describe('content management API adapter', () => {
 
     expect(result.data.map((source) => source.coverage)).toEqual(['仅手工录入数据', '尚未配置数据源']);
     expect(result.data.map((source) => source.freshness.status)).toEqual(['stale', 'unavailable']);
+    expect(result.data[0]?.configuration).toMatchObject({ mode: 'standalone', badgeLabel: '单独配置' });
+    expect(result.data[1]?.configuration).toMatchObject({ mode: 'standalone', setupOwnerKey: 'douyin_open' });
   });
 
   it('uses the backend-provided guide and all-supported coverage contract without deriving a connected state', async () => {
@@ -143,6 +145,10 @@ describe('content management API adapter', () => {
         updatedAt: '2026-08-30T10:00:00.000Z'
       },
       dataCoverage: { mode: 'all_supported', scopes: [{ id: 'account_profile', label: '账号基础', description: '账号基本信息。' }, { id: 'video_performance', label: '视频表现', description: '视频指标。' }] },
+      configuration: {
+        mode: 'standalone', groupKey: 'douyin_content_application', groupLabel: '抖音内容移动／网站应用', setupOwnerKey: 'douyin_open', setupOwnerLabel: '抖音开放平台', badgeLabel: '单独配置', summary: '需要单独准备内容移动／网站应用。',
+        includedCapabilities: ['账号与视频数据'], sharedSetup: [], additionalSetup: ['逐个内容账号授权'], officialReference: { label: '视频数据能力', url: 'https://developer.open-douyin.com/', verifiedAt: '2026-08-31' }
+      },
       setupGuide: { status: 'verified', verifiedAt: null, summary: '按官方路径准备。', portal: { label: '抖音开放平台', url: 'https://open.douyin.com/', loginRequired: true }, securityNotice: '仅申请必要的只读权限。', steps: [{ key: 'identity', progressKey: 'developerIdentityVerified', title: '核验开发者身份', location: '抖音开放平台 > 开发者中心', description: '提交主体资料。', validation: '审核通过截图。', actionUrl: null, actionLabel: null, blocker: null, completionMode: 'manual', requiredInputs: [{ label: 'Client Key', kind: 'copy_to_cogentia', description: '保存至受控位置。' }] }] }
     }])) as typeof fetch;
 
@@ -152,7 +158,25 @@ describe('content management API adapter', () => {
       status: 'pending_verification',
       dataCoverage: { mode: 'all_supported', scopes: [{ id: 'account_profile', label: '账号基础', description: '账号基本信息。' }, { id: 'video_performance', label: '视频表现', description: '视频指标。' }] },
       readiness: { setupProgress: { developerIdentityVerified: true, applicationCreated: false } },
+      configuration: { mode: 'standalone', setupOwnerKey: 'douyin_open', includedCapabilities: ['账号与视频数据'], additionalSetup: ['逐个内容账号授权'], officialReference: { verifiedAt: '2026-08-31' } },
       setupGuide: { portal: { label: '抖音开放平台', url: 'https://open.douyin.com/', loginRequired: true }, steps: [expect.objectContaining({ progressKey: 'developerIdentityVerified', completionMode: 'manual', requiredInputs: [{ label: 'Client Key', kind: 'copy_to_cogentia', description: '保存至受控位置。' }] })] }
+    });
+  });
+
+  it('preserves a backend-declared included capability without inheriting a connected state', async () => {
+    globalThis.fetch = vi.fn(async () => jsonResponse([{
+      key: 'selected_alliance', label: '精选联盟', status: 'not_configured', capability: '达人分销视频与结算关联',
+      configuration: {
+        mode: 'included', groupKey: 'douyin_shop_application', groupLabel: '抖店开放平台内的精选联盟能力', setupOwnerKey: 'douyin_shop', setupOwnerLabel: '抖店', badgeLabel: '复用抖店应用', summary: '复用抖店应用，但仍需权限和授权。',
+        includedCapabilities: [], sharedSetup: ['抖店开放平台应用'], additionalSetup: ['申请精选联盟权限包'], officialReference: { label: '精选联盟 API', url: 'https://op.jinritemai.com/docs/api-docs/61', verifiedAt: '2026-08-31' }
+      }
+    }])) as typeof fetch;
+
+    const result = await getContentSources();
+
+    expect(result.data[0]).toMatchObject({
+      status: 'unconfigured',
+      configuration: { mode: 'included', setupOwnerKey: 'douyin_shop', sharedSetup: ['抖店开放平台应用'], additionalSetup: ['申请精选联盟权限包'] }
     });
   });
 

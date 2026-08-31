@@ -3,7 +3,7 @@ import { BookmarkPlus, ChevronRight, Database, ExternalLink, RefreshCw, Search, 
 import { Button, Checkbox, DataTable, DatePicker, DateText, DetailDrawer, EChart, EmptyState, ErrorState, FeedbackNotice, Input, LoadingState, MoneyText, MultiSelect, NoPermissionState, PageHeader, QuantityText, RatioText, SectionHeader, SectionNav, Select, StatusBadge } from '@ds';
 import type { Column, DateRangeValue, SortState } from '@ds';
 import { getApiErrorMessage } from '../../api/errorGuidance';
-import { createContentAccountGroup, createContentLabel, createContentSavedView, getContentAccountGroups, getContentAccounts, getContentDashboard, getContentFilterOptions, getContentSavedViews, getContentSources, getContentSyncRuns, getContentVideo, getContentVideos, patchContentAccountGroup, patchContentVideo, saveContentSourceReadiness, type ContentAccountGroup, type ContentDashboard, type ContentDirectoryRow, type ContentFilterOptions, type ContentFreshness, type ContentSavedView, type ContentSourceReadiness, type ContentSourceWithReadiness, type ContentSyncRun, type ContentVideoRow } from '../../api/services/contentManagement';
+import { createContentAccountGroup, createContentLabel, createContentSavedView, getContentAccountGroups, getContentAccounts, getContentDashboard, getContentFilterOptions, getContentSavedViews, getContentSources, getContentSyncRuns, getContentVideo, getContentVideos, patchContentAccountGroup, patchContentVideo, saveContentSourceReadiness, type ContentAccountGroup, type ContentDashboard, type ContentDirectoryRow, type ContentFilterOptions, type ContentFreshness, type ContentSavedView, type ContentSourceConfigurationMode, type ContentSourceReadiness, type ContentSourceWithReadiness, type ContentSyncRun, type ContentVideoRow } from '../../api/services/contentManagement';
 import type { RouteDefinition } from '../../app/routes';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
 import { hasPermission } from '../../lib/permission';
@@ -199,6 +199,18 @@ const sourceStatusLabel = (status: ContentSourceWithReadiness['status']) => ({
   unconfigured: '未配置'
 }[status]);
 
+const sourceConfigurationGroups: Array<{ mode: ContentSourceConfigurationMode; label: string }> = [
+  { mode: 'standalone', label: '需要单独配置' },
+  { mode: 'included', label: '复用已有应用配置' },
+  { mode: 'manual', label: '无需平台配置' }
+];
+
+const sourceConfigurationBadgeStatus: Record<ContentSourceConfigurationMode, 'active' | 'pending' | 'disabled'> = {
+  standalone: 'pending',
+  included: 'pending',
+  manual: 'disabled'
+};
+
 function OfficialGuideLink({ emphasized = false, href, label }: { emphasized?: boolean; href: string; label: string }) {
   return <a aria-label={`${label}（新窗口打开）`} className={`content-sources__official-link${emphasized ? ' content-sources__official-link--primary ds-button ds-button--primary' : ''}`} href={href} rel="noopener noreferrer" target="_blank"><span>{label}</span><ExternalLink aria-hidden size={14} /></a>;
 }
@@ -239,10 +251,9 @@ function SourcesPage() {
   if (loading) return <LoadingState label="正在加载数据源状态" skeleton={{ rows: 5, variant: 'chart' }} />;
   if (error) return <ErrorState description={error} title="数据源状态无法加载" onRetry={reload} />;
   const visibleSources = sources.filter((source) => `${source.name} ${source.description}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+  const visibleSourceGroups = sourceConfigurationGroups.map((group) => ({ ...group, sources: visibleSources.filter((source) => source.configuration.mode === group.mode) })).filter((group) => group.sources.length > 0);
   const readiness = draft ?? selectedSource?.readiness;
-  const authorizationReason = selectedSource?.kind === 'manual'
-    ? '手工导入不会创建外部平台授权或同步记录；请按既定模板补录，并在导入结果中核对。'
-    : '自动授权与同步尚未开放；完成平台准备后，请等待系统提供下一步操作。';
+  const selectSource = (key: string) => { selectedKeyRef.current = key; setSelectedKey(key); };
   const saveManualProgress = async (progressKey: keyof ContentSourceReadiness['setupProgress'], completed: boolean) => {
     if (!selectedSource || !readiness || !canManageSync || saving || selectedSource.kind === 'manual') return;
     const sourceKey = selectedSource.kind;
@@ -268,25 +279,64 @@ function SourcesPage() {
     { key: 'summary', title: '说明', render: (row) => row.summary ?? '—' }
   ];
   if (!selectedSource || !readiness) return <EmptyState title="暂无可配置的数据源" description="数据源目录加载完成后将在这里显示。" />;
+  const configuration = selectedSource.configuration;
+  const setupOwner = configuration.setupOwnerKey ? sources.find((source) => source.kind === configuration.setupOwnerKey) ?? null : null;
+  const authorizationReason = configuration.mode === 'manual'
+    ? '手工导入不会创建外部平台授权或同步记录；请按既定模板补录，并在导入结果中核对。'
+    : configuration.mode === 'included'
+      ? `当前真实适配器尚未开放；完成${configuration.setupOwnerLabel ?? '上级连接'}配置，也不会自动把本能力标记为已接入。`
+      : '自动授权与同步尚未开放；完成平台准备后，请等待系统提供下一步操作。';
+  const scopeLabels = selectedSource.dataCoverage.scopes.map((scope) => scope.label).join('、');
+  const coverageSummary = configuration.mode === 'manual'
+    ? `正式导入会接收${scopeLabels || '全部已支持字段'}，无需选择数据范围。`
+    : configuration.mode === 'included'
+      ? `${scopeLabels || '全部已支持数据'}属于本能力范围；通过${configuration.setupOwnerLabel ?? '上级连接'}申请对应权限，不重复创建应用。`
+      : `${scopeLabels || '全部已支持数据'}会按本连接的实际获批权限一并申请，无需逐项选择。`;
   const firstIncompleteStep = selectedSource.setupGuide.steps.findIndex((step) => !step.progressKey || !readiness.setupProgress[step.progressKey]);
   const currentGuideStep = firstIncompleteStep >= 0 ? firstIncompleteStep : 0;
   const openGuideStep = expandedGuideStep === 'closed' ? -1 : expandedGuideStep ?? currentGuideStep;
-  const detailTitle = selectedSource.kind === 'manual' ? selectedSource.name : `连接${selectedSource.name}`;
+  const detailTitle = configuration.mode === 'manual' ? selectedSource.name : configuration.mode === 'included' ? `${selectedSource.name}能力` : `连接${selectedSource.name}`;
+  const detailDescription = configuration.mode === 'manual'
+    ? selectedSource.description
+    : configuration.mode === 'included'
+      ? `该能力复用${configuration.setupOwnerLabel ?? '已有'}应用配置，不重复创建开发者应用。`
+      : '这是需要单独配置的连接；平台应用、账号授权和真实验读均不能由其他连接代替。';
   return <div className="content-sources">
     <div className="content-sources__workspace">
       <aside className="content-sources__directory" aria-label="数据源目录">
         <SectionHeader title="数据源目录" />
         <Input aria-label="搜索数据源" leadingAdornment={<Search size={16} />} onChange={(event) => setQuery(event.target.value)} placeholder="搜索数据源" type="search" value={query} />
-        <SectionNav active={selectedSource.kind} ariaLabel="数据源目录" className="content-sources__source-nav ds-scrollarea" items={visibleSources.map((source) => ({ key: source.kind, label: source.name, meta: <StatusBadge status={sourceStatusLabel(source.status)} /> }))} onChange={(key) => { selectedKeyRef.current = key; setSelectedKey(key); }} />
+        <div className="content-sources__source-groups ds-scrollarea">
+          {visibleSourceGroups.map((group) => <section className="content-sources__source-group" key={group.mode}>
+            <h3>{group.label}</h3>
+            <SectionNav active={selectedSource.kind} ariaLabel={group.label} className="content-sources__source-nav" items={group.sources.map((source) => ({ key: source.kind, label: source.name, meta: <StatusBadge label={source.configuration.badgeLabel} size="sm" status={sourceConfigurationBadgeStatus[source.configuration.mode]} /> }))} onChange={selectSource} />
+          </section>)}
+        </div>
         {visibleSources.length === 0 ? <EmptyState title="没有匹配的数据源" description="调整搜索条件后重试。" /> : null}
       </aside>
       <section className="content-sources__detail" aria-labelledby="selected-source-title">
         <header className="content-sources__detail-header">
-          <div className="content-sources__source-title"><Database aria-hidden="true" size={24} /><div><h2 id="selected-source-title">{detailTitle}</h2><p>{selectedSource.kind === 'manual' ? selectedSource.description : '先按平台指引完成准备；连接功能开放后可继续授权。'}</p></div></div>
+          <div className="content-sources__source-title"><Database aria-hidden="true" size={24} /><div><h2 id="selected-source-title">{detailTitle}</h2><p>{detailDescription}</p></div></div>
           <div className="content-sources__source-status"><StatusBadge status={sourceStatusLabel(selectedSource.status)} /><Button leadingIcon={<RefreshCw size={15} />} onClick={reload} variant="secondary">刷新状态</Button></div>
         </header>
+        <section className="content-sources__configuration" aria-labelledby="selected-source-configuration-title">
+          <header>
+            <div><span>实际配置关系</span><h3 id="selected-source-configuration-title">{configuration.groupLabel}</h3></div>
+            <StatusBadge label={configuration.badgeLabel} status={sourceConfigurationBadgeStatus[configuration.mode]} />
+          </header>
+          <p>{configuration.summary}</p>
+          <div className="content-sources__configuration-grid">
+            {configuration.includedCapabilities.length ? <div><strong>该配置包含</strong><ul>{configuration.includedCapabilities.map((item) => <li key={item}>{item}</li>)}</ul></div> : null}
+            {configuration.sharedSetup.length ? <div><strong>复用已有应用配置</strong><ul>{configuration.sharedSetup.map((item) => <li key={item}>{item}</li>)}</ul></div> : null}
+            <div><strong>{configuration.mode === 'included' ? '仍需单独完成' : '实际需要完成'}</strong><ul>{configuration.additionalSetup.map((item) => <li key={item}>{item}</li>)}</ul></div>
+          </div>
+          <div className="content-sources__configuration-actions">
+            {configuration.mode === 'included' && setupOwner && setupOwner.kind !== selectedSource.kind ? <Button onClick={() => selectSource(setupOwner.kind)} variant="secondary">查看{configuration.setupOwnerLabel}配置</Button> : null}
+            {configuration.officialReference ? <OfficialGuideLink href={configuration.officialReference.url} label={`${configuration.officialReference.label}（核验于 ${configuration.officialReference.verifiedAt ?? '待确认'}）`} /> : null}
+          </div>
+        </section>
         <section className="content-sources__coverage" aria-label="默认数据范围">
-          <Database aria-hidden size={18} /><span>{selectedSource.kind === 'manual' ? '按导入模板接收全部字段，无需选择。' : '账号、视频、互动和粉丝等全部可用数据会一并申请，无需选择。'}</span>
+          <Database aria-hidden size={18} /><span>{coverageSummary}</span>
         </section>
         <section className="content-sources__guide" aria-label="平台接入指南">
           {selectedSource.setupGuide.steps.length ? <ol className="content-sources__guide-list">{selectedSource.setupGuide.steps.map((step, index) => {

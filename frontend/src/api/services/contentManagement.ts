@@ -24,6 +24,20 @@ export interface ContentSourceDataCoverage {
   mode: 'all_supported';
   scopes: Array<{ id: string; label: string; description: string }>;
 }
+export type ContentSourceConfigurationMode = 'standalone' | 'included' | 'manual';
+export interface ContentSourceConfiguration {
+  mode: ContentSourceConfigurationMode;
+  groupKey: string;
+  groupLabel: string;
+  setupOwnerKey: ContentSourceKind | null;
+  setupOwnerLabel: string | null;
+  badgeLabel: string;
+  summary: string;
+  includedCapabilities: string[];
+  sharedSetup: string[];
+  additionalSetup: string[];
+  officialReference: { label: string; url: string; verifiedAt: string | null } | null;
+}
 export type ContentSourceGuideInputKind = 'platform_input' | 'copy_to_cogentia' | 'secret_server_only';
 export interface ContentSourceGuideInput {
   label: string;
@@ -54,6 +68,7 @@ export interface ContentSourceSetupGuide {
 export interface ContentSourceWithReadiness extends ContentSource {
   readiness: ContentSourceReadiness;
   dataCoverage: ContentSourceDataCoverage;
+  configuration: ContentSourceConfiguration;
   setupGuide: ContentSourceSetupGuide;
 }
 export interface ContentSyncRun extends Record<string, unknown> { id: string; sourceKind: ContentSourceKind; status: string; startedAt: string; completedAt?: string | null; summary?: string; }
@@ -133,6 +148,26 @@ function normalizeDataCoverage(value: unknown): ContentSourceDataCoverage {
   const row = object(value);
   return { mode: 'all_supported', scopes: array(row.scopes).map((item) => { const scope = object(item); return { id: stringValue(scope.id), label: stringValue(scope.label), description: stringValue(scope.description) }; }).filter((scope) => Boolean(scope.id && scope.label)) };
 }
+function normalizeSourceConfiguration(value: unknown, sourceKind: ContentSourceKind, sourceName: string): ContentSourceConfiguration {
+  const row = object(value);
+  const rawMode = stringValue(row.mode);
+  const mode: ContentSourceConfigurationMode = rawMode === 'included' || rawMode === 'manual' ? rawMode : 'standalone';
+  const officialReference = object(row.officialReference);
+  const officialUrl = stringValue(officialReference.url);
+  return {
+    mode,
+    groupKey: stringValue(row.groupKey) || `${mode}:${sourceKind}`,
+    groupLabel: stringValue(row.groupLabel) || sourceName || '独立数据源',
+    setupOwnerKey: stringValue(row.setupOwnerKey) || (mode === 'standalone' ? sourceKind : null),
+    setupOwnerLabel: stringValue(row.setupOwnerLabel) || (mode === 'standalone' ? sourceName : null),
+    badgeLabel: stringValue(row.badgeLabel) || (mode === 'included' ? '复用已有应用' : mode === 'manual' ? '无需平台配置' : '单独配置'),
+    summary: stringValue(row.summary) || '当前未提供经过验证的跨来源配置复用关系；请按独立数据源处理。',
+    includedCapabilities: labels(row.includedCapabilities),
+    sharedSetup: labels(row.sharedSetup),
+    additionalSetup: labels(row.additionalSetup),
+    officialReference: officialUrl ? { label: stringValue(officialReference.label) || '查看官方说明', url: officialUrl, verifiedAt: stringValue(officialReference.verifiedAt) || null } : null
+  };
+}
 function normalizeSetupGuide(value: unknown): ContentSourceSetupGuide {
   const row = object(value);
   const progressKeys = new Set<keyof ContentSourceReadiness['setupProgress']>(['developerIdentityVerified', 'applicationCreated', 'callbackConfigured', 'permissionsRequested']);
@@ -155,7 +190,30 @@ function normalizeSetupGuide(value: unknown): ContentSourceSetupGuide {
     }).filter((step) => Boolean(step.key && step.title))
   };
 }
-export async function getContentSources() { const response = await apiGet<unknown>('/content/sources'); return normalizeResponse(response, (value) => array(value).map((item): ContentSourceWithReadiness => { const row = object(item); const rawStatus = stringValue(row.status); const status: ContentSource['status'] = rawStatus === 'available' ? 'available' : rawStatus === 'connected' ? 'connected' : rawStatus === 'pending_verification' ? 'pending_verification' : rawStatus === 'error' ? 'error' : 'unconfigured'; const latestAt = stringValue(row.freshnessAt) || null; return { kind: stringValue(row.key ?? row.kind), name: stringValue(row.label ?? row.name), status, description: stringValue(row.capability ?? row.description), latestAt, freshness: status === 'connected' || status === 'available' ? derivedFreshness(latestAt) : { latestAt, status: 'unavailable' }, coverage: coverageText(row.coverage) || stringValue(row.capability), readiness: row.readiness ? normalizeSourceReadiness(row.readiness) : defaultReadiness(), dataCoverage: normalizeDataCoverage(row.dataCoverage), setupGuide: normalizeSetupGuide(row.setupGuide) }; })); }
+export async function getContentSources() {
+  const response = await apiGet<unknown>('/content/sources');
+  return normalizeResponse(response, (value) => array(value).map((item): ContentSourceWithReadiness => {
+    const row = object(item);
+    const kind = stringValue(row.key ?? row.kind);
+    const name = stringValue(row.label ?? row.name);
+    const rawStatus = stringValue(row.status);
+    const status: ContentSource['status'] = rawStatus === 'available' ? 'available' : rawStatus === 'connected' ? 'connected' : rawStatus === 'pending_verification' ? 'pending_verification' : rawStatus === 'error' ? 'error' : 'unconfigured';
+    const latestAt = stringValue(row.freshnessAt) || null;
+    return {
+      kind,
+      name,
+      status,
+      description: stringValue(row.capability ?? row.description),
+      latestAt,
+      freshness: status === 'connected' || status === 'available' ? derivedFreshness(latestAt) : { latestAt, status: 'unavailable' },
+      coverage: coverageText(row.coverage) || stringValue(row.capability),
+      readiness: row.readiness ? normalizeSourceReadiness(row.readiness) : defaultReadiness(),
+      dataCoverage: normalizeDataCoverage(row.dataCoverage),
+      configuration: normalizeSourceConfiguration(row.configuration, kind, name),
+      setupGuide: normalizeSetupGuide(row.setupGuide)
+    };
+  }));
+}
 export async function saveContentSourceReadiness(sourceKey: string, readiness: ContentSourceReadiness) {
   const body = { setupProgress: readiness.setupProgress };
   const response = await apiPost<unknown>(`/content/sources/${encodeURIComponent(sourceKey)}/readiness`, body);

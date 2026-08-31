@@ -47,6 +47,100 @@ const contentSourceScopeDefinitions = {
 } as const satisfies Record<(typeof contentSources)[number]['key'], readonly { id: string; label: string; description: string }[]>;
 
 type ContentSourceKey = keyof typeof contentSourceScopeDefinitions;
+type ContentSourceConfiguration = {
+  mode: 'standalone' | 'included' | 'manual';
+  groupKey: string;
+  groupLabel: string;
+  setupOwnerKey: ContentSourceKey | null;
+  setupOwnerLabel: string | null;
+  badgeLabel: string;
+  summary: string;
+  includedCapabilities: string[];
+  sharedSetup: string[];
+  additionalSetup: string[];
+  officialReference: { label: string; url: string; verifiedAt: string } | null;
+};
+
+const contentSourceConfigurations: Record<ContentSourceKey, ContentSourceConfiguration> = {
+  douyin_open: {
+    mode: 'standalone',
+    groupKey: 'douyin_content_application',
+    groupLabel: '抖音内容移动／网站应用',
+    setupOwnerKey: 'douyin_open',
+    setupOwnerLabel: '抖音开放平台',
+    badgeLabel: '单独配置',
+    summary: '需要单独准备抖音开放平台移动／网站应用，并由每个内容账号完成授权；该应用不能代替巨量、抖店或小程序应用。',
+    includedCapabilities: ['自营账号资料', '自营视频与互动数据', '粉丝数据（以平台审批为准）'],
+    sharedSetup: [],
+    additionalSetup: ['创建移动／网站应用', '申请内容数据只读权限', '逐个内容账号授权并完成真实验读'],
+    officialReference: { label: '抖音开放平台视频数据能力', url: 'https://developer.open-douyin.com/capacity-center-page/capacity-detail/7180522194714230845', verifiedAt: '2026-08-31' }
+  },
+  oceanengine: {
+    mode: 'standalone',
+    groupKey: 'oceanengine_application',
+    groupLabel: '巨量商业开放平台',
+    setupOwnerKey: 'oceanengine',
+    setupOwnerLabel: '巨量商业开放平台',
+    badgeLabel: '单独配置',
+    summary: '巨量商业开放平台统一承载巨量营销、千川等投放能力，但它仍是独立连接，不能复用抖音内容账号或抖店授权。',
+    includedCapabilities: ['巨量营销投放数据', '千川投放与归因数据'],
+    sharedSetup: [],
+    additionalSetup: ['创建商业开放平台应用', '申请所需报表只读能力', '逐个投放账户授权并完成真实验读'],
+    officialReference: { label: '巨量商业开放平台', url: 'https://open.oceanengine.com/', verifiedAt: '2026-08-31' }
+  },
+  douyin_shop: {
+    mode: 'standalone',
+    groupKey: 'douyin_shop_application',
+    groupLabel: '抖店开放平台应用',
+    setupOwnerKey: 'douyin_shop',
+    setupOwnerLabel: '抖店',
+    badgeLabel: '单独配置',
+    summary: '需要单独配置抖店开放平台应用并逐店授权；同一应用可承载订单、商品以及获批的精选联盟 API 能力。',
+    includedCapabilities: ['商品与支付订单归因', '精选联盟 API 能力（需额外权限与授权）'],
+    sharedSetup: [],
+    additionalSetup: ['创建抖店开放平台应用', '申请订单、商品及所需精选联盟权限包', '逐店授权并完成真实验读'],
+    officialReference: { label: '抖店开放平台应用接入', url: 'https://op.jinritemai.com/docs/api/140', verifiedAt: '2026-08-31' }
+  },
+  selected_alliance: {
+    mode: 'included',
+    groupKey: 'douyin_shop_application',
+    groupLabel: '抖店开放平台内的精选联盟能力',
+    setupOwnerKey: 'douyin_shop',
+    setupOwnerLabel: '抖店',
+    badgeLabel: '复用抖店应用',
+    summary: '无需再创建一套开发者应用；复用抖店开放平台应用，但仍需申请精选联盟权限包，并按接口要求完成达人、抖客、机构或团长授权。',
+    includedCapabilities: [],
+    sharedSetup: ['抖店开放平台应用', '应用 App Key 与服务端签名配置', '应用级安全与回调配置'],
+    additionalSetup: ['申请对应精选联盟 API 权限包', '完成接口要求的达人／抖客等授权', '对联盟订单与结算数据完成真实验读和对账'],
+    officialReference: { label: '抖店开放平台精选联盟 API', url: 'https://op.jinritemai.com/docs/api-docs/61', verifiedAt: '2026-08-31' }
+  },
+  douyin_miniprogram: {
+    mode: 'standalone',
+    groupKey: 'douyin_miniprogram_application',
+    groupLabel: '抖音小程序应用',
+    setupOwnerKey: 'douyin_miniprogram',
+    setupOwnerLabel: '抖音小程序推广',
+    badgeLabel: '小程序单独配置',
+    summary: '虽然同属抖音开放平台，但推广计划依赖目标小程序应用和 appid，不能继承当前内容移动／网站应用的完成状态。',
+    includedCapabilities: ['小程序推广任务', '达人投稿视频', '任务归因与结算数据'],
+    sharedSetup: [],
+    additionalSetup: ['准备并上线目标抖音小程序', '开通达人推广挂载并入驻小程序推广计划', '使用小程序应用凭证验读任务与投稿视频数据'],
+    officialReference: { label: '抖音小程序推广计划', url: 'https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/open-capacity/business/advertiser/popularize', verifiedAt: '2026-08-31' }
+  },
+  manual: {
+    mode: 'manual',
+    groupKey: 'manual_import',
+    groupLabel: '手工录入／导入',
+    setupOwnerKey: null,
+    setupOwnerLabel: null,
+    badgeLabel: '无需平台配置',
+    summary: '不需要开发者应用或外部账号授权；只有完成正式导入并通过校验后，手工来源才会显示为可用。',
+    includedCapabilities: [],
+    sharedSetup: [],
+    additionalSetup: ['使用正式导入模板', '核对来源、字段和导入结果'],
+    officialReference: null
+  }
+};
 const setupProgressKeys = [
   'developerIdentityVerified',
   'applicationCreated',
@@ -564,6 +658,7 @@ export async function listContentSources(database: StagingDatabase) {
     const successfulManualRun = source.key === 'manual' && (run?.status === 'completed' || run?.status === 'success');
     return {
       ...source,
+      configuration: contentSourceConfigurations[source.key],
       dataCoverage: { mode: 'all_supported' as const, scopes: contentSourceScopeDefinitions[source.key] },
       setupGuide: contentSourceSetupGuides[source.key],
       status: successfulManualRun ? 'available' : 'not_configured',
