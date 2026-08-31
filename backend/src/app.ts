@@ -76,7 +76,7 @@ import { ExternalGoodsSalesError, getExternalGoodsSales } from './workflows/inte
 import { ExternalContentError, getExternalContentMetrics, getExternalContentSources, getExternalContentVideos } from './workflows/integrations/externalContent.js';
 import { consistentExternalRead, ExternalReadContractError, paginateExternalRows, parseExternalSearch } from './workflows/integrations/externalReadContract.js';
 import { AiAnalysisError, runBusinessAnalysis } from './workflows/ai/businessAnalysis.js';
-import { ContentManagementError, createContentAccountGroup, createContentLabel, createContentPromotionScene, createContentSavedView, getContentDashboard, getContentVideo, getGroupAnalysis, listContentAccountGroups, listContentAccounts, listContentLabels, listContentOptions, listContentPromotionScenes, listContentSavedViews, listContentSources, listContentSyncRuns, listContentVideos, saveContentSourceReadiness, updateContentAccountGroup, updateContentVideo } from './workflows/contentManagement.js';
+import { ContentManagementError, createContentAccountGroup, createContentLabel, createContentPromotionScene, createContentSavedView, getContentDashboard, getContentVideo, getGroupAnalysis, listContentAccountGroups, listContentAccounts, listContentLabels, listContentOptions, listContentPromotionScenes, listContentSavedViews, listContentSources, listContentSyncRuns, listContentVideos, saveContentSourceApplication, saveContentSourceReadiness, updateContentAccountGroup, updateContentVideo } from './workflows/contentManagement.js';
 interface CreateAppOptions {
     repositories?: RepositoryBundle;
     database?: StagingDatabase;
@@ -2293,7 +2293,21 @@ export async function createApp(options: CreateAppOptions = {}) {
     });
     app.get('/api/content/sources', requirePermission('content.view'), async (_request, response) => {
         const database = requireDatabase(initialized.database, response); if (!database) return;
-        sendData(response, await listContentSources(database));
+        sendData(response, await listContentSources(database, hasApiPermission(response, 'integration.credentials.manage')));
+    });
+    app.post('/api/content/sources/:sourceKey/application', requirePermission('content.sync.manage'), requirePermission('integration.credentials.manage'), async (request, response) => {
+        if (!requireIntegrationWriteApi(response, integrationWritesEnabled)) return;
+        const database = requireDatabase(initialized.database, response); if (!database) return;
+        try {
+            const result = await saveContentSourceApplication(
+                database,
+                request.params.sourceKey,
+                request.body,
+                integrationCredentialsKey,
+                { operator: operatorName(response), request: requestAuditPayload(request) }
+            );
+            sendData(response, result);
+        } catch (error) { if (!sendContentError(error, response)) throw error; }
     });
     app.post('/api/content/sources/:sourceKey/readiness', requirePermission('content.sync.manage'), async (request, response) => {
         const database = requireDatabase(initialized.database, response); if (!database) return;

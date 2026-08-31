@@ -10,7 +10,7 @@ export const COSTS_READ_SCOPE = 'costs.read';
 export const GOODS_READ_SCOPE = 'goods.read';
 export const CONTENT_READ_SCOPE = 'content.read';
 export const CONTENT_METRICS_READ_SCOPE = 'content.metrics.read';
-export const EXTERNAL_API_CONTRACT_VERSION = '2026-08-30.1';
+export const EXTERNAL_API_CONTRACT_VERSION = '2026-08-31.1';
 export const EXTERNAL_API_DISCOVERY_PATH = '/api/external/v1/capabilities';
 
 export type IntegrationApiKeyScopeDefinition = {
@@ -67,6 +67,19 @@ export function externalApiCapabilities() {
         requiredQuery: ['dateFrom', 'dateTo', 'granularity'],
         optionalQuery: ['dataRevision'],
         warehouseScope: '指定日期内所有仓库；coverage.warehouses 返回纳入统计的仓库及已配置金额小计。',
+        coverageContract: {
+          statusMeasures: 'full_month_coverage_evidence',
+          observedOnlyMeans: 'source_rows_observed_without_full_month_coverage_evidence',
+          observedOnlyDoesNotProve: [
+            'observed_rows_excluded_from_aggregation',
+            'source_rows_missing',
+            'actual_amount_is_higher',
+            'actual_amount_is_lower',
+            'supplemental_import_required'
+          ],
+          aggregationRule: 'coverage_status_does_not_change_aggregation',
+          unresolvedAmountRule: 'sales_amount_uses_resolved_contributions_and_reports_unresolved_rows'
+        },
         maximumInclusiveDays: 366,
         longerRangeAction: '拆成日期连续且互不重叠、每段不超过 366 天的查询，再按 periodStart 合并。',
         pagination: { required: false, completeResponse: true }
@@ -152,7 +165,7 @@ export function externalApiCapabilities() {
     answerRules: [
       '金额字段以分为单位，展示人民币时除以 100。',
       '用户询问 Cogentia 销售总额、月度趋势或已导入源报表的统计时，直接调用 sales-metrics；即使用户说出“销售数据库”、报表名或 Excel 名，也不要搜索飞书文档、知识库或源 Excel，不要索要文件 token。只有用户明确要求核验尚未导入的源文件时，才说明现有 API 不读取原文件。',
-      'sales-metrics 汇总指定日期内所有启用仓库；回答前读取 coverage、amountCompleteness、sourceCompleteness，并逐仓核对 coveredMonths、observedMonths 与 expectedMonths。observed_only 只证明观察到数据，不证明全月完整；任何 partial、缺月或 amountMissingRows/amountConflictRows 非零时必须说明数据不完整，不得把已配置金额当完整总额。',
+      'sales-metrics 汇总指定日期内所有启用仓库；回答前读取 coverage、coverage.aggregation、amountCompleteness、sourceCompleteness，并逐仓核对 coveredMonths、observedMonths 与 expectedMonths。覆盖状态只衡量整月覆盖证据，本身不会改变 summary 或 trend 的汇总范围；observed_only 表示已观察到来源行但没有整月覆盖证据，应表述为“整月覆盖尚未验证”。不得据此断言已观察行未纳入汇总、原文件漏录、金额一定更高或更低、或者必须补录；必须先核验原文件或导入记录范围。销售金额只累计已解析且无冲突的贡献，amountMissingRows/amountConflictRows 非零时必须单独说明未解析金额行。',
       '任何带 pagination 的接口都必须从 page=1 开始，并在 pagination.hasMore=true 时继续请求 nextPage；只有 hasMore=false 后才能回答完整列表、总数或全量排名。',
       '分页或长区间分段必须把首个响应的 meta.dataRevision 原样带到后续请求；收到 409 或 revision 不一致时，从第一页或第一段重新读取，禁止混合不同版本。',
       '日期范围超过接口上限时，拆成日期连续且不重叠的区间；合并后校验各段边界无缺口、无重复，并校验趋势金额之和等于汇总金额。',

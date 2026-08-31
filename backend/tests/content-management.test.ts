@@ -18,10 +18,14 @@ describe('内容管理 API', () => {
     for (const dir of dirs.splice(0)) rmSync(dir, { force: true, recursive: true });
   });
 
-  async function appForTest() {
+  async function appForTest(integrationWritesEnabled = true) {
     const dir = mkdtempSync(join(tmpdir(), 'cogentia-content-management-'));
     dirs.push(dir);
-    const app = await createApp({ databaseUrl: await testDatabaseUrl(join(dir, 'content.sqlite')) });
+    const app = await createApp({
+      databaseUrl: await testDatabaseUrl(join(dir, 'content.sqlite')),
+      integrationWritesEnabled,
+      integrationCredentialsKey: Buffer.alloc(32, 31)
+    });
     await seedDefaultTestUsers(app.locals.stagingDatabase);
     await seedContent(app.locals.stagingDatabase);
     apps.push(app);
@@ -253,9 +257,9 @@ describe('内容管理 API', () => {
       setupProgress: { developerIdentityVerified: false, applicationCreated: false, callbackConfigured: false, permissionsRequested: false },
       updatedAt: null
     });
-    expect(oceanengine).toMatchObject({ configuration: { mode: 'standalone', groupKey: 'oceanengine_application', includedCapabilities: expect.arrayContaining(['千川投放与归因数据']) } });
+    expect(oceanengine).toMatchObject({ configuration: { mode: 'standalone', groupKey: 'oceanengine_application', includedCapabilities: [] } });
     expect(oceanengine.setupGuide).toMatchObject({ status: 'unavailable', steps: [expect.objectContaining({ blocker: expect.any(String), completionMode: 'adapter' })] });
-    expect(douyinShop).toMatchObject({ configuration: { mode: 'standalone', groupKey: 'douyin_shop_application', includedCapabilities: expect.arrayContaining(['精选联盟 API 能力（需额外权限与授权）']) } });
+    expect(douyinShop).toMatchObject({ configuration: { mode: 'standalone', groupKey: 'douyin_shop_application', includedCapabilities: expect.arrayContaining(['精选联盟达人分销与结算（需额外权限与授权）']) } });
     expect(selectedAlliance).toMatchObject({ configuration: {
       mode: 'included',
       groupKey: 'douyin_shop_application',
@@ -266,7 +270,7 @@ describe('内容管理 API', () => {
     } });
     expect(miniProgram).toMatchObject({ configuration: { mode: 'standalone', groupKey: 'douyin_miniprogram_application', badgeLabel: '小程序单独配置' } });
     expect(manual).toMatchObject({ configuration: { mode: 'manual', setupOwnerKey: null, badgeLabel: '无需平台配置', officialReference: null } });
-    expect(JSON.stringify(saved.body.data)).not.toMatch(/secret|token/i);
+    expect(JSON.stringify(saved.body.data)).not.toMatch(/secret-must-not-be-accepted|access_token/i);
     expect(JSON.stringify(sources.body.data)).not.toContain('secret-must-not-be-accepted');
     const legacy = await app.locals.stagingDatabase!.database.prepare(`SELECT selected_scopes_json AS "selectedScopes", checklist_json AS checklist, setup_progress_json AS "setupProgress"
       FROM content_source_readiness WHERE source_key=?`).get('douyin_open') as { selectedScopes: string; checklist: string; setupProgress: string };
@@ -278,6 +282,200 @@ describe('内容管理 API', () => {
     const auditData = JSON.parse(audit.data) as Record<string, unknown>;
     expect(auditData).toMatchObject({ coverageMode: 'all_supported', completedSetupStepCount: 2, completedSetupStepKeys: ['developerIdentityVerified', 'applicationCreated'] });
     expect(JSON.stringify(auditData)).not.toMatch(/setupProgress|callbackConfigured|permissionsRequested|secret|token/i);
+  });
+
+  it('stores application material encrypted without presenting an external source as connected', async () => {
+    const app = await appForTest();
+    const admin = await token(app, 'junyu', 'Admin123321');
+    const contentReader = await token(app, 'content-read', 'NoMetrics123!');
+    await app.locals.stagingDatabase!.database.prepare(
+      "UPDATE users SET data_json = jsonb_set(data_json, '{passwordResetRequired}', 'false'::jsonb) WHERE id = ?"
+    ).run('U-ECM-01');
+    const ecommerceManager = await token(app, 'chenjunquan', 'Demo123!');
+    const firstSecret = 'douyin-content-secret-never-return';
+    const application = {
+      displayName: '抖音内容数据应用',
+      fields: { clientKey: 'douyin-content-client-key', clientSecret: firstSecret }
+    };
+
+    const initialSources = await request(app).get('/api/content/sources').set('Authorization', `Bearer ${admin}`).expect(200);
+    const initialDouyin = initialSources.body.data.find((source: { key: string }) => source.key === 'douyin_open');
+    const initialOceanengine = initialSources.body.data.find((source: { key: string }) => source.key === 'oceanengine');
+    const initialShop = initialSources.body.data.find((source: { key: string }) => source.key === 'douyin_shop');
+    const initialAlliance = initialSources.body.data.find((source: { key: string }) => source.key === 'selected_alliance');
+    const initialMiniProgram = initialSources.body.data.find((source: { key: string }) => source.key === 'douyin_miniprogram');
+    const initialManual = initialSources.body.data.find((source: { key: string }) => source.key === 'manual');
+    expect(initialDouyin.applicationSetup).toMatchObject({
+      configurable: true,
+      ownerSourceKey: 'douyin_open',
+      applicationLabel: '抖音开放平台内容应用',
+      credentialFields: [
+        { key: 'clientKey', label: 'Client Key', secret: false },
+        { key: 'clientSecret', label: 'Client Secret', secret: true }
+      ],
+      saved: null,
+      authorizationAvailable: false
+    });
+    expect(initialOceanengine.applicationSetup.credentialFields).toEqual([
+      { key: 'appId', label: 'APP ID', secret: false },
+      { key: 'appSecret', label: 'Secret', secret: true }
+    ]);
+    expect(initialShop.applicationSetup.credentialFields).toEqual([
+      { key: 'appKey', label: 'App Key', secret: false },
+      { key: 'appSecret', label: 'App Secret', secret: true }
+    ]);
+    expect(initialAlliance.applicationSetup).toMatchObject({
+      configurable: false,
+      ownerSourceKey: 'douyin_shop',
+      applicationLabel: '抖店开放平台应用',
+      credentialFields: [
+        { key: 'appKey', label: 'App Key', secret: false },
+        { key: 'appSecret', label: 'App Secret', secret: true }
+      ],
+      saved: null,
+      authorizationAvailable: false
+    });
+    expect(initialMiniProgram.applicationSetup.credentialFields).toEqual([
+      { key: 'appId', label: 'AppID', secret: false },
+      { key: 'appSecret', label: 'AppSecret', secret: true }
+    ]);
+    expect(initialManual.applicationSetup).toMatchObject({ configurable: false, ownerSourceKey: null, credentialFields: [], saved: null, authorizationAvailable: false });
+
+    await request(app)
+      .post('/api/content/sources/douyin_open/application')
+      .set('Authorization', `Bearer ${ecommerceManager}`)
+      .send(application)
+      .expect(403);
+
+    const saved = await request(app)
+      .post('/api/content/sources/douyin_open/application')
+      .set('Authorization', `Bearer ${admin}`)
+      .send(application)
+      .expect(200);
+    expect(saved.body.data).toMatchObject({
+      sourceKey: 'douyin_open',
+      saved: {
+        displayName: '抖音内容数据应用',
+        publicIdentifier: 'douyin-content-client-key',
+        credentialConfigured: true,
+        updatedAt: expect.any(String)
+      },
+      authorizationAvailable: false
+    });
+    expect(JSON.stringify(saved.body)).not.toContain(firstSecret);
+    expect(JSON.stringify(saved.body)).not.toContain('clientSecret');
+
+    const sourceAfterSave = (await request(app).get('/api/content/sources').set('Authorization', `Bearer ${admin}`).expect(200)).body.data
+      .find((source: { key: string }) => source.key === 'douyin_open');
+    expect(sourceAfterSave).toMatchObject({
+      status: 'not_configured',
+      integration: 'unconfigured',
+      applicationSetup: {
+        saved: {
+          displayName: '抖音内容数据应用',
+          publicIdentifier: 'douyin-content-client-key',
+          credentialConfigured: true
+        },
+        authorizationAvailable: false
+      }
+    });
+    const readerSource = (await request(app).get('/api/content/sources').set('Authorization', `Bearer ${contentReader}`).expect(200)).body.data
+      .find((source: { key: string }) => source.key === 'douyin_open');
+    expect(readerSource.applicationSetup).toMatchObject({ credentialConfigured: true, saved: null });
+    expect(JSON.stringify(readerSource.applicationSetup)).not.toContain('douyin-content-client-key');
+    expect(JSON.stringify(readerSource.applicationSetup)).not.toContain('抖音内容数据应用');
+    const stored = await app.locals.stagingDatabase!.database.prepare(
+      "SELECT encrypted_payload AS payload FROM content_source_application_credentials WHERE source_key = ? AND status = 'active'"
+    ).get('douyin_open') as { payload: string };
+    expect(stored.payload).not.toContain(firstSecret);
+    expect(stored.payload).not.toContain('douyin-content-client-key');
+    const audit = await app.locals.stagingDatabase!.database.prepare(
+      "SELECT data_json AS data FROM audit_logs WHERE action = ? ORDER BY at DESC LIMIT 1"
+    ).get('content.source-application.saved') as { data: string };
+    expect(audit.data).not.toContain(firstSecret);
+    expect(audit.data).not.toContain('douyin-content-client-key');
+
+    await request(app)
+      .post('/api/content/sources/not-a-source/application')
+      .set('Authorization', `Bearer ${admin}`)
+      .send(application)
+      .expect(404);
+    await request(app)
+      .post('/api/content/sources/selected_alliance/application')
+      .set('Authorization', `Bearer ${admin}`)
+      .send(application)
+      .expect(409);
+    await request(app)
+      .post('/api/content/sources/manual/application')
+      .set('Authorization', `Bearer ${admin}`)
+      .send(application)
+      .expect(409);
+    const rejected = await request(app)
+      .post('/api/content/sources/douyin_open/application')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ ...application, accessToken: 'must-not-be-stored' })
+      .expect(422);
+    expect(JSON.stringify(rejected.body)).not.toContain('must-not-be-stored');
+
+    await request(app)
+      .post('/api/content/sources/douyin_open/application')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ displayName: '抖音内容数据应用（更新）', fields: { clientKey: 'douyin-content-client-key-v2', clientSecret: 'replacement-secret-never-return' } })
+      .expect(200);
+    const credentialStatuses = await app.locals.stagingDatabase!.database.prepare(
+      "SELECT status, COUNT(*)::integer AS count FROM content_source_application_credentials WHERE source_key = ? GROUP BY status ORDER BY status"
+    ).all('douyin_open') as Array<{ status: string; count: number }>;
+    expect(credentialStatuses).toEqual([{ status: 'active', count: 1 }, { status: 'superseded', count: 1 }]);
+  });
+
+  it('rolls back application credentials when audit logging fails and serializes concurrent replacements', async () => {
+    const app = await appForTest();
+    const admin = await token(app, 'junyu', 'Admin123321');
+    const database = app.locals.stagingDatabase as StagingDatabase;
+    await database.query(`CREATE OR REPLACE FUNCTION reject_content_application_audit() RETURNS trigger AS $$
+      BEGIN
+        IF NEW.action = 'content.source-application.saved' THEN
+          RAISE EXCEPTION 'forced content application audit failure';
+        END IF;
+        RETURN NEW;
+      END;
+    $$ LANGUAGE plpgsql`);
+    await database.query(`CREATE TRIGGER reject_content_application_audit_trigger
+      BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION reject_content_application_audit()`);
+
+    await request(app)
+      .post('/api/content/sources/douyin_open/application')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ displayName: '应回滚的应用', fields: { clientKey: 'rollback-client-key', clientSecret: 'rollback-client-secret' } })
+      .expect(500);
+    expect((await database.query<{ count: number }>(
+      "SELECT COUNT(*)::integer AS count FROM content_source_applications WHERE source_key = 'douyin_open'"
+    )).rows[0]?.count).toBe(0);
+    expect((await database.query<{ count: number }>(
+      "SELECT COUNT(*)::integer AS count FROM content_source_application_credentials WHERE source_key = 'douyin_open'"
+    )).rows[0]?.count).toBe(0);
+
+    await database.query('DROP TRIGGER reject_content_application_audit_trigger ON audit_logs');
+    await database.query('DROP FUNCTION reject_content_application_audit()');
+    await Promise.all([
+      request(app).post('/api/content/sources/douyin_open/application').set('Authorization', `Bearer ${admin}`)
+        .send({ displayName: '并发应用甲', fields: { clientKey: 'concurrent-client-key-a', clientSecret: 'concurrent-client-secret-a' } }).expect(200),
+      request(app).post('/api/content/sources/douyin_open/application').set('Authorization', `Bearer ${admin}`)
+        .send({ displayName: '并发应用乙', fields: { clientKey: 'concurrent-client-key-b', clientSecret: 'concurrent-client-secret-b' } }).expect(200)
+    ]);
+    const statuses = (await database.query<{ status: string; count: number }>(`SELECT status, COUNT(*)::integer AS count
+      FROM content_source_application_credentials WHERE source_key = 'douyin_open' GROUP BY status ORDER BY status`)).rows;
+    expect(statuses).toEqual([{ status: 'active', count: 1 }, { status: 'superseded', count: 1 }]);
+  });
+
+  it('keeps content application writes unavailable when integration writes are disabled', async () => {
+    const app = await appForTest(false);
+    const admin = await token(app, 'junyu', 'Admin123321');
+    await request(app)
+      .post('/api/content/sources/douyin_open/application')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ displayName: '不应写入的应用', fields: { clientKey: 'client-key', clientSecret: 'client-secret' } })
+      .expect(404);
   });
 
   it('uses one effective source per metric field and does not double-count same-day source rows', async () => {

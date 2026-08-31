@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearApiGetCache, configureApiClient } from '../client';
-import { createContentSavedView, getContentAccounts, getContentDashboard, getContentSavedViews, getContentSources, getContentVideo, saveContentSourceReadiness } from './contentManagement';
+import { createContentSavedView, getContentAccounts, getContentDashboard, getContentSavedViews, getContentSources, getContentVideo, saveContentSourceApplication, saveContentSourceReadiness } from './contentManagement';
 
 const originalFetch = globalThis.fetch;
 
@@ -178,6 +178,48 @@ describe('content management API adapter', () => {
       status: 'unconfigured',
       configuration: { mode: 'included', setupOwnerKey: 'douyin_shop', sharedSetup: ['抖店开放平台应用'], additionalSetup: ['申请精选联盟权限包'] }
     });
+  });
+
+  it('fails closed when application setup is absent or incomplete, and recognizes a sanitized saved application without an id', async () => {
+    globalThis.fetch = vi.fn(async () => jsonResponse([
+      { key: 'douyin_open', label: '抖音开放平台', status: 'not_configured', capability: '账号数据' },
+      {
+        key: 'douyin_shop', label: '抖店', status: 'not_configured', capability: '订单数据',
+        applicationSetup: {
+          configurable: true,
+          applicationLabel: '抖店开放平台应用',
+          credentialConfigured: true,
+          credentialFields: [
+            { key: 'appKey', label: 'App Key', required: true },
+            { key: 'appSecret', label: 'App Secret', secret: true, required: true }
+          ],
+          saved: { displayName: '生产抖店应用', publicIdentifier: 'app-key-public', credentialConfigured: true, updatedAt: '2026-08-31T10:00:00.000Z' }
+        }
+      }
+    ])) as typeof fetch;
+
+    const result = await getContentSources();
+
+    expect(result.data[0]?.applicationSetup).toMatchObject({ configurable: false, ownerSourceKey: null, credentialConfigured: false, saved: null, authorizationAvailable: false });
+    expect(result.data[1]?.applicationSetup).toMatchObject({
+      configurable: true,
+      ownerSourceKey: 'douyin_shop',
+      credentialConfigured: true,
+      credentialFields: [expect.objectContaining({ key: 'appKey', secret: false }), expect.objectContaining({ key: 'appSecret', secret: true })],
+      saved: { displayName: '生产抖店应用', publicIdentifier: 'app-key-public', credentialConfigured: true, updatedAt: '2026-08-31T10:00:00.000Z' },
+      authorizationAvailable: false
+    });
+    expect(JSON.stringify(result.data[1]?.applicationSetup.saved)).not.toContain('appSecret');
+  });
+
+  it('posts application credentials only to the source-scoped application endpoint', async () => {
+    globalThis.fetch = vi.fn(async () => jsonResponse({ sourceKey: 'douyin_open', saved: { displayName: '内容应用', publicIdentifier: 'client-key', credentialConfigured: true } })) as typeof fetch;
+
+    await saveContentSourceApplication('douyin_open', { displayName: '内容应用', fields: { clientKey: 'client-key', clientSecret: 'synthetic-secret' } });
+
+    const request = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0]?.[1] as RequestInit;
+    expect(globalThis.fetch).toHaveBeenCalledWith('http://content.test/api/content/sources/douyin_open/application', expect.objectContaining({ method: 'POST' }));
+    expect(JSON.parse(String(request.body))).toEqual({ displayName: '内容应用', fields: { clientKey: 'client-key', clientSecret: 'synthetic-secret' } });
   });
 
   it('saves source readiness through the scoped POST endpoint', async () => {

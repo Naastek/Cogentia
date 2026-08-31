@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { insertAuditLog } from '../audit/requestAuditContext.js';
 import { queryOne, queryRows, type PostgresExecutor, type StagingDatabase } from '../db/connection.js';
+import { encryptCredentialPayload } from './integrations/credentialVault.js';
 
 export class ContentManagementError extends Error {
   constructor(public readonly status: number, public readonly code: string, message: string) { super(message); }
@@ -47,6 +49,18 @@ const contentSourceScopeDefinitions = {
 } as const satisfies Record<(typeof contentSources)[number]['key'], readonly { id: string; label: string; description: string }[]>;
 
 type ContentSourceKey = keyof typeof contentSourceScopeDefinitions;
+type ContentSourceCredentialField = {
+  key: string;
+  label: string;
+  secret: boolean;
+};
+type ContentSourceApplicationProfile = {
+  configurable: boolean;
+  ownerSourceKey: ContentSourceKey | null;
+  applicationLabel: string;
+  credentialFields: ContentSourceCredentialField[];
+  publicIdentifierKey: string | null;
+};
 type ContentSourceConfiguration = {
   mode: 'standalone' | 'included' | 'manual';
   groupKey: string;
@@ -61,6 +75,66 @@ type ContentSourceConfiguration = {
   officialReference: { label: string; url: string; verifiedAt: string } | null;
 };
 
+const contentSourceApplicationProfiles: Record<ContentSourceKey, ContentSourceApplicationProfile> = {
+  douyin_open: {
+    configurable: true,
+    ownerSourceKey: 'douyin_open',
+    applicationLabel: '抖音开放平台内容应用',
+    credentialFields: [
+      { key: 'clientKey', label: 'Client Key', secret: false },
+      { key: 'clientSecret', label: 'Client Secret', secret: true }
+    ],
+    publicIdentifierKey: 'clientKey'
+  },
+  oceanengine: {
+    configurable: true,
+    ownerSourceKey: 'oceanengine',
+    applicationLabel: '巨量商业开放平台应用',
+    credentialFields: [
+      { key: 'appId', label: 'APP ID', secret: false },
+      { key: 'appSecret', label: 'Secret', secret: true }
+    ],
+    publicIdentifierKey: 'appId'
+  },
+  douyin_shop: {
+    configurable: true,
+    ownerSourceKey: 'douyin_shop',
+    applicationLabel: '抖店开放平台应用',
+    credentialFields: [
+      { key: 'appKey', label: 'App Key', secret: false },
+      { key: 'appSecret', label: 'App Secret', secret: true }
+    ],
+    publicIdentifierKey: 'appKey'
+  },
+  selected_alliance: {
+    configurable: false,
+    ownerSourceKey: 'douyin_shop',
+    applicationLabel: '抖店开放平台应用',
+    credentialFields: [
+      { key: 'appKey', label: 'App Key', secret: false },
+      { key: 'appSecret', label: 'App Secret', secret: true }
+    ],
+    publicIdentifierKey: 'appKey'
+  },
+  douyin_miniprogram: {
+    configurable: true,
+    ownerSourceKey: 'douyin_miniprogram',
+    applicationLabel: '抖音小程序应用',
+    credentialFields: [
+      { key: 'appId', label: 'AppID', secret: false },
+      { key: 'appSecret', label: 'AppSecret', secret: true }
+    ],
+    publicIdentifierKey: 'appId'
+  },
+  manual: {
+    configurable: false,
+    ownerSourceKey: null,
+    applicationLabel: '无需应用配置',
+    credentialFields: [],
+    publicIdentifierKey: null
+  }
+};
+
 const contentSourceConfigurations: Record<ContentSourceKey, ContentSourceConfiguration> = {
   douyin_open: {
     mode: 'standalone',
@@ -70,7 +144,7 @@ const contentSourceConfigurations: Record<ContentSourceKey, ContentSourceConfigu
     setupOwnerLabel: '抖音开放平台',
     badgeLabel: '单独配置',
     summary: '需要单独准备抖音开放平台移动／网站应用，并由每个内容账号完成授权；该应用不能代替巨量、抖店或小程序应用。',
-    includedCapabilities: ['自营账号资料', '自营视频与互动数据', '粉丝数据（以平台审批为准）'],
+    includedCapabilities: [],
     sharedSetup: [],
     additionalSetup: ['创建移动／网站应用', '申请内容数据只读权限', '逐个内容账号授权并完成真实验读'],
     officialReference: { label: '抖音开放平台视频数据能力', url: 'https://developer.open-douyin.com/capacity-center-page/capacity-detail/7180522194714230845', verifiedAt: '2026-08-31' }
@@ -83,7 +157,7 @@ const contentSourceConfigurations: Record<ContentSourceKey, ContentSourceConfigu
     setupOwnerLabel: '巨量商业开放平台',
     badgeLabel: '单独配置',
     summary: '巨量商业开放平台统一承载巨量营销、千川等投放能力，但它仍是独立连接，不能复用抖音内容账号或抖店授权。',
-    includedCapabilities: ['巨量营销投放数据', '千川投放与归因数据'],
+    includedCapabilities: [],
     sharedSetup: [],
     additionalSetup: ['创建商业开放平台应用', '申请所需报表只读能力', '逐个投放账户授权并完成真实验读'],
     officialReference: { label: '巨量商业开放平台', url: 'https://open.oceanengine.com/', verifiedAt: '2026-08-31' }
@@ -95,8 +169,8 @@ const contentSourceConfigurations: Record<ContentSourceKey, ContentSourceConfigu
     setupOwnerKey: 'douyin_shop',
     setupOwnerLabel: '抖店',
     badgeLabel: '单独配置',
-    summary: '需要单独配置抖店开放平台应用并逐店授权；同一应用可承载订单、商品以及获批的精选联盟 API 能力。',
-    includedCapabilities: ['商品与支付订单归因', '精选联盟 API 能力（需额外权限与授权）'],
+    summary: '需要单独配置抖店开放平台应用并逐店授权；同一应用可承载商品、订单以及获批的精选联盟达人分销与结算数据。',
+    includedCapabilities: ['精选联盟达人分销与结算（需额外权限与授权）'],
     sharedSetup: [],
     additionalSetup: ['创建抖店开放平台应用', '申请订单、商品及所需精选联盟权限包', '逐店授权并完成真实验读'],
     officialReference: { label: '抖店开放平台应用接入', url: 'https://op.jinritemai.com/docs/api/140', verifiedAt: '2026-08-31' }
@@ -122,7 +196,7 @@ const contentSourceConfigurations: Record<ContentSourceKey, ContentSourceConfigu
     setupOwnerLabel: '抖音小程序推广',
     badgeLabel: '小程序单独配置',
     summary: '虽然同属抖音开放平台，但推广计划依赖目标小程序应用和 appid，不能继承当前内容移动／网站应用的完成状态。',
-    includedCapabilities: ['小程序推广任务', '达人投稿视频', '任务归因与结算数据'],
+    includedCapabilities: [],
     sharedSetup: [],
     additionalSetup: ['准备并上线目标抖音小程序', '开通达人推广挂载并入驻小程序推广计划', '使用小程序应用凭证验读任务与投稿视频数据'],
     officialReference: { label: '抖音小程序推广计划', url: 'https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/open-capacity/business/advertiser/popularize', verifiedAt: '2026-08-31' }
@@ -162,6 +236,161 @@ const emptySetupProgress = (): Record<SetupProgressKey, boolean> => ({
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+type ContentSourceApplicationRow = {
+  sourceKey: string;
+  displayName: string;
+  publicIdentifier: string;
+  credentialConfigured: boolean;
+  updatedAt: string;
+};
+
+function sourceApplicationSetup(sourceKey: ContentSourceKey, applications: Map<string, ContentSourceApplicationRow>, canViewCredentialMetadata: boolean) {
+  const profile = contentSourceApplicationProfiles[sourceKey];
+  const application = profile.ownerSourceKey ? applications.get(profile.ownerSourceKey) : undefined;
+  return {
+    configurable: profile.configurable,
+    ownerSourceKey: profile.ownerSourceKey,
+    applicationLabel: profile.applicationLabel,
+    credentialFields: profile.credentialFields.map((field) => ({ ...field })),
+    credentialConfigured: application?.credentialConfigured === true,
+    saved: application && canViewCredentialMetadata
+      ? {
+          displayName: application.displayName,
+          publicIdentifier: application.publicIdentifier,
+          credentialConfigured: application.credentialConfigured,
+          updatedAt: application.updatedAt
+        }
+      : null,
+    // Application credentials are only preparation. Authorization starts when
+    // a future server-side OAuth/adapter implementation is available.
+    authorizationAvailable: false
+  };
+}
+
+async function listContentSourceApplications(database: StagingDatabase) {
+  const rows = await queryRows<ContentSourceApplicationRow>(database, `SELECT
+      application.source_key AS "sourceKey",
+      application.display_name AS "displayName",
+      application.public_identifier AS "publicIdentifier",
+      application.updated_at AS "updatedAt",
+      EXISTS(
+        SELECT 1 FROM content_source_application_credentials AS credential
+        WHERE credential.source_key = application.source_key
+          AND credential.credential_kind = 'application'
+          AND credential.status = 'active'
+      ) AS "credentialConfigured"
+    FROM content_source_applications AS application`);
+  return new Map(rows.map((row) => [row.sourceKey, row]));
+}
+
+function contentSourceApplicationProfile(sourceKey: ContentSourceKey) {
+  const profile = contentSourceApplicationProfiles[sourceKey];
+  if (!profile.configurable || profile.ownerSourceKey !== sourceKey || !profile.publicIdentifierKey) {
+    throw new ContentManagementError(
+      409,
+      'CONTENT_SOURCE_APPLICATION_NOT_CONFIGURABLE',
+      sourceKey === 'selected_alliance'
+        ? '精选联盟复用抖店应用，请在抖店数据源保存应用资料。'
+        : '该数据源不需要单独保存平台应用资料。'
+    );
+  }
+  return profile;
+}
+
+function validateContentSourceApplicationInput(sourceKey: ContentSourceKey, input: unknown) {
+  const profile = contentSourceApplicationProfile(sourceKey);
+  const publicIdentifierKey = profile.publicIdentifierKey;
+  if (!publicIdentifierKey) {
+    throw new ContentManagementError(409, 'CONTENT_SOURCE_APPLICATION_NOT_CONFIGURABLE', '该数据源不需要单独保存平台应用资料。');
+  }
+  if (!isPlainRecord(input)) {
+    throw new ContentManagementError(422, 'CONTENT_SOURCE_APPLICATION_INVALID', '应用资料格式不正确。');
+  }
+  let serialized = '';
+  try { serialized = JSON.stringify(input); } catch { /* rejected below */ }
+  if (!serialized || Buffer.byteLength(serialized, 'utf8') > 8 * 1024) {
+    throw new ContentManagementError(422, 'CONTENT_SOURCE_APPLICATION_TOO_LARGE', '应用资料不能超过 8 KB。');
+  }
+  const topLevelKeys = Object.keys(input).sort();
+  if (topLevelKeys.join(',') !== 'displayName,fields') {
+    throw new ContentManagementError(422, 'CONTENT_SOURCE_APPLICATION_INVALID', '应用资料只能包含名称和当前平台要求的凭证字段。');
+  }
+  const displayName = typeof input.displayName === 'string' ? input.displayName.trim() : '';
+  if (displayName.length < 2 || displayName.length > 80) {
+    throw new ContentManagementError(422, 'CONTENT_SOURCE_APPLICATION_NAME_INVALID', '应用名称长度必须为 2 到 80 个字符。');
+  }
+  if (!isPlainRecord(input.fields)) {
+    throw new ContentManagementError(422, 'CONTENT_SOURCE_APPLICATION_FIELDS_INVALID', '请填写完整的平台应用资料。');
+  }
+  const expectedKeys = profile.credentialFields.map((field) => field.key).sort();
+  const submittedKeys = Object.keys(input.fields).sort();
+  if (submittedKeys.length !== expectedKeys.length || submittedKeys.some((key, index) => key !== expectedKeys[index])) {
+    throw new ContentManagementError(422, 'CONTENT_SOURCE_APPLICATION_FIELDS_INVALID', '应用资料字段不属于当前数据源。');
+  }
+  const fields: Record<string, string> = {};
+  for (const field of profile.credentialFields) {
+    const value = input.fields[field.key];
+    if (typeof value !== 'string' || value.trim().length < 2 || value.length > 512) {
+      throw new ContentManagementError(422, 'CONTENT_SOURCE_APPLICATION_FIELDS_INVALID', '平台应用资料格式无效。');
+    }
+    fields[field.key] = value.trim();
+  }
+  return { profile, displayName, fields, publicIdentifier: fields[publicIdentifierKey] };
+}
+
+export async function saveContentSourceApplication(
+  database: StagingDatabase,
+  sourceKeyInput: unknown,
+  input: unknown,
+  encryptionKey: Uint8Array,
+  audit: { operator: string; request: Record<string, unknown> }
+) {
+  const sourceKey = contentSourceKey(sourceKeyInput);
+  const { profile, displayName, fields, publicIdentifier } = validateContentSourceApplicationInput(sourceKey, input);
+  const encrypted = encryptCredentialPayload(fields, encryptionKey, `content-source:${sourceKey}`);
+  const now = new Date().toISOString();
+  await database.transaction(async (transaction) => {
+    await transaction.query(
+      `INSERT INTO content_source_applications(source_key, display_name, public_identifier, created_at, updated_at)
+       VALUES($1, $2, $3, $4, $4)
+       ON CONFLICT(source_key) DO UPDATE
+       SET display_name = EXCLUDED.display_name,
+           public_identifier = EXCLUDED.public_identifier,
+           updated_at = EXCLUDED.updated_at`,
+      [sourceKey, displayName, publicIdentifier, now]
+    );
+    await transaction.query(
+      `UPDATE content_source_application_credentials
+       SET status = 'superseded', updated_at = $1
+       WHERE source_key = $2 AND credential_kind = 'application' AND status = 'active'`,
+      [now, sourceKey]
+    );
+    await transaction.query(
+      `INSERT INTO content_source_application_credentials
+       (id, source_key, credential_kind, encrypted_payload, key_version, status, created_at, updated_at)
+       VALUES($1, $2, 'application', $3, $4, 'active', $5, $5)`,
+      [`CONTENT-CRED-${randomUUID()}`, sourceKey, encrypted.encryptedPayload, encrypted.keyVersion, now]
+    );
+    await insertAuditLog(database, audit.operator, 'content.source-application.saved', sourceKey, {
+      ...audit.request,
+      sourceKey,
+      applicationLabel: profile.applicationLabel,
+      credentialConfigured: true
+    });
+  });
+  return {
+    sourceKey,
+    saved: {
+      displayName,
+      publicIdentifier,
+      credentialConfigured: true,
+      updatedAt: now
+    },
+    authorizationAvailable: false,
+    applicationLabel: profile.applicationLabel
+  };
 }
 
 function parseStoredReadiness(row: Record<string, unknown> | undefined): ContentSourceReadiness {
@@ -646,10 +875,11 @@ export async function createContentPromotionScene(database: StagingDatabase, inp
   catch { throw new ContentManagementError(409, 'CONTENT_SCENE_DUPLICATE', '该推广场景已存在。'); }
   return { id, name };
 }
-export async function listContentSources(database: StagingDatabase) {
-  const [runs, readinessRows] = await Promise.all([
+export async function listContentSources(database: StagingDatabase, canViewCredentialMetadata = false) {
+  const [runs, readinessRows, applications] = await Promise.all([
     queryRows<Record<string, unknown>>(database, `SELECT DISTINCT ON (source_key) source_key AS "sourceKey", status, started_at AS "startedAt", finished_at AS "finishedAt", freshness_at AS "freshnessAt", coverage_status AS coverage FROM content_sync_runs ORDER BY source_key, started_at DESC`),
-    queryRows<Record<string, unknown>>(database, `SELECT source_key AS "sourceKey", setup_progress_json AS "setupProgress", updated_at AS "updatedAt" FROM content_source_readiness`)
+    queryRows<Record<string, unknown>>(database, `SELECT source_key AS "sourceKey", setup_progress_json AS "setupProgress", updated_at AS "updatedAt" FROM content_source_readiness`),
+    listContentSourceApplications(database)
   ]);
   const runBySource = new Map(runs.map((run) => [String(run.sourceKey), run]));
   const readinessBySource = new Map(readinessRows.map((row) => [String(row.sourceKey), parseStoredReadiness(row)]));
@@ -659,6 +889,7 @@ export async function listContentSources(database: StagingDatabase) {
     return {
       ...source,
       configuration: contentSourceConfigurations[source.key],
+      applicationSetup: sourceApplicationSetup(source.key, applications, canViewCredentialMetadata),
       dataCoverage: { mode: 'all_supported' as const, scopes: contentSourceScopeDefinitions[source.key] },
       setupGuide: contentSourceSetupGuides[source.key],
       status: successfulManualRun ? 'available' : 'not_configured',

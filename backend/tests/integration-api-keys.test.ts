@@ -307,6 +307,18 @@ describe('integration API keys and external sales metrics', () => {
       completeness: 'complete',
       sourceCompleteness: 'complete',
       warehouseCount: 1,
+      aggregation: {
+        coverageStatusEffect: 'does_not_change_aggregation',
+        outboundQuantity: {
+          input: 'confirmed_warehouse_outbound',
+          coverageStatusEffect: 'none'
+        },
+        salesAmount: {
+          input: 'resolved_active_imported_amount_contributions',
+          coverageStatusEffect: 'none',
+          unresolvedSourceRowCounts: { missingAmount: 0, identityConflict: 0 }
+        }
+      },
       warehouses: [expect.objectContaining({
         id: 'WH-EXT',
         sourceDataStatus: 'covered',
@@ -325,6 +337,18 @@ describe('integration API keys and external sales metrics', () => {
     expect(unverified.body.data.coverage).toMatchObject({
       completeness: 'partial',
       sourceCompleteness: 'partial',
+      aggregation: {
+        coverageStatusEffect: 'does_not_change_aggregation',
+        outboundQuantity: {
+          input: 'confirmed_warehouse_outbound',
+          coverageStatusEffect: 'none'
+        },
+        salesAmount: {
+          input: 'resolved_active_imported_amount_contributions',
+          coverageStatusEffect: 'none',
+          unresolvedSourceRowCounts: { missingAmount: 0, identityConflict: 0 }
+        }
+      },
       warehouses: [expect.objectContaining({
         id: 'WH-EXT',
         sourceDataStatus: 'observed_only',
@@ -332,6 +356,8 @@ describe('integration API keys and external sales metrics', () => {
         observedMonths: ['2026-08']
       })]
     });
+    expect(unverified.body.data.summary).toEqual(complete.body.data.summary);
+    expect(unverified.body.data.trend).toEqual(complete.body.data.trend);
   });
 
   it('aggregates every warehouse and month to the source-sheet SUMIFS totals', async () => {
@@ -433,7 +459,7 @@ describe('integration API keys and external sales metrics', () => {
 
     const inventory = await request(app).get('/api/external/v1/inventory?warehouseId=WH-EXT')
       .set('X-API-Key', secret).expect(200);
-    expect(inventory.body.meta.apiContract).toEqual({ version: '2026-08-30.1', discoveryPath: '/api/external/v1/capabilities' });
+    expect(inventory.body.meta.apiContract).toEqual({ version: '2026-08-31.1', discoveryPath: '/api/external/v1/capabilities' });
     expect(inventory.body.data.summary).toMatchObject({
       rowCount: 3,
       totalQuantity: 9,
@@ -590,12 +616,53 @@ describe('integration API keys and external sales metrics', () => {
         salesAmountStatus: 'not_configured', salesAmountMessage: '没有配置'
       }]
     });
+    const missingMetrics = await request(app)
+      .get('/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-03&granularity=day')
+      .set('X-API-Key', secret)
+      .expect(200);
+    expect(missingMetrics.body.data.coverage).toMatchObject({
+      amountCompleteness: 'partial',
+      aggregation: {
+        coverageStatusEffect: 'does_not_change_aggregation',
+        salesAmount: {
+          input: 'resolved_active_imported_amount_contributions',
+          coverageStatusEffect: 'none',
+          unresolvedSourceRowCounts: { missingAmount: 1, identityConflict: 0 }
+        }
+      }
+    });
+    expect(missingMetrics.body.data.summary).toMatchObject({
+      salesAmountCents: 42_500,
+      amountMissingRows: 1,
+      amountConflictRows: 0
+    });
+    expect(missingMetrics.body.data.trend).toEqual([
+      expect.objectContaining({ periodStart: '2026-08-01', salesAmountCents: 24_000 }),
+      expect.objectContaining({ periodStart: '2026-08-02', salesAmountCents: 18_500 }),
+      expect.objectContaining({ periodStart: '2026-08-03', salesAmountCents: 0 })
+    ]);
     expect(JSON.stringify({ inventory: inventory.body, goodsSales: byGoods.body })).not.toContain('SECRET-ORDER');
 
     const capabilities = await request(app).get('/api/external/v1/capabilities').set('X-API-Key', secret).expect(200);
     expect(capabilities.body.data).toMatchObject({
-      contractVersion: '2026-08-30.1',
+      contractVersion: '2026-08-31.1',
       endpoints: expect.arrayContaining([
+        expect.objectContaining({
+          path: '/api/external/v1/sales-metrics',
+          coverageContract: {
+            statusMeasures: 'full_month_coverage_evidence',
+            observedOnlyMeans: 'source_rows_observed_without_full_month_coverage_evidence',
+            observedOnlyDoesNotProve: [
+              'observed_rows_excluded_from_aggregation',
+              'source_rows_missing',
+              'actual_amount_is_higher',
+              'actual_amount_is_lower',
+              'supplemental_import_required'
+            ],
+            aggregationRule: 'coverage_status_does_not_change_aggregation',
+            unresolvedAmountRule: 'sales_amount_uses_resolved_contributions_and_reports_unresolved_rows'
+          }
+        }),
         expect.objectContaining({ path: '/api/external/v1/inventory', requiredScope: 'inventory.read' }),
         expect.objectContaining({
           path: '/api/external/v1/goods-sales',
@@ -625,6 +692,9 @@ describe('integration API keys and external sales metrics', () => {
         expect.stringContaining('不要搜索飞书文档'),
         expect.stringContaining('所有启用仓库'),
         expect.stringContaining('observed_only'),
+        expect.stringContaining('不得据此断言'),
+        expect.stringContaining('已观察行未纳入汇总'),
+        expect.stringContaining('金额一定更高或更低'),
         expect.stringContaining('pagination.hasMore'),
         expect.stringContaining('连续且不重叠'),
         expect.stringContaining('不得按公司整体渠道结构'),
@@ -663,6 +733,26 @@ describe('integration API keys and external sales metrics', () => {
       .set('X-API-Key', secret).expect(200);
     expect(mixed.body.data.dataQuality).toMatchObject({ amountMissingRows: 0, amountConflictRows: 3 });
     expect(mixed.body.data.rows).toEqual([expect.objectContaining({ id: 'SU-EXT', netSalesCents: null })]);
+
+    const mixedMetrics = await request(app)
+      .get('/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-03&granularity=day')
+      .set('X-API-Key', secret)
+      .expect(200);
+    expect(mixedMetrics.body.data.summary).toMatchObject({
+      salesAmountCents: 12_000,
+      amountMissingRows: 0,
+      amountConflictRows: 3
+    });
+    expect(mixedMetrics.body.data.coverage.aggregation.salesAmount).toEqual({
+      input: 'resolved_active_imported_amount_contributions',
+      coverageStatusEffect: 'none',
+      unresolvedSourceRowCounts: { missingAmount: 0, identityConflict: 3 }
+    });
+    expect(mixedMetrics.body.data.trend).toEqual([
+      expect.objectContaining({ periodStart: '2026-08-01', salesAmountCents: 12_000 }),
+      expect.objectContaining({ periodStart: '2026-08-02', salesAmountCents: 0 }),
+      expect.objectContaining({ periodStart: '2026-08-03', salesAmountCents: 0 })
+    ]);
 
     await db.database.prepare("UPDATE warehouse_outbound_import_batches SET status = 'reconciling' WHERE id = 'OBI-EXT'").run();
     await request(app)
@@ -705,12 +795,12 @@ describe('integration API keys and external sales metrics', () => {
     expect(JSON.stringify(users.body)).not.toMatch(/loginAccount|email|permissions|passwordHash|tokenVersion/);
     const usersPage = await request(app).get('/api/external/v1/users?page=1&pageSize=1')
       .set('X-API-Key', secret)
-      .set('X-Cogentia-Contract-Version', '2026-08-30.1')
+      .set('X-Cogentia-Contract-Version', '2026-08-31.1')
       .expect(200);
     expect(usersPage.headers['cache-control']).toBe('no-store');
     expect(usersPage.body.data.pagination).toMatchObject({ page: 1, pageSize: 1, returned: 1, hasMore: true, nextPage: 2 });
     expect(usersPage.body.meta).toMatchObject({
-      apiContract: { version: '2026-08-30.1', discoveryPath: '/api/external/v1/capabilities' },
+      apiContract: { version: '2026-08-31.1', discoveryPath: '/api/external/v1/capabilities' },
       dataRevision: expect.stringMatching(/^v1\.[A-Za-z0-9_-]{32,64}$/),
       generatedAt: expect.any(String)
     });
@@ -718,7 +808,7 @@ describe('integration API keys and external sales metrics', () => {
     await db.database.prepare("INSERT INTO warehouses (id, name, status, data_json) VALUES ('WH-REVISION-CHANGE', '版本变化仓', 'active', '{}')").run();
     await request(app).get(`/api/external/v1/users?page=2&pageSize=1&dataRevision=${encodeURIComponent(firstRevision)}`)
       .set('X-API-Key', secret)
-      .set('X-Cogentia-Contract-Version', '2026-08-30.1')
+      .set('X-Cogentia-Contract-Version', '2026-08-31.1')
       .expect(409)
       .expect((response) => expect(response.body.error.code).toBe('EXTERNAL_DATA_REVISION_CHANGED'));
     const products = await request(app).get('/api/external/v1/products').set('X-API-Key', secret).expect(200);

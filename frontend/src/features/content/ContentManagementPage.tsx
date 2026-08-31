@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { BookmarkPlus, ChevronRight, Database, ExternalLink, RefreshCw, Search, Video } from 'lucide-react';
-import { Button, Checkbox, DataTable, DatePicker, DateText, DetailDrawer, EChart, EmptyState, ErrorState, FeedbackNotice, Input, LoadingState, MoneyText, MultiSelect, NoPermissionState, PageHeader, QuantityText, RatioText, SectionHeader, SectionNav, Select, StatusBadge } from '@ds';
+import { useCallback, useEffect, useState } from 'react';
+import { BookmarkPlus, CheckCircle2, ChevronRight, Database, ExternalLink, KeyRound, Link2, RefreshCw, ShieldCheck, Video } from 'lucide-react';
+import { Button, DataTable, DatePicker, DateText, DetailDrawer, EChart, EmptyState, ErrorState, FeedbackNotice, FormField, Input, LoadingState, MoneyText, MultiSelect, NoPermissionState, PageHeader, QuantityText, RatioText, SectionHeader, SectionNav, Select, StatusBadge } from '@ds';
 import type { Column, DateRangeValue, SortState } from '@ds';
 import { getApiErrorMessage } from '../../api/errorGuidance';
-import { createContentAccountGroup, createContentLabel, createContentSavedView, getContentAccountGroups, getContentAccounts, getContentDashboard, getContentFilterOptions, getContentSavedViews, getContentSources, getContentSyncRuns, getContentVideo, getContentVideos, patchContentAccountGroup, patchContentVideo, saveContentSourceReadiness, type ContentAccountGroup, type ContentDashboard, type ContentDirectoryRow, type ContentFilterOptions, type ContentFreshness, type ContentSavedView, type ContentSourceConfigurationMode, type ContentSourceReadiness, type ContentSourceWithReadiness, type ContentSyncRun, type ContentVideoRow } from '../../api/services/contentManagement';
+import { createContentAccountGroup, createContentLabel, createContentSavedView, getContentAccountGroups, getContentAccounts, getContentDashboard, getContentFilterOptions, getContentSavedViews, getContentSources, getContentSyncRuns, getContentVideo, getContentVideos, patchContentAccountGroup, patchContentVideo, saveContentSourceApplication, type ContentAccountGroup, type ContentDashboard, type ContentDirectoryRow, type ContentFilterOptions, type ContentFreshness, type ContentSavedView, type ContentSourceWithReadiness, type ContentSyncRun, type ContentVideoRow } from '../../api/services/contentManagement';
 import type { RouteDefinition } from '../../app/routes';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
 import { hasPermission } from '../../lib/permission';
@@ -199,171 +199,166 @@ const sourceStatusLabel = (status: ContentSourceWithReadiness['status']) => ({
   unconfigured: '未配置'
 }[status]);
 
-const sourceConfigurationGroups: Array<{ mode: ContentSourceConfigurationMode; label: string }> = [
-  { mode: 'standalone', label: '需要单独配置' },
-  { mode: 'included', label: '复用已有应用配置' },
-  { mode: 'manual', label: '无需平台配置' }
-];
+function OfficialGuideLink({ href, label }: { href: string; label: string }) {
+  return <a aria-label={`${label}（新窗口打开）`} className="content-sources__official-link" href={href} rel="noopener noreferrer" target="_blank"><span>{label}</span><ExternalLink aria-hidden size={14} /></a>;
+}
 
-const sourceConfigurationBadgeStatus: Record<ContentSourceConfigurationMode, 'active' | 'pending' | 'disabled'> = {
-  standalone: 'pending',
-  included: 'pending',
-  manual: 'disabled'
+const connectionTargetLabel: Record<string, string> = {
+  douyin_open: '抖音账号',
+  oceanengine: '投放账户',
+  douyin_shop: '抖店店铺',
+  douyin_miniprogram: '抖音小程序'
 };
 
-function OfficialGuideLink({ emphasized = false, href, label }: { emphasized?: boolean; href: string; label: string }) {
-  return <a aria-label={`${label}（新窗口打开）`} className={`content-sources__official-link${emphasized ? ' content-sources__official-link--primary ds-button ds-button--primary' : ''}`} href={href} rel="noopener noreferrer" target="_blank"><span>{label}</span><ExternalLink aria-hidden size={14} /></a>;
-}
+const isDirectPlatformSource = (source: ContentSourceWithReadiness) =>
+  source.configuration.mode === 'standalone'
+  && source.applicationSetup.configurable
+  && source.applicationSetup.ownerSourceKey === source.kind;
 
 function SourcesPage() {
   const [sources, setSources] = useState<ContentSourceWithReadiness[]>([]);
   const [runs, setRuns] = useState<ContentSyncRun[]>([]);
   const [selectedKey, setSelectedKey] = useState('');
-  const selectedKeyRef = useRef('');
-  const [query, setQuery] = useState('');
-  const [draft, setDraft] = useState<ContentSourceReadiness | null>(null);
-  const [expandedGuideStep, setExpandedGuideStep] = useState<number | 'closed' | null>(null);
+  const [displayName, setDisplayName] = useState('');
+  const [credentialValues, setCredentialValues] = useState<Record<string, string>>({});
+  const [editingApplication, setEditingApplication] = useState(true);
+  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
+  const [savingSourceKeys, setSavingSourceKeys] = useState<Set<string>>(() => new Set());
   const [error, setError] = useState<string | null>(null);
-  const canManageSync = hasPermission('content.sync.manage');
-  const reload = useCallback(() => {
+  const canManageApplication = hasPermission('content.sync.manage') && hasPermission('integration.credentials.manage');
+  const reload = useCallback(async () => {
     setLoading(true);
     setError(null);
-    void Promise.all([getContentSources(), getContentSyncRuns()])
-      .then(([sourceResult, runResult]) => {
-        setSources(sourceResult.data);
-        setRuns(runResult.data);
-        setSelectedKey((current) => {
-          const next = sourceResult.data.some((source) => source.kind === current) ? current : (sourceResult.data[0]?.kind ?? '');
-          selectedKeyRef.current = next;
-          return next;
-        });
-      })
-      .catch((cause) => setError(getApiErrorMessage(cause)))
-      .finally(() => setLoading(false));
-  }, []);
-  useEffect(() => { reload(); }, [reload]);
-  useEffect(() => { selectedKeyRef.current = selectedKey; }, [selectedKey]);
-  const selectedSource = sources.find((source) => source.kind === selectedKey) ?? null;
-  useEffect(() => { setDraft(selectedSource?.readiness ?? null); }, [selectedSource]);
-  useEffect(() => { setExpandedGuideStep(null); }, [selectedSource?.kind]);
-  if (loading) return <LoadingState label="正在加载数据源状态" skeleton={{ rows: 5, variant: 'chart' }} />;
-  if (error) return <ErrorState description={error} title="数据源状态无法加载" onRetry={reload} />;
-  const visibleSources = sources.filter((source) => `${source.name} ${source.description}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
-  const visibleSourceGroups = sourceConfigurationGroups.map((group) => ({ ...group, sources: visibleSources.filter((source) => source.configuration.mode === group.mode) })).filter((group) => group.sources.length > 0);
-  const readiness = draft ?? selectedSource?.readiness;
-  const selectSource = (key: string) => { selectedKeyRef.current = key; setSelectedKey(key); };
-  const saveManualProgress = async (progressKey: keyof ContentSourceReadiness['setupProgress'], completed: boolean) => {
-    if (!selectedSource || !readiness || !canManageSync || saving || selectedSource.kind === 'manual') return;
-    const sourceKey = selectedSource.kind;
-    const nextReadiness: ContentSourceReadiness = { ...readiness, setupProgress: { ...readiness.setupProgress, [progressKey]: completed } };
-    setDraft(nextReadiness);
-    setSaving(true);
-    const operation = beginAppOperation('正在保存完成进度', { dedupeKey: `content-source-readiness:${selectedSource.kind}` });
     try {
-      const result = await saveContentSourceReadiness(sourceKey, nextReadiness);
-      setSources((current) => current.map((source) => source.kind === sourceKey ? { ...source, readiness: result.data } : source));
-      if (selectedKeyRef.current === sourceKey) setDraft(result.data);
-      operation.update({ message: '已记录这一步完成。', tone: 'success' });
+      const [sourceResult, runResult] = await Promise.all([getContentSources(), getContentSyncRuns()]);
+      const connectableSources = sourceResult.data.filter(isDirectPlatformSource);
+      setSources(sourceResult.data);
+      setRuns(runResult.data);
+      setSelectedKey((current) => connectableSources.some((source) => source.kind === current) ? current : (connectableSources[0]?.kind ?? ''));
     } catch (cause) {
-      if (selectedKeyRef.current === sourceKey) setDraft(readiness);
-      operation.dismiss();
-      notifyApiError(cause, getApiErrorMessage(cause, '完成进度暂时未保存，请重试。'), { dedupeKey: `content-source-readiness-error:${sourceKey}` });
-    } finally { setSaving(false); }
+      setError(getApiErrorMessage(cause));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  useEffect(() => { void reload(); }, [reload]);
+  const platformSources = sources.filter(isDirectPlatformSource);
+  const selectedSource = platformSources.find((source) => source.kind === selectedKey) ?? null;
+  useEffect(() => {
+    if (!selectedSource) return;
+    const saved = selectedSource.applicationSetup.saved;
+    const values = Object.fromEntries(selectedSource.applicationSetup.credentialFields.map((field) => [
+      field.key,
+      !field.secret && saved?.publicIdentifier ? saved.publicIdentifier : ''
+    ]));
+    setDisplayName(saved?.displayName || `${selectedSource.name}应用`);
+    setCredentialValues(values);
+    setEditingApplication(!saved);
+  }, [selectedSource]);
+  const setSourceFormError = (sourceKey: string, message: string | null) => {
+    setFormErrors((current) => {
+      if (message) return { ...current, [sourceKey]: message };
+      if (!(sourceKey in current)) return current;
+      const next = { ...current };
+      delete next[sourceKey];
+      return next;
+    });
   };
+  const saveApplication = async () => {
+    if (!selectedSource || !canManageApplication || savingSourceKeys.has(selectedSource.kind)) return;
+    const requiredMissing = selectedSource.applicationSetup.credentialFields.find((field) => field.required && !credentialValues[field.key]?.trim());
+    if (!displayName.trim()) {
+      setSourceFormError(selectedSource.kind, '请输入应用名称。');
+      return;
+    }
+    if (requiredMissing) {
+      setSourceFormError(selectedSource.kind, `请输入${requiredMissing.label}。`);
+      return;
+    }
+    const sourceKey = selectedSource.kind;
+    setSavingSourceKeys((current) => new Set(current).add(sourceKey));
+    setSourceFormError(sourceKey, null);
+    const operation = beginAppOperation('正在保存应用资料', { dedupeKey: `content-source-application:${sourceKey}` });
+    try {
+      await saveContentSourceApplication(sourceKey, { displayName: displayName.trim(), fields: credentialValues });
+      operation.update({ message: '应用资料已安全保存。', tone: 'success' });
+      await reload();
+    } catch (cause) {
+      operation.dismiss();
+      const message = getApiErrorMessage(cause, '应用资料暂时无法保存，请重试。');
+      setSourceFormError(sourceKey, message);
+      notifyApiError(cause, message, { dedupeKey: `content-source-application-error:${sourceKey}` });
+    } finally {
+      setSavingSourceKeys((current) => {
+        const next = new Set(current);
+        next.delete(sourceKey);
+        return next;
+      });
+    }
+  };
+  if (loading) return <LoadingState label="正在加载平台连接" skeleton={{ rows: 4, variant: 'chart' }} />;
+  if (error) return <ErrorState description={error} title="平台连接无法加载" onRetry={() => void reload()} />;
+  if (!selectedSource) return <EmptyState title="暂无平台连接" description="可配置的平台接入开放后会显示在这里。" />;
+  const setup = selectedSource.applicationSetup;
+  const savedApplication = setup.saved;
+  const applicationReady = setup.credentialConfigured;
+  const saving = savingSourceKeys.has(selectedSource.kind);
+  const formError = formErrors[selectedSource.kind] ?? null;
+  const publicField = setup.credentialFields.find((field) => !field.secret);
+  const targetLabel = connectionTargetLabel[selectedSource.kind] ?? '平台账号';
+  const capabilities = [...new Set([
+    ...selectedSource.dataCoverage.scopes.map((scope) => scope.label),
+    ...selectedSource.configuration.includedCapabilities
+  ])];
+  const selectedRuns = runs.filter((run) => run.sourceKind === selectedSource.kind);
   const columns: Array<Column<ContentSyncRun>> = [
-    { key: 'sourceKind', title: '数据源', render: (row) => sourceLabel[row.sourceKind] ?? row.sourceKind },
     { key: 'status', title: '结果', render: (row) => <StatusBadge status={row.status} /> },
     { key: 'startedAt', title: '开始时间', render: (row) => row.startedAt ? <DateText format="datetime" value={row.startedAt} /> : '—' },
     { key: 'summary', title: '说明', render: (row) => row.summary ?? '—' }
   ];
-  if (!selectedSource || !readiness) return <EmptyState title="暂无可配置的数据源" description="数据源目录加载完成后将在这里显示。" />;
-  const configuration = selectedSource.configuration;
-  const setupOwner = configuration.setupOwnerKey ? sources.find((source) => source.kind === configuration.setupOwnerKey) ?? null : null;
-  const authorizationReason = configuration.mode === 'manual'
-    ? '手工导入不会创建外部平台授权或同步记录；请按既定模板补录，并在导入结果中核对。'
-    : configuration.mode === 'included'
-      ? `当前真实适配器尚未开放；完成${configuration.setupOwnerLabel ?? '上级连接'}配置，也不会自动把本能力标记为已接入。`
-      : '自动授权与同步尚未开放；完成平台准备后，请等待系统提供下一步操作。';
-  const scopeLabels = selectedSource.dataCoverage.scopes.map((scope) => scope.label).join('、');
-  const coverageSummary = configuration.mode === 'manual'
-    ? `正式导入会接收${scopeLabels || '全部已支持字段'}，无需选择数据范围。`
-    : configuration.mode === 'included'
-      ? `${scopeLabels || '全部已支持数据'}属于本能力范围；通过${configuration.setupOwnerLabel ?? '上级连接'}申请对应权限，不重复创建应用。`
-      : `${scopeLabels || '全部已支持数据'}会按本连接的实际获批权限一并申请，无需逐项选择。`;
-  const firstIncompleteStep = selectedSource.setupGuide.steps.findIndex((step) => !step.progressKey || !readiness.setupProgress[step.progressKey]);
-  const currentGuideStep = firstIncompleteStep >= 0 ? firstIncompleteStep : 0;
-  const openGuideStep = expandedGuideStep === 'closed' ? -1 : expandedGuideStep ?? currentGuideStep;
-  const detailTitle = configuration.mode === 'manual' ? selectedSource.name : configuration.mode === 'included' ? `${selectedSource.name}能力` : `连接${selectedSource.name}`;
-  const detailDescription = configuration.mode === 'manual'
-    ? selectedSource.description
-    : configuration.mode === 'included'
-      ? `该能力复用${configuration.setupOwnerLabel ?? '已有'}应用配置，不重复创建开发者应用。`
-      : '这是需要单独配置的连接；平台应用、账号授权和真实验读均不能由其他连接代替。';
   return <div className="content-sources">
     <div className="content-sources__workspace">
-      <aside className="content-sources__directory" aria-label="数据源目录">
-        <SectionHeader title="数据源目录" />
-        <Input aria-label="搜索数据源" leadingAdornment={<Search size={16} />} onChange={(event) => setQuery(event.target.value)} placeholder="搜索数据源" type="search" value={query} />
-        <div className="content-sources__source-groups ds-scrollarea">
-          {visibleSourceGroups.map((group) => <section className="content-sources__source-group" key={group.mode}>
-            <h3>{group.label}</h3>
-            <SectionNav active={selectedSource.kind} ariaLabel={group.label} className="content-sources__source-nav" items={group.sources.map((source) => ({ key: source.kind, label: source.name, meta: <StatusBadge label={source.configuration.badgeLabel} size="sm" status={sourceConfigurationBadgeStatus[source.configuration.mode]} /> }))} onChange={selectSource} />
-          </section>)}
-        </div>
-        {visibleSources.length === 0 ? <EmptyState title="没有匹配的数据源" description="调整搜索条件后重试。" /> : null}
+      <aside className="content-sources__directory" aria-label="平台连接">
+        <SectionHeader title="平台连接" />
+        <SectionNav active={selectedSource.kind} ariaLabel="平台连接" className="content-sources__source-nav" items={platformSources.map((source) => ({
+          key: source.kind,
+          label: source.name,
+          meta: <StatusBadge size="sm" status={sourceStatusLabel(source.status)} />
+        }))} onChange={setSelectedKey} />
       </aside>
       <section className="content-sources__detail" aria-labelledby="selected-source-title">
         <header className="content-sources__detail-header">
-          <div className="content-sources__source-title"><Database aria-hidden="true" size={24} /><div><h2 id="selected-source-title">{detailTitle}</h2><p>{detailDescription}</p></div></div>
-          <div className="content-sources__source-status"><StatusBadge status={sourceStatusLabel(selectedSource.status)} /><Button leadingIcon={<RefreshCw size={15} />} onClick={reload} variant="secondary">刷新状态</Button></div>
+          <div className="content-sources__source-title"><Database aria-hidden="true" size={24} /><div><h2 id="selected-source-title">{selectedSource.name}</h2><p>{selectedSource.description}</p></div></div>
+          <div className="content-sources__source-status"><StatusBadge status={sourceStatusLabel(selectedSource.status)} /><Button leadingIcon={<RefreshCw size={15} />} onClick={() => void reload()} variant="secondary">刷新</Button></div>
         </header>
-        <section className="content-sources__configuration" aria-labelledby="selected-source-configuration-title">
-          <header>
-            <div><span>实际配置关系</span><h3 id="selected-source-configuration-title">{configuration.groupLabel}</h3></div>
-            <StatusBadge label={configuration.badgeLabel} status={sourceConfigurationBadgeStatus[configuration.mode]} />
-          </header>
-          <p>{configuration.summary}</p>
-          <div className="content-sources__configuration-grid">
-            {configuration.includedCapabilities.length ? <div><strong>该配置包含</strong><ul>{configuration.includedCapabilities.map((item) => <li key={item}>{item}</li>)}</ul></div> : null}
-            {configuration.sharedSetup.length ? <div><strong>复用已有应用配置</strong><ul>{configuration.sharedSetup.map((item) => <li key={item}>{item}</li>)}</ul></div> : null}
-            <div><strong>{configuration.mode === 'included' ? '仍需单独完成' : '实际需要完成'}</strong><ul>{configuration.additionalSetup.map((item) => <li key={item}>{item}</li>)}</ul></div>
-          </div>
-          <div className="content-sources__configuration-actions">
-            {configuration.mode === 'included' && setupOwner && setupOwner.kind !== selectedSource.kind ? <Button onClick={() => selectSource(setupOwner.kind)} variant="secondary">查看{configuration.setupOwnerLabel}配置</Button> : null}
-            {configuration.officialReference ? <OfficialGuideLink href={configuration.officialReference.url} label={`${configuration.officialReference.label}（核验于 ${configuration.officialReference.verifiedAt ?? '待确认'}）`} /> : null}
-          </div>
+
+        <section className="content-sources__application" aria-labelledby="content-source-application-title">
+          <header><div><KeyRound aria-hidden size={20} /><div><h3 id="content-source-application-title">应用资料</h3><p>{setup.applicationLabel}</p></div></div>{applicationReady ? <StatusBadge status="已保存" /> : <StatusBadge label="未填写" status="pending" />}</header>
+          {applicationReady && !savedApplication ? <div className="content-sources__application-summary"><p>应用资料已由管理员保存。</p></div> : savedApplication && !editingApplication ? <div className="content-sources__application-summary">
+            <dl><div><dt>应用名称</dt><dd>{savedApplication.displayName}</dd></div><div><dt>{publicField?.label || '应用标识'}</dt><dd>{savedApplication.publicIdentifier}</dd></div><div><dt>密钥</dt><dd>已安全保存</dd></div></dl>
+            <Button disabled={!canManageApplication} onClick={() => setEditingApplication(true)} variant="secondary">更新应用资料</Button>
+          </div> : <div className="content-sources__application-form">
+            <FormField label="应用名称" required><Input aria-label="应用名称" disabled={!canManageApplication || saving} maxLength={80} onChange={(event) => { setDisplayName(event.target.value); setSourceFormError(selectedSource.kind, null); }} placeholder={`例如：${selectedSource.name}正式应用`} value={displayName} /></FormField>
+            {setup.credentialFields.map((field) => <FormField hint={field.help || undefined} key={field.key} label={field.label} required={field.required}><Input aria-label={field.label} autoComplete={field.secret ? 'new-password' : 'off'} disabled={!canManageApplication || saving} maxLength={512} onChange={(event) => { setCredentialValues((current) => ({ ...current, [field.key]: event.target.value })); setSourceFormError(selectedSource.kind, null); }} placeholder={field.placeholder} type={field.secret ? 'password' : 'text'} value={credentialValues[field.key] ?? ''} /></FormField>)}
+            {formError ? <p className="content-sources__form-error" role="alert">{formError}</p> : null}
+            <div className="content-sources__application-actions"><Button disabled={!canManageApplication || saving || !setup.configurable} leadingIcon={<ShieldCheck size={16} />} onClick={() => void saveApplication()} variant="primary">{saving ? '正在保存' : savedApplication ? '保存并替换密钥' : '保存应用资料'}</Button>{savedApplication ? <Button disabled={saving} onClick={() => setEditingApplication(false)} variant="ghost">取消</Button> : null}<span>密钥会加密保存，保存后不再显示。</span></div>
+          </div>}
+          {!canManageApplication ? <FeedbackNotice tone="info" title="需要管理员权限">应用密钥只能由具备凭据管理权限的管理员保存或更换。</FeedbackNotice> : null}
         </section>
-        <section className="content-sources__coverage" aria-label="默认数据范围">
-          <Database aria-hidden size={18} /><span>{coverageSummary}</span>
-        </section>
-        <section className="content-sources__guide" aria-label="平台接入指南">
-          {selectedSource.setupGuide.steps.length ? <ol className="content-sources__guide-list">{selectedSource.setupGuide.steps.map((step, index) => {
-            const isManual = step.completionMode === 'manual' && Boolean(step.progressKey) && !step.blocker;
-            const progressKey = step.progressKey;
-            const completed = Boolean(progressKey && readiness.setupProgress[progressKey]);
-            const stepStatus = completed ? '已完成' : step.blocker ? '暂未开放' : currentGuideStep === index ? '当前步骤' : '未开始';
-            return <li key={step.key}><details className="content-sources__guide-step" onToggle={(event) => { if (event.currentTarget.open) setExpandedGuideStep(index); else setExpandedGuideStep((current) => current === index ? 'closed' : current); }} open={openGuideStep === index}>
-              <summary><span className="content-sources__step-index">{index + 1}</span><strong>{step.title}</strong><span>{stepStatus}</span><ChevronRight aria-hidden size={18} /></summary>
-              <div className="content-sources__guide-step-body"><p>{step.blocker || step.description}</p><dl><dt>平台路径</dt><dd>{step.location || '以平台当前页面为准'}</dd><dt>如何确认</dt><dd>{step.validation || '完成后保留平台页面或审核结果。'}</dd></dl>
-                {step.requiredInputs.length ? <div className="content-sources__required-inputs"><strong>要准备的信息</strong><ul>{step.requiredInputs.map((input) => <li key={`${input.kind}-${input.label}`}><strong>{input.label}</strong><small>{input.description}</small></li>)}</ul></div> : null}
-                {step.actionUrl ? <OfficialGuideLink emphasized href={step.actionUrl} label={step.actionLabel || '打开平台页面'} /> : null}
-                {step.blocker ? null : isManual && progressKey ? <Checkbox checked={readiness.setupProgress[progressKey]} description="勾选后会立即记录，不会开始授权或同步。" disabled={!canManageSync || saving} id={`source-${selectedSource.kind}-progress-${progressKey}`} label="我已完成这一步" onChange={(event) => void saveManualProgress(progressKey, event.target.checked)} /> : <p className="content-sources__noninteractive">此步骤暂不能由你手动完成。</p>}
-              </div>
-            </details></li>;
-          })}</ol> : <EmptyState title="平台尚未提供可执行指南" description="当前仅显示真实的未配置状态，待平台接入要求确认后再继续。" />}
-        </section>
-        {!canManageSync ? <FeedbackNotice tone="info" title="当前为只读权限">请联系系统管理员开通“内容同步管理”权限后，再记录已完成步骤。</FeedbackNotice> : null}
-        <details className="content-sources__notes"><summary><span>查看说明</span><ChevronRight aria-hidden size={18} /></summary><p>{selectedSource.setupGuide.summary || '请以平台页面的最新说明为准。'}</p>{selectedSource.setupGuide.securityNotice ? <FeedbackNotice tone="warning" title="安全提示">{selectedSource.setupGuide.securityNotice}</FeedbackNotice> : null}</details>
-        <p className="content-sources__availability">{authorizationReason}</p>
+
+        <ol className="content-sources__connection-steps" aria-label="连接步骤">
+          <li data-state={applicationReady ? 'complete' : 'current'}><span>{applicationReady ? <CheckCircle2 aria-hidden size={18} /> : '1'}</span><div><strong>填写应用资料</strong><small>{applicationReady ? '已完成' : `填写${setup.credentialFields.map((field) => field.label).join(' 和 ')}`}</small></div></li>
+          <li data-state={applicationReady ? 'current' : 'pending'}><span>2</span><div><strong>授权{targetLabel}</strong><small>{applicationReady ? '授权功能暂不可用' : '先保存应用资料'}</small></div><Button disabled leadingIcon={<Link2 size={16} />} variant="secondary">连接{targetLabel}</Button></li>
+          <li data-state="pending"><span>3</span><div><strong>验证并同步</strong><small>授权成功并通过数据验证后自动开始</small></div></li>
+        </ol>
+
+        <section className="content-sources__data" aria-labelledby="content-source-data-title"><h3 id="content-source-data-title">申请通过后可读取</h3><ul>{capabilities.map((capability) => <li key={capability}>{capability}</li>)}</ul></section>
+
+        <details className="content-sources__notes"><summary><span>帮助</span><ChevronRight aria-hidden size={18} /></summary><p>{selectedSource.configuration.summary}</p>{selectedSource.configuration.officialReference ? <OfficialGuideLink href={selectedSource.configuration.officialReference.url} label="查看官方接入说明" /> : null}</details>
       </section>
     </div>
-    <details className="content-sources__sync-records">
-      <summary><span><strong>同步记录</strong><small>{runs.length} 条记录</small></span><ChevronRight aria-hidden="true" size={18} /></summary>
-      <p>这里会记录手动导入和已完成的自动同步；没有实际结果时不会显示为成功。</p>
-      {runs.length ? <DataTable<ContentSyncRun> columns={columns} density="compact" preferenceKey="content.sync-runs" rowKey="id" rows={runs} toolbar={{ densityToggle: true }} /> : <EmptyState title="暂无同步记录" description="授权开通或完成首次导入后，会在这里显示同步结果。" />}
-    </details>
+    {selectedRuns.length ? <details className="content-sources__sync-records"><summary><span><strong>同步记录</strong><small>{selectedRuns.length} 条记录</small></span><ChevronRight aria-hidden="true" size={18} /></summary><DataTable<ContentSyncRun> columns={columns} density="compact" preferenceKey={`content.sync-runs.${selectedSource.kind}`} rowKey="id" rows={selectedRuns} toolbar={{ densityToggle: true }} /></details> : null}
   </div>;
 }
 
@@ -374,7 +369,7 @@ export function ContentManagementPage({ route }: { route: RouteDefinition }) {
   const [filters, setFilters] = useState(initialFilters); const [videoPage, setVideoPage] = useState(1); const [videoSort, setVideoSort] = useState<SortState>({ field: 'publishedAt', direction: 'desc' }); const resource = useContentResource(filters, videoPage, videoSort); const [selectedId, setSelectedId] = useState<string | null>(null); const metricAccess = resource.canViewMetrics || hasPermission('content.metrics.field.view'); const canView = hasPermission('content.view'); const updateFilters = useCallback((next: FilterState) => { setFilters(next); setVideoPage(1); }, []);
   if (!canView) return <NoPermissionState requiredPermission="content.view" />;
   const title = mode === 'groups' ? '内容分组分析' : mode === 'videos' ? '视频数据' : mode === 'roi' ? '投流与 ROI' : mode === 'accounts' ? '账号与达人' : mode === 'sources' ? '数据源与同步' : mode === 'detail' ? '单视频分析' : '内容管理';
-  const description = mode === 'sources' ? '按平台指引逐步完成准备；授权和同步仅在实际可用后开放。' : '以一条统一视频为一行，汇总自营、精选联盟与小程序推广内容；展示的覆盖与新鲜度均来自实际数据源。';
+  const description = mode === 'sources' ? '目前可保存应用资料，平台账号授权与数据同步暂不可用。' : '以一条统一视频为一行，汇总自营、精选联盟与小程序推广内容；展示的覆盖与新鲜度均来自实际数据源。';
   return <main className="content-management"><PageHeader description={description} meta={mode === 'sources' ? undefined : <Freshness freshness={resource.dashboard?.freshness} />} primaryAction={mode === 'sources' ? undefined : { key: 'refresh', label: '刷新数据', icon: <RefreshCw size={16} />, onClick: () => void resource.reload() }} title={title} />
     {resource.loading && mode !== 'accounts' && mode !== 'sources' ? <LoadingState label="正在汇总内容数据" skeleton={{ rows: 6, variant: 'chart' }} /> : null}{resource.error && mode !== 'accounts' && mode !== 'sources' ? <ErrorState description={resource.error} title="内容数据无法加载" onRetry={() => void resource.reload()} /> : null}
     {!resource.loading && !resource.error && mode === 'overview' ? <Overview dashboard={resource.dashboard} filters={filters} metricAccess={metricAccess} onOpenVideos={() => navigate('/content/videos')} options={resource.options} setFilters={updateFilters} /> : null}

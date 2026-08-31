@@ -1061,7 +1061,7 @@ components:
     ExternalContractVersion:
       name: X-Cogentia-Contract-Version
       in: header
-      schema: { type: string, example: '2026-08-30.1' }
+      schema: { type: string, example: '2026-08-31.1' }
       description: Optional version acknowledged by the client after discovery. Read /external/v1/capabilities again whenever meta.apiContract.version changes.
     ExternalDataRevision:
       name: dataRevision
@@ -1221,7 +1221,7 @@ components:
           type: object
           required: [version, discoveryPath]
           properties:
-            version: { type: string, example: '2026-08-30.1' }
+            version: { type: string, example: '2026-08-31.1' }
             discoveryPath: { type: string, example: /api/external/v1/capabilities }
     Pagination:
       type: object
@@ -1300,17 +1300,58 @@ components:
                       requiredScope: { type: string, nullable: true }
                       requiredQuery: { type: array, items: { type: string } }
                       optionalQuery: { type: array, items: { type: string } }
+                      coverageContract: { $ref: '#/components/schemas/CoverageContract' }
                 answerRules:
                   type: array
                   items: { type: string }
+    CoverageContract:
+      type: object
+      description: Machine-readable limits for interpreting source coverage evidence. Coverage status does not decide whether observed data contributes to aggregates.
+      required: [statusMeasures, observedOnlyMeans, observedOnlyDoesNotProve, aggregationRule, unresolvedAmountRule]
+      properties:
+        statusMeasures: { type: string, enum: [full_month_coverage_evidence] }
+        observedOnlyMeans: { type: string, enum: [source_rows_observed_without_full_month_coverage_evidence] }
+        observedOnlyDoesNotProve:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            enum: [observed_rows_excluded_from_aggregation, source_rows_missing, actual_amount_is_higher, actual_amount_is_lower, supplemental_import_required]
+        aggregationRule: { type: string, enum: [coverage_status_does_not_change_aggregation] }
+        unresolvedAmountRule: { type: string, enum: [sales_amount_uses_resolved_contributions_and_reports_unresolved_rows] }
+    CoverageAggregation:
+      type: object
+      description: Explains how current observed facts contribute to metrics independently of source coverage evidence.
+      required: [coverageStatusEffect, outboundQuantity, salesAmount]
+      properties:
+        coverageStatusEffect: { type: string, enum: [does_not_change_aggregation] }
+        outboundQuantity:
+          type: object
+          required: [input, coverageStatusEffect]
+          properties:
+            input: { type: string, enum: [confirmed_warehouse_outbound] }
+            coverageStatusEffect: { type: string, enum: [none] }
+        salesAmount:
+          type: object
+          required: [input, coverageStatusEffect, unresolvedSourceRowCounts]
+          properties:
+            input: { type: string, enum: [resolved_active_imported_amount_contributions] }
+            coverageStatusEffect: { type: string, enum: [none] }
+            unresolvedSourceRowCounts:
+              type: object
+              required: [missingAmount, identityConflict]
+              properties:
+                missingAmount: { type: integer, minimum: 0 }
+                identityConflict: { type: integer, minimum: 0 }
     Coverage:
       type: object
-      required: [warehouseScope, completeness, amountCompleteness, sourceCompleteness, warehouseCount, warehouses]
+      required: [warehouseScope, completeness, amountCompleteness, sourceCompleteness, aggregation, warehouseCount, warehouses]
       properties:
         warehouseScope: { type: string, enum: [all] }
         completeness: { type: string, enum: [complete, partial] }
         amountCompleteness: { type: string, enum: [complete, partial] }
         sourceCompleteness: { type: string, enum: [complete, partial] }
+        aggregation: { $ref: '#/components/schemas/CoverageAggregation' }
         warehouseCount: { type: integer, minimum: 0 }
         warehouses:
           type: array
@@ -1322,7 +1363,10 @@ components:
               name: { type: string }
               outboundQuantity: { type: number }
               configuredSalesAmountCents: { type: integer, nullable: true }
-              sourceDataStatus: { type: string, enum: [covered, partial_month_coverage, observed_only, no_source_rows] }
+              sourceDataStatus:
+                type: string
+                enum: [covered, partial_month_coverage, observed_only, no_source_rows]
+                description: Evidence status only. observed_only means rows were observed without full-month replacement evidence; it does not exclude those rows from aggregation or prove missing rows.
               coveredMonths: { type: array, items: { type: string, pattern: '^\\d{4}-\\d{2}$' } }
               observedMonths: { type: array, items: { type: string, pattern: '^\\d{4}-\\d{2}$' } }
               expectedMonths: { type: array, items: { type: string, pattern: '^\\d{4}-\\d{2}$' } }

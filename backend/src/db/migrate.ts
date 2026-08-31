@@ -844,6 +844,24 @@ const migrations = [
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
+  `CREATE TABLE IF NOT EXISTS content_source_applications (
+    source_key TEXT PRIMARY KEY,
+    display_name TEXT NOT NULL,
+    public_identifier TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS content_source_application_credentials (
+    id TEXT PRIMARY KEY,
+    source_key TEXT NOT NULL,
+    credential_kind TEXT NOT NULL,
+    encrypted_payload TEXT NOT NULL,
+    key_version TEXT NOT NULL,
+    status TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (source_key) REFERENCES content_source_applications(source_key)
+  )`,
   `CREATE TABLE IF NOT EXISTS content_change_logs (
     id TEXT PRIMARY KEY,
     video_id TEXT REFERENCES content_videos(id),
@@ -1366,6 +1384,7 @@ async function ensureAdditiveSchema(db: PostgresExecutor) {
   await db.query('CREATE INDEX IF NOT EXISTS idx_integration_sync_jobs_connector ON integration_sync_jobs(connector_id, created_at)');
   await db.query('CREATE UNIQUE INDEX IF NOT EXISTS idx_integration_sync_cursors_resource_unique ON integration_sync_cursors(connector_id, resource_type)');
   await db.query('CREATE INDEX IF NOT EXISTS idx_integration_credentials_connector_status ON integration_credentials(connector_id, status, created_at)');
+  await db.query('CREATE INDEX IF NOT EXISTS idx_content_source_application_credentials_source_status ON content_source_application_credentials(source_key, status, created_at)');
   await ensureExternalApiDataRevisionSchema(db);
 }
 

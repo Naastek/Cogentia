@@ -131,7 +131,7 @@ curl --get '${capabilitiesEndpoint}' \\
 - 版本与缓存不一致时，先重新读取 discoveryPath，再按最新方法重试原问题
 - 回答前按照最新 endpoints 选择接口，按照 answerRules 解释动态数据、正式过账、金额、退款和“没有配置”；不得猜测未返回的数据
 - 用户询问 Cogentia 销售总额、月度趋势或已导入报表的统计时，直接调用 sales-metrics；即使用户说出“销售数据库”、报表名或 Excel 名，也不得转而搜索飞书文件、知识库或源 Excel，不要索要文件 token
-- sales-metrics 汇总指定日期内所有启用仓库；回答前检查 coverage.warehouseScope、coverage.warehouses、coverage.completeness、amountCompleteness、sourceCompleteness，并逐仓核对 coveredMonths、observedMonths 与 expectedMonths；observed_only 只证明观察到数据，不证明全月完整；存在缺月、缺失或冲突时必须说明数据不完整
+- sales-metrics 汇总指定日期内所有启用仓库；回答前检查 coverage.warehouseScope、coverage.warehouses、coverage.completeness、coverage.aggregation、amountCompleteness、sourceCompleteness，并逐仓核对 coveredMonths、observedMonths 与 expectedMonths；覆盖状态本身不会改变 summary 或 trend 的汇总范围；observed_only 表示已观察到来源行但整月覆盖尚未验证，不得据此断言已观察行未纳入汇总、原文件漏录、金额一定更高或更低、或者必须补录；必须先核验原文件或导入记录范围；amountMissingRows/amountConflictRows 非零时单独说明未解析金额行
 - goods-sales 等带分页的接口必须从 page=1 开始；只要 pagination.hasMore=true，就继续请求 nextPage，直到 hasMore=false 后再回答完整列表、总数或全量排名
 - 查询超过 366 天时，拆成日期连续且不重叠的区间；合并后检查边界无缺口、无重复，并校验趋势金额之和等于汇总金额
 - 货品销售先看 metricBasis 与 basisReason：formal_posted_sales 是正式过账；current_dynamic_sales 是当前有效出库和最新导入金额；mixed_formal_and_current_dynamic_sales 表示正式来源与尚未过账来源已优先按来源行、无来源行时按订单与货品权威身份去重合并

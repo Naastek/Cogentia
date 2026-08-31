@@ -38,6 +38,29 @@ export interface ContentSourceConfiguration {
   additionalSetup: string[];
   officialReference: { label: string; url: string; verifiedAt: string | null } | null;
 }
+export interface ContentSourceApplicationField {
+  key: string;
+  label: string;
+  secret: boolean;
+  required: boolean;
+  placeholder?: string;
+  help?: string;
+}
+export interface ContentSourceSavedApplication {
+  displayName: string;
+  publicIdentifier: string;
+  credentialConfigured: boolean;
+  updatedAt: string | null;
+}
+export interface ContentSourceApplicationSetup {
+  configurable: boolean;
+  ownerSourceKey: ContentSourceKind | null;
+  applicationLabel: string;
+  credentialFields: ContentSourceApplicationField[];
+  credentialConfigured: boolean;
+  saved: ContentSourceSavedApplication | null;
+  authorizationAvailable: boolean;
+}
 export type ContentSourceGuideInputKind = 'platform_input' | 'copy_to_cogentia' | 'secret_server_only';
 export interface ContentSourceGuideInput {
   label: string;
@@ -69,6 +92,7 @@ export interface ContentSourceWithReadiness extends ContentSource {
   readiness: ContentSourceReadiness;
   dataCoverage: ContentSourceDataCoverage;
   configuration: ContentSourceConfiguration;
+  applicationSetup: ContentSourceApplicationSetup;
   setupGuide: ContentSourceSetupGuide;
 }
 export interface ContentSyncRun extends Record<string, unknown> { id: string; sourceKind: ContentSourceKind; status: string; startedAt: string; completedAt?: string | null; summary?: string; }
@@ -168,6 +192,38 @@ function normalizeSourceConfiguration(value: unknown, sourceKind: ContentSourceK
     officialReference: officialUrl ? { label: stringValue(officialReference.label) || '查看官方说明', url: officialUrl, verifiedAt: stringValue(officialReference.verifiedAt) || null } : null
   };
 }
+function normalizeApplicationSetup(value: unknown, sourceKind: ContentSourceKind): ContentSourceApplicationSetup {
+  const row = object(value);
+  const rawSaved = object(row.saved);
+  const savedDisplayName = stringValue(rawSaved.displayName);
+  const savedPublicIdentifier = stringValue(rawSaved.publicIdentifier);
+  const savedCredentialConfigured = rawSaved.credentialConfigured === true;
+  return {
+    configurable: row.configurable === true,
+    ownerSourceKey: stringValue(row.ownerSourceKey) || (row.configurable === true ? sourceKind : null),
+    applicationLabel: stringValue(row.applicationLabel) || '平台应用',
+    credentialConfigured: row.credentialConfigured === true,
+    credentialFields: array(row.credentialFields).map((item): ContentSourceApplicationField => {
+      const field = object(item);
+      return {
+        key: stringValue(field.key),
+        label: stringValue(field.label),
+        secret: field.secret === true,
+        required: field.required !== false,
+        placeholder: stringValue(field.placeholder),
+        help: stringValue(field.help)
+      };
+    }).filter((field) => Boolean(field.key && field.label)),
+    saved: savedDisplayName && savedPublicIdentifier && savedCredentialConfigured ? {
+      displayName: savedDisplayName,
+      publicIdentifier: savedPublicIdentifier,
+      credentialConfigured: true,
+      updatedAt: stringValue(rawSaved.updatedAt) || null
+    } : null,
+    // Missing or unknown server fields must never enable an authorization CTA.
+    authorizationAvailable: row.authorizationAvailable === true
+  };
+}
 function normalizeSetupGuide(value: unknown): ContentSourceSetupGuide {
   const row = object(value);
   const progressKeys = new Set<keyof ContentSourceReadiness['setupProgress']>(['developerIdentityVerified', 'applicationCreated', 'callbackConfigured', 'permissionsRequested']);
@@ -210,9 +266,13 @@ export async function getContentSources() {
       readiness: row.readiness ? normalizeSourceReadiness(row.readiness) : defaultReadiness(),
       dataCoverage: normalizeDataCoverage(row.dataCoverage),
       configuration: normalizeSourceConfiguration(row.configuration, kind, name),
+      applicationSetup: normalizeApplicationSetup(row.applicationSetup, kind),
       setupGuide: normalizeSetupGuide(row.setupGuide)
     };
   }));
+}
+export async function saveContentSourceApplication(sourceKey: string, body: { displayName: string; fields: Record<string, string> }) {
+  return apiPost<unknown>(`/content/sources/${encodeURIComponent(sourceKey)}/application`, body);
 }
 export async function saveContentSourceReadiness(sourceKey: string, readiness: ContentSourceReadiness) {
   const body = { setupProgress: readiness.setupProgress };

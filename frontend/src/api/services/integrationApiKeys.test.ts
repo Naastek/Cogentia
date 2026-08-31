@@ -41,6 +41,10 @@ describe('integration API key access instructions', () => {
     expect(prompt).toContain('直到 hasMore=false');
     expect(prompt).toContain('所有启用仓库');
     expect(prompt).toContain('observed_only');
+    expect(prompt).toContain('覆盖状态本身不会改变 summary 或 trend 的汇总范围');
+    expect(prompt).toContain('不得据此断言已观察行未纳入汇总');
+    expect(prompt).toContain('金额一定更高或更低');
+    expect(prompt).toContain('必须先核验原文件或导入记录范围');
     expect(prompt).toContain('dataRevision');
     expect(prompt).toContain('连续且不重叠');
   });

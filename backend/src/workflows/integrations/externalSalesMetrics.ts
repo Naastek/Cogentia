@@ -155,6 +155,21 @@ export async function getExternalSalesMetrics(db: StagingDatabase, query: Record
       completeness: amountComplete && sourceComplete ? 'complete' : 'partial',
       amountCompleteness: amountComplete ? 'complete' : 'partial',
       sourceCompleteness: sourceComplete ? 'complete' : 'partial',
+      aggregation: {
+        coverageStatusEffect: 'does_not_change_aggregation',
+        outboundQuantity: {
+          input: 'confirmed_warehouse_outbound',
+          coverageStatusEffect: 'none'
+        },
+        salesAmount: {
+          input: 'resolved_active_imported_amount_contributions',
+          coverageStatusEffect: 'none',
+          unresolvedSourceRowCounts: {
+            missingAmount: amountData.summary.amountMissingRows,
+            identityConflict: amountData.summary.amountIdentityConflict
+          }
+        }
+      },
       warehouseCount: activeWarehouses.length,
       warehouses: activeWarehouses.map((warehouse) => {
         const source = warehouseById.get(warehouse.id);
