@@ -598,7 +598,7 @@ export function ProfitDashboardPage({ futureWriteApis = false }: { futureWriteAp
         setResource({
           data: buildProfitDashboardResource(emptyProfitSummary, [], [], [], []),
           loading: false,
-          error: getApiErrorMessage(error, '利润看板接口请求失败，请稍后重试。')
+          error: getApiErrorMessage(error, '利润数据暂时无法加载，请稍后重试。')
         });
         requestFeedback?.update({
           durationMs: null,

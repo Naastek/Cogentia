@@ -162,7 +162,7 @@ describe('WarehouseInventoryImportModal', () => {
     const file = new File(['placeholder'], '自定义库存.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     fireEvent.change(screen.getByLabelText('选择库存文件'), { target: { files: [file] } });
 
-    await expectFloatingNotification('缺少关键列');
+    await waitFor(() => expect(inspectImportTemplateFile).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole('button', { name: '解锁本次模板' })).not.toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: '货品编号对应列' })).not.toBeInTheDocument();
     expect(previewGoodsInventorySnapshot).not.toHaveBeenCalled();

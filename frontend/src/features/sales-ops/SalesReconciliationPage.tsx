@@ -283,8 +283,8 @@ function ProjectSettingsDrawer({
       const response = await createOutboundRemarkOption({ ...newProject, label: newProject.label.trim() });
       onCreated(response.data);
       setNewProject({ label: '', amountRule: 'keep_source' });
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : '新增项目失败，请重试。');
+    } catch {
+      setError('新增项目失败，请检查后重试。');
     } finally {
       setPendingId(undefined);
     }
@@ -317,7 +317,7 @@ function ProjectSettingsDrawer({
         });
         return;
       }
-      setError(failure instanceof Error ? failure.message : '项目设置保存失败，请重试。');
+      setError('项目设置保存失败，请检查并重试。');
     } finally {
       setPendingId(undefined);
     }
@@ -334,8 +334,8 @@ function ProjectSettingsDrawer({
       });
       onUpdated(response.data);
       setChangeConfirmation(undefined);
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : '项目设置保存失败，请重试。');
+    } catch {
+      setError('项目设置保存失败，请检查并重试。');
     } finally {
       setPendingId(undefined);
     }
@@ -418,7 +418,7 @@ function AllocationDrawer({ onClose, onSaved, row }: { onClose: () => void; onSa
       await saveOutboundAmountAllocations(row.amountGroupId, allocations);
       onSaved();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : '金额分配失败，请重试。');
+      setError(failure instanceof ApiError ? '金额分配保存失败，请检查金额后重试。' : failure instanceof Error ? failure.message : '金额分配保存失败，请检查金额后重试。');
     } finally {
       setSaving(false);
     }
@@ -596,7 +596,7 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
       });
       setSummaryReloadToken((value) => value + 1);
     } catch (failure) {
-      const message = failure instanceof Error ? failure.message : '该行对账未能保存，请重试。';
+      const message = failure instanceof ApiError ? '该行对账保存失败，请检查后重试。' : '该行对账未能保存，请重试。';
       setLineErrors((current) => ({ ...current, [row.id]: message }));
       notifyApiError(failure, message, { dedupeKey: `sales-reconciliation-line-${row.id}` });
     } finally {

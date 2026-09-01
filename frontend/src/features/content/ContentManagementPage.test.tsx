@@ -234,8 +234,8 @@ describe('ContentManagementPage manual imports', () => {
     installImportFetch(); setRuntimePermissions(['content.view', 'content.sync.manage']); renderSources();
     expect(await screen.findByRole('heading', { name: '手工样表导入' })).toBeInTheDocument();
     expect(screen.getByText('暂无已确认数据；校验暂存不会改变覆盖范围。')).toBeInTheDocument();
-    expect(screen.getByText('校验记录会保留')).toBeInTheDocument();
-    expect(screen.getByText('校验即在受控原始层暂存原始行；待确认和失败记录均作为审计底稿保留，页面不会删除它们。')).toBeInTheDocument();
+    expect(screen.getByText('导入记录会保留')).toBeInTheDocument();
+    expect(screen.getByText('校验结果、待确认记录和未通过的记录都会保留，方便您后续查看和处理。')).toBeInTheDocument();
     expect(screen.getByText('最晚已入库数据日期')).toBeInTheDocument();
     expect(screen.getAllByText('暂无').length).toBeGreaterThan(0);
   });
@@ -259,7 +259,7 @@ describe('ContentManagementPage manual imports', () => {
     fireEvent.change(screen.getByLabelText('选择导入文件'), { target: { files: [new File(['x'], '内容日报.xlsx')] } });
     fireEvent.click(screen.getByRole('button', { name: '校验文件' }));
     expect(await screen.findByText(/确认统计日期范围/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '确认此批次' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '确认此文件' })).toBeDisabled();
   });
 
   it('uses a detected daily range without displaying a manual date picker', async () => {
@@ -276,10 +276,10 @@ describe('ContentManagementPage manual imports', () => {
     await screen.findByRole('heading', { name: '手工样表导入' });
     fireEvent.change(screen.getByLabelText('选择导入文件'), { target: { files: [new File(['x'], '内容日报.xlsx')] } });
     fireEvent.click(screen.getByRole('button', { name: '校验文件' }));
-    fireEvent.click(await screen.findByRole('button', { name: '确认此批次' }));
+    fireEvent.click(await screen.findByRole('button', { name: '确认此文件' }));
     await waitFor(() => expect(screen.getAllByText('2026-08-31').length).toBeGreaterThan(0));
     expect(globalThis.fetch).toHaveBeenCalledWith('http://content.test/api/content/imports/IMPORT-1/confirm', expect.objectContaining({ method: 'POST' }));
-    expect(screen.getByText('该批已生成 10 条分析事实，并自动进入图表和多维表格。')).toBeInTheDocument();
+    expect(screen.getByText('该文件已生成 10 条内容分析数据，并已进入图表和多维表格。')).toBeInTheDocument();
   });
 
   it('keeps the import workflow read-only without content.sync.manage', async () => {
@@ -297,8 +297,8 @@ describe('ContentManagementPage manual imports', () => {
     fireEvent.change(screen.getByLabelText('选择导入文件'), { target: { files: [new File(['x'], '内容日报.xlsx')] } });
     fireEvent.click(screen.getByRole('button', { name: '校验文件' }));
     expect(await screen.findByText('该文件已确认')).toBeInTheDocument();
-    expect(screen.getByText('系统返回已确认批次，已生成 10 条分析事实；分析事实与原始暂存均保持可追溯。')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '确认此批次' })).toBeDisabled();
+    expect(screen.getByText('该文件已确认并生成 10 条内容分析数据，可随时查看。')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '确认此文件' })).toBeDisabled();
   });
 
   it('keeps a failed check out of coverage and disables confirmation', async () => {
@@ -306,9 +306,9 @@ describe('ContentManagementPage manual imports', () => {
     await screen.findByRole('heading', { name: '手工样表导入' });
     fireEvent.change(screen.getByLabelText('选择导入文件'), { target: { files: [new File(['x'], '失败样表.xlsx')] } });
     fireEvent.click(screen.getByRole('button', { name: '校验文件' }));
-    expect(await screen.findByText('当前批次不能确认')).toBeInTheDocument();
-    expect(screen.getByText('失败或已拒绝的批次不会影响已确认覆盖；原始审计记录会保留，请根据提示修正文件。')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '确认此批次' })).toBeDisabled();
+    expect(await screen.findByText('当前文件暂不能确认')).toBeInTheDocument();
+    expect(screen.getByText('未通过校验的记录不会影响已确认的数据，请根据提示修改文件后重新上传。')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '确认此文件' })).toBeDisabled();
   });
 });
 

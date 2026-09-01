@@ -1590,9 +1590,9 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
             ) : resource.summaryError ? null : <LoadingState label="正在更新销售汇总" skeleton={{ rows: 2, variant: 'kpi' }} />}
             {resource.summaryError ? <FeedbackNotice tone="warning" title="销售汇总暂不可用">{resource.summaryError} 其他已返回的数据仍可继续查看。</FeedbackNotice> : null}
             {canViewAmounts && resource.amounts && (resource.amounts.summary.amountMissingRows > 0 || resource.amounts.summary.amountIdentityConflict > 0) ? (
-              <FeedbackNotice action={{ label: '查看并处理', onClick: showAmountIssues }} tone="warning" title="部分金额未计入">
+              <FeedbackNotice action={{ label: '处理金额问题', onClick: showAmountIssues }} tone="warning" title="部分金额未计入">
                 {resource.amounts.summary.amountMissingRows > 0 ? `${resource.amounts.summary.amountMissingRows} 条缺少有效金额。` : ''}
-                {resource.amounts.summary.amountIdentityConflict > 0 ? `${resource.amounts.summary.amountIdentityConflict} 条记录需要补全金额身份或核对按包裹金额。` : ''}
+                {resource.amounts.summary.amountIdentityConflict > 0 ? `${resource.amounts.summary.amountIdentityConflict} 条记录需要核对销售金额或按包裹金额核对。` : ''}
                 {' '}出库数量均已保留。
               </FeedbackNotice>
             ) : null}

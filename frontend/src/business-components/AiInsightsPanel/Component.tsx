@@ -195,7 +195,7 @@ export function AiInsightsPanel({
 
           <div className="ai-insights__scroll ds-scrollarea">
             {enabled === null ? <LoadingState label="正在检查 AI 服务" /> : null}
-            {enabled === false && !error ? <FeedbackNotice tone="info" title="AI 分析尚未启用">管理员配置 AI 服务地址、模型和后端 API 密钥后，这里会按当前页面生成数据洞察。</FeedbackNotice> : null}
+            {enabled === false && !error ? <FeedbackNotice tone="info" title="AI 分析尚未启用">请联系管理员完成 AI 助手配置；配置完成后即可在此查看实时业务洞察。</FeedbackNotice> : null}
             {error ? <FeedbackNotice action={enabled ? { label: '重试', onClick: refresh } : undefined} tone="error" title="AI 分析暂不可用">{error}</FeedbackNotice> : null}
             {loading && !analysis ? <LoadingState label="AI 正在分析当前页面数据" skeleton={{ rows: 3, variant: 'detail' }} /> : null}
             {analysis ? (

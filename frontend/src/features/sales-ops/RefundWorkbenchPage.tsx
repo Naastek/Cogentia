@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AppShell, Button, ConfirmDialog, DataTable, DatePicker, DetailDrawer, ErrorState, FeedbackNotice, LoadingState, PageHeader, PromptDialog, Select, StatusBadge } from '@ds';
+import { AppShell, Button, Checkbox, ConfirmDialog, DataTable, DatePicker, DetailDrawer, ErrorState, FeedbackNotice, FormField, Input, LoadingState, PageHeader, PromptDialog, Select, StatusBadge, Textarea } from '@ds';
 import type { Column } from '@ds';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
 import { getApiErrorMessage } from '../../api/errorGuidance';
@@ -348,7 +348,7 @@ export function RefundWorkbenchPage({ route, futureWriteApis = false }: { route?
         <PageHeader title={route?.title ?? '退款处理'} description="搜索已正式入账订单，按具体销售明细保存退款草稿并提交待核实；退款不会自动修改库存。" meta={<StatusBadge label="已入账订单" size="sm" status="active" />} />
 
         <section aria-label="退款订单筛选" className="refund-workbench-page__filters">
-          <label>搜索<input aria-label="订单或货品搜索" value={draftFilters.keyword ?? ''} onChange={(event) => setDraftFilters((current) => ({ ...current, keyword: event.target.value }))} placeholder="订单号、快递单、店铺或货品编号" /></label>
+          <FormField className="refund-workbench-page__filter-field" label="搜索"><Input aria-label="订单或货品搜索" onChange={(event) => setDraftFilters((current) => ({ ...current, keyword: event.target.value }))} placeholder="订单号、快递单、店铺或货品编号" value={draftFilters.keyword ?? ''} /></FormField>
           <label>平台<Select ariaLabel="退款平台筛选" loading={filterOptionsLoading} value={draftFilters.platform ?? ''} onValueChange={(value) => setDraftFilters((current) => ({ ...current, platform: value, shopId: '' }))} options={filterOptions.platforms} placeholder="全部平台" /></label>
           <label>店铺<Select ariaLabel="退款店铺筛选" loading={filterOptionsLoading} value={draftFilters.shopId ?? ''} onValueChange={(value) => setDraftFilters((current) => ({ ...current, shopId: value }))} options={draftFilters.platform ? filterOptions.shops.filter((option) => option.platform === draftFilters.platform) : filterOptions.shops} placeholder="全部店铺" /></label>
           <label>月份<DatePicker ariaLabel="退款月份筛选" mode="month" value={draftFilters.month ?? ''} onValueChange={(value) => setDraftFilters((current) => ({ ...current, month: value }))} /></label>
@@ -381,16 +381,16 @@ export function RefundWorkbenchPage({ route, futureWriteApis = false }: { route?
               <div className="refund-workbench-page__lines">{detail.lines.map((line: RefundWorkbenchLine) => {
                 const checked = selectedLineIds.has(line.id);
                 return <article className={checked ? 'refund-workbench-page__line is-selected' : 'refund-workbench-page__line'} key={line.id}>
-                  <label className="refund-workbench-page__line-select"><input aria-label={`选择 ${line.skuCode}`} checked={checked} onChange={() => toggleLine(line.id)} type="checkbox" /><strong>{line.skuCode}</strong><span>原数量 {line.quantity} · 剩余可退 {line.remainingReturnQuantity}</span></label>
+                  <div className="refund-workbench-page__line-select"><Checkbox aria-label={`选择 ${line.skuCode}`} checked={checked} onChange={() => toggleLine(line.id)} /><strong>{line.skuCode}</strong><span>原数量 {line.quantity} · 剩余可退 {line.remainingReturnQuantity}</span></div>
                   <div className="refund-workbench-page__line-amounts">
                     <span>原销售 {money(line.originalAmountCents)}</span>
                     <span>已确认 {money(line.confirmedRefundAmountCents)}</span>
                     <span>剩余可退 {money(line.remainingRefundAmountCents)}</span>
                   </div>
-                  {checked ? <div className="refund-workbench-page__line-fields"><label>实际退款金额<input aria-label={`${line.skuCode} 实际退款金额`} inputMode="decimal" value={lineDrafts[line.id]?.refundAmount ?? ''} onChange={(event) => setLineField(line.id, 'refundAmount', event.target.value)} /></label><label>退货数量<input aria-label={`${line.skuCode} 退货数量`} inputMode="decimal" value={lineDrafts[line.id]?.returnQuantity ?? ''} onChange={(event) => setLineField(line.id, 'returnQuantity', event.target.value)} /></label></div> : null}
+                  {checked ? <div className="refund-workbench-page__line-fields"><FormField className="refund-workbench-page__form-field" label="实际退款金额"><Input aria-label={`${line.skuCode} 实际退款金额`} inputMode="decimal" onChange={(event) => setLineField(line.id, 'refundAmount', event.target.value)} value={lineDrafts[line.id]?.refundAmount ?? ''} /></FormField><FormField className="refund-workbench-page__form-field" label="退货数量"><Input aria-label={`${line.skuCode} 退货数量`} inputMode="decimal" onChange={(event) => setLineField(line.id, 'returnQuantity', event.target.value)} value={lineDrafts[line.id]?.returnQuantity ?? ''} /></FormField></div> : null}
                 </article>;
               })}</div>
-              <div className="refund-workbench-page__form"><label>退款类型<Select ariaLabel="退款类型" value={refundType} onValueChange={(value) => setRefundType(value as SalesRefundType)} options={[{ label: '仅退款', value: 'refund_only' }, { label: '退货退款', value: 'return_refund' }]} /></label><label>经办人<input aria-label="经办人" value={handler} onChange={(event) => setHandler(event.target.value)} /></label><label className="refund-workbench-page__notes">退款备注<textarea aria-label="退款备注" value={notes} onChange={(event) => setNotes(event.target.value)} /></label></div>
+              <div className="refund-workbench-page__form"><FormField className="refund-workbench-page__form-field" label="退款类型"><Select ariaLabel="退款类型" onValueChange={(value) => setRefundType(value as SalesRefundType)} options={[{ label: '仅退款', value: 'refund_only' }, { label: '退货退款', value: 'return_refund' }]} value={refundType} /></FormField><FormField className="refund-workbench-page__form-field" label="经办人"><Input aria-label="经办人" onChange={(event) => setHandler(event.target.value)} value={handler} /></FormField><FormField className="refund-workbench-page__form-field refund-workbench-page__notes" label="退款备注"><Textarea aria-label="退款备注" onChange={(event) => setNotes(event.target.value)} value={notes} /></FormField></div>
             </section> : <p className="refund-workbench-page__read-only">当前账号仅可查看退款记录。</p>}
             {canManage && !futureWriteApis ? <p className="refund-workbench-page__read-only">退款写入能力尚未开放，当前仅可查看。</p> : null}
             {correctingRecordId ? <FeedbackNotice title="正在更正已确认退款" tone="warning">修改退款明细后保存，并填写更正原因。系统会保留原退款及关联版本。</FeedbackNotice> : null}

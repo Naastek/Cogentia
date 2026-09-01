@@ -63,8 +63,8 @@ export function WarehouseSalesRulePanel({ futureWriteApis = false }: { futureWri
         setWarehouses(warehouseResponse.data.filter((warehouse) => warehouse.status !== 'archived' && warehouse.status !== '已归档'));
         setRules(ruleResponse.data);
       })
-      .catch((loadError) => {
-        if (mounted) setError(loadError instanceof Error ? loadError.message : '仓库销售额字段规则加载失败。');
+      .catch(() => {
+        if (mounted) setError('销售额规则暂时无法加载，请稍后重试。');
       })
       .finally(() => {
         if (mounted) setLoading(false);

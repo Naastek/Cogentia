@@ -1,7 +1,7 @@
 .refund-workbench-page { display: grid; gap: var(--space-5); min-width: 0; }
 .refund-workbench-page__filters { display: grid; grid-template-columns: minmax(240px, 2fr) repeat(4, minmax(130px, 1fr)) auto; gap: var(--space-3); align-items: end; padding: var(--space-4); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-md); background: var(--color-surface-card); box-shadow: var(--shadow-xs); }
-.refund-workbench-page__filters label, .refund-workbench-page__form label, .refund-workbench-page__line-fields label { display: grid; gap: var(--space-1); color: var(--color-text-secondary); font-size: var(--font-size-sm); }
-.refund-workbench-page input, .refund-workbench-page select, .refund-workbench-page textarea { min-height: var(--control-height); border: 1px solid var(--color-border-default); border-radius: var(--radius-md); background: var(--color-bg-surface); color: var(--color-text-primary); padding: 0 var(--space-3); font: inherit; }
+.refund-workbench-page__filter-field, .refund-workbench-page__form-field { display: grid; gap: var(--space-1); font-size: var(--font-size-sm); }
+.refund-workbench-page input, .refund-workbench-page select, .refund-workbench-page textarea { min-height: var(--control-height); }
 .refund-workbench-page textarea { min-height: 84px; padding-block: var(--space-2); resize: vertical; }
 .refund-workbench-page__empty, .refund-workbench-page__read-only { margin: 0; padding: var(--space-4); color: var(--color-text-secondary); }
 .refund-workbench-page__pagination { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-3); }
@@ -19,7 +19,6 @@
 .refund-workbench-page__line { display: grid; grid-template-columns: minmax(220px, 1fr) auto; gap: var(--space-3); align-items: center; padding: var(--space-3); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-md); background: var(--color-surface-card); }
 .refund-workbench-page__line.is-selected { border-color: var(--color-border-focus); background: var(--color-surface-selected); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-brand-primary) 10%, transparent); }
 .refund-workbench-page__line-select { display: grid; grid-template-columns: auto auto 1fr; gap: var(--space-2); align-items: center; }
-.refund-workbench-page__line-select input { min-height: auto; padding: 0; }
 .refund-workbench-page__line-select > span { color: var(--color-text-secondary); font-size: var(--font-size-sm); }
 .refund-workbench-page__line-amounts { display: grid; justify-items: end; gap: 2px; color: var(--color-text-secondary); font-size: var(--font-size-sm); white-space: nowrap; }
 .refund-workbench-page__line-amounts > span:first-child { color: var(--color-text-primary); font-weight: var(--font-weight-semibold); }

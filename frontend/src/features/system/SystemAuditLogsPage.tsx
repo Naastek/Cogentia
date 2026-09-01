@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AppShell, DataTable, DatePicker, DateText, DetailDrawer, ErrorState, LoadingState, PageHeader, StatusBadge, Tabs } from '@ds';
+import { AppShell, Button, DataTable, DatePicker, DateText, DetailDrawer, ErrorState, FormField, Input, LoadingState, PageHeader, StatusBadge, Tabs } from '@ds';
 import type { Column } from '@ds';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import {
@@ -231,12 +231,12 @@ export function SystemAuditLogsPage({ route }: { route: RouteDefinition }) {
         title: '操作',
         render: (row) => (
           <div className="audit-page__row-actions">
-            <button className="ds-button" onClick={() => setExpandedLoginId((current) => (current === row.id ? null : row.id))} type="button">
+            <Button onClick={() => setExpandedLoginId((current) => (current === row.id ? null : row.id))}>
               {expandedLoginId === row.id ? '收起' : '展开'}
-            </button>
-            <button className="ds-button" disabled={!row.sessionJti} onClick={() => void openActions(row)} type="button">
+            </Button>
+            <Button disabled={!row.sessionJti} onClick={() => void openActions(row)}>
               查看明细
-            </button>
+            </Button>
           </div>
         )
       }
@@ -282,17 +282,15 @@ export function SystemAuditLogsPage({ route }: { route: RouteDefinition }) {
       {view === 'login-records' ? (
         <section className="core-page__panel audit-page__section">
           <div className="audit-page__filters">
-            <label className="core-page__write-field">
-              <span>用户（姓名或账号）</span>
-              <input
-                className="ds-input"
+            <FormField className="audit-page__filter-field" label="用户（姓名或账号）">
+              <Input
                 onChange={(event) => {
                   setLoginOffset(0);
                   setLoginUserFilter(event.target.value);
                 }}
                 value={loginUserFilter}
               />
-            </label>
+            </FormField>
           </div>
           {loginError ? <ErrorState description={loginError} onRetry={() => setLoginReloadToken((value) => value + 1)} title="无法加载登录记录" /> : null}
           {loginLoading ? <LoadingState label="正在加载登录记录" skeleton={{ rows: 5, variant: 'table' }} /> : null}
@@ -310,9 +308,9 @@ export function SystemAuditLogsPage({ route }: { route: RouteDefinition }) {
                 <div className="audit-page__expanded">
                   <div className="audit-page__expanded-header">
                     <strong>本次登录修改的页面</strong>
-                    <button className="ds-button" disabled={!expandedRecord.sessionJti} onClick={() => void openActions(expandedRecord)} type="button">
+                    <Button disabled={!expandedRecord.sessionJti} onClick={() => void openActions(expandedRecord)}>
                       查看明细
-                    </button>
+                    </Button>
                   </div>
                   <div className="audit-page__chips">
                     {expandedRecord.pageSummaries.map((page) => (
@@ -335,44 +333,28 @@ export function SystemAuditLogsPage({ route }: { route: RouteDefinition }) {
               <span>开始日期</span>
               <DatePicker ariaLabel="开始日期" max={filters.to || undefined} onValueChange={(value) => updateAuditFilter('from', value)} value={filters.from} />
             </label>
-            <label className="core-page__write-field">
-              <span>开始时间</span>
-              <input
-                aria-describedby={timeErrors.fromTime ? 'audit-from-time-error' : undefined}
-                aria-invalid={timeErrors.fromTime ? true : undefined}
-                className="ds-input"
+            <FormField className="audit-page__filter-field" error={timeErrors.fromTime || undefined} label="开始时间">
+              <Input
                 maxLength={5}
                 onChange={(event) => updateAuditFilter('fromTime', event.target.value)}
                 placeholder="00:00"
                 value={filters.fromTime}
               />
-              {timeErrors.fromTime ? <span className="ds-value ds-value--warning" id="audit-from-time-error">{timeErrors.fromTime}</span> : null}
-            </label>
+            </FormField>
             <label className="core-page__write-field">
               <span>结束日期</span>
               <DatePicker ariaLabel="结束日期" min={filters.from || undefined} onValueChange={(value) => updateAuditFilter('to', value)} value={filters.to} />
             </label>
-            <label className="core-page__write-field">
-              <span>结束时间</span>
-              <input
-                aria-describedby={timeErrors.toTime ? 'audit-to-time-error' : undefined}
-                aria-invalid={timeErrors.toTime ? true : undefined}
-                className="ds-input"
+            <FormField className="audit-page__filter-field" error={timeErrors.toTime || undefined} label="结束时间">
+              <Input
                 maxLength={5}
                 onChange={(event) => updateAuditFilter('toTime', event.target.value)}
                 placeholder="23:59"
                 value={filters.toTime}
               />
-              {timeErrors.toTime ? <span className="ds-value ds-value--warning" id="audit-to-time-error">{timeErrors.toTime}</span> : null}
-            </label>
-            <label className="core-page__write-field">
-              <span>操作人</span>
-              <input className="ds-input" onChange={(event) => updateAuditFilter('operator', event.target.value)} value={filters.operator} />
-            </label>
-            <label className="core-page__write-field">
-              <span>动作前缀</span>
-              <input className="ds-input" onChange={(event) => updateAuditFilter('action', event.target.value)} value={filters.action} />
-            </label>
+            </FormField>
+            <FormField className="audit-page__filter-field" label="操作人"><Input onChange={(event) => updateAuditFilter('operator', event.target.value)} value={filters.operator} /></FormField>
+            <FormField className="audit-page__filter-field" label="动作前缀"><Input onChange={(event) => updateAuditFilter('action', event.target.value)} value={filters.action} /></FormField>
           </div>
           {auditError ? <ErrorState description={auditError} onRetry={() => setAuditReloadToken((value) => value + 1)} title="无法加载操作日志" /> : null}
           {auditLoading ? <LoadingState label="正在加载操作日志" skeleton={{ rows: 5, variant: 'table' }} /> : null}
@@ -416,12 +398,12 @@ function PaginationControls({ offset, setOffset, total }: { offset: number; setO
       <span className="ds-value ds-value--muted">
         {total === 0 ? '0 / 0' : `${offset + 1}-${Math.min(offset + pageSize, total)} / ${total}`}
       </span>
-      <button className="ds-button" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - pageSize))} type="button">
+      <Button disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - pageSize))}>
         上一页
-      </button>
-      <button className="ds-button" disabled={offset + pageSize >= total} onClick={() => setOffset(offset + pageSize)} type="button">
+      </Button>
+      <Button disabled={offset + pageSize >= total} onClick={() => setOffset(offset + pageSize)}>
         下一页
-      </button>
+      </Button>
     </div>
   );
 }

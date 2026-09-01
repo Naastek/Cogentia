@@ -532,7 +532,7 @@ describe('admin interaction shell', () => {
     });
     view.rerender(<PlatformBrandPage route={route} />);
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('负责人候选服务暂不可用');
+    expect(await screen.findByRole('alert')).toHaveTextContent('店铺负责人暂时无法加载，暂不能新增或修改店铺，请稍后重试。');
     expect(screen.getByRole('button', { name: '新增店铺' })).toBeDisabled();
 
     const douyinRow = await screen.findByRole('row', { name: /馥植广荟食品专卖店.*抖音店铺.*SHOP-DOUYIN/ });
@@ -671,7 +671,7 @@ describe('admin interaction shell', () => {
 
     render(<PlatformBrandPage route={route} />);
 
-    expect(await screen.findByText('店铺主数据暂不可用')).toBeInTheDocument();
+    expect(await screen.findByText('店铺列表暂时无法加载，请稍后重试。')).toBeInTheDocument();
     expect(screen.queryByText('SHOP-DOUYIN')).not.toBeInTheDocument();
     fail = false;
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
@@ -701,7 +701,7 @@ describe('admin interaction shell', () => {
 
     render(<UserListPage route={route} />);
 
-    expect(await screen.findByText('用户接口暂不可用')).toBeInTheDocument();
+    expect(await screen.findByText('用户列表暂时无法加载，请稍后重试。')).toBeInTheDocument();
     expect(screen.queryByText('暂无用户')).not.toBeInTheDocument();
     fail = false;
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
@@ -788,7 +788,7 @@ describe('admin interaction shell', () => {
 
     render(<RoleManagementPage route={route} />);
 
-    expect(await screen.findByText('角色接口暂不可用')).toBeInTheDocument();
+    expect(await screen.findByText('角色列表暂时无法加载，请稍后重试。')).toBeInTheDocument();
     expect(screen.queryByText('暂无角色')).not.toBeInTheDocument();
     fail = false;
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
@@ -1349,7 +1349,7 @@ describe('admin interaction shell', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: '设置初始密码' }));
     fireEvent.click(within(screen.getByRole('dialog', { name: '设置初始密码' })).getByRole('button', { name: '保存并复制' }));
 
-    await expectFloatingNotification('田娜 的初始密码设置失败：请检查登录状态和权限。');
+    await expectFloatingNotification('田娜 的初始密码设置失败，请检查后重试。');
     await waitFor(() => expect(operations).toContain('clipboard.cancelled'));
     expect(operations).not.toContain('clipboard.completed');
   });

@@ -59,8 +59,8 @@ export function SalesExceptionPage({ route, futureWriteApis = false }: { route?:
       setRows(response.data);
       setSummary(response.summary ?? emptySummary);
       setMeta({ total: response.meta?.total ?? response.data.length, page: response.meta?.page ?? 1, pageSize: response.meta?.pageSize ?? 20 });
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : '销售异常加载失败。');
+    } catch {
+      setError('销售异常暂时无法加载，请稍后重试。');
     } finally {
       setLoading(false);
     }
@@ -87,8 +87,8 @@ export function SalesExceptionPage({ route, futureWriteApis = false }: { route?:
     try {
       const response = await getSalesException(row.id);
       setSelected(response.data);
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : '异常详情加载失败。');
+    } catch {
+      setError('异常详情暂时无法加载，请稍后重试。');
       setSelected(null);
     } finally {
       setDetailLoading(false);

@@ -2052,7 +2052,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
           />
         ) : skuLoadError ? (
           <ErrorState
-            description={skuLoadError.message}
+            description="货品列表暂时无法加载，请稍后重试。"
             errorCode={skuLoadError.code}
             onRetry={() => setSkuLoadVersion((version) => version + 1)}
             title="货品列表加载失败"
@@ -2561,9 +2561,9 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
         }))
       );
       notification.success(`${warehouse.name} 产品清单已加载。`);
-    } catch (error) {
+    } catch {
       setWarehouseProducts([]);
-      notification.error(`仓库产品清单加载失败：${getApiErrorMessage(error, '请检查权限。')}`);
+      notification.error('仓库货品列表暂时无法加载，请稍后重试。');
     } finally {
       setWarehouseProductsLoading(false);
     }
@@ -3608,10 +3608,10 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
         );
       }
       setSelectedUserId((current) => current || (usersResponse.data[0]?.id ?? ''));
-    } catch (error) {
+    } catch {
       setUsersState([]);
       setRolesState([]);
-      setUsersError({ message: getApiErrorMessage(error, '用户和角色加载失败，请检查登录状态和权限。'), code: 'ACCOUNT_USERS_LOAD_FAILED' });
+      setUsersError({ message: '用户和角色暂时无法加载，请稍后重试。', code: 'ACCOUNT_USERS_LOAD_FAILED' });
     } finally {
       setUsersLoading(false);
     }
@@ -3646,9 +3646,9 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
     let nextUser: CoreRow | undefined;
     try {
       nextUser = accountUsersToRows([(await createAccountUser(input)).data])[0];
-    } catch (error) {
+    } catch {
       pendingCopy?.cancel();
-      setMessage(`${newUserForm.name} 新增失败：${getApiErrorMessage(error, '请检查登录状态和权限。')}`);
+      setMessage(`${newUserForm.name} 新增失败，请检查后重试。`);
       return;
     }
     if (!nextUser) {
@@ -3730,8 +3730,8 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
       );
       setUserDrawerMode(null);
       setMessage(`${userForm.name} 的用户资料已保存`);
-    } catch (error) {
-      setMessage(`${userForm.name} 的用户资料保存失败：${getApiErrorMessage(error, '请检查登录状态和权限。')}`);
+    } catch {
+      setMessage(`${userForm.name} 的用户资料保存失败，请检查后重试。`);
     }
   }
 
@@ -3781,9 +3781,9 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
         },
         pendingCopy
       );
-    } catch (error) {
+    } catch {
       pendingCopy?.cancel();
-      setMessage(`${String(initialPasswordTarget.name)} 的初始密码设置失败：${getApiErrorMessage(error, '请检查登录状态和权限。')}`);
+      setMessage(`${String(initialPasswordTarget.name)} 的初始密码设置失败，请检查后重试。`);
     }
   }
 
@@ -3806,8 +3806,8 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
       setUserDeleteTarget(null);
       setUserDrawerMode(null);
       setMessage(`${String(row.name)} 已删除`);
-    } catch (error) {
-      setMessage(`${String(row.name)} 删除失败：${getApiErrorMessage(error, '请检查登录状态和权限。')}`);
+    } catch {
+      setMessage(`${String(row.name)} 删除失败，请检查后重试。`);
     }
   }
 
@@ -3825,8 +3825,8 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
       }
       setUsersState((rows) => rows.map((user) => (user.id === row.id ? updatedUser : user)));
       setMessage(`${String(row.name)} 已${nextStatus}`);
-    } catch (error) {
-      setMessage(`${String(row.name)} 状态更新失败：${getApiErrorMessage(error, '请检查登录状态和权限。')}`);
+    } catch {
+      setMessage(`${String(row.name)} 状态更新失败，请检查后重试。`);
     }
   }
 
@@ -3888,7 +3888,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
         title="用户列表"
       >
         {usersError ? (
-          <ErrorState description={usersError.message} errorCode={usersError.code} onRetry={() => void reloadAccountUsersAndRoles()} />
+          <ErrorState description="用户列表暂时无法加载，请稍后重试。" errorCode={usersError.code} onRetry={() => void reloadAccountUsersAndRoles()} />
         ) : (
           <DataTable<CoreRow>
             columns={[
@@ -4238,11 +4238,11 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
       setRolesState(accountRolesToRows(rolesResponse.data));
       setAccessCapabilities(capabilitiesResponse.data);
       setSelectedRoleId((current) => current || (rolesResponse.data[0]?.id ?? ''));
-    } catch (error) {
+    } catch {
       setUsersState([]);
       setRolesState([]);
       setAccessCapabilities([]);
-      setRolesError({ message: getApiErrorMessage(error, '角色列表加载失败，请检查登录状态和权限。'), code: 'ACCOUNT_ROLES_LOAD_FAILED' });
+      setRolesError({ message: '角色列表暂时无法加载，请稍后重试。', code: 'ACCOUNT_ROLES_LOAD_FAILED' });
     } finally {
       setRolesLoading(false);
     }
@@ -4469,8 +4469,8 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
       setRoleDeleteTarget(null);
       setRoleDrawerMode(null);
       setMessage(`${roleName} 已删除`);
-    } catch (error) {
-      setMessage(`${roleName} 删除失败：${getApiErrorMessage(error, '请检查登录状态和权限。')}`);
+    } catch {
+      setMessage(`${roleName} 删除失败，请检查后重试。`);
     }
   }
 
@@ -4515,7 +4515,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
         title="角色列表"
       >
         {rolesError ? (
-          <ErrorState description={rolesError.message} errorCode={rolesError.code} onRetry={() => void reloadRoleManagementData()} />
+          <ErrorState description="角色列表暂时无法加载，请稍后重试。" errorCode={rolesError.code} onRetry={() => void reloadRoleManagementData()} />
         ) : (
           <DataTable<CoreRow>
             columns={[
@@ -5215,13 +5215,13 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
         applyPlatformShopRows(response.data);
         setShopsLoading(false);
       })
-      .catch((error) => {
+      .catch(() => {
         if (!isMounted) {
           return;
         }
         setShopsState([]);
         setSelectedShopId('');
-        setShopsError({ message: getApiErrorMessage(error, '店铺主数据加载失败，请检查登录状态和权限。'), code: 'PLATFORM_SHOPS_LOAD_FAILED' });
+        setShopsError({ message: '店铺列表暂时无法加载，请稍后重试。', code: 'PLATFORM_SHOPS_LOAD_FAILED' });
         setShopsLoading(false);
       });
     return () => {
@@ -5272,9 +5272,9 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
         }
         setShopOwnerOptionsState({ status: 'ready' });
       })
-      .catch((error) => {
+      .catch(() => {
         if (requestActive) {
-          const errorMessage = getApiErrorMessage(error, '店铺负责人候选加载失败，暂不能新增或修改店铺。');
+          const errorMessage = '店铺负责人暂时无法加载，暂不能新增或修改店铺，请稍后重试。';
           setShopOwnerOptions([]);
           setShopOwnerOptionsState({ status: 'error', message: errorMessage });
           setMessage(errorMessage);
@@ -5353,8 +5353,8 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
         setShopDrawerMode(null);
         setMessage(`${input.shop} 的店铺资料已保存，相关前台引用会同步更新`);
         notification.success(`${input.shop} 的店铺资料已保存`);
-      } catch (error) {
-        const errorMessage = getApiErrorMessage(error, `${input.shop} 的店铺资料保存失败，请检查登录状态和权限`);
+      } catch {
+        const errorMessage = `${input.shop} 的店铺资料保存失败，请检查后重试。`;
         setMessage(errorMessage);
         notification.error(errorMessage);
       }
@@ -5366,8 +5366,8 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
       setShopDrawerMode(null);
       setMessage(`已新增店铺 ${response.data.shop}`);
       notification.success(`已新增店铺 ${response.data.shop}`);
-    } catch (error) {
-      const errorMessage = getApiErrorMessage(error, '新增店铺失败，请检查登录状态和权限');
+    } catch {
+      const errorMessage = '新增店铺失败，请检查后重试。';
       setMessage(errorMessage);
       notification.error(errorMessage);
     }
@@ -5383,8 +5383,8 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
       setShopDrawerMode(null);
       setMessage(`${response.data.shop} 的店铺类型已保存`);
       notification.success(`${response.data.shop} 的店铺类型已保存`);
-    } catch (error) {
-      const errorMessage = getApiErrorMessage(error, '店铺类型保存失败，请检查权限和写入能力。');
+    } catch {
+      const errorMessage = '店铺类型保存失败，请检查后重试。';
       setMessage(errorMessage);
       notification.error(errorMessage);
     }
@@ -5409,8 +5409,8 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
       }
       setMessage(`已归档店铺 ${shopName}，不会被物理删除。`);
       notification.success(`已归档店铺 ${shopName}`);
-    } catch (error) {
-      const errorMessage = getApiErrorMessage(error, `删除店铺 ${shopName} 失败，请检查引用状态和权限。`);
+    } catch {
+      const errorMessage = `店铺 ${shopName} 删除失败，请检查后重试。`;
       setMessage(errorMessage);
       notification.error(errorMessage);
     }
@@ -5448,7 +5448,7 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
         title="店铺列表"
       >
         {shopsError ? (
-          <ErrorState description={shopsError.message} errorCode={shopsError.code} onRetry={() => void refreshPlatformShops().then(() => setShopsError(null)).catch((error) => setShopsError({ message: getApiErrorMessage(error, '店铺主数据加载失败，请检查登录状态和权限。'), code: 'PLATFORM_SHOPS_LOAD_FAILED' }))} />
+          <ErrorState description="店铺列表暂时无法加载，请稍后重试。" errorCode={shopsError.code} onRetry={() => void refreshPlatformShops().then(() => setShopsError(null)).catch(() => setShopsError({ message: '店铺列表暂时无法加载，请稍后重试。', code: 'PLATFORM_SHOPS_LOAD_FAILED' }))} />
         ) : !canViewShopList ? (
           <NoPermissionState description="当前角色不能查看店铺平台列表" />
         ) : (
@@ -5574,7 +5574,7 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
           </DropdownMenu>
         ) : null}
       <Section
-        action={<button className="ds-button ds-button--primary" disabled type="button">导入投流数据（开发中）</button>}
+        action={<button aria-label="投流数据导入暂未开放" className="ds-button ds-button--primary" disabled title="投流数据导入暂未开放" type="button">投流数据导入</button>}
         title="投流数据导入"
       >
         <DataTable<CoreRow>

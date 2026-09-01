@@ -24,7 +24,6 @@ import {
   type WarehouseRecord
 } from '../../api/services/inventory';
 import { createGoods, updateGoods, type ProductTableRow } from '../../api/services/products';
-import { getApiErrorMessage } from '../../api/errorGuidance';
 
 type ImportPreviewRow = GoodsInventorySnapshotRecord & {
   previewRowId: string;
@@ -119,8 +118,8 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
         setFieldMapping({ goodsCode: mapping.goodsCode, goodsName: mapping.goodsName, quantity: mapping.quantity });
       }
       setMessage(bindingResponse.data ? null : '该仓库尚未设置当前库存模板，请先到仓库设置中完成模板设置。');
-    }).catch((error) => {
-      if (!cancelled) setMessage(`模板加载失败：${getApiErrorMessage(error, '请稍后重试。')}`);
+    }).catch(() => {
+      if (!cancelled) setMessage('库存模板暂时无法加载，请稍后重试。');
     }).finally(() => {
       if (!cancelled) setTemplateLoading(false);
     });
@@ -190,9 +189,9 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
       setMessage(pending > 0
         ? `已读取 ${resultRows.length} 行；已默认排除 ${skippedZero} 行零库存，还有 ${pending} 行需要通过下拉选单匹配。`
         : `已读取 ${resultRows.length} 行；已默认排除 ${skippedZero} 行零库存，其余货品已匹配，可确认导入。`);
-    } catch (error) {
+    } catch {
       setPreviewRows([]);
-      setMessage(`库存检查失败：${getApiErrorMessage(error, '请检查文件内容。')}`);
+      setMessage('库存文件暂时无法检查，请确认文件内容后重试。');
     } finally {
       setBusy(null);
     }
@@ -241,7 +240,7 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
       setSourceRows([]);
       setFileHeaders([]);
       setPreviewRows([]);
-      setMessage(`文件读取失败：${error instanceof InventoryFileError ? error.message : getApiErrorMessage(error, '请使用 CSV 或 XLSX 文件。')}`);
+      setMessage(error instanceof InventoryFileError ? error.message : '文件暂时无法读取，请使用 CSV 或 XLSX 文件后重试。');
       setBusy(null);
     }
   }
@@ -323,8 +322,8 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
         setMessage(`货品中心名称已修改为“${savedGoodsName}”。`);
       }
       setGoodsEditor(null);
-    } catch (error) {
-      setMessage(`货品保存失败：${getApiErrorMessage(error, '请检查货品编号、名称和权限。')}`);
+    } catch {
+      setMessage('货品保存失败，请检查货品编号和名称后重试。');
     } finally {
       setGoodsSaving(false);
     }
@@ -352,8 +351,8 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
     setBusy('confirm');
     try {
       await confirmGoodsInventorySnapshot({ cutoffDate: inventoryDate, warehouseId, rows: previewRows, importTemplate: currentTemplateUsage() });
-    } catch (error) {
-      setMessage(`库存导入失败：${getApiErrorMessage(error, '请检查匹配结果后重试。')}`);
+    } catch {
+      setMessage('库存导入失败，请检查匹配结果后重试。');
       setBusy(null);
       return;
     }
@@ -477,7 +476,7 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
           </div>
         ) : null}
         <div className="warehouse-inventory-import__actions">
-          <span className="ds-value ds-value--muted">确认后将替换所选仓库在该日期的整份货品库存快照。</span>
+          <span className="ds-value ds-value--muted">确认后将更新所选仓库在该日期的全部货品库存记录。</span>
           <Button disabled={includedCount === 0 || unresolvedCount > 0} loading={busy === 'confirm'} loadingLabel="正在导入" onClick={() => void submitImport()} variant="primary">
             {unresolvedCount > 0 ? `还有 ${unresolvedCount} 行待匹配` : `确认导入 ${includedCount} 行`}
           </Button>

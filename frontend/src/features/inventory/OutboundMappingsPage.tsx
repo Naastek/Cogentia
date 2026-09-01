@@ -213,7 +213,7 @@ export function OutboundMappingsPage({ route }: { route?: RouteDefinition }) {
       setEditing(null);
       setReloadToken((value) => value + 1);
     } catch (saveFailure) {
-      const message = getApiErrorMessage(saveFailure, saveFailure instanceof Error ? saveFailure.message : '货品匹配保存失败。');
+      const message = getApiErrorMessage(saveFailure, '货品匹配保存失败，请稍后重试。');
       setSaveError(message);
       operation.dismiss();
       notifyApiError(saveFailure, message, { dedupeKey: 'outbound-mapping-save-failed' });
@@ -250,7 +250,7 @@ export function OutboundMappingsPage({ route }: { route?: RouteDefinition }) {
       />
 
       <FeedbackNotice tone="info" title="匹配规则与历史销量分开管理">
-        修改后，新的出库导入会匹配到新货品；已确认销量继续保留当时绑定，避免绕过月结和审计。表格会标出与当前规则不同的历史绑定。
+        此修改仅对后续导入生效；已结算月份不受影响。若需调整历史数据，请提交审核。
       </FeedbackNotice>
 
       <div className="outbound-page__kpis">

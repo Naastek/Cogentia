@@ -10,6 +10,12 @@
   align-items: end;
 }
 
+.audit-page__filter-field {
+  display: grid;
+  align-items: stretch;
+  gap: var(--space-1);
+}
+
 .audit-page__row-actions,
 .audit-page__pagination,
 .audit-page__expanded-header,

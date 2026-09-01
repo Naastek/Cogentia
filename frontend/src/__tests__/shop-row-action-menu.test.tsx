@@ -468,7 +468,7 @@ describe('platform shop row action menu', () => {
     const dialog = screen.getByRole('dialog', { name: '归档店铺' });
     fireEvent.click(within(dialog).getByRole('button', { name: '归档店铺' }));
 
-    expect(await screen.findAllByText(/建议改为停用状态/)).not.toHaveLength(0);
-    expect(screen.getAllByText('SHOP-DELETE-BLOCKED')).not.toHaveLength(0);
+    expect(await screen.findAllByText(/删除失败，请检查后重试。/)).not.toHaveLength(0);
+    expect(screen.queryByText(/建议改为停用状态/)).not.toBeInTheDocument();
   });
 });

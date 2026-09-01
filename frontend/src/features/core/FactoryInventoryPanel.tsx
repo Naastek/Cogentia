@@ -2,14 +2,17 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Building2, FileUp, PencilLine, Plus, Trash2 } from 'lucide-react';
 import {
   Button,
+  Checkbox,
   Combobox,
   ConfirmDialog,
   DataTable,
   DatePicker,
+  Input,
   Modal,
   OperationNotification,
   Select,
   StatusBadge,
+  Textarea,
   type Column,
   type SortState
 } from '@ds';
@@ -264,7 +267,7 @@ export function FactoryInventoryPanel({ products }: { products: ProductListRecor
             <p>工厂作为仓库类型统一管理，这里保留原料、包材和成品库存能力。</p>
           </div>
           <div className="factory-inventory__toolbar">
-            <label><input checked={showArchived} onChange={(event) => setShowArchived(event.target.checked)} type="checkbox" /> 显示已归档</label>
+            <Checkbox checked={showArchived} label="显示已归档" onChange={(event) => setShowArchived(event.target.checked)} />
             {canManage ? <Button leadingIcon={<Plus aria-hidden size={16} />} onClick={() => { setForm(emptyFactory); setFormMode('create'); }} variant="primary">新增工厂仓库</Button> : null}
           </div>
         </div>
@@ -296,7 +299,7 @@ export function FactoryInventoryPanel({ products }: { products: ProductListRecor
           <div className="factory-inventory__section-head">
             <div><h2 id="factory-import-title"><FileUp aria-hidden size={18} /> 导入工厂仓库库存</h2><p>列顺序：产品/物料名称、物料类型、数量、单位、批次、有效期、备注。</p></div>
           </div>
-          <textarea aria-label="工厂仓库库存导入内容" className="ds-input factory-inventory__paste" onChange={(event) => setPasteText(event.target.value)} placeholder="燕麦粉\t原料\t1200\tkg\tRM-2608\t2027-08-01\t待投产" rows={5} value={pasteText} />
+          <Textarea aria-label="工厂仓库库存导入内容" className="factory-inventory__paste" onChange={(event) => setPasteText(event.target.value)} placeholder="燕麦粉\t原料\t1200\tkg\tRM-2608\t2027-08-01\t待投产" rows={5} value={pasteText} />
           {previewRows.length ? (
             <DataTable columns={[
               { key: 'reportProductName', title: '导入名称' },
@@ -304,7 +307,7 @@ export function FactoryInventoryPanel({ products }: { products: ProductListRecor
               { key: 'quantity', title: '数量', type: 'quantity' },
               { key: 'inventoryProductInput', title: '匹配产品', render: (row) => <Combobox ariaLabel={`${String(row.reportProductName)} 匹配产品`} onChange={(value) => updatePreviewProduct(String(row.previewRowId), value)} options={productOptions} value={String(row.inventoryProductInput ?? '')} /> },
               { key: 'matchStatus', title: '匹配状态', type: 'status' },
-              { key: 'skip', title: '处理', render: (row) => <label><input checked={row.skip === true} onChange={(event) => setPreviewRows((current) => current.map((item) => item.previewRowId === row.previewRowId ? { ...item, skip: event.target.checked } : item))} type="checkbox" /> 跳过</label> }
+              { key: 'skip', title: '处理', render: (row) => <Checkbox checked={row.skip === true} label="跳过" onChange={(event) => setPreviewRows((current) => current.map((item) => item.previewRowId === row.previewRowId ? { ...item, skip: event.target.checked } : item))} /> }
             ]} density="compact" emptyState={{ title: '暂无检查结果' }} preferenceKey="inventory.factory-import-preview" rowKey="previewRowId" rows={previewRows} />
           ) : null}
           <div className="factory-inventory__import-actions">
@@ -317,10 +320,10 @@ export function FactoryInventoryPanel({ products }: { products: ProductListRecor
       <Modal onOpenChange={(open) => { if (!open && !saving) setFormMode(null); }} open={Boolean(formMode)} title={formMode === 'create' ? '新增工厂仓库' : '编辑工厂仓库'}>
         <div className="factory-inventory__modal-shell">
           <div className="factory-inventory__form ds-scrollarea">
-            <label><span>工厂仓库名称</span><input aria-label="工厂仓库名称" className="ds-input" onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} value={form.name} /></label>
-            <label><span>仓库编号</span><input aria-label="工厂仓库编号" className="ds-input" disabled={formMode === 'edit'} onChange={(event) => setForm((current) => ({ ...current, code: event.target.value }))} value={form.code ?? ''} /></label>
-            <label><span>区域</span><input aria-label="工厂区域" className="ds-input" onChange={(event) => setForm((current) => ({ ...current, region: event.target.value }))} value={form.region ?? ''} /></label>
-            <label><span>库存范围</span><input aria-label="工厂库存范围" className="ds-input" onChange={(event) => setForm((current) => ({ ...current, materialScope: event.target.value }))} value={form.materialScope ?? ''} /></label>
+            <label><span>工厂仓库名称</span><Input aria-label="工厂仓库名称" onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} value={form.name} /></label>
+            <label><span>仓库编号</span><Input aria-label="工厂仓库编号" disabled={formMode === 'edit'} onChange={(event) => setForm((current) => ({ ...current, code: event.target.value }))} value={form.code ?? ''} /></label>
+            <label><span>区域</span><Input aria-label="工厂区域" onChange={(event) => setForm((current) => ({ ...current, region: event.target.value }))} value={form.region ?? ''} /></label>
+            <label><span>库存范围</span><Input aria-label="工厂库存范围" onChange={(event) => setForm((current) => ({ ...current, materialScope: event.target.value }))} value={form.materialScope ?? ''} /></label>
             <label><span>状态</span><Select ariaLabel="工厂状态" onValueChange={(value) => setForm((current) => ({ ...current, status: value as '启用' | '停用' }))} options={[{ label: '启用', value: '启用' }, { label: '停用', value: '停用' }]} value={String(form.status ?? '启用')} /></label>
           </div>
           <div className="factory-inventory__modal-footer"><Button disabled={saving} onClick={() => setFormMode(null)} variant="secondary">取消</Button><Button disabled={!form.name.trim()} loading={saving} onClick={() => void saveFactory()} variant="primary">保存工厂仓库</Button></div>

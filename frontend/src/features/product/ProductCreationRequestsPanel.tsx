@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ClipboardCheck, CornerUpLeft } from 'lucide-react';
-import { Button, ConfirmDialog, DataTable, DetailDrawer, EmptyState, FeedbackNotice, LoadingState, OperationNotification, Select, StatusBadge } from '@ds';
+import { Button, ConfirmDialog, DataTable, DetailDrawer, EmptyState, FeedbackNotice, FormField, Input, LoadingState, OperationNotification, Select, StatusBadge, Textarea } from '@ds';
 import type { Column } from '@ds';
 import { OwnerSelect } from '@bc';
 import { beginAppOperation } from '../../app/feedbackAdapter';
@@ -202,19 +202,19 @@ export function ProductCreationRequestsPanel({ onResolved }: { onResolved?: () =
           <div className="product-correction-requests__drawer">
             <FeedbackNotice title="申请编号不是产品编码" tone="warning">请在这里分配正式产品编码。系统会保留申请编号用于追溯，但不会把临时编号写入产品、库存或成本数据。</FeedbackNotice>
             <div className="product-correction-requests__grid">
-              <label><span>正式产品编码</span><input autoComplete="off" className="ds-input" placeholder="例如 FZ-YMSY-001" value={form.productCode} onChange={(event) => update('productCode', event.target.value.toUpperCase())} /></label>
-              <label><span>产品名称</span><input className="ds-input" value={form.productName} onChange={(event) => update('productName', event.target.value)} /></label>
+              <FormField label="正式产品编码"><Input autoComplete="off" placeholder="例如 FZ-YMSY-001" value={form.productCode} onChange={(event) => update('productCode', event.target.value.toUpperCase())} /></FormField>
+              <FormField label="产品名称"><Input value={form.productName} onChange={(event) => update('productName', event.target.value)} /></FormField>
               <label><span>品牌</span><Select ariaLabel="品牌" onValueChange={(value) => update('brandName', value)} options={catalog.brands.map((item) => ({ label: item.name, value: item.name }))} value={form.brandName} /></label>
               <label><span>分类</span><Select ariaLabel="分类" onValueChange={(value) => update('category', value)} options={catalog.categories.map((item) => ({ label: item.name, value: item.name }))} value={form.category} /></label>
               <label><span>规格</span><Select ariaLabel="规格" onValueChange={(value) => update('specification', value)} options={catalog.specifications.map((item) => ({ label: item.name, value: item.name }))} value={form.specification} /></label>
-              <label><span>单位</span><input className="ds-input" value={form.unit} onChange={(event) => update('unit', event.target.value)} /></label>
+              <FormField label="单位"><Input value={form.unit} onChange={(event) => update('unit', event.target.value)} /></FormField>
               <label><span>生命周期</span><Select ariaLabel="生命周期" onValueChange={(value) => update('lifecycleStage', value)} options={catalog.lifecycleStages.map((item) => ({ label: item.name, value: item.name }))} value={form.lifecycleStage} /></label>
               <label><span>维护负责人</span><OwnerSelect options={catalog.owners} value={form.productOwner} onChange={(value) => update('productOwner', value)} /></label>
-              <label className="product-correction-requests__wide"><span>备注</span><textarea className="ds-input" value={form.productNote} onChange={(event) => update('productNote', event.target.value)} /></label>
+              <FormField className="product-correction-requests__wide" label="备注"><Textarea value={form.productNote} onChange={(event) => update('productNote', event.target.value)} /></FormField>
             </div>
             <section className="product-correction-requests__reject">
               <div><CornerUpLeft aria-hidden size={18} /><strong>需要电商经理重新确认？</strong></div>
-              <label><span>退回原因</span><textarea className="ds-input" placeholder="例如：该货品应关联已有产品，请重新搜索。" value={rejectionReason} onChange={(event) => setRejectionReason(event.target.value)} /></label>
+              <FormField label="退回原因"><Textarea placeholder="例如：该货品应关联已有产品，请重新搜索。" value={rejectionReason} onChange={(event) => setRejectionReason(event.target.value)} /></FormField>
             </section>
           </div>
         ) : null}

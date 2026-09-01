@@ -343,7 +343,7 @@ function QuoteWritePanel({
 
   return (
     <section className="channel-quotes__panel">
-      <SectionHeader description="新增报价会写入数据库；同店铺同货品的旧生效报价会自动失效但不会物理删除。" title="新增报价" />
+      <SectionHeader description="新增报价生效后将应用于对应店铺及货品，历史版本将自动归档备查。" title="新增报价" />
       <div className="channel-quotes__write-grid">
         <label className="channel-quotes__write-field">
           <span>平台</span>
@@ -1159,7 +1159,7 @@ export function ChannelQuotePage({ futureWriteApis = false }: { futureWriteApis?
         setResource({
           data: buildChannelQuoteResource([], [], []),
           loading: false,
-          error: getApiErrorMessage(error, '店铺报价接口请求失败，请稍后重试。')
+          error: getApiErrorMessage(error, '店铺报价暂时无法加载，请稍后重试。')
         });
         setSalesUnits([]);
       });
