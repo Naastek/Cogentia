@@ -889,9 +889,7 @@ function AppContent() {
 
   if (
     route?.id === 'content-overview' ||
-    route?.id === 'content-groups' ||
     route?.id === 'content-videos' ||
-    route?.id === 'content-roi' ||
     route?.id === 'content-accounts' ||
     route?.id === 'content-sources' ||
     route?.id === 'content-video-detail'

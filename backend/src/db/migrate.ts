@@ -836,6 +836,106 @@ const migrations = [
     data_json JSONB NOT NULL DEFAULT '{}'::jsonb,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
+  // Manual content spreadsheets are retained as an auditable raw warehouse. They are
+  // deliberately separate from content_metric_daily until each heterogeneous report
+  // has an approved, lossless metric mapping and fact grain.
+  `CREATE TABLE IF NOT EXISTS content_import_batches (
+    id TEXT PRIMARY KEY,
+    transport TEXT NOT NULL CHECK (transport IN ('manual_xlsx')),
+    origin_platform TEXT NOT NULL,
+    report_type TEXT NOT NULL,
+    report_level TEXT,
+    source_filename TEXT NOT NULL,
+    source_fingerprint TEXT NOT NULL,
+    content_fingerprint TEXT,
+    schema_version TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('checked', 'confirmed', 'failed')),
+    storage_stage TEXT NOT NULL CHECK (storage_stage IN ('raw_checked', 'raw_confirmed')),
+    source_period_start TEXT,
+    source_period_end TEXT,
+    detected_period_start TEXT,
+    detected_period_end TEXT,
+    accepted_rows INTEGER NOT NULL DEFAULT 0 CHECK (accepted_rows >= 0),
+    rejected_rows INTEGER NOT NULL DEFAULT 0 CHECK (rejected_rows >= 0),
+    ignored_summary_rows INTEGER NOT NULL DEFAULT 0 CHECK (ignored_summary_rows >= 0),
+    projected_facts INTEGER NOT NULL DEFAULT 0 CHECK (projected_facts >= 0),
+    warning_count INTEGER NOT NULL DEFAULT 0 CHECK (warning_count >= 0),
+    failure_code TEXT,
+    failure_message TEXT,
+    failure_request_id TEXT,
+    checked_at TEXT NOT NULL,
+    checked_by TEXT,
+    confirmed_at TEXT,
+    confirmed_by TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(transport, source_fingerprint)
+  )`,
+  `CREATE TABLE IF NOT EXISTS content_import_rows (
+    id TEXT PRIMARY KEY,
+    batch_id TEXT NOT NULL REFERENCES content_import_batches(id),
+    row_no INTEGER NOT NULL CHECK (row_no > 0),
+    row_status TEXT NOT NULL CHECK (row_status IN ('accepted', 'rejected')),
+    rejection_code TEXT,
+    observation_date TEXT,
+    raw_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(batch_id, row_no)
+  )`,
+  // The raw import row remains the immutable audit source.  Confirmed rows are
+  // projected into this separately-versioned analysis fact table; heterogeneous
+  // product, plan, material, account, traffic and video reports must never be
+  // coerced into the canonical-video daily metric table.
+  // A canonical content entity is intentionally a small identity master, not a
+  // replacement fact table.  It only represents an explicitly supplied
+  // platform content/work/video identifier; titles must never create or merge
+  // identities because they are mutable and non-unique.
+  `CREATE TABLE IF NOT EXISTS content_canonical_entities (
+    id TEXT PRIMARY KEY,
+    platform TEXT NOT NULL,
+    content_id TEXT NOT NULL,
+    display_name TEXT,
+    fields_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(platform, content_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS content_canonical_identities (
+    id TEXT PRIMARY KEY,
+    canonical_entity_id TEXT NOT NULL REFERENCES content_canonical_entities(id),
+    platform TEXT NOT NULL,
+    external_content_id TEXT NOT NULL,
+    source_header TEXT NOT NULL,
+    first_seen_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL,
+    UNIQUE(platform, external_content_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS content_analysis_facts (
+    id TEXT PRIMARY KEY,
+    import_row_id TEXT NOT NULL UNIQUE REFERENCES content_import_rows(id),
+    batch_id TEXT NOT NULL REFERENCES content_import_batches(id),
+    source_key TEXT NOT NULL DEFAULT 'manual',
+    origin_platform TEXT NOT NULL,
+    report_type TEXT NOT NULL,
+    report_level TEXT,
+    fact_grain TEXT NOT NULL CHECK (fact_grain IN ('daily', 'period_snapshot', 'work_snapshot')),
+    period_start TEXT,
+    period_end TEXT,
+    observation_date TEXT,
+    entity_kind TEXT NOT NULL,
+    entity_key TEXT NOT NULL,
+    entity_name TEXT,
+    canonical_entity_id TEXT REFERENCES content_canonical_entities(id),
+    dimensions_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    metrics_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    attributes_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    mapping_version TEXT NOT NULL,
+    logical_fact_key TEXT NOT NULL,
+    is_current BOOLEAN NOT NULL DEFAULT true,
+    superseded_at TEXT,
+    coverage_status TEXT NOT NULL DEFAULT 'observed_only',
+    confirmed_at TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
   `CREATE TABLE IF NOT EXISTS content_source_readiness (
     source_key TEXT PRIMARY KEY,
     selected_scopes_json TEXT NOT NULL DEFAULT '[]',
@@ -1047,6 +1147,13 @@ const migrations = [
   'CREATE INDEX IF NOT EXISTS idx_content_videos_creator ON content_videos(creator_id)',
   'CREATE INDEX IF NOT EXISTS idx_content_metric_daily_video_date ON content_metric_daily(video_id, metric_date DESC)',
   'CREATE INDEX IF NOT EXISTS idx_content_sync_runs_source_started ON content_sync_runs(source_key, started_at DESC)',
+  'CREATE INDEX IF NOT EXISTS idx_content_import_batches_status_checked ON content_import_batches(status, checked_at DESC)',
+  'CREATE INDEX IF NOT EXISTS idx_content_import_rows_batch_status_date ON content_import_rows(batch_id, row_status, observation_date)',
+  'CREATE INDEX IF NOT EXISTS idx_content_analysis_facts_batch ON content_analysis_facts(batch_id)',
+  'CREATE INDEX IF NOT EXISTS idx_content_analysis_facts_current_report_date ON content_analysis_facts(report_type, observation_date) WHERE is_current',
+  'CREATE INDEX IF NOT EXISTS idx_content_canonical_entities_platform_content ON content_canonical_entities(platform, content_id)',
+  'CREATE INDEX IF NOT EXISTS idx_content_canonical_identities_entity ON content_canonical_identities(canonical_entity_id)',
+  'CREATE UNIQUE INDEX IF NOT EXISTS idx_content_analysis_facts_current_logical_unique ON content_analysis_facts(logical_fact_key) WHERE is_current',
   'CREATE INDEX IF NOT EXISTS idx_content_saved_views_user_kind ON content_saved_views(user_id, view_kind)'
 ];
 
@@ -1220,9 +1327,42 @@ export async function applyIntegrityConstraints(db: PostgresExecutor) {
 async function ensureAdditiveSchema(db: PostgresExecutor) {
   // Legacy selected scopes/checklist rows remain intact for audit and rollback; new onboarding progress uses its own additive column.
   await db.query("ALTER TABLE content_source_readiness ADD COLUMN IF NOT EXISTS setup_progress_json TEXT NOT NULL DEFAULT '{\"developerIdentityVerified\":false,\"applicationCreated\":false,\"callbackConfigured\":false,\"permissionsRequested\":false}'");
+  await db.query('ALTER TABLE content_import_batches ADD COLUMN IF NOT EXISTS ignored_summary_rows INTEGER NOT NULL DEFAULT 0 CHECK (ignored_summary_rows >= 0)');
+  await db.query('ALTER TABLE content_import_batches ADD COLUMN IF NOT EXISTS projected_facts INTEGER NOT NULL DEFAULT 0 CHECK (projected_facts >= 0)');
+  await db.query('ALTER TABLE content_import_batches ADD COLUMN IF NOT EXISTS failure_code TEXT');
+  await db.query('ALTER TABLE content_import_batches ADD COLUMN IF NOT EXISTS failure_message TEXT');
+  await db.query('ALTER TABLE content_import_batches ADD COLUMN IF NOT EXISTS content_fingerprint TEXT');
+  await db.query('ALTER TABLE content_import_batches ADD COLUMN IF NOT EXISTS failure_request_id TEXT');
   await db.query("ALTER TABLE content_video_external_identities ADD COLUMN IF NOT EXISTS verification_status TEXT");
   await db.query("ALTER TABLE content_video_external_identities ADD COLUMN IF NOT EXISTS verification_method TEXT");
   await db.query("ALTER TABLE content_video_external_identities ADD COLUMN IF NOT EXISTS verified_by TEXT");
+  // These tables and the nullable fact link are additive.  Existing imported
+  // facts deliberately remain unlinked until a future explicit-ID projection;
+  // title matching would create irreversible false joins.
+  await db.query(`CREATE TABLE IF NOT EXISTS content_canonical_entities (
+    id TEXT PRIMARY KEY,
+    platform TEXT NOT NULL,
+    content_id TEXT NOT NULL,
+    display_name TEXT,
+    fields_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(platform, content_id)
+  )`);
+  await db.query(`CREATE TABLE IF NOT EXISTS content_canonical_identities (
+    id TEXT PRIMARY KEY,
+    canonical_entity_id TEXT NOT NULL REFERENCES content_canonical_entities(id),
+    platform TEXT NOT NULL,
+    external_content_id TEXT NOT NULL,
+    source_header TEXT NOT NULL,
+    first_seen_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL,
+    UNIQUE(platform, external_content_id)
+  )`);
+  await db.query('ALTER TABLE content_analysis_facts ADD COLUMN IF NOT EXISTS canonical_entity_id TEXT REFERENCES content_canonical_entities(id)');
+  await db.query('CREATE INDEX IF NOT EXISTS idx_content_analysis_facts_canonical_entity ON content_analysis_facts(canonical_entity_id) WHERE canonical_entity_id IS NOT NULL');
+  await db.query('CREATE INDEX IF NOT EXISTS idx_content_canonical_entities_platform_content ON content_canonical_entities(platform, content_id)');
+  await db.query('CREATE INDEX IF NOT EXISTS idx_content_canonical_identities_entity ON content_canonical_identities(canonical_entity_id)');
   await db.query(`CREATE TABLE IF NOT EXISTS warehouse_outbound_batch_affected_orders (
     batch_id TEXT NOT NULL REFERENCES warehouse_outbound_import_batches(id),
     platform TEXT NOT NULL,

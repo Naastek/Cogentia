@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import type { StagingDatabase } from '../src/db/connection.js';
+import { contentAnalysisMetricCatalog } from '../src/workflows/contentAnalysis.js';
 import { queryForAvailableContentSources } from '../src/workflows/integrations/externalContent.js';
 import { testDatabaseUrl } from './helpers/postgresTestDatabase.js';
 import request from './helpers/request.js';
@@ -64,6 +65,11 @@ describe('external content API', () => {
         ('CSR-EXT-DY', 'douyin_open', 'failed', '2026-08-20T12:00:00Z', '2026-08-20T12:01:00Z', NULL, 'partial', 0, 0, 'access_token=must-never-leak', '{}')`).run();
   }
 
+  const sensitiveAnalysisMetricKeys = contentAnalysisMetricCatalog
+    .filter((metric) => metric.sensitive)
+    .map((metric) => metric.key)
+    .sort();
+
   it('keeps an allowed requested source narrow while an omitted source covers all available sources', () => {
     const connectedWithManual = {
       status: 'connected' as const,
@@ -95,6 +101,24 @@ describe('external content API', () => {
     expect(capabilities.body.data.endpoints).toEqual(expect.arrayContaining([
       expect.objectContaining({ path: '/api/external/v1/content-videos', requiredScope: 'content.read', supplementaryScope: 'content.metrics.read' }),
       expect.objectContaining({ path: '/api/external/v1/content-metrics', requiredScope: 'content.read' }),
+      expect.objectContaining({
+        path: '/api/external/v1/content-facts', requiredScope: 'content.read', supplementaryScope: 'content.metrics.read', optionalQuery: expect.arrayContaining(['reportType', 'contentId']),
+        pagination: expect.objectContaining({ defaultPageSize: 100, maximumPageSize: 100, maximumPage: 10_000 }),
+        analysisCatalog: expect.objectContaining({
+          reportTypes: expect.arrayContaining([expect.objectContaining({ reportType: 'self_commerce_video_period', metricKeys: expect.arrayContaining(['completionRate']) })]),
+          metrics: expect.arrayContaining([expect.objectContaining({ key: 'adSpendCents', sensitive: true })])
+        })
+      }),
+      expect.objectContaining({
+        path: '/api/external/v1/content-entities', requiredScope: 'content.read', supplementaryScope: 'content.metrics.read', optionalQuery: expect.arrayContaining(['contentId', 'page', 'pageSize']),
+        pagination: expect.objectContaining({ defaultPageSize: 100, maximumPageSize: 100, maximumPage: 10_000 })
+      }),
+      expect.objectContaining({
+        path: '/api/external/v1/content-analytics', requiredScope: 'content.read', supplementaryScope: 'content.metrics.read', requiredQuery: ['reportType', 'metricKey'],
+        optionalQuery: expect.arrayContaining(['page', 'pageSize']),
+        pagination: expect.objectContaining({ defaultPageSize: 100, maximumPageSize: 100, maximumPage: 10_000 }),
+        analysisCatalog: expect.objectContaining({ reportTypes: expect.any(Array), metrics: expect.any(Array) })
+      }),
       expect.objectContaining({ path: '/api/external/v1/content-sources', requiredScope: 'content.read' })
     ]));
 
@@ -105,6 +129,46 @@ describe('external content API', () => {
       pagination: { total: 0, page: 1, pageSize: 10, totalPages: 0, returned: 0, hasMore: false, nextPage: null },
       sourceAvailability: { status: 'not_configured', externalSourcesConfigured: false, manualStatus: 'not_configured' },
       metricAccess: { sensitiveMetrics: 'masked', requiredScope: 'content.metrics.read' }
+    });
+    const factCapability = capabilities.body.data.endpoints.find((endpoint: { path: string }) => endpoint.path === '/api/external/v1/content-facts');
+    expect(JSON.stringify(factCapability)).not.toContain('raw_json');
+
+    await request(app).get('/api/external/v1/content-facts?reportType=unknown_report')
+      .set('X-API-Key', key.secret).expect(422)
+      .expect((response) => expect(response.body.error.code).toBe('CONTENT_ANALYSIS_REPORT_TYPE_INVALID'));
+    await request(app).get('/api/external/v1/content-facts?reportType=natural_works&dateFrom=2026-02-31')
+      .set('X-API-Key', key.secret).expect(422)
+      .expect((response) => expect(response.body.error.code).toBe('CONTENT_ANALYSIS_DATE_INVALID'));
+    await request(app).get('/api/external/v1/content-facts?reportType=natural_works&dateFrom=2026-08-01&dateFrom=2026-08-02')
+      .set('X-API-Key', key.secret).expect(422)
+      .expect((response) => expect(response.body.error.code).toBe('CONTENT_ANALYSIS_QUERY_INVALID'));
+    await request(app).get('/api/external/v1/content-analytics?reportType=natural_works&metricKey=playCount&metricKey=likeCount')
+      .set('X-API-Key', key.secret).expect(422)
+      .expect((response) => expect(response.body.error.code).toBe('CONTENT_ANALYSIS_QUERY_INVALID'));
+    await request(app).get('/api/external/v1/content-facts?reportType=natural_works&unknownSelector=1')
+      .set('X-API-Key', key.secret).expect(422)
+      .expect((response) => expect(response.body.error.code).toBe('CONTENT_ANALYSIS_QUERY_UNKNOWN'));
+    await request(app).get('/api/external/v1/content-analytics?reportType=natural_works&metricKey=playCount&unknownSelector=1')
+      .set('X-API-Key', key.secret).expect(422)
+      .expect((response) => expect(response.body.error.code).toBe('CONTENT_ANALYSIS_QUERY_UNKNOWN'));
+    await request(app).get('/api/external/v1/content-analytics?reportType=natural_works&metricKey=playCount&page=10001')
+      .set('X-API-Key', key.secret).expect(422)
+      .expect((response) => expect(response.body.error.code).toBe('EXTERNAL_PAGE_TOO_LARGE'));
+    await request(app).get('/api/external/v1/content-entities?contentId=one&contentId=two')
+      .set('X-API-Key', key.secret).expect(422)
+      .expect((response) => expect(response.body.error.code).toBe('CONTENT_ANALYSIS_QUERY_INVALID'));
+    await request(app).get('/api/external/v1/content-entities?page=10001')
+      .set('X-API-Key', key.secret).expect(422)
+      .expect((response) => expect(response.body.error.code).toBe('EXTERNAL_PAGE_TOO_LARGE'));
+    await request(app).get('/api/external/v1/content-entities?pageSize=101')
+      .set('X-API-Key', key.secret).expect(422)
+      .expect((response) => expect(response.body.error.code).toBe('EXTERNAL_PAGESIZE_TOO_LARGE'));
+    const entities = await request(app).get('/api/external/v1/content-entities?page=1&pageSize=10')
+      .set('X-API-Key', key.secret).expect(200);
+    expect(entities.body.data).toMatchObject({
+      rows: [],
+      pagination: { total: 0, page: 1, pageSize: 10, totalPages: 0, returned: 0, hasMore: false, nextPage: null },
+      sourceAvailability: { status: 'not_configured' }
     });
 
     const metrics = await request(app).get('/api/external/v1/content-metrics')
@@ -284,5 +348,61 @@ describe('external content API', () => {
     await request(app).get(`/api/external/v1/content-videos?page=2&pageSize=1&dataRevision=${encodeURIComponent(revision)}`)
       .set('X-API-Key', key.secret).expect(409)
       .expect((response) => expect(response.body.error.code).toBe('EXTERNAL_DATA_REVISION_CHANGED'));
+  });
+
+  it('exports current analysis facts without raw JSON, masks sensitive values, and keeps a period rate as an observation', async () => {
+    const { app, db, admin } = await setup();
+    await db.database.prepare(`INSERT INTO content_import_batches
+      (id,transport,origin_platform,report_type,report_level,source_filename,source_fingerprint,schema_version,status,storage_stage,accepted_rows,checked_at,confirmed_at)
+      VALUES ('CIB-EXT-FACT','manual_xlsx','抖音电商罗盘','self_commerce_video_period','自营视频','fact.xlsx','fact-fingerprint','test','confirmed','raw_confirmed',1,'2026-09-01T00:00:00Z','2026-09-01T00:00:00Z')`).run();
+    await db.database.prepare(`INSERT INTO content_import_rows(id,batch_id,row_no,row_status,raw_json)
+      VALUES ('CIR-EXT-FACT','CIB-EXT-FACT',1,'accepted','{}')`).run();
+    await db.database.prepare(`INSERT INTO content_analysis_facts
+      (id,import_row_id,batch_id,source_key,origin_platform,report_type,report_level,fact_grain,period_start,period_end,entity_kind,entity_key,entity_name,dimensions_json,metrics_json,attributes_json,mapping_version,logical_fact_key,confirmed_at)
+      VALUES ('CAF-EXT-FACT','CIR-EXT-FACT','CIB-EXT-FACT','manual','抖音电商罗盘','self_commerce_video_period','自营视频','period_snapshot','2026-08-01','2026-08-31','video','videoid=one','视频一','{}',$1::jsonb,$2::jsonb,'test','external-fact-key','2026-09-01T00:00:00Z')`)
+      .run(JSON.stringify({ completionRate: { value: 0.25, sensitive: false }, adSpendCents: { value: 1000, sensitive: true } }), JSON.stringify({ '整体消耗#3': { header: '整体消耗', columnIndex: 3, value: 10, sensitive: true } }));
+    await db.database.prepare(`INSERT INTO content_import_rows(id,batch_id,row_no,row_status,raw_json)
+      VALUES ('CIR-EXT-FACT-2','CIB-EXT-FACT',2,'accepted','{}')`).run();
+    await db.database.prepare(`INSERT INTO content_analysis_facts
+      (id,import_row_id,batch_id,source_key,origin_platform,report_type,report_level,fact_grain,period_start,period_end,entity_kind,entity_key,entity_name,dimensions_json,metrics_json,attributes_json,mapping_version,logical_fact_key,confirmed_at)
+      VALUES ('CAF-EXT-FACT-2','CIR-EXT-FACT-2','CIB-EXT-FACT','manual','抖音电商罗盘','self_commerce_video_period','自营视频','period_snapshot','2026-08-01','2026-08-31','video','videoid=two','视频二','{}',$1::jsonb,'{}','test','external-fact-key-2','2026-09-01T00:00:00Z')`)
+      .run(JSON.stringify({ completionRate: { value: 0.35, sensitive: false } }));
+    const periodFacts = await db.database.prepare(`SELECT entity_key,metrics_json FROM content_analysis_facts
+      WHERE report_type='self_commerce_video_period' AND jsonb_exists(metrics_json, 'completionRate') ORDER BY entity_key`).all() as Array<{ entity_key: string; metrics_json: string }>;
+    expect(periodFacts.map((row) => ({ entityKey: row.entity_key, metrics: JSON.parse(row.metrics_json) }))).toEqual([
+      { entityKey: 'videoid=one', metrics: expect.objectContaining({ completionRate: expect.anything() }) },
+      { entityKey: 'videoid=two', metrics: expect.objectContaining({ completionRate: expect.anything() }) }
+    ]);
+    await db.database.prepare(`INSERT INTO content_sync_runs(id,source_key,status,started_at,coverage_status,records_read,records_written,data_json)
+      VALUES ('CSR-EXT-FACT','manual','success','2026-09-01T00:00:00Z','observed_only',1,1,'{}')`).run();
+    const basic = await createKey(app, admin, ['content.read']);
+    await request(app).get('/api/external/v1/content-facts')
+      .set('X-API-Key', basic.secret).expect(422)
+      .expect((response) => expect(response.body.error.code).toBe('EXTERNAL_CONTENT_FACTS_SELECTOR_REQUIRED'));
+    await request(app).get('/api/external/v1/content-facts?reportType=self_commerce_video_period&pageSize=101')
+      .set('X-API-Key', basic.secret).expect(422)
+      .expect((response) => expect(response.body.error.code).toBe('EXTERNAL_PAGESIZE_TOO_LARGE'));
+    const masked = await request(app).get('/api/external/v1/content-facts?reportType=self_commerce_video_period')
+      .set('X-API-Key', basic.secret).expect(200);
+    expect(masked.body.data.rows[0]).toMatchObject({ metrics: { completionRate: 0.25, adSpendCents: null }, attributes: { '整体消耗': null } });
+    expect(masked.body.data.metricAccess).toMatchObject({
+      sensitiveMetrics: 'masked',
+      requiredScope: 'content.metrics.read',
+      maskedFields: expect.arrayContaining(sensitiveAnalysisMetricKeys)
+    });
+    expect(JSON.stringify(masked.body)).not.toContain('raw_json');
+    const factRevision = masked.body.meta.dataRevision as string;
+    await db.database.prepare("UPDATE content_analysis_facts SET entity_name='视频一（更正）' WHERE id='CAF-EXT-FACT'").run();
+    await request(app).get(`/api/external/v1/content-facts?reportType=self_commerce_video_period&dataRevision=${encodeURIComponent(factRevision)}`)
+      .set('X-API-Key', basic.secret).expect(409)
+      .expect((response) => expect(response.body.error.code).toBe('EXTERNAL_DATA_REVISION_CHANGED'));
+    const elevated = await createKey(app, admin, ['content.read', 'content.metrics.read'], '事实指标读取');
+    const analytics = await request(app).get('/api/external/v1/content-analytics?reportType=self_commerce_video_period&metricKey=completionRate&page=2&pageSize=1')
+      .set('X-API-Key', elevated.secret).expect(200);
+    expect(analytics.body.data).toMatchObject({
+      totals: { value: null, entityCount: 2 },
+      series: [expect.objectContaining({ value: 0.35 })],
+      seriesPagination: { total: 2, page: 2, pageSize: 1, totalPages: 2, returned: 1, hasMore: false, nextPage: null }
+    });
   });
 });

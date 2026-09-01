@@ -72,6 +72,7 @@ describe('内容管理 API', () => {
     const ownerGroup = await request(app).get('/api/content/groups?groupBy=owner&ownerName=%E5%86%85%E5%AE%B9%E8%B4%9F%E8%B4%A3%E4%BA%BA&dateTo=2026-08-20').set('Authorization', `Bearer ${admin}`).expect(200);
     expect(ownerGroup.body.data.rows).toEqual([expect.objectContaining({ key: '内容负责人', value: '内容负责人', videos: 1, playCount: 1200, likeCount: 90, commentCount: 10, shareCount: 8 })]);
     const visible = await request(app).get('/api/content/videos').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(visible.body.meta.fieldAccess).toEqual({ contentMetrics: true });
     expect(visible.body.data.find((row: { id: string }) => row.id === 'CV-1')).toMatchObject({ identityStatus: 'confirmed', sourceKinds: ['manual'] });
     expect(visible.body.data.find((row: { id: string }) => row.id === 'CV-1').promotionScenes.map((scene: { id: string }) => scene.id).sort()).toEqual(['CS-1', 'CS-2']);
     expect(visible.body.data.find((row: { id: string }) => row.id === 'CV-1').labels.map((label: { id: string }) => label.id).sort()).toEqual(['CL-1', 'CL-2']);
@@ -92,6 +93,7 @@ describe('内容管理 API', () => {
     const publishedOnDay = await request(app).get('/api/content/videos?dateFrom=2026-08-20&dateTo=2026-08-20').set('Authorization', `Bearer ${admin}`).expect(200);
     expect(publishedOnDay.body.data.map((row: { id: string }) => row.id)).toEqual(['CV-1']);
     const masked = await request(app).get('/api/content/videos').set('Authorization', `Bearer ${noMetrics}`).expect(200);
+    expect(masked.body.meta.fieldAccess).toEqual({ contentMetrics: false });
     expect(masked.body.data[0]).toMatchObject({ adSpendCents: null, attributedPaymentCents: null, paymentRoi: null });
     expect(masked.body.data.permissions).toEqual(undefined);
     await request(app).get('/api/content/sync-runs').set('Authorization', `Bearer ${noMetrics}`).expect(200);
@@ -494,29 +496,39 @@ describe('内容管理 API', () => {
     expect(groups.body.data.rows).toEqual([expect.objectContaining({ videos: 1, playCount: 2000, likeCount: 90, commentCount: 20, shareCount: 8, adSpendCents: 0, attributedPaymentCents: 30000, paymentRoi: null })]);
   });
 
-  it('keeps unavailable financial fields null while preserving a real zero', async () => {
+  it('keeps unavailable natural and financial fields null while preserving a real zero', async () => {
     const app = await appForTest(); const admin = await token(app, 'junyu', 'Admin123321'); const database = app.locals.stagingDatabase!;
     const run = (sql: string, ...values: unknown[]) => database.database.prepare(sql).run(...values);
     await run("INSERT INTO content_videos(id,title,account_id,ownership_type,promotion_status,review_status,published_at,source_primary,status,data_json) VALUES(?,?,?,?,?,?,?,?,?,?),(?,?,?,?,?,?,?,?,?,?)",
       'CV-MISSING', '缺失投流与支付', 'CA-1', 'self_operated', 'organic', 'pending', '2026-08-23T10:00:00Z', 'manual', 'active', '{}',
       'CV-PARTIAL', '只有投流消耗', 'CA-2', 'self_operated', 'promoting', 'pending', '2026-08-24T10:00:00Z', 'manual', 'active', '{}');
+    await run("INSERT INTO content_videos(id,title,account_id,ownership_type,promotion_status,review_status,published_at,source_primary,status,data_json) VALUES(?,?,?,?,?,?,?,?,?,?)",
+      'CV-ZERO-PLAY', '真实零播放', 'CA-1', 'self_operated', 'organic', 'pending', '2026-08-25T10:00:00Z', 'manual', 'active', '{}');
     await run("INSERT INTO content_metric_daily(id,video_id,metric_date,source_key,play_count,like_count,comment_count,share_count,ad_spend_cents,attributed_payment_cents,orders_count,coverage_status,data_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?),(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-      'CM-MISSING', 'CV-MISSING', '2026-08-23', 'manual', 300, 12, 1, 2, null, null, null, 'partial', '{}',
+      'CM-MISSING', 'CV-MISSING', '2026-08-23', 'manual', 300, null, 1, 2, null, null, null, 'partial', '{}',
       'CM-PARTIAL', 'CV-PARTIAL', '2026-08-24', 'manual', 400, 20, 3, 4, 1000, null, null, 'partial', '{}');
+    await run("INSERT INTO content_metric_daily(id,video_id,metric_date,source_key,play_count,like_count,comment_count,share_count,ad_spend_cents,attributed_payment_cents,orders_count,coverage_status,data_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?),(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+      'CM-PARTIAL-PLAY-MISSING', 'CV-PARTIAL', '2026-08-25', 'manual', null, 2, 1, 1, 0, null, null, 'partial', '{}',
+      'CM-ZERO-PLAY', 'CV-ZERO-PLAY', '2026-08-25', 'manual', 0, 0, 0, 0, 0, 0, 0, 'complete', '{}');
 
     const list = await request(app).get('/api/content/videos?search=CV-MISSING,CV-PARTIAL').set('Authorization', `Bearer ${admin}`).expect(200);
-    expect(list.body.data.find((row: { id: string }) => row.id === 'CV-MISSING')).toMatchObject({ adSpendCents: null, attributedPaymentCents: null, ordersCount: null, paymentRoi: null });
-    expect(list.body.data.find((row: { id: string }) => row.id === 'CV-PARTIAL')).toMatchObject({ adSpendCents: 1000, attributedPaymentCents: null, ordersCount: null, paymentRoi: null });
+    expect(list.body.data.find((row: { id: string }) => row.id === 'CV-MISSING')).toMatchObject({ playCount: 300, likeCount: null, commentCount: 1, shareCount: 2, adSpendCents: null, attributedPaymentCents: null, ordersCount: null, paymentRoi: null });
+    expect(list.body.data.find((row: { id: string }) => row.id === 'CV-PARTIAL')).toMatchObject({ playCount: null, adSpendCents: 1000, attributedPaymentCents: null, ordersCount: null, paymentRoi: null });
 
     const missingDashboard = await request(app).get('/api/content/dashboard?search=CV-MISSING').set('Authorization', `Bearer ${admin}`).expect(200);
-    expect(missingDashboard.body.data.summary).toMatchObject({ adSpendCents: null, attributedPaymentCents: null, ordersCount: null, paymentRoi: null });
+    expect(missingDashboard.body.data.summary).toMatchObject({ playCount: 300, likeCount: null, commentCount: 1, shareCount: 2, adSpendCents: null, attributedPaymentCents: null, ordersCount: null, paymentRoi: null });
     expect(missingDashboard.body.data.trend).toEqual([expect.objectContaining({ adSpendCents: null, attributedPaymentCents: null })]);
     const missingGroups = await request(app).get('/api/content/groups?groupBy=account&search=CV-MISSING').set('Authorization', `Bearer ${admin}`).expect(200);
-    expect(missingGroups.body.data.rows).toEqual([expect.objectContaining({ adSpendCents: null, attributedPaymentCents: null, paymentRoi: null })]);
+    expect(missingGroups.body.data.rows).toEqual([expect.objectContaining({ playCount: 300, likeCount: null, commentCount: 1, shareCount: 2, adSpendCents: null, attributedPaymentCents: null, paymentRoi: null })]);
 
     const partialDashboard = await request(app).get('/api/content/dashboard?search=CV-PARTIAL').set('Authorization', `Bearer ${admin}`).expect(200);
-    expect(partialDashboard.body.data.summary).toMatchObject({ adSpendCents: 1000, attributedPaymentCents: null, ordersCount: null, paymentRoi: null });
-    expect(partialDashboard.body.data.trend).toEqual([expect.objectContaining({ adSpendCents: 1000, attributedPaymentCents: null })]);
+    expect(partialDashboard.body.data.summary).toMatchObject({ playCount: null, adSpendCents: 1000, attributedPaymentCents: null, ordersCount: null, paymentRoi: null });
+    expect(partialDashboard.body.data.trend).toEqual([expect.objectContaining({ date: '2026-08-24', playCount: 400, adSpendCents: 1000, attributedPaymentCents: null }), expect.objectContaining({ date: '2026-08-25', playCount: null, adSpendCents: 0, attributedPaymentCents: null })]);
+
+    const ranked = await request(app).get('/api/content/dashboard?search=CV-PARTIAL,CV-ZERO-PLAY').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(ranked.body.data.rankings.map((row: { id: string }) => row.id)).toEqual(['CV-ZERO-PLAY', 'CV-PARTIAL']);
+    const sorted = await request(app).get('/api/content/videos?search=CV-PARTIAL,CV-ZERO-PLAY&sortBy=views&sortDirection=desc').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(sorted.body.data.map((row: { id: string }) => row.id)).toEqual(['CV-ZERO-PLAY', 'CV-PARTIAL']);
 
     const zeroSpend = await request(app).get('/api/content/videos?search=CV-2').set('Authorization', `Bearer ${admin}`).expect(200);
     expect(zeroSpend.body.data[0]).toMatchObject({ adSpendCents: 0, attributedPaymentCents: 0, ordersCount: 0, paymentRoi: null });

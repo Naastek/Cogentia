@@ -1,5 +1,10 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { StagingDatabase } from '../../db/connection.js';
+import {
+  CONTENT_ANALYSIS_MAPPING_VERSION,
+  contentAnalysisMetricCatalog,
+  contentAnalysisReportProfiles
+} from '../contentAnalysis.js';
 
 export const SALES_METRICS_READ_SCOPE = 'sales.metrics.read';
 export const INVENTORY_READ_SCOPE = 'inventory.read';
@@ -10,7 +15,7 @@ export const COSTS_READ_SCOPE = 'costs.read';
 export const GOODS_READ_SCOPE = 'goods.read';
 export const CONTENT_READ_SCOPE = 'content.read';
 export const CONTENT_METRICS_READ_SCOPE = 'content.metrics.read';
-export const EXTERNAL_API_CONTRACT_VERSION = '2026-08-31.1';
+export const EXTERNAL_API_CONTRACT_VERSION = '2026-09-01.3';
 export const EXTERNAL_API_DISCOVERY_PATH = '/api/external/v1/capabilities';
 
 export type IntegrationApiKeyScopeDefinition = {
@@ -41,6 +46,26 @@ export function externalApiContractMeta() {
 }
 
 export function externalApiCapabilities() {
+  // The discovery document is the source of truth for the manually imported
+  // content-report vocabulary.  It describes allowed selectors, never any
+  // imported raw row or source workbook payload.
+  const contentAnalysisCatalog = {
+    mappingVersion: CONTENT_ANALYSIS_MAPPING_VERSION,
+    reportTypes: contentAnalysisReportProfiles.map((profile) => ({
+      reportType: profile.reportType,
+      reportLevel: profile.reportLevel,
+      entityKind: profile.entityKind,
+      grain: profile.grain,
+      metricKeys: [...profile.metricKeys]
+    })),
+    metrics: contentAnalysisMetricCatalog.map((metric) => ({
+      key: metric.key,
+      label: metric.label,
+      unit: metric.unit,
+      aggregation: metric.aggregation,
+      sensitive: metric.sensitive
+    }))
+  };
   return {
     contractVersion: EXTERNAL_API_CONTRACT_VERSION,
     refreshPolicy: '读取本接口后缓存；每次业务响应检查 meta.apiContract.version，版本变化时立即重新读取。',
@@ -153,6 +178,37 @@ export function externalApiCapabilities() {
           values: ['account', 'accountGroup', 'creator', 'ownershipType', 'product', 'promotionScene', 'label', 'reviewStatus', 'promotionStatus', 'owner', 'source', 'identityStatus', 'publishedDay', 'publishedMonth']
         },
         availability: '没有已入库内容时返回零条规范视频、not_available 覆盖状态和 not_configured 来源状态；不得解释为真实零业绩。'
+      },
+      {
+        path: '/api/external/v1/content-facts',
+        purpose: '读取已确认手工内容报表的统一事实明细；保留真实业务来源、报表粒度、实体及 canonical 内容主档关联，敏感值需要补充 scope',
+        requiredScope: CONTENT_READ_SCOPE,
+        supplementaryScope: CONTENT_METRICS_READ_SCOPE,
+        selectorRule: '必须指定 reportType，或指定 canonical contentId 以读取该主档的相关当前事实；不跨 reportType 汇总。',
+        optionalQuery: ['reportType', 'contentId', 'entity', 'dateFrom', 'dateTo', 'page', 'pageSize', 'dataRevision'],
+        pagination: { defaultPageSize: 100, maximumPageSize: 100, maximumPage: 10_000, completionRule: '从 page=1 连续读取至 hasMore=false；dataRevision 变化时重读。' },
+        analysisCatalog: contentAnalysisCatalog,
+        availability: '仅返回已确认且仍为当前版本的手工分析事实；不返回原始 XLSX JSON。'
+      },
+      {
+        path: '/api/external/v1/content-entities',
+        purpose: '按抖音显式视频/作品/内容 ID 读取 canonical 内容主档及最新来源命名空间字段；标题从不作为归并键。',
+        requiredScope: CONTENT_READ_SCOPE,
+        supplementaryScope: CONTENT_METRICS_READ_SCOPE,
+        optionalQuery: ['q', 'contentId', 'page', 'pageSize', 'dataRevision'],
+        pagination: { defaultPageSize: 100, maximumPageSize: 100, maximumPage: 10_000, completionRule: '从 page=1 连续读取至 hasMore=false；随后用 contentId 调 content-facts 读取主档关联的原始粒度事实。' },
+        availability: '只由明确导入的视频/作品/内容 ID 建立主档；无 ID 视频事实保留为 unmatched，不基于标题猜测归并。'
+      },
+      {
+        path: '/api/external/v1/content-analytics',
+        purpose: '读取一个报表类型和一个指标的安全汇总或逐事实观测序列；禁止跨报表类型混算',
+        requiredScope: CONTENT_READ_SCOPE,
+        supplementaryScope: CONTENT_METRICS_READ_SCOPE,
+        requiredQuery: ['reportType', 'metricKey'],
+        optionalQuery: ['groupBy', 'dateFrom', 'dateTo', 'page', 'pageSize', 'dataRevision'],
+        pagination: { defaultPageSize: 100, maximumPageSize: 100, maximumPage: 10_000, completionRule: '非加性逐事实观测序列从 page=1 连续读取 seriesPagination.nextPage 至 hasMore=false；加性分组序列不分页且 seriesPagination 为 null，totals 始终保持所选 reportType 的完整口径。' },
+        analysisCatalog: contentAnalysisCatalog,
+        availability: 'sum 指标返回总计与日报序列；比例和快照指标总计为 null，仅返回未平均的逐事实观测序列。'
       },
       {
         path: '/api/external/v1/content-sources',

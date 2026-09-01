@@ -1,7 +1,7 @@
 export const pagePermissionMap = {
-  'content.view': ['content.content-overview', 'content.content-groups', 'content.content-videos', 'content.content-roi', 'content.content-accounts', 'content.content-sources'],
+  'content.view': ['content.content-overview', 'content.content-videos', 'content.content-accounts', 'content.content-sources'],
   'content.manage': ['content.content-videos', 'content.content-accounts'],
-  'content.metrics.field.view': ['content.content-overview', 'content.content-groups', 'content.content-videos', 'content.content-roi'],
+  'content.metrics.field.view': ['content.content-overview', 'content.content-videos'],
   'content.sync.manage': ['content.content-sources'],
   'api.view': ['integration.ai-data-analysis', 'integration.external-api', 'integration.integration-import-templates', 'integration.integration-export-logs'],
   'api.manage': ['integration.ai-data-analysis', 'integration.external-api'],

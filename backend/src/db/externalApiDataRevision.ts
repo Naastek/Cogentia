@@ -37,7 +37,11 @@ export const externalApiRevisionTables = [
   'content_labels',
   'content_video_labels',
   'content_metric_daily',
-  'content_sync_runs'
+  'content_sync_runs',
+  'content_import_batches',
+  'content_analysis_facts',
+  'content_canonical_entities',
+  'content_canonical_identities'
 ] as const;
 
 export async function ensureExternalApiDataRevisionSchema(db: PostgresExecutor) {

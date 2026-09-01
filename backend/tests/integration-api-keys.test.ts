@@ -7,7 +7,7 @@ import type { StagingDatabase } from '../src/db/connection.js';
 import { testDatabaseUrl } from './helpers/postgresTestDatabase.js';
 import request from './helpers/request.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
-import { consumeIntegrationApiRateLimit, integrationApiRateLimitIdentityHash } from '../src/workflows/integrations/apiKeys.js';
+import { consumeIntegrationApiRateLimit, EXTERNAL_API_CONTRACT_VERSION, integrationApiRateLimitIdentityHash } from '../src/workflows/integrations/apiKeys.js';
 
 describe('integration API keys and external sales metrics', () => {
   const apps: Array<Awaited<ReturnType<typeof createApp>>> = [];
@@ -459,7 +459,7 @@ describe('integration API keys and external sales metrics', () => {
 
     const inventory = await request(app).get('/api/external/v1/inventory?warehouseId=WH-EXT')
       .set('X-API-Key', secret).expect(200);
-    expect(inventory.body.meta.apiContract).toEqual({ version: '2026-08-31.1', discoveryPath: '/api/external/v1/capabilities' });
+    expect(inventory.body.meta.apiContract).toEqual({ version: EXTERNAL_API_CONTRACT_VERSION, discoveryPath: '/api/external/v1/capabilities' });
     expect(inventory.body.data.summary).toMatchObject({
       rowCount: 3,
       totalQuantity: 9,
@@ -645,7 +645,7 @@ describe('integration API keys and external sales metrics', () => {
 
     const capabilities = await request(app).get('/api/external/v1/capabilities').set('X-API-Key', secret).expect(200);
     expect(capabilities.body.data).toMatchObject({
-      contractVersion: '2026-08-31.1',
+      contractVersion: EXTERNAL_API_CONTRACT_VERSION,
       endpoints: expect.arrayContaining([
         expect.objectContaining({
           path: '/api/external/v1/sales-metrics',
@@ -795,12 +795,12 @@ describe('integration API keys and external sales metrics', () => {
     expect(JSON.stringify(users.body)).not.toMatch(/loginAccount|email|permissions|passwordHash|tokenVersion/);
     const usersPage = await request(app).get('/api/external/v1/users?page=1&pageSize=1')
       .set('X-API-Key', secret)
-      .set('X-Cogentia-Contract-Version', '2026-08-31.1')
+      .set('X-Cogentia-Contract-Version', EXTERNAL_API_CONTRACT_VERSION)
       .expect(200);
     expect(usersPage.headers['cache-control']).toBe('no-store');
     expect(usersPage.body.data.pagination).toMatchObject({ page: 1, pageSize: 1, returned: 1, hasMore: true, nextPage: 2 });
     expect(usersPage.body.meta).toMatchObject({
-      apiContract: { version: '2026-08-31.1', discoveryPath: '/api/external/v1/capabilities' },
+      apiContract: { version: EXTERNAL_API_CONTRACT_VERSION, discoveryPath: '/api/external/v1/capabilities' },
       dataRevision: expect.stringMatching(/^v1\.[A-Za-z0-9_-]{32,64}$/),
       generatedAt: expect.any(String)
     });
@@ -808,7 +808,7 @@ describe('integration API keys and external sales metrics', () => {
     await db.database.prepare("INSERT INTO warehouses (id, name, status, data_json) VALUES ('WH-REVISION-CHANGE', '版本变化仓', 'active', '{}')").run();
     await request(app).get(`/api/external/v1/users?page=2&pageSize=1&dataRevision=${encodeURIComponent(firstRevision)}`)
       .set('X-API-Key', secret)
-      .set('X-Cogentia-Contract-Version', '2026-08-31.1')
+      .set('X-Cogentia-Contract-Version', EXTERNAL_API_CONTRACT_VERSION)
       .expect(409)
       .expect((response) => expect(response.body.error.code).toBe('EXTERNAL_DATA_REVISION_CHANGED'));
     const products = await request(app).get('/api/external/v1/products').set('X-API-Key', secret).expect(200);

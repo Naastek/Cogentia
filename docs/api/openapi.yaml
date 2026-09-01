@@ -511,6 +511,104 @@ paths:
         '409': { $ref: '#/components/responses/ExternalDataRevisionConflict' }
         '422': { $ref: '#/components/responses/ExternalValidationError' }
         '429': { $ref: '#/components/responses/ExternalRateLimited' }
+  /external/v1/content-facts:
+    get:
+      summary: Read confirmed, current manual content analysis facts without raw workbook JSON
+      description: Requires content.read. Sensitive metric and attribute values are null unless content.metrics.read is also granted. Facts retain their report type, native grain, stable sourceSystem, and optional canonical content identity; callers must not aggregate different report types.
+      security:
+        - externalBearerAuth: []
+        - externalHeaderAuth: []
+      parameters:
+        - name: reportType
+          in: query
+          schema: { type: string }
+          description: Required unless contentId is supplied. Read the current allowed reportType values and their supported metrics from /external/v1/capabilities, then use one value exactly.
+        - name: contentId
+          in: query
+          schema: { type: string }
+          description: Canonical Douyin content ID. When supplied, returns current facts linked by the explicit platform ID; titles are never used for matching.
+        - name: entity
+          in: query
+          schema: { type: string }
+        - name: dateFrom
+          in: query
+          schema: { type: string, format: date }
+        - name: dateTo
+          in: query
+          schema: { type: string, format: date }
+        - $ref: '#/components/parameters/ContentAnalysisPage'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/ExternalContractVersion'
+        - $ref: '#/components/parameters/ExternalDataRevision'
+      responses:
+        '200': { $ref: '#/components/responses/ExternalContentFactsResponse' }
+        '401': { $ref: '#/components/responses/ExternalUnauthorized' }
+        '403': { $ref: '#/components/responses/ExternalContentScopeForbidden' }
+        '409': { $ref: '#/components/responses/ExternalDataRevisionConflict' }
+        '422': { $ref: '#/components/responses/ExternalValidationError' }
+        '429': { $ref: '#/components/responses/ExternalRateLimited' }
+  /external/v1/content-entities:
+    get:
+      summary: Read canonical content entities built only from explicit Douyin content IDs
+      description: Requires content.read. A title can be shown as latest display data but never creates or merges identity. Dynamic field values are namespaced by report type and retain sourceSystem/provenance. Sensitive values are null unless content.metrics.read is granted.
+      security:
+        - externalBearerAuth: []
+        - externalHeaderAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ExternalSearchQuery'
+        - name: contentId
+          in: query
+          schema: { type: string }
+          description: Exact canonical Douyin content ID.
+        - $ref: '#/components/parameters/ContentAnalysisPage'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/ExternalContractVersion'
+        - $ref: '#/components/parameters/ExternalDataRevision'
+      responses:
+        '200': { $ref: '#/components/responses/ExternalContentEntitiesResponse' }
+        '401': { $ref: '#/components/responses/ExternalUnauthorized' }
+        '403': { $ref: '#/components/responses/ExternalContentScopeForbidden' }
+        '409': { $ref: '#/components/responses/ExternalDataRevisionConflict' }
+        '422': { $ref: '#/components/responses/ExternalValidationError' }
+        '429': { $ref: '#/components/responses/ExternalRateLimited' }
+  /external/v1/content-analytics:
+    get:
+      summary: Read one content report type and one metric without cross-report aggregation
+      description: Requires reportType and metricKey. Additive daily metrics return a total and daily series; percentage, ROI, and snapshot metrics return no total and a non-averaged per-fact observation series.
+      security:
+        - externalBearerAuth: []
+        - externalHeaderAuth: []
+      parameters:
+        - name: reportType
+          in: query
+          required: true
+          schema: { type: string }
+          description: Required. Read the current allowed reportType values and their metricKeys from /external/v1/capabilities.
+        - name: metricKey
+          in: query
+          required: true
+          schema: { type: string }
+          description: Required. Must be one of the metricKeys advertised for the selected reportType by /external/v1/capabilities.
+        - name: dateFrom
+          in: query
+          schema: { type: string, format: date }
+        - name: dateTo
+          in: query
+          schema: { type: string, format: date }
+        - name: groupBy
+          in: query
+          schema: { type: string, enum: [date, entity], default: date }
+        - $ref: '#/components/parameters/ContentAnalysisPage'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/ExternalContractVersion'
+        - $ref: '#/components/parameters/ExternalDataRevision'
+      responses:
+        '200': { $ref: '#/components/responses/ExternalContentAnalyticsResponse' }
+        '401': { $ref: '#/components/responses/ExternalUnauthorized' }
+        '403': { $ref: '#/components/responses/ExternalContentScopeForbidden' }
+        '409': { $ref: '#/components/responses/ExternalDataRevisionConflict' }
+        '422': { $ref: '#/components/responses/ExternalValidationError' }
+        '429': { $ref: '#/components/responses/ExternalRateLimited' }
   /ai/status:
     get:
       summary: Read whether backend-only AI analysis is configured
@@ -1060,6 +1158,11 @@ components:
       in: query
       schema: { type: integer, minimum: 1, default: 1 }
       description: Offset page number. Start at 1 and continue with pagination.nextPage until pagination.hasMore is false.
+    ContentAnalysisPage:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 10000, default: 1 }
+      description: Content fact/entity page number. Start at 1 and continue with pagination.nextPage until pagination.hasMore is false. Values above 10000 are rejected with 422; they are never clamped.
     PageSize:
       name: pageSize
       in: query
@@ -1073,7 +1176,7 @@ components:
     ExternalContractVersion:
       name: X-Cogentia-Contract-Version
       in: header
-      schema: { type: string, example: '2026-08-31.1' }
+      schema: { type: string, example: '2026-09-01.3' }
       description: Optional version acknowledged by the client after discovery. Read /external/v1/capabilities again whenever meta.apiContract.version changes.
     ExternalDataRevision:
       name: dataRevision
@@ -1172,6 +1275,15 @@ components:
     ExternalContentMetricsResponse:
       description: Content aggregates, trend, grouping, ranking, coverage, freshness, and source availability.
       content: { application/json: { schema: { $ref: '#/components/schemas/ExternalContentMetricsResponse' } } }
+    ExternalContentFactsResponse:
+      description: Paginated confirmed current content-analysis facts. Raw workbook JSON is never returned.
+      content: { application/json: { schema: { $ref: '#/components/schemas/ExternalContentFactsResponse' } } }
+    ExternalContentEntitiesResponse:
+      description: Paginated canonical content identity masters built only from explicit platform IDs. Raw workbook JSON is never returned.
+      content: { application/json: { schema: { $ref: '#/components/schemas/ExternalContentEntitiesResponse' } } }
+    ExternalContentAnalyticsResponse:
+      description: One report type and one metric only. Non-additive and snapshot metrics are observations, not totals or averages.
+      content: { application/json: { schema: { $ref: '#/components/schemas/ExternalContentAnalyticsResponse' } } }
     ExternalContentSourcesResponse:
       description: Content source configuration and coverage status without credentials, raw payloads, or raw errors.
       content: { application/json: { schema: { $ref: '#/components/schemas/ExternalContentSourcesResponse' } } }
@@ -1233,7 +1345,7 @@ components:
           type: object
           required: [version, discoveryPath]
           properties:
-            version: { type: string, example: '2026-08-31.1' }
+            version: { type: string, example: '2026-09-01.3' }
             discoveryPath: { type: string, example: /api/external/v1/capabilities }
     Pagination:
       type: object
@@ -1312,6 +1424,8 @@ components:
                       requiredScope: { type: string, nullable: true }
                       requiredQuery: { type: array, items: { type: string } }
                       optionalQuery: { type: array, items: { type: string } }
+                      analysisCatalog:
+                        $ref: '#/components/schemas/ContentAnalysisCatalog'
                       coverageContract: { $ref: '#/components/schemas/CoverageContract' }
                 answerRules:
                   type: array
@@ -1450,11 +1564,212 @@ components:
         note: { type: string }
     ContentMetricAccess:
       type: object
+      description: When sensitiveMetrics is masked, maskedFields lists every canonical sensitive content-fact metric key that is null until content.metrics.read is granted. Unknown sensitive source attributes are also null but cannot be enumerated before reading a fact.
       required: [sensitiveMetrics, requiredScope, maskedFields]
       properties:
         sensitiveMetrics: { type: string, enum: [available, masked] }
         requiredScope: { type: string, enum: [content.metrics.read] }
         maskedFields: { type: array, items: { type: string } }
+    ContentAnalysisCatalog:
+      type: object
+      description: Selector vocabulary for manually imported content facts. It is metadata only and never contains imported workbook rows or raw JSON.
+      required: [mappingVersion, reportTypes, metrics]
+      properties:
+        mappingVersion: { type: string }
+        reportTypes:
+          type: array
+          items:
+            type: object
+            required: [reportType, reportLevel, entityKind, grain, metricKeys]
+            properties:
+              reportType: { type: string }
+              reportLevel: { type: string }
+              entityKind: { type: string }
+              grain: { type: string, enum: [daily, period_snapshot, work_snapshot] }
+              metricKeys: { type: array, items: { type: string } }
+        metrics:
+          type: array
+          items:
+            type: object
+            required: [key, label, unit, aggregation, sensitive]
+            properties:
+              key: { type: string }
+              label: { type: string }
+              unit: { type: string, enum: [count, cents, percent, ratio, seconds, number, text] }
+              aggregation: { type: string, enum: [sum, ratio_of_sums, latest, not_additive] }
+              sensitive: { type: boolean }
+    ExternalContentAnalysisFact:
+      type: object
+      description: One current confirmed fact. The response never contains raw_json, raw workbook payloads, or source credentials.
+      required: [id, batchId, source, sourceSystem, originPlatform, reportType, grain, period, entity, canonicalContent, dimensions, metrics, attributes, mappingVersion, confirmedAt, coverage]
+      properties:
+        id: { type: string }
+        batchId: { type: string }
+        source: { type: string }
+        sourceSystem: { type: string, enum: [douyin_compass, full_domain, chengfang, chengfeng] }
+        originPlatform: { type: string }
+        reportType: { type: string }
+        reportLevel: { type: string, nullable: true }
+        grain: { type: string, enum: [daily, period_snapshot, work_snapshot] }
+        date: { type: string, format: date, nullable: true }
+        observationDate: { type: string, format: date, nullable: true }
+        periodStart: { type: string, format: date, nullable: true }
+        periodEnd: { type: string, format: date, nullable: true }
+        period:
+          type: object
+          required: [start, end]
+          properties:
+            start: { type: string, format: date, nullable: true }
+            end: { type: string, format: date, nullable: true }
+        entity:
+          type: object
+          required: [kind, key, name]
+          properties:
+            kind: { type: string }
+            key: { type: string }
+            name: { type: string, nullable: true }
+        canonicalContent:
+          type: object
+          nullable: true
+          description: Present only when this fact row explicitly supplied a Douyin video/work/content ID. Titles never create this relationship.
+          properties:
+            id: { type: string }
+            platform: { type: string, enum: [douyin] }
+            contentId: { type: string }
+            displayName: { type: string, nullable: true }
+        dimensions: { type: object, additionalProperties: true }
+        metrics:
+          type: object
+          description: Canonical metric keys from ContentAnalysisCatalog. Sensitive metric values are null without content.metrics.read.
+          additionalProperties: { type: number, nullable: true }
+        attributes:
+          type: object
+          description: Safe source attributes only. Sensitive attribute values are null without content.metrics.read.
+          additionalProperties: true
+        mappingVersion: { type: string }
+        confirmedAt: { type: string, format: date-time }
+        coverage: { type: string }
+    ExternalContentFactsResponse:
+      allOf:
+        - $ref: '#/components/schemas/ExternalResponse'
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [rows, pagination, sourceAvailability, metricAccess]
+              properties:
+                rows: { type: array, items: { $ref: '#/components/schemas/ExternalContentAnalysisFact' } }
+                pagination: { $ref: '#/components/schemas/Pagination' }
+                sourceAvailability: { $ref: '#/components/schemas/ContentSourceAvailability' }
+                metricAccess: { $ref: '#/components/schemas/ContentMetricAccess' }
+    ExternalContentCanonicalField:
+      type: object
+      required: [key, label, value, kind, unit, sensitive, reportType, sourceSystem, sourceHeader, observedAt, originPlatform, window, provenance]
+      properties:
+        key: { type: string }
+        label: { type: string }
+        value: { nullable: true }
+        kind: { type: string, enum: [metric, dimension, attribute] }
+        unit: { type: string, nullable: true }
+        sensitive: { type: boolean }
+        reportType: { type: string }
+        sourceSystem: { type: string, enum: [douyin_compass, full_domain, chengfang, chengfeng] }
+        sourceHeader: { type: string }
+        observedAt: { type: string, nullable: true }
+        originPlatform: { type: string, nullable: true }
+        window: { type: object, additionalProperties: true }
+        provenance: { type: object, additionalProperties: true }
+    ExternalContentEntity:
+      type: object
+      required: [id, platform, contentId, displayName, title, sourceReportTypes, sourceOrigins, ingestionMethod, sourceSystems, fields, factCount, observationCount, latestFactAt, latestObservedAt]
+      properties:
+        id: { type: string }
+        platform: { type: string, enum: [douyin] }
+        contentId: { type: string }
+        displayName: { type: string, nullable: true }
+        title: { type: string, nullable: true }
+        sourceReportTypes: { type: array, items: { type: string } }
+        sourceOrigins: { type: array, items: { type: string } }
+        ingestionMethod: { type: string, enum: [manual_xlsx] }
+        sourceSystems: { type: array, items: { type: string, enum: [douyin_compass, full_domain, chengfang, chengfeng] } }
+        fields:
+          type: object
+          additionalProperties: { $ref: '#/components/schemas/ExternalContentCanonicalField' }
+        factCount: { type: integer, minimum: 0 }
+        observationCount: { type: integer, minimum: 0 }
+        latestFactAt: { type: string, format: date-time, nullable: true }
+        latestObservedAt: { type: string, format: date-time, nullable: true }
+    ExternalContentEntitiesResponse:
+      allOf:
+        - $ref: '#/components/schemas/ExternalResponse'
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [rows, fieldDefinitions, unmatchedFactCount, pagination, canViewSensitiveMetrics, sourceAvailability, metricAccess]
+              properties:
+                rows: { type: array, items: { $ref: '#/components/schemas/ExternalContentEntity' } }
+                fieldDefinitions: { type: array, items: { $ref: '#/components/schemas/ExternalContentCanonicalField' } }
+                unmatchedFactCount: { type: integer, minimum: 0 }
+                pagination: { $ref: '#/components/schemas/Pagination' }
+                canViewSensitiveMetrics: { type: boolean }
+                sourceAvailability: { $ref: '#/components/schemas/ContentSourceAvailability' }
+                metricAccess: { $ref: '#/components/schemas/ContentMetricAccess' }
+    ExternalContentAnalyticsResponse:
+      allOf:
+        - $ref: '#/components/schemas/ExternalResponse'
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [selection, metric, coverage, totals, series, seriesPagination, warnings, canViewSensitiveMetrics, sourceAvailability, metricAccess]
+              properties:
+                selection:
+                  type: object
+                  required: [reportType, metricKey, groupBy, mappingVersion, dateFrom, dateTo]
+                  properties:
+                    reportType: { type: string }
+                    metricKey: { type: string }
+                    groupBy: { type: string, enum: [date, entity] }
+                    mappingVersion: { type: string }
+                    dateFrom: { type: string, format: date, nullable: true }
+                    dateTo: { type: string, format: date, nullable: true }
+                metric:
+                  type: object
+                  nullable: true
+                  properties:
+                    key: { type: string }
+                    label: { type: string }
+                    unit: { type: string }
+                    aggregation: { type: string, enum: [sum, ratio_of_sums, latest, not_additive] }
+                    sensitive: { type: boolean }
+                coverage:
+                  type: object
+                  required: [status, factRows, latestConfirmedAt]
+                  properties:
+                    status: { type: string, enum: [observed_only, not_available] }
+                    factRows: { type: integer, minimum: 0 }
+                    latestConfirmedAt: { type: string, format: date-time, nullable: true }
+                totals:
+                  type: object
+                  required: [value, entityCount]
+                  properties:
+                    value: { type: number, nullable: true }
+                    entityCount: { type: integer, minimum: 0 }
+                series:
+                  type: array
+                  items:
+                    type: object
+                    required: [key, label, value]
+                    properties:
+                      key: { type: string }
+                      label: { type: string }
+                      value: { type: number, nullable: true }
+                seriesPagination: { $ref: '#/components/schemas/Pagination', nullable: true, description: Present for non-additive observation series; null for additive grouped series. }
+                warnings: { type: array, items: { type: string } }
+                canViewSensitiveMetrics: { type: boolean }
+                sourceAvailability: { $ref: '#/components/schemas/ContentSourceAvailability' }
+                metricAccess: { $ref: '#/components/schemas/ContentMetricAccess' }
     ExternalContentVideo:
       type: object
       required: [id, title, accountId, accountName, ownershipType, sourceKinds, identityStatus, playCount, likeCount, commentCount, shareCount, adSpendCents, attributedPaymentCents, ordersCount, paymentRoi]

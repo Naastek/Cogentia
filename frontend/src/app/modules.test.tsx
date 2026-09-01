@@ -72,7 +72,7 @@ describe('Cogentia module registry', () => {
     expect(routeDefinitions.find((route) => route.id === 'content-videos')).toEqual(
       expect.objectContaining({ path: '/content/videos', centerId: 'content', pageId: 'content-videos', permission: 'content.view', type: 'list', releaseStatus: 'released' })
     );
-    expect(routeDefinitions.filter((route) => route.centerId === 'content')).toHaveLength(6);
+    expect(routeDefinitions.filter((route) => route.centerId === 'content')).toHaveLength(4);
     expect(matchRoute('/content/videos/video-fixture-001')).toEqual(
       expect.objectContaining({ id: 'content-video-detail', centerId: 'content', pageId: 'content-videos', permission: 'content.view', releaseStatus: 'released' })
     );
@@ -229,6 +229,8 @@ describe('Cogentia module registry', () => {
   it('matches old routes as client-side replace redirects', () => {
     expect(legacyRedirects).toContainEqual({ from: '/dashboard', to: '/workbench', replace: true });
     expect(matchRoute('/integration/api-keys')).toEqual({ from: '/integration/api-keys', to: '/integration/external-api', replace: true });
+    expect(matchRoute('/content/groups')).toEqual({ from: '/content/groups', to: '/content', replace: true });
+    expect(matchRoute('/content/roi')).toEqual({ from: '/content/roi', to: '/content', replace: true });
     expect(matchRoute('/channel-quotes')).toEqual({ from: '/channel-quotes', to: '/sales/quotes', replace: true });
     expect(matchRoute('/integration/connectors')).toEqual(
       expect.objectContaining({ id: 'integration-connectors', centerId: 'integration', permission: 'integration.view' })

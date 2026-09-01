@@ -9,6 +9,8 @@ export interface ApiMeta {
   snapshot?: string | null;
   requestId?: string;
   permissionPageMap?: Record<string, string[]>;
+  /** Field-level response capabilities supplied by the API; sensitive values remain server-masked. */
+  fieldAccess?: Record<string, boolean>;
   deletedAliases?: number;
   referenceCounts?: Record<string, number>;
 }

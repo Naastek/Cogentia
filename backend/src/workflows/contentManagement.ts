@@ -607,12 +607,13 @@ function where(filters: Filter, values: unknown[]) {
   }
   return clauses.join(' AND ');
 }
-// Financial aggregates fail closed: a total is only authoritative when every
-// effective daily row supplies that field. This keeps unavailable data as NULL
-// while preserving an explicitly supplied zero as a real zero.
-const completeMetricSumSql = (field: 'ad_spend_cents' | 'attributed_payment_cents' | 'orders_count') =>
+// Metric aggregates fail closed per field: a total is only authoritative when
+// every effective daily row supplies that field. This keeps an unavailable
+// natural or financial metric as NULL while preserving an explicit zero.
+type AggregateMetricField = 'play_count' | 'like_count' | 'comment_count' | 'share_count' | 'ad_spend_cents' | 'attributed_payment_cents' | 'orders_count';
+const completeMetricSumSql = (field: AggregateMetricField) =>
   `CASE WHEN COUNT(m.metric_exists) = 0 OR COUNT(m.${field}) <> COUNT(m.metric_exists) THEN NULL ELSE SUM(m.${field})::bigint END`;
-const metricSql = `COALESCE(SUM(m.play_count), 0)::bigint AS play_count, COALESCE(SUM(m.like_count), 0)::bigint AS like_count, COALESCE(SUM(m.comment_count), 0)::bigint AS comment_count, COALESCE(SUM(m.share_count), 0)::bigint AS share_count, ${completeMetricSumSql('ad_spend_cents')} AS ad_spend_cents, ${completeMetricSumSql('attributed_payment_cents')} AS attributed_payment_cents, ${completeMetricSumSql('orders_count')} AS orders_count, MAX(m.source_fresh_at) AS fresh_at, CASE WHEN COUNT(m.metric_exists) = 0 THEN 'not_available' WHEN BOOL_AND(m.coverage_status = 'complete') THEN 'complete' ELSE 'partial' END AS coverage_status`;
+const metricSql = `${completeMetricSumSql('play_count')} AS play_count, ${completeMetricSumSql('like_count')} AS like_count, ${completeMetricSumSql('comment_count')} AS comment_count, ${completeMetricSumSql('share_count')} AS share_count, ${completeMetricSumSql('ad_spend_cents')} AS ad_spend_cents, ${completeMetricSumSql('attributed_payment_cents')} AS attributed_payment_cents, ${completeMetricSumSql('orders_count')} AS orders_count, MAX(m.source_fresh_at) AS fresh_at, CASE WHEN COUNT(m.metric_exists) = 0 THEN 'not_available' WHEN BOOL_AND(m.coverage_status = 'complete') THEN 'complete' ELSE 'partial' END AS coverage_status`;
 const contentSourcePriority = `CASE v.ownership_type WHEN 'self_operated' THEN 'douyin_open' WHEN 'selected_alliance' THEN 'selected_alliance' WHEN 'douyin_miniprogram' THEN 'douyin_miniprogram' ELSE 'manual' END`;
 // One canonical effective row is produced for every video/day. A source only wins a
 // metric when it actually supplies that field (NULL means unavailable; 0 is a real zero).
@@ -670,6 +671,10 @@ async function readContentVideoBusinessFields(database: PostgresExecutor, id: st
   };
 }
 function mapVideo(row: Record<string, unknown>) {
+  const playCount = row.play_count == null ? null : Number(row.play_count);
+  const likeCount = row.like_count == null ? null : Number(row.like_count);
+  const commentCount = row.comment_count == null ? null : Number(row.comment_count);
+  const shareCount = row.share_count == null ? null : Number(row.share_count);
   const spend = row.ad_spend_cents == null ? null : Number(row.ad_spend_cents);
   const payment = row.attributed_payment_cents == null ? null : Number(row.attributed_payment_cents);
   const orders = row.orders_count == null ? null : Number(row.orders_count);
@@ -679,7 +684,7 @@ function mapVideo(row: Record<string, unknown>) {
     reviewStatus: row.review_status, ownerName: row.owner_name, publishedAt: row.published_at, coverUrl: row.cover_url, source: row.source_primary,
     freshnessAt: row.fresh_at ?? row.source_fresh_at, coverage: row.coverage_status, note: row.note,
     promotionScenes: jsonArray(row.promotion_scenes), labels: jsonArray(row.labels), accountGroups: jsonArray(row.account_groups), sourceKinds: Array.isArray(row.source_kinds) ? row.source_kinds : [row.source_primary].filter(Boolean), identityStatus: row.identity_status,
-    playCount: Number(row.play_count ?? 0), likeCount: Number(row.like_count ?? 0), commentCount: Number(row.comment_count ?? 0), shareCount: Number(row.share_count ?? 0),
+    playCount, likeCount, commentCount, shareCount,
     adSpendCents: spend, attributedPaymentCents: payment, ordersCount: orders,
     paymentRoi: spend == null || payment == null ? null : contentPaymentRoi(spend, payment)
   };
@@ -692,7 +697,7 @@ export async function listContentVideos(database: StagingDatabase, input: Record
   const sortDirection = stringValue(input.sortDirection, 8).toLowerCase() === 'asc' ? 'ASC' : 'DESC';
   const sortExpression = ({
     publishedAt: 'v.published_at',
-    views: 'COALESCE(SUM(m.play_count),0)',
+    views: completeMetricSumSql('play_count'),
     paymentRoi: `CASE WHEN COUNT(m.metric_exists)>0 AND COUNT(m.ad_spend_cents)=COUNT(m.metric_exists) AND COUNT(m.attributed_payment_cents)=COUNT(m.metric_exists) AND SUM(m.ad_spend_cents)>0 THEN SUM(m.attributed_payment_cents)::numeric / SUM(m.ad_spend_cents)::numeric ELSE NULL END`
   } as Record<string, string>)[sortBy] ?? 'v.published_at';
   values.push(pageSize, (page - 1) * pageSize);
@@ -709,7 +714,7 @@ export async function getContentVideo(database: StagingDatabase, id: string, per
     queryRows<{ id: string; name: string }>(database, 'SELECT s.id, s.name FROM content_promotion_scenes s JOIN content_video_promotion_scenes vs ON vs.scene_id=s.id WHERE vs.video_id=$1 ORDER BY s.name', [id]),
     queryRows<{ id: string; name: string; color: string | null }>(database, 'SELECT l.id, l.name, l.color FROM content_labels l JOIN content_video_labels vl ON vl.label_id=l.id WHERE vl.video_id=$1 ORDER BY l.name', [id]),
     queryRows<Record<string, unknown>>(database, `SELECT source_key AS "source", external_video_id AS "externalVideoId", external_url AS "externalUrl", verified_at AS "verifiedAt", COALESCE(verification_status, CASE WHEN verified_at IS NOT NULL THEN 'confirmed' ELSE 'pending' END) AS status, verification_method AS "verificationMethod", verified_by AS "verifiedBy" FROM content_video_external_identities WHERE video_id=$1 ORDER BY source_key`, [id]),
-    queryRows<Record<string, unknown>>(database, `SELECT m.metric_date AS "date", COALESCE(m.play_count,0)::bigint AS "playCount", COALESCE(m.like_count,0)::bigint AS "likeCount", COALESCE(m.comment_count,0)::bigint AS "commentCount", COALESCE(m.share_count,0)::bigint AS "shareCount", m.ad_spend_cents AS "adSpendCents", m.attributed_payment_cents AS "attributedPaymentCents" FROM content_videos v ${effectiveMetricDailyJoin} WHERE v.id=$1 ORDER BY m.metric_date`, [id])
+    queryRows<Record<string, unknown>>(database, `SELECT m.metric_date AS "date", m.play_count AS "playCount", m.like_count AS "likeCount", m.comment_count AS "commentCount", m.share_count AS "shareCount", m.ad_spend_cents AS "adSpendCents", m.attributed_payment_cents AS "attributedPaymentCents" FROM content_videos v ${effectiveMetricDailyJoin} WHERE v.id=$1 ORDER BY m.metric_date`, [id])
   ]);
   return { video: masked(mapVideo(row), permissions.canViewMetrics), scenes, labels, identities, trend: permissions.canViewMetrics ? trend : trend.map((item) => ({ ...item, adSpendCents: null, attributedPaymentCents: null })), permissions };
 }
@@ -755,15 +760,15 @@ export async function getContentDashboard(database: StagingDatabase, input: Reco
   const filters = normalizeContentFilters(input); const values: unknown[] = []; const clause = where(filters, values);
   const summary = await queryOne<Record<string, unknown>>(database, `SELECT COUNT(DISTINCT v.id)::int AS videos, COUNT(DISTINCT v.account_id)::int AS accounts, ${metricSql} ${joins} WHERE ${clause}`, values);
   const trendValues: unknown[] = []; const trendClause = where(filters, trendValues);
-  const trend = await queryRows<Record<string, unknown>>(database, `SELECT m.metric_date AS "date", COALESCE(SUM(m.play_count),0)::bigint AS "playCount", ${completeMetricSumSql('ad_spend_cents')} AS "adSpendCents", ${completeMetricSumSql('attributed_payment_cents')} AS "attributedPaymentCents" ${joins} WHERE ${trendClause} AND m.metric_date IS NOT NULL GROUP BY m.metric_date ORDER BY m.metric_date`, trendValues);
+  const trend = await queryRows<Record<string, unknown>>(database, `SELECT m.metric_date AS "date", ${completeMetricSumSql('play_count')} AS "playCount", ${completeMetricSumSql('ad_spend_cents')} AS "adSpendCents", ${completeMetricSumSql('attributed_payment_cents')} AS "attributedPaymentCents" ${joins} WHERE ${trendClause} AND m.metric_date IS NOT NULL GROUP BY m.metric_date ORDER BY m.metric_date`, trendValues);
   const groupRows = await getGroupAnalysis(database, { ...input, groupBy: stringValue(input.groupBy) || 'account' }, permissions);
   const rankValues: unknown[] = []; const rankClause = where(filters, rankValues);
-  const rankings = await queryRows<Record<string, unknown>>(database, `${videoSelect()} WHERE ${rankClause} GROUP BY ${videoGroupBy} ORDER BY COALESCE(SUM(m.play_count),0) DESC LIMIT 8`, rankValues);
+  const rankings = await queryRows<Record<string, unknown>>(database, `${videoSelect()} WHERE ${rankClause} GROUP BY ${videoGroupBy} ORDER BY ${completeMetricSumSql('play_count')} DESC NULLS LAST, v.published_at DESC NULLS LAST, v.id ASC LIMIT 8`, rankValues);
   const base = summary ?? {};
   const spend = base.ad_spend_cents == null ? null : Number(base.ad_spend_cents);
   const payment = base.attributed_payment_cents == null ? null : Number(base.attributed_payment_cents);
   const orders = base.orders_count == null ? null : Number(base.orders_count);
-  const safeSummary = masked({ videos: Number(base.videos ?? 0), accounts: Number(base.accounts ?? 0), playCount: Number(base.play_count ?? 0), likeCount: Number(base.like_count ?? 0), commentCount: Number(base.comment_count ?? 0), shareCount: Number(base.share_count ?? 0), adSpendCents: spend, attributedPaymentCents: payment, ordersCount: orders, paymentRoi: spend == null || payment == null ? null : contentPaymentRoi(spend, payment) }, permissions.canViewMetrics);
+  const safeSummary = masked({ videos: Number(base.videos ?? 0), accounts: Number(base.accounts ?? 0), playCount: base.play_count == null ? null : Number(base.play_count), likeCount: base.like_count == null ? null : Number(base.like_count), commentCount: base.comment_count == null ? null : Number(base.comment_count), shareCount: base.share_count == null ? null : Number(base.share_count), adSpendCents: spend, attributedPaymentCents: payment, ordersCount: orders, paymentRoi: spend == null || payment == null ? null : contentPaymentRoi(spend, payment) }, permissions.canViewMetrics);
   return { summary: safeSummary, trend: permissions.canViewMetrics ? trend : trend.map((item) => ({ ...item, adSpendCents: null, attributedPaymentCents: null })), groupRows: groupRows.rows, rankings: rankings.map(mapVideo).map((row) => masked(row, permissions.canViewMetrics)), freshness: { latestAt: base.fresh_at ?? null, status: contentFreshnessStatus(base.fresh_at), sources: 'source_primary + daily metrics' }, coverage: { status: base.coverage_status ?? 'not_available', note: '以各已接入或手工补录源的最近同步时间与覆盖状态为准。' }, permissions };
 }
 
@@ -789,7 +794,7 @@ export async function getGroupAnalysis(database: StagingDatabase, input: Record<
   } as Record<string, [string, string]>)[groupBy];
   const extraJoins = groupBy === 'accountGroup' ? " LEFT JOIN content_account_group_members agm ON agm.account_id=v.account_id LEFT JOIN content_account_groups ag ON ag.id=agm.group_id AND ag.status='active'" : groupBy === 'promotionScene' ? " LEFT JOIN content_video_promotion_scenes vps ON vps.video_id=v.id LEFT JOIN content_promotion_scenes s ON s.id=vps.scene_id AND s.status='active'" : groupBy === 'label' ? " LEFT JOIN content_video_labels vl ON vl.video_id=v.id LEFT JOIN content_labels l ON l.id=vl.label_id AND l.status='active'" : groupBy === 'source' ? ' CROSS JOIN LATERAL (SELECT v.source_primary AS value UNION SELECT source_metric.source_key FROM content_metric_daily source_metric WHERE source_metric.video_id=v.id UNION SELECT source_identity.source_key FROM content_video_external_identities source_identity WHERE source_identity.video_id=v.id) source_dimension' : '';
   const groupExpressions = group[0] === group[1] ? group[0] : `${group[0]}, ${group[1]}`;
-  const rows = await queryRows<Record<string, unknown>>(database, `SELECT ${group[0]} AS "key", ${group[1]} AS "value", COUNT(DISTINCT v.id)::int AS "videos", COALESCE(SUM(m.play_count),0)::bigint AS "playCount", COALESCE(SUM(m.like_count),0)::bigint AS "likeCount", COALESCE(SUM(m.comment_count),0)::bigint AS "commentCount", COALESCE(SUM(m.share_count),0)::bigint AS "shareCount", ${completeMetricSumSql('ad_spend_cents')} AS "adSpendCents", ${completeMetricSumSql('attributed_payment_cents')} AS "attributedPaymentCents", CASE WHEN COUNT(m.metric_exists)>0 AND COUNT(m.ad_spend_cents)=COUNT(m.metric_exists) AND COUNT(m.attributed_payment_cents)=COUNT(m.metric_exists) AND SUM(m.ad_spend_cents)>0 THEN ROUND((SUM(m.attributed_payment_cents)::numeric / SUM(m.ad_spend_cents)::numeric),4) ELSE NULL END AS "paymentRoi", MAX(m.source_fresh_at) AS "freshnessAt", CASE WHEN COUNT(m.metric_exists)=0 THEN 'not_available' WHEN BOOL_AND(m.coverage_status='complete') THEN 'complete' ELSE 'partial' END AS coverage ${joins}${extraJoins} WHERE ${clause} GROUP BY ${groupExpressions} ORDER BY "playCount" DESC, "value" ASC` , values);
+  const rows = await queryRows<Record<string, unknown>>(database, `SELECT ${group[0]} AS "key", ${group[1]} AS "value", COUNT(DISTINCT v.id)::int AS "videos", ${completeMetricSumSql('play_count')} AS "playCount", ${completeMetricSumSql('like_count')} AS "likeCount", ${completeMetricSumSql('comment_count')} AS "commentCount", ${completeMetricSumSql('share_count')} AS "shareCount", ${completeMetricSumSql('ad_spend_cents')} AS "adSpendCents", ${completeMetricSumSql('attributed_payment_cents')} AS "attributedPaymentCents", CASE WHEN COUNT(m.metric_exists)>0 AND COUNT(m.ad_spend_cents)=COUNT(m.metric_exists) AND COUNT(m.attributed_payment_cents)=COUNT(m.metric_exists) AND SUM(m.ad_spend_cents)>0 THEN ROUND((SUM(m.attributed_payment_cents)::numeric / SUM(m.ad_spend_cents)::numeric),4) ELSE NULL END AS "paymentRoi", MAX(m.source_fresh_at) AS "freshnessAt", CASE WHEN COUNT(m.metric_exists)=0 THEN 'not_available' WHEN BOOL_AND(m.coverage_status='complete') THEN 'complete' ELSE 'partial' END AS coverage ${joins}${extraJoins} WHERE ${clause} GROUP BY ${groupExpressions} ORDER BY "playCount" DESC NULLS LAST, "value" ASC` , values);
   const overlap = groupBy === 'accountGroup' || groupBy === 'promotionScene' || groupBy === 'label' || groupBy === 'source';
   return { groupBy, rows: rows.map((row) => masked(row, permissions.canViewMetrics)), warning: overlap ? '该多选字段的分组会重复计入同一视频；各分组之和不可直接相加。' : null, permissions };
 }

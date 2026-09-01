@@ -26,6 +26,7 @@ function documentedQueryParameters(section: string) {
   const names = Array.from(section.matchAll(/- name: ([A-Za-z][A-Za-z0-9]*)\n\s+in: query/g), (match) => match[1]);
   const references: Record<string, string> = {
     Page: 'page',
+    ContentAnalysisPage: 'page',
     PageSize: 'pageSize',
     ExternalSearchQuery: 'q',
     ExternalDataRevision: 'dataRevision'
@@ -101,5 +102,46 @@ describe('external API OpenAPI contract', () => {
     expect(openApi).toMatch(/PageSize:\n[\s\S]*?default: 100/);
     expect(openApi).not.toMatch(/type:\s*\[/);
     expect(openApi).toContain('nullable: true');
+  });
+
+  it('documents discoverable fact selectors, masking, and the two content-analysis response schemas', () => {
+    const facts = externalPathSections().get('/external/v1/content-facts') ?? '';
+    const analytics = externalPathSections().get('/external/v1/content-analytics') ?? '';
+    expect(facts).toContain("'200': { $ref: '#/components/responses/ExternalContentFactsResponse' }");
+    expect(analytics).toContain("'200': { $ref: '#/components/responses/ExternalContentAnalyticsResponse' }");
+    expect(facts).toMatch(/name: reportType\n\s+in: query/);
+    expect(facts).toContain('name: contentId');
+    expect(analytics).toMatch(/name: reportType\n\s+in: query\n\s+required: true/);
+    expect(analytics).toMatch(/name: metricKey\n\s+in: query\n\s+required: true/);
+    expect(facts).not.toContain('name: groupBy');
+    expect(analytics).toContain('name: groupBy');
+    expect(analytics).toContain("$ref: '#/components/parameters/ContentAnalysisPage'");
+    expect(analytics).toContain("$ref: '#/components/parameters/PageSize'");
+    expect(facts).toContain("$ref: '#/components/parameters/ContentAnalysisPage'");
+    expect(facts).toContain("$ref: '#/components/parameters/PageSize'");
+    expect(openApi).toContain('maximum: 100');
+    expect(openApi).toContain('ContentAnalysisCatalog:');
+    expect(openApi).toContain('ExternalContentAnalysisFact:');
+    expect(openApi).toContain('ExternalContentFactsResponse:');
+    expect(openApi).toContain('ExternalContentAnalyticsResponse:');
+    expect(openApi).toContain('ExternalContentEntitiesResponse:');
+    expect(openApi).toContain('Raw workbook JSON is never returned.');
+    expect(openApi).not.toContain('raw_json:');
+
+    const endpoints = externalApiCapabilities().endpoints as Array<{ path: string; analysisCatalog?: { reportTypes: unknown[]; metrics: unknown[] } }>;
+    for (const path of ['/api/external/v1/content-facts', '/api/external/v1/content-analytics']) {
+      const endpoint = endpoints.find((candidate) => candidate.path === path);
+      expect(endpoint?.analysisCatalog?.reportTypes.length).toBeGreaterThan(0);
+      expect(endpoint?.analysisCatalog?.metrics.length).toBeGreaterThan(0);
+    }
+
+    const entities = externalPathSections().get('/external/v1/content-entities') ?? '';
+    expect(entities).toContain("$ref: '#/components/parameters/ContentAnalysisPage'");
+    expect(entities).toContain("$ref: '#/components/parameters/PageSize'");
+    expect(openApi).toMatch(/ContentAnalysisPage:[\s\S]*?maximum: 10000/);
+    expect(openApi).toMatch(/ExternalContentEntitiesResponse:[\s\S]*?required: \[rows, fieldDefinitions, unmatchedFactCount, pagination, canViewSensitiveMetrics, sourceAvailability, metricAccess\]/);
+    expect(openApi).toMatch(/ExternalContentEntitiesResponse:[\s\S]*?pagination: \{ \$ref: '#\/components\/schemas\/Pagination' \}/);
+    expect(openApi).toMatch(/ExternalContentAnalyticsResponse:[\s\S]*?required: \[selection, metric, coverage, totals, series, seriesPagination, warnings, canViewSensitiveMetrics, sourceAvailability, metricAccess\]/);
+    expect(openApi).toMatch(/ExternalContentAnalyticsResponse:[\s\S]*?seriesPagination: \{ \$ref: '#\/components\/schemas\/Pagination', nullable: true/);
   });
 });

@@ -49,12 +49,10 @@ describe('page permission suppression map', () => {
             'api.inventoryValue.field.view'
         ]);
     });
-    it('maps the independent content management center to its preview pages', () => {
+    it('maps the consolidated content data center to its current pages', () => {
         expect(pagePermissionMap['content.view']).toEqual([
             'content.content-overview',
-            'content.content-groups',
             'content.content-videos',
-            'content.content-roi',
             'content.content-accounts',
             'content.content-sources'
         ]);

@@ -177,7 +177,7 @@ describe('SQLite staging persistence', () => {
             await database.close();
         }
     });
-    it('keeps data_json native JSONB and legacy named JSON payload columns as TEXT', async () => {
+    it('keeps content fact JSON documents native JSONB and legacy named JSON payload columns as TEXT', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'rbos-json-column-contract-'));
         dirs.push(dir);
         const database = openStagingDatabase(await testDatabaseUrl(join(dir, 'staging.sqlite')));
@@ -193,13 +193,25 @@ describe('SQLite staging persistence', () => {
                    AND column_name LIKE '%\\_json' ESCAPE '\\'
                  ORDER BY table_name, column_name`)).rows;
             expect(columns.length).toBeGreaterThan(0);
+            const nativeJsonbColumns = new Set([
+                'data_json',
+                'content_analysis_facts.dimensions_json',
+                'content_analysis_facts.metrics_json',
+                'content_analysis_facts.attributes_json',
+                'content_canonical_entities.fields_json'
+            ]);
             for (const column of columns) {
-                expect(column.data_type, `${column.table_name}.${column.column_name}`).toBe(column.column_name === 'data_json' ? 'jsonb' : 'text');
+                const qualifiedName = `${column.table_name}.${column.column_name}`;
+                expect(column.data_type, qualifiedName).toBe(nativeJsonbColumns.has(column.column_name) || nativeJsonbColumns.has(qualifiedName) ? 'jsonb' : 'text');
             }
             expect(columns).toEqual(expect.arrayContaining([
                 expect.objectContaining({ table_name: 'roles', column_name: 'permissions_json', data_type: 'text' }),
                 expect.objectContaining({ table_name: 'sales_import_batches', column_name: 'validation_json', data_type: 'text' }),
-                expect.objectContaining({ table_name: 'table_preferences', column_name: 'value_json', data_type: 'text' })
+                expect.objectContaining({ table_name: 'table_preferences', column_name: 'value_json', data_type: 'text' }),
+                expect.objectContaining({ table_name: 'content_analysis_facts', column_name: 'dimensions_json', data_type: 'jsonb' }),
+                expect.objectContaining({ table_name: 'content_analysis_facts', column_name: 'metrics_json', data_type: 'jsonb' }),
+                expect.objectContaining({ table_name: 'content_analysis_facts', column_name: 'attributes_json', data_type: 'jsonb' }),
+                expect.objectContaining({ table_name: 'content_canonical_entities', column_name: 'fields_json', data_type: 'jsonb' })
             ]));
         }
         finally {

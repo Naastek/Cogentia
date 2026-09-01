@@ -92,11 +92,17 @@ export type OutboundWorkbookInspection = {
 export type OutboundWorkbookParseOptions = {
   maxInflatedBytes?: number;
   maxEntries?: number;
+  /** Stops worksheet streaming after this many rows; callers can use max+1 as a fail-closed guard. */
+  maxRows?: number;
+  /** Rejects sparse far-right cell references before allocating a large row array. */
+  maxColumns?: number;
 };
 
 export const OUTBOUND_WORKBOOK_UPLOAD_LIMITS = {
   maxInflatedBytes: 192 * 1024 * 1024,
-  maxEntries: 128
+  maxEntries: 128,
+  maxRows: Number.MAX_SAFE_INTEGER,
+  maxColumns: Number.MAX_SAFE_INTEGER
 } satisfies Required<OutboundWorkbookParseOptions>;
 
 type WorksheetCell = string | number | boolean | undefined;
@@ -129,7 +135,11 @@ const parser = new XMLParser({
   attributeNamePrefix: '@_',
   textNodeName: '#text',
   parseTagValue: false,
-  parseAttributeValue: false
+  parseAttributeValue: false,
+  // OOXML producers may legally prefix SpreadsheetML elements (for example
+  // x:workbook and x:worksheet).  Read by local name so uploads do not depend
+  // on which arbitrary namespace prefix the producer selected.
+  removeNSPrefix: true
 });
 
 const templateConfigs: TemplateConfig[] = [
@@ -380,7 +390,8 @@ function targetPath(basePath: string, target: string) {
 function worksheetPathForSheet(files: Record<string, Uint8Array>, sheetName: string) {
   const workbook = readXml(files, 'xl/workbook.xml');
   const rels = readXml(files, 'xl/_rels/workbook.xml.rels');
-  const sheetsNode = workbook.workbook as Record<string, unknown>;
+  const sheetsNode = workbook.workbook as Record<string, unknown> | undefined;
+  if (!sheetsNode) throw new Error('XLSX 工作簿结构无效。');
   const sheets = asArray((sheetsNode.sheets as Record<string, unknown> | undefined)?.sheet as unknown[] | unknown);
   const sheet = sheets
     .map((item) => item as Record<string, unknown>)
@@ -388,7 +399,7 @@ function worksheetPathForSheet(files: Record<string, Uint8Array>, sheetName: str
   if (!sheet) {
     throw new Error(`XLSX 文件中未找到工作表"${sheetName}"`);
   }
-  const relationshipId = text(sheet['@_r:id']);
+  const relationshipId = text(sheet['@_r:id'] ?? sheet['@_id']);
   const relationships = asArray((rels.Relationships as Record<string, unknown> | undefined)?.Relationship as unknown[] | unknown);
   const relationship = relationships
     .map((item) => item as Record<string, unknown>)
@@ -402,7 +413,8 @@ function worksheetPathForSheet(files: Record<string, Uint8Array>, sheetName: str
 
 function worksheetNames(files: Record<string, Uint8Array>) {
   const workbook = readXml(files, 'xl/workbook.xml');
-  const sheetsNode = workbook.workbook as Record<string, unknown>;
+  const sheetsNode = workbook.workbook as Record<string, unknown> | undefined;
+  if (!sheetsNode) throw new Error('XLSX 工作簿结构无效。');
   return asArray((sheetsNode.sheets as Record<string, unknown> | undefined)?.sheet as unknown[] | unknown)
     .map((item) => text((item as Record<string, unknown>)['@_name']))
     .filter(Boolean);
@@ -410,7 +422,8 @@ function worksheetNames(files: Record<string, Uint8Array>) {
 
 function workbookUsesDate1904(files: Record<string, Uint8Array>) {
   const workbook = readXml(files, 'xl/workbook.xml');
-  const workbookNode = workbook.workbook as Record<string, unknown>;
+  const workbookNode = workbook.workbook as Record<string, unknown> | undefined;
+  if (!workbookNode) throw new Error('XLSX 工作簿结构无效。');
   const workbookProperties = asArray(workbookNode.workbookPr as unknown[] | unknown)[0] as Record<string, unknown> | undefined;
   const date1904 = text(workbookProperties?.['@_date1904']).toLowerCase();
   return date1904 === '1' || date1904 === 'true';
@@ -487,7 +500,7 @@ function sanitizeWorksheetXml(value: string, final: boolean) {
   return { text: output, remainder: '' };
 }
 
-function worksheetRowFromXml(rowXml: string, shared: string[], includedColumns?: ReadonlySet<number>) {
+function worksheetRowFromXml(rowXml: string, shared: string[], includedColumns?: ReadonlySet<number>, maxColumns?: number) {
   const openingTagEnd = rowXml.indexOf('>');
   const openingTag = openingTagEnd >= 0 ? rowXml.slice(0, openingTagEnd + 1) : rowXml;
   const rowNo = Number(xmlAttribute(openingTag, 'r')) || 0;
@@ -500,6 +513,9 @@ function worksheetRowFromXml(rowXml: string, shared: string[], includedColumns?:
     const ref = xmlAttribute(attributes, 'r');
     const type = xmlAttribute(attributes, 't');
     const columnIndex = ref ? columnIndexFromCellRef(ref) : cells.length;
+    if (maxColumns !== undefined && columnIndex >= maxColumns) {
+      throw new Error(`XLSX 列数超过 ${maxColumns} 列上限，请精简后重试。`);
+    }
     if (includedColumns && !includedColumns.has(columnIndex)) continue;
     if (type === 'inlineStr') {
       const parts = Array.from(content.matchAll(/<(?:[A-Za-z_][\w.-]*:)?t\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?t\s*>/g), (part) => decodeXmlText(part[1] ?? ''));
@@ -570,7 +586,8 @@ function streamWorksheetRows(
   files: Record<string, Uint8Array>,
   sheetName: string,
   onRow: (row: { rowNo: number; cells: WorksheetCell[] }) => boolean | void,
-  includedColumns?: ReadonlySet<number>
+  includedColumns?: ReadonlySet<number>,
+  maxColumns?: number
 ) {
   const sheetPath = worksheetPathForSheet(files, sheetName);
   const shared = sharedStrings(files);
@@ -601,7 +618,7 @@ function streamWorksheetRows(
         return;
       }
       const end = start + endMatch.index + endMatch[0].length;
-      const row = worksheetRowFromXml(carry.slice(start, end), shared, includedColumns);
+      const row = worksheetRowFromXml(carry.slice(start, end), shared, includedColumns, maxColumns);
       carry = carry.slice(end);
       acceptingRows = onRow(row) !== false;
     }
@@ -635,12 +652,12 @@ function streamWorksheetRows(
   }
 }
 
-function streamedWorksheetRows(bytes: Uint8Array, files: Record<string, Uint8Array>, sheetName: string, maxRows?: number) {
+function streamedWorksheetRows(bytes: Uint8Array, files: Record<string, Uint8Array>, sheetName: string, maxRows?: number, maxColumns?: number) {
   const rows: Array<{ rowNo: number; cells: WorksheetCell[] }> = [];
   streamWorksheetRows(bytes, files, sheetName, (row) => {
     rows.push(row);
     return maxRows === undefined || rows.length < maxRows;
-  });
+  }, undefined, maxColumns);
   return rows;
 }
 
@@ -652,7 +669,7 @@ export function parseXlsxWorksheet(
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
   assertZipInflatedSize(bytes, options);
   const files = workbookMetadataFiles(bytes, options);
-  return { rows: streamedWorksheetRows(bytes, files, sheetName), date1904: workbookUsesDate1904(files) };
+  return { rows: streamedWorksheetRows(bytes, files, sheetName, options.maxRows, options.maxColumns), date1904: workbookUsesDate1904(files) };
 }
 
 export function parseXlsxWorksheetRows(buffer: Buffer | Uint8Array, sheetName: string, options: OutboundWorkbookParseOptions = {}) {
@@ -768,7 +785,7 @@ export function inspectOutboundWorkbookBuffer(
     sourceFilename,
     fingerprint: createHash('sha256').update(bytes).digest('hex'),
     sheets: worksheetNames(files).map((name) => {
-      const rows = streamedWorksheetRows(bytes, files, name, 33);
+      const rows = streamedWorksheetRows(bytes, files, name, 33, options.maxColumns);
       const headerCandidates = rows.slice(0, 30)
         .filter((row) => row.cells.filter((cell) => text(cell)).length >= 3)
         .map((headerRow) => {

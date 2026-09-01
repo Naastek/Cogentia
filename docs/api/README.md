@@ -32,6 +32,22 @@ Current implementation notes:
   writes and manual authorization steps. Real third-party synchronization Adapters are not connected.
 - Credential endpoints require `integration.credentials.manage`, never return plaintext, and require
   `INTEGRATION_CREDENTIALS_KEY` when integration writes are enabled in production.
+- Confirmed content XLSX rows are retained in the raw import warehouse and projected transactionally into
+  versioned `content_analysis_facts`. The content facts API returns only the current version for a logical
+  source/report/period/entity fact; it never returns raw workbook JSON. Callers must select one `reportType`
+  before aggregating. Percentages, ROI, costs per order, and snapshots are exposed as non-additive observations,
+  not averaged totals. Financial, payment, order, commission, cost, refund and ROI values require the content
+  sensitive-metrics permission/scope and otherwise remain `null`.
+- External content facts and canonical entities use the shared `data.pagination` shape (`page`, `pageSize`,
+  `total`, `hasMore`, `nextPage` and related fields). Their page limit is 10,000 and pageSize limit is 100.
+  Callers must use only selectors advertised by
+  `/api/external/v1/capabilities`; unknown, repeated, or out-of-range selectors fail with 422 rather than
+  falling back to an unfiltered result.
+- External content analytics accepts the same bounded `page` and `pageSize` selectors. For non-additive
+  snapshots and rates, `seriesPagination` is present beside the already-paged `series`; callers continue with
+  `seriesPagination.nextPage` until `hasMore` is false. For additive grouped series it is `null` because the
+  grouped result is unpaginated. In both cases `totals` remains the complete, single-report calculation and
+  must never be recomputed by summing paged observations.
 
 When adding or changing a stable endpoint:
 

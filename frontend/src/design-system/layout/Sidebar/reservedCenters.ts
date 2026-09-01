@@ -82,15 +82,13 @@ export const reservedCenters: NavCenter[] = [
   {
     id: 'content',
     label: zhCN.nav.contentManagement,
-    description: '以统一视频管理自营和达人内容，并汇总内容、投流及支付回报数据',
+    description: '以统一视频为数据对象，集中完成内容分析、字段管理与数据源导入',
     developmentStage: '1.0',
     developmentOrder: 5,
     permission: 'content.view',
     pages: [
       { id: 'content-overview', label: zhCN.nav.contentOverview, href: '/content', permission: 'content.view', releaseStatus: 'released' },
-      { id: 'content-groups', label: zhCN.nav.contentGroups, href: '/content/groups', permission: 'content.view', releaseStatus: 'released' },
       { id: 'content-videos', label: zhCN.nav.contentVideos, href: '/content/videos', permission: 'content.view', releaseStatus: 'released' },
-      { id: 'content-roi', label: zhCN.nav.contentRoi, href: '/content/roi', permission: 'content.view', releaseStatus: 'released' },
       { id: 'content-accounts', label: zhCN.nav.contentAccounts, href: '/content/accounts', permission: 'content.view', releaseStatus: 'released' },
       { id: 'content-sources', label: zhCN.nav.contentSources, href: '/content/sources', permission: 'content.view', releaseStatus: 'released' }
     ]

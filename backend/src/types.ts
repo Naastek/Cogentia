@@ -11,6 +11,11 @@ export interface ApiMeta {
   snapshot?: string | null;
   requestId?: string;
   permissionPageMap?: Record<string, string[]>;
+  /**
+   * Explicit capabilities for fields which may be present only for some viewers.
+   * This describes the response contract; it never replaces server-side masking.
+   */
+  fieldAccess?: Record<string, boolean>;
   deletedAliases?: number;
   referenceCounts?: Record<string, number>;
   apiContract?: { version: string; discoveryPath: string };

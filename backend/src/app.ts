@@ -76,10 +76,12 @@ import {
 import { ExternalSalesMetricsError, getExternalSalesMetrics } from './workflows/integrations/externalSalesMetrics.js';
 import { ExternalInventoryError, getExternalInventory } from './workflows/integrations/externalInventory.js';
 import { ExternalGoodsSalesError, getExternalGoodsSales } from './workflows/integrations/externalGoodsSales.js';
-import { ExternalContentError, getExternalContentMetrics, getExternalContentSources, getExternalContentVideos } from './workflows/integrations/externalContent.js';
+import { ExternalContentError, getExternalContentAnalytics, getExternalContentEntities, getExternalContentFacts, getExternalContentMetrics, getExternalContentSources, getExternalContentVideos } from './workflows/integrations/externalContent.js';
 import { consistentExternalRead, ExternalReadContractError, paginateExternalRows, parseExternalSearch } from './workflows/integrations/externalReadContract.js';
 import { AiAnalysisError, runBusinessAnalysis } from './workflows/ai/businessAnalysis.js';
 import { ContentManagementError, createContentAccountGroup, createContentLabel, createContentPromotionScene, createContentSavedView, getContentDashboard, getContentVideo, getGroupAnalysis, listContentAccountGroups, listContentAccounts, listContentLabels, listContentOptions, listContentPromotionScenes, listContentSavedViews, listContentSources, listContentSyncRuns, listContentVideos, saveContentSourceApplication, saveContentSourceReadiness, updateContentAccountGroup, updateContentVideo } from './workflows/contentManagement.js';
+import { checkContentImportFile, confirmContentImport, ContentImportError, getContentImportSummary, listContentImportBatches, recordContentImportTransportFailure } from './workflows/contentImports.js';
+import { ContentAnalysisError, getContentAnalysisCatalog, getContentAnalysisSummary, listContentAnalysisFacts, listContentCanonicalEntities } from './workflows/contentAnalysis.js';
 interface CreateAppOptions {
     repositories?: RepositoryBundle;
     database?: StagingDatabase;
@@ -2046,6 +2048,27 @@ export async function createApp(options: CreateAppOptions = {}) {
         (error): error is ExternalContentError => error instanceof ExternalContentError
     );
     installExternalReadRoute(
+        '/api/external/v1/content-facts',
+        CONTENT_READ_SCOPE,
+        '该密钥没有读取内容数据的授权范围。',
+        (database, query, scopes) => getExternalContentFacts(database, query, scopes.includes(CONTENT_METRICS_READ_SCOPE)),
+        (error): error is ExternalContentError => error instanceof ExternalContentError || error instanceof ContentAnalysisError
+    );
+    installExternalReadRoute(
+        '/api/external/v1/content-entities',
+        CONTENT_READ_SCOPE,
+        '该密钥没有读取内容数据的授权范围。',
+        (database, query, scopes) => getExternalContentEntities(database, query, scopes.includes(CONTENT_METRICS_READ_SCOPE)),
+        (error): error is ExternalContentError => error instanceof ExternalContentError || error instanceof ContentAnalysisError
+    );
+    installExternalReadRoute(
+        '/api/external/v1/content-analytics',
+        CONTENT_READ_SCOPE,
+        '该密钥没有读取内容数据的授权范围。',
+        (database, query, scopes) => getExternalContentAnalytics(database, query, scopes.includes(CONTENT_METRICS_READ_SCOPE)),
+        (error): error is ExternalContentError => error instanceof ExternalContentError || error instanceof ContentAnalysisError
+    );
+    installExternalReadRoute(
         '/api/external/v1/content-sources',
         CONTENT_READ_SCOPE,
         '该密钥没有读取内容数据的授权范围。',
@@ -2218,6 +2241,14 @@ export async function createApp(options: CreateAppOptions = {}) {
             sendError(response, error.status, error.code, error.message);
             return true;
         }
+        if (error instanceof ContentImportError) {
+            sendError(response, error.status, error.code, error.message);
+            return true;
+        }
+        if (error instanceof ContentAnalysisError) {
+            sendError(response, error.status, error.code, error.message);
+            return true;
+        }
         return false;
     };
     app.get('/api/content/filter-options', requirePermission('content.view'), async (_request, response) => {
@@ -2227,7 +2258,12 @@ export async function createApp(options: CreateAppOptions = {}) {
     app.get('/api/content/videos', requirePermission('content.view'), async (request, response) => {
         const database = requireDatabase(initialized.database, response); if (!database) return;
         const result = await listContentVideos(database, request.query as Record<string, unknown>, contentMetricsPermission(response));
-        sendData(response, result.rows, { page: result.page, pageSize: result.pageSize, total: result.total });
+        sendData(response, result.rows, {
+            page: result.page,
+            pageSize: result.pageSize,
+            total: result.total,
+            fieldAccess: { contentMetrics: result.permissions.canViewMetrics }
+        });
     });
     app.get('/api/content/videos/:videoId', requirePermission('content.view'), async (request, response) => {
         const database = requireDatabase(initialized.database, response); if (!database) return;
@@ -2245,6 +2281,25 @@ export async function createApp(options: CreateAppOptions = {}) {
     app.get('/api/content/dashboard', requirePermission('content.view'), async (request, response) => {
         const database = requireDatabase(initialized.database, response); if (!database) return;
         try { sendData(response, await getContentDashboard(database, request.query as Record<string, unknown>, contentMetricsPermission(response))); }
+        catch (error) { if (!sendContentError(error, response)) throw error; }
+    });
+    app.get('/api/content/analysis/catalog', requirePermission('content.view'), async (_request, response) => {
+        const database = requireDatabase(initialized.database, response); if (!database) return;
+        sendData(response, await getContentAnalysisCatalog(database));
+    });
+    app.get('/api/content/analysis/facts', requirePermission('content.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response); if (!database) return;
+        try { sendData(response, await listContentAnalysisFacts(database, request.query as Record<string, unknown>, hasApiPermission(response, 'content.metrics.field.view'))); }
+        catch (error) { if (!sendContentError(error, response)) throw error; }
+    });
+    app.get('/api/content/entities', requirePermission('content.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response); if (!database) return;
+        try { sendData(response, await listContentCanonicalEntities(database, request.query as Record<string, unknown>, hasApiPermission(response, 'content.metrics.field.view'))); }
+        catch (error) { if (!sendContentError(error, response)) throw error; }
+    });
+    app.get('/api/content/analysis/summary', requirePermission('content.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response); if (!database) return;
+        try { sendData(response, await getContentAnalysisSummary(database, request.query as Record<string, unknown>, hasApiPermission(response, 'content.metrics.field.view'))); }
         catch (error) { if (!sendContentError(error, response)) throw error; }
     });
     app.get('/api/content/groups', requirePermission('content.view'), async (request, response) => {
@@ -2351,6 +2406,55 @@ export async function createApp(options: CreateAppOptions = {}) {
     app.get('/api/content/sync-runs', requirePermission('content.view'), async (_request, response) => {
         const database = requireDatabase(initialized.database, response); if (!database) return;
         sendData(response, await listContentSyncRuns(database));
+    });
+    app.get('/api/content/imports/summary', requirePermission('content.view'), async (_request, response) => {
+        const database = requireDatabase(initialized.database, response); if (!database) return;
+        sendData(response, await getContentImportSummary(database));
+    });
+    app.get('/api/content/imports', requirePermission('content.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response); if (!database) return;
+        sendData(response, await listContentImportBatches(database, request.query.limit));
+    });
+    const contentImportRawBody = express.raw({ type: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'], limit: '20mb' });
+    const contentImportFileBody: RequestHandler = (request, response, next) => contentImportRawBody(request, response, (error?: unknown) => {
+        if (!error) { next(); return; }
+        const database = initialized.database;
+        const sourceFilename = request.query.sourceFilename ?? request.header('x-source-filename');
+        const code = (error as { status?: number; type?: string }).status === 413 || (error as { type?: string }).type === 'entity.too.large'
+            ? 'CONTENT_IMPORT_UPLOAD_TOO_LARGE' as const
+            : 'CONTENT_IMPORT_UPLOAD_INVALID' as const;
+        if (!database) { next(error); return; }
+        void recordContentImportTransportFailure(database, sourceFilename, operatorName(response), response.locals.requestId, code)
+            .catch(() => undefined)
+            .finally(() => next(error));
+    });
+    app.post('/api/content/imports/check-file', requirePermission('content.sync.manage'), contentImportFileBody, async (request, response) => {
+        const database = requireDatabase(initialized.database, response); if (!database) return;
+        try {
+            const result = await checkContentImportFile(database, Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0), request.query.sourceFilename ?? request.header('x-source-filename'), operatorName(response));
+            response.status(201);
+            sendData(response, result);
+        } catch (error) {
+            if (sendContentError(error, response)) return;
+            // Only parser-originated workbook faults are client errors. Do not turn a
+            // database outage or an unexpected programming error into a misleading 422.
+            if (error instanceof Error && (error.message.startsWith('XLSX ') || error.message === 'INVALID_XLSX_ZIP')) {
+                sendError(response, 422, 'CONTENT_IMPORT_XLSX_INVALID', error.message === 'INVALID_XLSX_ZIP' ? 'XLSX 文件读取失败，请确认文件格式为有效的 xlsx。' : error.message);
+                return;
+            }
+            throw error;
+        }
+    });
+    app.post('/api/content/imports/:batchId/confirm', requirePermission('content.sync.manage'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response); if (!database) return;
+        try {
+            const result = await confirmContentImport(database, request.params.batchId, (request.body ?? {}) as Record<string, unknown>, operatorName(response));
+            await repositories.audit.record(operatorName(response), 'content.import.confirmed', result.id, requestAuditPayload(request, {
+                transport: result.transport, originPlatform: result.originPlatform, reportType: result.reportType, storageStage: result.storageStage,
+                acceptedRows: result.acceptedRows, rejectedRows: result.rejectedRows
+            }));
+            sendData(response, result);
+        } catch (error) { if (!sendContentError(error, response)) throw error; }
     });
     app.use(['/api/products', '/api/products-readiness', '/api/product-catalog'], requireProductCenterRole);
     app.get('/api/products', requirePermission('product.view'), async (_request, response) => {
