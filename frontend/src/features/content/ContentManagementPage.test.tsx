@@ -234,8 +234,8 @@ describe('ContentManagementPage manual imports', () => {
     installImportFetch(); setRuntimePermissions(['content.view', 'content.sync.manage']); renderSources();
     expect(await screen.findByRole('heading', { name: '手工样表导入' })).toBeInTheDocument();
     expect(screen.getByText('暂无已确认数据；校验暂存不会改变覆盖范围。')).toBeInTheDocument();
-    expect(screen.getByText('导入记录会保留')).toBeInTheDocument();
-    expect(screen.getByText('校验结果、待确认记录和未通过的记录都会保留，方便您后续查看和处理。')).toBeInTheDocument();
+    expect(screen.queryByText('导入记录会保留')).not.toBeInTheDocument();
+    expect(screen.getByText('查看所有文件的校验与导入记录。')).toBeInTheDocument();
     expect(screen.getByText('最晚已入库数据日期')).toBeInTheDocument();
     expect(screen.getAllByText('暂无').length).toBeGreaterThan(0);
   });
@@ -245,12 +245,12 @@ describe('ContentManagementPage manual imports', () => {
       coverageStart: '2026-08-01', coverageEnd: '2026-08-31', lastDataDate: '2026-08-31', nextSuggestedDate: '2026-09-01', confirmedBatches: 2, confirmedRows: 20,
       breakdown: [{ originPlatform: 'oceanengine', originPlatformLabel: '巨量引擎／千川', reportType: 'ad_daily', reportTypeLabel: '投放日数据', reportLevel: 'material', reportLevelLabel: '素材', coverageStart: '2026-08-10', coverageEnd: '2026-08-31', lastDataDate: '2026-08-31', nextSuggestedDate: '2026-09-01', confirmedBatches: 2, confirmedRows: 20, lastConfirmedAt: '2026-09-01T03:00:00.000Z' }]
     } }); setRuntimePermissions(['content.view', 'content.sync.manage']); renderSources();
-    expect(await screen.findByText('整体已确认范围（仅作参考）')).toBeInTheDocument();
-    expect(screen.getByText('整体范围不代表每类报表完整')).toBeInTheDocument();
+    expect(await screen.findByText('整体已导入范围')).toBeInTheDocument();
+    expect(screen.queryByText('整体范围不代表每类报表完整')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '已确认覆盖明细' })).toBeInTheDocument();
     expect(screen.getByText('投放日数据 · 素材')).toBeInTheDocument();
     expect(screen.getByText('2026-08-10 至 2026-08-31')).toBeInTheDocument();
-    expect(screen.getAllByText('2026-09-01（仅供参考）').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('2026-09-01').length).toBeGreaterThan(0);
   });
 
   it('prompts for a period only when the checked file requires confirmation', async () => {
@@ -355,10 +355,10 @@ describe('ContentManagementPage data workspace', () => {
 
     expect(await screen.findByRole('heading', { name: '内容数据工作台' })).toBeInTheDocument();
     for (const tab of ['数据分析', '多维表格', '账号与达人', '数据源与导入']) expect(screen.getByRole('tab', { name: tab })).toBeInTheDocument();
-    expect(screen.getByText('日期范围当前按内容发布时间筛选；样表接入后将另设指标观察日期。')).toBeInTheDocument();
-    expect(screen.getByText('当前日期筛选只选择发布时间范围内的内容；曲线展示这些内容已导入的全生命周期观察趋势。')).toBeInTheDocument();
-    expect(screen.getByText('导入包含观察日期的样表后，这里会生成真实趋势。')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '数据覆盖与口径' })).toBeInTheDocument();
+    expect(screen.getByText('支持按内容发布时间范围和各业务维度组合筛选。')).toBeInTheDocument();
+    expect(screen.getByText('展示所选发布时间范围内内容的播放量变化趋势。')).toBeInTheDocument();
+    expect(screen.getByText('导入包含日期的内容数据后，将在此展示变化趋势。')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '数据源状态' })).toBeInTheDocument();
     expect(screen.getByText('手工样例仅覆盖部分指标')).toBeInTheDocument();
   });
 
@@ -391,7 +391,7 @@ describe('ContentManagementPage data workspace', () => {
     expect(screen.getByText('VIDEO-001')).toBeInTheDocument();
     expect(screen.getByText('抖音罗盘、全域推广')).toBeInTheDocument();
     expect(screen.getByText('Excel 导入')).toBeInTheDocument();
-    expect(screen.getByText(/2 条来源事实尚未关联内容 ID/)).toBeInTheDocument();
+    expect(screen.getByText(/2 条记录缺少内容 ID/)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '来源事实明细' })).toBeInTheDocument();
     expect(container.querySelectorAll('table')).toHaveLength(1);
     expect(screen.queryByText('已完成身份关联的视频主表')).not.toBeInTheDocument();
