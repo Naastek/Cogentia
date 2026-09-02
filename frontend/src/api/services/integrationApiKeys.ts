@@ -126,7 +126,7 @@ curl --get '${capabilitiesEndpoint}' \\
 - 当前业务入口由能力发现响应 data.endpoints 返回，不要把历史字段当作永久契约
 
 【自动获得最新使用方法】
-- 首次安装、每次新会话或进程启动时，先调用能力发现接口并缓存 data.contractVersion、data.endpoints 与 data.answerRules；然后立即携带 X-Cogentia-Contract-Version: <data.contractVersion> 再调用一次能力发现完成版本握手，随后每次业务请求也都回传该版本
+- 首次安装、每次新会话或进程启动时，先调用能力发现接口并缓存 data.contractVersion、data.contentCatalog、data.endpoints 与 data.answerRules；然后立即携带 X-Cogentia-Contract-Version: <data.contractVersion> 再调用一次能力发现完成版本握手，随后每次业务请求也都回传该版本
 - 每次业务响应检查 meta.apiContract.version 与 meta.apiContract.discoveryPath
 - 分页、分段或重试请求携带首个响应的 meta.dataRevision；若服务返回版本不一致或 409，重新从能力发现开始并重新拉取整组数据，不得混合不同 revision 的结果
 - 版本与缓存不一致时，先重新读取 discoveryPath，再按最新方法重试原问题
@@ -143,6 +143,9 @@ curl --get '${capabilitiesEndpoint}' \\
 - 接口支持真实的货品与平台/店铺交叉查询时，必须使用接口结果，不得按公司整体渠道结构、占比或增长率推算
 - goods-sales 为空不能直接推断货品档案、出库或货品模块未接入；必须结合 dataQuality 与 sales-metrics 判断
 - 用户询问已导入的内容报表、规范化内容实体、播放、互动、投流或 ROI 时，按能力发现调用 content-facts、content-entities、content-analytics 和 content-sources；这些接口只读取已确认的报表导入事实，不代表平台授权、凭证、连接器或同步状态；不得自行搜索抖音、飞书、知识库或源文件
+- 内容查询必须先读 data.contentCatalog.reportTypes：reportType 只能精确使用其中的 reportType，content-analytics 的 metricKey 只能从同一项 metricKeys 选择；不得猜测 reportType
+- 然后调用 content-sources，读取 content-sources 的 data.reportTypes；只把 status=available 且 currentFactCount>0 的报表当作当前有可查询事实。用户泛问“有什么内容数据”时直接列出这些类型，不要反问用户“直播还是视频”
+- 已确认内容事实来自手工 Excel 报表导入，不等于实时直播间 GMV、观众数或平台直连；直播相关字段只能按具体 reportType、指标与来源口径解释
 - 回答内容问题前先检查 sourceAvailability；读取 content-analytics 时同时检查 coverage，读取事实或实体时检查观察时间、确认时间和来源字段；sourceAvailability.status=not_available 表示尚无可读的已确认报表导入事实，空 rows、零值或空序列都不能解释为真实业务零值
 - content.metrics.read 是 content.read 的补充敏感权限；缺少时投流消耗、归因支付、订单数和 ROI 返回 null，不得反推或按 0 展示
 - accountGroup、promotionScene、label 或 source 分组可能重复计入同一视频；grouping.overlapping=true 时各组不可直接相加

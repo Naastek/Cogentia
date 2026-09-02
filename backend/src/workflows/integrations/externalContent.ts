@@ -1,10 +1,14 @@
-import { queryOne, type StagingDatabase } from '../../db/connection.js';
+import type { StagingDatabase } from '../../db/connection.js';
 import {
   CONTENT_ANALYSIS_MAPPING_VERSION,
+  contentAnalysisOriginPlatformForReportType,
   contentAnalysisMetricCatalog,
+  contentAnalysisReportLabelForType,
+  contentAnalysisReportProfiles,
   getContentAnalysisSummary,
   listContentCanonicalEntities,
-  listContentAnalysisFacts
+  listContentAnalysisFacts,
+  sourceSystemForReportType
 } from '../contentAnalysis.js';
 import {
   parseExternalPagination,
@@ -95,30 +99,83 @@ export type ContentSourceAvailability = {
   note: string;
 };
 
-export async function contentSourceAvailability(database: StagingDatabase): Promise<ContentSourceAvailability> {
-  const evidence = await queryOne<{ confirmed_batches: string; current_facts: string; latest_confirmed_at: string | null }>(database, `
+export type ContentReportTypeAvailability = {
+  reportType: string;
+  label: string;
+  originPlatform: string;
+  sourceSystem: string;
+  reportLevel: string;
+  entityKind: string;
+  grain: 'daily' | 'period_snapshot' | 'work_snapshot';
+  metricKeys: string[];
+  status: 'available' | 'not_available';
+  confirmedBatchCount: number;
+  currentFactCount: number;
+  latestConfirmedAt: string | null;
+};
+
+type ContentSourceEvidence = {
+  sourceAvailability: ContentSourceAvailability;
+  reportTypes: ContentReportTypeAvailability[];
+};
+
+async function contentSourceEvidence(database: StagingDatabase): Promise<ContentSourceEvidence> {
+  const evidence = await database.query<{ report_type: string; confirmed_batches: string; current_facts: string; latest_confirmed_at: string | null }>(`
     SELECT
+      f.report_type,
       COUNT(DISTINCT b.id)::text AS confirmed_batches,
       COUNT(f.id)::text AS current_facts,
       MAX(b.confirmed_at) AS latest_confirmed_at
     FROM content_analysis_facts f
     JOIN content_import_batches b ON b.id=f.batch_id AND b.status='confirmed'
     WHERE f.is_current=true
+    GROUP BY f.report_type
   `);
-  const confirmedBatches = Number(evidence?.confirmed_batches ?? 0);
-  const currentFacts = Number(evidence?.current_facts ?? 0);
+  const byReportType = new Map(evidence.rows.map((row) => [row.report_type, row]));
+  const reportTypes = contentAnalysisReportProfiles.map((profile): ContentReportTypeAvailability => {
+    const row = byReportType.get(profile.reportType);
+    const confirmedBatchCount = Number(row?.confirmed_batches ?? 0);
+    const currentFactCount = Number(row?.current_facts ?? 0);
+    return {
+      reportType: profile.reportType,
+      label: contentAnalysisReportLabelForType(profile.reportType),
+      originPlatform: contentAnalysisOriginPlatformForReportType(profile.reportType),
+      sourceSystem: sourceSystemForReportType(profile.reportType),
+      reportLevel: profile.reportLevel,
+      entityKind: profile.entityKind,
+      grain: profile.grain,
+      metricKeys: [...profile.metricKeys],
+      status: confirmedBatchCount > 0 && currentFactCount > 0 ? 'available' : 'not_available',
+      confirmedBatchCount,
+      currentFactCount,
+      latestConfirmedAt: row?.latest_confirmed_at ?? null
+    };
+  });
+  const confirmedBatches = reportTypes.reduce((sum, row) => sum + row.confirmedBatchCount, 0);
+  const currentFacts = reportTypes.reduce((sum, row) => sum + row.currentFactCount, 0);
+  const latestConfirmedAt = reportTypes.reduce<string | null>((latest, row) => {
+    if (!row.latestConfirmedAt) return latest;
+    return !latest || row.latestConfirmedAt > latest ? row.latestConfirmedAt : latest;
+  }, null);
   const confirmedImportAvailable = confirmedBatches > 0 && currentFacts > 0;
   const status = confirmedImportAvailable ? 'available' : 'not_available';
   return {
-    status,
-    confirmedImportAvailable,
-    confirmedBatchCount: confirmedBatches,
-    currentFactCount: currentFacts,
-    latestConfirmedAt: evidence?.latest_confirmed_at ?? null,
-    note: confirmedImportAvailable
-      ? '仅提供已确认手工报表导入投影出的内容事实；不表达任何平台连接或授权状态。'
-      : '尚无同时具备已确认导入记录和当前分析事实的手工报表数据；空结果不代表业务指标为零。'
+    reportTypes,
+    sourceAvailability: {
+      status,
+      confirmedImportAvailable,
+      confirmedBatchCount: confirmedBatches,
+      currentFactCount: currentFacts,
+      latestConfirmedAt,
+      note: confirmedImportAvailable
+        ? '仅提供受支持报表类型中，由已确认手工报表导入投影出的当前内容事实；不表达任何平台连接或授权状态。'
+        : '受支持报表类型中，尚无同时具备已确认导入记录和当前分析事实的手工报表数据；空结果不代表业务指标为零。'
+    }
   };
+}
+
+export async function contentSourceAvailability(database: StagingDatabase): Promise<ContentSourceAvailability> {
+  return (await contentSourceEvidence(database)).sourceAvailability;
 }
 
 function metricAccess(canViewSensitiveMetrics: boolean) {
@@ -141,7 +198,8 @@ function metricAccess(canViewSensitiveMetrics: boolean) {
 }
 
 export async function getExternalContentSources(database: StagingDatabase) {
-  const availability = await contentSourceAvailability(database);
+  const evidence = await contentSourceEvidence(database);
+  const availability = evidence.sourceAvailability;
   return {
     rows: [{
       key: 'manual_xlsx',
@@ -154,6 +212,7 @@ export async function getExternalContentSources(database: StagingDatabase) {
       latestConfirmedAt: availability.latestConfirmedAt,
       summary: availability.note
     }],
+    reportTypes: evidence.reportTypes,
     sourceAvailability: availability
   };
 }

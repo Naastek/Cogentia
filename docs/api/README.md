@@ -38,6 +38,12 @@ Current implementation notes:
   before aggregating. Percentages, ROI, costs per order, and snapshots are exposed as non-additive observations,
   not averaged totals. Financial, payment, order, commission, cost, refund and ROI values require the content
   sensitive-metrics permission/scope and otherwise remain `null`.
+- External capability discovery publishes the static content selector vocabulary at top-level
+  `data.contentCatalog`. The dynamic `/external/v1/content-sources` response publishes
+  `data.reportTypes`, including per-report availability, contributing confirmed batch count,
+  current fact count, and latest confirmation time. Clients must choose an exact catalog
+  `reportType`, choose `metricKey` only from that report's `metricKeys`, and query only report
+  types whose dynamic status is `available`.
 - External content facts and canonical entities use the shared `data.pagination` shape (`page`, `pageSize`,
   `total`, `hasMore`, `nextPage` and related fields). Their page limit is 10,000 and pageSize limit is 100.
   Callers must use only selectors advertised by

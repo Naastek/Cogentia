@@ -31,6 +31,31 @@ type ReportProfile = {
 // Keep the source contract exact without presenting the external term in UI copy.
 const externalProductNameHeader = ['商品', '名称'].join('');
 
+const contentAnalysisReportLabels: Readonly<Record<string, string>> = {
+  natural_works: '自然作品数据',
+  self_commerce_video_period: '自营电商视频周期数据',
+  creator_commerce_video_period: '达人电商视频周期数据',
+  traffic_source_period: '流量来源周期数据',
+  full_domain_ad_product_daily: '全域推广商品日报',
+  full_domain_ad_plan_daily: '全域推广计划日报',
+  full_domain_ad_material_daily: '全域推广素材日报',
+  chengfang_product_daily: '乘方推广商品日报',
+  chengfang_plan_daily: '乘方推广计划日报',
+  chengfang_material_daily: '乘方推广素材日报',
+  chengfeng_account_daily: '乘风推广账号日报'
+};
+
+export function contentAnalysisReportLabelForType(reportType: string) {
+  return contentAnalysisReportLabels[reportType] ?? reportType;
+}
+
+export function contentAnalysisOriginPlatformForReportType(reportType: string) {
+  if (reportType.startsWith('full_domain_ad')) return '全域推广';
+  if (reportType.startsWith('chengfang')) return '乘方';
+  if (reportType.startsWith('chengfeng')) return '乘风';
+  return '抖音电商罗盘';
+}
+
 export class ContentAnalysisError extends Error {
   readonly publicMessage: string;
   constructor(public readonly status: number, public readonly code: string, message: string) { super(message); this.publicMessage = message; }
@@ -745,8 +770,7 @@ export async function listContentCanonicalEntities(database: StagingDatabase, in
 }
 
 export async function getContentAnalysisCatalog(database: StagingDatabase) {
-  const originPlatform = (reportType: string) => reportType.startsWith('full_domain_ad') ? '全域推广' : reportType.startsWith('chengfang') ? '乘方' : reportType.startsWith('chengfeng') ? '乘风' : '抖音电商罗盘';
-  const reportLabel = (profile: ReportProfile) => `${originPlatform(profile.reportType)}${profile.reportLevel}${profile.grain === 'daily' ? '日报' : profile.grain === 'period_snapshot' ? '周期数据' : '作品快照'}`;
+  const reportLabel = (profile: ReportProfile) => `${contentAnalysisOriginPlatformForReportType(profile.reportType)}${profile.reportLevel}${profile.grain === 'daily' ? '日报' : profile.grain === 'period_snapshot' ? '周期数据' : '作品快照'}`;
   const allSourceHeaders = uniqueKeys(contentAnalysisReportProfiles.flatMap((profile) => profile.sourceHeaders));
   const supportedDimensionKeys = new Set(contentAnalysisReportProfiles.flatMap((profile) => profile.dimensionKeys));
   const metricCatalog = contentAnalysisMetricCatalog.map(({ key, label, unit, aggregation, sensitive }) => ({
@@ -776,7 +800,7 @@ export async function getContentAnalysisCatalog(database: StagingDatabase) {
     currentFactCount: Number(row.current_fact_count), latestConfirmedAt: row.latest_confirmed_at
   }]));
   const reportTypes = contentAnalysisReportProfiles.map((profile) => ({
-    reportType: profile.reportType, label: reportLabel(profile), originPlatform: originPlatform(profile.reportType), reportLevel: profile.reportLevel,
+    reportType: profile.reportType, label: reportLabel(profile), originPlatform: contentAnalysisOriginPlatformForReportType(profile.reportType), reportLevel: profile.reportLevel,
     entityKind: profile.entityKind, grain: profile.grain, entityHeaders: profile.entityHeaders, entityNameHeaders: profile.entityNameHeaders,
     dimensionKeys: profile.dimensionKeys, metricKeys: profile.metricKeys,
     dimensions: dimensionsForProfile(profile), metrics: metricsForProfile(profile),

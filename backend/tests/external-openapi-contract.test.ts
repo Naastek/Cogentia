@@ -127,7 +127,8 @@ describe('external API OpenAPI contract', () => {
     expect(openApi).toContain('Raw workbook JSON is never returned.');
     expect(openApi).not.toContain('raw_json:');
 
-    const endpoints = externalApiCapabilities().endpoints as Array<{ path: string; analysisCatalog?: { reportTypes: Array<{ reportType: string }>; metrics: unknown[] } }>;
+    const capabilities = externalApiCapabilities();
+    const endpoints = capabilities.endpoints as Array<{ path: string; analysisCatalog?: { reportTypes: Array<{ reportType: string }>; metrics: unknown[] } }>;
     const verifiedReportTypes = [
       'chengfang_material_daily', 'chengfang_plan_daily', 'chengfang_product_daily', 'chengfeng_account_daily',
       'creator_commerce_video_period', 'full_domain_ad_material_daily', 'full_domain_ad_plan_daily',
@@ -138,6 +139,14 @@ describe('external API OpenAPI contract', () => {
       expect(endpoint?.analysisCatalog?.reportTypes.map((item) => item.reportType).sort()).toEqual(verifiedReportTypes);
       expect(endpoint?.analysisCatalog?.metrics.length).toBeGreaterThan(0);
     }
+    expect(capabilities.contentCatalog.reportTypes.map((item) => item.reportType).sort()).toEqual(verifiedReportTypes);
+    expect(openApi).toMatch(/ExternalCapabilitiesResponse:[\s\S]*?required: \[contractVersion, authentication, contentCatalog, endpoints, answerRules\]/);
+    expect(openApi).toMatch(/ExternalCapabilitiesResponse:[\s\S]*?contentCatalog:\s*\{?\s*\$ref: '#\/components\/schemas\/ContentAnalysisCatalog'/);
+    expect(openApi).toMatch(/ContentAnalysisCatalog:[\s\S]*?required: \[reportType, label, originPlatform, sourceSystem, reportLevel, entityKind, grain, metricKeys\]/);
+    expect(openApi).toMatch(/ExternalContentSourcesResponse:[\s\S]*?required: \[rows, reportTypes, sourceAvailability\]/);
+    expect(openApi).toContain('ContentReportTypeAvailability:');
+    expect(openApi).toMatch(/ContentReportTypeAvailability:[\s\S]*?confirmedBatchCount: \{ type: integer, minimum: 0 \}/);
+    expect(openApi).toMatch(/ContentReportTypeAvailability:[\s\S]*?latestConfirmedAt: \{ type: string, nullable: true \}/);
 
     const entities = externalPathSections().get('/external/v1/content-entities') ?? '';
     expect(entities).toContain("$ref: '#/components/parameters/ContentAnalysisPage'");

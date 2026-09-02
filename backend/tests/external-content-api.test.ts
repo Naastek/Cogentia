@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import type { StagingDatabase } from '../src/db/connection.js';
-import { contentAnalysisMetricCatalog } from '../src/workflows/contentAnalysis.js';
+import { contentAnalysisMetricCatalog, contentAnalysisReportProfiles } from '../src/workflows/contentAnalysis.js';
 import { contentMetricsReadDisclosure } from '../src/workflows/integrations/apiKeys.js';
 import { testDatabaseUrl } from './helpers/postgresTestDatabase.js';
 import request from './helpers/request.js';
@@ -68,6 +68,22 @@ describe('external content API', () => {
 
     const capabilities = await request(app).get('/api/external/v1/capabilities')
       .set('X-API-Key', key.secret).expect(200);
+    expect(capabilities.body.data.contentCatalog).toMatchObject({
+      mappingVersion: expect.any(String),
+      reportTypes: expect.arrayContaining([
+        expect.objectContaining({
+          reportType: 'natural_works',
+          label: '自然作品数据',
+          originPlatform: '抖音电商罗盘',
+          sourceSystem: 'douyin_compass',
+          reportLevel: '作品',
+          grain: 'work_snapshot',
+          metricKeys: expect.arrayContaining(['playCount', 'completionRate'])
+        })
+      ]),
+      metrics: expect.arrayContaining([expect.objectContaining({ key: 'adSpendCents', sensitive: true })])
+    });
+    expect(capabilities.body.data.contentCatalog.reportTypes).toHaveLength(contentAnalysisReportProfiles.length);
     expect(capabilities.body.data.endpoints).toEqual(expect.arrayContaining([
       expect.objectContaining({
         path: '/api/external/v1/content-facts', requiredScope: 'content.read', supplementaryScope: 'content.metrics.read', optionalQuery: expect.arrayContaining(['reportType', 'contentId']),
@@ -95,6 +111,20 @@ describe('external content API', () => {
     }
     const factCapability = capabilities.body.data.endpoints.find((endpoint: { path: string }) => endpoint.path === '/api/external/v1/content-facts');
     expect(JSON.stringify(factCapability)).not.toContain('raw_json');
+
+    const sources = await request(app).get('/api/external/v1/content-sources')
+      .set('X-API-Key', key.secret).expect(200);
+    expect(sources.body.data).toMatchObject({
+      rows: [expect.objectContaining({ status: 'not_available', confirmedBatchCount: 0, currentFactCount: 0 })],
+      sourceAvailability: { status: 'not_available', confirmedBatchCount: 0, currentFactCount: 0 }
+    });
+    expect(sources.body.data.reportTypes).toHaveLength(contentAnalysisReportProfiles.length);
+    expect(sources.body.data.reportTypes).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        reportType: 'natural_works', status: 'not_available', confirmedBatchCount: 0, currentFactCount: 0, latestConfirmedAt: null,
+        metricKeys: expect.arrayContaining(['playCount'])
+      })
+    ]));
 
     await request(app).get('/api/external/v1/content-facts?reportType=unknown_report')
       .set('X-API-Key', key.secret).expect(422)
@@ -175,6 +205,18 @@ describe('external content API', () => {
       (id,import_row_id,batch_id,source_key,origin_platform,report_type,report_level,fact_grain,period_start,period_end,entity_kind,entity_key,entity_name,dimensions_json,metrics_json,attributes_json,mapping_version,logical_fact_key,confirmed_at)
       VALUES ('CAF-EXT-FACT-2','CIR-EXT-FACT-2','CIB-EXT-FACT','manual','抖音电商罗盘','self_commerce_video_period','自营视频','period_snapshot','2026-08-01','2026-08-31','video','videoid=two','视频二','{}',$1::jsonb,'{}','test','external-fact-key-2','2026-09-01T00:00:00Z')`)
       .run(JSON.stringify({ completionRate: { value: 0.35, sensitive: false } }));
+    await db.database.prepare(`INSERT INTO content_import_batches
+      (id,transport,origin_platform,report_type,report_level,source_filename,source_fingerprint,schema_version,status,storage_stage,accepted_rows,checked_at,confirmed_at)
+      VALUES ('CIB-EXT-NATURAL','manual_xlsx','抖音电商罗盘','natural_works','作品','natural.xlsx','natural-fingerprint','test','confirmed','raw_confirmed',2,'2026-09-02T00:00:00Z','2026-09-02T00:00:00Z')`).run();
+    await db.database.prepare(`INSERT INTO content_import_rows(id,batch_id,row_no,row_status,raw_json)
+      VALUES
+      ('CIR-EXT-NATURAL-CURRENT','CIB-EXT-NATURAL',1,'accepted','{}'),
+      ('CIR-EXT-NATURAL-SUPERSEDED','CIB-EXT-NATURAL',2,'accepted','{}')`).run();
+    await db.database.prepare(`INSERT INTO content_analysis_facts
+      (id,import_row_id,batch_id,source_key,origin_platform,report_type,report_level,fact_grain,observation_date,entity_kind,entity_key,entity_name,dimensions_json,metrics_json,attributes_json,mapping_version,logical_fact_key,is_current,superseded_at,confirmed_at)
+      VALUES
+      ('CAF-EXT-NATURAL-CURRENT','CIR-EXT-NATURAL-CURRENT','CIB-EXT-NATURAL','manual','抖音电商罗盘','natural_works','作品','work_snapshot','2026-09-02','video','work=natural','自然作品','{}','{"playCount":{"value":120,"sensitive":false}}','{}','test','external-natural-fact',true,NULL,'2026-09-02T00:00:00Z'),
+      ('CAF-EXT-NATURAL-SUPERSEDED','CIR-EXT-NATURAL-SUPERSEDED','CIB-EXT-NATURAL','manual','抖音电商罗盘','natural_works','作品','work_snapshot','2026-09-01','video','work=natural','自然作品旧版','{}','{"playCount":{"value":999,"sensitive":false}}','{}','test','external-natural-fact',false,'2026-09-02T00:00:00Z','2026-09-01T00:00:00Z')`).run();
     const periodFacts = await db.database.prepare(`SELECT entity_key,metrics_json FROM content_analysis_facts
       WHERE report_type='self_commerce_video_period' AND jsonb_exists(metrics_json, 'completionRate') ORDER BY entity_key`).all() as Array<{ entity_key: string; metrics_json: string }>;
     expect(periodFacts.map((row) => ({ entityKey: row.entity_key, metrics: JSON.parse(row.metrics_json) }))).toEqual([
@@ -206,8 +248,27 @@ describe('external content API', () => {
     const sources = await request(app).get('/api/external/v1/content-sources')
       .set('X-API-Key', elevated.secret).expect(200);
     expect(sources.body.data.rows).toEqual([expect.objectContaining({
-      key: 'manual_xlsx', transport: 'manual_xlsx', status: 'available', confirmedBatchCount: 1, currentFactCount: 2
+      key: 'manual_xlsx', transport: 'manual_xlsx', status: 'available', confirmedBatchCount: 2, currentFactCount: 3,
+      latestConfirmedAt: '2026-09-02T00:00:00Z'
     })]);
+    expect(sources.body.data.sourceAvailability).toMatchObject({
+      status: 'available', confirmedBatchCount: 2, currentFactCount: 3, latestConfirmedAt: '2026-09-02T00:00:00Z'
+    });
+    expect(sources.body.data.reportTypes).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        reportType: 'self_commerce_video_period', status: 'available', confirmedBatchCount: 1, currentFactCount: 2,
+        latestConfirmedAt: '2026-09-01T00:00:00Z'
+      }),
+      expect.objectContaining({
+        reportType: 'natural_works', status: 'available', confirmedBatchCount: 1, currentFactCount: 1,
+        latestConfirmedAt: '2026-09-02T00:00:00Z'
+      }),
+      expect.objectContaining({
+        reportType: 'creator_commerce_video_period', status: 'not_available', confirmedBatchCount: 0, currentFactCount: 0,
+        latestConfirmedAt: null
+      })
+    ]));
+    expect(JSON.stringify(sources.body.data)).not.toContain('999');
     const analytics = await request(app).get('/api/external/v1/content-analytics?reportType=self_commerce_video_period&metricKey=completionRate&page=2&pageSize=1')
       .set('X-API-Key', elevated.secret).expect(200);
     expect(analytics.body.data).toMatchObject({
@@ -281,5 +342,9 @@ describe('external content API', () => {
     expect(sources.body.data.rows).toEqual([expect.objectContaining({
       status: 'available', confirmedBatchCount: 1, currentFactCount: 1
     })]);
+    expect(sources.body.data.reportTypes).toEqual(expect.arrayContaining([
+      expect.objectContaining({ reportType: 'natural_works', status: 'available', confirmedBatchCount: 1, currentFactCount: 1 }),
+      expect.objectContaining({ reportType: 'self_commerce_video_period', status: 'not_available', confirmedBatchCount: 0, currentFactCount: 0 })
+    ]));
   });
 });

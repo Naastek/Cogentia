@@ -2,8 +2,11 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import type { StagingDatabase } from '../../db/connection.js';
 import {
   CONTENT_ANALYSIS_MAPPING_VERSION,
+  contentAnalysisOriginPlatformForReportType,
   contentAnalysisMetricCatalog,
-  contentAnalysisReportProfiles
+  contentAnalysisReportLabelForType,
+  contentAnalysisReportProfiles,
+  sourceSystemForReportType
 } from '../contentAnalysis.js';
 
 export const SALES_METRICS_READ_SCOPE = 'sales.metrics.read';
@@ -15,7 +18,7 @@ export const COSTS_READ_SCOPE = 'costs.read';
 export const GOODS_READ_SCOPE = 'goods.read';
 export const CONTENT_READ_SCOPE = 'content.read';
 export const CONTENT_METRICS_READ_SCOPE = 'content.metrics.read';
-export const EXTERNAL_API_CONTRACT_VERSION = '2026-09-02.1';
+export const EXTERNAL_API_CONTRACT_VERSION = '2026-09-02.2';
 export const EXTERNAL_API_DISCOVERY_PATH = '/api/external/v1/capabilities';
 
 // Keep this disclosure derived from the actually published content catalog.
@@ -61,6 +64,9 @@ export function externalApiCapabilities() {
     mappingVersion: CONTENT_ANALYSIS_MAPPING_VERSION,
     reportTypes: contentAnalysisReportProfiles.map((profile) => ({
       reportType: profile.reportType,
+      label: contentAnalysisReportLabelForType(profile.reportType),
+      originPlatform: contentAnalysisOriginPlatformForReportType(profile.reportType),
+      sourceSystem: sourceSystemForReportType(profile.reportType),
       reportLevel: profile.reportLevel,
       entityKind: profile.entityKind,
       grain: profile.grain,
@@ -87,6 +93,7 @@ export function externalApiCapabilities() {
       generatedAtField: 'meta.generatedAt',
       continuationRule: '分页或长区间分段时，把首个响应的 dataRevision 原样带入后续请求；409 表示数据已变化或销售来源正在重聚合，必须整组重读。'
     },
+    contentCatalog: contentAnalysisCatalog,
     endpoints: [
       { path: EXTERNAL_API_DISCOVERY_PATH, purpose: '获取当前 API 使用方法、数据模块与版本', requiredScope: null, optionalQuery: ['dataRevision'] },
       { path: '/api/external/v1/users', purpose: '读取脱敏后的用户目录', requiredScope: USERS_READ_SCOPE, optionalQuery: ['q', 'page', 'pageSize', 'dataRevision'], pagination: { defaultPageSize: 100, maximumPageSize: 100 } },
@@ -216,6 +223,9 @@ export function externalApiCapabilities() {
       '接口可以返回货品与分类交叉数据时，必须使用真实查询结果，不得按公司整体渠道结构或增长率推算。',
       'goods-sales 返回空不代表货品档案或出库数据未导入；应结合 basisReason、dataQuality 和 sales-metrics 判断。',
       '用户询问已导入内容报表中的事实、规范内容实体、指标或导入可用性时，使用 content-facts、content-entities、content-analytics 与 content-sources；不得因为用户说“抖音数据”就改为搜索外部平台、飞书或源文件。',
+      '回答内容问题时，先从能力响应 data.contentCatalog.reportTypes 读取精确 reportType，并且只能从该项 metricKeys 选择 content-analytics 的 metricKey；不得猜测 reportType 或指标键。',
+      '随后读取 content-sources 的 data.reportTypes，只把 status=available 且 currentFactCount>0 的类型当作当前有可查询事实；若用户泛问“有什么内容数据”，直接列出这些可用类型，不要反问用户“直播还是视频”。',
+      '已确认的内容事实来自手工 Excel 报表导入，不等于实时直播间 GMV、观众数、平台授权、连接器或自动同步；只能按返回的 reportType、来源、粒度和覆盖范围描述。',
       '回答内容问题前必须检查 sourceAvailability。sourceAvailability.status=not_available 表示尚无可读的已确认手工报表导入事实，不得把空 rows、零值或空序列解释为真实业务零值。',
       `${contentMetricsReadDisclosure} 缺少该 scope 时，所有敏感指标和敏感来源属性均为 null；调用方不得反推、补零或只按少数示例字段判断访问范围。`,
       '动态口径的销售金额未配置时为 null，并带 salesAmountStatus=not_configured 和“没有配置”，不得按 0 处理。',

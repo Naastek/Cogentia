@@ -116,6 +116,12 @@
 - `/api/external/v1/content-analytics`：按单一报表类型和指标读取分析结果，不跨报表混算。
 - `/api/external/v1/content-sources`：读取已确认手工 Excel 报表导入的覆盖状态。
 
+能力发现响应在顶层 `data.contentCatalog` 发布完整的 11 类 `reportType`、人类可读名称、来源、
+原生粒度和逐类型允许的 `metricKeys`；原有端点内 `analysisCatalog` 继续保留以兼容旧客户端。
+`content-sources` 的 `data.reportTypes` 进一步按同一目录列出每类报表的真实可用状态、贡献中的已确认
+批次数、当前事实数和最近确认时间。调用方必须先从目录选择精确 `reportType`，再只查询
+`status=available` 的类型，不得通过文件名、用户口语或静态猜测构造枚举值。
+
 四个端点均要求 API Key 具有 `content.read`。全部敏感内容指标和敏感来源属性由独立的
 `content.metrics.read` 补充范围控制，包括投放与综合成本、成交/支付/退款金额及订单、ROI、
 转化/结算/成本效率、补贴/优惠券和佣金等；该范围依赖 `content.read`。缺少时服务端把所有

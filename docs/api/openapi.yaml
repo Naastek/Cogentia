@@ -379,7 +379,7 @@ paths:
   /external/v1/content-sources:
     get:
       summary: Read confirmed manual content-report import availability
-      description: This endpoint only reports confirmed manual Excel report imports and their projected current facts. It never reports platform authorization, credentials, adapters, or connection state.
+      description: This endpoint only reports confirmed manual Excel report imports and their projected current facts. data.reportTypes contains one entry for every supported reportType and marks which types currently have queryable facts. It never reports platform authorization, credentials, adapters, or connection state.
       security:
         - externalBearerAuth: []
         - externalHeaderAuth: []
@@ -1058,7 +1058,7 @@ components:
     ExternalContractVersion:
       name: X-Cogentia-Contract-Version
       in: header
-      schema: { type: string, example: '2026-09-02.1' }
+      schema: { type: string, example: '2026-09-02.2' }
       description: Optional version acknowledged by the client after discovery. Read /external/v1/capabilities again whenever meta.apiContract.version changes.
     ExternalDataRevision:
       name: dataRevision
@@ -1221,7 +1221,7 @@ components:
           type: object
           required: [version, discoveryPath]
           properties:
-            version: { type: string, example: '2026-09-02.1' }
+            version: { type: string, example: '2026-09-02.2' }
             discoveryPath: { type: string, example: /api/external/v1/capabilities }
     Pagination:
       type: object
@@ -1280,7 +1280,7 @@ components:
           properties:
             data:
               type: object
-              required: [contractVersion, authentication, endpoints, answerRules]
+              required: [contractVersion, authentication, contentCatalog, endpoints, answerRules]
               properties:
                 contractVersion: { type: string }
                 refreshPolicy: { type: string }
@@ -1289,6 +1289,8 @@ components:
                   properties:
                     header: { type: string, example: X-API-Key }
                     alternative: { type: string, example: 'Authorization: Bearer <API_KEY>' }
+                contentCatalog:
+                  $ref: '#/components/schemas/ContentAnalysisCatalog'
                 endpoints:
                   type: array
                   items:
@@ -1449,7 +1451,7 @@ components:
         maskedFields: { type: array, items: { type: string } }
     ContentAnalysisCatalog:
       type: object
-      description: Selector vocabulary for manually imported content facts. It is metadata only and never contains imported workbook rows or raw JSON.
+      description: Selector vocabulary for manually imported content facts. The top-level capability response is the preferred discovery location; endpoint-level analysisCatalog remains as a backward-compatible copy. It is metadata only and never contains imported workbook rows or raw JSON.
       required: [mappingVersion, reportTypes, metrics]
       properties:
         mappingVersion: { type: string }
@@ -1457,9 +1459,12 @@ components:
           type: array
           items:
             type: object
-            required: [reportType, reportLevel, entityKind, grain, metricKeys]
+            required: [reportType, label, originPlatform, sourceSystem, reportLevel, entityKind, grain, metricKeys]
             properties:
               reportType: { type: string }
+              label: { type: string }
+              originPlatform: { type: string }
+              sourceSystem: { type: string, enum: [douyin_compass, full_domain, chengfang, chengfeng] }
               reportLevel: { type: string }
               entityKind: { type: string }
               grain: { type: string, enum: [daily, period_snapshot, work_snapshot] }
@@ -1475,6 +1480,23 @@ components:
               unit: { type: string, enum: [count, cents, percent, ratio, seconds, number, text] }
               aggregation: { type: string, enum: [sum, ratio_of_sums, latest, not_additive] }
               sensitive: { type: boolean }
+    ContentReportTypeAvailability:
+      type: object
+      description: Dynamic availability for one supported reportType. Counts include only current facts joined to confirmed manual import batches; superseded facts and unconfirmed or failed batches are excluded.
+      required: [reportType, label, originPlatform, sourceSystem, reportLevel, entityKind, grain, metricKeys, status, confirmedBatchCount, currentFactCount, latestConfirmedAt]
+      properties:
+        reportType: { type: string }
+        label: { type: string }
+        originPlatform: { type: string }
+        sourceSystem: { type: string, enum: [douyin_compass, full_domain, chengfang, chengfeng] }
+        reportLevel: { type: string }
+        entityKind: { type: string }
+        grain: { type: string, enum: [daily, period_snapshot, work_snapshot] }
+        metricKeys: { type: array, items: { type: string } }
+        status: { type: string, enum: [available, not_available] }
+        confirmedBatchCount: { type: integer, minimum: 0 }
+        currentFactCount: { type: integer, minimum: 0 }
+        latestConfirmedAt: { type: string, nullable: true }
     ExternalContentAnalysisFact:
       type: object
       description: One current confirmed fact. The response never contains raw_json, raw workbook payloads, or source credentials.
@@ -1654,7 +1676,7 @@ components:
           properties:
             data:
               type: object
-              required: [rows, sourceAvailability]
+              required: [rows, reportTypes, sourceAvailability]
               properties:
                 rows:
                   type: array
@@ -1671,6 +1693,10 @@ components:
                       currentFactCount: { type: integer, minimum: 0 }
                       latestConfirmedAt: { type: string, nullable: true }
                       summary: { type: string }
+                reportTypes:
+                  type: array
+                  description: One row per supported reportType. Filter status=available and currentFactCount>0 before querying facts or analytics.
+                  items: { $ref: '#/components/schemas/ContentReportTypeAvailability' }
                 sourceAvailability: { $ref: '#/components/schemas/ContentSourceAvailability' }
     ExternalProductsResponse:
       allOf:

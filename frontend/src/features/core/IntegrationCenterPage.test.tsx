@@ -220,6 +220,10 @@ describe('IntegrationCenterPage', () => {
     expect(promptValue).not.toContain('/external/v1/content-videos');
     expect(promptValue).not.toContain('/external/v1/content-metrics');
     expect(promptValue).toContain('sourceAvailability.status=not_available');
+    expect(promptValue).toContain('data.contentCatalog.reportTypes');
+    expect(promptValue).toContain('content-sources 的 data.reportTypes');
+    expect(promptValue).toContain('不得猜测 reportType');
+    expect(promptValue).toContain('不要反问用户“直播还是视频”');
     expect(promptValue).toContain('不代表平台授权、凭证、连接器或同步状态');
     expect(promptValue).toContain('不得通过销售结果猜测货品身份');
     expect(promptValue).toContain('不得按公司整体渠道结构、占比或增长率推算');

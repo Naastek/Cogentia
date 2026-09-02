@@ -62,5 +62,12 @@ describe('integration API key access instructions', () => {
     expect(prompt).toContain('不代表平台授权、凭证、连接器或同步状态');
     expect(prompt).toContain('不能解释为真实业务零值');
     expect(prompt).toContain('content.metrics.read');
+    expect(prompt).toContain('data.contentCatalog.reportTypes');
+    expect(prompt).toContain('metricKeys');
+    expect(prompt).toContain('content-sources 的 data.reportTypes');
+    expect(prompt).toContain('status=available');
+    expect(prompt).toContain('不得猜测 reportType');
+    expect(prompt).toContain('不要反问用户“直播还是视频”');
+    expect(prompt).toContain('不等于实时直播间 GMV、观众数或平台直连');
   });
 });
