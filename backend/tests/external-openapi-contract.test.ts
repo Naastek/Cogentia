@@ -62,8 +62,7 @@ describe('external API OpenAPI contract', () => {
       '/external/v1/costs',
       '/external/v1/goods',
       '/external/v1/inventory',
-      '/external/v1/goods-sales',
-      '/external/v1/content-videos'
+      '/external/v1/goods-sales'
     ]) {
       const section = externalPathSections().get(path) ?? '';
       expect(section).toContain("$ref: '#/components/parameters/Page'");

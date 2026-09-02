@@ -142,15 +142,6 @@ async function seedFixture(executor: PostgresExecutor, productId: string) {
     }
   }
 
-  await upsert(executor, `INSERT INTO content_sync_runs (id, source_key, status, started_at, finished_at, freshness_at, coverage_status, records_read, records_written, message, data_json)
-    VALUES ($1,$2,'success',$3,$3,$3,'manual_only',$4,$4,$5,$6::jsonb)
-    ON CONFLICT (id) DO UPDATE SET status='success', started_at=EXCLUDED.started_at, finished_at=EXCLUDED.finished_at, freshness_at=EXCLUDED.freshness_at, coverage_status='manual_only', records_read=EXCLUDED.records_read, records_written=EXCLUDED.records_written, message=EXCLUDED.message, data_json=EXCLUDED.data_json`,
-  ['本地验收·内容管理·sync-001', sourceKey, now, videos.length + (videos.length * days.length), `${prefix}本机手工验收数据写入完成；未连接任何外部平台。`, JSON.stringify({ fixture: true, adapter: 'manual_local_only' })]);
-
-  await upsert(executor, `INSERT INTO content_source_readiness (source_key, setup_progress_json)
-    VALUES ('douyin_open', $1)
-    ON CONFLICT (source_key) DO UPDATE SET setup_progress_json=EXCLUDED.setup_progress_json, updated_at=CURRENT_TIMESTAMP`,
-  [JSON.stringify({ developerIdentityVerified: true, applicationCreated: true, callbackConfigured: false, permissionsRequested: false })]);
 }
 
 async function main() {

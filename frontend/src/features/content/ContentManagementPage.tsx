@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { BookmarkPlus, CheckCircle2, ChevronRight, Database, ExternalLink, KeyRound, Link2, RefreshCw, ShieldCheck, UploadCloud, Video } from 'lucide-react';
-import { Button, DataTable, DatePicker, DateText, DetailDrawer, EChart, EmptyState, ErrorState, FeedbackNotice, FormField, Input, KpiCard, LoadingState, MoneyText, MultiSelect, NoPermissionState, PageHeader, QuantityText, RatioText, SectionHeader, SectionNav, Select, StatusBadge, Tabs } from '@ds';
+import { BookmarkPlus, ChevronRight, RefreshCw, UploadCloud, Video } from 'lucide-react';
+import { Button, DataTable, DatePicker, DateText, DetailDrawer, EChart, EmptyState, ErrorState, FeedbackNotice, FormField, Input, KpiCard, LoadingState, MoneyText, MultiSelect, NoPermissionState, PageHeader, QuantityText, RatioText, SectionHeader, Select, StatusBadge, Tabs } from '@ds';
 import type { Column, DateRangeValue, SortState } from '@ds';
 import { getApiErrorMessage } from '../../api/errorGuidance';
-import { checkContentImportFile, confirmContentImport, createContentAccountGroup, createContentLabel, createContentSavedView, getContentAccountGroups, getContentAccounts, getContentDashboard, getContentEntities, getContentFactCatalog, getContentFacts, getContentFactSummary, getContentFilterOptions, getContentImportBatches, getContentImportSummary, getContentSavedViews, getContentSources, getContentSyncRuns, getContentVideo, getContentVideos, patchContentAccountGroup, patchContentVideo, saveContentSourceApplication, type ContentAccountGroup, type ContentDashboard, type ContentDirectoryRow, type ContentEntityPage, type ContentEntityRow, type ContentFactCatalog, type ContentFactMetricDefinition, type ContentFactPage, type ContentFactReportType, type ContentFactSummary, type ContentFilterOptions, type ContentFreshness, type ContentImportBatch, type ContentImportSummary, type ContentSavedView, type ContentSourceWithReadiness, type ContentSyncRun, type ContentVideoRow } from '../../api/services/contentManagement';
+import { checkContentImportFile, confirmContentImport, createContentAccountGroup, createContentLabel, createContentSavedView, getContentAccountGroups, getContentAccounts, getContentDashboard, getContentEntities, getContentFactCatalog, getContentFacts, getContentFactSummary, getContentFilterOptions, getContentImportBatches, getContentImportSummary, getContentSavedViews, getContentVideo, getContentVideos, patchContentAccountGroup, patchContentVideo, type ContentAccountGroup, type ContentDashboard, type ContentDirectoryRow, type ContentEntityPage, type ContentEntityRow, type ContentFactCatalog, type ContentFactMetricDefinition, type ContentFactPage, type ContentFactReportType, type ContentFactSummary, type ContentFilterOptions, type ContentFreshness, type ContentImportBatch, type ContentImportSummary, type ContentSavedView, type ContentVideoRow } from '../../api/services/contentManagement';
 import type { RouteDefinition } from '../../app/routes';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
 import { hasPermission } from '../../lib/permission';
 import { contentFactMetricPresentation, contentFactUnitText, contentGroupChartAriaLabel, contentRoiChartPresentation, optionalContentMetric, optionalContentMetricSeries } from './chartData';
 import './ContentManagementPage.css';
 
-type ContentPageMode = 'analytics' | 'table' | 'accounts' | 'sources' | 'detail';
+type ContentPageMode = 'analytics' | 'table' | 'accounts' | 'imports' | 'detail';
 type AnalysisMetric = 'views' | 'roi';
 type FilterState = { search: string; accountIds: string[]; accountGroupIds: string[]; creatorIds: string[]; ownerIds: string[]; productIds: string[]; scenes: string[]; labels: string[]; ownerships: string[]; reviewStatuses: string[]; promotionStatuses: string[]; sources: string[]; identityStatus: string; dateRange: DateRangeValue; groupBy: string; };
 
@@ -29,7 +29,7 @@ const contentWorkspaceTabs = [
   { key: 'analytics', label: '数据分析', href: '/content' },
   { key: 'table', label: '多维表格', href: '/content/videos' },
   { key: 'accounts', label: '账号与达人', href: '/content/accounts' },
-  { key: 'sources', label: '数据源与导入', href: '/content/sources' }
+  { key: 'imports', label: '数据导入', href: '/content/imports' }
 ];
 function navigate(href: string) { window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href } })); }
 function buildQuery(filters: FilterState) {
@@ -42,7 +42,7 @@ function buildQuery(filters: FilterState) {
   if (filters.identityStatus) query.set('identityStatus', filters.identityStatus);
   const text = query.toString(); return text ? `?${text}` : '';
 }
-function freshnessText(freshness?: ContentFreshness) { if (!freshness?.latestAt) return freshness?.missingReason ?? '暂无可用同步记录'; return <><span>更新至 </span><DateText format="datetime" value={freshness.latestAt} /></>; }
+function freshnessText(freshness?: ContentFreshness) { if (!freshness?.latestAt) return freshness?.missingReason ?? '暂无可用视频日指标快照'; return <><span>更新至 </span><DateText format="datetime" value={freshness.latestAt} /></>; }
 function Freshness({ freshness }: { freshness?: ContentFreshness }) { const label = freshnessText(freshness); const status = freshness?.status === 'fresh' ? '已更新' : freshness?.status === 'delayed' ? '延迟' : freshness?.status === 'stale' ? '待更新' : '待验证'; return <span className="content-freshness"><StatusBadge status={status} /> <span>{label}</span></span>; }
 function completeInteractionTotal(metrics?: ContentVideoRow['metrics']) {
   const values = [metrics?.likes, metrics?.comments, metrics?.shares];
@@ -95,9 +95,9 @@ function KpiCards({ dashboard, metricAccess }: { dashboard?: ContentDashboard; m
 }
 
 function useContentResource(filters: FilterState, videoPage: number, videoSort: SortState, enabled = true) {
-  const [dashboard, setDashboard] = useState<ContentDashboard>(); const [videos, setVideos] = useState<ContentVideoRow[]>([]); const [videoTotal, setVideoTotal] = useState(0); const [options, setOptions] = useState<ContentFilterOptions>({}); const [sources, setSources] = useState<ContentSourceWithReadiness[]>([]); const [loading, setLoading] = useState(true); const [error, setError] = useState<string | null>(null); const [canViewMetrics, setCanViewMetrics] = useState(false);
-  const reload = useCallback(async () => { if (!enabled) { setLoading(false); return; } setLoading(true); setError(null); const query = buildQuery(filters); const videoQuery = `${query}${query ? '&' : '?'}page=${videoPage}&pageSize=50&sortBy=${encodeURIComponent(videoSort.field)}&sortDirection=${videoSort.direction}`; try { const [dashboardResult, videoResult, optionResult, sourceResult] = await Promise.all([getContentDashboard(query), getContentVideos(videoQuery), getContentFilterOptions(), getContentSources()]); setDashboard(dashboardResult.data); setVideos(videoResult.data.rows); setVideoTotal(videoResult.data.total); setCanViewMetrics(videoResult.data.canViewMetrics === true); setOptions(optionResult.data); setSources(sourceResult.data); } catch (cause) { setError(getApiErrorMessage(cause, '内容数据暂时无法加载。')); } finally { setLoading(false); } }, [enabled, filters, videoPage, videoSort]);
-  useEffect(() => { void reload(); }, [reload]); return { dashboard, videos, videoTotal, options, sources, loading, error, canViewMetrics, reload };
+  const [dashboard, setDashboard] = useState<ContentDashboard>(); const [videos, setVideos] = useState<ContentVideoRow[]>([]); const [videoTotal, setVideoTotal] = useState(0); const [options, setOptions] = useState<ContentFilterOptions>({}); const [loading, setLoading] = useState(true); const [error, setError] = useState<string | null>(null); const [canViewMetrics, setCanViewMetrics] = useState(false);
+  const reload = useCallback(async () => { if (!enabled) { setLoading(false); return; } setLoading(true); setError(null); const query = buildQuery(filters); const videoQuery = `${query}${query ? '&' : '?'}page=${videoPage}&pageSize=50&sortBy=${encodeURIComponent(videoSort.field)}&sortDirection=${videoSort.direction}`; try { const [dashboardResult, videoResult, optionResult] = await Promise.all([getContentDashboard(query), getContentVideos(videoQuery), getContentFilterOptions()]); setDashboard(dashboardResult.data); setVideos(videoResult.data.rows); setVideoTotal(videoResult.data.total); setCanViewMetrics(videoResult.data.canViewMetrics === true); setOptions(optionResult.data); } catch (cause) { setError(getApiErrorMessage(cause, '内容数据暂时无法加载。')); } finally { setLoading(false); } }, [enabled, filters, videoPage, videoSort]);
+  useEffect(() => { void reload(); }, [reload]); return { dashboard, videos, videoTotal, options, loading, error, canViewMetrics, reload };
 }
 
 function TrendChart({ dashboard, metricAccess, roi = false }: { dashboard?: ContentDashboard; metricAccess: boolean; roi?: boolean }) {
@@ -258,7 +258,7 @@ function VideosTable({ dashboard, rows, total, page, filters, setFilters, metric
     { key: 'adSpendCents', title: '投流消耗', minWidth: 108, align: 'right', sensitive: true, render: (row) => metricAccess ? <MoneyText precision={0} value={row.metrics.adSpendCents == null ? null : row.metrics.adSpendCents / 100} /> : '—' },
     { key: 'paymentCents', title: '支付金额', minWidth: 108, align: 'right', sensitive: true, render: (row) => metricAccess ? <MoneyText precision={0} value={row.metrics.paymentCents == null ? null : row.metrics.paymentCents / 100} /> : '—' },
     { key: 'paymentRoi', title: '支付 ROI', minWidth: 100, align: 'right', sensitive: true, sortable: true, render: (row) => metricAccess ? <RatioText value={row.metrics.paymentRoi} /> : '—' },
-    { key: 'sourceKinds', title: '数据来源', minWidth: 170, render: (row) => <span className="content-source">{(row.sourceKinds ?? []).map((source) => sourceLabel[source] ?? source).join(' / ') || '待同步'}</span> },
+    { key: 'sourceKinds', title: '数据来源', minWidth: 170, render: (row) => <span className="content-source">{(row.sourceKinds ?? []).map((source) => sourceLabel[source] ?? source).join(' / ') || '待导入'}</span> },
     { key: 'identityStatus', title: '映射', minWidth: 100, render: (row) => <StatusBadge status={row.identityStatus === 'confirmed' ? '已确认' : row.identityStatus === 'pending' ? '待确认' : '未匹配'} /> },
     { key: 'updatedAt', title: '最新更新', minWidth: 156, render: (row) => freshnessText(row.freshness) }
   ];
@@ -304,14 +304,7 @@ function RankingTable({ dashboard, metricAccess, onOpenVideos }: { dashboard?: C
   return <section className="content-table-section"><div className="content-section-heading"><SectionHeader title="Top 内容" description="按当前筛选范围的播放量排序。" /><Button onClick={onOpenVideos} variant="ghost">查看全部内容 <ChevronRight size={15} /></Button></div><DataTable columns={columns} density="compact" emptyState={{ title: '暂无可排行的内容', description: '导入真实指标后生成排名。' }} preferenceKey="content.analytics.rankings" rowKey="id" rows={rows} toolbar={{ columnToggle: true }} /></section>;
 }
 
-function SourceCoveragePanel({ dashboard, sources }: { dashboard?: ContentDashboard; sources: ContentSourceWithReadiness[] }) {
-  return <section className="content-coverage"><SectionHeader title="数据源状态" description="查看各平台数据源的连接状态与最新同步时间。" />
-    <div className="content-source-coverage">{sources.map((source) => <article key={source.kind}><div><strong>{source.name}</strong><StatusBadge size="sm" status={sourceStatusLabel(source.status)} /></div><p>{source.coverage || source.description || '暂无覆盖说明'}</p><small>{source.latestAt ? <>更新至 <DateText format="datetime" value={source.latestAt} /></> : '暂无可验证同步记录'}</small></article>)}{sources.length === 0 ? <EmptyState title="暂无数据源状态" description="样表导入或平台配置后显示真实覆盖。" /> : null}</div>
-    {(dashboard?.coverage ?? []).map((item) => <FeedbackNotice key={item.label} tone="info" title={`${item.label}：${item.status ?? '待验证'}`}>{item.value}</FeedbackNotice>)}
-  </section>;
-}
-
-function Overview({ dashboard, metricAccess, filters, options, sources, setFilters, onOpenVideos }: { dashboard?: ContentDashboard; metricAccess: boolean; filters: FilterState; options: ContentFilterOptions; sources: ContentSourceWithReadiness[]; setFilters: (next: FilterState) => void; onOpenVideos: () => void }) {
+function Overview({ dashboard, metricAccess, filters, options, setFilters, onOpenVideos }: { dashboard?: ContentDashboard; metricAccess: boolean; filters: FilterState; options: ContentFilterOptions; setFilters: (next: FilterState) => void; onOpenVideos: () => void }) {
   const [analysisMetric, setAnalysisMetric] = useState<AnalysisMetric>('views');
   const overlapping = ['accountGroup', 'promotionScene', 'label', 'source'].includes(filters.groupBy);
   return <>
@@ -323,7 +316,6 @@ function Overview({ dashboard, metricAccess, filters, options, sources, setFilte
     <div className="content-overview-grid"><TrendChart dashboard={dashboard} metricAccess={metricAccess} roi={analysisMetric === 'roi'} /><GroupChart dashboard={dashboard} metricAccess={metricAccess} /></div>
     {overlapping ? <FeedbackNotice tone="warning" title="当前对比维度不可相加">同一条统一视频可能同时属于多个分组；对比可用，但各分组小计之和不能当作总计。</FeedbackNotice> : null}
     <div className="content-analysis-lower"><GroupTable dashboard={dashboard} groupBy={filters.groupBy} metricAccess={metricAccess} /><RankingTable dashboard={dashboard} metricAccess={metricAccess} onOpenVideos={onOpenVideos} /></div>
-    <SourceCoveragePanel dashboard={dashboard} sources={sources} />
     </section>
   </>;
 }
@@ -347,40 +339,6 @@ function AccountsPage() {
   if (loading) return <LoadingState label="正在加载账号与达人" skeleton={{ rows: 6, variant: 'table' }} />;
   if (error && rows.length === 0) return <ErrorState description={error} title="账号与达人数据无法加载" onRetry={reload} />;
   return <div className="content-entity-page"><p>创建业务分组以便对不同运营账号进行多维对比。</p>{!canManage ? <FeedbackNotice tone="info" title="当前为只读权限">需要 content.manage 权限才能新建或调整账号分组。</FeedbackNotice> : null}<section className="content-group-manager"><SectionHeader title="账号分组" description="为运营账号创建业务分组，便于多维对比分析。" /><div className="content-inline-form"><Input aria-label="账号分组名称" disabled={!canManage} onChange={(event) => setGroupName(event.target.value)} placeholder="例如：馥植自营矩阵" value={groupName} /><MultiSelect ariaLabel="分组成员" disabled={!canManage} onValueChange={setGroupAccounts} options={accounts.map((row) => ({ value: row.sourceId, label: row.name }))} placeholder="选择账号成员" value={groupAccounts} /><Button disabled={!canManage} onClick={() => void saveGroup()} variant="primary">{editingGroup ? '保存分组' : '新建分组'}</Button>{editingGroup ? <Button onClick={() => { setEditingGroup(null); setGroupName(''); setGroupAccounts([]); }} variant="ghost">取消</Button> : null}</div><div className="content-group-list">{groups.map((group) => <Button disabled={!canManage} key={group.id} onClick={() => { setEditingGroup(group); setGroupName(group.name); setGroupAccounts(group.accountIds); }} trailingIcon={<ChevronRight size={15} />} variant="secondary">{group.name}（{group.accountIds.length} 个账号）</Button>)}{groups.length === 0 ? <span className="content-muted">尚未创建账号分组。</span> : null}</div></section><div className="content-table-section"><SectionHeader title="全部账号与达人" description={`${accounts.length} 个运营账号，${creators.length} 个达人；可在总览与分组分析中继续按对象筛选。`} /><DataTable columns={columns} emptyState={{ title: '暂无账号与达人' }} preferenceKey="content.accounts" quickSearch rowKey="id" rows={rows} toolbar={{ densityToggle: true, columnToggle: true }} /></div></div>;
-}
-
-const sourceStatusLabel = (status: ContentSourceWithReadiness['status']) => ({
-  available: '手工可用',
-  connected: '已连接',
-  pending_verification: '待验证',
-  error: '异常',
-  unconfigured: '未配置'
-}[status]);
-
-function OfficialGuideLink({ href, label }: { href: string; label: string }) {
-  return <a aria-label={`${label}（新窗口打开）`} className="content-sources__official-link" href={href} rel="noopener noreferrer" target="_blank"><span>{label}</span><ExternalLink aria-hidden size={14} /></a>;
-}
-
-const connectionTargetLabel: Record<string, string> = {
-  douyin_open: '抖音账号',
-  oceanengine: '投放账户',
-  douyin_shop: '抖店店铺',
-  douyin_miniprogram: '抖音小程序'
-};
-
-const isDirectPlatformSource = (source: ContentSourceWithReadiness) =>
-  source.configuration.mode === 'standalone'
-  && source.applicationSetup.configurable
-  && source.applicationSetup.ownerSourceKey === source.kind;
-
-type ContentApplicationDraft = { displayName: string; credentialValues: Record<string, string>; editing: boolean; };
-function defaultApplicationDraft(source: ContentSourceWithReadiness): ContentApplicationDraft {
-  const saved = source.applicationSetup.saved;
-  return {
-    displayName: saved?.displayName || `${source.name}应用`,
-    credentialValues: Object.fromEntries(source.applicationSetup.credentialFields.map((field) => [field.key, !field.secret && saved?.publicIdentifier ? saved.publicIdentifier : ''])),
-    editing: !saved
-  };
 }
 
 function importDateRange(start: string | null, end: string | null) {
@@ -501,7 +459,7 @@ function ManualImportPanel() {
     {loading ? <LoadingState label="正在加载导入覆盖范围" skeleton={{ rows: 3, variant: 'table' }} /> : error && !summary ? <ErrorState description={error} title="导入记录无法加载" onRetry={() => void reload()} /> : <>
       <section className="content-import__coverage" aria-labelledby="content-import-coverage-title"><div><h3 id="content-import-coverage-title">整体已导入范围</h3>{hasCoverage ? <p>{importDateRange(summary?.coverageStart ?? null, summary?.coverageEnd ?? null)}</p> : <p>暂无已确认数据；校验暂存不会改变覆盖范围。</p>}</div><div><span>最晚已入库数据日期</span><strong>{summary?.lastDataDate ?? '暂无'}</strong></div><div><span>最近导入完成时间</span><strong>{summary?.lastConfirmedAt ? <DateText format="datetime" value={summary.lastConfirmedAt} /> : '暂无'}</strong></div><div><span>已确认批次／行数</span><strong>{summary ? `${summary.confirmedBatches} / ${summary.confirmedRows.toLocaleString('zh-CN')}` : '—'}</strong></div>{summaryNextDate ? <div><span>下次建议导入日期</span><strong>{summaryNextDate}</strong></div> : null}</section>
       {summary ? <ImportCoverageBreakdown summary={summary} /> : null}
-      {!canManage ? <FeedbackNotice tone="info" title="当前为只读权限">需要内容同步管理权限才能校验或确认导入；已确认范围和历史记录仍可查看。</FeedbackNotice> : null}
+      {!canManage ? <FeedbackNotice tone="info" title="当前为只读权限">需要内容报表导入管理权限才能校验或确认导入；已确认范围和历史记录仍可查看。</FeedbackNotice> : null}
       <div className="content-import__file"><FormField label="选择导入文件" hint="支持标准 Excel 文件（.xlsx），系统将自动识别表头与报表类型。"><input accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-label="选择导入文件" className="content-import__file-input" disabled={!canManage || checking} key={fileInputKey} onChange={(event) => { setSelectedFile(event.target.files?.[0] ?? null); setCheckedBatch(null); setError(null); setPeriod({ from: '', to: '' }); }} type="file" /></FormField><div className="content-import__file-actions"><Button disabled={!selectedFile || !canManage || checking} onClick={() => void checkFile()} variant="primary">{checking ? '正在校验' : '校验文件'}</Button>{selectedFile ? <span>{selectedFile.name}</span> : <span>尚未选择文件</span>}</div></div>
       {error ? <FeedbackNotice tone="error" title="导入操作未完成">{error}</FeedbackNotice> : null}
       {checkedBatch ? <section className="content-import__preview" aria-labelledby="content-import-preview-title"><header><div><h3 id="content-import-preview-title">文件识别结果</h3><p>{checkedBatch.sourceFilename || selectedFile?.name || '所选文件'}</p></div><StatusBadge label={importStatusLabel(checkedBatch.status)} status={importStatusBadge(checkedBatch.status)} /></header><dl><div><dt>来源平台</dt><dd>{checkedBatch.originPlatformLabel || checkedBatch.originPlatform || '未识别'}</dd></div><div><dt>报表类型</dt><dd>{checkedBatch.reportTypeLabel || checkedBatch.reportType || '未识别'}</dd></div><div><dt>报表粒度</dt><dd>{checkedBatch.reportLevelLabel || checkedBatch.reportLevel || '未识别'}</dd></div><div><dt>识别日期</dt><dd>{importDateRange(checkedBatch.detectedDateStart, checkedBatch.detectedDateEnd)}</dd></div><div><dt>读取／接受／拒绝</dt><dd>{checkedBatch.recordsRead} / {checkedBatch.recordsAccepted} / {checkedBatch.recordsRejected}</dd></div><div><dt>已生成内容分析数据</dt><dd>{checkedBatch.status === 'confirmed' ? checkedBatch.projectedFacts : '确认后生成'}</dd></div><div><dt>忽略汇总行</dt><dd>{checkedBatch.ignoredSummaryRows}</dd></div></dl>{needsPeriod ? <FormField label="确认统计日期范围" required hint="该文件未能由表头或数据可靠确定统计范围，请在确认导入前补充。"><DatePicker ariaLabel="确认统计日期范围" disabled={!canManage || confirming} invalid={!period.from || !period.to} mode="range" onValueChange={setPeriod} value={period} /></FormField> : null}{checkedBatch.warnings.length ? <FeedbackNotice tone="warning" title="需要留意">{checkedBatch.warnings.join('；')}</FeedbackNotice> : null}<FeedbackNotice tone={checkedBatch.canConfirm || checkedBatch.status === 'confirmed' ? 'info' : 'warning'} title={checkedBatch.status === 'confirmed' ? '该文件已确认' : checkedBatch.canConfirm ? '等待确认' : '当前文件暂不能确认'}>{checkedBatch.status === 'confirmed' ? `该文件已确认并生成 ${checkedBatch.projectedFacts} 条内容分析数据，可随时查看。` : checkedBatch.canConfirm ? '文件校验已完成；确认后，数据会自动进入内容分析、图表和多维表格。' : '未通过校验的记录不会影响已确认的数据，请根据提示修改文件后重新上传。'}</FeedbackNotice><div className="content-import__confirm"><Button disabled={!canConfirm || confirming} onClick={() => void confirmBatch()} variant="primary">{confirming ? '正在确认' : '确认此文件'}</Button>{checkedBatch.storageStage === 'raw_confirmed' || checkedBatch.status === 'confirmed' ? <Button onClick={() => navigate('/content')} variant="secondary">查看数据分析</Button> : null}<span>{checkedBatch.storageStage === 'raw_confirmed' || checkedBatch.status === 'confirmed' ? `该文件已生成 ${checkedBatch.projectedFacts} 条内容分析数据，并已进入图表和多维表格。` : '确认后，数据会自动进入内容分析、图表和多维表格。'}</span></div></section> : null}
@@ -510,171 +468,25 @@ function ManualImportPanel() {
   </section>;
 }
 
-function SourcesPage() {
-  const [sources, setSources] = useState<ContentSourceWithReadiness[]>([]);
-  const [runs, setRuns] = useState<ContentSyncRun[]>([]);
-  const [selectedKey, setSelectedKey] = useState('');
-  const [applicationDrafts, setApplicationDrafts] = useState<Record<string, ContentApplicationDraft>>({});
-  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
-  const [loading, setLoading] = useState(true);
-  const [savingSourceKeys, setSavingSourceKeys] = useState<Set<string>>(() => new Set());
-  const [error, setError] = useState<string | null>(null);
-  const canManageApplication = hasPermission('content.sync.manage') && hasPermission('integration.credentials.manage');
-  const reload = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [sourceResult, runResult] = await Promise.all([getContentSources(), getContentSyncRuns()]);
-      const connectableSources = sourceResult.data.filter(isDirectPlatformSource);
-      setSources(sourceResult.data);
-      setRuns(runResult.data);
-      setSelectedKey((current) => connectableSources.some((source) => source.kind === current) ? current : (connectableSources[0]?.kind ?? ''));
-    } catch (cause) {
-      setError(getApiErrorMessage(cause));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-  useEffect(() => { void reload(); }, [reload]);
-  const platformSources = sources.filter(isDirectPlatformSource);
-  const selectedSource = platformSources.find((source) => source.kind === selectedKey) ?? null;
-  const selectedDraft = selectedSource ? applicationDrafts[selectedSource.kind] ?? defaultApplicationDraft(selectedSource) : null;
-  const updateApplicationDraft = (source: ContentSourceWithReadiness, update: (current: ContentApplicationDraft) => ContentApplicationDraft) => {
-    setApplicationDrafts((current) => ({ ...current, [source.kind]: update(current[source.kind] ?? defaultApplicationDraft(source)) }));
-  };
-  const clearApplicationDraft = (sourceKey: string) => {
-    setApplicationDrafts((current) => {
-      if (!(sourceKey in current)) return current;
-      const next = { ...current };
-      delete next[sourceKey];
-      return next;
-    });
-  };
-  const setSourceFormError = (sourceKey: string, message: string | null) => {
-    setFormErrors((current) => {
-      if (message) return { ...current, [sourceKey]: message };
-      if (!(sourceKey in current)) return current;
-      const next = { ...current };
-      delete next[sourceKey];
-      return next;
-    });
-  };
-  const saveApplication = async () => {
-    if (!selectedSource || !canManageApplication || savingSourceKeys.has(selectedSource.kind)) return;
-    const draft = selectedDraft ?? defaultApplicationDraft(selectedSource);
-    const requiredMissing = selectedSource.applicationSetup.credentialFields.find((field) => field.required && !draft.credentialValues[field.key]?.trim());
-    if (!draft.displayName.trim()) {
-      setSourceFormError(selectedSource.kind, '请输入应用名称。');
-      return;
-    }
-    if (requiredMissing) {
-      setSourceFormError(selectedSource.kind, `请输入${requiredMissing.label}。`);
-      return;
-    }
-    const sourceKey = selectedSource.kind;
-    setSavingSourceKeys((current) => new Set(current).add(sourceKey));
-    setSourceFormError(sourceKey, null);
-    const operation = beginAppOperation('正在保存应用资料', { dedupeKey: `content-source-application:${sourceKey}` });
-    try {
-      await saveContentSourceApplication(sourceKey, { displayName: draft.displayName.trim(), fields: draft.credentialValues });
-      operation.update({ message: '应用资料已安全保存。', tone: 'success' });
-      clearApplicationDraft(sourceKey);
-      await reload();
-    } catch (cause) {
-      operation.dismiss();
-      const message = getApiErrorMessage(cause, '应用资料暂时无法保存，请重试。');
-      setSourceFormError(sourceKey, message);
-      notifyApiError(cause, message, { dedupeKey: `content-source-application-error:${sourceKey}` });
-    } finally {
-      setSavingSourceKeys((current) => {
-        const next = new Set(current);
-        next.delete(sourceKey);
-        return next;
-      });
-    }
-  };
-  if (loading) return <div className="content-sources"><ManualImportPanel /><LoadingState label="正在加载平台连接" skeleton={{ rows: 4, variant: 'chart' }} /></div>;
-  if (error) return <div className="content-sources"><ManualImportPanel /><ErrorState description={error} title="平台连接无法加载" onRetry={() => void reload()} /></div>;
-  if (!selectedSource) return <div className="content-sources"><ManualImportPanel /><EmptyState title="暂无平台授权配置" /></div>;
-  const setup = selectedSource.applicationSetup;
-  const savedApplication = setup.saved;
-  const draft = selectedDraft ?? defaultApplicationDraft(selectedSource);
-  const applicationReady = setup.credentialConfigured;
-  const saving = savingSourceKeys.has(selectedSource.kind);
-  const formError = formErrors[selectedSource.kind] ?? null;
-  const publicField = setup.credentialFields.find((field) => !field.secret);
-  const targetLabel = connectionTargetLabel[selectedSource.kind] ?? '平台账号';
-  const capabilities = [...new Set([
-    ...selectedSource.dataCoverage.scopes.map((scope) => scope.label),
-    ...selectedSource.configuration.includedCapabilities
-  ])];
-  const selectedRuns = runs.filter((run) => run.sourceKind === selectedSource.kind);
-  const columns: Array<Column<ContentSyncRun>> = [
-    { key: 'status', title: '结果', render: (row) => <StatusBadge status={row.status} /> },
-    { key: 'startedAt', title: '开始时间', render: (row) => row.startedAt ? <DateText format="datetime" value={row.startedAt} /> : '—' },
-    { key: 'summary', title: '说明', render: (row) => row.summary ?? '—' }
-  ];
-  return <div className="content-sources">
-    <ManualImportPanel />
-    <div className="content-sources__workspace">
-      <aside className="content-sources__directory" aria-label="平台授权">
-        <SectionHeader title="平台授权" description="配置官方 API 授权，支持自动化定时同步数据。" />
-        <SectionNav active={selectedSource.kind} ariaLabel="平台授权" className="content-sources__source-nav" items={platformSources.map((source) => ({
-          key: source.kind,
-          label: source.name,
-          meta: <StatusBadge size="sm" status={sourceStatusLabel(source.status)} />
-        }))} onChange={setSelectedKey} />
-      </aside>
-      <section className="content-sources__detail" aria-labelledby="selected-source-title">
-        <header className="content-sources__detail-header">
-          <div className="content-sources__source-title"><Database aria-hidden="true" size={24} /><div><h2 id="selected-source-title">{selectedSource.name}</h2><p>{selectedSource.description}</p></div></div>
-          <div className="content-sources__source-status"><StatusBadge status={sourceStatusLabel(selectedSource.status)} /><Button leadingIcon={<RefreshCw size={15} />} onClick={() => void reload()} variant="secondary">刷新</Button></div>
-        </header>
-
-        <section className="content-sources__application" aria-labelledby="content-source-application-title">
-          <header><div><KeyRound aria-hidden size={20} /><div><h3 id="content-source-application-title">应用资料</h3><p>{setup.applicationLabel}</p></div></div>{applicationReady ? <StatusBadge status="已保存" /> : <StatusBadge label="未填写" status="pending" />}</header>
-          {applicationReady && !savedApplication ? <div className="content-sources__application-summary"><p>应用资料已由管理员保存。</p></div> : savedApplication && !draft.editing ? <div className="content-sources__application-summary">
-            <dl><div><dt>应用名称</dt><dd>{savedApplication.displayName}</dd></div><div><dt>{publicField?.label || '应用标识'}</dt><dd>{savedApplication.publicIdentifier}</dd></div><div><dt>密钥</dt><dd>已安全保存</dd></div></dl>
-            <Button disabled={!canManageApplication} onClick={() => updateApplicationDraft(selectedSource, (current) => ({ ...current, editing: true }))} variant="secondary">更新应用资料</Button>
-          </div> : <div className="content-sources__application-form">
-            <FormField label="应用名称" required><Input aria-label="应用名称" disabled={!canManageApplication || saving} maxLength={80} onChange={(event) => { updateApplicationDraft(selectedSource, (current) => ({ ...current, displayName: event.target.value })); setSourceFormError(selectedSource.kind, null); }} placeholder={`例如：${selectedSource.name}正式应用`} value={draft.displayName} /></FormField>
-            {setup.credentialFields.map((field) => <FormField hint={field.help || undefined} key={field.key} label={field.label} required={field.required}><Input aria-label={field.label} autoComplete={field.secret ? 'new-password' : 'off'} disabled={!canManageApplication || saving} maxLength={512} onChange={(event) => { updateApplicationDraft(selectedSource, (current) => ({ ...current, credentialValues: { ...current.credentialValues, [field.key]: event.target.value } })); setSourceFormError(selectedSource.kind, null); }} placeholder={field.placeholder} type={field.secret ? 'password' : 'text'} value={draft.credentialValues[field.key] ?? ''} /></FormField>)}
-            {formError ? <p className="content-sources__form-error" role="alert">{formError}</p> : null}
-            <div className="content-sources__application-actions"><Button disabled={!canManageApplication || saving || !setup.configurable} leadingIcon={<ShieldCheck size={16} />} onClick={() => void saveApplication()} variant="primary">{saving ? '正在保存' : savedApplication ? '保存并替换密钥' : '保存应用资料'}</Button>{savedApplication ? <Button disabled={saving} onClick={() => clearApplicationDraft(selectedSource.kind)} variant="ghost">取消</Button> : null}<span>密钥会加密保存，保存后不再显示。</span></div>
-          </div>}
-          {!canManageApplication ? <FeedbackNotice tone="info" title="需要管理员权限">应用密钥只能由具备凭据管理权限的管理员保存或更换。</FeedbackNotice> : null}
-        </section>
-
-        <ol className="content-sources__connection-steps" aria-label="连接步骤">
-          <li data-state={applicationReady ? 'complete' : 'current'}><span>{applicationReady ? <CheckCircle2 aria-hidden size={18} /> : '1'}</span><div><strong>填写应用资料</strong><small>{applicationReady ? '已完成' : `填写${setup.credentialFields.map((field) => field.label).join(' 和 ')}`}</small></div></li>
-          <li data-state={applicationReady ? 'current' : 'pending'}><span>2</span><div><strong>授权{targetLabel}</strong><small>{applicationReady ? '授权功能暂不可用' : '先保存应用资料'}</small></div><Button disabled leadingIcon={<Link2 size={16} />} variant="secondary">连接{targetLabel}</Button></li>
-          <li data-state="pending"><span>3</span><div><strong>验证并同步</strong><small>授权成功并通过数据验证后自动开始</small></div></li>
-        </ol>
-
-        <section className="content-sources__data" aria-labelledby="content-source-data-title"><h3 id="content-source-data-title">申请通过后可读取</h3><ul>{capabilities.map((capability) => <li key={capability}>{capability}</li>)}</ul></section>
-
-        <details className="content-sources__notes"><summary><span>帮助</span><ChevronRight aria-hidden size={18} /></summary><p>{selectedSource.configuration.summary}</p>{selectedSource.configuration.officialReference ? <OfficialGuideLink href={selectedSource.configuration.officialReference.url} label="查看官方接入说明" /> : null}</details>
-      </section>
-    </div>
-    {selectedRuns.length ? <details className="content-sources__sync-records"><summary><span><strong>同步记录</strong><small>{selectedRuns.length} 条记录</small></span><ChevronRight aria-hidden="true" size={18} /></summary><DataTable<ContentSyncRun> columns={columns} density="compact" preferenceKey={`content.sync-runs.${selectedSource.kind}`} rowKey="id" rows={selectedRuns} toolbar={{ densityToggle: true }} /></details> : null}
-  </div>;
+function ImportsPage() {
+  return <div className="content-import-page"><ManualImportPanel /></div>;
 }
 
 function FullDetail({ videoId, metricAccess }: { videoId: string; metricAccess: boolean }) { const [video, setVideo] = useState<ContentVideoRow | null>(null); const [error, setError] = useState<string | null>(null); useEffect(() => { void getContentVideo(videoId).then((result) => setVideo(result.data)).catch((cause) => setError(getApiErrorMessage(cause))); }, [videoId]); if (error) return <ErrorState description={error} title="视频分析无法加载" />; if (!video) return <LoadingState label="正在加载单视频分析" skeleton={{ rows: 5, variant: 'chart' }} />; const dashboard: ContentDashboard = { summary: { videoCount: 1, accountCount: video.accountId ? 1 : 0, views: video.metrics.views, interactions: completeInteractionTotal(video.metrics), paymentRoi: video.metrics.paymentRoi, adSpendCents: video.metrics.adSpendCents, paymentCents: video.metrics.paymentCents }, trend: video.trend ?? [], groupRows: [], rankings: [video], coverageCode: video.metrics.available ? 'partial' : 'not_available' }; return <><div className="content-backlink"><Button onClick={() => navigate('/content/videos')} variant="ghost">返回多维表格</Button></div><KpiCards dashboard={dashboard} metricAccess={metricAccess} /><div className="content-full-detail"><section><SectionHeader title="视频概况" /><dl><dt>标题</dt><dd>{video.title}</dd><dt>账号</dt><dd>{video.accountName ?? '—'}</dd><dt>达人</dt><dd>{video.creatorName ?? '自营内容'}</dd><dt>产品</dt><dd>{video.productName ?? '待关联'}</dd><dt>推广场景</dt><dd>{(video.promotionScenes ?? []).join('、') || '—'}</dd><dt>数据标签</dt><dd>{(video.labels ?? []).join('、') || '—'}</dd><dt>外部身份</dt><dd>{(video.identities ?? []).map((identity) => `${sourceLabel[identity.source] ?? identity.source}：${identity.externalId}（${identityStatusLabel[identity.status ?? ''] ?? '待确认'}）`).join('；') || '待确认映射'}</dd></dl></section><section><TrendChart dashboard={dashboard} metricAccess={metricAccess} /><TrendChart dashboard={dashboard} metricAccess={metricAccess} roi /><Freshness freshness={video.freshness} /></section></div></>; }
 
 export function ContentManagementPage({ route }: { route: RouteDefinition }) {
-  const mode: ContentPageMode = route.id === 'content-videos' ? 'table' : route.id === 'content-accounts' ? 'accounts' : route.id === 'content-sources' ? 'sources' : route.id === 'content-video-detail' ? 'detail' : 'analytics';
+  const mode: ContentPageMode = route.id === 'content-videos' ? 'table' : route.id === 'content-accounts' ? 'accounts' : route.id === 'content-imports' ? 'imports' : route.id === 'content-video-detail' ? 'detail' : 'analytics';
   const resourceEnabled = mode === 'analytics';
   const [filters, setFilters] = useState(initialFilters); const [videoPage, setVideoPage] = useState(1); const [videoSort] = useState<SortState>({ field: 'publishedAt', direction: 'desc' }); const resource = useContentResource(filters, videoPage, videoSort, resourceEnabled); const metricAccess = resource.canViewMetrics || hasPermission('content.metrics.field.view'); const canView = hasPermission('content.view'); const updateFilters = useCallback((next: FilterState) => { setFilters(next); setVideoPage(1); }, []);
   if (!canView) return <NoPermissionState requiredPermission="content.view" />;
   const title = mode === 'detail' ? '单视频分析' : '内容数据工作台';
-  const description = mode === 'analytics' ? '汇总分析各平台内容的播放、互动与投流转化效果。' : mode === 'table' ? '查看和检索各平台内容的综合表现与多维明细数据。' : mode === 'accounts' ? '管理运营账号、合作达人及业务分组。' : mode === 'sources' ? '管理各平台数据源配置与手工样表导入。' : '查看单条视频的表现趋势与明细数据。';
+  const description = mode === 'analytics' ? '汇总分析各平台内容的播放、互动与投流转化效果。' : mode === 'table' ? '查看和检索各平台内容的综合表现与多维明细数据。' : mode === 'accounts' ? '管理运营账号、合作达人及业务分组。' : mode === 'imports' ? '上传、校验并确认平台官方内容报表。' : '查看单条视频的表现趋势与明细数据。';
   const activeTab = mode === 'detail' ? 'table' : mode;
   return <main className="content-management"><PageHeader description={description} meta={resourceEnabled ? <Freshness freshness={resource.dashboard?.freshness} /> : undefined} primaryAction={resourceEnabled ? { key: 'refresh', label: '刷新数据', icon: <RefreshCw size={16} />, onClick: () => void resource.reload() } : undefined} title={title} />
     {mode !== 'detail' ? <Tabs active={activeTab} items={contentWorkspaceTabs.map(({ key, label }) => ({ key, label }))} onChange={(key) => { const tab = contentWorkspaceTabs.find((item) => item.key === key); if (tab) navigate(tab.href); }} /> : null}
     {resource.loading && resourceEnabled ? <LoadingState label="正在汇总内容数据" skeleton={{ rows: 6, variant: 'chart' }} /> : null}{resource.error && resourceEnabled ? <ErrorState description={resource.error} title="内容数据无法加载" onRetry={() => void resource.reload()} /> : null}
-    {!resource.loading && !resource.error && mode === 'analytics' ? <Overview dashboard={resource.dashboard} filters={filters} metricAccess={metricAccess} onOpenVideos={() => navigate('/content/videos')} options={resource.options} setFilters={updateFilters} sources={resource.sources} /> : null}
+    {!resource.loading && !resource.error && mode === 'analytics' ? <Overview dashboard={resource.dashboard} filters={filters} metricAccess={metricAccess} onOpenVideos={() => navigate('/content/videos')} options={resource.options} setFilters={updateFilters} /> : null}
     {mode === 'table' ? <ContentEntityDatabase /> : null}
-    {mode === 'accounts' ? <AccountsPage /> : null}{mode === 'sources' ? <SourcesPage /> : null}{mode === 'detail' ? <FullDetail metricAccess={metricAccess} videoId={decodeURIComponent(route.path.split('/').pop() ?? '')} /> : null}
+    {mode === 'accounts' ? <AccountsPage /> : null}{mode === 'imports' ? <ImportsPage /> : null}{mode === 'detail' ? <FullDetail metricAccess={metricAccess} videoId={decodeURIComponent(route.path.split('/').pop() ?? '')} /> : null}
   </main>;
 }

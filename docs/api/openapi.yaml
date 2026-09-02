@@ -110,7 +110,7 @@ paths:
       summary: List readable API data scopes and whether the current user may grant each one
       x-required-permission: api.view
       responses:
-        '200': { description: Scope catalog with id, label, description, sensitive, and grantable fields }
+        '200': { description: 'Scope catalog with id, label, description, sensitive, and grantable fields' }
         '403': { description: Missing api.view permission }
   /integration/api-keys/{apiKeyId}/scopes:
     patch:
@@ -376,128 +376,10 @@ paths:
         goods-by-shop:
           summary: Read one goods item's actual sales by concrete shop
           value: { dateFrom: '2026-08-01', dateTo: '2026-08-31', goodsId: 'SU-EXAMPLE', groupBy: shop }
-  /external/v1/content-videos:
-    get:
-      summary: Read normalized content videos even when external content sources are not configured
-      description: Requires content.read. With content.metrics.read, the same rows also include ad spend, attributed payment, order count, and payment ROI; otherwise those fields are null.
-      security:
-        - externalBearerAuth: []
-        - externalHeaderAuth: []
-      parameters:
-        - $ref: '#/components/parameters/ExternalSearchQuery'
-        - name: publishedFrom
-          in: query
-          schema: { type: string, format: date }
-          description: Inclusive filter on the video's publication date, not the metric observation date.
-        - name: publishedTo
-          in: query
-          schema: { type: string, format: date }
-          description: Inclusive filter on the video's publication date, not the metric observation date.
-        - name: accountId
-          in: query
-          schema: { type: string }
-        - name: creatorId
-          in: query
-          schema: { type: string }
-        - name: ownershipType
-          in: query
-          schema: { type: string, enum: [self_operated, selected_alliance, douyin_miniprogram] }
-        - name: productId
-          in: query
-          schema: { type: string }
-        - name: source
-          in: query
-          schema: { type: string }
-        - name: identityStatus
-          in: query
-          schema: { type: string, enum: [unmatched, pending, confirmed] }
-        - name: reviewStatus
-          in: query
-          schema: { type: string, enum: [pending, reviewed, approved] }
-        - name: promotionStatus
-          in: query
-          schema: { type: string, enum: [pending_mapping, none, confirmed, promoting, promoted, paused, organic] }
-        - name: ownerName
-          in: query
-          schema: { type: string }
-        - name: sortBy
-          in: query
-          schema: { type: string, enum: [publishedAt, views], default: publishedAt }
-        - name: sortDirection
-          in: query
-          schema: { type: string, enum: [asc, desc], default: desc }
-        - $ref: '#/components/parameters/Page'
-        - $ref: '#/components/parameters/PageSize'
-        - $ref: '#/components/parameters/ExternalContractVersion'
-        - $ref: '#/components/parameters/ExternalDataRevision'
-      responses:
-        '200': { $ref: '#/components/responses/ExternalContentVideosResponse' }
-        '401': { $ref: '#/components/responses/ExternalUnauthorized' }
-        '403': { $ref: '#/components/responses/ExternalContentScopeForbidden' }
-        '409': { $ref: '#/components/responses/ExternalDataRevisionConflict' }
-        '422': { $ref: '#/components/responses/ExternalValidationError' }
-        '429': { $ref: '#/components/responses/ExternalRateLimited' }
-  /external/v1/content-metrics:
-    get:
-      summary: Read content summary, daily trend, grouping, and ranking with source availability
-      description: Empty or zero-looking results are not evidence of zero business activity when sourceAvailability is not_configured or coverage is not_available.
-      security:
-        - externalBearerAuth: []
-        - externalHeaderAuth: []
-      parameters:
-        - $ref: '#/components/parameters/ExternalSearchQuery'
-        - name: publishedFrom
-          in: query
-          schema: { type: string, format: date }
-        - name: publishedTo
-          in: query
-          schema: { type: string, format: date }
-        - name: accountId
-          in: query
-          schema: { type: string }
-        - name: creatorId
-          in: query
-          schema: { type: string }
-        - name: ownershipType
-          in: query
-          schema: { type: string, enum: [self_operated, selected_alliance, douyin_miniprogram] }
-        - name: productId
-          in: query
-          schema: { type: string }
-        - name: source
-          in: query
-          schema: { type: string }
-        - name: identityStatus
-          in: query
-          schema: { type: string, enum: [unmatched, pending, confirmed] }
-        - name: reviewStatus
-          in: query
-          schema: { type: string, enum: [pending, reviewed, approved] }
-        - name: promotionStatus
-          in: query
-          schema: { type: string, enum: [pending_mapping, none, confirmed, promoting, promoted, paused, organic] }
-        - name: ownerName
-          in: query
-          schema: { type: string }
-        - name: groupBy
-          in: query
-          schema:
-            type: string
-            enum: [account, accountGroup, creator, ownershipType, product, promotionScene, label, reviewStatus, promotionStatus, owner, source, identityStatus, publishedDay, publishedMonth]
-            default: account
-        - $ref: '#/components/parameters/ExternalContractVersion'
-        - $ref: '#/components/parameters/ExternalDataRevision'
-      responses:
-        '200': { $ref: '#/components/responses/ExternalContentMetricsResponse' }
-        '401': { $ref: '#/components/responses/ExternalUnauthorized' }
-        '403': { $ref: '#/components/responses/ExternalContentScopeForbidden' }
-        '409': { $ref: '#/components/responses/ExternalDataRevisionConflict' }
-        '422': { $ref: '#/components/responses/ExternalValidationError' }
-        '429': { $ref: '#/components/responses/ExternalRateLimited' }
   /external/v1/content-sources:
     get:
-      summary: Read the actual configuration, coverage, and freshness status of content sources
-      description: A platform stays not_configured until its authorization, credentials, adapter, and observed coverage have been verified. Internal onboarding guides, readiness progress, and supported-data coverage are intentionally excluded from this external contract.
+      summary: Read confirmed manual content-report import availability
+      description: This endpoint only reports confirmed manual Excel report imports and their projected current facts. It never reports platform authorization, credentials, adapters, or connection state.
       security:
         - externalBearerAuth: []
         - externalHeaderAuth: []
@@ -651,7 +533,7 @@ paths:
                       role: { type: string, enum: [user, assistant] }
                       content: { type: string, maxLength: 1000 }
       responses:
-        '200': { description: Validated AI summary, highlights, questions, data basis, period, model, and optional answer }
+        '200': { description: 'Validated AI summary, highlights, questions, data basis, period, model, and optional answer' }
         '422': { description: Invalid surface, date range, or oversized question }
         '429': { description: More than 12 AI requests per minute for the same authenticated user }
         '502': { description: Provider unavailable or invalid provider response }
@@ -1269,12 +1151,6 @@ components:
     ExternalGoodsSalesResponse:
       description: Paginated goods sales. metricBasis explains formal, dynamic, or safely deduplicated mixed facts.
       content: { application/json: { schema: { $ref: '#/components/schemas/ExternalGoodsSalesResponse' } } }
-    ExternalContentVideosResponse:
-      description: Paginated normalized content videos with explicit source availability and field-level masking.
-      content: { application/json: { schema: { $ref: '#/components/schemas/ExternalContentVideosResponse' } } }
-    ExternalContentMetricsResponse:
-      description: Content aggregates, trend, grouping, ranking, coverage, freshness, and source availability.
-      content: { application/json: { schema: { $ref: '#/components/schemas/ExternalContentMetricsResponse' } } }
     ExternalContentFactsResponse:
       description: Paginated confirmed current content-analysis facts. Raw workbook JSON is never returned.
       content: { application/json: { schema: { $ref: '#/components/schemas/ExternalContentFactsResponse' } } }
@@ -1285,7 +1161,7 @@ components:
       description: One report type and one metric only. Non-additive and snapshot metrics are observations, not totals or averages.
       content: { application/json: { schema: { $ref: '#/components/schemas/ExternalContentAnalyticsResponse' } } }
     ExternalContentSourcesResponse:
-      description: Content source configuration and coverage status without credentials, raw payloads, or raw errors.
+      description: Confirmed manual content-report import availability and fact coverage without credentials, raw payloads, or raw errors.
       content: { application/json: { schema: { $ref: '#/components/schemas/ExternalContentSourcesResponse' } } }
   schemas:
     ApiMeta:
@@ -1555,12 +1431,13 @@ components:
                 pagination: { $ref: '#/components/schemas/Pagination' }
     ContentSourceAvailability:
       type: object
-      required: [status, externalSourcesConfigured, connectedExternalSourceKeys, manualStatus, note]
+      required: [status, confirmedImportAvailable, confirmedBatchCount, currentFactCount, latestConfirmedAt, note]
       properties:
-        status: { type: string, enum: [connected, manual_only, not_configured] }
-        externalSourcesConfigured: { type: boolean }
-        connectedExternalSourceKeys: { type: array, items: { type: string } }
-        manualStatus: { type: string }
+        status: { type: string, enum: [available, not_available] }
+        confirmedImportAvailable: { type: boolean }
+        confirmedBatchCount: { type: integer, minimum: 0 }
+        currentFactCount: { type: integer, minimum: 0 }
+        latestConfirmedAt: { type: string, nullable: true }
         note: { type: string }
     ContentMetricAccess:
       type: object
@@ -1765,82 +1642,11 @@ components:
                       key: { type: string }
                       label: { type: string }
                       value: { type: number, nullable: true }
-                seriesPagination: { $ref: '#/components/schemas/Pagination', nullable: true, description: Present for non-additive observation series; null for additive grouped series. }
+                seriesPagination: { $ref: '#/components/schemas/Pagination', nullable: true, description: 'Present for non-additive observation series; null for additive grouped series.' }
                 warnings: { type: array, items: { type: string } }
                 canViewSensitiveMetrics: { type: boolean }
                 sourceAvailability: { $ref: '#/components/schemas/ContentSourceAvailability' }
                 metricAccess: { $ref: '#/components/schemas/ContentMetricAccess' }
-    ExternalContentVideo:
-      type: object
-      required: [id, title, accountId, accountName, ownershipType, sourceKinds, identityStatus, playCount, likeCount, commentCount, shareCount, adSpendCents, attributedPaymentCents, ordersCount, paymentRoi]
-      properties:
-        id: { type: string }
-        title: { type: string }
-        accountId: { type: string }
-        accountName: { type: string }
-        creatorId: { type: string, nullable: true }
-        creatorName: { type: string, nullable: true }
-        ownershipType: { type: string, enum: [self_operated, selected_alliance, douyin_miniprogram] }
-        productId: { type: string, nullable: true }
-        productCode: { type: string, nullable: true }
-        productName: { type: string, nullable: true }
-        promotionStatus: { type: string }
-        reviewStatus: { type: string }
-        ownerName: { type: string, nullable: true }
-        publishedAt: { type: string, nullable: true }
-        source: { type: string }
-        sourceKinds: { type: array, items: { type: string } }
-        identityStatus: { type: string, enum: [unmatched, pending, confirmed] }
-        freshnessAt: { type: string, nullable: true }
-        coverage: { type: string }
-        playCount: { type: integer, minimum: 0 }
-        likeCount: { type: integer, minimum: 0 }
-        commentCount: { type: integer, minimum: 0 }
-        shareCount: { type: integer, minimum: 0 }
-        adSpendCents: { type: integer, minimum: 0, nullable: true }
-        attributedPaymentCents: { type: integer, minimum: 0, nullable: true }
-        ordersCount: { type: integer, minimum: 0, nullable: true }
-        paymentRoi: { type: number, minimum: 0, nullable: true }
-        promotionScenes: { type: array, items: { type: object, additionalProperties: true } }
-        labels: { type: array, items: { type: object, additionalProperties: true } }
-        accountGroups: { type: array, items: { type: object, additionalProperties: true } }
-    ExternalContentVideosResponse:
-      allOf:
-        - $ref: '#/components/schemas/ExternalResponse'
-        - type: object
-          properties:
-            data:
-              type: object
-              required: [rows, pagination, sourceAvailability, metricAccess]
-              properties:
-                rows: { type: array, items: { $ref: '#/components/schemas/ExternalContentVideo' } }
-                pagination: { $ref: '#/components/schemas/Pagination' }
-                sourceAvailability: { $ref: '#/components/schemas/ContentSourceAvailability' }
-                metricAccess: { $ref: '#/components/schemas/ContentMetricAccess' }
-    ExternalContentMetricsResponse:
-      allOf:
-        - $ref: '#/components/schemas/ExternalResponse'
-        - type: object
-          properties:
-            data:
-              type: object
-              required: [summary, trend, groupRows, rankings, freshness, coverage, sourceAvailability, metricAccess, grouping]
-              properties:
-                summary: { type: object, additionalProperties: true }
-                trend: { type: array, items: { type: object, additionalProperties: true } }
-                groupRows: { type: array, items: { type: object, additionalProperties: true } }
-                rankings: { type: array, items: { $ref: '#/components/schemas/ExternalContentVideo' } }
-                freshness: { type: object, additionalProperties: true }
-                coverage: { type: object, additionalProperties: true }
-                sourceAvailability: { $ref: '#/components/schemas/ContentSourceAvailability' }
-                metricAccess: { $ref: '#/components/schemas/ContentMetricAccess' }
-                grouping:
-                  type: object
-                  required: [field, overlapping, warning]
-                  properties:
-                    field: { type: string }
-                    overlapping: { type: boolean }
-                    warning: { type: string, nullable: true }
     ExternalContentSourcesResponse:
       allOf:
         - $ref: '#/components/schemas/ExternalResponse'
@@ -1854,18 +1660,16 @@ components:
                   type: array
                   items:
                     type: object
-                    required: [key, label, capability, status, integration, coverage, summary]
+                    required: [key, label, capability, status, transport, confirmedBatchCount, currentFactCount, latestConfirmedAt, summary]
                     properties:
                       key: { type: string }
                       label: { type: string }
                       capability: { type: string }
                       status: { type: string }
-                      integration: { type: string }
-                      lastRunStatus: { type: string, nullable: true }
-                      startedAt: { type: string, nullable: true }
-                      finishedAt: { type: string, nullable: true }
-                      freshnessAt: { type: string, nullable: true }
-                      coverage: { type: string }
+                      transport: { type: string, enum: [manual_xlsx] }
+                      confirmedBatchCount: { type: integer, minimum: 0 }
+                      currentFactCount: { type: integer, minimum: 0 }
+                      latestConfirmedAt: { type: string, nullable: true }
                       summary: { type: string }
                 sourceAvailability: { $ref: '#/components/schemas/ContentSourceAvailability' }
     ExternalProductsResponse:

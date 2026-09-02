@@ -54,7 +54,7 @@ describe('page permission suppression map', () => {
             'content.content-overview',
             'content.content-videos',
             'content.content-accounts',
-            'content.content-sources'
+            'content.content-imports'
         ]);
         expect(effectivePermissionsForPages(['content.view', 'content.metrics.field.view'], ['content.content-overview'])).toEqual([
             'content.view',

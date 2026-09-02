@@ -96,8 +96,6 @@ describe('内容手工 XLSX 原始仓导入 API', () => {
     const projected = await (app.locals.stagingDatabase as StagingDatabase).query<{ count: string; metrics_json: Record<string, unknown> }>("SELECT COUNT(*)::text AS count, metrics_json FROM content_analysis_facts WHERE batch_id=$1 AND is_current=true GROUP BY metrics_json", [batchId]);
     expect(Number(projected.rows[0]?.count ?? 0)).toBe(1);
     expect(JSON.parse(String(projected.rows[0]?.metrics_json))).toMatchObject({ productImpressions: { value: 12 }, playCount: { value: 90 } });
-    const manualRun = await (app.locals.stagingDatabase as StagingDatabase).query<{ records_written: number; coverage_status: string }>("SELECT records_written, coverage_status FROM content_sync_runs WHERE id=$1", [`CSR-CONTENT-IMPORT-${batchId}`]);
-    expect(manualRun.rows[0]).toMatchObject({ records_written: 1, coverage_status: 'observed_only' });
     const summary = await request(app).get('/api/content/imports/summary').set('Authorization', `Bearer ${admin}`).expect(200);
     expect(summary.body.data).toMatchObject({ coverageStart: '2026-08-01', coverageEnd: '2026-08-31', lastDataDate: '2026-08-31', nextSuggestedDate: '2026-09-01', confirmedBatches: 1, confirmedRows: 1 });
     expect(summary.body.data.breakdown).toEqual([expect.objectContaining({
@@ -196,10 +194,8 @@ describe('内容手工 XLSX 原始仓导入 API', () => {
       .expect(({ body }) => expect(body.error.code).toBe('CONTENT_ANALYSIS_LOGICAL_FACT_DUPLICATE'));
     const database = app.locals.stagingDatabase as StagingDatabase;
     const factCount = await database.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM content_analysis_facts WHERE batch_id=$1', [checked.body.data.id]);
-    const syncCount = await database.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM content_sync_runs WHERE id=$1', [`CSR-CONTENT-IMPORT-${checked.body.data.id}`]);
     const batch = await database.query<{ status: string; projected_facts: number }>('SELECT status, projected_facts FROM content_import_batches WHERE id=$1', [checked.body.data.id]);
     expect(factCount.rows[0]?.count).toBe('0');
-    expect(syncCount.rows[0]?.count).toBe('0');
     expect(batch.rows[0]).toMatchObject({ status: 'checked', projected_facts: 0 });
   });
 

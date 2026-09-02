@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import type { StagingDatabase } from '../src/db/connection.js';
 import { contentAnalysisMetricCatalog } from '../src/workflows/contentAnalysis.js';
-import { queryForAvailableContentSources } from '../src/workflows/integrations/externalContent.js';
 import { testDatabaseUrl } from './helpers/postgresTestDatabase.js';
 import request from './helpers/request.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
@@ -43,50 +42,13 @@ describe('external content API', () => {
       .expect(201)).body.data as { id: string; secret: string; scopes: string[] };
   }
 
-  async function seedContent(db: StagingDatabase) {
-    await db.database.prepare(`INSERT INTO content_accounts
-      (id, platform, account_name, account_handle, status, data_json)
-      VALUES ('CA-EXT', 'douyin', '接口内容账号', 'content-api', 'active', '{}')`).run();
-    await db.database.prepare(`INSERT INTO content_videos
-      (id, title, account_id, ownership_type, promotion_status, review_status, owner_name, published_at, source_primary, status, data_json)
-      VALUES
-        ('CV-EXT-1', '内容接口视频一', 'CA-EXT', 'self_operated', 'promoting', 'reviewed', '内容负责人', '2026-08-20T10:00:00Z', 'manual', 'active', '{}'),
-        ('CV-EXT-2', '内容接口视频二', 'CA-EXT', 'self_operated', 'organic', 'pending', '内容负责人', '2026-08-21T10:00:00Z', 'manual', 'active', '{}')`).run();
-    await db.database.prepare(`INSERT INTO content_metric_daily
-      (id, video_id, metric_date, source_key, play_count, like_count, comment_count, share_count,
-       ad_spend_cents, attributed_payment_cents, orders_count, source_fresh_at, coverage_status, data_json)
-      VALUES
-        ('CM-EXT-1', 'CV-EXT-1', '2026-08-20', 'manual', 1200, 90, 10, 8, 10000, 24000, 4, '2026-08-20T12:00:00Z', 'complete', '{}'),
-        ('CM-EXT-2', 'CV-EXT-2', '2026-08-21', 'manual', 800, 40, 2, 3, 0, 0, 0, '2026-08-21T12:00:00Z', 'complete', '{}')`).run();
-    await db.database.prepare(`INSERT INTO content_sync_runs
-      (id, source_key, status, started_at, finished_at, freshness_at, coverage_status, records_read, records_written, message, data_json)
-      VALUES
-        ('CSR-EXT-MANUAL', 'manual', 'success', '2026-08-20T12:00:00Z', '2026-08-20T12:01:00Z', '2026-08-20T12:01:00Z', 'manual_only', 2, 2, NULL, '{}'),
-        ('CSR-EXT-DY', 'douyin_open', 'failed', '2026-08-20T12:00:00Z', '2026-08-20T12:01:00Z', NULL, 'partial', 0, 0, 'access_token=must-never-leak', '{}')`).run();
-  }
-
   const sensitiveAnalysisMetricKeys = contentAnalysisMetricCatalog
     .filter((metric) => metric.sensitive)
     .map((metric) => metric.key)
     .sort();
 
-  it('keeps an allowed requested source narrow while an omitted source covers all available sources', () => {
-    const connectedWithManual = {
-      status: 'connected' as const,
-      externalSourcesConfigured: true,
-      connectedExternalSourceKeys: ['douyin_open'] as Array<'douyin_open'>,
-      manualStatus: 'available',
-      note: 'test'
-    };
-    expect(queryForAvailableContentSources({ source: 'douyin_open' }, connectedWithManual))
-      .toEqual({ source: 'douyin_open' });
-    expect(queryForAvailableContentSources({}, connectedWithManual))
-      .toEqual({ source: 'douyin_open,manual' });
-    expect(queryForAvailableContentSources({ source: 'oceanengine' }, connectedWithManual)).toBeNull();
-  });
-
-  it('exposes an empty but explicit content contract before any source is connected', async () => {
-    const { app, db, admin } = await setup();
+  it('exposes an empty but explicit content contract before any confirmed import is available', async () => {
+    const { app, admin } = await setup();
     const key = await createKey(app, admin, ['content.read']);
 
     const catalog = await request(app).get('/api/integration/api-key-scopes')
@@ -99,8 +61,6 @@ describe('external content API', () => {
     const capabilities = await request(app).get('/api/external/v1/capabilities')
       .set('X-API-Key', key.secret).expect(200);
     expect(capabilities.body.data.endpoints).toEqual(expect.arrayContaining([
-      expect.objectContaining({ path: '/api/external/v1/content-videos', requiredScope: 'content.read', supplementaryScope: 'content.metrics.read' }),
-      expect.objectContaining({ path: '/api/external/v1/content-metrics', requiredScope: 'content.read' }),
       expect.objectContaining({
         path: '/api/external/v1/content-facts', requiredScope: 'content.read', supplementaryScope: 'content.metrics.read', optionalQuery: expect.arrayContaining(['reportType', 'contentId']),
         pagination: expect.objectContaining({ defaultPageSize: 100, maximumPageSize: 100, maximumPage: 10_000 }),
@@ -122,14 +82,9 @@ describe('external content API', () => {
       expect.objectContaining({ path: '/api/external/v1/content-sources', requiredScope: 'content.read' })
     ]));
 
-    const videos = await request(app).get('/api/external/v1/content-videos?page=1&pageSize=10')
-      .set('X-API-Key', key.secret).expect(200);
-    expect(videos.body.data).toMatchObject({
-      rows: [],
-      pagination: { total: 0, page: 1, pageSize: 10, totalPages: 0, returned: 0, hasMore: false, nextPage: null },
-      sourceAvailability: { status: 'not_configured', externalSourcesConfigured: false, manualStatus: 'not_configured' },
-      metricAccess: { sensitiveMetrics: 'masked', requiredScope: 'content.metrics.read' }
-    });
+    for (const retiredPath of ['/api/external/v1/content-videos', '/api/external/v1/content-metrics']) {
+      await request(app).get(retiredPath).set('X-API-Key', key.secret).expect(404);
+    }
     const factCapability = capabilities.body.data.endpoints.find((endpoint: { path: string }) => endpoint.path === '/api/external/v1/content-facts');
     expect(JSON.stringify(factCapability)).not.toContain('raw_json');
 
@@ -168,149 +123,9 @@ describe('external content API', () => {
     expect(entities.body.data).toMatchObject({
       rows: [],
       pagination: { total: 0, page: 1, pageSize: 10, totalPages: 0, returned: 0, hasMore: false, nextPage: null },
-      sourceAvailability: { status: 'not_configured' }
+      sourceAvailability: { status: 'not_available' }
     });
 
-    const metrics = await request(app).get('/api/external/v1/content-metrics')
-      .set('X-API-Key', key.secret).expect(200);
-    expect(metrics.body.data).toMatchObject({
-      summary: { videos: 0, accounts: 0, playCount: 0, adSpendCents: null, attributedPaymentCents: null, paymentRoi: null },
-      coverage: { status: 'not_available' },
-      sourceAvailability: { status: 'not_configured' },
-      metricAccess: { sensitiveMetrics: 'masked' }
-    });
-
-    await seedContent(db);
-    await db.database.prepare('DELETE FROM content_sync_runs').run();
-    const unconfirmedVideos = await request(app).get('/api/external/v1/content-videos?page=1&pageSize=10')
-      .set('X-API-Key', key.secret).expect(200);
-    expect(unconfirmedVideos.body.data).toMatchObject({
-      rows: [],
-      pagination: { total: 0, returned: 0 },
-      sourceAvailability: { status: 'not_configured' }
-    });
-    const unconfirmedMetrics = await request(app).get('/api/external/v1/content-metrics')
-      .set('X-API-Key', key.secret).expect(200);
-    expect(unconfirmedMetrics.body.data).toMatchObject({
-      summary: { videos: 0, playCount: 0, adSpendCents: null, attributedPaymentCents: null, ordersCount: null },
-      trend: [],
-      groupRows: [],
-      rankings: [],
-      freshness: { latestAt: null, status: 'not_available' },
-      coverage: { status: 'not_available' },
-      sourceAvailability: { status: 'not_configured' }
-    });
-  });
-
-  it('keeps sensitive content metrics masked until the supplementary scope is granted', async () => {
-    const { app, db, admin } = await setup();
-    await seedContent(db);
-    const key = await createKey(app, admin, ['content.read']);
-
-    const masked = await request(app).get('/api/external/v1/content-videos?q=视频一')
-      .set('X-API-Key', key.secret).expect(200);
-    expect(masked.body.data.rows).toHaveLength(1);
-    expect(masked.body.data.rows[0]).toMatchObject({
-      id: 'CV-EXT-1', playCount: 1200, likeCount: 90,
-      adSpendCents: null, attributedPaymentCents: null, ordersCount: null, paymentRoi: null
-    });
-    expect(masked.body.data.sourceAvailability).toMatchObject({ status: 'manual_only', externalSourcesConfigured: false });
-
-    await request(app).patch(`/api/integration/api-keys/${key.id}/scopes`)
-      .set('Authorization', `Bearer ${admin}`)
-      .send({ scopes: ['content.read', 'content.metrics.read'] }).expect(200);
-
-    const visible = await request(app).get('/api/external/v1/content-metrics?groupBy=source')
-      .set('X-API-Key', key.secret).expect(200);
-    expect(visible.body.data).toMatchObject({
-      summary: { videos: 2, playCount: 2000, adSpendCents: 10000, attributedPaymentCents: 24000, ordersCount: 4, paymentRoi: 2.4 },
-      metricAccess: { sensitiveMetrics: 'available', maskedFields: [] },
-      grouping: { field: 'source', overlapping: true }
-    });
-
-    const sources = await request(app).get('/api/external/v1/content-sources')
-      .set('X-API-Key', key.secret).expect(200);
-    expect(sources.body.data.rows).toEqual(expect.arrayContaining([
-      expect.objectContaining({ key: 'douyin_open', status: 'not_configured', lastRunStatus: 'failed' }),
-      expect.objectContaining({ key: 'manual', status: 'available', coverage: 'manual_only' })
-    ]));
-    expect(JSON.stringify(sources.body)).not.toContain('access_token');
-    expect(JSON.stringify(sources.body)).not.toContain('must-never-leak');
-  });
-
-  it('fails closed for an unconfigured external source even when manual content has a platform identity', async () => {
-    const { app, db, admin } = await setup();
-    await seedContent(db);
-    await db.database.prepare(`INSERT INTO content_video_external_identities
-      (id, video_id, source_key, external_video_id, verification_status)
-      VALUES ('CVE-EXT-DY-PENDING', 'CV-EXT-1', 'douyin_open', 'external-video-1', 'pending')`).run();
-    const key = await createKey(app, admin, ['content.read', 'content.metrics.read']);
-
-    const platformVideos = await request(app).get('/api/external/v1/content-videos?source=douyin_open&page=1&pageSize=10')
-      .set('X-API-Key', key.secret).expect(200);
-    expect(platformVideos.body.data).toMatchObject({
-      rows: [],
-      pagination: { total: 0, returned: 0 },
-      sourceAvailability: { status: 'manual_only', externalSourcesConfigured: false }
-    });
-
-    const platformMetrics = await request(app).get('/api/external/v1/content-metrics?source=douyin_open')
-      .set('X-API-Key', key.secret).expect(200);
-    expect(platformMetrics.body.data).toMatchObject({
-      summary: { videos: 0, playCount: 0, adSpendCents: null, attributedPaymentCents: null, ordersCount: null },
-      trend: [],
-      groupRows: [],
-      rankings: [],
-      coverage: { status: 'not_available' },
-      sourceAvailability: { status: 'manual_only', externalSourcesConfigured: false }
-    });
-
-    const mixedEvidenceVideos = await request(app).get('/api/external/v1/content-videos?page=1&pageSize=10')
-      .set('X-API-Key', key.secret).expect(200);
-    expect(mixedEvidenceVideos.body.data).toMatchObject({
-      rows: [],
-      pagination: { total: 0, returned: 0 },
-      sourceAvailability: { status: 'manual_only' }
-    });
-
-    const mixedEvidenceMetrics = await request(app).get('/api/external/v1/content-metrics')
-      .set('X-API-Key', key.secret).expect(200);
-    expect(mixedEvidenceMetrics.body.data).toMatchObject({
-      summary: { videos: 0, playCount: 0 },
-      trend: [],
-      groupRows: [],
-      rankings: []
-    });
-
-    const anotherUnconfiguredSource = await request(app).get('/api/external/v1/content-videos?source=oceanengine&page=1&pageSize=10')
-      .set('X-API-Key', key.secret).expect(200);
-    expect(anotherUnconfiguredSource.body.data).toMatchObject({ rows: [], pagination: { total: 0, returned: 0 } });
-  });
-
-  it('keeps internal source readiness out of the external source contract', async () => {
-    const { app, admin } = await setup();
-    await request(app).post('/api/content/sources/douyin_open/readiness')
-      .set('Authorization', `Bearer ${admin}`)
-      .send({
-        setupProgress: {
-          developerIdentityVerified: true,
-          applicationCreated: true,
-          callbackConfigured: false,
-          permissionsRequested: false
-        }
-      }).expect(200);
-    const key = await createKey(app, admin, ['content.read']);
-
-    const sources = await request(app).get('/api/external/v1/content-sources')
-      .set('X-API-Key', key.secret).expect(200);
-    const douyin = sources.body.data.rows.find((row: { key: string }) => row.key === 'douyin_open');
-    expect(douyin).toMatchObject({ key: 'douyin_open', status: 'not_configured', integration: 'unconfigured' });
-    expect(douyin).not.toHaveProperty('readiness');
-    expect(douyin).not.toHaveProperty('availableScopes');
-    expect(douyin).not.toHaveProperty('dataCoverage');
-    expect(douyin).not.toHaveProperty('setupGuide');
-    expect(JSON.stringify(sources.body)).not.toContain('developerIdentityVerified');
-    expect(JSON.stringify(sources.body)).not.toContain('video_performance');
   });
 
   it('enforces content scope dependencies, authorization, and bounded query validation', async () => {
@@ -322,32 +137,17 @@ describe('external content API', () => {
       .expect((response) => expect(response.body.error.code).toBe('API_KEY_SCOPE_DEPENDENCY_MISSING'));
 
     const salesKey = await createKey(app, admin, ['sales.metrics.read'], '非内容密钥');
-    await request(app).get('/api/external/v1/content-videos')
+    await request(app).get('/api/external/v1/content-facts?reportType=natural_works')
       .set('X-API-Key', salesKey.secret).expect(403)
       .expect((response) => expect(response.body.error.code).toBe('API_KEY_SCOPE_FORBIDDEN'));
 
     const contentKey = await createKey(app, admin, ['content.read'], '内容查询校验');
-    await request(app).get('/api/external/v1/content-videos?pageSize=101')
+    await request(app).get('/api/external/v1/content-facts?reportType=natural_works&pageSize=101')
       .set('X-API-Key', contentKey.secret).expect(422)
       .expect((response) => expect(response.body.error.code).toBe('EXTERNAL_PAGESIZE_TOO_LARGE'));
-    await request(app).get('/api/external/v1/content-metrics?publishedFrom=2026-08-31&publishedTo=2026-08-01')
+    await request(app).get('/api/external/v1/content-analytics?reportType=natural_works&metricKey=playCount&dateFrom=2026-08-31&dateTo=2026-08-01')
       .set('X-API-Key', contentKey.secret).expect(422)
-      .expect((response) => expect(response.body.error.code).toBe('EXTERNAL_CONTENT_DATE_RANGE_INVALID'));
-  });
-
-  it('invalidates content pagination when any exposed content fact changes', async () => {
-    const { app, db, admin } = await setup();
-    await seedContent(db);
-    const key = await createKey(app, admin, ['content.read']);
-    const first = await request(app).get('/api/external/v1/content-videos?page=1&pageSize=1')
-      .set('X-API-Key', key.secret).expect(200);
-    expect(first.body.data.pagination).toMatchObject({ total: 2, hasMore: true, nextPage: 2 });
-    const revision = first.body.meta.dataRevision as string;
-
-    await db.database.prepare("UPDATE content_videos SET title = '分页期间变更' WHERE id = 'CV-EXT-2'").run();
-    await request(app).get(`/api/external/v1/content-videos?page=2&pageSize=1&dataRevision=${encodeURIComponent(revision)}`)
-      .set('X-API-Key', key.secret).expect(409)
-      .expect((response) => expect(response.body.error.code).toBe('EXTERNAL_DATA_REVISION_CHANGED'));
+      .expect((response) => expect(response.body.error.code).toBe('CONTENT_ANALYSIS_DATE_INVALID'));
   });
 
   it('exports current analysis facts without raw JSON, masks sensitive values, and keeps a period rate as an observation', async () => {
@@ -373,8 +173,6 @@ describe('external content API', () => {
       { entityKey: 'videoid=one', metrics: expect.objectContaining({ completionRate: expect.anything() }) },
       { entityKey: 'videoid=two', metrics: expect.objectContaining({ completionRate: expect.anything() }) }
     ]);
-    await db.database.prepare(`INSERT INTO content_sync_runs(id,source_key,status,started_at,coverage_status,records_read,records_written,data_json)
-      VALUES ('CSR-EXT-FACT','manual','success','2026-09-01T00:00:00Z','observed_only',1,1,'{}')`).run();
     const basic = await createKey(app, admin, ['content.read']);
     await request(app).get('/api/external/v1/content-facts')
       .set('X-API-Key', basic.secret).expect(422)
@@ -397,6 +195,11 @@ describe('external content API', () => {
       .set('X-API-Key', basic.secret).expect(409)
       .expect((response) => expect(response.body.error.code).toBe('EXTERNAL_DATA_REVISION_CHANGED'));
     const elevated = await createKey(app, admin, ['content.read', 'content.metrics.read'], '事实指标读取');
+    const sources = await request(app).get('/api/external/v1/content-sources')
+      .set('X-API-Key', elevated.secret).expect(200);
+    expect(sources.body.data.rows).toEqual([expect.objectContaining({
+      key: 'manual_xlsx', transport: 'manual_xlsx', status: 'available', confirmedBatchCount: 1, currentFactCount: 2
+    })]);
     const analytics = await request(app).get('/api/external/v1/content-analytics?reportType=self_commerce_video_period&metricKey=completionRate&page=2&pageSize=1')
       .set('X-API-Key', elevated.secret).expect(200);
     expect(analytics.body.data).toMatchObject({
@@ -404,5 +207,71 @@ describe('external content API', () => {
       series: [expect.objectContaining({ value: 0.35 })],
       seriesPagination: { total: 2, page: 2, pageSize: 1, totalPages: 2, returned: 1, hasMore: false, nextPage: null }
     });
+  });
+
+  it('fails closed for current facts whose import records are not confirmed', async () => {
+    const { app, db, admin } = await setup();
+    await db.database.prepare(`INSERT INTO content_import_batches
+      (id,transport,origin_platform,report_type,report_level,source_filename,source_fingerprint,schema_version,status,storage_stage,accepted_rows,checked_at,confirmed_at)
+      VALUES
+      ('CIB-EXT-CONFIRMED','manual_xlsx','抖音电商罗盘','natural_works','自然作品','confirmed.xlsx','confirmed-fingerprint','test','confirmed','raw_confirmed',1,'2026-09-01T00:00:00Z','2026-09-01T00:00:00Z'),
+      ('CIB-EXT-FAILED','manual_xlsx','抖音电商罗盘','natural_works','自然作品','failed.xlsx','failed-fingerprint','test','failed','raw_checked',2,'2026-09-02T00:00:00Z',NULL)`).run();
+    await db.database.prepare(`INSERT INTO content_import_rows(id,batch_id,row_no,row_status,raw_json)
+      VALUES
+      ('CIR-EXT-CONFIRMED','CIB-EXT-CONFIRMED',1,'accepted','{}'),
+      ('CIR-EXT-FAILED-CANONICAL','CIB-EXT-FAILED',1,'accepted','{}'),
+      ('CIR-EXT-FAILED-UNMATCHED','CIB-EXT-FAILED',2,'accepted','{}')`).run();
+    await db.database.prepare(`INSERT INTO content_canonical_entities(id,platform,content_id,display_name,fields_json,created_at,updated_at)
+      VALUES
+      ('CCE-EXT-CONFIRMED','douyin','confirmed-content','已确认内容','{}','2026-09-01T00:00:00Z','2026-09-01T00:00:00Z'),
+      ('CCE-EXT-FAILED','douyin','failed-content','失败内容','{}','2026-09-02T00:00:00Z','2026-09-02T00:00:00Z')`).run();
+    await db.database.prepare(`INSERT INTO content_analysis_facts
+      (id,import_row_id,batch_id,source_key,origin_platform,report_type,report_level,fact_grain,observation_date,entity_kind,entity_key,entity_name,canonical_entity_id,dimensions_json,metrics_json,attributes_json,mapping_version,logical_fact_key,confirmed_at)
+      VALUES
+      ('CAF-EXT-CONFIRMED','CIR-EXT-CONFIRMED','CIB-EXT-CONFIRMED','manual','抖音电商罗盘','natural_works','自然作品','work_snapshot','2026-09-01','video','contentid=confirmed-content','已确认内容','CCE-EXT-CONFIRMED','{}','{"playCount":{"value":10,"sensitive":false}}','{}','test','external-confirmed-fact','2026-09-01T00:00:00Z'),
+      ('CAF-EXT-FAILED-CANONICAL','CIR-EXT-FAILED-CANONICAL','CIB-EXT-FAILED','manual','抖音电商罗盘','natural_works','自然作品','work_snapshot','2026-09-02','video','contentid=failed-content','失败内容','CCE-EXT-FAILED','{}','{"playCount":{"value":999,"sensitive":false}}','{}','test','external-failed-canonical','2026-09-02T00:00:00Z'),
+      ('CAF-EXT-FAILED-UNMATCHED','CIR-EXT-FAILED-UNMATCHED','CIB-EXT-FAILED','manual','抖音电商罗盘','natural_works','自然作品','work_snapshot','2026-09-02','video','contentid=failed-unmatched','失败未匹配内容',NULL,'{}','{"playCount":{"value":888,"sensitive":false}}','{}','test','external-failed-unmatched','2026-09-02T00:00:00Z')`).run();
+
+    const key = await createKey(app, admin, ['content.read'], '未确认事实隔离');
+    const catalog = await request(app).get('/api/content/analysis/catalog')
+      .set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(catalog.body.data.reportTypes.find((row: { reportType: string }) => row.reportType === 'natural_works'))
+      .toMatchObject({ factCount: 1 });
+    const facts = await request(app).get('/api/external/v1/content-facts?reportType=natural_works&pageSize=100')
+      .set('X-API-Key', key.secret).expect(200);
+    expect(facts.body.data).toMatchObject({
+      rows: [expect.objectContaining({ batchId: 'CIB-EXT-CONFIRMED', metrics: { playCount: 10 } })],
+      pagination: { total: 1 },
+      sourceAvailability: { status: 'available', confirmedBatchCount: 1, currentFactCount: 1 }
+    });
+    expect(JSON.stringify(facts.body.data)).not.toContain('CIB-EXT-FAILED');
+    expect(JSON.stringify(facts.body.data)).not.toContain('999');
+    expect(JSON.stringify(facts.body.data)).not.toContain('888');
+
+    const entities = await request(app).get('/api/external/v1/content-entities?pageSize=100')
+      .set('X-API-Key', key.secret).expect(200);
+    expect(entities.body.data).toMatchObject({
+      rows: [expect.objectContaining({ contentId: 'confirmed-content', factCount: 1 })],
+      unmatchedFactCount: 0,
+      pagination: { total: 1 }
+    });
+    expect(JSON.stringify(entities.body.data)).not.toContain('failed-content');
+
+    const analytics = await request(app).get('/api/external/v1/content-analytics?reportType=natural_works&metricKey=playCount&pageSize=100')
+      .set('X-API-Key', key.secret).expect(200);
+    expect(analytics.body.data).toMatchObject({
+      coverage: { factRows: 1 },
+      totals: { entityCount: 1 },
+      series: [expect.objectContaining({ value: 10 })],
+      seriesPagination: { total: 1 }
+    });
+    expect(JSON.stringify(analytics.body.data)).not.toContain('999');
+    expect(JSON.stringify(analytics.body.data)).not.toContain('888');
+
+    const sources = await request(app).get('/api/external/v1/content-sources')
+      .set('X-API-Key', key.secret).expect(200);
+    expect(sources.body.data.rows).toEqual([expect.objectContaining({
+      status: 'available', confirmedBatchCount: 1, currentFactCount: 1
+    })]);
   });
 });

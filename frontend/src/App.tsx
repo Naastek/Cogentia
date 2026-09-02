@@ -891,7 +891,7 @@ function AppContent() {
     route?.id === 'content-overview' ||
     route?.id === 'content-videos' ||
     route?.id === 'content-accounts' ||
-    route?.id === 'content-sources' ||
+    route?.id === 'content-imports' ||
     route?.id === 'content-video-detail'
   ) {
     return renderAuthenticatedPage(<ContentManagementPage route={route} />);

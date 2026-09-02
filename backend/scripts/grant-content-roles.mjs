@@ -13,7 +13,7 @@ const contentPages = [
   'content.content-videos',
   'content.content-roi',
   'content.content-accounts',
-  'content.content-sources'
+  'content.content-imports'
 ];
 const permissionGrants = new Map([
   ['ecommerce_manager', managePermissions],

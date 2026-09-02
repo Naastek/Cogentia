@@ -527,13 +527,26 @@ function analysisFilters(input: Record<string, unknown>) {
   return { reportType, entity, contentId, dateFrom, dateTo };
 }
 function factWhere(input: Record<string, unknown>, values: unknown[]) {
-  const filters = analysisFilters(input); const clauses = ['f.is_current=true'];
+  const filters = analysisFilters(input); const clauses = [confirmedCurrentFactPredicate()];
   if (filters.reportType) { values.push(filters.reportType); clauses.push(`f.report_type=$${values.length}`); }
   if (filters.entity) { values.push(`%${filters.entity}%`); clauses.push(`(f.entity_key ILIKE $${values.length} OR COALESCE(f.entity_name,'') ILIKE $${values.length})`); }
   if (filters.contentId) { values.push(filters.contentId); clauses.push(`EXISTS (SELECT 1 FROM content_canonical_entities ce WHERE ce.id=f.canonical_entity_id AND ce.platform='douyin' AND ce.content_id=$${values.length})`); }
   if (filters.dateFrom) { values.push(filters.dateFrom); clauses.push(`COALESCE(f.observation_date,f.period_end) >= $${values.length}`); }
   if (filters.dateTo) { values.push(filters.dateTo); clauses.push(`COALESCE(f.observation_date,f.period_start) <= $${values.length}`); }
   return { clauses: clauses.join(' AND '), filters };
+}
+
+/**
+ * Analysis facts are only consumable after their owning import record has
+ * reached the confirmed state.  Keep this predicate at the query boundary so
+ * a stale or manually inserted current fact from a checked/failed record
+ * cannot leak into facts, aggregates, canonical entity counts, or catalogs.
+ */
+function confirmedCurrentFactPredicate(alias = 'f') {
+  return `${alias}.is_current=true AND EXISTS (
+    SELECT 1 FROM content_import_batches b
+    WHERE b.id=${alias}.batch_id AND b.status='confirmed'
+  )`;
 }
 
 export async function listContentAnalysisFacts(database: StagingDatabase, input: Record<string, unknown>, canViewMetrics: boolean) {
@@ -613,7 +626,13 @@ export async function listContentCanonicalEntities(database: StagingDatabase, in
   const page = Math.min(10000, entityPageInput(input.page, 1, 'page'));
   const pageSize = Math.min(100, entityPageInput(input.pageSize, 100, 'pageSize'));
   const values: unknown[] = [];
-  const clauses = [`e.platform='douyin'`];
+  const clauses = [
+    `e.platform='douyin'`,
+    `EXISTS (
+      SELECT 1 FROM content_analysis_facts f
+      WHERE f.canonical_entity_id=e.id AND ${confirmedCurrentFactPredicate('f')}
+    )`
+  ];
   if (contentId) { values.push(contentId); clauses.push(`e.content_id=$${values.length}`); }
   if (q) {
     values.push(`%${q}%`);
@@ -627,7 +646,7 @@ export async function listContentCanonicalEntities(database: StagingDatabase, in
     ARRAY_REMOVE(ARRAY_AGG(DISTINCT f.report_type),NULL) AS source_report_types,
     ARRAY_REMOVE(ARRAY_AGG(DISTINCT f.origin_platform),NULL) AS source_origins
     FROM content_canonical_entities e
-    LEFT JOIN content_analysis_facts f ON f.canonical_entity_id=e.id AND f.is_current=true
+    LEFT JOIN content_analysis_facts f ON f.canonical_entity_id=e.id AND ${confirmedCurrentFactPredicate('f')}
     WHERE ${where}
     GROUP BY e.id,e.platform,e.content_id,e.display_name,e.fields_json
     ORDER BY MAX(f.confirmed_at) DESC NULLS LAST,e.content_id ASC
@@ -653,7 +672,7 @@ export async function listContentCanonicalEntities(database: StagingDatabase, in
   });
   const fieldDefinitions = Array.from(new Map(mappedRows.flatMap((row) => Object.entries(row.fields).map(([key, field]) => [key, field]))).values());
   const unmatched = await queryOne<{ count: string }>(database, `SELECT COUNT(*)::text AS count
-    FROM content_analysis_facts f WHERE f.is_current=true AND f.entity_kind='video' AND f.canonical_entity_id IS NULL`);
+    FROM content_analysis_facts f WHERE ${confirmedCurrentFactPredicate('f')} AND f.entity_kind='video' AND f.canonical_entity_id IS NULL`);
   return {
     rows: mappedRows,
     fieldDefinitions,
@@ -680,7 +699,7 @@ export async function getContentAnalysisCatalog(database: StagingDatabase) {
   const metrics = contentAnalysisMetricCatalog.map(({ key, label, unit, aggregation, sensitive, aliases }) => ({ key, label, unit, aggregation, sensitive, sourceHeaders: aliases }));
   const availability = await queryRows<{ report_type: string; current_fact_count: string; latest_confirmed_at: string | null }>(database,
     `SELECT report_type, COUNT(*)::text AS current_fact_count, MAX(confirmed_at) AS latest_confirmed_at
-     FROM content_analysis_facts WHERE is_current=true GROUP BY report_type`);
+     FROM content_analysis_facts f WHERE ${confirmedCurrentFactPredicate('f')} GROUP BY report_type`);
   const availabilityByReport = new Map(availability.map((row) => [row.report_type, {
     currentFactCount: Number(row.current_fact_count), latestConfirmedAt: row.latest_confirmed_at
   }]));

@@ -1,8 +1,8 @@
 export const pagePermissionMap = {
-  'content.view': ['content.content-overview', 'content.content-videos', 'content.content-accounts', 'content.content-sources'],
+  'content.view': ['content.content-overview', 'content.content-videos', 'content.content-accounts', 'content.content-imports'],
   'content.manage': ['content.content-videos', 'content.content-accounts'],
   'content.metrics.field.view': ['content.content-overview', 'content.content-videos'],
-  'content.sync.manage': ['content.content-sources'],
+  'content.sync.manage': ['content.content-imports'],
   'api.view': ['integration.ai-data-analysis', 'integration.external-api', 'integration.integration-import-templates', 'integration.integration-export-logs'],
   'api.manage': ['integration.ai-data-analysis', 'integration.external-api'],
   'api.salesAmount.field.view': ['integration.ai-data-analysis', 'integration.external-api'],
@@ -100,7 +100,7 @@ export type PermissionMetadata = {
 export const permissionMetadata = {
   'content.view': {
     label: '内容管理查看',
-    description: '查看内容总览、账号、达人、视频多维表、数据源状态和非敏感内容指标。'
+    description: '查看内容总览、账号、达人、视频多维表、导入覆盖状态和非敏感内容指标。'
   },
   'content.manage': {
     label: '内容管理维护',
@@ -111,8 +111,8 @@ export const permissionMetadata = {
     description: '查看投流消耗、归因支付金额、订单数和平台支付 ROI；缺少时这些字段脱敏。'
   },
   'content.sync.manage': {
-    label: '内容数据同步管理',
-    description: '查看和管理内容数据源的同步任务；未配置的外部数据源不会被视为已接入。'
+    label: '内容报表导入管理',
+    description: '上传、校验并确认内容手工报表导入记录。'
   },
   'product.view': {
     label: '产品资料查看',

@@ -822,20 +822,6 @@ const migrations = [
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
-  `CREATE TABLE IF NOT EXISTS content_sync_runs (
-    id TEXT PRIMARY KEY,
-    source_key TEXT NOT NULL,
-    status TEXT NOT NULL,
-    started_at TEXT NOT NULL,
-    finished_at TEXT,
-    freshness_at TEXT,
-    coverage_status TEXT NOT NULL DEFAULT 'not_configured',
-    records_read INTEGER NOT NULL DEFAULT 0 CHECK (records_read >= 0),
-    records_written INTEGER NOT NULL DEFAULT 0 CHECK (records_written >= 0),
-    message TEXT,
-    data_json JSONB NOT NULL DEFAULT '{}'::jsonb,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-  )`,
   // Manual content spreadsheets are retained as an auditable raw warehouse. They are
   // deliberately separate from content_metric_daily until each heterogeneous report
   // has an approved, lossless metric mapping and fact grain.
@@ -935,32 +921,6 @@ const migrations = [
     coverage_status TEXT NOT NULL DEFAULT 'observed_only',
     confirmed_at TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-  )`,
-  `CREATE TABLE IF NOT EXISTS content_source_readiness (
-    source_key TEXT PRIMARY KEY,
-    selected_scopes_json TEXT NOT NULL DEFAULT '[]',
-    checklist_json TEXT NOT NULL DEFAULT '{"accountQualified":false,"managerPermissionConfirmed":false,"materialsPrepared":false,"securityCommitmentAccepted":false}',
-    setup_progress_json TEXT NOT NULL DEFAULT '{"developerIdentityVerified":false,"applicationCreated":false,"callbackConfigured":false,"permissionsRequested":false}',
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-  )`,
-  `CREATE TABLE IF NOT EXISTS content_source_applications (
-    source_key TEXT PRIMARY KEY,
-    display_name TEXT NOT NULL,
-    public_identifier TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-  )`,
-  `CREATE TABLE IF NOT EXISTS content_source_application_credentials (
-    id TEXT PRIMARY KEY,
-    source_key TEXT NOT NULL,
-    credential_kind TEXT NOT NULL,
-    encrypted_payload TEXT NOT NULL,
-    key_version TEXT NOT NULL,
-    status TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (source_key) REFERENCES content_source_applications(source_key)
   )`,
   `CREATE TABLE IF NOT EXISTS content_change_logs (
     id TEXT PRIMARY KEY,
@@ -1146,7 +1106,6 @@ const migrations = [
   'CREATE INDEX IF NOT EXISTS idx_content_videos_product ON content_videos(product_id)',
   'CREATE INDEX IF NOT EXISTS idx_content_videos_creator ON content_videos(creator_id)',
   'CREATE INDEX IF NOT EXISTS idx_content_metric_daily_video_date ON content_metric_daily(video_id, metric_date DESC)',
-  'CREATE INDEX IF NOT EXISTS idx_content_sync_runs_source_started ON content_sync_runs(source_key, started_at DESC)',
   'CREATE INDEX IF NOT EXISTS idx_content_import_batches_status_checked ON content_import_batches(status, checked_at DESC)',
   'CREATE INDEX IF NOT EXISTS idx_content_import_rows_batch_status_date ON content_import_rows(batch_id, row_status, observation_date)',
   'CREATE INDEX IF NOT EXISTS idx_content_analysis_facts_batch ON content_analysis_facts(batch_id)',
@@ -1325,8 +1284,6 @@ export async function applyIntegrityConstraints(db: PostgresExecutor) {
 }
 
 async function ensureAdditiveSchema(db: PostgresExecutor) {
-  // Legacy selected scopes/checklist rows remain intact for audit and rollback; new onboarding progress uses its own additive column.
-  await db.query("ALTER TABLE content_source_readiness ADD COLUMN IF NOT EXISTS setup_progress_json TEXT NOT NULL DEFAULT '{\"developerIdentityVerified\":false,\"applicationCreated\":false,\"callbackConfigured\":false,\"permissionsRequested\":false}'");
   await db.query('ALTER TABLE content_import_batches ADD COLUMN IF NOT EXISTS ignored_summary_rows INTEGER NOT NULL DEFAULT 0 CHECK (ignored_summary_rows >= 0)');
   await db.query('ALTER TABLE content_import_batches ADD COLUMN IF NOT EXISTS projected_facts INTEGER NOT NULL DEFAULT 0 CHECK (projected_facts >= 0)');
   await db.query('ALTER TABLE content_import_batches ADD COLUMN IF NOT EXISTS failure_code TEXT');
@@ -1524,7 +1481,6 @@ async function ensureAdditiveSchema(db: PostgresExecutor) {
   await db.query('CREATE INDEX IF NOT EXISTS idx_integration_sync_jobs_connector ON integration_sync_jobs(connector_id, created_at)');
   await db.query('CREATE UNIQUE INDEX IF NOT EXISTS idx_integration_sync_cursors_resource_unique ON integration_sync_cursors(connector_id, resource_type)');
   await db.query('CREATE INDEX IF NOT EXISTS idx_integration_credentials_connector_status ON integration_credentials(connector_id, status, created_at)');
-  await db.query('CREATE INDEX IF NOT EXISTS idx_content_source_application_credentials_source_status ON content_source_application_credentials(source_key, status, created_at)');
   await ensureExternalApiDataRevisionSchema(db);
 }
 

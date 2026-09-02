@@ -213,10 +213,14 @@ describe('IntegrationCenterPage', () => {
     expect(promptValue).toContain('groupBy=shop');
     expect(promptValue).toContain('如果该接口返回 403');
     expect(promptValue).toContain('补授“货品档案”只读范围');
-    expect(promptValue).toContain('/external/v1/content-videos');
-    expect(promptValue).toContain('/external/v1/content-metrics');
+    expect(promptValue).toContain('/external/v1/content-facts');
+    expect(promptValue).toContain('/external/v1/content-entities');
+    expect(promptValue).toContain('/external/v1/content-analytics');
     expect(promptValue).toContain('/external/v1/content-sources');
-    expect(promptValue).toContain('sourceAvailability.status=not_configured');
+    expect(promptValue).not.toContain('/external/v1/content-videos');
+    expect(promptValue).not.toContain('/external/v1/content-metrics');
+    expect(promptValue).toContain('sourceAvailability.status=not_available');
+    expect(promptValue).toContain('不代表平台授权、凭证、连接器或同步状态');
     expect(promptValue).toContain('不得通过销售结果猜测货品身份');
     expect(promptValue).toContain('不得按公司整体渠道结构、占比或增长率推算');
     expect(promptValue).toContain('不得转而搜索飞书文件、知识库或源 Excel');

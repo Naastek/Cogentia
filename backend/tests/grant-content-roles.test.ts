@@ -81,7 +81,7 @@ describe('grant content roles maintenance script', () => {
     expect(JSON.parse(readRole!.permissions_json)).toEqual(expect.arrayContaining(['content.view', 'content.metrics.field.view']));
     expect(JSON.parse(readRole!.permissions_json)).not.toContain('content.manage');
     expect(JSON.parse(manageRole!.permissions_json)).toEqual(expect.arrayContaining(['content.view', 'content.metrics.field.view', 'content.manage', 'content.sync.manage']));
-    expect(JSON.parse(manageRole!.data_json).visiblePages).toEqual(expect.arrayContaining(['sales.sales-volume', 'content.content-overview', 'content.content-videos']));
+    expect(JSON.parse(manageRole!.data_json).visiblePages).toEqual(expect.arrayContaining(['sales.sales-volume', 'content.content-overview', 'content.content-videos', 'content.content-imports']));
     expect(await after.database.prepare("SELECT permissions_json, data_json FROM roles WHERE id='finance'").get()).toEqual(beforeFinance);
     expect(await after.database.prepare("SELECT COUNT(*)::integer AS count FROM audit_logs WHERE action='授予内容管理预览权限'").get()).toEqual({ count: 4 });
     await after.close();

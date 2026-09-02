@@ -133,8 +133,8 @@ export const accessCapabilities: AccessCapability[] = [
   {
     id: 'contentManagement',
     group: '内容管理',
-    label: '内容与同步管理',
-    description: '查看内容、账号与趋势；可操作时允许维护视频标记并管理同步。',
+    label: '内容管理与报表导入',
+    description: '查看内容、账号与趋势；可操作时允许维护视频标记并管理报表导入。',
     levels: ['none', 'read', 'manage'],
     readPermissions: ['content.view'],
     managePermissions: ['content.manage', 'content.sync.manage']

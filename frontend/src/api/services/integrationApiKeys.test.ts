@@ -49,13 +49,17 @@ describe('integration API key access instructions', () => {
     expect(prompt).toContain('连续且不重叠');
   });
 
-  it('discovers content endpoints and treats unconfigured sources as missing rather than zero', () => {
+  it('discovers content endpoints and treats missing confirmed imports as unavailable rather than zero', () => {
     const prompt = buildIntegrationAccessInstructions({ endpoint, purpose: 'internal_ai' });
 
-    expect(prompt).toContain('/external/v1/content-videos');
-    expect(prompt).toContain('/external/v1/content-metrics');
+    expect(prompt).toContain('/external/v1/content-facts');
+    expect(prompt).toContain('/external/v1/content-entities');
+    expect(prompt).toContain('/external/v1/content-analytics');
     expect(prompt).toContain('/external/v1/content-sources');
-    expect(prompt).toContain('sourceAvailability.status=not_configured');
+    expect(prompt).not.toContain('/external/v1/content-videos');
+    expect(prompt).not.toContain('/external/v1/content-metrics');
+    expect(prompt).toContain('sourceAvailability.status=not_available');
+    expect(prompt).toContain('不代表平台授权、凭证、连接器或同步状态');
     expect(prompt).toContain('不能解释为真实业务零值');
     expect(prompt).toContain('content.metrics.read');
   });

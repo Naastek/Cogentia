@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { queryOne, queryRows, type PostgresTransaction, type StagingDatabase } from '../db/connection.js';
 import { inspectOutboundWorkbookBuffer, OUTBOUND_WORKBOOK_UPLOAD_LIMITS, parseXlsxWorksheet } from './outboundXlsx.js';
-import { CONTENT_ANALYSIS_MAPPING_VERSION, projectConfirmedContentAnalysisFacts } from './contentAnalysis.js';
+import { projectConfirmedContentAnalysisFacts } from './contentAnalysis.js';
 
 export class ContentImportError extends Error {
   constructor(public readonly status: number, public readonly code: string, message: string) { super(message); }
@@ -312,18 +312,6 @@ export async function confirmContentImport(database: StagingDatabase, batchId: s
       confirmed_at: now
     }, now);
     await transaction.query(`UPDATE content_import_batches SET status='confirmed', storage_stage='raw_confirmed', source_period_start=$1, source_period_end=$2, confirmed_at=$3, confirmed_by=$4, projected_facts=$5 WHERE id=$6`, [effectiveStart ?? null, effectiveEnd ?? null, now, actor, projection.written, batch.id]);
-    // A confirmed manual batch is the server-side evidence that the manual
-    // source is available.  This record is intentionally written in the same
-    // transaction as the facts, so neither the UI nor external API can claim a
-    // usable source while its facts failed to persist.
-    await transaction.query(`INSERT INTO content_sync_runs(
-      id,source_key,status,started_at,finished_at,freshness_at,coverage_status,records_read,records_written,message,data_json
-    ) VALUES($1,'manual','success',$2,$2,$2,'observed_only',$3,$4,$5,$6::jsonb)
-      ON CONFLICT(id) DO NOTHING`, [
-      `CSR-CONTENT-IMPORT-${batch.id}`, now, projection.rowsRead, projection.written,
-      '已确认手工内容报表并投影为分析事实；覆盖为已观察行，不代表完整平台覆盖。',
-      JSON.stringify({ batchId: batch.id, reportType: batch.report_type, originPlatform: batch.origin_platform, mappingVersion: CONTENT_ANALYSIS_MAPPING_VERSION })
-    ]);
     return batchView((await transaction.query<BatchRow>(`SELECT id, transport, origin_platform, report_type, report_level, source_filename, source_fingerprint, content_fingerprint,
       schema_version, status, storage_stage, source_period_start, source_period_end, detected_period_start, detected_period_end,
       accepted_rows, rejected_rows, ignored_summary_rows, projected_facts, warning_count, failure_code, failure_message, failure_request_id, checked_at, confirmed_at FROM content_import_batches WHERE id=$1`, [batch.id])).rows[0]!);

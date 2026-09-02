@@ -32,7 +32,7 @@ Current implementation notes:
   writes and manual authorization steps. Real third-party synchronization Adapters are not connected.
 - Credential endpoints require `integration.credentials.manage`, never return plaintext, and require
   `INTEGRATION_CREDENTIALS_KEY` when integration writes are enabled in production.
-- Confirmed content XLSX rows are retained in the raw import warehouse and projected transactionally into
+- Content management does not configure platform credentials or synchronizers. Confirmed content XLSX rows are retained in the raw import warehouse and projected transactionally into
   versioned `content_analysis_facts`. The content facts API returns only the current version for a logical
   source/report/period/entity fact; it never returns raw workbook JSON. Callers must select one `reportType`
   before aggregating. Percentages, ROI, costs per order, and snapshots are exposed as non-additive observations,

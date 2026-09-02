@@ -76,10 +76,10 @@ import {
 import { ExternalSalesMetricsError, getExternalSalesMetrics } from './workflows/integrations/externalSalesMetrics.js';
 import { ExternalInventoryError, getExternalInventory } from './workflows/integrations/externalInventory.js';
 import { ExternalGoodsSalesError, getExternalGoodsSales } from './workflows/integrations/externalGoodsSales.js';
-import { ExternalContentError, getExternalContentAnalytics, getExternalContentEntities, getExternalContentFacts, getExternalContentMetrics, getExternalContentSources, getExternalContentVideos } from './workflows/integrations/externalContent.js';
+import { ExternalContentError, getExternalContentAnalytics, getExternalContentEntities, getExternalContentFacts, getExternalContentSources } from './workflows/integrations/externalContent.js';
 import { consistentExternalRead, ExternalReadContractError, paginateExternalRows, parseExternalSearch } from './workflows/integrations/externalReadContract.js';
 import { AiAnalysisError, runBusinessAnalysis } from './workflows/ai/businessAnalysis.js';
-import { ContentManagementError, createContentAccountGroup, createContentLabel, createContentPromotionScene, createContentSavedView, getContentDashboard, getContentVideo, getGroupAnalysis, listContentAccountGroups, listContentAccounts, listContentLabels, listContentOptions, listContentPromotionScenes, listContentSavedViews, listContentSources, listContentSyncRuns, listContentVideos, saveContentSourceApplication, saveContentSourceReadiness, updateContentAccountGroup, updateContentVideo } from './workflows/contentManagement.js';
+import { ContentManagementError, createContentAccountGroup, createContentLabel, createContentPromotionScene, createContentSavedView, getContentDashboard, getContentVideo, getGroupAnalysis, listContentAccountGroups, listContentAccounts, listContentLabels, listContentOptions, listContentPromotionScenes, listContentSavedViews, listContentVideos, updateContentAccountGroup, updateContentVideo } from './workflows/contentManagement.js';
 import { checkContentImportFile, confirmContentImport, ContentImportError, getContentImportSummary, listContentImportBatches, recordContentImportTransportFailure } from './workflows/contentImports.js';
 import { ContentAnalysisError, getContentAnalysisCatalog, getContentAnalysisSummary, listContentAnalysisFacts, listContentCanonicalEntities } from './workflows/contentAnalysis.js';
 interface CreateAppOptions {
@@ -2034,20 +2034,6 @@ export async function createApp(options: CreateAppOptions = {}) {
         true
     );
     installExternalReadRoute(
-        '/api/external/v1/content-videos',
-        CONTENT_READ_SCOPE,
-        '该密钥没有读取内容数据的授权范围。',
-        (database, query, scopes) => getExternalContentVideos(database, query, scopes.includes(CONTENT_METRICS_READ_SCOPE)),
-        (error): error is ExternalContentError => error instanceof ExternalContentError
-    );
-    installExternalReadRoute(
-        '/api/external/v1/content-metrics',
-        CONTENT_READ_SCOPE,
-        '该密钥没有读取内容数据的授权范围。',
-        (database, query, scopes) => getExternalContentMetrics(database, query, scopes.includes(CONTENT_METRICS_READ_SCOPE)),
-        (error): error is ExternalContentError => error instanceof ExternalContentError
-    );
-    installExternalReadRoute(
         '/api/external/v1/content-facts',
         CONTENT_READ_SCOPE,
         '该密钥没有读取内容数据的授权范围。',
@@ -2233,8 +2219,8 @@ export async function createApp(options: CreateAppOptions = {}) {
             throw error;
         }
     });
-    // 内容管理独立于集成中心：这里仅消费经过授权或明确手工补录的数据，
-    // 不把任何尚未配置凭证的平台能力误报为已接入。
+    // 内容管理独立于集成中心：这里只消费已确认的手工报表导入与其事实投影，
+    // 不表达平台授权、凭证、连接器或同步状态。
     const contentMetricsPermission = (response: Response) => ({ canViewMetrics: hasApiPermission(response, 'content.metrics.field.view') });
     const sendContentError = (error: unknown, response: Response) => {
         if (error instanceof ContentManagementError) {
@@ -2368,44 +2354,6 @@ export async function createApp(options: CreateAppOptions = {}) {
             await repositories.audit.record(operatorName(response), 'content.saved-view.created', result.id, requestAuditPayload(request, { name: result.name, viewKind: result.viewKind }));
             sendData(response, result);
         } catch (error) { if (!sendContentError(error, response)) throw error; }
-    });
-    app.get('/api/content/sources', requirePermission('content.view'), async (_request, response) => {
-        const database = requireDatabase(initialized.database, response); if (!database) return;
-        sendData(response, await listContentSources(database, hasApiPermission(response, 'integration.credentials.manage')));
-    });
-    app.post('/api/content/sources/:sourceKey/application', requirePermission('content.sync.manage'), requirePermission('integration.credentials.manage'), async (request, response) => {
-        if (!requireIntegrationWriteApi(response, integrationWritesEnabled)) return;
-        const database = requireDatabase(initialized.database, response); if (!database) return;
-        try {
-            const result = await saveContentSourceApplication(
-                database,
-                request.params.sourceKey,
-                request.body,
-                integrationCredentialsKey,
-                { operator: operatorName(response), request: requestAuditPayload(request) }
-            );
-            sendData(response, result);
-        } catch (error) { if (!sendContentError(error, response)) throw error; }
-    });
-    app.post('/api/content/sources/:sourceKey/readiness', requirePermission('content.sync.manage'), async (request, response) => {
-        const database = requireDatabase(initialized.database, response); if (!database) return;
-        try {
-            const result = await saveContentSourceReadiness(database, request.params.sourceKey, request.body);
-            const completedSetupStepKeys = Object.entries(result.readiness.setupProgress)
-                .filter(([, completed]) => completed)
-                .map(([key]) => key);
-            await repositories.audit.record(operatorName(response), 'content.source-readiness.updated', result.sourceKey, requestAuditPayload(request, {
-                sourceKey: result.sourceKey,
-                coverageMode: 'all_supported',
-                completedSetupStepCount: completedSetupStepKeys.length,
-                completedSetupStepKeys
-            }));
-            sendData(response, result);
-        } catch (error) { if (!sendContentError(error, response)) throw error; }
-    });
-    app.get('/api/content/sync-runs', requirePermission('content.view'), async (_request, response) => {
-        const database = requireDatabase(initialized.database, response); if (!database) return;
-        sendData(response, await listContentSyncRuns(database));
     });
     app.get('/api/content/imports/summary', requirePermission('content.view'), async (_request, response) => {
         const database = requireDatabase(initialized.database, response); if (!database) return;

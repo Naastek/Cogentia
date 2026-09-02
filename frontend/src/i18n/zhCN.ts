@@ -49,7 +49,7 @@ export const zhCN = {
     contentOverview: '数据分析',
     contentVideos: '多维表格',
     contentAccounts: '账号与达人',
-    contentSources: '数据源与导入',
+    contentImports: '数据导入',
     dataIntegration: '集成中心',
     apiKeys: 'API 密钥',
     aiDataAnalysis: 'AI 集成',

@@ -47,7 +47,7 @@ export const contentFieldCatalog: ContentFieldDefinition[] = [
   { key: 'paymentRoi', label: '平台支付 ROI', group: 'commerce', status: 'permission_protected', aggregation: 'ratio_of_sums', source: '投放 + 电商归因', emptyMeaning: '不可计算或无权限', description: '归因支付金额 ÷ 投流消耗；消耗为 0 时保持不可计算。' },
   { key: 'sourceKinds', label: '数据来源', group: 'quality', status: 'supported', aggregation: 'not_additive', source: '来源映射', emptyMeaning: '待导入', description: '一条视频可对应多个来源；来源分组小计不可直接相加。' },
   { key: 'identityStatus', label: '身份映射', group: 'quality', status: 'supported', aggregation: 'latest', source: '来源映射', emptyMeaning: '未匹配', description: '外部视频身份与统一视频的映射状态。' },
-  { key: 'updatedAt', label: '最新更新', group: 'quality', status: 'supported', aggregation: 'latest', source: '同步记录', emptyMeaning: '待验证', description: '最近一次可验证的数据更新时间。' }
+  { key: 'updatedAt', label: '最新更新', group: 'quality', status: 'supported', aggregation: 'latest', source: '导入记录', emptyMeaning: '待验证', description: '最近一次可验证的数据更新时间。' }
 ];
 
 export const activeContentFieldCatalog = contentFieldCatalog.filter((field) => field.status !== 'awaiting_sample_definition');
