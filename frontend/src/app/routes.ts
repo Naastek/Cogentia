@@ -124,6 +124,7 @@ export const cogentiaModules: CogentiaModule[] = [
     permissions: ['content.view', 'content.manage', 'content.metrics.field.view', 'content.sync.manage'],
     pages: [
       { id: 'content-overview', path: '/content', title: zhCN.nav.contentOverview, centerId: 'content', pageId: 'content-overview', type: 'analytics', permission: 'content.view', releaseStatus: 'released' },
+      { id: 'content-products', path: '/content/products', title: zhCN.nav.contentProducts, centerId: 'content', pageId: 'content-products', type: 'list', permission: 'content.view', releaseStatus: 'released' },
       { id: 'content-videos', path: '/content/videos', title: zhCN.nav.contentVideos, centerId: 'content', pageId: 'content-videos', type: 'list', permission: 'content.view', releaseStatus: 'released' },
       { id: 'content-accounts', path: '/content/accounts', title: zhCN.nav.contentAccounts, centerId: 'content', pageId: 'content-accounts', type: 'settings', permission: 'content.view', releaseStatus: 'released' },
       { id: 'content-imports', path: '/content/imports', title: zhCN.nav.contentImports, centerId: 'content', pageId: 'content-imports', type: 'workflow', permission: 'content.view', releaseStatus: 'released' }

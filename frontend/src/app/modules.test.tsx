@@ -78,7 +78,10 @@ describe('Cogentia module registry', () => {
     expect(matchRoute('/content/sources')).toEqual(
       expect.objectContaining({ to: '/content/imports', replace: true })
     );
-    expect(routeDefinitions.filter((route) => route.centerId === 'content')).toHaveLength(4);
+    expect(routeDefinitions.filter((route) => route.centerId === 'content')).toHaveLength(5);
+    expect(routeDefinitions.find((route) => route.id === 'content-products')).toEqual(
+      expect.objectContaining({ path: '/content/products', centerId: 'content', pageId: 'content-products', permission: 'content.view', type: 'list', releaseStatus: 'released' })
+    );
     expect(matchRoute('/content/videos/video-fixture-001')).toEqual(
       expect.objectContaining({ id: 'content-video-detail', centerId: 'content', pageId: 'content-videos', permission: 'content.view', releaseStatus: 'released' })
     );

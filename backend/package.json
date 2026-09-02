@@ -9,6 +9,7 @@
     "db:seed": "tsx src/db/seed.ts",
     "db:bootstrap-admin": "tsx src/db/bootstrapAdmin.ts",
     "fixture:content-management:local": "tsx scripts/seed-local-content-management-fixture.ts",
+    "fixture:content-object-classification:local": "tsx scripts/seed-local-content-object-classification-fixture.ts",
     "fixture:external-content-api:local": "tsx scripts/seed-local-external-content-api-fixture.ts",
     "db:backup": "bash ../scripts/backup-postgres.sh",
     "maintenance:apply-mvp-role-profiles": "node scripts/apply-mvp-role-profiles.mjs",

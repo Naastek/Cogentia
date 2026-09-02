@@ -88,6 +88,7 @@ export const reservedCenters: NavCenter[] = [
     permission: 'content.view',
     pages: [
       { id: 'content-overview', label: zhCN.nav.contentOverview, href: '/content', permission: 'content.view', releaseStatus: 'released' },
+      { id: 'content-products', label: zhCN.nav.contentProducts, href: '/content/products', permission: 'content.view', releaseStatus: 'released' },
       { id: 'content-videos', label: zhCN.nav.contentVideos, href: '/content/videos', permission: 'content.view', releaseStatus: 'released' },
       { id: 'content-accounts', label: zhCN.nav.contentAccounts, href: '/content/accounts', permission: 'content.view', releaseStatus: 'released' },
       { id: 'content-imports', label: zhCN.nav.contentImports, href: '/content/imports', permission: 'content.view', releaseStatus: 'released' }

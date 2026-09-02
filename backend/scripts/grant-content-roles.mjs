@@ -10,6 +10,7 @@ const managePermissions = [...readPermissions, 'content.manage', 'content.sync.m
 const contentPages = [
   'content.content-overview',
   'content.content-groups',
+  'content.content-products',
   'content.content-videos',
   'content.content-roi',
   'content.content-accounts',

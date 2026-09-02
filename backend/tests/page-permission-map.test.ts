@@ -52,6 +52,7 @@ describe('page permission suppression map', () => {
     it('maps the consolidated content data center to its current pages', () => {
         expect(pagePermissionMap['content.view']).toEqual([
             'content.content-overview',
+            'content.content-products',
             'content.content-videos',
             'content.content-accounts',
             'content.content-imports'
@@ -60,7 +61,15 @@ describe('page permission suppression map', () => {
             'content.view',
             'content.metrics.field.view'
         ]);
+        expect(pagePermissionMap['content.manage']).toEqual([
+            'content.content-products',
+            'content.content-videos',
+            'content.content-accounts',
+            'content.content-imports'
+        ]);
         expect(resolveAuditActionPage('content.video.updated')).toEqual({ pageKey: 'content.content-videos', fallbackLabel: '内容管理·视频数据' });
+        expect(resolveAuditActionPage('content.object-classification.updated')).toEqual({ pageKey: 'content.content-videos', fallbackLabel: '内容管理·视频数据' });
+        expect(resolveAuditActionPage('content.shop-product-map.updated')).toEqual({ pageKey: 'content.content-products', fallbackLabel: '内容管理·产品工作台' });
         expect(resolveAuditActionPage('content.account-group.updated')).toEqual({ pageKey: 'content.content-accounts', fallbackLabel: '内容管理·账号与达人' });
     });
     it('registers sales data, exception, and refund pages with separate read and write permissions', () => {

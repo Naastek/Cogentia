@@ -99,7 +99,7 @@ export interface ContentFactMetricDefinition { key: string; label: string; unit:
 export interface ContentFactDimensionDefinition { key: string; label: string; }
 export interface ContentFactReportType { reportType: string; label: string; originPlatform: string; grain: string; entityKind: string; dimensions: ContentFactDimensionDefinition[]; metrics: ContentFactMetricDefinition[]; factCount: number; latestConfirmedAt: string | null; }
 export interface ContentFactCatalog { mappingVersion: string; reportTypes: ContentFactReportType[]; }
-export interface ContentFactRow extends Record<string, unknown> { id: string; source: string; reportType: string; grain: string; date: string | null; period: { start: string | null; end: string | null }; entity: Record<string, unknown>; dimensions: Record<string, unknown>; metrics: Record<string, number | null>; attributes: Record<string, unknown>; mappingVersion: string; }
+export interface ContentFactRow extends Record<string, unknown> { id: string; source: string; reportType: string; grain: string; date: string | null; period: { start: string | null; end: string | null }; entity: Record<string, unknown>; classification: { productId: string | null; productName: string | null } | null; dimensions: Record<string, unknown>; metrics: Record<string, number | null>; attributes: Record<string, unknown>; mappingVersion: string; }
 export interface ContentFactPage { rows: ContentFactRow[]; page: number; pageSize: number; total: number; canViewSensitiveMetrics: boolean; }
 export interface ContentFactSeriesPagination { page: number; pageSize: number; total: number; totalPages: number; hasMore: boolean; }
 export interface ContentFactSummary { selection: Record<string, unknown>; metric: ContentFactMetricDefinition | null; coverage: Record<string, unknown>; totals: { value: number | null; entityCount?: number | null }; series: Array<{ key: string; label: string; value: number | null }>; seriesPagination: ContentFactSeriesPagination | null; warnings: string[]; canViewSensitiveMetrics: boolean; }
@@ -195,7 +195,12 @@ function normalizeFactDimension(value: unknown): ContentFactDimensionDefinition 
   return { key, label: stringValue(row.label) || key };
 }
 function normalizeFactReport(value: unknown): ContentFactReportType { const row = object(value); return { reportType: stringValue(row.reportType), label: stringValue(row.label ?? row.reportType), originPlatform: stringValue(row.originPlatform), grain: stringValue(row.grain), entityKind: stringValue(row.entityKind), dimensions: array(row.dimensions).map(normalizeFactDimension).filter((dimension) => Boolean(dimension.key)), metrics: array(row.metrics).map(normalizeFactMetric), factCount: numberValue(row.factCount ?? row.currentFactCount), latestConfirmedAt: nullableString(row.latestConfirmedAt) }; }
-function normalizeFactRow(value: unknown): ContentFactRow { const row = object(value); const period = object(row.period); return { id: stringValue(row.id), source: stringValue(row.source), reportType: stringValue(row.reportType), grain: stringValue(row.grain), date: nullableString(row.date), period: { start: nullableString(period.start ?? row.periodStart), end: nullableString(period.end ?? row.periodEnd) }, entity: recordValues(row.entity), dimensions: recordValues(row.dimensions), metrics: Object.fromEntries(Object.entries(recordValues(row.metrics)).map(([key, item]) => [key, numericOrNull(item)])), attributes: recordValues(row.attributes), mappingVersion: stringValue(row.mappingVersion) }; }
+function normalizeFactClassification(value: unknown): ContentFactRow['classification'] {
+  if (!value || typeof value !== 'object') return null;
+  const row = object(value);
+  return { productId: nullableString(row.productId), productName: nullableString(row.productName) };
+}
+function normalizeFactRow(value: unknown): ContentFactRow { const row = object(value); const period = object(row.period); return { id: stringValue(row.id), source: stringValue(row.source), reportType: stringValue(row.reportType), grain: stringValue(row.grain), date: nullableString(row.date), period: { start: nullableString(period.start ?? row.periodStart), end: nullableString(period.end ?? row.periodEnd) }, entity: recordValues(row.entity), classification: normalizeFactClassification(row.classification), dimensions: recordValues(row.dimensions), metrics: Object.fromEntries(Object.entries(recordValues(row.metrics)).map(([key, item]) => [key, numericOrNull(item)])), attributes: recordValues(row.attributes), mappingVersion: stringValue(row.mappingVersion) }; }
 function normalizeEntityField(value: unknown, fallbackKey: string): ContentEntityField {
   const row = object(value);
   return { key: stringValue(row.key) || fallbackKey, label: stringValue(row.label) || fallbackKey, value: row.value ?? null, kind: stringValue(row.kind) || 'value', unit: nullableString(row.unit), sensitive: row.sensitive === true, reportType: nullableString(row.reportType), sourceHeader: nullableString(row.sourceHeader), observedAt: nullableString(row.observedAt), originPlatform: nullableString(row.originPlatform), sourceSystem: nullableString(row.sourceSystem) };
@@ -296,6 +301,129 @@ export async function getContentDashboard(params = '') { const response = await 
 export async function getContentVideos(params = '') { const response = await apiGet<unknown>(`/content/videos${params}`); return normalizeResponse(response, (value): ContentVideoPage => ({ rows: array(value).map(normalizeVideo), total: numberValue(response.meta?.total), canViewMetrics: response.meta?.fieldAccess?.contentMetrics === true })); }
 export async function getContentVideo(id: string) { const response = await apiGet<unknown>(`/content/videos/${encodeURIComponent(id)}`); return normalizeResponse(response, (value) => { const row = object(value); const video = normalizeVideo(row.video ?? row); return { ...video, promotionScenes: labels(row.scenes ?? video.promotionScenes), promotionSceneIds: ids(row.scenes ?? video.promotionSceneIds), labels: labels(row.labels ?? video.labels), labelIds: ids(row.labels ?? video.labelIds), trend: array(row.trend).map((item) => { const point = object(item); const spend = optionalNumberValue(point.adSpendCents); const payment = optionalNumberValue(point.attributedPaymentCents); return { date: stringValue(point.date), views: optionalNumberValue(point.playCount ?? point.views), paymentRoi: paymentRoi(spend, payment), adSpendCents: spend, paymentCents: payment }; }), identities: array(row.identities).map((item) => { const identity = object(item); return { source: stringValue(identity.sourceKey ?? identity.source), externalId: stringValue(identity.externalVideoId ?? identity.externalId ?? identity.id), status: stringValue(identity.status) }; }) }; }); }
 export async function patchContentVideo(id: string, body: Record<string, unknown>) { await apiPatch<unknown>(`/content/videos/${encodeURIComponent(id)}`, body); return getContentVideo(id); }
+export async function patchContentObjectClassification(body: { objectKind: 'material' | 'plan'; objectKey: string; productId: string | null }) {
+  const response = await apiPatch<unknown>('/content/object-classifications', body);
+  return normalizeResponse(response, (value) => {
+    const row = object(value);
+    return { objectKind: stringValue(row.objectKind), objectKey: stringValue(row.objectKey), productId: nullableString(row.productId), productName: nullableString(row.productName) };
+  });
+}
+export interface ContentWorkbenchProduct { productId: string; productCode: string; productName: string; }
+export interface ContentWorkbenchVideoRow extends Record<string, unknown> {
+  id: string;
+  title: string;
+  ownershipType: string;
+  publishedAt: string | null;
+  shopProductId?: string | null;
+  shopProductName?: string | null;
+  suggestedProductId?: string | null;
+  suggestedProductName?: string | null;
+}
+export interface ContentWorkbenchObjectRow extends Record<string, unknown> {
+  objectKind: 'material' | 'plan' | string;
+  objectKey: string;
+  entityName: string | null;
+  lastObservedOn: string | null;
+  originPlatform: string | null;
+  factCount: number;
+}
+export interface ContentWorkbenchShopProductRow extends Record<string, unknown> {
+  shopProductId: string;
+  shopProductName: string | null;
+  lastObservedOn: string | null;
+  factCount: number;
+  unlinkedVideoCount: number;
+  productId: string | null;
+  productName: string | null;
+  status: 'unmapped' | 'confirmed' | string;
+}
+export interface ContentWorkbenchPane<T> { total: number; rows: T[]; }
+export interface ContentProductWorkbench {
+  product: ContentWorkbenchProduct | null;
+  products: ContentWorkbenchProduct[];
+  panes: {
+    videos: ContentWorkbenchPane<ContentWorkbenchVideoRow>;
+    materials: ContentWorkbenchPane<ContentWorkbenchObjectRow>;
+    plans: ContentWorkbenchPane<ContentWorkbenchObjectRow>;
+  };
+  queue: {
+    videos: ContentWorkbenchPane<ContentWorkbenchVideoRow>;
+    materials: ContentWorkbenchPane<ContentWorkbenchObjectRow>;
+    plans: ContentWorkbenchPane<ContentWorkbenchObjectRow>;
+  };
+  shopProducts: ContentWorkbenchPane<ContentWorkbenchShopProductRow>;
+}
+function normalizeWorkbenchProduct(value: unknown): ContentWorkbenchProduct {
+  const row = object(value);
+  return { productId: stringValue(row.productId), productCode: stringValue(row.productCode), productName: stringValue(row.productName) };
+}
+function normalizeWorkbenchVideo(value: unknown): ContentWorkbenchVideoRow {
+  const row = object(value);
+  return {
+    id: stringValue(row.id), title: stringValue(row.title), ownershipType: stringValue(row.ownershipType), publishedAt: nullableString(row.publishedAt),
+    shopProductId: nullableString(row.shopProductId), shopProductName: nullableString(row.shopProductName),
+    suggestedProductId: nullableString(row.suggestedProductId), suggestedProductName: nullableString(row.suggestedProductName)
+  };
+}
+function normalizeWorkbenchObject(value: unknown): ContentWorkbenchObjectRow {
+  const row = object(value);
+  return {
+    objectKind: stringValue(row.objectKind), objectKey: stringValue(row.objectKey), entityName: nullableString(row.entityName),
+    lastObservedOn: nullableString(row.lastObservedOn), originPlatform: nullableString(row.originPlatform), factCount: numberValue(row.factCount)
+  };
+}
+function normalizeWorkbenchShopProduct(value: unknown): ContentWorkbenchShopProductRow {
+  const row = object(value);
+  const status = stringValue(row.status);
+  return {
+    shopProductId: stringValue(row.shopProductId), shopProductName: nullableString(row.shopProductName), lastObservedOn: nullableString(row.lastObservedOn),
+    factCount: numberValue(row.factCount), unlinkedVideoCount: numberValue(row.unlinkedVideoCount),
+    productId: nullableString(row.productId), productName: nullableString(row.productName),
+    status: status === 'confirmed' ? 'confirmed' : 'unmapped'
+  };
+}
+function normalizeWorkbenchPane<T>(value: unknown, mapRow: (item: unknown) => T): ContentWorkbenchPane<T> {
+  const row = object(value);
+  return { total: numberValue(row.total), rows: array(row.rows).map(mapRow) };
+}
+export async function getContentProductWorkbench(productId?: string) {
+  const query = productId ? `?productId=${encodeURIComponent(productId)}` : '';
+  const response = await apiGet<unknown>(`/content/product-workbench${query}`);
+  return normalizeResponse(response, (value): ContentProductWorkbench => {
+    const row = object(value);
+    const panes = object(row.panes);
+    const queue = object(row.queue);
+    return {
+      product: row.product ? normalizeWorkbenchProduct(row.product) : null,
+      products: array(row.products).map(normalizeWorkbenchProduct).filter((item) => Boolean(item.productId)),
+      panes: {
+        videos: normalizeWorkbenchPane(panes.videos, normalizeWorkbenchVideo),
+        materials: normalizeWorkbenchPane(panes.materials, normalizeWorkbenchObject),
+        plans: normalizeWorkbenchPane(panes.plans, normalizeWorkbenchObject)
+      },
+      queue: {
+        videos: normalizeWorkbenchPane(queue.videos, normalizeWorkbenchVideo),
+        materials: normalizeWorkbenchPane(queue.materials, normalizeWorkbenchObject),
+        plans: normalizeWorkbenchPane(queue.plans, normalizeWorkbenchObject)
+      },
+      shopProducts: normalizeWorkbenchPane(row.shopProducts, normalizeWorkbenchShopProduct)
+    };
+  });
+}
+export async function patchContentShopProductMap(body: { shopProductId: string; productId: string | null }) {
+  const response = await apiPatch<unknown>('/content/shop-product-maps', body);
+  return normalizeResponse(response, (value) => {
+    const row = object(value);
+    const status = stringValue(row.status);
+    return {
+      shopProductId: stringValue(row.shopProductId),
+      shopProductName: nullableString(row.shopProductName),
+      productId: nullableString(row.productId),
+      productName: nullableString(row.productName),
+      status: status === 'confirmed' ? 'confirmed' as const : 'unmapped' as const
+    };
+  });
+}
 export async function getContentFilterOptions() { const response = await apiGet<unknown>('/content/filter-options'); return normalizeResponse(response, (value): ContentFilterOptions => { const row = object(value); return { accounts: array(row.accounts).map(option), accountGroups: array(row.groups ?? row.accountGroups).map(option), creators: array(row.creators).map(option), products: array(row.products).map(option), scenes: array(row.scenes).map(option), labels: array(row.labels).map(option), sourceKinds: array(row.sourceKinds).map(option), owners: array(row.owners).map(option) }; }); }
 export async function getContentAccounts() { const response = await apiGet<unknown>('/content/accounts'); return normalizeResponse(response, (value): ContentAccountDirectory => { const directory = object(value); return { accounts: array(directory.rows).map((item): ContentDirectoryRow => { const row = object(item); return { id: stringValue(row.id), sourceId: stringValue(row.id), entityKind: 'account', name: stringValue(row.accountName), handle: stringValue(row.accountHandle) || null, type: stringValue(row.platform) || 'douyin', groups: labels(row.groups), videoCount: numberValue(row.videoCount), freshnessAt: stringValue(row.freshnessAt) || null, status: stringValue(row.status) }; }), creators: array(directory.creators).map((item): ContentDirectoryRow => { const row = object(item); const sourceId = stringValue(row.id); return { id: `creator:${sourceId}`, sourceId, entityKind: 'creator', name: stringValue(row.creatorName), handle: stringValue(row.creatorHandle) || null, type: stringValue(row.creatorType), groups: [], videoCount: numberValue(row.videoCount), freshnessAt: stringValue(row.freshnessAt) || null, status: stringValue(row.status) }; }) }; }); }
 export async function getContentAccountGroups() { const response = await apiGet<unknown>('/content/account-groups'); return normalizeResponse(response, (value) => array(object(value).rows ?? value).map((item) => { const row = object(item); return { id: stringValue(row.id), name: stringValue(row.name), accountIds: array(row.accountIds).map(stringValue) } as ContentAccountGroup; })); }
@@ -314,7 +442,7 @@ export async function checkContentImportFile(file: File) {
   const response = await apiPostBinary<unknown>(`/content/imports/check-file?${query.toString()}`, file, file.type || 'application/octet-stream');
   return normalizeResponse(response, normalizeImportBatch);
 }
-export async function confirmContentImport(id: string, body: { periodStart?: string; periodEnd?: string; rejectedRowsAction?: 'import_accepted_rows' }) {
+export async function confirmContentImport(id: string, body: { periodStart?: string; periodEnd?: string; rejectedRowsAction?: 'import_accepted_rows'; replaceOverlappingPeriods?: boolean }) {
   const response = await apiPost<unknown>(`/content/imports/${encodeURIComponent(id)}/confirm`, body);
   return normalizeResponse(response, normalizeImportBatch);
 }
@@ -322,15 +450,17 @@ export async function getContentFactCatalog() {
   const response = await apiGet<unknown>('/content/analysis/catalog');
   return normalizeResponse(response, (value): ContentFactCatalog => { const row = object(value); return { mappingVersion: stringValue(row.mappingVersion), reportTypes: array(row.reportTypes).map(normalizeFactReport) }; });
 }
-export async function getContentFacts(params: { reportType: string; dateFrom?: string; dateTo?: string; entity?: string; page?: number; pageSize?: number }) {
+export async function getContentFacts(params: { reportType: string; dateFrom?: string; dateTo?: string; entity?: string; productId?: string; productStatus?: 'linked' | 'unlinked' | 'all'; page?: number; pageSize?: number }) {
   const query = new URLSearchParams({ reportType: params.reportType, page: String(params.page ?? 1), pageSize: String(params.pageSize ?? 50) });
   if (params.dateFrom) query.set('dateFrom', params.dateFrom); if (params.dateTo) query.set('dateTo', params.dateTo); if (params.entity) query.set('entity', params.entity);
+  if (params.productId) query.set('productId', params.productId); if (params.productStatus && params.productStatus !== 'all') query.set('productStatus', params.productStatus);
   const response = await apiGet<unknown>(`/content/analysis/facts?${query}`);
   return normalizeResponse(response, (value): ContentFactPage => { const row = object(value); return { rows: array(row.rows ?? value).map(normalizeFactRow), page: numberValue(row.page) || (params.page ?? 1), pageSize: numberValue(row.pageSize) || (params.pageSize ?? 50), total: numberValue(row.total ?? response.meta?.total), canViewSensitiveMetrics: row.canViewSensitiveMetrics === true || object(response.meta).canViewSensitiveMetrics === true }; });
 }
-export async function getContentFactSummary(params: { reportType: string; metricKey: string; groupBy: 'date' | 'entity'; dateFrom?: string; dateTo?: string; entity?: string; page?: number; pageSize?: number }) {
+export async function getContentFactSummary(params: { reportType: string; metricKey: string; groupBy: 'date' | 'entity'; dateFrom?: string; dateTo?: string; entity?: string; productId?: string; productStatus?: 'linked' | 'unlinked' | 'all'; page?: number; pageSize?: number }) {
   const query = new URLSearchParams({ reportType: params.reportType, metricKey: params.metricKey, groupBy: params.groupBy });
   if (params.dateFrom) query.set('dateFrom', params.dateFrom); if (params.dateTo) query.set('dateTo', params.dateTo); if (params.entity) query.set('entity', params.entity); if (params.page) query.set('page', String(params.page)); if (params.pageSize) query.set('pageSize', String(params.pageSize));
+  if (params.productId) query.set('productId', params.productId); if (params.productStatus && params.productStatus !== 'all') query.set('productStatus', params.productStatus);
   const response = await apiGet<unknown>(`/content/analysis/summary?${query}`);
   return normalizeResponse(response, (value): ContentFactSummary => { const row = object(value); const totals = object(row.totals); const pagination = object(row.seriesPagination); const page = numberValue(pagination.page); const pageSize = numberValue(pagination.pageSize); return { selection: recordValues(row.selection), metric: row.metric ? normalizeFactMetric(row.metric) : null, coverage: recordValues(row.coverage), totals: { value: numericOrNull(totals.value ?? totals.total), entityCount: numericOrNull(totals.entityCount) }, series: array(row.series).map((item) => { const series = object(item); return { key: stringValue(series.key ?? series.date ?? series.entityKey), label: stringValue(series.label ?? series.date ?? series.entityName ?? series.key), value: numericOrNull(series.value) }; }), seriesPagination: page > 0 && pageSize > 0 ? { page, pageSize, total: numberValue(pagination.total), totalPages: numberValue(pagination.totalPages), hasMore: pagination.hasMore === true } : null, warnings: array(row.warnings).map(stringValue).filter(Boolean), canViewSensitiveMetrics: row.canViewSensitiveMetrics === true || object(response.meta).canViewSensitiveMetrics === true }; });
 }

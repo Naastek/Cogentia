@@ -82,6 +82,8 @@ import { AiAnalysisError, runBusinessAnalysis } from './workflows/ai/businessAna
 import { ContentManagementError, createContentAccountGroup, createContentLabel, createContentPromotionScene, createContentSavedView, getContentDashboard, getContentVideo, getGroupAnalysis, listContentAccountGroups, listContentAccounts, listContentLabels, listContentOptions, listContentPromotionScenes, listContentSavedViews, listContentVideos, updateContentAccountGroup, updateContentVideo } from './workflows/contentManagement.js';
 import { checkContentImportFile, confirmContentImport, ContentImportError, getContentImportSummary, listContentImportBatches, recordContentImportTransportFailure } from './workflows/contentImports.js';
 import { ContentAnalysisError, getContentAnalysisCatalog, getContentAnalysisSummary, listContentAnalysisFacts, listContentCanonicalEntities } from './workflows/contentAnalysis.js';
+import { ContentObjectClassificationError, updateContentObjectClassification } from './workflows/contentObjectClassification.js';
+import { ContentProductWorkbenchError, getContentProductWorkbench, updateContentShopProductMap } from './workflows/contentProductWorkbench.js';
 interface CreateAppOptions {
     repositories?: RepositoryBundle;
     database?: StagingDatabase;
@@ -2232,6 +2234,14 @@ export async function createApp(options: CreateAppOptions = {}) {
             return true;
         }
         if (error instanceof ContentAnalysisError) {
+            sendError(response, error.status, error.code, error.message, error.details);
+            return true;
+        }
+        if (error instanceof ContentObjectClassificationError) {
+            sendError(response, error.status, error.code, error.message);
+            return true;
+        }
+        if (error instanceof ContentProductWorkbenchError) {
             sendError(response, error.status, error.code, error.message);
             return true;
         }
@@ -2287,6 +2297,40 @@ export async function createApp(options: CreateAppOptions = {}) {
         const database = requireDatabase(initialized.database, response); if (!database) return;
         try { sendData(response, await getContentAnalysisSummary(database, request.query as Record<string, unknown>, hasApiPermission(response, 'content.metrics.field.view'))); }
         catch (error) { if (!sendContentError(error, response)) throw error; }
+    });
+    app.get('/api/content/product-workbench', requirePermission('content.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response); if (!database) return;
+        try { sendData(response, await getContentProductWorkbench(database, request.query as Record<string, unknown>)); }
+        catch (error) { if (!sendContentError(error, response)) throw error; }
+    });
+    app.patch('/api/content/shop-product-maps', requirePermission('content.manage'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response); if (!database) return;
+        try {
+            const result = await updateContentShopProductMap(database, (request.body ?? {}) as Record<string, unknown>, operatorName(response));
+            await repositories.audit.record(operatorName(response), 'content.shop-product-map.updated', result.shopProductId, requestAuditPayload(request, {
+                shopProductId: result.shopProductId,
+                productId: { before: result.productIdBefore, after: result.productId }
+            }));
+            sendData(response, {
+                shopProductId: result.shopProductId,
+                shopProductName: result.shopProductName,
+                productId: result.productId,
+                productName: result.productName,
+                status: result.status
+            });
+        } catch (error) { if (!sendContentError(error, response)) throw error; }
+    });
+    app.patch('/api/content/object-classifications', requirePermission('content.manage'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response); if (!database) return;
+        try {
+            const result = await updateContentObjectClassification(database, (request.body ?? {}) as Record<string, unknown>, operatorName(response));
+            await repositories.audit.record(operatorName(response), 'content.object-classification.updated', `${result.objectKind}:${result.objectKey}`, requestAuditPayload(request, {
+                objectKind: result.objectKind,
+                objectKey: result.objectKey,
+                productId: result.productId
+            }));
+            sendData(response, result);
+        } catch (error) { if (!sendContentError(error, response)) throw error; }
     });
     app.get('/api/content/groups', requirePermission('content.view'), async (request, response) => {
         const database = requireDatabase(initialized.database, response); if (!database) return;

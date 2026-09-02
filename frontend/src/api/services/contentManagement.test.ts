@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearApiGetCache, configureApiClient } from '../client';
-import { checkContentImportFile, confirmContentImport, createContentSavedView, getContentAccounts, getContentDashboard, getContentEntities, getContentFactCatalog, getContentFacts, getContentFactSummary, getContentImportBatches, getContentImportSummary, getContentSavedViews, getContentVideo, getContentVideos } from './contentManagement';
+import { checkContentImportFile, confirmContentImport, createContentSavedView, getContentAccounts, getContentDashboard, getContentEntities, getContentFactCatalog, getContentFacts, getContentFactSummary, getContentImportBatches, getContentImportSummary, getContentProductWorkbench, getContentSavedViews, getContentVideo, getContentVideos, patchContentObjectClassification, patchContentShopProductMap } from './contentManagement';
 
 const originalFetch = globalThis.fetch;
 
@@ -212,9 +212,65 @@ describe('content management API adapter', () => {
     expect(checkRequest.headers).toEqual(expect.objectContaining({ 'Content-Type': file.type }));
     expect(checked.data).toMatchObject({ id: 'IMPORT-2', requiresPeriodConfirmation: true, validation: { rejectedRows: { issues: [{ code: 'ENTITY_REQUIRED', count: 2, sampleRowNumbers: [3, 8] }] } } });
 
-    await confirmContentImport('IMPORT-2', { periodStart: '2026-08-01', periodEnd: '2026-08-31', rejectedRowsAction: 'import_accepted_rows' });
+    await confirmContentImport('IMPORT-2', { periodStart: '2026-08-01', periodEnd: '2026-08-31', rejectedRowsAction: 'import_accepted_rows', replaceOverlappingPeriods: true });
     const confirmRequest = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[1]?.[1] as RequestInit;
     expect(globalThis.fetch).toHaveBeenLastCalledWith('http://content.test/api/content/imports/IMPORT-2/confirm', expect.objectContaining({ method: 'POST' }));
-    expect(JSON.parse(String(confirmRequest.body))).toEqual({ periodStart: '2026-08-01', periodEnd: '2026-08-31', rejectedRowsAction: 'import_accepted_rows' });
+    expect(JSON.parse(String(confirmRequest.body))).toEqual({ periodStart: '2026-08-01', periodEnd: '2026-08-31', rejectedRowsAction: 'import_accepted_rows', replaceOverlappingPeriods: true });
+  });
+
+  it('forwards product filters on facts queries and normalizes classification without treating it as a metric', async () => {
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/content/analysis/facts')) {
+        expect(url.searchParams.get('productId')).toBe('P-1');
+        expect(url.searchParams.get('productStatus')).toBe('linked');
+        return jsonResponse({ rows: [{ id: 'CF-1', reportType: 'full_domain_ad_material_daily', grain: 'daily', date: '2026-08-01', period: { start: null, end: null }, entity: { kind: 'material', key: 'materialid=MAT-1' }, classification: { productId: 'P-1', productName: '本地验收花生酱' }, metrics: { adSpendCents: 100 }, mappingVersion: 'map-v1' }], total: 1, canViewSensitiveMetrics: false });
+      }
+      return jsonResponse({ objectKind: 'material', objectKey: 'materialid=MAT-1', productId: 'P-1', productName: '本地验收花生酱' });
+    }) as typeof fetch;
+
+    const facts = await getContentFacts({ reportType: 'full_domain_ad_material_daily', productId: 'P-1', productStatus: 'linked' });
+    expect(facts.data.rows[0]?.classification).toEqual({ productId: 'P-1', productName: '本地验收花生酱' });
+    expect(facts.data.rows[0]?.metrics.adSpendCents).toBe(100);
+
+    await patchContentObjectClassification({ objectKind: 'material', objectKey: 'materialid=MAT-1', productId: 'P-1' });
+    expect(globalThis.fetch).toHaveBeenLastCalledWith('http://content.test/api/content/object-classifications', expect.objectContaining({ method: 'PATCH' }));
+  });
+
+  it('loads the product workbench without summing panes and confirms shop-product maps separately', async () => {
+    globalThis.fetch = vi.fn(async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/content/product-workbench')) {
+        expect(url.searchParams.get('productId')).toBe('P-1');
+        return jsonResponse({
+          product: { productId: 'P-1', productCode: 'P-1', productName: '本地验收花生酱' },
+          products: [{ productId: 'P-1', productCode: 'P-1', productName: '本地验收花生酱' }],
+          panes: {
+            videos: { total: 1, rows: [{ id: 'CV-1', title: '已绑定视频', ownershipType: 'self_operated', publishedAt: '2026-08-01' }] },
+            materials: { total: 1, rows: [{ objectKind: 'material', objectKey: 'materialid=MAT-1', entityName: '素材A', lastObservedOn: '2026-08-01', originPlatform: '巨量引擎', factCount: 2 }] },
+            plans: { total: 0, rows: [] }
+          },
+          queue: {
+            videos: { total: 1, rows: [{ id: 'CV-2', title: '待关联视频', ownershipType: 'self_operated', shopProductId: 'SHOP-1', suggestedProductId: null }] },
+            materials: { total: 0, rows: [] },
+            plans: { total: 1, rows: [{ objectKind: 'plan', objectKey: 'planid=PLAN-1', entityName: '计划A' }] }
+          },
+          shopProducts: { total: 1, rows: [{ shopProductId: 'SHOP-1', shopProductName: '本地验收花生酱', status: 'unmapped', productId: null, unlinkedVideoCount: 1, factCount: 3 }] }
+        });
+      }
+      expect(init?.method).toBe('PATCH');
+      return jsonResponse({ shopProductId: 'SHOP-1', productId: 'P-1', productName: '本地验收花生酱', status: 'confirmed' });
+    }) as typeof fetch;
+
+    const workbench = await getContentProductWorkbench('P-1');
+    expect(workbench.data.panes.videos.total).toBe(1);
+    expect(workbench.data.panes.materials.total).toBe(1);
+    expect(workbench.data.panes.plans.total).toBe(0);
+    expect(workbench.data.shopProducts.rows[0]).toMatchObject({ shopProductId: 'SHOP-1', status: 'unmapped', productId: null });
+    expect(JSON.stringify(workbench.data)).not.toMatch(/adSpend/i);
+
+    const mapped = await patchContentShopProductMap({ shopProductId: 'SHOP-1', productId: 'P-1' });
+    expect(mapped.data).toMatchObject({ shopProductId: 'SHOP-1', productId: 'P-1', status: 'confirmed' });
+    expect(globalThis.fetch).toHaveBeenLastCalledWith('http://content.test/api/content/shop-product-maps', expect.objectContaining({ method: 'PATCH' }));
   });
 });

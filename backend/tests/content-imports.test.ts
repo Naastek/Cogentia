@@ -575,4 +575,100 @@ describe('内容手工 XLSX 原始仓导入 API', () => {
     await request(app).get('/api/external/v1/content-entities?contentId=D-ONE&contentId=D-TWO').set('X-API-Key', key).expect(422);
     await request(app).get('/api/external/v1/content-facts?contentId=D-ONE&unknownSelector=nope').set('X-API-Key', key).expect(422);
   });
+
+  it('keeps material and plan product labels across daily reimports and refuses overlapping period windows by default', async () => {
+    const app = await appForTest();
+    const admin = await token(app, 'junyu', 'Admin123321');
+    const reader = await token(app, 'content-import-reader', 'ContentReader123!');
+    const database = app.locals.stagingDatabase as StagingDatabase;
+    await database.database.prepare('INSERT INTO products (product_id, product_code, product_name, status, data_json) VALUES (?, ?, ?, ?, ?)').run(
+      'P-CONTENT-LABEL', 'P-CONTENT-LABEL', '本地验收·内容标注产品', '启用', '{}'
+    );
+
+    const firstMaterial = await request(app).post(`/api/content/imports/check-file?sourceFilename=${encodeURIComponent('全域素材-6至8月.xlsx')}`)
+      .set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream')
+      .send(reportXlsx('full_domain_ad_material_daily', [
+        ['素材ID', '素材名称', '日期', '整体消耗'],
+        ['MAT-ONE', '本地验收素材', '2026-06-01', '10'],
+        ['MAT-ONE', '本地验收素材', '2026-08-01', '20']
+      ])).expect(201);
+    await request(app).post(`/api/content/imports/${firstMaterial.body.data.id}/confirm`).set('Authorization', `Bearer ${admin}`).send({}).expect(200);
+
+    const placeholder = await database.query<{ product_id: string | null; object_key: string }>('SELECT object_key, product_id FROM content_object_classifications WHERE object_kind=$1', ['material']);
+    expect(placeholder.rows).toEqual([expect.objectContaining({ object_key: 'materialid=MAT-ONE', product_id: null })]);
+
+    const linked = await request(app).patch('/api/content/object-classifications').set('Authorization', `Bearer ${admin}`)
+      .send({ objectKind: 'material', objectKey: 'materialid=MAT-ONE', productId: 'P-CONTENT-LABEL' }).expect(200);
+    expect(linked.body.data).toMatchObject({ objectKind: 'material', objectKey: 'materialid=MAT-ONE', productId: 'P-CONTENT-LABEL', productName: '本地验收·内容标注产品' });
+
+    await request(app).patch('/api/content/object-classifications').set('Authorization', `Bearer ${reader}`)
+      .send({ objectKind: 'material', objectKey: 'materialid=MAT-ONE', productId: 'P-CONTENT-LABEL' }).expect(403);
+    await request(app).patch('/api/content/object-classifications').set('Authorization', `Bearer ${admin}`)
+      .send({ objectKind: 'material', objectKey: 'materialid=MAT-ONE', productId: 'P-MISSING' }).expect(422)
+      .expect(({ body }) => expect(body.error.code).toBe('CONTENT_PRODUCT_INVALID'));
+    await request(app).patch('/api/content/object-classifications').set('Authorization', `Bearer ${admin}`)
+      .send({ objectKind: 'material', objectKey: 'materialid=UNKNOWN', productId: 'P-CONTENT-LABEL' }).expect(422)
+      .expect(({ body }) => expect(body.error.code).toBe('CONTENT_OBJECT_NOT_FOUND'));
+
+    const secondMaterial = await request(app).post(`/api/content/imports/check-file?sourceFilename=${encodeURIComponent('全域素材-6至10月.xlsx')}`)
+      .set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream')
+      .send(reportXlsx('full_domain_ad_material_daily', [
+        ['素材ID', '素材名称', '日期', '整体消耗'],
+        ['MAT-ONE', '本地验收素材', '2026-06-01', '30'],
+        ['MAT-ONE', '本地验收素材', '2026-10-01', '40']
+      ])).expect(201);
+    await request(app).post(`/api/content/imports/${secondMaterial.body.data.id}/confirm`).set('Authorization', `Bearer ${admin}`).send({}).expect(200);
+
+    const juneFacts = await request(app).get('/api/content/analysis/facts?reportType=full_domain_ad_material_daily&dateFrom=2026-06-01&dateTo=2026-06-01').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(juneFacts.body.data.rows).toHaveLength(1);
+    expect(juneFacts.body.data.rows[0]).toMatchObject({
+      metrics: { adSpendCents: 3000 },
+      classification: { productId: 'P-CONTENT-LABEL', productName: '本地验收·内容标注产品' }
+    });
+    const maskedFacts = await request(app).get('/api/content/analysis/facts?reportType=full_domain_ad_material_daily&productId=P-CONTENT-LABEL').set('Authorization', `Bearer ${reader}`).expect(200);
+    expect(maskedFacts.body.data.rows[0]).toMatchObject({
+      metrics: { adSpendCents: null },
+      classification: { productId: 'P-CONTENT-LABEL', productName: '本地验收·内容标注产品' }
+    });
+    const unlinked = await request(app).get('/api/content/analysis/facts?reportType=full_domain_ad_material_daily&productStatus=unlinked').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(unlinked.body.data.rows).toHaveLength(0);
+    const linkedOnly = await request(app).get('/api/content/analysis/facts?reportType=full_domain_ad_material_daily&productStatus=linked').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(linkedOnly.body.data.total).toBe(3);
+
+    const firstPeriod = await request(app).post(`/api/content/imports/check-file?sourceFilename=${encodeURIComponent('自营视频-6至8月.xlsx')}`)
+      .set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream')
+      .send(reportXlsx('self_commerce_video_period', [['视频ID', '商品曝光次数'], ['video-overlap', '10']])).expect(201);
+    await request(app).post(`/api/content/imports/${firstPeriod.body.data.id}/confirm`).set('Authorization', `Bearer ${admin}`)
+      .send({ periodStart: '2026-06-01', periodEnd: '2026-08-31' }).expect(200);
+
+    const overlapping = await request(app).post(`/api/content/imports/check-file?sourceFilename=${encodeURIComponent('自营视频-6至10月.xlsx')}`)
+      .set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream')
+      .send(reportXlsx('self_commerce_video_period', [['视频ID', '商品曝光次数'], ['video-overlap', '99']])).expect(201);
+    const overlapDenied = await request(app).post(`/api/content/imports/${overlapping.body.data.id}/confirm`).set('Authorization', `Bearer ${admin}`)
+      .send({ periodStart: '2026-06-01', periodEnd: '2026-10-31' }).expect(409);
+    expect(overlapDenied.body.error).toMatchObject({ code: 'CONTENT_IMPORT_PERIOD_OVERLAP' });
+    expect(overlapDenied.body.error.details.sampleEntityKeys).toContain('contentid=video-overlap');
+    const stillChecked = await database.query<{ status: string }>('SELECT status FROM content_import_batches WHERE id=$1', [overlapping.body.data.id]);
+    expect(stillChecked.rows[0]?.status).toBe('checked');
+    const currentBeforeReplace = await database.query<{ count: string }>("SELECT COUNT(*)::text AS count FROM content_analysis_facts WHERE report_type='self_commerce_video_period' AND entity_key='contentid=video-overlap' AND is_current=true");
+    expect(currentBeforeReplace.rows[0]?.count).toBe('1');
+
+    await request(app).post(`/api/content/imports/${overlapping.body.data.id}/confirm`).set('Authorization', `Bearer ${admin}`)
+      .send({ periodStart: '2026-06-01', periodEnd: '2026-10-31', replaceOverlappingPeriods: true }).expect(200);
+    const currentAfterReplace = await request(app).get('/api/content/analysis/facts?reportType=self_commerce_video_period&entity=video-overlap').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(currentAfterReplace.body.data.rows).toHaveLength(1);
+    expect(currentAfterReplace.body.data.rows[0]).toMatchObject({ period: { start: '2026-06-01', end: '2026-10-31' }, classification: null, metrics: { productImpressions: 99 } });
+
+    const laterWindow = await request(app).post(`/api/content/imports/check-file?sourceFilename=${encodeURIComponent('自营视频-11月.xlsx')}`)
+      .set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream')
+      .send(reportXlsx('self_commerce_video_period', [['视频ID', '商品曝光次数'], ['video-overlap', '5']])).expect(201);
+    await request(app).post(`/api/content/imports/${laterWindow.body.data.id}/confirm`).set('Authorization', `Bearer ${admin}`)
+      .send({ periodStart: '2026-11-01', periodEnd: '2026-11-30' }).expect(200);
+    const bothWindows = await request(app).get('/api/content/analysis/facts?reportType=self_commerce_video_period&entity=video-overlap').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(bothWindows.body.data.rows).toHaveLength(2);
+
+    const changeLogs = await database.query<{ summary_json: string; action: string }>('SELECT action, summary_json FROM content_object_change_logs');
+    expect(changeLogs.rows).toEqual([expect.objectContaining({ action: 'content.object-classification.updated' })]);
+    expect(changeLogs.rows[0]?.summary_json).not.toMatch(/adSpend|消耗|token/i);
+  });
 });

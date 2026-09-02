@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { queryOne, queryRows, type PostgresTransaction, type StagingDatabase } from '../db/connection.js';
 import { inspectOutboundWorkbookBuffer, OUTBOUND_WORKBOOK_UPLOAD_LIMITS, parseXlsxWorksheet } from './outboundXlsx.js';
-import { projectConfirmedContentAnalysisFacts, validateContentAnalysisImportRows } from './contentAnalysis.js';
+import { projectConfirmedContentAnalysisFacts, reconcilePeriodSnapshotWindows, ensureObjectClassificationPlaceholders, validateContentAnalysisImportRows } from './contentAnalysis.js';
 
 export class ContentImportError extends Error {
   constructor(public readonly status: number, public readonly code: string, message: string, public readonly details?: Record<string, unknown>) { super(message); }
@@ -449,7 +449,7 @@ export async function confirmContentImport(database: StagingDatabase, batchId: s
     const effectiveEnd = periodEnd ?? batch.source_period_end;
     if (needsPeriod && (!effectiveStart || !effectiveEnd)) throw new ContentImportError(422, 'CONTENT_IMPORT_PERIOD_REQUIRED', '该报表没有日级“日期”字段，确认前必须填写统计周期。');
     if (effectiveStart && effectiveEnd && effectiveStart > effectiveEnd) throw new ContentImportError(422, 'CONTENT_IMPORT_PERIOD_INVALID', '确认周期无效。');
-    const projection = await projectConfirmedContentAnalysisFacts(transaction, {
+    const projectionBatch = {
       id: batch.id,
       origin_platform: batch.origin_platform,
       report_type: batch.report_type,
@@ -457,7 +457,13 @@ export async function confirmContentImport(database: StagingDatabase, batchId: s
       source_period_start: effectiveStart ?? null,
       source_period_end: effectiveEnd ?? null,
       confirmed_at: now
-    }, now);
+    };
+    await reconcilePeriodSnapshotWindows(transaction, projectionBatch, {
+      replaceOverlappingPeriods: input.replaceOverlappingPeriods === true,
+      confirmedAt: now
+    });
+    const projection = await projectConfirmedContentAnalysisFacts(transaction, projectionBatch, now);
+    await ensureObjectClassificationPlaceholders(transaction, batch.id);
     await transaction.query(`UPDATE content_import_batches SET status='confirmed', storage_stage='raw_confirmed', source_period_start=$1, source_period_end=$2, confirmed_at=$3, confirmed_by=$4, projected_facts=$5 WHERE id=$6`, [effectiveStart ?? null, effectiveEnd ?? null, now, actor, projection.written, batch.id]);
     return batchView((await transaction.query<BatchRow>(`SELECT id, transport, origin_platform, report_type, report_level, source_filename, source_fingerprint, content_fingerprint,
       schema_version, status, storage_stage, source_period_start, source_period_end, detected_period_start, detected_period_end,

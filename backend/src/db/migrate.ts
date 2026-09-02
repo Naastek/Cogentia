@@ -930,6 +930,42 @@ const migrations = [
     summary_json TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
+  `CREATE TABLE IF NOT EXISTS content_object_classifications (
+    id TEXT PRIMARY KEY,
+    object_kind TEXT NOT NULL CHECK (object_kind IN ('material', 'plan')),
+    object_key TEXT NOT NULL CHECK (char_length(object_key) BETWEEN 1 AND 500),
+    product_id TEXT REFERENCES products(product_id),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(object_kind, object_key)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_content_object_classifications_product
+    ON content_object_classifications(product_id)
+    WHERE product_id IS NOT NULL`,
+  `CREATE TABLE IF NOT EXISTS content_object_change_logs (
+    id TEXT PRIMARY KEY,
+    object_kind TEXT NOT NULL CHECK (object_kind IN ('material', 'plan')),
+    object_key TEXT NOT NULL,
+    action TEXT NOT NULL,
+    actor_name TEXT NOT NULL,
+    summary_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_content_object_change_logs_object
+    ON content_object_change_logs(object_kind, object_key, created_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS content_shop_product_maps (
+    id TEXT PRIMARY KEY,
+    shop_product_id TEXT NOT NULL UNIQUE,
+    shop_product_name TEXT,
+    product_id TEXT REFERENCES products(product_id),
+    confirmed_by TEXT,
+    confirmed_at TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_content_shop_product_maps_product
+    ON content_shop_product_maps(product_id)
+    WHERE product_id IS NOT NULL`,
   `CREATE TABLE IF NOT EXISTS sales_refund_lines (
     id TEXT PRIMARY KEY,
     refund_record_id TEXT NOT NULL,
@@ -1320,6 +1356,42 @@ async function ensureAdditiveSchema(db: PostgresExecutor) {
   await db.query('CREATE INDEX IF NOT EXISTS idx_content_analysis_facts_canonical_entity ON content_analysis_facts(canonical_entity_id) WHERE canonical_entity_id IS NOT NULL');
   await db.query('CREATE INDEX IF NOT EXISTS idx_content_canonical_entities_platform_content ON content_canonical_entities(platform, content_id)');
   await db.query('CREATE INDEX IF NOT EXISTS idx_content_canonical_identities_entity ON content_canonical_identities(canonical_entity_id)');
+  await db.query(`CREATE TABLE IF NOT EXISTS content_object_classifications (
+    id TEXT PRIMARY KEY,
+    object_kind TEXT NOT NULL CHECK (object_kind IN ('material', 'plan')),
+    object_key TEXT NOT NULL CHECK (char_length(object_key) BETWEEN 1 AND 500),
+    product_id TEXT REFERENCES products(product_id),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(object_kind, object_key)
+  )`);
+  await db.query(`CREATE INDEX IF NOT EXISTS idx_content_object_classifications_product
+    ON content_object_classifications(product_id)
+    WHERE product_id IS NOT NULL`);
+  await db.query(`CREATE TABLE IF NOT EXISTS content_object_change_logs (
+    id TEXT PRIMARY KEY,
+    object_kind TEXT NOT NULL CHECK (object_kind IN ('material', 'plan')),
+    object_key TEXT NOT NULL,
+    action TEXT NOT NULL,
+    actor_name TEXT NOT NULL,
+    summary_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`);
+  await db.query(`CREATE INDEX IF NOT EXISTS idx_content_object_change_logs_object
+    ON content_object_change_logs(object_kind, object_key, created_at DESC)`);
+  await db.query(`CREATE TABLE IF NOT EXISTS content_shop_product_maps (
+    id TEXT PRIMARY KEY,
+    shop_product_id TEXT NOT NULL UNIQUE,
+    shop_product_name TEXT,
+    product_id TEXT REFERENCES products(product_id),
+    confirmed_by TEXT,
+    confirmed_at TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`);
+  await db.query(`CREATE INDEX IF NOT EXISTS idx_content_shop_product_maps_product
+    ON content_shop_product_maps(product_id)
+    WHERE product_id IS NOT NULL`);
   await db.query(`CREATE TABLE IF NOT EXISTS warehouse_outbound_batch_affected_orders (
     batch_id TEXT NOT NULL REFERENCES warehouse_outbound_import_batches(id),
     platform TEXT NOT NULL,

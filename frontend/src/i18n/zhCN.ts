@@ -47,6 +47,7 @@ export const zhCN = {
     monthCloseWorkspace: '月结校正工作台',
     contentManagement: '内容数据',
     contentOverview: '数据分析',
+    contentProducts: '产品工作台',
     contentVideos: '多维表格',
     contentAccounts: '账号与达人',
     contentImports: '数据导入',

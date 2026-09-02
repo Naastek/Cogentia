@@ -1,7 +1,7 @@
 export const pagePermissionMap = {
-  'content.view': ['content.content-overview', 'content.content-videos', 'content.content-accounts', 'content.content-imports'],
-  'content.manage': ['content.content-videos', 'content.content-accounts'],
-  'content.metrics.field.view': ['content.content-overview', 'content.content-videos'],
+  'content.view': ['content.content-overview', 'content.content-products', 'content.content-videos', 'content.content-accounts', 'content.content-imports'],
+  'content.manage': ['content.content-products', 'content.content-videos', 'content.content-accounts', 'content.content-imports'],
+  'content.metrics.field.view': ['content.content-overview', 'content.content-products', 'content.content-videos'],
   'content.sync.manage': ['content.content-imports'],
   'api.view': ['integration.ai-data-analysis', 'integration.external-api', 'integration.integration-import-templates', 'integration.integration-export-logs'],
   'api.manage': ['integration.ai-data-analysis', 'integration.external-api'],
@@ -100,11 +100,11 @@ export type PermissionMetadata = {
 export const permissionMetadata = {
   'content.view': {
     label: '内容管理查看',
-    description: '查看内容总览、账号、达人、视频多维表、导入覆盖状态和非敏感内容指标。'
+    description: '查看内容总览、产品工作台、账号、达人、视频多维表、导入覆盖状态和非敏感内容指标。'
   },
   'content.manage': {
     label: '内容管理维护',
-    description: '维护视频的单一产品关联、推广场景、数据标签、审核状态和备注。'
+    description: '维护视频、素材和投放计划的单一产品关联，确认店品 ID 到产品中心的映射，以及推广场景、数据标签、审核状态和备注。'
   },
   'content.metrics.field.view': {
     label: '内容投流与支付指标查看',
@@ -471,6 +471,8 @@ export const auditActionPageMappings: readonly AuditActionPageMapping[] = [
   { prefix: '保存平台授权凭证', pageKey: 'integration.integration-connectors', fallbackLabel: '平台连接中心' },
   { prefix: '更新平台人工授权步骤', pageKey: 'integration.integration-connectors', fallbackLabel: '平台连接中心' },
   { prefix: 'content.video.', pageKey: 'content.content-videos', fallbackLabel: '内容管理·视频数据' },
+  { prefix: 'content.object-classification.', pageKey: 'content.content-videos', fallbackLabel: '内容管理·视频数据' },
+  { prefix: 'content.shop-product-map.', pageKey: 'content.content-products', fallbackLabel: '内容管理·产品工作台' },
   { prefix: 'content.account-group.', pageKey: 'content.content-accounts', fallbackLabel: '内容管理·账号与达人' },
   { prefix: 'content.promotion-scene.', pageKey: 'content.content-videos', fallbackLabel: '内容管理·视频数据' },
   { prefix: 'content.label.', pageKey: 'content.content-videos', fallbackLabel: '内容管理·视频数据' },

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { queryOne, queryRows, type PostgresTransaction, type StagingDatabase } from '../db/connection.js';
+import { acquireAdvisoryTransactionLocks, queryOne, queryRows, type PostgresTransaction, type StagingDatabase } from '../db/connection.js';
 
 export const CONTENT_ANALYSIS_MAPPING_VERSION = '2026-09-02.2';
 
@@ -58,7 +58,7 @@ export function contentAnalysisOriginPlatformForReportType(reportType: string) {
 
 export class ContentAnalysisError extends Error {
   readonly publicMessage: string;
-  constructor(public readonly status: number, public readonly code: string, message: string) { super(message); this.publicMessage = message; }
+  constructor(public readonly status: number, public readonly code: string, message: string, public readonly details?: Record<string, unknown>) { super(message); this.publicMessage = message; }
 }
 
 // This catalog is deliberately source-header based.  A header that is not in
@@ -510,10 +510,78 @@ export function validateContentAnalysisImportRows(
   return rejected;
 }
 
-export async function projectConfirmedContentAnalysisFacts(transaction: PostgresTransaction, batch: BatchForProjection, confirmedAt: string) {
+async function loadProjectedAcceptedRows(transaction: PostgresTransaction, batch: BatchForProjection) {
   const rows = await queryRows<RawRow>(transaction, `SELECT id, observation_date, raw_json FROM content_import_rows WHERE batch_id=$1 AND row_status='accepted' ORDER BY row_no`, [batch.id]);
-  const projectedRows = rows.map((row) => ({ row, projected: projectRow(batch, row) }))
+  return rows.map((row) => ({ row, projected: projectRow(batch, row) }))
     .sort((left, right) => left.projected.logicalFactKey.localeCompare(right.projected.logicalFactKey));
+}
+
+/**
+ * Period snapshots encode the window in logical_fact_key.  Confirming 6–8
+ * and then 6–10 would otherwise leave two current facts for the same entity
+ * and double-count overlapping days.  Same-window reimports still supersede
+ * by key; non-overlapping windows may coexist.
+ */
+export async function reconcilePeriodSnapshotWindows(
+  transaction: PostgresTransaction,
+  batch: BatchForProjection,
+  options: { replaceOverlappingPeriods: boolean; confirmedAt: string }
+) {
+  const profile = profileFor(batch.report_type);
+  if (profile?.grain !== 'period_snapshot') return;
+  const periodStart = batch.source_period_start;
+  const periodEnd = batch.source_period_end;
+  if (!periodStart || !periodEnd) return;
+  const projectedRows = await loadProjectedAcceptedRows(transaction, batch);
+  const entityKeys = Array.from(new Set(projectedRows.map((item) => item.projected.entityKey).filter(Boolean)));
+  if (entityKeys.length === 0) return;
+  await acquireAdvisoryTransactionLocks(transaction, entityKeys.map((entityKey) => `content-period-window:${batch.report_type}:${entityKey}`));
+  const overlapping = await queryRows<{ id: string; entity_key: string; period_start: string | null; period_end: string | null }>(transaction, `SELECT f.id, f.entity_key, f.period_start, f.period_end
+    FROM content_analysis_facts f
+    WHERE f.report_type=$1
+      AND f.entity_key = ANY($2::text[])
+      AND ${confirmedCurrentFactPredicate('f')}
+      AND NOT (COALESCE(f.period_start,'')=$3 AND COALESCE(f.period_end,'')=$4)
+      AND COALESCE(f.period_start,'')<=$4
+      AND COALESCE(f.period_end,'')>=$3`, [batch.report_type, entityKeys, periodStart, periodEnd]);
+  if (overlapping.length === 0) return;
+  if (!options.replaceOverlappingPeriods) {
+    const sampleEntityKeys = Array.from(new Set(overlapping.map((row) => row.entity_key))).slice(0, 8);
+    const existingWindows = Array.from(new Set(overlapping.map((row) => `${row.period_start ?? ''}..${row.period_end ?? ''}`))).slice(0, 8);
+    throw new ContentAnalysisError(
+      409,
+      'CONTENT_IMPORT_PERIOD_OVERLAP',
+      '该统计周期与已确认的当前事实重叠。同时保留两份窗口会把同一实体重复计算；请改为不重叠的区间，或确认替换重叠窗口。',
+      {
+        overlappingCount: overlapping.length,
+        sampleEntityKeys,
+        existingWindows,
+        incomingPeriod: { start: periodStart, end: periodEnd }
+      }
+    );
+  }
+  await transaction.query(
+    `UPDATE content_analysis_facts SET is_current=false, superseded_at=$1 WHERE id = ANY($2::text[]) AND is_current=true`,
+    [options.confirmedAt, overlapping.map((row) => row.id)]
+  );
+}
+
+export async function ensureObjectClassificationPlaceholders(transaction: PostgresTransaction, batchId: string) {
+  const rows = await queryRows<{ entity_kind: string; entity_key: string }>(transaction, `SELECT DISTINCT entity_kind, entity_key
+    FROM content_analysis_facts
+    WHERE batch_id=$1 AND entity_kind IN ('material','plan') AND char_length(entity_key) BETWEEN 1 AND 500`, [batchId]);
+  for (const row of rows) {
+    await transaction.query(
+      `INSERT INTO content_object_classifications (id, object_kind, object_key, product_id)
+       VALUES ($1,$2,$3,NULL)
+       ON CONFLICT (object_kind, object_key) DO NOTHING`,
+      [`COC-${randomUUID()}`, row.entity_kind, row.entity_key]
+    );
+  }
+}
+
+export async function projectConfirmedContentAnalysisFacts(transaction: PostgresTransaction, batch: BatchForProjection, confirmedAt: string) {
+  const projectedRows = await loadProjectedAcceptedRows(transaction, batch);
   for (let index = 1; index < projectedRows.length; index += 1) {
     if (projectedRows[index - 1]!.projected.logicalFactKey === projectedRows[index]!.projected.logicalFactKey) {
       throw new ContentAnalysisError(422, 'CONTENT_ANALYSIS_LOGICAL_FACT_DUPLICATE', '同一批次包含相同实体和统计周期的重复事实；请在确认前合并或更正重复行。');
@@ -541,13 +609,14 @@ export async function projectConfirmedContentAnalysisFacts(transaction: Postgres
     ]);
     written += 1;
   }
-  return { written, rowsRead: rows.length };
+  return { written, rowsRead: projectedRows.length };
 }
 
 type AnalysisFactRow = {
   id: string; batch_id: string; source_key: string; origin_platform: string; report_type: string; report_level: string | null; fact_grain: string;
   period_start: string | null; period_end: string | null; observation_date: string | null; entity_kind: string; entity_key: string; entity_name: string | null;
   canonical_entity_id: string | null; canonical_platform: string | null; canonical_content_id: string | null; canonical_display_name: string | null;
+  classification_product_id: string | null; classification_product_name: string | null;
   dimensions_json: unknown; metrics_json: unknown; attributes_json: unknown; mapping_version: string; confirmed_at: string; coverage_status: string;
 };
 function plainRecord(record: Record<string, unknown>, canViewMetrics: boolean) {
@@ -567,11 +636,13 @@ function plainAttributes(record: Record<string, unknown>, canViewMetrics: boolea
   }));
 }
 function mapFact(row: AnalysisFactRow, canViewMetrics: boolean) {
+  const classifiable = row.entity_kind === 'material' || row.entity_kind === 'plan';
   return {
     id: row.id, batchId: row.batch_id, source: row.source_key, sourceSystem: sourceSystemForReportType(row.report_type), originPlatform: row.origin_platform, reportType: row.report_type, reportLevel: row.report_level,
     grain: row.fact_grain, date: row.observation_date, period: { start: row.period_start, end: row.period_end }, periodStart: row.period_start, periodEnd: row.period_end, observationDate: row.observation_date,
     entity: { kind: row.entity_kind, key: row.entity_key, name: row.entity_name },
     canonicalContent: row.canonical_entity_id ? { id: row.canonical_entity_id, platform: row.canonical_platform, contentId: row.canonical_content_id, displayName: row.canonical_display_name } : null,
+    classification: classifiable ? { productId: row.classification_product_id ?? null, productName: row.classification_product_name ?? null } : null,
     dimensions: jsonValue(row.dimensions_json),
     metrics: plainRecord(jsonValue(row.metrics_json), canViewMetrics), attributes: plainAttributes(jsonValue(row.attributes_json), canViewMetrics),
     mappingVersion: row.mapping_version, confirmedAt: row.confirmed_at, coverage: row.coverage_status
@@ -596,7 +667,7 @@ function isCalendarDate(value: string) {
   const date = new Date(Date.UTC(year, month - 1, day));
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
-function analysisQueryText(input: Record<string, unknown>, key: 'reportType' | 'metricKey' | 'groupBy' | 'entity' | 'contentId' | 'dateFrom' | 'dateTo') {
+function analysisQueryText(input: Record<string, unknown>, key: 'reportType' | 'metricKey' | 'groupBy' | 'entity' | 'contentId' | 'dateFrom' | 'dateTo' | 'productId' | 'productStatus') {
   const value = input[key];
   if (value == null) return '';
   if (typeof value !== 'string') throw new ContentAnalysisError(422, 'CONTENT_ANALYSIS_QUERY_INVALID', `${key} 只能提供一个字符串值。`);
@@ -609,7 +680,12 @@ function analysisFilters(input: Record<string, unknown>) {
   const contentId = analysisQueryText(input, 'contentId');
   const dateFrom = analysisQueryText(input, 'dateFrom'); const dateTo = analysisQueryText(input, 'dateTo');
   if ((dateFrom && !isCalendarDate(dateFrom)) || (dateTo && !isCalendarDate(dateTo)) || (dateFrom && dateTo && dateFrom > dateTo)) throw new ContentAnalysisError(422, 'CONTENT_ANALYSIS_DATE_INVALID', '日期筛选必须为有效 YYYY-MM-DD 且开始不晚于结束。');
-  return { reportType, entity, contentId, dateFrom, dateTo };
+  const productId = analysisQueryText(input, 'productId');
+  if (productId.length > 120) throw new ContentAnalysisError(422, 'CONTENT_ANALYSIS_PRODUCT_INVALID', 'productId 无效。');
+  const productStatus = analysisQueryText(input, 'productStatus') || 'all';
+  if (!['all', 'linked', 'unlinked'].includes(productStatus)) throw new ContentAnalysisError(422, 'CONTENT_ANALYSIS_PRODUCT_STATUS_INVALID', 'productStatus 只能是 linked、unlinked 或 all。');
+  if (productId && productStatus === 'unlinked') throw new ContentAnalysisError(422, 'CONTENT_ANALYSIS_PRODUCT_FILTER_CONFLICT', '已选择产品时不能再筛选“仅待关联”。');
+  return { reportType, entity, contentId, dateFrom, dateTo, productId, productStatus };
 }
 function factWhere(input: Record<string, unknown>, values: unknown[]) {
   const filters = analysisFilters(input); const clauses = [confirmedCurrentFactPredicate()];
@@ -618,8 +694,13 @@ function factWhere(input: Record<string, unknown>, values: unknown[]) {
   if (filters.contentId) { values.push(filters.contentId); clauses.push(`EXISTS (SELECT 1 FROM content_canonical_entities ce WHERE ce.id=f.canonical_entity_id AND ce.platform='douyin' AND ce.content_id=$${values.length})`); }
   if (filters.dateFrom) { values.push(filters.dateFrom); clauses.push(`COALESCE(f.observation_date,f.period_end) >= $${values.length}`); }
   if (filters.dateTo) { values.push(filters.dateTo); clauses.push(`COALESCE(f.observation_date,f.period_start) <= $${values.length}`); }
+  if (filters.productId) { values.push(filters.productId); clauses.push(`oc.product_id=$${values.length}`); }
+  if (filters.productStatus === 'linked') clauses.push('oc.product_id IS NOT NULL');
+  if (filters.productStatus === 'unlinked') clauses.push('oc.product_id IS NULL');
   return { clauses: clauses.join(' AND '), filters };
 }
+const classificationJoin = `LEFT JOIN content_object_classifications oc ON oc.object_kind=f.entity_kind AND oc.object_key=f.entity_key
+    LEFT JOIN products classification_product ON classification_product.product_id=oc.product_id`;
 
 /**
  * Analysis facts are only consumable after their owning import record has
@@ -638,15 +719,17 @@ export async function listContentAnalysisFacts(database: StagingDatabase, input:
   // Keep the wire contract explicit even if a non-TypeScript caller omits the
   // capability argument: undefined must mean masked, never an omitted flag.
   const canViewSensitiveMetrics = canViewMetrics === true;
-  assertKnownAnalysisKeys(input, ['reportType', 'entity', 'contentId', 'dateFrom', 'dateTo', 'page', 'pageSize', 'dataRevision']);
+  assertKnownAnalysisKeys(input, ['reportType', 'entity', 'contentId', 'dateFrom', 'dateTo', 'productId', 'productStatus', 'page', 'pageSize', 'dataRevision']);
   const values: unknown[] = []; const { clauses } = factWhere(input, values);
   const page = Math.min(10000, pageInput(input.page, 1)); const pageSize = Math.min(100, pageInput(input.pageSize, 50));
-  const count = await queryOne<{ count: string }>(database, `SELECT COUNT(*)::text AS count FROM content_analysis_facts f WHERE ${clauses}`, values);
+  const count = await queryOne<{ count: string }>(database, `SELECT COUNT(*)::text AS count FROM content_analysis_facts f ${classificationJoin} WHERE ${clauses}`, values);
   values.push(pageSize, (page - 1) * pageSize);
   const rows = await queryRows<AnalysisFactRow>(database, `SELECT f.id,f.batch_id,f.source_key,f.origin_platform,f.report_type,f.report_level,f.fact_grain,f.period_start,f.period_end,f.observation_date,f.entity_kind,f.entity_key,f.entity_name,
     f.canonical_entity_id,ce.platform AS canonical_platform,ce.content_id AS canonical_content_id,ce.display_name AS canonical_display_name,
+    oc.product_id AS classification_product_id, classification_product.product_name AS classification_product_name,
     f.dimensions_json,f.metrics_json,f.attributes_json,f.mapping_version,f.confirmed_at,f.coverage_status
     FROM content_analysis_facts f LEFT JOIN content_canonical_entities ce ON ce.id=f.canonical_entity_id
+    ${classificationJoin}
     WHERE ${clauses} ORDER BY COALESCE(f.observation_date,f.period_end,f.confirmed_at) DESC, f.entity_key ASC LIMIT $${values.length - 1} OFFSET $${values.length}`, values);
   return { rows: rows.map((row) => mapFact(row, canViewSensitiveMetrics)), page, pageSize, total: Number(count?.count ?? 0), canViewSensitiveMetrics };
 }
@@ -817,7 +900,7 @@ export async function getContentAnalysisCatalog(database: StagingDatabase) {
 }
 
 export async function getContentAnalysisSummary(database: StagingDatabase, input: Record<string, unknown>, canViewMetrics: boolean) {
-  assertKnownAnalysisKeys(input, ['reportType', 'metricKey', 'groupBy', 'entity', 'contentId', 'dateFrom', 'dateTo', 'page', 'pageSize', 'dataRevision']);
+  assertKnownAnalysisKeys(input, ['reportType', 'metricKey', 'groupBy', 'entity', 'contentId', 'dateFrom', 'dateTo', 'productId', 'productStatus', 'page', 'pageSize', 'dataRevision']);
   const reportType = analysisQueryText(input, 'reportType'); const metricKey = analysisQueryText(input, 'metricKey');
   if (!reportType || !profileFor(reportType)) throw new ContentAnalysisError(422, 'CONTENT_ANALYSIS_REPORT_TYPE_REQUIRED', 'summary 必须指定受支持的 reportType。');
   const metric = contentAnalysisMetricCatalog.find((candidate) => candidate.key === metricKey);
@@ -836,19 +919,20 @@ export async function getContentAnalysisSummary(database: StagingDatabase, input
   // aggregate path's intentionally small grouped result.
   const page = Math.min(10000, pageInput(input.page, 1));
   const pageSize = Math.min(100, pageInput(input.pageSize, 100));
-  const base = await queryOne<{ rows: string; entities: string; latest: string | null; total: string | null }>(database, `SELECT COUNT(*)::text AS rows, COUNT(DISTINCT f.entity_key)::text AS entities, MAX(f.confirmed_at) AS latest, ${canAggregate ? `SUM(${metricSql})::text` : 'NULL::text'} AS total FROM content_analysis_facts f WHERE ${clauses} AND f.metrics_json ? $${values.length}`, values);
+  const factFrom = `FROM content_analysis_facts f ${classificationJoin}`;
+  const base = await queryOne<{ rows: string; entities: string; latest: string | null; total: string | null }>(database, `SELECT COUNT(*)::text AS rows, COUNT(DISTINCT f.entity_key)::text AS entities, MAX(f.confirmed_at) AS latest, ${canAggregate ? `SUM(${metricSql})::text` : 'NULL::text'} AS total ${factFrom} WHERE ${clauses} AND f.metrics_json ? $${values.length}`, values);
   const observationTotal = canAggregate ? 0 : Number((await queryOne<{ total: string }>(database,
-    `SELECT COUNT(*)::text AS total FROM content_analysis_facts f WHERE ${clauses} AND f.metrics_json ? $${values.length}`,
+    `SELECT COUNT(*)::text AS total ${factFrom} WHERE ${clauses} AND f.metrics_json ? $${values.length}`,
     values))?.total ?? 0);
   const observationValues = canAggregate ? values : [...values, pageSize, (page - 1) * pageSize];
   const observationLimit = `$${observationValues.length - 1}`;
   const observationOffset = `$${observationValues.length}`;
   const series = canAggregate
     ? (await queryRows<{ key: string; label: string; total: string }>(database, groupBy === 'date'
-      ? `SELECT f.observation_date AS key, f.observation_date AS label, SUM(${metricSql})::text AS total FROM content_analysis_facts f WHERE ${clauses} AND f.metrics_json ? $${values.length} AND f.observation_date IS NOT NULL GROUP BY f.observation_date ORDER BY f.observation_date`
-      : `SELECT f.entity_key AS key, COALESCE(f.entity_name,f.entity_key) AS label, SUM(${metricSql})::text AS total FROM content_analysis_facts f WHERE ${clauses} AND f.metrics_json ? $${values.length} GROUP BY f.entity_key,f.entity_name ORDER BY f.entity_key`, values))
+      ? `SELECT f.observation_date AS key, f.observation_date AS label, SUM(${metricSql})::text AS total ${factFrom} WHERE ${clauses} AND f.metrics_json ? $${values.length} AND f.observation_date IS NOT NULL GROUP BY f.observation_date ORDER BY f.observation_date`
+      : `SELECT f.entity_key AS key, COALESCE(f.entity_name,f.entity_key) AS label, SUM(${metricSql})::text AS total ${factFrom} WHERE ${clauses} AND f.metrics_json ? $${values.length} GROUP BY f.entity_key,f.entity_name ORDER BY f.entity_key`, values))
       .map((row) => ({ key: row.key, label: row.label, value: canViewMetrics || !metric.sensitive ? Number(row.total) : null }))
-    : (await queryRows<{ key: string; label: string; value: string }>(database, `SELECT f.id AS key, CONCAT(COALESCE(f.entity_name,f.entity_key), ' · ', COALESCE(f.observation_date, f.period_start || ' 至 ' || f.period_end, '作品快照')) AS label, ${metricSql}::text AS value FROM content_analysis_facts f WHERE ${clauses} AND f.metrics_json ? $${values.length} ORDER BY COALESCE(f.observation_date,f.period_end,f.confirmed_at), f.entity_key LIMIT ${observationLimit} OFFSET ${observationOffset}`, observationValues))
+    : (await queryRows<{ key: string; label: string; value: string }>(database, `SELECT f.id AS key, CONCAT(COALESCE(f.entity_name,f.entity_key), ' · ', COALESCE(f.observation_date, f.period_start || ' 至 ' || f.period_end, '作品快照')) AS label, ${metricSql}::text AS value ${factFrom} WHERE ${clauses} AND f.metrics_json ? $${values.length} ORDER BY COALESCE(f.observation_date,f.period_end,f.confirmed_at), f.entity_key LIMIT ${observationLimit} OFFSET ${observationOffset}`, observationValues))
       .map((row) => ({ key: row.key, label: row.label, value: canViewMetrics || !metric.sensitive ? Number(row.value) : null }));
   const warnings = [
     aggregation !== 'sum' ? `指标“${metric.label}”的聚合方式为 ${aggregation}，多行结果不可相加。` : null,
@@ -856,7 +940,7 @@ export async function getContentAnalysisSummary(database: StagingDatabase, input
     '跨 reportType 默认不汇总；本结果仅包含指定报表类型。'
   ].filter((value): value is string => Boolean(value));
   return {
-    selection: { reportType, metricKey: metric.key, groupBy, mappingVersion: CONTENT_ANALYSIS_MAPPING_VERSION, dateFrom: filters.dateFrom || null, dateTo: filters.dateTo || null }, metric: { key: metric.key, label: metric.label, unit: metric.unit, aggregation, sensitive: metric.sensitive },
+    selection: { reportType, metricKey: metric.key, groupBy, mappingVersion: CONTENT_ANALYSIS_MAPPING_VERSION, dateFrom: filters.dateFrom || null, dateTo: filters.dateTo || null, productId: filters.productId || null, productStatus: filters.productStatus }, metric: { key: metric.key, label: metric.label, unit: metric.unit, aggregation, sensitive: metric.sensitive },
     coverage: { status: 'observed_only', factRows: Number(base?.rows ?? 0), latestConfirmedAt: base?.latest ?? null },
     totals: { value: canViewMetrics || !metric.sensitive ? (canAggregate && base?.total != null ? Number(base.total) : null) : null, entityCount: Number(base?.entities ?? 0) },
     series,

@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NotificationProvider, resetAcknowledgementsForTests, resetNotificationsForTests } from '@ds';
 import { clearApiGetCache, configureApiClient } from '../../api/client';
 import { routeDefinitions } from '../../app/routes';
 import { setRuntimePermissions } from '../../lib/permission';
@@ -23,13 +24,16 @@ describe('导入事实默认报表选择', () => {
 });
 
 function installImportedFactTableFetch(canViewSensitiveMetrics: boolean) {
-  globalThis.fetch = vi.fn(async (input) => {
+  globalThis.fetch = vi.fn(async (input, init) => {
     const path = new URL(String(input)).pathname;
     if (path.endsWith('/content/analysis/catalog')) return jsonResponse({ mappingVersion: 'map-v1', reportTypes: [{ reportType: 'ad_material_daily', label: '素材日报', originPlatform: '巨量引擎／千川', grain: 'daily', entityKind: 'material', dimensions: [{ key: 'publish_time', label: '发布时间' }, { key: 'material_created_at', label: '素材创建时间' }], metrics: [{ key: 'views', label: '播放量', unit: 'count', aggregation: 'sum', sensitive: false }, { key: 'spend', label: '保密消耗', unit: 'cents', aggregation: 'sum', sensitive: true }], factCount: 1, latestConfirmedAt: '2026-09-01T09:00:00.000Z' }] });
-    if (path.endsWith('/content/analysis/facts')) return jsonResponse({ rows: [{ id: 'CF-1', source: 'manual', reportType: 'ad_material_daily', grain: 'daily', date: '2026-08-31', period: { start: null, end: null }, entity: { materialName: '本地验收素材' }, dimensions: { publish_time: '2026-08-30 12:00:00', material_created_at: '2026-08-29 09:00:00' }, metrics: { views: 123, spend: 12345 }, attributes: { 素材名称: '本地验收素材' }, mappingVersion: 'map-v1' }], total: 1, canViewSensitiveMetrics });
+    if (path.endsWith('/content/analysis/facts')) return jsonResponse({ rows: [{ id: 'CF-1', source: 'manual', reportType: 'ad_material_daily', grain: 'daily', date: '2026-08-31', period: { start: null, end: null }, entity: { kind: 'material', key: 'materialid=MAT-1', name: '本地验收素材' }, classification: { productId: null, productName: null }, dimensions: { publish_time: '2026-08-30 12:00:00', material_created_at: '2026-08-29 09:00:00' }, metrics: { views: 123, spend: 12345 }, attributes: { 素材名称: '本地验收素材' }, mappingVersion: 'map-v1' }], total: 1, canViewSensitiveMetrics });
     if (path.endsWith('/content/dashboard')) return jsonResponse({ summary: {}, trend: [], groupRows: [], freshness: {}, coverage: {} });
     if (path.endsWith('/content/videos')) return jsonResponse([]);
-    if (path.endsWith('/content/filter-options')) return jsonResponse({});
+    if (path.endsWith('/content/filter-options')) return jsonResponse({ products: [{ id: 'P-1', name: '本地验收花生酱' }] });
+    if (path.endsWith('/content/object-classifications') && init?.method === 'PATCH') {
+      return jsonResponse({ objectKind: 'material', objectKey: 'materialid=MAT-1', productId: 'P-1', productName: '本地验收花生酱' });
+    }
     return jsonResponse({ rows: [] });
   }) as typeof fetch;
 }
@@ -51,6 +55,33 @@ describe('导入事实多维表格', () => {
     const table = screen.getByRole('table');
     expect(within(table).getByText('2026-08-30 12:00:00')).toBeInTheDocument();
     expect(within(table).getByText('2026-08-29 09:00:00')).toBeInTheDocument();
+  });
+
+  it('shows a read-only product column and requests unlinked facts when that filter is selected', async () => {
+    installImportedFactTableFetch(false);
+    const route = routeDefinitions.find((item) => item.id === 'content-videos');
+    if (!route) throw new Error('content-videos route is missing');
+    render(<ContentManagementPage route={route} />);
+    expect(await screen.findByRole('columnheader', { name: /产品中心产品/ })).toBeInTheDocument();
+    expect(within(screen.getByRole('table')).getByText('待关联')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('combobox', { name: '关联状态筛选' }));
+    fireEvent.click(await screen.findByRole('option', { name: '仅待关联' }));
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith(expect.stringContaining('productStatus=unlinked'), expect.anything()));
+  });
+
+  it('lets content.manage save a product-center label from the source-fact table', async () => {
+    installImportedFactTableFetch(false);
+    setRuntimePermissions(['content.view', 'content.manage']);
+    const route = routeDefinitions.find((item) => item.id === 'content-videos');
+    if (!route) throw new Error('content-videos route is missing');
+    render(<ContentManagementPage route={route} />);
+    const productSelect = await screen.findByRole('combobox', { name: '关联产品' });
+    fireEvent.click(productSelect);
+    fireEvent.click(await screen.findByRole('option', { name: '本地验收花生酱' }));
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('http://content.test/api/content/object-classifications', expect.objectContaining({
+      method: 'PATCH',
+      body: JSON.stringify({ objectKind: 'material', objectKey: 'materialid=MAT-1', productId: 'P-1' })
+    })));
   });
 
   it('masks sensitive fact values unless the facts response grants access', async () => {
@@ -126,7 +157,15 @@ function installImportFetch({ summary = {}, checked = importBatch(), afterConfir
 
 describe('ContentManagementPage manual imports', () => {
   beforeEach(() => { clearApiGetCache(); configureApiClient({ baseUrl: 'http://content.test/api' }); });
-  afterEach(() => { globalThis.fetch = originalFetch; setRuntimePermissions([]); clearApiGetCache(); });
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    setRuntimePermissions([]);
+    clearApiGetCache();
+    act(() => {
+      resetNotificationsForTests();
+      resetAcknowledgementsForTests();
+    });
+  });
 
   it('shows an empty confirmed coverage state without inventing an imported date', async () => {
     installImportFetch(); setRuntimePermissions(['content.view', 'content.sync.manage']); renderImports();
@@ -277,6 +316,39 @@ describe('ContentManagementPage manual imports', () => {
     expect(screen.queryByRole('dialog', { name: '处理未接受的行' })).not.toBeInTheDocument();
   });
 
+  it('asks before replacing overlapping period windows instead of silently double-counting', async () => {
+    let confirmCalls = 0;
+    globalThis.fetch = vi.fn(async (input, init) => {
+      const path = new URL(String(input)).pathname;
+      if (path.endsWith('/content/imports/summary')) return jsonResponse({});
+      if (path.endsWith('/content/imports')) return jsonResponse({ rows: [] });
+      if (path.endsWith('/content/imports/check-file') && init?.method === 'POST') {
+        return jsonResponse(importBatch({ id: 'IMPORT-PERIOD', requiresPeriodConfirmation: false, reportType: 'self_commerce_video_period', reportTypeLabel: '自营带货视频' }));
+      }
+      if (/\/content\/imports\/[^/]+\/confirm$/.test(path) && init?.method === 'POST') {
+        confirmCalls += 1;
+        const body = JSON.parse(String(init.body ?? '{}')) as { replaceOverlappingPeriods?: boolean };
+        if (confirmCalls === 1) {
+          expect(body.replaceOverlappingPeriods).toBeUndefined();
+          return new Response(JSON.stringify({ error: { code: 'CONTENT_IMPORT_PERIOD_OVERLAP', message: '该统计周期与已确认的当前事实重叠。同时保留两份窗口会把同一实体重复计算；请改为不重叠的区间，或确认替换重叠窗口。' } }), { status: 409, headers: { 'content-type': 'application/json' } });
+        }
+        expect(body.replaceOverlappingPeriods).toBe(true);
+        return jsonResponse({ ...importBatch({ id: 'IMPORT-PERIOD' }), status: 'confirmed', storageStage: 'raw_confirmed', confirmedAt: '2026-09-01T03:00:00.000Z' });
+      }
+      return jsonResponse([]);
+    }) as typeof fetch;
+    setRuntimePermissions(['content.view', 'content.sync.manage']);
+    render(<NotificationProvider><ContentManagementPage route={routeDefinitions.find((item) => item.id === 'content-imports')!} /></NotificationProvider>);
+    await screen.findByRole('heading', { name: '手工样表导入' });
+    fireEvent.change(screen.getByLabelText('选择导入文件'), { target: { files: [new File(['x'], '自营视频-6至10月.xlsx')] } });
+    expect(await screen.findByRole('alertdialog', { name: '周期窗口会重复计算' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '替换重叠窗口并导入' }));
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('http://content.test/api/content/imports/IMPORT-PERIOD/confirm', expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ replaceOverlappingPeriods: true })
+    })));
+  });
+
   it('fails closed for an unknown workbook without asking the operator to guess a template', async () => {
     globalThis.fetch = vi.fn(async (input) => {
       const url = new URL(String(input));
@@ -338,7 +410,7 @@ describe('ContentManagementPage data workspace', () => {
     renderContentRoute('content-overview');
 
     expect(await screen.findByRole('heading', { name: '内容数据工作台' })).toBeInTheDocument();
-    for (const tab of ['数据分析', '多维表格', '账号与达人', '数据导入']) expect(screen.getByRole('tab', { name: tab })).toBeInTheDocument();
+    for (const tab of ['数据分析', '产品工作台', '多维表格', '账号与达人', '数据导入']) expect(screen.getByRole('tab', { name: tab })).toBeInTheDocument();
     expect(screen.getByText('支持按内容发布时间范围和各业务维度组合筛选。')).toBeInTheDocument();
     expect(screen.getByText('展示所选发布时间范围内内容的播放量变化趋势。')).toBeInTheDocument();
     expect(screen.getByText('导入包含日期的内容数据后，将在此展示变化趋势。')).toBeInTheDocument();
@@ -378,5 +450,82 @@ describe('ContentManagementPage data workspace', () => {
     expect(screen.getByRole('heading', { name: '来源事实明细' })).toBeInTheDocument();
     expect(container.querySelectorAll('table')).toHaveLength(1);
     expect(screen.queryByText('已完成身份关联的视频主表')).not.toBeInTheDocument();
+  });
+});
+
+function installProductWorkbenchFetch() {
+  globalThis.fetch = vi.fn(async (input, init) => {
+    const url = new URL(String(input));
+    const path = url.pathname;
+    if (path.endsWith('/content/product-workbench')) {
+      const selected = url.searchParams.get('productId') === 'P-1';
+      return jsonResponse({
+        product: selected ? { productId: 'P-1', productCode: 'P-1', productName: '山药米饮店品' } : null,
+        products: [{ productId: 'P-1', productCode: 'P-1', productName: '山药米饮店品' }],
+        panes: {
+          videos: { total: selected ? 1 : 0, rows: selected ? [{ id: 'CV-LINKED', title: '已绑定产品视频', ownershipType: 'self_operated' }] : [] },
+          materials: { total: selected ? 1 : 0, rows: selected ? [{ objectKind: 'material', objectKey: 'materialid=WB-MAT', entityName: '工作台素材', lastObservedOn: '2026-08-01', originPlatform: '巨量引擎', factCount: 1 }] : [] },
+          plans: { total: 0, rows: [] }
+        },
+        queue: {
+          videos: { total: 1, rows: [{ id: 'CV-UNLINKED', title: '待关联店品视频', ownershipType: 'self_operated', shopProductId: 'SHOP-SAME-NAME', shopProductName: '山药米饮店品', suggestedProductId: 'P-1', suggestedProductName: '山药米饮店品' }] },
+          materials: { total: 0, rows: [] },
+          plans: { total: 1, rows: [{ objectKind: 'plan', objectKey: 'planid=WB-PLAN', entityName: '工作台计划', lastObservedOn: '2026-08-01', factCount: 1 }] }
+        },
+        shopProducts: { total: 1, rows: [{ shopProductId: 'SHOP-SAME-NAME', shopProductName: '山药米饮店品', status: 'unmapped', productId: null, unlinkedVideoCount: 1, factCount: 1 }] }
+      });
+    }
+    if (path.endsWith('/content/shop-product-maps') && init?.method === 'PATCH') {
+      return jsonResponse({ shopProductId: 'SHOP-SAME-NAME', productId: 'P-1', productName: '山药米饮店品', status: 'confirmed' });
+    }
+    if (path.includes('/content/videos/') && init?.method === 'PATCH') {
+      return jsonResponse({ id: 'CV-UNLINKED', title: '待关联店品视频', productId: 'P-1' });
+    }
+    if (path.includes('/content/videos/')) return jsonResponse({ id: 'CV-UNLINKED', title: '待关联店品视频', productId: 'P-1', metrics: {} });
+    if (path.endsWith('/content/object-classifications') && init?.method === 'PATCH') {
+      return jsonResponse({ objectKind: 'plan', objectKey: 'planid=WB-PLAN', productId: 'P-1', productName: '山药米饮店品' });
+    }
+    return jsonResponse([]);
+  }) as typeof fetch;
+}
+
+describe('ContentManagementPage product workbench', () => {
+  beforeEach(() => { clearApiGetCache(); configureApiClient({ baseUrl: 'http://content.test/api' }); installProductWorkbenchFetch(); setRuntimePermissions(['content.view', 'content.manage']); });
+  afterEach(() => { globalThis.fetch = originalFetch; setRuntimePermissions([]); clearApiGetCache(); });
+
+  it('shows three separate panes after a product is selected and does not invent a combined total', async () => {
+    renderContentRoute('content-products');
+    expect(await screen.findByRole('heading', { name: '产品工作台' })).toBeInTheDocument();
+    expect(screen.getByText('三区各自计数，不会跨表加总')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('combobox', { name: '产品中心产品' }));
+    fireEvent.click(await screen.findByRole('option', { name: '山药米饮店品' }));
+    expect(await screen.findByRole('heading', { name: '视频（1）' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '素材（1）' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '计划（0）' })).toBeInTheDocument();
+    expect(screen.getByText('已绑定产品视频')).toBeInTheDocument();
+    expect(screen.getByText('工作台素材')).toBeInTheDocument();
+    expect(screen.queryByText('合计 2')).not.toBeInTheDocument();
+    expect(screen.getByText('待关联队列')).toBeInTheDocument();
+    expect(screen.getByText('工作台计划')).toBeInTheDocument();
+    expect(screen.getAllByText('SHOP-SAME-NAME').length).toBeGreaterThan(1);
+  });
+
+  it('confirms a same-name shop product only after an explicit map save, then applies the video suggestion separately', async () => {
+    renderContentRoute('content-products');
+    expect(await screen.findByRole('combobox', { name: '店品 SHOP-SAME-NAME 映射产品' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('combobox', { name: '店品 SHOP-SAME-NAME 映射产品' }));
+    fireEvent.click(await screen.findByRole('option', { name: '山药米饮店品' }));
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('http://content.test/api/content/shop-product-maps', expect.objectContaining({ method: 'PATCH' })));
+    fireEvent.click(await screen.findByRole('button', { name: '应用建议 · 山药米饮店品' }));
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('http://content.test/api/content/videos/CV-UNLINKED', expect.objectContaining({ method: 'PATCH' })));
+  });
+
+  it('keeps shop-product mapping read-only without content.manage', async () => {
+    setRuntimePermissions(['content.view']);
+    renderContentRoute('content-products');
+    expect(await screen.findByRole('heading', { name: '店品 ID 建议映射' })).toBeInTheDocument();
+    expect(screen.getAllByText('SHOP-SAME-NAME').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('combobox', { name: '店品 SHOP-SAME-NAME 映射产品' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /应用建议/ })).not.toBeInTheDocument();
   });
 });
