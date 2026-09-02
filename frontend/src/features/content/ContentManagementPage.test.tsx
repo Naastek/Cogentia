@@ -70,11 +70,45 @@ describe('导入事实多维表格', () => {
     expect(await screen.findByRole('columnheader', { name: /保密消耗/ })).toBeInTheDocument();
     expect(within(screen.getByRole('table')).getByText('¥123')).toBeInTheDocument();
   });
+
+  it('loads the next source-fact page from the server and resets to page one when the report changes', async () => {
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/content/analysis/catalog')) return jsonResponse({ mappingVersion: 'map-v1', reportTypes: [
+        { reportType: 'ad_material_daily', label: '素材日报', originPlatform: '巨量引擎／千川', grain: 'daily', entityKind: 'material', dimensions: [], metrics: [{ key: 'views', label: '播放量', unit: 'count', aggregation: 'sum', sensitive: false }], factCount: 101, latestConfirmedAt: null },
+        { reportType: 'natural_works', label: '作品明细', originPlatform: '抖音电商罗盘', grain: 'work_snapshot', entityKind: 'work', dimensions: [], metrics: [{ key: 'views', label: '播放量', unit: 'count', aggregation: 'sum', sensitive: false }], factCount: 1, latestConfirmedAt: null }
+      ] });
+      if (url.pathname.endsWith('/content/analysis/facts')) {
+        const page = Number(url.searchParams.get('page') ?? '1');
+        const reportType = url.searchParams.get('reportType');
+        return jsonResponse({ rows: [], page, pageSize: 100, total: reportType === 'ad_material_daily' ? 101 : 1, canViewSensitiveMetrics: true });
+      }
+      if (url.pathname.endsWith('/content/entities')) return jsonResponse({ rows: [], total: 0, page: 1, pageSize: 50, fieldDefinitions: [], unmatchedFactCount: 0, canViewSensitiveMetrics: true });
+      if (url.pathname.endsWith('/content/dashboard')) return jsonResponse({ summary: {}, trend: [], groupRows: [], freshness: {}, coverage: {} });
+      if (url.pathname.endsWith('/content/videos')) return jsonResponse({ rows: [], total: 0 });
+      if (url.pathname.endsWith('/content/filter-options')) return jsonResponse({});
+      return jsonResponse({ rows: [] });
+    }) as typeof fetch;
+    const route = routeDefinitions.find((item) => item.id === 'content-videos');
+    if (!route) throw new Error('content-videos route is missing');
+    const { container } = render(<ContentManagementPage route={route} />);
+
+    await waitFor(() => expect(container.querySelector('.content-import-facts')).toHaveTextContent('来源事实：当前第 1 / 2 页，共 101 条；每页最多 100 条'));
+    const factsSection = container.querySelector('.content-import-facts');
+    if (!factsSection) throw new Error('source facts table is missing');
+    fireEvent.click(within(factsSection as HTMLElement).getByRole('button', { name: '下一页' }));
+    await waitFor(() => expect(container.querySelector('.content-import-facts')).toHaveTextContent('来源事实：当前第 2 / 2 页，共 101 条；每页最多 100 条'));
+    expect(globalThis.fetch).toHaveBeenCalledWith(expect.stringContaining('/content/analysis/facts?reportType=ad_material_daily&page=2&pageSize=100'), expect.anything());
+
+    fireEvent.change(screen.getByRole('combobox', { name: '事实表报表' }), { target: { value: 'natural_works' } });
+    await waitFor(() => expect(container.querySelector('.content-import-facts')).toHaveTextContent('来源事实：当前第 1 / 1 页，共 1 条；每页最多 100 条'));
+    expect(globalThis.fetch).toHaveBeenCalledWith(expect.stringContaining('/content/analysis/facts?reportType=natural_works&page=1&pageSize=100'), expect.anything());
+  });
 });
 
 const importBatch = (overrides: Record<string, unknown> = {}) => ({
   id: 'IMPORT-1', sourceFilename: '内容日报.xlsx', status: 'checked', originPlatform: 'oceanengine', originPlatformLabel: '巨量引擎／千川', reportType: 'ad_daily', reportTypeLabel: '投放日数据', reportLevel: 'material', reportLevelLabel: '素材', sheetName: '日报', headerRow: 1,
-  detectedDateStart: '2026-08-31', detectedDateEnd: '2026-08-31', periodStart: null, periodEnd: null, recordsRead: 12, recordsAccepted: 10, recordsRejected: 2, projectedFacts: 10, ignoredSummaryRows: 1, canConfirm: true, requiresPeriodConfirmation: false, warnings: [], createdAt: '2026-09-01T02:00:00.000Z', confirmedAt: null,
+  detectedDateStart: '2026-08-31', detectedDateEnd: '2026-08-31', periodStart: null, periodEnd: null, recordsRead: 10, recordsAccepted: 10, recordsRejected: 0, projectedFacts: 10, ignoredSummaryRows: 0, canConfirm: true, requiresPeriodConfirmation: false, warnings: [], createdAt: '2026-09-01T02:00:00.000Z', confirmedAt: null,
   ...overrides
 });
 
@@ -131,7 +165,7 @@ describe('ContentManagementPage manual imports', () => {
     await screen.findByRole('heading', { name: '手工样表导入' });
     fireEvent.change(screen.getByLabelText('选择导入文件'), { target: { files: [new File(['x'], '内容日报.xlsx')] } });
     fireEvent.click(screen.getByRole('button', { name: '校验文件' }));
-    expect(await screen.findByText('2026-08-31')).toBeInTheDocument();
+    expect((await screen.findAllByText('2026-08-31')).length).toBeGreaterThan(0);
     expect(screen.queryByLabelText('确认统计日期范围')).not.toBeInTheDocument();
   });
 
@@ -143,7 +177,7 @@ describe('ContentManagementPage manual imports', () => {
     fireEvent.click(await screen.findByRole('button', { name: '确认此文件' }));
     await waitFor(() => expect(screen.getAllByText('2026-08-31').length).toBeGreaterThan(0));
     expect(globalThis.fetch).toHaveBeenCalledWith('http://content.test/api/content/imports/IMPORT-1/confirm', expect.objectContaining({ method: 'POST' }));
-    expect(screen.getByText('该文件已生成 10 条内容分析数据，并已进入图表和多维表格。')).toBeInTheDocument();
+    expect(screen.getByText(/所有已确认事实进入来源多维表/)).toBeInTheDocument();
   });
 
   it('keeps the import workflow read-only without content.sync.manage', async () => {
@@ -160,8 +194,8 @@ describe('ContentManagementPage manual imports', () => {
     await screen.findByRole('heading', { name: '手工样表导入' });
     fireEvent.change(screen.getByLabelText('选择导入文件'), { target: { files: [new File(['x'], '内容日报.xlsx')] } });
     fireEvent.click(screen.getByRole('button', { name: '校验文件' }));
-    expect(await screen.findByText('该文件已确认')).toBeInTheDocument();
-    expect(screen.getByText('该文件已确认并生成 10 条内容分析数据，可随时查看。')).toBeInTheDocument();
+    expect(await screen.findByText(/该文件已确认并生成/)).toBeInTheDocument();
+    expect(screen.getByText(/所有已确认事实进入来源多维表/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '确认此文件' })).toBeDisabled();
   });
 
@@ -173,6 +207,93 @@ describe('ContentManagementPage manual imports', () => {
     expect(await screen.findByText('当前文件暂不能确认')).toBeInTheDocument();
     expect(screen.getByText('未通过校验的记录不会影响已确认的数据，请根据提示修改文件后重新上传。')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '确认此文件' })).toBeDisabled();
+  });
+
+  it('checks every dropped xlsx independently and keeps the queue visible', async () => {
+    installImportFetch(); setRuntimePermissions(['content.view', 'content.sync.manage']); renderImports();
+    await screen.findByRole('heading', { name: '手工样表导入' });
+    fireEvent.change(screen.getByLabelText('选择导入文件'), { target: { files: [new File(['a'], '日报 A.xlsx'), new File(['b'], '日报 B.xlsx')] } });
+    expect(await screen.findByText('日报 A.xlsx')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText('日报 B.xlsx')).toBeInTheDocument());
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith(expect.stringContaining('/content/imports/check-file?sourceFilename='), expect.objectContaining({ method: 'POST' })));
+    expect((globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.filter(([url]) => String(url).includes('/content/imports/check-file?sourceFilename=')).length).toBe(2);
+  });
+
+  it('asks the operator how to handle rejected rows instead of auto-confirming', async () => {
+    installImportFetch({ checked: importBatch({ recordsRead: 10, recordsAccepted: 9, recordsRejected: 1, warnings: ['1 行缺少日期'] }) }); setRuntimePermissions(['content.view', 'content.sync.manage']); renderImports();
+    await screen.findByRole('heading', { name: '手工样表导入' });
+    fireEvent.change(screen.getByLabelText('选择导入文件'), { target: { files: [new File(['x'], '部分失败.xlsx')] } });
+    const dialog = await screen.findByRole('dialog', { name: '处理未接受的行' });
+    expect(within(dialog).getByLabelText('拒绝行处理策略')).toBeInTheDocument();
+    expect(globalThis.fetch).not.toHaveBeenCalledWith(expect.stringContaining('/confirm'), expect.anything());
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认并导入' }));
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('http://content.test/api/content/imports/IMPORT-1/confirm', expect.objectContaining({ method: 'POST', body: JSON.stringify({ rejectedRowsAction: 'import_accepted_rows' }) })));
+  });
+
+  it('shows the period picker and safe per-reason row guidance together when both decisions are required', async () => {
+    installImportFetch({ checked: importBatch({
+      requiresPeriodConfirmation: true,
+      detectedDateStart: null,
+      detectedDateEnd: null,
+      recordsRead: 5,
+      recordsAccepted: 3,
+      recordsRejected: 2,
+      validation: { status: 'needs_decision', rejectedRows: {
+        total: 2,
+        summaryRowsExcluded: 0,
+        invalidOrIncompleteRows: 2,
+        issues: [
+          { code: 'OBSERVATION_DATE_INVALID', count: 1, sampleRowNumbers: [4] },
+          { code: 'CONTENT_ANALYSIS_LOGICAL_FACT_DUPLICATE', count: 1, sampleRowNumbers: [6] }
+        ]
+      } }
+    }) });
+    setRuntimePermissions(['content.view', 'content.sync.manage']); renderImports();
+    await screen.findByRole('heading', { name: '手工样表导入' });
+    fireEvent.change(screen.getByLabelText('选择导入文件'), { target: { files: [new File(['x'], '周期与拒绝行.xlsx')] } });
+    const dialog = await screen.findByRole('dialog', { name: '完善导入信息' });
+    expect(within(dialog).getByRole('button', { name: /确认统计日期范围/ })).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('拒绝行处理策略')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('拒绝行原因和修复建议')).toHaveTextContent('观察日期无效');
+    expect(within(dialog).getByLabelText('拒绝行原因和修复建议')).toHaveTextContent('样例第 4 行');
+    expect(within(dialog).getByLabelText('拒绝行原因和修复建议')).toHaveTextContent('重复事实');
+    expect(within(dialog).getByLabelText('拒绝行原因和修复建议')).toHaveTextContent('样例第 6 行');
+    expect(globalThis.fetch).not.toHaveBeenCalledWith(expect.stringContaining('/confirm'), expect.anything());
+  });
+
+  it('automatically imports accepted daily rows when the only rejected rows are source summary rows', async () => {
+    installImportFetch({ checked: importBatch({
+      recordsRead: 10,
+      recordsAccepted: 9,
+      recordsRejected: 1,
+      ignoredSummaryRows: 1,
+      warnings: ['已忽略 1 行“日期=全部”汇总行。'],
+      validation: { status: 'ready', rejectedRows: { total: 1, summaryRowsExcluded: 1, invalidOrIncompleteRows: 0 } }
+    }) });
+    setRuntimePermissions(['content.view', 'content.sync.manage']); renderImports();
+    await screen.findByRole('heading', { name: '手工样表导入' });
+    fireEvent.change(screen.getByLabelText('选择导入文件'), { target: { files: [new File(['x'], '含全部汇总行.xlsx')] } });
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('http://content.test/api/content/imports/IMPORT-1/confirm', expect.objectContaining({ method: 'POST' })));
+    expect(screen.queryByRole('dialog', { name: '处理未接受的行' })).not.toBeInTheDocument();
+  });
+
+  it('fails closed for an unknown workbook without asking the operator to guess a template', async () => {
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/content/imports/summary')) return jsonResponse({});
+      if (url.pathname.endsWith('/content/imports')) return jsonResponse({ rows: [] });
+      if (url.pathname.endsWith('/content/imports/check-file')) {
+        return new Response(JSON.stringify({ error: { code: 'CONTENT_IMPORT_REPORT_UNRECOGNIZED', message: '文件表头不属于已验证的 11 种报表模板。' } }), { status: 422, headers: { 'content-type': 'application/json' } });
+      }
+      return jsonResponse([]);
+    }) as typeof fetch;
+    setRuntimePermissions(['content.view', 'content.sync.manage']); renderImports();
+    await screen.findByRole('heading', { name: '手工样表导入' });
+    fireEvent.change(screen.getByLabelText('选择导入文件'), { target: { files: [new File(['x'], '待识别.xlsx')] } });
+    expect(await screen.findByText('该文件未完成')).toBeInTheDocument();
+    expect(screen.getByText(/文件表头不属于已验证的 11 种报表模板/)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(globalThis.fetch).not.toHaveBeenCalledWith(expect.stringContaining('reportType='), expect.anything());
   });
 });
 

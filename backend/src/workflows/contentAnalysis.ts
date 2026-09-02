@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { queryOne, queryRows, type PostgresTransaction, type StagingDatabase } from '../db/connection.js';
 
-export const CONTENT_ANALYSIS_MAPPING_VERSION = '2026-09-01.1';
+export const CONTENT_ANALYSIS_MAPPING_VERSION = '2026-09-02.2';
 
 export type ContentAnalysisMetricAggregation = 'sum' | 'ratio_of_sums' | 'latest' | 'not_additive';
 type ContentAnalysisUnit = 'count' | 'cents' | 'percent' | 'ratio' | 'seconds' | 'number' | 'text';
@@ -17,11 +17,14 @@ type ReportProfile = {
   reportType: string;
   reportLevel: string;
   entityKind: string;
+  /** Exact, ordered source contract accepted by the import workflow. */
+  sourceHeaders: readonly string[];
   entityHeaders: readonly string[];
   entityNameHeaders: readonly string[];
   compositeEntityHeaders?: readonly string[];
   grain: 'daily' | 'period_snapshot' | 'work_snapshot';
   metricKeys: readonly string[];
+  dimensionKeys: readonly string[];
 };
 
 // This is a verbatim third-party XLSX header, not Cogentia interface language.
@@ -36,7 +39,7 @@ export class ContentAnalysisError extends Error {
 // This catalog is deliberately source-header based.  A header that is not in
 // this list is still retained in attributes_json, but cannot silently acquire
 // a metric meaning or be included in an aggregate.
-export const contentAnalysisMetricCatalog: readonly MetricDefinition[] = [
+const contentAnalysisMetricDefinitions: readonly MetricDefinition[] = [
   { key: 'playCount', label: '播放量', aliases: ['播放量', '视频观看次数', '视频播放次数', '观看次数'], unit: 'count', aggregation: 'sum', sensitive: false },
   { key: 'likeCount', label: '点赞量', aliases: ['点赞量', '点赞次数', '点赞数'], unit: 'count', aggregation: 'sum', sensitive: false },
   { key: 'commentCount', label: '评论量', aliases: ['评论量', '评论次数', '评论数'], unit: 'count', aggregation: 'sum', sensitive: false },
@@ -120,37 +123,28 @@ export const contentAnalysisMetricCatalog: readonly MetricDefinition[] = [
   , { key: 'liveStreamRoomPaymentCents', label: '引流直播间用户支付金额', aliases: ['引流直播间用户支付金额', '引流直播间用户支付金额(元)', '引流直播间用户支付金额（元）'], unit: 'cents', aggregation: 'sum', sensitive: true }
 ];
 
-const organicMetricKeys = ['playCount', 'likeCount', 'commentCount', 'shareCount', 'favoriteCount', 'profileVisitCount', 'followerGrowth', 'completionRate', 'fiveSecondCompletionRate', 'threeSecondRetentionRate', 'averageWatchSeconds', 'coverClickRate', 'twoSecondBounceRate'];
-const videoCommerceMetricKeys = [...organicMetricKeys, 'productImpressions', 'productClickCount', 'clickRate', 'conversionRate', 'productImpressionClickRate', 'productImpressionTransactionRate', 'productClickTransactionRate', 'adSpendCents', 'roi', 'userPaymentCents', 'productThousandImpressionsUserPaymentCents', 'liveStreamRoomPaymentCents', 'watchSearchPaymentCents', 'shopPagePaymentCents', 'otherTrafficPaymentCents', 'ordersCount', 'netTransactionOrdersCount', 'actualUserPaymentNetTransactionCents', 'refundCount', 'refundCents', 'refundRate', 'oneHourRefundRate', 'commissionCents', 'estimatedCreatorCommissionCents', 'liveStreamOrderCount'];
-const trafficMetricKeys = ['playCount', 'productImpressions', 'productClickCount', 'userPaymentCents', 'liveStreamPaymentCents', 'watchSearchPaymentCents', 'shopPagePaymentCents', 'otherTrafficPaymentCents', 'liveStreamRoomLeadCount', 'liveStreamOrderCount', 'ordersCount', 'productThousandImpressionsTransactionCents'];
-const paidMetricKeys = ['adSpendCents', 'impressions', 'clickCount', 'overallImpressions', 'overallClickCount', 'clickRate', 'impressionClickRate', 'overallClickRate', 'conversionRate', 'transactionRate', 'overallConversionRate', 'productImpressionClickRate', 'productImpressionTransactionRate', 'productClickTransactionRate', 'overallTransactionOrderCount', 'ordersCount', 'netTransactionOrdersCount', 'attributedPaymentCents', 'userPaymentCents', 'actualUserPaymentCents', 'actualPaymentNetTransactionCents', 'actualUserPaymentNetTransactionCents', 'netTransactionCents', 'overallTransactionCents', 'subsidyCents', 'ecommerceSubsidyCents', 'smartCouponCents', 'productThousandImpressionsUserPaymentCents', 'productThousandImpressionsTransactionCents', 'paymentPerThousandImpressionsCents', 'transactionPerThousandImpressionsCents', 'overallThousandImpressionCostCents', 'overallClickUnitCostCents', 'orderCostCents', 'comprehensiveOrderCostCents', 'comprehensiveCostCents', 'netTransactionOrderCostCents', 'overallTransactionOrderCostCents', 'roi', 'netPaymentRoi', 'comprehensivePaymentRoi', 'overallPaymentRoi', 'netTransactionRoi', 'comprehensiveMarketingRoi', 'refundCount', 'refundCents', 'refundRate', 'oneHourRefundRate', 'oneHourRefundOrderCount', 'settlementRate', 'netTransactionSettlementRate', 'estimatedCreatorCommissionCents'];
-// These are the verified headers in the three provided 全域推广 workbooks.
-// Keep this source-specific rather than advertising the superset used by
-// 乘方/乘风 reports: catalog consumers must not select metrics that can never
-// occur in a given 全域 report level.
-const fullDomainProductMetricKeys = ['overallImpressions', 'overallClickCount', 'overallClickRate', 'overallConversionRate', 'adSpendCents', 'overallTransactionCents', 'overallPaymentRoi', 'overallTransactionOrderCostCents', 'actualUserPaymentCents', 'ecommerceSubsidyCents', 'netTransactionRoi', 'netTransactionCents', 'netTransactionOrderCostCents', 'netTransactionSettlementRate', 'oneHourRefundRate'];
-const fullDomainPlanMetricKeys = ['adSpendCents', 'overallTransactionOrderCount', 'overallTransactionCents', 'overallPaymentRoi', 'overallTransactionOrderCostCents', 'actualUserPaymentCents', 'ecommerceSubsidyCents', 'netTransactionRoi', 'netTransactionCents', 'netTransactionSettlementRate', 'oneHourRefundRate'];
-const fullDomainMaterialMetricKeys = ['overallImpressions', 'overallClickCount', 'overallClickRate', 'overallConversionRate', 'adSpendCents', 'overallTransactionOrderCount', 'overallTransactionCents', 'overallPaymentRoi', 'overallTransactionOrderCostCents', 'actualUserPaymentCents', 'overallThousandImpressionCostCents', 'overallClickUnitCostCents', 'smartCouponCents', 'ecommerceSubsidyCents', 'comprehensiveCostCents', 'comprehensiveMarketingRoi', 'comprehensiveOrderCostCents', 'estimatedCreatorCommissionCents', 'netTransactionRoi', 'netTransactionCents', 'netTransactionOrdersCount', 'netTransactionOrderCostCents', 'netTransactionSettlementRate', 'oneHourRefundRate'];
-
-export const contentAnalysisReportProfiles: readonly ReportProfile[] = [
-  { reportType: 'natural_works', reportLevel: '作品', entityKind: 'video', entityHeaders: ['作品ID', '视频ID', '作品名称', '视频标题'], entityNameHeaders: ['作品名称', '视频标题'], grain: 'work_snapshot', metricKeys: organicMetricKeys },
-  { reportType: 'self_commerce_video_period', reportLevel: '自营视频', entityKind: 'video', entityHeaders: ['视频ID', '作品ID', '视频标题', '作品名称'], entityNameHeaders: ['视频标题', '作品名称'], grain: 'period_snapshot', metricKeys: videoCommerceMetricKeys },
-  { reportType: 'creator_commerce_video_period', reportLevel: '达人视频', entityKind: 'video', entityHeaders: ['视频ID', '作品ID', '视频标题', '作品名称'], entityNameHeaders: ['视频标题', '作品名称'], grain: 'period_snapshot', metricKeys: videoCommerceMetricKeys },
-  { reportType: 'traffic_source_period', reportLevel: '流量来源', entityKind: 'traffic_source', entityHeaders: ['一级渠道来源', '一级来源'], entityNameHeaders: ['二级渠道来源', '二级来源'], compositeEntityHeaders: ['一级渠道来源', '一级来源', '二级渠道来源', '二级来源'], grain: 'period_snapshot', metricKeys: trafficMetricKeys },
-  { reportType: 'full_domain_ad_product_daily', reportLevel: '商品', entityKind: 'product', entityHeaders: ['商品ID', '商品id', externalProductNameHeader], entityNameHeaders: [externalProductNameHeader], grain: 'daily', metricKeys: fullDomainProductMetricKeys },
-  { reportType: 'full_domain_ad_plan_daily', reportLevel: '计划', entityKind: 'plan', entityHeaders: ['计划ID', '计划id', '计划名称'], entityNameHeaders: ['计划名称'], grain: 'daily', metricKeys: fullDomainPlanMetricKeys },
-  { reportType: 'full_domain_ad_material_daily', reportLevel: '素材', entityKind: 'material', entityHeaders: ['素材ID', '素材id', '素材名称', '素材视频名称'], entityNameHeaders: ['素材名称', '素材视频名称'], grain: 'daily', metricKeys: fullDomainMaterialMetricKeys },
-  ...(['chengfang', 'chengfeng'] as const).flatMap((prefix) => [
-    { reportType: `${prefix}_product_daily`, reportLevel: '商品', entityKind: 'product', entityHeaders: ['商品ID', '商品id', externalProductNameHeader], entityNameHeaders: [externalProductNameHeader], grain: 'daily' as const, metricKeys: paidMetricKeys },
-    { reportType: `${prefix}_plan_daily`, reportLevel: '计划', entityKind: 'plan', entityHeaders: ['计划ID', '计划id', '计划名称'], entityNameHeaders: ['计划名称'], grain: 'daily' as const, metricKeys: paidMetricKeys },
-    { reportType: `${prefix}_material_daily`, reportLevel: '素材', entityKind: 'material', entityHeaders: ['素材ID', '素材id', '素材名称', '素材视频名称'], entityNameHeaders: ['素材名称', '素材视频名称'], grain: 'daily' as const, metricKeys: paidMetricKeys }
-  ]),
-  ...(['chengfang', 'chengfeng'] as const).map((prefix) => ({ reportType: `${prefix}_account_daily`, reportLevel: '账号', entityKind: 'account', entityHeaders: ['账户ID', '账号ID', '抖音号ID', '账户名称', '账号名称', '抖音号名称'], entityNameHeaders: ['账户名称', '账号名称', '抖音号名称'], grain: 'daily' as const, metricKeys: paidMetricKeys }))
-];
+/**
+ * The analysis catalog is intentionally derived from the same complete,
+ * ordered source-header contracts that the importer accepts.  Do not replace
+ * these with a source-family superset: doing so advertises selectors a given
+ * report can never produce.
+ */
+const reportProfileDefinitions = [
+  { reportType: 'natural_works', reportLevel: '作品', entityKind: 'video', entityHeaders: ['作品名称'], entityNameHeaders: ['作品名称'], grain: 'work_snapshot', sourceHeaders: ['作品名称', '发布时间', '体裁', '审核状态', '播放量', '完播率', '5s完播率', '封面点击率', '2s跳出率', '平均播放时长', '点赞量', '分享量', '评论量', '收藏量', '主页访问量', '粉丝增量'] },
+  { reportType: 'self_commerce_video_period', reportLevel: '自营视频', entityKind: 'video', entityHeaders: ['视频ID', '视频标题'], entityNameHeaders: ['视频标题'], grain: 'period_snapshot', sourceHeaders: ['视频标题', '视频ID', '是否投放', '播放链接', '发布时间', '达人昵称', '达人抖音号', '带货商品ID', '视频观看次数', '用户支付金额(元)', '退款金额(元)', '引流直播间用户支付金额(元)', '看后搜用户支付金额(元)', '引流店铺页用户支付金额(元)', '点赞数', '评论数', '收藏数', '转发数', '商品曝光次数', '商品点击次数', '商品曝光点击率（次数）', '商品曝光成交率（次数）', '引流其他用户支付金额(元)', '投放消耗(元)', '成交订单数', '退款订单数', '完播率'] },
+  { reportType: 'creator_commerce_video_period', reportLevel: '达人视频', entityKind: 'video', entityHeaders: ['视频ID', '视频标题'], entityNameHeaders: ['视频标题'], grain: 'period_snapshot', sourceHeaders: ['视频标题', '视频ID', '是否投放', '播放链接', '发布时间', '达人昵称', '达人抖音号', '带货商品ID', '视频观看次数', '用户支付金额(元)', '退款金额(元)', '引流直播间用户支付金额(元)', '看后搜用户支付金额(元)', '引流店铺页用户支付金额(元)', '商品曝光次数', '商品点击次数', '商品曝光点击率（次数）', '商品点击成交率（次数）', '商品曝光成交率（次数）', '商品千次曝光用户支付金额(元)', '投放消耗(元)', '引流其他用户支付金额(元)', '点赞数', '评论数', '转发数', '收藏数', '完播率'] },
+  { reportType: 'traffic_source_period', reportLevel: '流量来源', entityKind: 'traffic_source', entityHeaders: ['一级渠道来源'], entityNameHeaders: ['二级渠道来源'], compositeEntityHeaders: ['一级渠道来源', '二级渠道来源'], grain: 'period_snapshot', sourceHeaders: ['一级渠道来源', '二级渠道来源', '视频观看次数', '商品曝光次数', '商品点击次数', '用户支付金额', '成交订单数', '商品千次曝光成交', '引流直播用户支付金额', '引流直播间次数', '引流直播成交订单数'] },
+  { reportType: 'full_domain_ad_product_daily', reportLevel: '商品', entityKind: 'product', entityHeaders: ['商品ID', externalProductNameHeader], entityNameHeaders: [externalProductNameHeader], grain: 'daily', sourceHeaders: ['商品ID', externalProductNameHeader, '日期', '整体展示次数', '整体点击次数', '整体点击率', '整体转化率', '整体消耗', '整体成交金额', '整体支付ROI', '整体成交订单成本', '用户实际支付金额', '电商平台补贴金额', '净成交ROI', '净成交金额', '净成交订单成本', '净成交金额结算率', '1小时内退款率'] },
+  { reportType: 'full_domain_ad_plan_daily', reportLevel: '计划', entityKind: 'plan', entityHeaders: ['计划ID', '计划名称'], entityNameHeaders: ['计划名称'], grain: 'daily', sourceHeaders: ['计划名称', '计划ID', '日期', '整体消耗', '整体成交订单数', '整体成交金额', '整体支付ROI', '整体成交订单成本', '用户实际支付金额', '电商平台补贴金额', '净成交ROI', '净成交金额', '净成交金额结算率', '1小时内退款率'] },
+  { reportType: 'full_domain_ad_material_daily', reportLevel: '素材', entityKind: 'material', entityHeaders: ['素材ID', '素材视频名称'], entityNameHeaders: ['素材视频名称'], grain: 'daily', sourceHeaders: ['素材ID', '素材视频名称', '素材创建时间', '日期', '整体展示次数', '整体点击次数', '整体点击率', '整体转化率', '整体消耗', '整体成交订单数', '整体成交金额', '整体支付ROI', '整体成交订单成本', '用户实际支付金额', '整体千次展现费用', '整体点击单价', '智能优惠券金额', '电商平台补贴金额', '综合成本', '综合营销ROI', '综合订单成本', '预估达人佣金', '净成交ROI', '净成交金额', '净成交订单数', '净成交订单成本', '净成交金额结算率', '1小时内退款率'] },
+  { reportType: 'chengfang_product_daily', reportLevel: '商品', entityKind: 'product', entityHeaders: ['商品ID', externalProductNameHeader], entityNameHeaders: [externalProductNameHeader], grain: 'daily', sourceHeaders: ['商品ID', externalProductNameHeader, '日期', '综合营销ROI', '净成交金额', '1小时内退款订单数', '1小时内退款率', '整体成交金额', '综合成本', '整体消耗'] },
+  { reportType: 'chengfang_plan_daily', reportLevel: '计划', entityKind: 'plan', entityHeaders: ['计划ID', '计划名称'], entityNameHeaders: ['计划名称'], grain: 'daily', sourceHeaders: ['计划ID', '计划名称', '投放类型', '日期', '综合营销ROI', '净成交金额', '净成交订单数', '用户实际支付净成交金额', '1小时内退款率', '净成交金额结算率', '综合成本', '整体消耗', '综合订单成本', '预估达人佣金'] },
+  { reportType: 'chengfang_material_daily', reportLevel: '素材', entityKind: 'material', entityHeaders: ['素材ID', '素材视频名称'], entityNameHeaders: ['素材视频名称'], grain: 'daily', sourceHeaders: ['素材ID', '素材创建时间', '素材视频名称', '日期', '综合营销ROI', '净成交金额', '1小时内退款订单数', '1小时内退款率', '整体成交金额', '综合成本', '整体消耗'] },
+  { reportType: 'chengfeng_account_daily', reportLevel: '账号', entityKind: 'account', entityHeaders: ['抖音号ID', '抖音号名称'], entityNameHeaders: ['抖音号名称'], grain: 'daily', sourceHeaders: ['抖音号名称', '抖音号ID', '日期', '综合营销ROI', '净成交金额', '净成交订单数', '用户实际支付净成交金额', '1小时内退款率', '净成交金额结算率', '整体成交金额', '综合成本', '整体消耗', '综合订单成本', '预估达人佣金'] }
+] as const;
 
 function headerKey(value: string) { return value.replace(/[\s\u3000（）()【】[\]_-]/g, '').toLocaleLowerCase('zh-CN'); }
 function cleanText(value: unknown) { return typeof value === 'string' || typeof value === 'number' ? String(value).trim() : ''; }
-function profileFor(reportType: string) { return contentAnalysisReportProfiles.find((profile) => profile.reportType === reportType) ?? null; }
 /** Stable business source identity; `manual` remains a transport key only. */
 export function sourceSystemForReportType(reportType: string) {
   if (reportType.startsWith('full_domain_ad_')) return 'full_domain';
@@ -159,18 +153,46 @@ export function sourceSystemForReportType(reportType: string) {
   return 'douyin_compass';
 }
 function metricHeaderKey(value: string) { return headerKey(value).replace(/(元|次数|次|人|笔|单|个)$/u, ''); }
-function metricFor(header: string) { const key = metricHeaderKey(header); return contentAnalysisMetricCatalog.find((metric) => metric.aliases.some((alias) => metricHeaderKey(alias) === key)) ?? null; }
+function metricFor(header: string) { const key = metricHeaderKey(header); return contentAnalysisMetricDefinitions.find((metric) => metric.aliases.some((alias) => metricHeaderKey(alias) === key)) ?? null; }
 export function contentAnalysisMetricKeyForHeader(header: string) { return metricFor(header)?.key ?? null; }
 function dimensionFor(header: string) {
   const key = headerKey(header);
   const aliases: Record<string, readonly string[]> = {
-    videoId: ['作品ID', '视频ID'], videoTitle: ['作品名称', '视频标题'], productId: ['商品ID', '商品id'], productName: [externalProductNameHeader],
+    videoId: ['作品ID', '视频ID'], videoTitle: ['作品名称', '视频标题'], productId: ['商品ID', '商品id', '带货商品ID'], productName: [externalProductNameHeader],
     planId: ['计划ID', '计划id'], planName: ['计划名称'], materialId: ['素材ID', '素材id'], materialName: ['素材名称', '素材视频名称'], materialCreatedAt: ['素材创建时间'],
     accountId: ['账户ID', '账号ID', '抖音号ID'], accountName: ['账户名称', '账号名称', '抖音号名称'],
-    trafficSourcePrimary: ['一级渠道来源', '一级来源'], trafficSourceSecondary: ['二级渠道来源', '二级来源'], publishedAt: ['发布时间', '发布时间（北京时间）'], observationDate: ['日期']
+    trafficSourcePrimary: ['一级渠道来源', '一级来源'], trafficSourceSecondary: ['二级渠道来源', '二级来源'], publishedAt: ['发布时间', '发布时间（北京时间）'], observationDate: ['日期'],
+    genre: ['体裁'], reviewStatus: ['审核状态'], promotionStatus: ['是否投放'], videoLink: ['播放链接'], creatorNickname: ['达人昵称'], creatorDouyinId: ['达人抖音号'], promotionType: ['投放类型']
   };
   return Object.entries(aliases).find(([, headers]) => headers.some((candidate) => headerKey(candidate) === key))?.[0] ?? null;
 }
+export function contentAnalysisDimensionKeyForHeader(header: string) { return dimensionFor(header); }
+
+const dimensionDefinitions = [
+  { key: 'entity', label: '业务实体' }, { key: 'videoId', label: '视频 ID' }, { key: 'videoTitle', label: '视频标题' },
+  { key: 'productId', label: '货品编号' }, { key: 'productName', label: '货品名称' }, { key: 'planId', label: '计划 ID' }, { key: 'planName', label: '计划名称' },
+  { key: 'materialId', label: '素材 ID' }, { key: 'materialName', label: '素材名称' }, { key: 'materialCreatedAt', label: '素材创建时间' }, { key: 'accountId', label: '账号 ID' }, { key: 'accountName', label: '账号名称' },
+  { key: 'trafficSourcePrimary', label: '一级渠道来源' }, { key: 'trafficSourceSecondary', label: '二级渠道来源' }, { key: 'publishedAt', label: '发布时间' }, { key: 'observationDate', label: '观察日期' },
+  { key: 'genre', label: '体裁' }, { key: 'reviewStatus', label: '审核状态' }, { key: 'promotionStatus', label: '是否投放' }, { key: 'videoLink', label: '播放链接' }, { key: 'creatorNickname', label: '达人昵称' }, { key: 'creatorDouyinId', label: '达人抖音号' }, { key: 'promotionType', label: '投放类型' }
+] as const;
+
+function uniqueKeys(values: readonly (string | null)[]) { return Array.from(new Set(values.filter((value): value is string => Boolean(value)))); }
+function metricKeysForHeaders(headers: readonly string[]) { return uniqueKeys(headers.map(contentAnalysisMetricKeyForHeader)); }
+function dimensionKeysForHeaders(headers: readonly string[]) { return uniqueKeys(headers.map(contentAnalysisDimensionKeyForHeader)); }
+
+export const contentAnalysisReportProfiles: readonly ReportProfile[] = reportProfileDefinitions.map((definition) => ({
+  ...definition,
+  metricKeys: metricKeysForHeaders(definition.sourceHeaders),
+  // Entity is a supported grouping selector whose concrete source columns are
+  // declared by entityHeaders.  All remaining keys come only from real headers.
+  dimensionKeys: ['entity', ...dimensionKeysForHeaders(definition.sourceHeaders)]
+}));
+
+// This global list is a union of keys which at least one verified template can
+// actually produce.  The report-specific catalogs below remain stricter.
+const supportedMetricKeys = new Set(contentAnalysisReportProfiles.flatMap((profile) => profile.metricKeys));
+export const contentAnalysisMetricCatalog: readonly MetricDefinition[] = contentAnalysisMetricDefinitions.filter((metric) => supportedMetricKeys.has(metric.key));
+function profileFor(reportType: string) { return contentAnalysisReportProfiles.find((profile) => profile.reportType === reportType) ?? null; }
 // These are probability-style source rates.  Other percentage fields (click,
 // transaction and conversion rates) can legitimately exceed 100% when one
 // observation contains multiple actions, so they are only finite/non-negative.
@@ -396,7 +418,8 @@ function projectRow(batch: BatchForProjection, row: RawRow) {
     const fieldKey = header ? `${headerKey(header)}#${cell.columnIndex}` : `column#${cell.columnIndex}`;
     const candidateMetric = header ? metricFor(header) : null;
     const metric = candidateMetric && profile.metricKeys.includes(candidateMetric.key) ? candidateMetric : null;
-    const dimensionKey = header ? dimensionFor(header) : null;
+    const candidateDimensionKey = header ? dimensionFor(header) : null;
+    const dimensionKey = candidateDimensionKey && profile.dimensionKeys.includes(candidateDimensionKey) ? candidateDimensionKey : null;
     const isEntity = header && [...profile.entityHeaders, ...profile.entityNameHeaders, ...(profile.compositeEntityHeaders ?? []), '日期', '发布时间', '发布时间（北京时间）'].some((candidate) => headerKey(candidate) === headerKey(header));
     // Any source column that is not explicitly modelled as a safe metric or
     // dimension remains in the lossless fact but is fail-closed for readers.
@@ -423,6 +446,43 @@ function projectRow(batch: BatchForProjection, row: RawRow) {
     : entityKey;
   const logicalFactKey = hashParts('content-analysis-fact', batch.origin_platform, batch.report_type, profile.grain, periodStart ?? '', periodEnd ?? '', stableEntityKey);
   return { profile, entityKey, entityName: cleanText(entityName) || null, dimensions, metrics, attributes, observationDate, periodStart, periodEnd, logicalFactKey };
+}
+
+/**
+ * Check the same projection invariants used during confirmation before a
+ * checked import is offered for automatic confirmation.  The importer keeps
+ * rejected source rows losslessly; this function only reports deterministic
+ * per-row rejection codes and never writes facts or canonical entities.
+ */
+export function validateContentAnalysisImportRows(
+  batch: Omit<BatchForProjection, 'id' | 'confirmed_at'>,
+  rows: ReadonlyArray<{ rowNo: number; observationDate: string | null; rawJson: string }>
+) {
+  const rejected = new Map<number, ContentAnalysisError>();
+  const seen = new Map<string, number>();
+  for (const row of rows) {
+    try {
+      const projected = projectRow({ ...batch, id: 'check-only', confirmed_at: null }, {
+        id: `check-row-${row.rowNo}`,
+        observation_date: row.observationDate,
+        raw_json: row.rawJson
+      });
+      const duplicateOf = seen.get(projected.logicalFactKey);
+      if (duplicateOf !== undefined) {
+        rejected.set(row.rowNo, new ContentAnalysisError(
+          422,
+          'CONTENT_ANALYSIS_LOGICAL_FACT_DUPLICATE',
+          `同一批次第 ${row.rowNo} 行与第 ${duplicateOf} 行是相同实体和统计周期的重复事实。`
+        ));
+      } else {
+        seen.set(projected.logicalFactKey, row.rowNo);
+      }
+    } catch (error) {
+      if (error instanceof ContentAnalysisError) rejected.set(row.rowNo, error);
+      else throw error;
+    }
+  }
+  return rejected;
 }
 
 export async function projectConfirmedContentAnalysisFacts(transaction: PostgresTransaction, batch: BatchForProjection, confirmedAt: string) {
@@ -687,16 +747,28 @@ export async function listContentCanonicalEntities(database: StagingDatabase, in
 export async function getContentAnalysisCatalog(database: StagingDatabase) {
   const originPlatform = (reportType: string) => reportType.startsWith('full_domain_ad') ? '全域推广' : reportType.startsWith('chengfang') ? '乘方' : reportType.startsWith('chengfeng') ? '乘风' : '抖音电商罗盘';
   const reportLabel = (profile: ReportProfile) => `${originPlatform(profile.reportType)}${profile.reportLevel}${profile.grain === 'daily' ? '日报' : profile.grain === 'period_snapshot' ? '周期数据' : '作品快照'}`;
-  const dimensions = [
-    { key: 'entity', label: '业务实体' }, { key: 'videoId', label: '视频 ID' }, { key: 'videoTitle', label: '视频标题' },
-    // The product domain is named “货品” in shared business UI.  The source
-    // aliases above intentionally remain “商品…” because they are verbatim
-    // XLSX headers, not product-language UI labels.
-    { key: 'productId', label: '货品编号' }, { key: 'productName', label: '货品名称' }, { key: 'planId', label: '计划 ID' }, { key: 'planName', label: '计划名称' },
-    { key: 'materialId', label: '素材 ID' }, { key: 'materialName', label: '素材名称' }, { key: 'materialCreatedAt', label: '素材创建时间' }, { key: 'accountId', label: '账号 ID' }, { key: 'accountName', label: '账号名称' },
-    { key: 'trafficSourcePrimary', label: '一级渠道来源' }, { key: 'trafficSourceSecondary', label: '二级渠道来源' }, { key: 'publishedAt', label: '发布时间' }, { key: 'observationDate', label: '观察日期' }
-  ];
-  const metrics = contentAnalysisMetricCatalog.map(({ key, label, unit, aggregation, sensitive, aliases }) => ({ key, label, unit, aggregation, sensitive, sourceHeaders: aliases }));
+  const allSourceHeaders = uniqueKeys(contentAnalysisReportProfiles.flatMap((profile) => profile.sourceHeaders));
+  const supportedDimensionKeys = new Set(contentAnalysisReportProfiles.flatMap((profile) => profile.dimensionKeys));
+  const metricCatalog = contentAnalysisMetricCatalog.map(({ key, label, unit, aggregation, sensitive }) => ({
+    key, label, unit, aggregation, sensitive,
+    sourceHeaders: allSourceHeaders.filter((header) => contentAnalysisMetricKeyForHeader(header) === key)
+  }));
+  const dimensionCatalog = dimensionDefinitions.filter((dimension) => supportedDimensionKeys.has(dimension.key)).map((dimension) => ({
+    ...dimension,
+    sourceHeaders: dimension.key === 'entity'
+      ? contentAnalysisReportProfiles.flatMap((profile) => profile.entityHeaders)
+      : allSourceHeaders.filter((header) => contentAnalysisDimensionKeyForHeader(header) === dimension.key)
+  }));
+  const dimensionsForProfile = (profile: ReportProfile) => dimensionCatalog.filter((dimension) => profile.dimensionKeys.includes(dimension.key)).map((dimension) => ({
+    ...dimension,
+    sourceHeaders: dimension.key === 'entity'
+      ? profile.entityHeaders
+      : profile.sourceHeaders.filter((header) => contentAnalysisDimensionKeyForHeader(header) === dimension.key)
+  }));
+  const metricsForProfile = (profile: ReportProfile) => metricCatalog.filter((metric) => profile.metricKeys.includes(metric.key)).map((metric) => ({
+    ...metric,
+    sourceHeaders: profile.sourceHeaders.filter((header) => contentAnalysisMetricKeyForHeader(header) === metric.key)
+  }));
   const availability = await queryRows<{ report_type: string; current_fact_count: string; latest_confirmed_at: string | null }>(database,
     `SELECT report_type, COUNT(*)::text AS current_fact_count, MAX(confirmed_at) AS latest_confirmed_at
      FROM content_analysis_facts f WHERE ${confirmedCurrentFactPredicate('f')} GROUP BY report_type`);
@@ -706,7 +778,8 @@ export async function getContentAnalysisCatalog(database: StagingDatabase) {
   const reportTypes = contentAnalysisReportProfiles.map((profile) => ({
     reportType: profile.reportType, label: reportLabel(profile), originPlatform: originPlatform(profile.reportType), reportLevel: profile.reportLevel,
     entityKind: profile.entityKind, grain: profile.grain, entityHeaders: profile.entityHeaders, entityNameHeaders: profile.entityNameHeaders,
-    dimensions, metrics: metrics.filter((metric) => profile.metricKeys.includes(metric.key)),
+    dimensionKeys: profile.dimensionKeys, metricKeys: profile.metricKeys,
+    dimensions: dimensionsForProfile(profile), metrics: metricsForProfile(profile),
     factCount: availabilityByReport.get(profile.reportType)?.currentFactCount ?? 0,
     latestConfirmedAt: availabilityByReport.get(profile.reportType)?.latestConfirmedAt ?? null
   })).map((profile, catalogIndex) => ({ profile, catalogIndex })).sort((left, right) => right.profile.factCount - left.profile.factCount
@@ -715,7 +788,7 @@ export async function getContentAnalysisCatalog(database: StagingDatabase) {
   return {
     mappingVersion: CONTENT_ANALYSIS_MAPPING_VERSION,
     reportTypes,
-    dimensions, metrics
+    dimensions: dimensionCatalog, metrics: metricCatalog
   };
 }
 

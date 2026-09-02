@@ -2228,7 +2228,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             return true;
         }
         if (error instanceof ContentImportError) {
-            sendError(response, error.status, error.code, error.message);
+            sendError(response, error.status, error.code, error.message, error.details);
             return true;
         }
         if (error instanceof ContentAnalysisError) {
@@ -2379,7 +2379,7 @@ export async function createApp(options: CreateAppOptions = {}) {
     app.post('/api/content/imports/check-file', requirePermission('content.sync.manage'), contentImportFileBody, async (request, response) => {
         const database = requireDatabase(initialized.database, response); if (!database) return;
         try {
-            const result = await checkContentImportFile(database, Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0), request.query.sourceFilename ?? request.header('x-source-filename'), operatorName(response));
+            const result = await checkContentImportFile(database, Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0), request.query.sourceFilename ?? request.header('x-source-filename'), operatorName(response), request.query.reportType);
             response.status(201);
             sendData(response, result);
         } catch (error) {

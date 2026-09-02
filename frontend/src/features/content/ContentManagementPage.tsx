@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BookmarkPlus, ChevronRight, RefreshCw, UploadCloud, Video } from 'lucide-react';
-import { Button, DataTable, DatePicker, DateText, DetailDrawer, EChart, EmptyState, ErrorState, FeedbackNotice, FormField, Input, KpiCard, LoadingState, MoneyText, MultiSelect, NoPermissionState, PageHeader, QuantityText, RatioText, SectionHeader, Select, StatusBadge, Tabs } from '@ds';
+import { Button, DataTable, DatePicker, DateText, DetailDrawer, EChart, EmptyState, ErrorState, FeedbackNotice, FormField, Input, KpiCard, LoadingState, Modal, MoneyText, MultiSelect, NoPermissionState, PageHeader, QuantityText, RatioText, SectionHeader, Select, StatusBadge, Tabs } from '@ds';
 import type { Column, DateRangeValue, SortState } from '@ds';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import { checkContentImportFile, confirmContentImport, createContentAccountGroup, createContentLabel, createContentSavedView, getContentAccountGroups, getContentAccounts, getContentDashboard, getContentEntities, getContentFactCatalog, getContentFacts, getContentFactSummary, getContentFilterOptions, getContentImportBatches, getContentImportSummary, getContentSavedViews, getContentVideo, getContentVideos, patchContentAccountGroup, patchContentVideo, type ContentAccountGroup, type ContentDashboard, type ContentDirectoryRow, type ContentEntityPage, type ContentEntityRow, type ContentFactCatalog, type ContentFactMetricDefinition, type ContentFactPage, type ContentFactReportType, type ContentFactSummary, type ContentFilterOptions, type ContentFreshness, type ContentImportBatch, type ContentImportSummary, type ContentSavedView, type ContentVideoRow } from '../../api/services/contentManagement';
@@ -115,8 +115,8 @@ function TrendChart({ dashboard, metricAccess, roi = false }: { dashboard?: Cont
     {roi && !metricAccess ? <FeedbackNotice tone="warning" title="投流与支付数据受字段权限保护">当前账号没有查看投流消耗、支付金额与 ROI 的权限。</FeedbackNotice> : null}</div>;
 }
 
-type FactAnalysisState = { reportType: string; metricKey: string; groupBy: 'date' | 'entity'; dateRange: DateRangeValue; seriesPage: number; };
-const initialFactAnalysis = (): FactAnalysisState => ({ reportType: '', metricKey: '', groupBy: 'date', dateRange: { from: '', to: '' }, seriesPage: 1 });
+type FactAnalysisState = { reportType: string; metricKey: string; groupBy: 'date' | 'entity'; dateRange: DateRangeValue; seriesPage: number; factsPage: number; };
+const initialFactAnalysis = (): FactAnalysisState => ({ reportType: '', metricKey: '', groupBy: 'date', dateRange: { from: '', to: '' }, seriesPage: 1, factsPage: 1 });
 // eslint-disable-next-line react-refresh/only-export-components -- focused regression verifies the catalog selection rule.
 export function defaultContentFactReportType(reports: ContentFactReportType[]) { return reports.find((report) => report.factCount > 0) ?? reports[0] ?? null; }
 function factValue(value: unknown) { if (value == null) return '—'; if (typeof value === 'number') return <QuantityText value={value} />; if (Array.isArray(value)) return value.map((item) => typeof item === 'object' ? JSON.stringify(item) : String(item)).join('、') || '—'; if (typeof value === 'object') return Object.entries(value as Record<string, unknown>).map(([key, item]) => `${key}: ${typeof item === 'object' ? JSON.stringify(item) : item ?? '—'}`).join('；') || '—'; return String(value); }
@@ -139,8 +139,8 @@ function useImportedFacts(withSummary: boolean) {
   const [catalog, setCatalog] = useState<ContentFactCatalog | null>(null); const [state, setState] = useState<FactAnalysisState>(initialFactAnalysis); const [facts, setFacts] = useState<ContentFactPage | null>(null); const [summary, setSummary] = useState<ContentFactSummary | null>(null); const [loading, setLoading] = useState(true); const [error, setError] = useState<string | null>(null);
   useEffect(() => { let active = true; void getContentFactCatalog().then((result) => { if (!active) return; setCatalog(result.data); const report = defaultContentFactReportType(result.data.reportTypes); if (report) setState((current) => ({ ...current, reportType: current.reportType || report.reportType, metricKey: current.metricKey || report.metrics[0]?.key || '', seriesPage: 1 })); }).catch((cause) => active && setError(getApiErrorMessage(cause, '导入事实目录暂时无法加载。'))).finally(() => active && setLoading(false)); return () => { active = false; }; }, []);
   const report = catalog?.reportTypes.find((item) => item.reportType === state.reportType) ?? null; const selectedReportType = report?.reportType;
-  useEffect(() => { if (!selectedReportType || !state.metricKey) return; let active = true; setLoading(true); setError(null); const params = { reportType: selectedReportType, dateFrom: state.dateRange.from, dateTo: state.dateRange.to }; const requests = withSummary ? Promise.all([getContentFacts(params), getContentFactSummary({ ...params, metricKey: state.metricKey, groupBy: state.groupBy, page: state.seriesPage, pageSize: 100 })]) : Promise.all([getContentFacts(params), Promise.resolve(null)]); void requests.then(([factResult, summaryResult]) => { if (!active) return; setFacts(factResult.data); setSummary(summaryResult?.data ?? null); }).catch((cause) => active && setError(getApiErrorMessage(cause, '导入事实暂时无法加载。'))).finally(() => active && setLoading(false)); return () => { active = false; }; }, [selectedReportType, state.metricKey, state.groupBy, state.dateRange.from, state.dateRange.to, state.seriesPage, withSummary]);
-  const selectReport = (reportType: string) => { const next = catalog?.reportTypes.find((item) => item.reportType === reportType); setState((current) => ({ ...current, reportType, metricKey: next?.metrics[0]?.key ?? '', seriesPage: 1 })); };
+  useEffect(() => { if (!selectedReportType || !state.metricKey) return; let active = true; setLoading(true); setError(null); const params = { reportType: selectedReportType, dateFrom: state.dateRange.from, dateTo: state.dateRange.to }; const factsRequest = getContentFacts({ ...params, page: withSummary ? 1 : state.factsPage, pageSize: 100 }); const requests = withSummary ? Promise.all([factsRequest, getContentFactSummary({ ...params, metricKey: state.metricKey, groupBy: state.groupBy, page: state.seriesPage, pageSize: 100 })]) : Promise.all([factsRequest, Promise.resolve(null)]); void requests.then(([factResult, summaryResult]) => { if (!active) return; setFacts(factResult.data); setSummary(summaryResult?.data ?? null); }).catch((cause) => active && setError(getApiErrorMessage(cause, '导入事实暂时无法加载。'))).finally(() => active && setLoading(false)); return () => { active = false; }; }, [selectedReportType, state.metricKey, state.groupBy, state.dateRange.from, state.dateRange.to, state.seriesPage, state.factsPage, withSummary]);
+  const selectReport = (reportType: string) => { const next = catalog?.reportTypes.find((item) => item.reportType === reportType); setState((current) => ({ ...current, reportType, metricKey: next?.metrics[0]?.key ?? '', seriesPage: 1, factsPage: 1 })); };
   return { catalog, report, state, setState, selectReport, facts, summary, loading, error };
 }
 function FactContractNotice({ report, summary, canViewSensitiveMetrics }: { report: ContentFactReportType; summary?: ContentFactSummary | null; canViewSensitiveMetrics: boolean }) {
@@ -178,7 +178,9 @@ function ImportedFactsTable() {
   }, [facts?.canViewSensitiveMetrics, facts?.rows, report]);
   if (error) return <FeedbackNotice tone="warning" title="导入事实表格不可用">{error}</FeedbackNotice>;
   if (!catalog || !report) return loading ? <LoadingState label="正在加载导入事实表格" skeleton={{ rows: 6, variant: 'table' }} /> : null;
-  return <section className="content-table-section content-import-facts" aria-labelledby="content-import-facts-table-title"><SectionHeader title="来源数据明细" description="按导入报表查看完整的维度、指标与明细记录。" /><div className="content-analysis-controls"><div><strong>报表筛选</strong></div><Select ariaLabel="事实表报表" onValueChange={selectReport} options={catalog.reportTypes.map((item) => ({ value: item.reportType, label: `${item.originPlatform} · ${item.label}` }))} value={state.reportType} /><DatePicker ariaLabel="事实表观察日期范围" mode="range" onValueChange={(dateRange) => setState({ ...state, dateRange })} value={state.dateRange} /></div><FactContractNotice canViewSensitiveMetrics={facts?.canViewSensitiveMetrics === true} report={report} /><div className="ds-scrollarea"><DataTable columns={columns} density="compact" emptyState={{ title: '当前筛选范围暂无导入事实' }} loading={loading} preferenceKey="content.imported-facts" rowKey="id" rows={(facts?.rows ?? []) as Array<Record<string, unknown>>} toolbar={{ densityToggle: true, columnToggle: true, export: { scope: '当前页导入事实' } }} /></div></section>;
+  const totalPages = facts ? Math.max(1, Math.ceil(facts.total / facts.pageSize)) : 1;
+  const hasMore = facts ? facts.page * facts.pageSize < facts.total : false;
+  return <section className="content-table-section content-import-facts" aria-labelledby="content-import-facts-table-title"><SectionHeader title="来源数据明细" description="按导入报表查看当前页的维度、指标与明细记录。" /><div className="content-analysis-controls"><div><strong>报表筛选</strong></div><Select ariaLabel="事实表报表" onValueChange={selectReport} options={catalog.reportTypes.map((item) => ({ value: item.reportType, label: `${item.originPlatform} · ${item.label}` }))} value={state.reportType} /><DatePicker ariaLabel="事实表观察日期范围" mode="range" onValueChange={(dateRange) => setState((current) => ({ ...current, dateRange, factsPage: 1 }))} value={state.dateRange} /></div><FactContractNotice canViewSensitiveMetrics={facts?.canViewSensitiveMetrics === true} report={report} /><div className="ds-scrollarea"><DataTable columns={columns} density="compact" emptyState={{ title: '当前筛选范围暂无导入事实' }} loading={loading} preferenceKey="content.imported-facts" rowKey="id" rows={(facts?.rows ?? []) as Array<Record<string, unknown>>} toolbar={{ densityToggle: true, columnToggle: true, export: { scope: '当前页导入事实' } }} /></div>{facts ? <div className="content-pagination"><span>来源事实：当前第 {facts.page} / {totalPages} 页，共 <QuantityText value={facts.total} /> 条；每页最多 {facts.pageSize} 条。</span><div><Button disabled={loading || facts.page <= 1} onClick={() => setState((current) => ({ ...current, factsPage: Math.max(1, facts.page - 1) }))} variant="secondary">上一页</Button><Button disabled={loading || !hasMore} onClick={() => setState((current) => ({ ...current, factsPage: facts.page + 1 }))} variant="secondary">下一页</Button></div></div> : null}</section>;
 }
 
 function entityFieldValue(field: ContentEntityRow['fields'][string], canViewSensitiveMetrics: boolean) {
@@ -376,18 +378,43 @@ function ImportCoverageBreakdown({ summary }: { summary: ContentImportSummary })
   </section>;
 }
 
+type ImportQueueStatus = 'queued' | 'checking' | 'needs_attention' | 'ready' | 'importing' | 'imported' | 'failed';
+type RejectedRowsAction = 'import_accepted_rows' | 'remove_and_fix';
+type QueuedContentImport = { key: string; file: File; status: ImportQueueStatus; batch?: ContentImportBatch; period: DateRangeValue; rejectedRowsAction: RejectedRowsAction; error?: string };
+let importQueueSequence = 0;
+const importQueueStatusLabel: Record<ImportQueueStatus, string> = { queued: '排队中', checking: '正在识别', needs_attention: '需要处理', ready: '可导入', importing: '正在导入', imported: '已导入', failed: '失败' };
+const importQueueStatusTone = (status: ImportQueueStatus) => status === 'imported' ? '已确认' : status === 'failed' ? '导入失败' : '待确认';
+const queueNeedsPeriod = (item: QueuedContentImport) => item.batch?.requiresPeriodConfirmation === true;
+const queueRejectedRowCount = (item: QueuedContentImport) => item.batch
+  ? item.batch.validation?.rejectedRows?.invalidOrIncompleteRows ?? Math.max(0, item.batch.recordsRejected - item.batch.ignoredSummaryRows)
+  : 0;
+const queueRejectedRowIssues = (item: QueuedContentImport) => item.batch?.validation?.rejectedRows?.issues ?? [];
+const rejectedRowIssueGuidance: Record<string, { label: string; suggestion: string }> = {
+  ENTITY_REQUIRED: { label: '缺少业务实体', suggestion: '补齐该行的作品、视频、商品、计划、素材或账号标识后重新上传。' },
+  OBSERVATION_DATE_INVALID: { label: '观察日期无效', suggestion: '将日期改为有效的 YYYY-MM-DD 日期；“全部”汇总行不需要处理。' },
+  CONTENT_ANALYSIS_METRIC_VALUE_INVALID: { label: '指标值无效', suggestion: '检查数值、百分比或金额单元格，删除非数值字符并确认指标口径。' },
+  CONTENT_ANALYSIS_LOGICAL_FACT_DUPLICATE: { label: '重复事实', suggestion: '同一实体和统计日期（或周期）只能保留一行；合并或删除重复行后重新上传。' }
+};
+function rejectedRowIssueText(code: string) {
+  return rejectedRowIssueGuidance[code] ?? { label: '数据校验未通过', suggestion: '检查该行必填实体、日期和指标值，修正后重新上传。' };
+}
+const queueNeedsAttention = (item: QueuedContentImport) => queueNeedsPeriod(item) || queueRejectedRowCount(item) > 0;
+function queueAttentionTitle(item: QueuedContentImport) {
+  if (queueNeedsPeriod(item) && queueRejectedRowCount(item) > 0) return '完善导入信息';
+  if (queueNeedsPeriod(item)) return '确认统计日期范围';
+  return '处理未接受的行';
+}
+
 function ManualImportPanel() {
   const [summary, setSummary] = useState<ContentImportSummary | null>(null);
   const [batches, setBatches] = useState<ContentImportBatch[]>([]);
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [queue, setQueue] = useState<QueuedContentImport[]>([]);
   const [fileInputKey, setFileInputKey] = useState(0);
-  const [checkedBatch, setCheckedBatch] = useState<ContentImportBatch | null>(null);
-  const [period, setPeriod] = useState<DateRangeValue>({ from: '', to: '' });
+  const [attentionKey, setAttentionKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [checking, setChecking] = useState(false);
-  const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const canManage = hasPermission('content.sync.manage');
+  const updateQueueItem = useCallback((key: string, patch: Partial<QueuedContentImport>) => setQueue((current) => current.map((item) => item.key === key ? { ...item, ...patch } : item)), []);
   const reload = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -402,46 +429,75 @@ function ManualImportPanel() {
     }
   }, []);
   useEffect(() => { void reload(); }, [reload]);
-  const checkFile = async () => {
-    if (!selectedFile || !canManage || checking) return;
-    setChecking(true);
-    setError(null);
-    try {
-      const result = await checkContentImportFile(selectedFile);
-      setCheckedBatch(result.data);
-      setPeriod({ from: '', to: '' });
-    } catch (cause) {
-      setCheckedBatch(null);
-      setError(getApiErrorMessage(cause, '文件校验失败，请确认文件格式后重试。'));
-    } finally {
-      setChecking(false);
-    }
-  };
-  const confirmBatch = async () => {
-    if (!checkedBatch || !canManage || confirming || !checkedBatch.canConfirm) return;
-    if (checkedBatch.requiresPeriodConfirmation && (!period.from || !period.to)) {
-      setError('请先确认该文件的统计日期范围。');
+  const confirmQueued = useCallback(async (item: QueuedContentImport, rejectedRowsAction?: 'import_accepted_rows') => {
+    const batch = item.batch;
+    if (!batch || !canManage || !batch.canConfirm) return;
+    if (batch.requiresPeriodConfirmation && (!item.period.from || !item.period.to)) {
+      updateQueueItem(item.key, { status: 'needs_attention', error: '请先确认该文件的统计日期范围。' });
+      setAttentionKey(item.key);
       return;
     }
-    setConfirming(true);
-    setError(null);
-    const operation = beginAppOperation('正在确认导入', { dedupeKey: `content-import-confirm:${checkedBatch.id}` });
+    updateQueueItem(item.key, { status: 'importing', error: undefined });
+    const operation = beginAppOperation('正在确认导入', { dedupeKey: `content-import-confirm:${batch.id}` });
     try {
-      const result = await confirmContentImport(checkedBatch.id, checkedBatch.requiresPeriodConfirmation ? { periodStart: period.from, periodEnd: period.to } : {});
-      setCheckedBatch(result.data);
-      setSelectedFile(null);
-      setFileInputKey((current) => current + 1);
-      operation.update({ message: `该批已确认并生成 ${result.data.projectedFacts} 条内容分析数据；可在“数据分析”或“多维表格”查看。`, tone: 'success' });
+      const body = {
+        ...(batch.requiresPeriodConfirmation ? { periodStart: item.period.from, periodEnd: item.period.to } : {}),
+        ...(rejectedRowsAction ? { rejectedRowsAction } : {})
+      };
+      const result = await confirmContentImport(batch.id, body);
+      updateQueueItem(item.key, { batch: result.data, status: 'imported', error: undefined });
+      operation.update({ message: `已确认 ${result.data.projectedFacts} 条来源事实；所有已确认事实进入来源多维表，只有具备明确内容 ID 的记录会进入内容主库。`, tone: 'success' });
+      window.dispatchEvent(new CustomEvent('content-import-confirmed', { detail: { batchId: result.data.id } }));
       await reload();
     } catch (cause) {
       operation.dismiss();
       const message = getApiErrorMessage(cause, '确认导入失败，请重试。');
-      setError(message);
-      notifyApiError(cause, message, { dedupeKey: `content-import-confirm-error:${checkedBatch.id}` });
-    } finally {
-      setConfirming(false);
+      updateQueueItem(item.key, { status: 'failed', error: message });
+      notifyApiError(cause, message, { dedupeKey: `content-import-confirm-error:${batch.id}` });
     }
-  };
+  }, [canManage, reload, updateQueueItem]);
+  const checkQueued = useCallback(async (items: QueuedContentImport[]) => {
+    if (!canManage) return;
+    setError(null);
+    await Promise.all(items.map(async (item) => {
+      if (!item.file.name.toLocaleLowerCase().endsWith('.xlsx')) {
+        updateQueueItem(item.key, { status: 'failed', error: '仅支持 .xlsx 格式的 Excel 文件。' });
+        return;
+      }
+      updateQueueItem(item.key, { status: 'checking', error: undefined });
+      try {
+        const result = await checkContentImportFile(item.file);
+        const batch = result.data;
+        const checked: QueuedContentImport = { ...item, batch, period: { from: '', to: '' }, rejectedRowsAction: 'import_accepted_rows', status: 'ready' };
+        if (batch.status === 'confirmed') {
+          updateQueueItem(item.key, { batch, status: 'imported', error: undefined });
+        } else if (!batch.canConfirm) {
+          updateQueueItem(item.key, { batch, status: 'failed', error: batch.warnings.join('；') || '当前文件暂不能导入。' });
+        } else if (queueNeedsAttention(checked)) {
+          updateQueueItem(item.key, { batch, period: checked.period, rejectedRowsAction: checked.rejectedRowsAction, status: 'needs_attention', error: undefined });
+          setAttentionKey((current) => current ?? item.key);
+        } else {
+          updateQueueItem(item.key, { batch, status: 'ready', error: undefined });
+          void confirmQueued(checked);
+        }
+      } catch (cause) {
+        const message = getApiErrorMessage(cause, '文件校验失败，请确认文件格式后重试。');
+        updateQueueItem(item.key, { status: 'failed', error: message });
+      }
+    }));
+  }, [canManage, confirmQueued, updateQueueItem]);
+  const addFiles = useCallback((files: FileList | File[]) => {
+    if (!canManage) return;
+    const next = Array.from(files).map((file): QueuedContentImport => ({ key: `content-import-${++importQueueSequence}`, file, status: 'queued', period: { from: '', to: '' }, rejectedRowsAction: 'import_accepted_rows' }));
+    if (!next.length) return;
+    setQueue((current) => [...current, ...next]);
+    setFileInputKey((current) => current + 1);
+    void checkQueued(next);
+  }, [canManage, checkQueued]);
+  const retry = useCallback((item: QueuedContentImport) => { void checkQueued([{ ...item, batch: undefined, status: 'queued', error: undefined }]); }, [checkQueued]);
+  const attentionItem = queue.find((item) => item.key === attentionKey) ?? null;
+  const activeQueue = queue.some((item) => item.status === 'queued' || item.status === 'checking' || item.status === 'importing');
+  const importReadyFiles = useCallback(() => { void Promise.all(queue.filter((item) => item.status === 'ready').map((item) => confirmQueued(item))); }, [confirmQueued, queue]);
   const previewColumns: Array<Column<ContentImportBatch>> = [
     { key: 'originPlatformLabel', title: '来源', minWidth: 130, render: (row) => row.originPlatformLabel || row.originPlatform || '—' },
     { key: 'reportTypeLabel', title: '报表', minWidth: 160, render: (row) => row.reportTypeLabel || row.reportType || '—' },
@@ -452,18 +508,22 @@ function ManualImportPanel() {
   ];
   const hasCoverage = Boolean(summary?.lastDataDate);
   const summaryNextDate = summary?.nextSuggestedDate ?? nextImportStart(summary?.lastDataDate);
-  const needsPeriod = checkedBatch?.requiresPeriodConfirmation === true;
-  const canConfirm = Boolean(checkedBatch?.canConfirm) && canManage && (!needsPeriod || Boolean(period.from && period.to));
   return <section className="content-import" aria-labelledby="content-import-title">
-    <header className="content-import__header"><div><div className="content-import__title"><UploadCloud aria-hidden size={22} /><h2 id="content-import-title">手工样表导入</h2></div><p>上传各平台内容日报或投放报表 Excel，校验后即可确认入库。</p></div><Button disabled={loading} leadingIcon={<RefreshCw size={15} />} onClick={() => void reload()} variant="secondary">刷新记录</Button></header>
+    <header className="content-import__header"><div><div className="content-import__title"><UploadCloud aria-hidden size={22} /><h2 id="content-import-title">手工样表导入</h2></div><p>可一次拖放多个 Excel；系统逐文件识别模板和校验数据，明确无歧义的文件会自动继续导入。</p></div><Button disabled={loading} leadingIcon={<RefreshCw size={15} />} onClick={() => void reload()} variant="secondary">刷新记录</Button></header>
     {loading ? <LoadingState label="正在加载导入覆盖范围" skeleton={{ rows: 3, variant: 'table' }} /> : error && !summary ? <ErrorState description={error} title="导入记录无法加载" onRetry={() => void reload()} /> : <>
       <section className="content-import__coverage" aria-labelledby="content-import-coverage-title"><div><h3 id="content-import-coverage-title">整体已导入范围</h3>{hasCoverage ? <p>{importDateRange(summary?.coverageStart ?? null, summary?.coverageEnd ?? null)}</p> : <p>暂无已确认数据；校验暂存不会改变覆盖范围。</p>}</div><div><span>最晚已入库数据日期</span><strong>{summary?.lastDataDate ?? '暂无'}</strong></div><div><span>最近导入完成时间</span><strong>{summary?.lastConfirmedAt ? <DateText format="datetime" value={summary.lastConfirmedAt} /> : '暂无'}</strong></div><div><span>已确认批次／行数</span><strong>{summary ? `${summary.confirmedBatches} / ${summary.confirmedRows.toLocaleString('zh-CN')}` : '—'}</strong></div>{summaryNextDate ? <div><span>下次建议导入日期</span><strong>{summaryNextDate}</strong></div> : null}</section>
       {summary ? <ImportCoverageBreakdown summary={summary} /> : null}
       {!canManage ? <FeedbackNotice tone="info" title="当前为只读权限">需要内容报表导入管理权限才能校验或确认导入；已确认范围和历史记录仍可查看。</FeedbackNotice> : null}
-      <div className="content-import__file"><FormField label="选择导入文件" hint="支持标准 Excel 文件（.xlsx），系统将自动识别表头与报表类型。"><input accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-label="选择导入文件" className="content-import__file-input" disabled={!canManage || checking} key={fileInputKey} onChange={(event) => { setSelectedFile(event.target.files?.[0] ?? null); setCheckedBatch(null); setError(null); setPeriod({ from: '', to: '' }); }} type="file" /></FormField><div className="content-import__file-actions"><Button disabled={!selectedFile || !canManage || checking} onClick={() => void checkFile()} variant="primary">{checking ? '正在校验' : '校验文件'}</Button>{selectedFile ? <span>{selectedFile.name}</span> : <span>尚未选择文件</span>}</div></div>
+      <div className="content-import__file content-import__dropzone" onDragOver={(event) => { if (canManage) event.preventDefault(); }} onDrop={(event) => { event.preventDefault(); addFiles(event.dataTransfer.files); }}>
+        <FormField label="选择导入文件" hint="支持多个 .xlsx 文件；也可以直接拖放到此区域。系统会自动识别表头和报表类型。"><input accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-label="选择导入文件" className="content-import__file-input" disabled={!canManage} key={fileInputKey} multiple onChange={(event) => addFiles(event.target.files ?? [])} type="file" /></FormField>
+        <div className="content-import__file-actions"><Button disabled={!canManage || activeQueue || queue.length === 0} onClick={() => void checkQueued(queue.filter((item) => item.status === 'queued' || item.status === 'failed'))} variant="secondary">校验文件</Button><Button disabled={!canManage || !queue.some((item) => item.status === 'ready')} onClick={importReadyFiles} variant="primary">导入全部可确认文件</Button><span>{activeQueue ? '正在逐文件校验' : queue.length ? `已加入 ${queue.length} 个文件` : '可拖放多个文件'}</span></div>
+      </div>
       {error ? <FeedbackNotice tone="error" title="导入操作未完成">{error}</FeedbackNotice> : null}
-      {checkedBatch ? <section className="content-import__preview" aria-labelledby="content-import-preview-title"><header><div><h3 id="content-import-preview-title">文件识别结果</h3><p>{checkedBatch.sourceFilename || selectedFile?.name || '所选文件'}</p></div><StatusBadge label={importStatusLabel(checkedBatch.status)} status={importStatusBadge(checkedBatch.status)} /></header><dl><div><dt>来源平台</dt><dd>{checkedBatch.originPlatformLabel || checkedBatch.originPlatform || '未识别'}</dd></div><div><dt>报表类型</dt><dd>{checkedBatch.reportTypeLabel || checkedBatch.reportType || '未识别'}</dd></div><div><dt>报表粒度</dt><dd>{checkedBatch.reportLevelLabel || checkedBatch.reportLevel || '未识别'}</dd></div><div><dt>识别日期</dt><dd>{importDateRange(checkedBatch.detectedDateStart, checkedBatch.detectedDateEnd)}</dd></div><div><dt>读取／接受／拒绝</dt><dd>{checkedBatch.recordsRead} / {checkedBatch.recordsAccepted} / {checkedBatch.recordsRejected}</dd></div><div><dt>已生成内容分析数据</dt><dd>{checkedBatch.status === 'confirmed' ? checkedBatch.projectedFacts : '确认后生成'}</dd></div><div><dt>忽略汇总行</dt><dd>{checkedBatch.ignoredSummaryRows}</dd></div></dl>{needsPeriod ? <FormField label="确认统计日期范围" required hint="该文件未能由表头或数据可靠确定统计范围，请在确认导入前补充。"><DatePicker ariaLabel="确认统计日期范围" disabled={!canManage || confirming} invalid={!period.from || !period.to} mode="range" onValueChange={setPeriod} value={period} /></FormField> : null}{checkedBatch.warnings.length ? <FeedbackNotice tone="warning" title="需要留意">{checkedBatch.warnings.join('；')}</FeedbackNotice> : null}<FeedbackNotice tone={checkedBatch.canConfirm || checkedBatch.status === 'confirmed' ? 'info' : 'warning'} title={checkedBatch.status === 'confirmed' ? '该文件已确认' : checkedBatch.canConfirm ? '等待确认' : '当前文件暂不能确认'}>{checkedBatch.status === 'confirmed' ? `该文件已确认并生成 ${checkedBatch.projectedFacts} 条内容分析数据，可随时查看。` : checkedBatch.canConfirm ? '文件校验已完成；确认后，数据会自动进入内容分析、图表和多维表格。' : '未通过校验的记录不会影响已确认的数据，请根据提示修改文件后重新上传。'}</FeedbackNotice><div className="content-import__confirm"><Button disabled={!canConfirm || confirming} onClick={() => void confirmBatch()} variant="primary">{confirming ? '正在确认' : '确认此文件'}</Button>{checkedBatch.storageStage === 'raw_confirmed' || checkedBatch.status === 'confirmed' ? <Button onClick={() => navigate('/content')} variant="secondary">查看数据分析</Button> : null}<span>{checkedBatch.storageStage === 'raw_confirmed' || checkedBatch.status === 'confirmed' ? `该文件已生成 ${checkedBatch.projectedFacts} 条内容分析数据，并已进入图表和多维表格。` : '确认后，数据会自动进入内容分析、图表和多维表格。'}</span></div></section> : null}
+      {queue.length ? <section className="content-import__queue" aria-labelledby="content-import-queue-title"><SectionHeader title="文件识别结果" description="每个文件独立校验与导入；不会因为一个文件失败而阻塞其他文件。" /><div className="content-import__queue-list ds-scrollarea">{queue.map((item) => { const batch = item.batch; const attention = queueNeedsAttention(item); const imported = item.status === 'imported'; return <article className="content-import__preview" key={item.key}><header><div><h3>{item.file.name}</h3><p>{importQueueStatusLabel[item.status]}</p></div><StatusBadge label={importQueueStatusLabel[item.status]} status={importQueueStatusTone(item.status)} /></header>{batch ? <dl><div><dt>来源平台</dt><dd>{batch.originPlatformLabel || batch.originPlatform || '未识别'}</dd></div><div><dt>报表类型</dt><dd>{batch.reportTypeLabel || batch.reportType || '未识别'}</dd></div><div><dt>报表粒度</dt><dd>{batch.reportLevelLabel || batch.reportLevel || '未识别'}</dd></div><div><dt>识别日期</dt><dd>{importDateRange(batch.detectedDateStart, batch.detectedDateEnd)}</dd></div><div><dt>读取／接受／拒绝</dt><dd>{batch.recordsRead} / {batch.recordsAccepted} / {batch.recordsRejected}</dd></div><div><dt>来源事实</dt><dd>{imported ? batch.projectedFacts : '确认后生成'}</dd></div></dl> : null}{batch?.warnings.length ? <FeedbackNotice tone="warning" title="需要留意">{batch.warnings.join('；')}</FeedbackNotice> : null}{item.error ? <FeedbackNotice tone="error" title={batch ? '当前文件暂不能确认' : '该文件未完成'}><span>{item.error}</span>{batch ? <span>未通过校验的记录不会影响已确认的数据，请根据提示修改文件后重新上传。</span> : null}</FeedbackNotice> : null}{imported ? <p className="content-import__success-detail">该文件已确认并生成 {batch?.projectedFacts ?? 0} 条来源事实；所有已确认事实进入来源多维表，只有明确内容 ID 的记录进入内容主库。</p> : null}<div className="content-import__confirm">{attention && item.status === 'needs_attention' ? <Button onClick={() => setAttentionKey(item.key)} variant="primary">处理</Button> : null}<Button disabled={item.status !== 'ready'} onClick={() => void confirmQueued(item)} variant="primary">{item.status === 'importing' ? '正在确认' : '确认此文件'}</Button>{item.status === 'failed' ? <Button onClick={() => retry(item)} variant="secondary">重试</Button> : null}{imported ? <><Button onClick={() => navigate('/content/videos')} variant="secondary">查看来源多维表</Button><Button onClick={() => navigate('/content')} variant="secondary">查看分析</Button></> : null}<Button disabled={item.status === 'checking' || item.status === 'importing'} onClick={() => setQueue((current) => current.filter((candidate) => candidate.key !== item.key))} variant="ghost">移除</Button><span>{imported ? '导入完成后，导入摘要和历史记录已刷新。' : attention ? '需要先选择处理方案，系统不会自行猜测。' : item.status === 'ready' ? '已通过校验，可导入。' : '等待系统处理。'}</span></div></article>; })}</div></section> : null}
       <section className="content-import__history" aria-labelledby="content-import-history-title"><SectionHeader title="导入记录" description="查看所有文件的校验与导入记录。" /><DataTable<ContentImportBatch> columns={previewColumns} emptyState={{ title: '暂无导入记录', description: '选择文件并完成校验后，记录会显示在这里。' }} preferenceKey="content.import-history" rowKey="id" rows={batches} toolbar={{ densityToggle: true, columnToggle: true }} /></section>
+      <Modal description={attentionItem?.error ?? '请确认统计范围或未接受行的处理方式后再继续。'} onOpenChange={(open) => { if (!open) setAttentionKey(null); }} open={Boolean(attentionItem)} title={attentionItem ? queueAttentionTitle(attentionItem) : '处理导入文件'}>
+        {attentionItem ? <div className="content-import__decision"><p>{attentionItem.file.name}</p>{queueNeedsPeriod(attentionItem) ? <FormField label="确认统计日期范围" required hint="该文件未能由表头或数据可靠确定统计范围。"><DatePicker ariaLabel="确认统计日期范围" invalid={!attentionItem.period.from || !attentionItem.period.to} mode="range" onValueChange={(period) => updateQueueItem(attentionItem.key, { period })} value={attentionItem.period} /></FormField> : null}{queueRejectedRowCount(attentionItem) > 0 ? <div className="content-import__rejected-rows"><FormField label="未通过校验的行" hint={`${queueRejectedRowCount(attentionItem)} 行不会进入数据库，请选择处理方式。`}><Select ariaLabel="拒绝行处理策略" onValueChange={(rejectedRowsAction) => updateQueueItem(attentionItem.key, { rejectedRowsAction: rejectedRowsAction as RejectedRowsAction })} options={[{ value: 'import_accepted_rows', label: '仅导入已通过校验的行' }, { value: 'remove_and_fix', label: '移除文件并修改后重试' }]} value={attentionItem.rejectedRowsAction} /></FormField>{queueRejectedRowIssues(attentionItem).length ? <ul aria-label="拒绝行原因和修复建议" className="content-import__rejected-issues">{queueRejectedRowIssues(attentionItem).map((issue) => { const guidance = rejectedRowIssueText(issue.code); return <li key={issue.code}><strong>{guidance.label}</strong><span>（{issue.code}）</span><span>共 {issue.count} 行；样例第 {issue.sampleRowNumbers.join('、')} 行。</span><p>{guidance.suggestion}</p></li>; })}</ul> : <p className="content-import__rejected-fallback">该批次未返回逐类校验摘要；请修改文件后重新校验，以获取具体行号与修复提示。</p>}</div> : null}<footer className="content-import__decision-actions"><Button onClick={() => setAttentionKey(null)} variant="secondary">稍后处理</Button><Button disabled={queueNeedsPeriod(attentionItem) && (!attentionItem.period.from || !attentionItem.period.to)} onClick={() => { if (queueRejectedRowCount(attentionItem) > 0 && attentionItem.rejectedRowsAction === 'remove_and_fix') { setQueue((current) => current.filter((item) => item.key !== attentionItem.key)); setAttentionKey(null); return; } setAttentionKey(null); void confirmQueued(attentionItem, queueRejectedRowCount(attentionItem) > 0 ? 'import_accepted_rows' : undefined); }} variant="primary">确认并导入</Button></footer></div> : null}
+      </Modal>
     </>}
   </section>;
 }

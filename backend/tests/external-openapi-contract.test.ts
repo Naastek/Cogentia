@@ -127,10 +127,15 @@ describe('external API OpenAPI contract', () => {
     expect(openApi).toContain('Raw workbook JSON is never returned.');
     expect(openApi).not.toContain('raw_json:');
 
-    const endpoints = externalApiCapabilities().endpoints as Array<{ path: string; analysisCatalog?: { reportTypes: unknown[]; metrics: unknown[] } }>;
+    const endpoints = externalApiCapabilities().endpoints as Array<{ path: string; analysisCatalog?: { reportTypes: Array<{ reportType: string }>; metrics: unknown[] } }>;
+    const verifiedReportTypes = [
+      'chengfang_material_daily', 'chengfang_plan_daily', 'chengfang_product_daily', 'chengfeng_account_daily',
+      'creator_commerce_video_period', 'full_domain_ad_material_daily', 'full_domain_ad_plan_daily',
+      'full_domain_ad_product_daily', 'natural_works', 'self_commerce_video_period', 'traffic_source_period'
+    ].sort();
     for (const path of ['/api/external/v1/content-facts', '/api/external/v1/content-analytics']) {
       const endpoint = endpoints.find((candidate) => candidate.path === path);
-      expect(endpoint?.analysisCatalog?.reportTypes.length).toBeGreaterThan(0);
+      expect(endpoint?.analysisCatalog?.reportTypes.map((item) => item.reportType).sort()).toEqual(verifiedReportTypes);
       expect(endpoint?.analysisCatalog?.metrics.length).toBeGreaterThan(0);
     }
 

@@ -51,7 +51,7 @@ describe('content management API adapter', () => {
     globalThis.fetch = vi.fn(async (input) => {
       const path = new URL(String(input)).pathname;
       if (path.endsWith('/content/analysis/catalog')) return jsonResponse({ mappingVersion: 'map-v1', reportTypes: [{ reportType: 'natural_works', label: '自然作品', originPlatform: '抖音电商罗盘', grain: 'work_snapshot', entityKind: 'work', dimensions: [{ key: 'publish_time', label: '发布时间' }, { key: 'material_created_at', label: '素材创建时间' }], metrics: [{ key: 'views', label: '播放量', unit: 'count', aggregation: 'sum', sensitive: false }], currentFactCount: 3, latestConfirmedAt: '2026-09-01T09:00:00.000Z' }] });
-      if (path.endsWith('/content/analysis/facts')) return jsonResponse({ rows: [{ id: 'CF-1', source: 'manual', reportType: 'natural_works', grain: 'work_snapshot', date: '2026-08-01', period: { start: null, end: null }, entity: { workId: 'work-1' }, dimensions: { 账号: '官方号' }, metrics: { views: 0, commission: null }, attributes: { 原始链接: 'https://example.test/work-1' }, mappingVersion: 'map-v1' }], total: 1, canViewSensitiveMetrics: false });
+      if (path.endsWith('/content/analysis/facts')) return jsonResponse({ rows: [{ id: 'CF-1', source: 'manual', reportType: 'natural_works', grain: 'work_snapshot', date: '2026-08-01', period: { start: null, end: null }, entity: { workId: 'work-1' }, dimensions: { 账号: '官方号' }, metrics: { views: 0, commission: null }, attributes: { 原始链接: 'https://example.test/work-1' }, mappingVersion: 'map-v1' }], page: 1, pageSize: 50, total: 1, canViewSensitiveMetrics: false });
       return jsonResponse({ selection: { mappingVersion: 'map-v1' }, metric: { key: 'views', label: '播放量', unit: 'count', aggregation: 'sum', sensitive: false }, coverage: { status: 'complete' }, totals: { value: 0, entityCount: 1 }, series: [{ key: '2026-08-01', label: '2026-08-01', value: 0 }], warnings: [], canViewSensitiveMetrics: false });
     }) as typeof fetch;
 
@@ -60,9 +60,19 @@ describe('content management API adapter', () => {
     expect(catalog.data).toMatchObject({ mappingVersion: 'map-v1', reportTypes: [expect.objectContaining({ grain: 'work_snapshot', factCount: 3, latestConfirmedAt: '2026-09-01T09:00:00.000Z', dimensions: [{ key: 'publish_time', label: '发布时间' }, { key: 'material_created_at', label: '素材创建时间' }], metrics: [expect.objectContaining({ key: 'views' })] })] });
     expect(facts.data.rows[0]).toMatchObject({ metrics: { views: 0, commission: null }, mappingVersion: 'map-v1' });
     expect(facts.data.canViewSensitiveMetrics).toBe(false);
+    expect(facts.data).toMatchObject({ page: 1, pageSize: 50, total: 1 });
     expect(summary.data).toMatchObject({ totals: { value: 0, entityCount: 1 }, series: [{ value: 0 }] });
     expect(globalThis.fetch).toHaveBeenCalledWith('http://content.test/api/content/analysis/facts?reportType=natural_works&page=1&pageSize=50&entity=work-1', expect.anything());
     expect(globalThis.fetch).toHaveBeenCalledWith('http://content.test/api/content/analysis/summary?reportType=natural_works&metricKey=views&groupBy=date&entity=work-1', expect.anything());
+  });
+
+  it('keeps source-fact pagination from the server when requesting a later page', async () => {
+    globalThis.fetch = vi.fn(async () => jsonResponse({ rows: [], page: 2, pageSize: 100, total: 101, canViewSensitiveMetrics: true })) as typeof fetch;
+
+    const result = await getContentFacts({ reportType: 'natural_works', page: 2, pageSize: 100 });
+
+    expect(globalThis.fetch).toHaveBeenCalledWith('http://content.test/api/content/analysis/facts?reportType=natural_works&page=2&pageSize=100', expect.anything());
+    expect(result.data).toMatchObject({ page: 2, pageSize: 100, total: 101 });
   });
 
   it('normalizes content entities without treating manual upload as a business platform', async () => {
@@ -192,19 +202,19 @@ describe('content management API adapter', () => {
     expect(batches.data).toEqual([expect.objectContaining({ id: 'IMPORT-1', storageStage: 'raw_confirmed', recordsAccepted: 88 })]);
   });
 
-  it('sends a binary file for checking and confirms only the selected period fields', async () => {
-    globalThis.fetch = vi.fn(async () => jsonResponse({ id: 'IMPORT-2', status: 'checked', sourceFilename: 'monthly.xlsx', canConfirm: true, requiresPeriodConfirmation: true })) as typeof fetch;
+  it('sends a binary file for checking, preserves safe rejection summaries, and confirms only the selected period fields', async () => {
+    globalThis.fetch = vi.fn(async () => jsonResponse({ id: 'IMPORT-2', status: 'checked', sourceFilename: 'monthly.xlsx', canConfirm: true, requiresPeriodConfirmation: true, validation: { rejectedRows: { total: 2, summaryRowsExcluded: 0, invalidOrIncompleteRows: 2, issues: [{ code: 'ENTITY_REQUIRED', count: 2, sampleRowNumbers: [3, 8] }] } } })) as typeof fetch;
     const file = new File(['workbook'], 'monthly.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 
     const checked = await checkContentImportFile(file);
     const checkRequest = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0]?.[1] as RequestInit;
     expect(globalThis.fetch).toHaveBeenCalledWith('http://content.test/api/content/imports/check-file?sourceFilename=monthly.xlsx', expect.objectContaining({ method: 'POST', body: file }));
     expect(checkRequest.headers).toEqual(expect.objectContaining({ 'Content-Type': file.type }));
-    expect(checked.data).toMatchObject({ id: 'IMPORT-2', requiresPeriodConfirmation: true });
+    expect(checked.data).toMatchObject({ id: 'IMPORT-2', requiresPeriodConfirmation: true, validation: { rejectedRows: { issues: [{ code: 'ENTITY_REQUIRED', count: 2, sampleRowNumbers: [3, 8] }] } } });
 
-    await confirmContentImport('IMPORT-2', { periodStart: '2026-08-01', periodEnd: '2026-08-31' });
+    await confirmContentImport('IMPORT-2', { periodStart: '2026-08-01', periodEnd: '2026-08-31', rejectedRowsAction: 'import_accepted_rows' });
     const confirmRequest = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[1]?.[1] as RequestInit;
     expect(globalThis.fetch).toHaveBeenLastCalledWith('http://content.test/api/content/imports/IMPORT-2/confirm', expect.objectContaining({ method: 'POST' }));
-    expect(JSON.parse(String(confirmRequest.body))).toEqual({ periodStart: '2026-08-01', periodEnd: '2026-08-31' });
+    expect(JSON.parse(String(confirmRequest.body))).toEqual({ periodStart: '2026-08-01', periodEnd: '2026-08-31', rejectedRowsAction: 'import_accepted_rows' });
   });
 });

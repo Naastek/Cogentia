@@ -1058,7 +1058,7 @@ components:
     ExternalContractVersion:
       name: X-Cogentia-Contract-Version
       in: header
-      schema: { type: string, example: '2026-09-01.3' }
+      schema: { type: string, example: '2026-09-02.1' }
       description: Optional version acknowledged by the client after discovery. Read /external/v1/capabilities again whenever meta.apiContract.version changes.
     ExternalDataRevision:
       name: dataRevision
@@ -1221,7 +1221,7 @@ components:
           type: object
           required: [version, discoveryPath]
           properties:
-            version: { type: string, example: '2026-09-01.3' }
+            version: { type: string, example: '2026-09-02.1' }
             discoveryPath: { type: string, example: /api/external/v1/capabilities }
     Pagination:
       type: object

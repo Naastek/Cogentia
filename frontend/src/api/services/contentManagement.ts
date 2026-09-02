@@ -49,6 +49,21 @@ export interface ContentImportCoverageBreakdown {
   confirmedRows: number;
   lastConfirmedAt: string | null;
 }
+export interface ContentImportValidation {
+  status: 'ready' | 'needs_decision' | 'failed' | string;
+  recognition?: 'header' | 'manual_selection' | null;
+  headerContract?: { version?: string; match?: 'full_header_fingerprint' | null; fingerprint?: string | null };
+  duplicateFile?: boolean;
+  requiredInputs?: Array<{ kind: string; fields: string[] }>;
+  rejectedRows?: {
+    total: number;
+    summaryRowsExcluded: number;
+    invalidOrIncompleteRows: number;
+    // Check responses intentionally include no source cell values. These are
+    // safe reason-code aggregates that let the operator fix the workbook.
+    issues?: Array<{ code: string; count: number; sampleRowNumbers: number[] }>;
+  } | null;
+}
 export interface ContentImportBatch extends Record<string, unknown> {
   id: string;
   sourceFilename: string;
@@ -73,6 +88,7 @@ export interface ContentImportBatch extends Record<string, unknown> {
   ignoredSummaryRows: number;
   canConfirm: boolean;
   requiresPeriodConfirmation: boolean;
+  validation: ContentImportValidation | null;
   warnings: string[];
   createdAt: string | null;
   confirmedAt: string | null;
@@ -84,7 +100,7 @@ export interface ContentFactDimensionDefinition { key: string; label: string; }
 export interface ContentFactReportType { reportType: string; label: string; originPlatform: string; grain: string; entityKind: string; dimensions: ContentFactDimensionDefinition[]; metrics: ContentFactMetricDefinition[]; factCount: number; latestConfirmedAt: string | null; }
 export interface ContentFactCatalog { mappingVersion: string; reportTypes: ContentFactReportType[]; }
 export interface ContentFactRow extends Record<string, unknown> { id: string; source: string; reportType: string; grain: string; date: string | null; period: { start: string | null; end: string | null }; entity: Record<string, unknown>; dimensions: Record<string, unknown>; metrics: Record<string, number | null>; attributes: Record<string, unknown>; mappingVersion: string; }
-export interface ContentFactPage { rows: ContentFactRow[]; total: number; canViewSensitiveMetrics: boolean; }
+export interface ContentFactPage { rows: ContentFactRow[]; page: number; pageSize: number; total: number; canViewSensitiveMetrics: boolean; }
 export interface ContentFactSeriesPagination { page: number; pageSize: number; total: number; totalPages: number; hasMore: boolean; }
 export interface ContentFactSummary { selection: Record<string, unknown>; metric: ContentFactMetricDefinition | null; coverage: Record<string, unknown>; totals: { value: number | null; entityCount?: number | null }; series: Array<{ key: string; label: string; value: number | null }>; seriesPagination: ContentFactSeriesPagination | null; warnings: string[]; canViewSensitiveMetrics: boolean; }
 /** A content row is the durable entity keyed by a platform content/video ID. */
@@ -246,6 +262,7 @@ function normalizeImportSummary(value: unknown): ContentImportSummary {
 }
 function normalizeImportBatch(value: unknown): ContentImportBatch {
   const row = object(value);
+  const validation = object(row.validation);
   return {
     id: stringValue(row.id), sourceFilename: stringValue(row.sourceFilename), status: stringValue(row.status), storageStage: nullableString(row.storageStage),
     originPlatform: stringValue(row.originPlatform), originPlatformLabel: stringValue(row.originPlatformLabel ?? row.originPlatform),
@@ -256,6 +273,22 @@ function normalizeImportBatch(value: unknown): ContentImportBatch {
     periodStart: nullableString(row.periodStart), periodEnd: nullableString(row.periodEnd),
     recordsRead: numberValue(row.recordsRead), recordsAccepted: numberValue(row.recordsAccepted), recordsRejected: numberValue(row.recordsRejected), projectedFacts: numberValue(row.projectedFacts), ignoredSummaryRows: numberValue(row.ignoredSummaryRows),
     canConfirm: row.canConfirm === true, requiresPeriodConfirmation: row.requiresPeriodConfirmation === true,
+    validation: Object.keys(validation).length ? {
+      status: stringValue(validation.status), recognition: nullableString(validation.recognition) as ContentImportValidation['recognition'],
+      headerContract: Object.keys(object(validation.headerContract)).length ? { version: nullableString(object(validation.headerContract).version) ?? undefined, match: nullableString(object(validation.headerContract).match) as NonNullable<ContentImportValidation['headerContract']>['match'], fingerprint: nullableString(object(validation.headerContract).fingerprint) } : undefined,
+      duplicateFile: validation.duplicateFile === true,
+      requiredInputs: array(validation.requiredInputs).map((input) => ({ kind: stringValue(object(input).kind), fields: array(object(input).fields).map(stringValue).filter(Boolean) })),
+      rejectedRows: Object.keys(object(validation.rejectedRows)).length ? {
+        total: numberValue(object(validation.rejectedRows).total),
+        summaryRowsExcluded: numberValue(object(validation.rejectedRows).summaryRowsExcluded),
+        invalidOrIncompleteRows: numberValue(object(validation.rejectedRows).invalidOrIncompleteRows),
+        issues: array(object(validation.rejectedRows).issues).map((issue) => ({
+          code: stringValue(object(issue).code),
+          count: numberValue(object(issue).count),
+          sampleRowNumbers: array(object(issue).sampleRowNumbers).map(numberValue).filter((rowNo) => Number.isInteger(rowNo) && rowNo > 0)
+        })).filter((issue) => Boolean(issue.code) && issue.count > 0)
+      } : null
+    } : null,
     warnings: array(row.warnings).map(stringValue).filter(Boolean), createdAt: nullableString(row.createdAt), confirmedAt: nullableString(row.confirmedAt)
   };
 }
@@ -277,10 +310,11 @@ export async function getContentImportBatches() {
   return normalizeResponse(response, (value) => array(object(value).rows ?? value).map(normalizeImportBatch));
 }
 export async function checkContentImportFile(file: File) {
-  const response = await apiPostBinary<unknown>(`/content/imports/check-file?sourceFilename=${encodeURIComponent(file.name)}`, file, file.type || 'application/octet-stream');
+  const query = new URLSearchParams({ sourceFilename: file.name });
+  const response = await apiPostBinary<unknown>(`/content/imports/check-file?${query.toString()}`, file, file.type || 'application/octet-stream');
   return normalizeResponse(response, normalizeImportBatch);
 }
-export async function confirmContentImport(id: string, body: { periodStart?: string; periodEnd?: string }) {
+export async function confirmContentImport(id: string, body: { periodStart?: string; periodEnd?: string; rejectedRowsAction?: 'import_accepted_rows' }) {
   const response = await apiPost<unknown>(`/content/imports/${encodeURIComponent(id)}/confirm`, body);
   return normalizeResponse(response, normalizeImportBatch);
 }
@@ -292,7 +326,7 @@ export async function getContentFacts(params: { reportType: string; dateFrom?: s
   const query = new URLSearchParams({ reportType: params.reportType, page: String(params.page ?? 1), pageSize: String(params.pageSize ?? 50) });
   if (params.dateFrom) query.set('dateFrom', params.dateFrom); if (params.dateTo) query.set('dateTo', params.dateTo); if (params.entity) query.set('entity', params.entity);
   const response = await apiGet<unknown>(`/content/analysis/facts?${query}`);
-  return normalizeResponse(response, (value): ContentFactPage => { const row = object(value); return { rows: array(row.rows ?? value).map(normalizeFactRow), total: numberValue(row.total ?? response.meta?.total), canViewSensitiveMetrics: row.canViewSensitiveMetrics === true || object(response.meta).canViewSensitiveMetrics === true }; });
+  return normalizeResponse(response, (value): ContentFactPage => { const row = object(value); return { rows: array(row.rows ?? value).map(normalizeFactRow), page: numberValue(row.page) || (params.page ?? 1), pageSize: numberValue(row.pageSize) || (params.pageSize ?? 50), total: numberValue(row.total ?? response.meta?.total), canViewSensitiveMetrics: row.canViewSensitiveMetrics === true || object(response.meta).canViewSensitiveMetrics === true }; });
 }
 export async function getContentFactSummary(params: { reportType: string; metricKey: string; groupBy: 'date' | 'entity'; dateFrom?: string; dateTo?: string; entity?: string; page?: number; pageSize?: number }) {
   const query = new URLSearchParams({ reportType: params.reportType, metricKey: params.metricKey, groupBy: params.groupBy });

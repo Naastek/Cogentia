@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import type { StagingDatabase } from '../src/db/connection.js';
 import { contentAnalysisMetricCatalog } from '../src/workflows/contentAnalysis.js';
+import { contentMetricsReadDisclosure } from '../src/workflows/integrations/apiKeys.js';
 import { testDatabaseUrl } from './helpers/postgresTestDatabase.js';
 import request from './helpers/request.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
@@ -57,6 +58,13 @@ describe('external content API', () => {
       expect.objectContaining({ id: 'content.read', sensitive: false, grantable: true, requiresScopes: [] }),
       expect.objectContaining({ id: 'content.metrics.read', sensitive: true, grantable: true, requiresScopes: ['content.read'] })
     ]));
+    const sensitiveScope = catalog.body.data.find((scope: { id: string }) => scope.id === 'content.metrics.read') as { description: string };
+    expect(sensitiveScope.description).toContain('全部已确认内容事实中的敏感经营指标');
+    expect(sensitiveScope.description).toContain('敏感的来源属性');
+    for (const metric of contentAnalysisMetricCatalog.filter((candidate) => candidate.sensitive)) expect(sensitiveScope.description).toContain(metric.label);
+    expect(contentMetricsReadDisclosure).toContain('投放/综合成本与消耗');
+    expect(contentMetricsReadDisclosure).toContain('成交/支付/退款金额及订单');
+    expect(contentMetricsReadDisclosure).toContain('ROI 与转化/结算/成本效率');
 
     const capabilities = await request(app).get('/api/external/v1/capabilities')
       .set('X-API-Key', key.secret).expect(200);

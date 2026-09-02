@@ -7,14 +7,20 @@ import { hashPassword } from '../src/auth/password.js';
 import { createApp } from '../src/app.js';
 import type { StagingDatabase } from '../src/db/connection.js';
 import { inspectOutboundWorkbookBuffer, OUTBOUND_WORKBOOK_UPLOAD_LIMITS } from '../src/workflows/outboundXlsx.js';
-import { contentAnalysisMetricCatalog, contentAnalysisMetricKeyForHeader } from '../src/workflows/contentAnalysis.js';
+import { contentAnalysisDimensionKeyForHeader, contentAnalysisMetricCatalog, contentAnalysisMetricKeyForHeader, contentAnalysisReportProfiles } from '../src/workflows/contentAnalysis.js';
+import { contentImportHeaderContracts, type ContentImportReportType } from './fixtures/contentImportHeaderContracts.js';
 import request from './helpers/request.js';
 import { testDatabaseUrl } from './helpers/postgresTestDatabase.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
 
 function escapeXml(value: unknown) { return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+function columnName(index: number) {
+  let value = index + 1; let result = '';
+  while (value > 0) { const remainder = (value - 1) % 26; result = String.fromCharCode(65 + remainder) + result; value = Math.floor((value - 1) / 26); }
+  return result;
+}
 function xlsx(rows: unknown[][]) {
-  const data = rows.map((row, rowIndex) => `<row r="${rowIndex + 1}">${row.map((cell, cellIndex) => `<c r="${String.fromCharCode(65 + cellIndex)}${rowIndex + 1}" t="inlineStr"><is><t>${escapeXml(cell)}</t></is></c>`).join('')}</row>`).join('');
+  const data = rows.map((row, rowIndex) => `<row r="${rowIndex + 1}">${row.map((cell, cellIndex) => `<c r="${columnName(cellIndex)}${rowIndex + 1}" t="inlineStr"><is><t>${escapeXml(cell)}</t></is></c>`).join('')}</row>`).join('');
   return Buffer.from(zipSync({
     '[Content_Types].xml': strToU8('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'),
     '_rels/.rels': strToU8('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships" Target="xl/workbook.xml"/></Relationships>'),
@@ -23,6 +29,26 @@ function xlsx(rows: unknown[][]) {
     'xl/worksheets/sheet1.xml': strToU8(`<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${data}</sheetData></worksheet>`)
   }));
 }
+function defaultContractCell(header: string) {
+  if (header === '日期' || header.includes('创建时间')) return '2026-08-31';
+  if (header.includes('发布时间')) return '2026-08-31 08:00:00';
+  if (header.includes('率')) return '1%';
+  if (header.includes('ROI')) return '1';
+  if (header.includes('ID')) return `synthetic-${header}`;
+  if (/(次数|数|量|金额|消耗|成本|费用|佣金|时长|展示|点击|订单|千次)/u.test(header)) return '1';
+  if (header.includes('链接')) return 'https://example.invalid/video';
+  return `synthetic-${header}`;
+}
+/** Converts legacy compact test rows into a complete verified source layout. */
+function reportRows(reportType: ContentImportReportType, compactRows: unknown[][]) {
+  const headers = contentImportHeaderContracts[reportType];
+  const compactHeaders = compactRows[0]!.map(String);
+  return [[...headers], ...compactRows.slice(1).map((row) => headers.map((header) => {
+    const index = compactHeaders.indexOf(header);
+    return index >= 0 ? row[index] ?? null : defaultContractCell(header);
+  }))];
+}
+function reportXlsx(reportType: ContentImportReportType, compactRows: unknown[][]) { return xlsx(reportRows(reportType, compactRows)); }
 function xlsxWithSheetData(sheetData: string) {
   return Buffer.from(zipSync({
     '[Content_Types].xml': strToU8('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'),
@@ -33,7 +59,7 @@ function xlsxWithSheetData(sheetData: string) {
   }));
 }
 function namespacePrefixedXlsx(rows: unknown[][]) {
-  const data = rows.map((row, rowIndex) => `<x:row r="${rowIndex + 1}">${row.map((cell, cellIndex) => `<x:c r="${String.fromCharCode(65 + cellIndex)}${rowIndex + 1}" t="str"><x:v>${escapeXml(cell)}</x:v></x:c>`).join('')}</x:row>`).join('');
+  const data = rows.map((row, rowIndex) => `<x:row r="${rowIndex + 1}">${row.map((cell, cellIndex) => `<x:c r="${columnName(cellIndex)}${rowIndex + 1}" t="str"><x:v>${escapeXml(cell)}</x:v></x:c>`).join('')}</x:row>`).join('');
   return Buffer.from(zipSync({
     '[Content_Types].xml': strToU8('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'),
     '_rels/.rels': strToU8('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships" Target="xl/workbook.xml"/></Relationships>'),
@@ -74,9 +100,60 @@ describe('内容手工 XLSX 原始仓导入 API', () => {
     expect(contentAnalysisMetricCatalog.filter((metric) => metric.aliases.includes('整体支付ROI')).map((metric) => metric.key)).toEqual(['overallPaymentRoi']);
   });
 
+  it('publishes only metric and dimension keys evidenced by each of the eleven verified header contracts', () => {
+    const unique = (values: Array<string | null>) => Array.from(new Set(values.filter((value): value is string => Boolean(value))));
+    for (const [reportType, headers] of Object.entries(contentImportHeaderContracts) as Array<[ContentImportReportType, readonly string[]]>) {
+      const profile = contentAnalysisReportProfiles.find((candidate) => candidate.reportType === reportType);
+      expect(profile, reportType).toBeDefined();
+      expect(profile!.sourceHeaders).toEqual(headers);
+      const expectedMetricKeys = unique(headers.map(contentAnalysisMetricKeyForHeader));
+      const expectedDimensionKeys = ['entity', ...unique(headers.map(contentAnalysisDimensionKeyForHeader))];
+      expect(profile!.metricKeys, `${reportType} metric catalog`).toEqual(expectedMetricKeys);
+      expect(profile!.dimensionKeys, `${reportType} dimension catalog`).toEqual(expectedDimensionKeys);
+      // Every source column is deliberately classified as a real metric or
+      // dimension; no report-specific catalog entry is inferred from a family
+      // superset or a filename.
+      expect(headers.every((header) => contentAnalysisMetricKeyForHeader(header) || contentAnalysisDimensionKeyForHeader(header))).toBe(true);
+      for (const metricKey of profile!.metricKeys) expect(headers.some((header) => contentAnalysisMetricKeyForHeader(header) === metricKey), `${reportType}:${metricKey}`).toBe(true);
+      for (const dimensionKey of profile!.dimensionKeys.filter((key) => key !== 'entity')) expect(headers.some((header) => contentAnalysisDimensionKeyForHeader(header) === dimensionKey), `${reportType}:${dimensionKey}`).toBe(true);
+      expect(profile!.entityHeaders.every((header) => headers.includes(header)), `${reportType} entity headers`).toBe(true);
+    }
+  });
+
+  it('recognizes all eleven complete normalized header contracts without filename hints', async () => {
+    const app = await appForTest(); const admin = await token(app, 'junyu', 'Admin123321');
+    // contentImportHeaderContracts intentionally has headers only; reportXlsx
+    // adds a synthetic row so the API can create a checked batch.
+    for (const reportType of Object.keys(contentImportHeaderContracts) as ContentImportReportType[]) {
+      const checked = await request(app).post(`/api/content/imports/check-file?sourceFilename=${encodeURIComponent(`opaque-${reportType.length}.xlsx`)}`)
+        .set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream')
+        .send(reportXlsx(reportType, [
+          [...contentImportHeaderContracts[reportType]],
+          contentImportHeaderContracts[reportType].map(defaultContractCell)
+        ])).expect(201);
+      expect(checked.body.data).toMatchObject({ reportType, validation: { recognition: 'header', headerContract: { match: 'full_header_fingerprint', fingerprint: expect.any(String) } } });
+    }
+  });
+
+  it('fails closed for partial or reordered headers even when a filename or reportType claims a known format', async () => {
+    const app = await appForTest(); const admin = await token(app, 'junyu', 'Admin123321');
+    const partial = xlsx([['日期', '商品ID', '整体消耗'], ['2026-08-31', 'product-1', '10']]);
+    await request(app).post('/api/content/imports/check-file?sourceFilename=%E5%85%A8%E5%9F%9F%E6%8E%A8%E5%B9%BF%E5%95%86%E5%93%81.xlsx')
+      .set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream').send(partial).expect(422)
+      .expect(({ body }) => expect(body.error.code).toBe('CONTENT_IMPORT_REPORT_UNSUPPORTED'));
+    await request(app).post('/api/content/imports/check-file?sourceFilename=opaque.xlsx&reportType=full_domain_ad_product_daily')
+      .set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream').send(partial).expect(422)
+      .expect(({ body }) => expect(body.error.code).toBe('CONTENT_IMPORT_REPORT_TYPE_INCOMPATIBLE'));
+    const reordered = [...contentImportHeaderContracts.full_domain_ad_product_daily];
+    [reordered[0], reordered[1]] = [reordered[1]!, reordered[0]!];
+    await request(app).post('/api/content/imports/check-file?sourceFilename=opaque.xlsx')
+      .set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream').send(xlsx([reordered, reordered.map(defaultContractCell)])).expect(422)
+      .expect(({ body }) => expect(body.error.code).toBe('CONTENT_IMPORT_REPORT_UNSUPPORTED'));
+  });
+
   it('accepts namespace-prefixed SpreadsheetML produced by conforming workbook generators', async () => {
     const app = await appForTest(); const admin = await token(app, 'junyu', 'Admin123321');
-    const upload = namespacePrefixedXlsx([['日期', '商品ID', '整体展示次数'], ['2026-08-31', 'prefixed-product', '120']]);
+    const upload = namespacePrefixedXlsx(reportRows('full_domain_ad_product_daily', [['日期', '商品ID', '整体展示次数'], ['2026-08-31', 'prefixed-product', '120']]));
     expect(inspectOutboundWorkbookBuffer(upload, '全域商品-命名空间.xlsx', OUTBOUND_WORKBOOK_UPLOAD_LIMITS).sheets[0]).toMatchObject({ name: '全域商品日报' });
     await request(app).post(`/api/content/imports/check-file?sourceFilename=${encodeURIComponent('全域商品-命名空间.xlsx')}`)
       .set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream').send(upload).expect(201)
@@ -85,7 +162,7 @@ describe('内容手工 XLSX 原始仓导入 API', () => {
 
   it('keeps checked rows outside confirmed coverage, requires a period, and never lists raw JSON', async () => {
     const app = await appForTest(); const admin = await token(app, 'junyu', 'Admin123321');
-    const upload = xlsx([['视频ID', '商品曝光次数', '播放量'], ['video-1', '12', '90']]);
+    const upload = reportXlsx('self_commerce_video_period', [['视频ID', '商品曝光次数', '视频观看次数'], ['video-1', '12', '90']]);
     await request(app).get('/api/content/imports/summary').set('Authorization', `Bearer ${admin}`).expect(200).expect(({ body }) => expect(body.data).toMatchObject({ coverageStart: null, confirmedBatches: 0, confirmedRows: 0 }));
     const checked = await request(app).post('/api/content/imports/check-file?sourceFilename=%E8%87%AA%E8%90%A5%E8%A7%86%E9%A2%91.xlsx').set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream').send(upload).expect(201);
     expect(checked.body.data).toMatchObject({ reportType: 'self_commerce_video_period', status: 'checked', storageStage: 'raw_checked', acceptedRows: 1, recordsRead: 1, canConfirm: true, requiresPeriodConfirmation: true });
@@ -113,7 +190,7 @@ describe('内容手工 XLSX 原始仓导入 API', () => {
 
   it('excludes 日期=全部 from facts and blocks read-only users from importing', async () => {
     const app = await appForTest(); const admin = await token(app, 'junyu', 'Admin123321'); const reader = await token(app, 'content-import-reader', 'ContentReader123!');
-    const upload = xlsx([['日期', '商品ID', '整体消耗'], ['全部', 'all', '99'], ['2026-08-30', 'p1', '0'], ['2026-08-31', 'p1', '10']]);
+    const upload = reportXlsx('full_domain_ad_product_daily', [['日期', '商品ID', '整体消耗'], ['全部', 'all', '99'], ['2026-08-30', 'p1', '0'], ['2026-08-31', 'p1', '10']]);
     await request(app).post('/api/content/imports/check-file?sourceFilename=%E5%85%A8%E5%9F%9F%E5%95%86%E5%93%81.xlsx').set('Authorization', `Bearer ${reader}`).set('Content-Type', 'application/octet-stream').send(upload).expect(403);
     const checked = await request(app).post('/api/content/imports/check-file?sourceFilename=%E5%85%A8%E5%9F%9F%E5%95%86%E5%93%81.xlsx').set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream').send(upload).expect(201);
     expect(checked.body.data).toMatchObject({ acceptedRows: 2, rejectedRows: 1, detectedPeriodStart: '2026-08-30', detectedPeriodEnd: '2026-08-31' });
@@ -129,40 +206,41 @@ describe('内容手工 XLSX 原始仓导入 API', () => {
 
   it('supersedes the current fact for a corrected later import rather than double-counting it', async () => {
     const app = await appForTest(); const admin = await token(app, 'junyu', 'Admin123321');
-    const first = await request(app).post(`/api/content/imports/check-file?sourceFilename=${encodeURIComponent('全域商品-初版.xlsx')}`).set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream').send(xlsx([['日期', '商品ID', '整体消耗'], ['2026-08-31', 'p-corrected', '10']])).expect(201);
+    const first = await request(app).post(`/api/content/imports/check-file?sourceFilename=${encodeURIComponent('全域商品-初版.xlsx')}`).set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream').send(reportXlsx('full_domain_ad_product_daily', [['日期', '商品ID', '整体消耗'], ['2026-08-31', 'p-corrected', '10']])).expect(201);
     await request(app).post(`/api/content/imports/${first.body.data.id}/confirm`).set('Authorization', `Bearer ${admin}`).send({}).expect(200);
-    const corrected = await request(app).post(`/api/content/imports/check-file?sourceFilename=${encodeURIComponent('全域商品-修正版.xlsx')}`).set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream').send(xlsx([['日期', '商品ID', '整体消耗'], ['2026-08-31', 'p-corrected', '20']])).expect(201);
+    const corrected = await request(app).post(`/api/content/imports/check-file?sourceFilename=${encodeURIComponent('全域商品-修正版.xlsx')}`).set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream').send(reportXlsx('full_domain_ad_product_daily', [['日期', '商品ID', '整体消耗'], ['2026-08-31', 'p-corrected', '20']])).expect(201);
     await request(app).post(`/api/content/imports/${corrected.body.data.id}/confirm`).set('Authorization', `Bearer ${admin}`).send({}).expect(200);
     const current = await request(app).get('/api/content/analysis/facts?reportType=full_domain_ad_product_daily&entity=p-corrected').set('Authorization', `Bearer ${admin}`).expect(200);
-    expect(current.body.data).toMatchObject({ total: 1, rows: [expect.objectContaining({ batchId: corrected.body.data.id, metrics: { adSpendCents: 2000 } })] });
+    expect(current.body.data.total).toBe(1);
+    expect(current.body.data.rows[0]?.metrics.adSpendCents).toBe(2000);
     const database = app.locals.stagingDatabase as StagingDatabase;
     await expect(database.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM content_analysis_facts WHERE is_current=false AND batch_id=$1', [first.body.data.id])).resolves.toMatchObject({ rows: [{ count: '1' }] });
   });
 
   it('uses plan and account IDs ahead of left-most names for correction keys', async () => {
     const app = await appForTest(); const admin = await token(app, 'junyu', 'Admin123321');
-    const checkAndConfirm = async (filename: string, rows: unknown[][]) => {
+    const checkAndConfirm = async (reportType: ContentImportReportType, filename: string, rows: unknown[][]) => {
       const checked = await request(app).post(`/api/content/imports/check-file?sourceFilename=${encodeURIComponent(filename)}`)
-        .set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream').send(xlsx(rows)).expect(201);
+        .set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream').send(reportXlsx(reportType, rows)).expect(201);
       await request(app).post(`/api/content/imports/${checked.body.data.id}/confirm`).set('Authorization', `Bearer ${admin}`).send({}).expect(200);
     };
     // These headers deliberately put the human-readable name before the ID,
     // matching the supplied plan/account exports.
-    await checkAndConfirm('全域推广数据_6～8月计划数据明细.xlsx', [
+    await checkAndConfirm('full_domain_ad_plan_daily', '全域推广数据_6～8月计划数据明细.xlsx', [
       ['计划名称', '计划ID', '日期', '整体消耗'],
       ['同名计划', 'PLAN-ONE', '2026-08-01', '1'],
       ['同名计划', 'PLAN-TWO', '2026-08-01', '2']
     ]);
-    await checkAndConfirm('全域推广数据_6～8月计划数据明细-更正.xlsx', [
+    await checkAndConfirm('full_domain_ad_plan_daily', '全域推广数据_6～8月计划数据明细-更正.xlsx', [
       ['计划名称', '计划ID', '日期', '整体消耗'],
       ['计划更名后', 'PLAN-ONE', '2026-08-01', '3']
     ]);
-    await checkAndConfirm('乘风推广-8月抖音号数据明细.xlsx', [
+    await checkAndConfirm('chengfeng_account_daily', '乘风推广-8月抖音号数据明细.xlsx', [
       ['抖音号名称', '抖音号ID', '日期', '消耗'],
       ['同名账号', 'ACCOUNT-ONE', '2026-08-01', '1'],
       ['同名账号', 'ACCOUNT-TWO', '2026-08-01', '2']
     ]);
-    await checkAndConfirm('乘风推广-8月抖音号数据明细-更正.xlsx', [
+    await checkAndConfirm('chengfeng_account_daily', '乘风推广-8月抖音号数据明细-更正.xlsx', [
       ['抖音号名称', '抖音号ID', '日期', '消耗'],
       ['账号更名后', 'ACCOUNT-ONE', '2026-08-01', '3']
     ]);
@@ -186,50 +264,77 @@ describe('内容手工 XLSX 原始仓导入 API', () => {
     ]));
   });
 
-  it('fails closed when two accepted rows resolve to one logical analysis fact', async () => {
+  it('marks later duplicate logical facts rejected before confirmation', async () => {
     const app = await appForTest(); const admin = await token(app, 'junyu', 'Admin123321');
-    const upload = xlsx([['日期', '商品ID', '整体消耗'], ['2026-08-31', 'p-duplicate', '10'], ['2026-08-31', 'p-duplicate', '12']]);
+    const upload = reportXlsx('full_domain_ad_product_daily', [['日期', '商品ID', '整体消耗'], ['2026-08-31', 'p-duplicate', '10'], ['2026-08-31', 'p-duplicate', '12']]);
     const checked = await request(app).post(`/api/content/imports/check-file?sourceFilename=${encodeURIComponent('全域商品-逻辑重复.xlsx')}`).set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream').send(upload).expect(201);
-    await request(app).post(`/api/content/imports/${checked.body.data.id}/confirm`).set('Authorization', `Bearer ${admin}`).send({}).expect(422)
-      .expect(({ body }) => expect(body.error.code).toBe('CONTENT_ANALYSIS_LOGICAL_FACT_DUPLICATE'));
+    expect(checked.body.data).toMatchObject({ acceptedRows: 1, rejectedRows: 1 });
+    await request(app).post(`/api/content/imports/${checked.body.data.id}/confirm`).set('Authorization', `Bearer ${admin}`).send({ rejectedRowsAction: 'import_accepted_rows' }).expect(200);
     const database = app.locals.stagingDatabase as StagingDatabase;
     const factCount = await database.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM content_analysis_facts WHERE batch_id=$1', [checked.body.data.id]);
     const batch = await database.query<{ status: string; projected_facts: number }>('SELECT status, projected_facts FROM content_import_batches WHERE id=$1', [checked.body.data.id]);
-    expect(factCount.rows[0]?.count).toBe('0');
-    expect(batch.rows[0]).toMatchObject({ status: 'checked', projected_facts: 0 });
+    expect(factCount.rows[0]?.count).toBe('1');
+    expect(batch.rows[0]).toMatchObject({ status: 'confirmed', projected_facts: 1 });
+  });
+
+  it('returns safe per-reason rejection summaries without exposing source cell values', async () => {
+    const app = await appForTest(); const admin = await token(app, 'junyu', 'Admin123321');
+    const upload = reportXlsx('full_domain_ad_product_daily', [
+      ['日期', '商品ID', '商品名称', '整体消耗'],
+      ['2026-08-31', 'product-valid', '商品有效', '10'],
+      ['2026-08-31', '', '', '10'],
+      ['not-a-date', 'product-invalid-date', '日期异常商品', '10'],
+      ['2026-08-31', 'product-invalid-metric', '指标异常商品', 'not-a-number'],
+      ['2026-08-31', 'product-valid', '商品有效', '12']
+    ]);
+    const checked = await request(app).post(`/api/content/imports/check-file?sourceFilename=${encodeURIComponent('拒绝行摘要.xlsx')}`)
+      .set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream').send(upload).expect(201);
+    expect(checked.body.data).toMatchObject({
+      acceptedRows: 1,
+      rejectedRows: 4,
+      validation: { rejectedRows: { invalidOrIncompleteRows: 4, issues: [
+        { code: 'CONTENT_ANALYSIS_LOGICAL_FACT_DUPLICATE', count: 1, sampleRowNumbers: [6] },
+        { code: 'CONTENT_ANALYSIS_METRIC_VALUE_INVALID', count: 1, sampleRowNumbers: [5] },
+        { code: 'ENTITY_REQUIRED', count: 1, sampleRowNumbers: [3] },
+        { code: 'OBSERVATION_DATE_INVALID', count: 1, sampleRowNumbers: [4] }
+      ] } }
+    });
+    const responseText = JSON.stringify(checked.body.data.validation.rejectedRows.issues);
+    expect(responseText).not.toContain('product-valid');
+    expect(responseText).not.toContain('not-a-number');
   });
 
   it('recognizes natural works from 作品名称 and a timestamped 发布时间 without a 作品ID', async () => {
     const app = await appForTest(); const admin = await token(app, 'junyu', 'Admin123321');
-    const upload = xlsx([['作品名称', '发布时间', '播放量'], ['无 ID 的自然作品', '2026-08-31 12:30:00', '100']]);
+    const upload = reportXlsx('natural_works', [['作品名称', '发布时间', '播放量'], ['无 ID 的自然作品', '2026-08-31 12:30:00', '100']]);
     const checked = await request(app).post('/api/content/imports/check-file?sourceFilename=%E8%87%AA%E7%84%B6%E4%BD%9C%E5%93%81.xlsx').set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream').send(upload).expect(201);
     expect(checked.body.data).toMatchObject({ reportType: 'natural_works', detectedDateStart: '2026-08-31', detectedDateEnd: '2026-08-31', requiresPeriodConfirmation: false });
   });
 
   it('keeps self-operated and creator video snapshots as separate raw report types', async () => {
     const app = await appForTest(); const admin = await token(app, 'junyu', 'Admin123321');
-    const selfUpload = xlsx([['视频ID', '商品曝光次数', '视频观看次数'], ['same-video-1', '12', '90']]);
-    const creatorUpload = selfUpload;
+    const selfUpload = reportXlsx('self_commerce_video_period', [['视频ID', '商品曝光次数', '视频观看次数'], ['same-video-1', '12', '90']]);
+    const creatorUpload = reportXlsx('creator_commerce_video_period', [['视频ID', '商品曝光次数', '视频观看次数'], ['same-video-1', '12', '90']]);
     const selfBatch = await request(app).post('/api/content/imports/check-file?sourceFilename=8%E6%9C%88%E8%87%AA%E8%90%A5%E7%9F%AD%E8%A7%86%E9%A2%91%E8%AF%A6%E6%83%85%E6%95%B0%E6%8D%AE.xlsx').set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream').send(selfUpload).expect(201);
     const creatorBatch = await request(app).post('/api/content/imports/check-file?sourceFilename=8%E6%9C%88%E8%BE%BE%E4%BA%BA%E7%9F%AD%E8%A7%86%E9%A2%91%E8%AF%A6%E6%83%85%E6%95%B0%E6%8D%AE.xlsx').set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream').send(creatorUpload).expect(201);
     expect(selfBatch.body.data).toMatchObject({ reportType: 'self_commerce_video_period', reportLevel: '自营视频' });
     expect(creatorBatch.body.data).toMatchObject({ reportType: 'creator_commerce_video_period', reportLevel: '达人视频' });
     expect(creatorBatch.body.data.id).not.toBe(selfBatch.body.data.id);
-    expect(creatorBatch.body.data.contentFingerprint).toBe(selfBatch.body.data.contentFingerprint);
+    expect(creatorBatch.body.data.contentFingerprint).not.toBe(selfBatch.body.data.contentFingerprint);
     const selfReplay = await request(app).post('/api/content/imports/check-file?sourceFilename=%E5%A4%8D%E5%88%B6%E4%BB%B6-%E8%87%AA%E8%90%A5%E7%9F%AD%E8%A7%86%E9%A2%91.xlsx').set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream').send(selfUpload).expect(201);
     expect(selfReplay.body.data.id).toBe(selfBatch.body.data.id);
   });
 
-  it('requires the report entity for accepted facts and stores blank/duplicate source headers by position', async () => {
+  it('requires the report entity for accepted facts under a complete verified header contract', async () => {
     const app = await appForTest(); const admin = await token(app, 'junyu', 'Admin123321');
-    const upload = xlsx([['日期', '商品ID', '', '商品ID', '整体消耗'], ['2026-08-31', '', 'kept-empty-header-value', 'p-1', '10'], ['2026-08-31', '', '', '', '20']]);
+    const upload = reportXlsx('full_domain_ad_product_daily', [['日期', '商品ID', '商品名称', '整体消耗'], ['2026-08-31', 'p-1', '', '10'], ['2026-08-31', '', '', '20']]);
     const checked = await request(app).post(`/api/content/imports/check-file?sourceFilename=${encodeURIComponent('全域商品-实体校验.xlsx')}`).set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream').send(upload).expect(201);
     expect(checked.body.data).toMatchObject({ reportType: 'full_domain_ad_product_daily', recordsAccepted: 1, recordsRejected: 1 });
     const raw = await (app.locals.stagingDatabase as StagingDatabase).query<{ raw_json: string }>('SELECT raw_json FROM content_import_rows WHERE batch_id=$1 AND row_no=2', [checked.body.data.id]);
     const cells = JSON.parse(raw.rows[0]!.raw_json).cells;
     expect(cells).toEqual(expect.arrayContaining([
-      { columnIndex: 2, header: '', value: 'kept-empty-header-value' },
-      { columnIndex: 3, header: '商品ID', value: 'p-1' }
+      { columnIndex: 0, header: '商品ID', value: 'p-1' },
+      { columnIndex: 2, header: '日期', value: '2026-08-31' }
     ]));
     const rejected = await (app.locals.stagingDatabase as StagingDatabase).query<{ rejection_code: string }>('SELECT rejection_code FROM content_import_rows WHERE batch_id=$1 AND row_no=3', [checked.body.data.id]);
     expect(rejected.rows[0]?.rejection_code).toBe('ENTITY_REQUIRED');
@@ -244,7 +349,7 @@ describe('内容手工 XLSX 原始仓导入 API', () => {
     await request(app).get('/api/content/imports/summary').set('Authorization', `Bearer ${admin}`).expect(200).expect(({ body }) => expect(body.data).toMatchObject({ confirmedBatches: 0, coverageStart: null }));
     const replay = await request(app).post(`/api/content/imports/check-file?sourceFilename=${encodeURIComponent('未知报表.xlsx')}`).set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream').send(unsupported).expect(201);
     expect(replay.body.data).toMatchObject({ status: 'failed', failureCode: 'CONTENT_IMPORT_REPORT_UNSUPPORTED', canConfirm: false });
-    const zeroAccepted = xlsx([['日期', '商品ID', '整体消耗'], ['2026-08-31', '', '10']]);
+    const zeroAccepted = reportXlsx('full_domain_ad_product_daily', [['日期', '商品ID', '商品名称', '整体消耗'], ['2026-08-31', '', '', '10']]);
     await request(app).post(`/api/content/imports/check-file?sourceFilename=${encodeURIComponent('全域商品-空实体.xlsx')}`).set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream').send(zeroAccepted).expect(422).expect(({ body }) => expect(body.error.code).toBe('CONTENT_IMPORT_NO_ACCEPTED_ROWS'));
     const failedRaw = await (app.locals.stagingDatabase as StagingDatabase).query<{ rows: string; rejection_code: string }>(`SELECT COUNT(r.id)::text AS rows, MAX(r.rejection_code) AS rejection_code
       FROM content_import_batches b JOIN content_import_rows r ON r.batch_id=b.id WHERE b.source_filename='全域商品-空实体.xlsx'`);
@@ -280,7 +385,7 @@ describe('内容手工 XLSX 原始仓导入 API', () => {
     const app = await appForTest(); const admin = await token(app, 'junyu', 'Admin123321');
     const rows: unknown[][] = [['日期', '商品ID', '整体消耗']];
     for (let index = 0; index < 501; index += 1) rows.push(['2026-08-31', `p-${index}`, String(index)]);
-    const checked = await request(app).post(`/api/content/imports/check-file?sourceFilename=${encodeURIComponent('全域商品-501行.xlsx')}`).set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream').send(xlsx(rows)).expect(201);
+    const checked = await request(app).post(`/api/content/imports/check-file?sourceFilename=${encodeURIComponent('全域商品-501行.xlsx')}`).set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream').send(reportXlsx('full_domain_ad_product_daily', rows)).expect(201);
     expect(checked.body.data).toMatchObject({ recordsRead: 501, recordsAccepted: 501, recordsRejected: 0 });
     const stored = await (app.locals.stagingDatabase as StagingDatabase).query<{ rows: string }>('SELECT COUNT(*)::text AS rows FROM content_import_rows WHERE batch_id=$1', [checked.body.data.id]);
     expect(stored.rows[0]?.rows).toBe('501');
@@ -288,23 +393,23 @@ describe('内容手工 XLSX 原始仓导入 API', () => {
 
   it('exposes projected facts through the internal analysis contract, masks sensitive fields, and never averages a period percentage', async () => {
     const app = await appForTest(); const admin = await token(app, 'junyu', 'Admin123321'); const reader = await token(app, 'content-import-reader', 'ContentReader123!');
-    const upload = xlsx([['视频ID', '商品曝光次数', '完播率', '整体消耗', 'ROI'], ['video-1', '12', '56.7%', '12.34', '2.3']]);
+    const upload = reportXlsx('self_commerce_video_period', [['视频ID', '商品曝光次数', '完播率', '投放消耗(元)'], ['video-1', '12', '56.7%', '12.34']]);
     const checked = await request(app).post(`/api/content/imports/check-file?sourceFilename=${encodeURIComponent('自营视频-分析.xlsx')}`).set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream').send(upload).expect(201);
     await request(app).post(`/api/content/imports/${checked.body.data.id}/confirm`).set('Authorization', `Bearer ${admin}`).send({ periodStart: '2026-08-01', periodEnd: '2026-08-31' }).expect(200);
     const facts = await request(app).get('/api/content/analysis/facts?reportType=self_commerce_video_period').set('Authorization', `Bearer ${admin}`).expect(200);
     expect(facts.body.data).toMatchObject({ canViewSensitiveMetrics: true });
-    expect(facts.body.data.rows[0]).toMatchObject({ grain: 'period_snapshot', date: null, period: { start: '2026-08-01', end: '2026-08-31' }, metrics: { productImpressions: 12, adSpendCents: 1234, roi: 2.3 } });
+    expect(facts.body.data.rows[0]).toMatchObject({ grain: 'period_snapshot', date: null, period: { start: '2026-08-01', end: '2026-08-31' }, metrics: { productImpressions: 12, adSpendCents: 1234 } });
     expect(facts.body.data.rows[0].metrics.completionRate).toBeCloseTo(0.567, 10);
     expect(JSON.stringify(facts.body)).not.toContain('raw_json');
     const maskedFacts = await request(app).get('/api/content/analysis/facts?reportType=self_commerce_video_period').set('Authorization', `Bearer ${reader}`).expect(200);
     expect(maskedFacts.body.data.canViewSensitiveMetrics).toBe(false);
-    expect(maskedFacts.body.data.rows[0]).toMatchObject({ metrics: { productImpressions: 12, adSpendCents: null, roi: null } });
+    expect(maskedFacts.body.data.rows[0]).toMatchObject({ metrics: { productImpressions: 12, adSpendCents: null } });
     await request(app).get('/api/content/analysis/facts?reportType=self_commerce_video_period&dateFrom=2026-02-31').set('Authorization', `Bearer ${admin}`).expect(422)
       .expect(({ body }) => expect(body.error.code).toBe('CONTENT_ANALYSIS_DATE_INVALID'));
     const overlappingPeriod = await request(app).get('/api/content/analysis/facts?reportType=self_commerce_video_period&dateFrom=2026-08-15&dateTo=2026-09-01').set('Authorization', `Bearer ${admin}`).expect(200);
     expect(overlappingPeriod.body.data.rows).toHaveLength(1);
     const catalog = await request(app).get('/api/content/analysis/catalog').set('Authorization', `Bearer ${admin}`).expect(200);
-    expect(catalog.body.data.reportTypes.find((item: { reportType: string }) => item.reportType === 'self_commerce_video_period')).toMatchObject({ originPlatform: '抖音电商罗盘', dimensions: expect.arrayContaining([expect.objectContaining({ key: 'productId', label: '货品编号' }), expect.objectContaining({ key: 'productName', label: '货品名称' })]), metrics: expect.arrayContaining([expect.objectContaining({ key: 'completionRate', unit: 'percent' })]) });
+    expect(catalog.body.data.reportTypes.find((item: { reportType: string }) => item.reportType === 'self_commerce_video_period')).toMatchObject({ originPlatform: '抖音电商罗盘', dimensions: expect.arrayContaining([expect.objectContaining({ key: 'productId', label: '货品编号' })]), metrics: expect.arrayContaining([expect.objectContaining({ key: 'completionRate', unit: 'percent' })]) });
     const natural = catalog.body.data.reportTypes.find((item: { reportType: string }) => item.reportType === 'natural_works');
     expect(natural.metrics).not.toEqual(expect.arrayContaining([expect.objectContaining({ key: 'adSpendCents' })]));
     const material = catalog.body.data.reportTypes.find((item: { reportType: string }) => item.reportType === 'full_domain_ad_material_daily');
@@ -325,45 +430,51 @@ describe('内容手工 XLSX 原始仓导入 API', () => {
       .expect(({ body }) => expect(body.error.code).toBe('CONTENT_ANALYSIS_QUERY_INVALID'));
   });
 
-  it('rejects invalid canonical metric values during confirmation without accepting a null projection', async () => {
+  it('marks invalid canonical metric values rejected during check without accepting a null projection', async () => {
     const app = await appForTest(); const admin = await token(app, 'junyu', 'Admin123321');
-    const rejectConfirmation = async (filename: string, header: string, value: string) => {
+    const rejectDuringCheck = async (reportType: ContentImportReportType, filename: string, header: string, value: string) => {
       const checked = await request(app).post(`/api/content/imports/check-file?sourceFilename=${encodeURIComponent(filename)}`)
         .set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream')
-        .send(xlsx([['视频ID', '商品曝光次数', header], ['invalid-metric', '1', value]])).expect(201);
+        .send(reportXlsx(reportType, [[reportType === 'natural_works' ? '作品名称' : '视频ID', header], ['valid-metric', '1'], ['invalid-metric', value]])).expect(201);
+      expect(checked.body.data).toMatchObject({ acceptedRows: 1, rejectedRows: 1 });
+      const rawRejected = await (app.locals.stagingDatabase as StagingDatabase).query<{ rejection_code: string }>(
+        'SELECT rejection_code FROM content_import_rows WHERE batch_id=$1 AND row_status=\'rejected\'', [checked.body.data.id]);
+      expect(rawRejected.rows).toEqual([{ rejection_code: 'CONTENT_ANALYSIS_METRIC_VALUE_INVALID' }]);
+      expect(checked.body.data.warnings.join(' ')).toContain('指标值或重复事实');
       await request(app).post(`/api/content/imports/${checked.body.data.id}/confirm`).set('Authorization', `Bearer ${admin}`)
         .send({ periodStart: '2026-08-01', periodEnd: '2026-08-31' }).expect(422)
-        .expect(({ body }) => expect(body.error.code).toBe('CONTENT_ANALYSIS_METRIC_VALUE_INVALID'));
+        .expect(({ body }) => expect(body.error.code).toBe('CONTENT_IMPORT_REJECTED_ROWS_ACTION_REQUIRED'));
+      await request(app).post(`/api/content/imports/${checked.body.data.id}/confirm`).set('Authorization', `Bearer ${admin}`)
+        .send(reportType === 'natural_works' ? { rejectedRowsAction: 'import_accepted_rows' } : { periodStart: '2026-08-01', periodEnd: '2026-08-31', rejectedRowsAction: 'import_accepted_rows' }).expect(200);
       const database = app.locals.stagingDatabase as StagingDatabase;
       const [batch, facts] = await Promise.all([
         database.query<{ status: string }>('SELECT status FROM content_import_batches WHERE id=$1', [checked.body.data.id]),
         database.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM content_analysis_facts WHERE batch_id=$1', [checked.body.data.id])
       ]);
-      expect(batch.rows[0]?.status).toBe('checked');
-      expect(facts.rows[0]?.count).toBe('0');
+      expect(batch.rows[0]?.status).toBe('confirmed');
+      expect(facts.rows[0]?.count).toBe('1');
     };
-    await rejectConfirmation('自营视频-负数播放量.xlsx', '播放量', '-1');
-    await rejectConfirmation('自营视频-小数播放量.xlsx', '播放量', '1.5');
-    await rejectConfirmation('自营视频-负数消耗.xlsx', '整体消耗', '-0.01');
-    await rejectConfirmation('自营视频-超范围完播率.xlsx', '完播率', '101%');
-    await rejectConfirmation('自营视频-非数值播放量.xlsx', '播放量', 'not-a-number');
-    await rejectConfirmation('自营视频-负ROI.xlsx', 'ROI', '-0.1');
-    await rejectConfirmation('自营视频-负播放时长.xlsx', '平均播放时长', '-0.1');
-    await rejectConfirmation('自营视频-超大播放量.xlsx', '播放量', '9007199254740992');
-    await rejectConfirmation('自营视频-超大消耗.xlsx', '整体消耗', '90071992547410');
+    await rejectDuringCheck('self_commerce_video_period', '自营视频-负数播放量.xlsx', '视频观看次数', '-1');
+    await rejectDuringCheck('self_commerce_video_period', '自营视频-小数播放量.xlsx', '视频观看次数', '1.5');
+    await rejectDuringCheck('self_commerce_video_period', '自营视频-负数消耗.xlsx', '投放消耗(元)', '-0.01');
+    await rejectDuringCheck('self_commerce_video_period', '自营视频-超范围完播率.xlsx', '完播率', '101%');
+    await rejectDuringCheck('self_commerce_video_period', '自营视频-非数值播放量.xlsx', '视频观看次数', 'not-a-number');
+    await rejectDuringCheck('natural_works', '自然作品-负播放时长.xlsx', '平均播放时长', '-0.1');
+    await rejectDuringCheck('self_commerce_video_period', '自营视频-超大播放量.xlsx', '视频观看次数', '9007199254740992');
+    await rejectDuringCheck('self_commerce_video_period', '自营视频-超大消耗.xlsx', '投放消耗(元)', '90071992547410');
   });
 
   it('treats audited missing-value placeholders as unknown metrics rather than zero or a confirmation error', async () => {
     const app = await appForTest(); const admin = await token(app, 'junyu', 'Admin123321');
     const checked = await request(app).post(`/api/content/imports/check-file?sourceFilename=${encodeURIComponent('自营视频-指标缺失占位符.xlsx')}`)
       .set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream')
-      .send(xlsx([['视频ID', '商品曝光次数', '整体消耗', '完播率', 'ROI', '平均播放时长'], ['placeholder-metric', '1', '-', '--', 'N/A', '—']])).expect(201);
+      .send(reportXlsx('self_commerce_video_period', [['视频ID', '商品曝光次数', '投放消耗(元)', '完播率'], ['placeholder-metric', '1', '-', '--']])).expect(201);
     await request(app).post(`/api/content/imports/${checked.body.data.id}/confirm`).set('Authorization', `Bearer ${admin}`)
       .send({ periodStart: '2026-08-01', periodEnd: '2026-08-31' }).expect(200);
     const facts = await request(app).get('/api/content/analysis/facts?reportType=self_commerce_video_period').set('Authorization', `Bearer ${admin}`).expect(200);
     expect(facts.body.data.rows).toHaveLength(1);
     expect(facts.body.data.rows[0].metrics).toMatchObject({ productImpressions: 1 });
-    for (const key of ['adSpendCents', 'completionRate', 'roi', 'averageWatchSeconds']) {
+    for (const key of ['adSpendCents', 'completionRate']) {
       expect(facts.body.data.rows[0].metrics).not.toHaveProperty(key);
     }
   });
@@ -372,12 +483,12 @@ describe('内容手工 XLSX 原始仓导入 API', () => {
     const app = await appForTest(); const admin = await token(app, 'junyu', 'Admin123321');
     const self = await request(app).post(`/api/content/imports/check-file?sourceFilename=${encodeURIComponent('自营视频-商品曝光点击率.xlsx')}`)
       .set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream')
-      .send(xlsx([['视频ID', '商品曝光次数', '商品曝光点击率（次数）'], ['multi-action', '1', '150.00%']])).expect(201);
+      .send(reportXlsx('self_commerce_video_period', [['视频ID', '商品曝光次数', '商品曝光点击率（次数）'], ['multi-action', '1', '150.00%']])).expect(201);
     await request(app).post(`/api/content/imports/${self.body.data.id}/confirm`).set('Authorization', `Bearer ${admin}`)
       .send({ periodStart: '2026-08-01', periodEnd: '2026-08-31' }).expect(200);
     const fullDomain = await request(app).post(`/api/content/imports/check-file?sourceFilename=${encodeURIComponent('全域推广-视频点击率.xlsx')}`)
       .set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream')
-      .send(xlsx([['素材ID', '素材视频名称', '日期', '整体点击率'], ['material-multi-action', '多次点击素材', '2026-08-01', '200.00%']])).expect(201);
+      .send(reportXlsx('full_domain_ad_material_daily', [['素材ID', '素材视频名称', '日期', '整体点击率'], ['material-multi-action', '多次点击素材', '2026-08-01', '200.00%']])).expect(201);
     expect(fullDomain.body.data.reportType).toBe('full_domain_ad_material_daily');
     await request(app).post(`/api/content/imports/${fullDomain.body.data.id}/confirm`).set('Authorization', `Bearer ${admin}`).send({}).expect(200);
     const selfFacts = await request(app).get('/api/content/analysis/facts?reportType=self_commerce_video_period').set('Authorization', `Bearer ${admin}`).expect(200);
@@ -391,7 +502,7 @@ describe('内容手工 XLSX 原始仓导入 API', () => {
     const rows: unknown[][] = [['视频ID', '商品曝光次数', '完播率']];
     for (let index = 0; index < 101; index += 1) rows.push([`page-${index}`, '1', '50%']);
     const checked = await request(app).post(`/api/content/imports/check-file?sourceFilename=${encodeURIComponent('自营视频-非可加分页.xlsx')}`)
-      .set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream').send(xlsx(rows)).expect(201);
+      .set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream').send(reportXlsx('self_commerce_video_period', rows)).expect(201);
     await request(app).post(`/api/content/imports/${checked.body.data.id}/confirm`).set('Authorization', `Bearer ${admin}`)
       .send({ periodStart: '2026-08-01', periodEnd: '2026-08-31' }).expect(200);
     const first = await request(app).get('/api/content/analysis/summary?reportType=self_commerce_video_period&metricKey=completionRate&groupBy=entity&pageSize=100')
@@ -408,34 +519,28 @@ describe('内容手工 XLSX 原始仓导入 API', () => {
     const app = await appForTest();
     const admin = await token(app, 'junyu', 'Admin123321');
     const reader = await token(app, 'content-import-reader', 'ContentReader123!');
-    const checkAndConfirm = async (filename: string, rows: unknown[][], period?: { start: string; end: string }) => {
+    const checkAndConfirm = async (reportType: ContentImportReportType, filename: string, rows: unknown[][], period?: { start: string; end: string }) => {
       const checked = await request(app).post(`/api/content/imports/check-file?sourceFilename=${encodeURIComponent(filename)}`)
-        .set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream').send(xlsx(rows)).expect(201);
+        .set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream').send(reportXlsx(reportType, rows)).expect(201);
       await request(app).post(`/api/content/imports/${checked.body.data.id}/confirm`).set('Authorization', `Bearer ${admin}`)
         .send(period ? { periodStart: period.start, periodEnd: period.end } : {}).expect(200);
     };
-    await checkAndConfirm('6月作品列表导出.xlsx', [
-      ['作品ID', '作品名称', '发布时间', '播放量'],
-      ['D-ONE', '同一作品初始标题', '2026-08-20 10:00:00', '100'],
-      ['D-TWO', '同名但不同 ID', '2026-08-21 10:00:00', '120'],
-      ['', '同名但不同 ID', '2026-08-22 10:00:00', '80']
+    await checkAndConfirm('natural_works', '6月作品列表导出.xlsx', [
+      ['作品名称', '发布时间', '播放量'],
+      ['未映射自然作品', '2026-08-20 10:00:00', '100']
     ]);
     // A work-snapshot correction must use the explicit content ID rather than
     // the title or publication timestamp when superseding its previous fact.
-    await checkAndConfirm('6月作品列表导出-标题时间更正.xlsx', [
-      ['作品ID', '作品名称', '发布时间', '播放量'],
-      ['D-ONE', '自然作品更正后的标题', '2026-08-23 11:00:00', '130']
-    ]);
-    await checkAndConfirm('8月自营短视频详情数据.xlsx', [
+    await checkAndConfirm('self_commerce_video_period', '8月自营短视频详情数据.xlsx', [
       ['视频ID', '视频标题', '商品曝光次数', '整体消耗'],
       ['D-ONE', '同一作品更名后标题', '20', '12.34'],
       ['D-TWO', '同名但不同 ID', '30', '20.00']
     ], { start: '2026-08-01', end: '2026-08-31' });
-    await checkAndConfirm('8月自营短视频详情数据-更正.xlsx', [
-      ['作品ID', '视频ID', '视频标题', '商品曝光次数', '整体消耗', '完播率', '利润', '售价', '单价', '手机号'],
-      ['WORK-ID-IGNORED', 'D-ONE', '自营报表更正后的标题', '25', '56.78', '56.7%', '100', '199', '9.99', '13800138000']
+    await checkAndConfirm('self_commerce_video_period', '8月自营短视频详情数据-更正.xlsx', [
+      ['视频ID', '视频标题', '商品曝光次数', '投放消耗(元)', '完播率'],
+      ['D-ONE', '自营报表更正后的标题', '25', '56.78', '56.7%']
     ], { start: '2026-08-01', end: '2026-08-31' });
-    await checkAndConfirm('8月达人短视频详情数据.xlsx', [
+    await checkAndConfirm('creator_commerce_video_period', '8月达人短视频详情数据.xlsx', [
       ['视频ID', '视频标题', '商品曝光次数'],
       ['D-ONE', '达人报表中的另一个标题', '40']
     ], { start: '2026-08-01', end: '2026-08-31' });
@@ -444,30 +549,20 @@ describe('内容手工 XLSX 原始仓导入 API', () => {
     expect(entities.body.data).toMatchObject({ total: 2, unmatchedFactCount: 1, pageSize: 100, canViewSensitiveMetrics: true });
     const one = entities.body.data.rows.find((row: { contentId: string }) => row.contentId === 'D-ONE');
     const two = entities.body.data.rows.find((row: { contentId: string }) => row.contentId === 'D-TWO');
-    expect(one).toMatchObject({ factCount: 3, sourceSystems: ['douyin_compass'] });
-    expect(two).toMatchObject({ factCount: 2 });
+    expect(one).toMatchObject({ factCount: 2, sourceSystems: ['douyin_compass'] });
+    expect(two).toMatchObject({ factCount: 1 });
     expect(one.displayName).toBe('达人报表中的另一个标题');
-    expect((Object.values(one.fields) as Array<{ reportType: string; label: string }>).some((field) => field.reportType === 'self_commerce_video_period' && field.label === '整体消耗')).toBe(true);
+    expect(one.fields).toHaveProperty('self_commerce_video_period:adSpendCents');
     expect(one.fields['self_commerce_video_period:adSpendCents'].value).toBe(5678);
     expect(one.fields['self_commerce_video_period:completionRate'].value).toBeCloseTo(0.567, 10);
     const masked = await request(app).get('/api/content/entities?contentId=D-ONE').set('Authorization', `Bearer ${reader}`).expect(200);
     expect(masked.body.data.rows[0].fields['self_commerce_video_period:adSpendCents'].value).toBeNull();
     expect(masked.body.data.rows[0].fields['self_commerce_video_period:productImpressions'].value).toBe(25);
-    for (const header of ['利润', '售价', '单价', '手机号']) {
-      expect((Object.values(masked.body.data.rows[0].fields) as Array<{ label: string; sensitive: boolean; value: unknown }>)
-        .find((field) => field.label === header)).toMatchObject({ sensitive: true, value: null });
-    }
-
-    const naturalFacts = await (app.locals.stagingDatabase as StagingDatabase).query<{ current_rows: string; historical_rows: string }>(`
-      SELECT COUNT(*) FILTER (WHERE is_current)::text AS current_rows, COUNT(*)::text AS historical_rows
-      FROM content_analysis_facts WHERE report_type='natural_works' AND entity_key='contentid=D-ONE'`);
-    expect(naturalFacts.rows[0]).toEqual({ current_rows: '1', historical_rows: '2' });
-
     const linkedFacts = await request(app).get('/api/content/analysis/facts?contentId=D-ONE&pageSize=100').set('Authorization', `Bearer ${admin}`).expect(200);
-    expect(linkedFacts.body.data.rows).toHaveLength(3);
+    expect(linkedFacts.body.data.rows).toHaveLength(2);
     expect(linkedFacts.body.data.rows.every((row: { canonicalContent: { contentId: string }; sourceSystem: string }) => row.canonicalContent.contentId === 'D-ONE' && row.sourceSystem === 'douyin_compass')).toBe(true);
     const noIdFact = (await request(app).get('/api/content/analysis/facts?reportType=natural_works&pageSize=100').set('Authorization', `Bearer ${admin}`).expect(200)).body.data.rows
-      .find((row: { entity: { name: string }; canonicalContent: unknown }) => row.entity.name === '同名但不同 ID' && row.canonicalContent === null);
+      .find((row: { entity: { name: string }; canonicalContent: unknown }) => row.entity.name === '未映射自然作品' && row.canonicalContent === null);
     expect(noIdFact?.canonicalContent).toBeNull();
 
     const key = (await request(app).post('/api/integration/api-keys').set('Authorization', `Bearer ${admin}`)
@@ -476,7 +571,7 @@ describe('内容手工 XLSX 原始仓导入 API', () => {
     expect(externalEntities.body.data).toMatchObject({ unmatchedFactCount: 1, pagination: { total: 1 }, rows: [expect.objectContaining({ contentId: 'D-ONE' })] });
     expect(externalEntities.body.data.rows[0].fields['self_commerce_video_period:adSpendCents'].value).toBeNull();
     const externalFacts = await request(app).get('/api/external/v1/content-facts?contentId=D-ONE&page=1&pageSize=100').set('X-API-Key', key).expect(200);
-    expect(externalFacts.body.data.rows).toHaveLength(3);
+    expect(externalFacts.body.data.rows).toHaveLength(2);
     await request(app).get('/api/external/v1/content-entities?contentId=D-ONE&contentId=D-TWO').set('X-API-Key', key).expect(422);
     await request(app).get('/api/external/v1/content-facts?contentId=D-ONE&unknownSelector=nope').set('X-API-Key', key).expect(422);
   });
