@@ -115,7 +115,7 @@ export function SalesAttributionPage() {
         <PageHeader
           title="销售归属"
           description="按结算月份把一批订单归属到指定系统用户。销售归属用于销售统计以及后续利润、工资和提成计算。"
-          status={data?.locked ? '已锁账' : '可维护'}
+          locked={data?.locked}
           secondaryActions={[{ key: 'refresh', label: '刷新', onClick: () => setReload((value) => value + 1) }]}
         />
         <section className="sales-attribution__panel">

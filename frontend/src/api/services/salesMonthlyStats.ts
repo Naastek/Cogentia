@@ -1,9 +1,10 @@
-import { apiGet, apiPost, apiPostBinary, apiPut } from '../client';
+import { apiDelete, apiGet, apiPost, apiPostBinary, apiPut } from '../client';
 import type { ApiResponse } from '../types';
 
 export interface SalesMonthlyStatsSheet extends Record<string, unknown> {
   sheetName: string;
   lastRowNo: number;
+  quantity: string;
   amount: string;
 }
 
@@ -23,6 +24,7 @@ export interface SalesMonthlyStatsPerson extends Record<string, unknown> {
   salespersonName: string;
   sourceFilename: string;
   grossAmount: string;
+  totalQuantity: string;
   feeNetAmount: string;
   commissionAmount: string;
   sheets: SalesMonthlyStatsSheet[];
@@ -37,6 +39,7 @@ export interface SalesMonthlyStatsOverview {
   settlementCopy: string;
   summary: {
     personCount: number;
+    totalQuantity: string;
     grossAmount: string;
     feeNetAmount: string;
     commissionAmount: string;
@@ -60,6 +63,7 @@ export interface SalesMonthlyStatsPreview {
   fingerprint: string;
   sheets: SalesMonthlyStatsSheet[];
   skippedSheets: Array<{ sheetName: string; reason: string }>;
+  totalQuantity: string;
   grossAmount: string;
   existingPerson: { id: string; sourceFilename: string; grossAmount: string } | null;
 }
@@ -102,4 +106,8 @@ export function confirmSalesMonthlyStatsPreview(previewId: string): Promise<ApiR
 
 export function saveSalesMonthlyStatsFees(personId: string, fees: SalesMonthlyStatsFeeInput[]): Promise<ApiResponse<SalesMonthlyStatsOverview>> {
   return apiPut(`/sales-monthly-stats/people/${encodeURIComponent(personId)}/fees`, { fees });
+}
+
+export function deleteSalesMonthlyStatsPerson(personId: string): Promise<ApiResponse<SalesMonthlyStatsOverview>> {
+  return apiDelete(`/sales-monthly-stats/people/${encodeURIComponent(personId)}`);
 }

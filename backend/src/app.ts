@@ -26,6 +26,7 @@ import { createManualSalesOrders, createOwnerAssignmentRule, listOwnerAssignment
 import { assignSalesAttributions, getSalesMonthClosePreflight, listSalesAttributions, listSalesAttributionUsers, previewSalesAttributions, SalesAttributionError } from './workflows/salesAttribution.js';
 import {
     confirmSalesMonthlyStatsPreview,
+    deleteSalesMonthlyStatsPerson,
     getSalesMonthlyStatsOverview,
     listSalesMonthlyStatsSalespeople,
     previewSalesMonthlyStatsImport,
@@ -5191,6 +5192,17 @@ export async function createApp(options: CreateAppOptions = {}) {
         try {
             const body = (request.body ?? {}) as Record<string, unknown>;
             sendData(response, await replaceSalesMonthlyStatsFees(database, request.params.personId, body.fees, { id: operator.id, name: operatorName(response) }));
+        } catch (error) {
+            if (sendSettlementMonthLockedError(response, error)) return;
+            if (!sendWorkflowError(response, error)) throw error;
+        }
+    });
+    app.delete('/api/sales-monthly-stats/people/:personId', requirePermission('salesMonthlyStats.manage'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        const operator = response.locals.user as AuthenticatedUser;
+        try {
+            sendData(response, await deleteSalesMonthlyStatsPerson(database, request.params.personId, { id: operator.id, name: operatorName(response) }));
         } catch (error) {
             if (sendSettlementMonthLockedError(response, error)) return;
             if (!sendWorkflowError(response, error)) throw error;

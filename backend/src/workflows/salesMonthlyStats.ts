@@ -6,6 +6,7 @@ import { assertSettlementMonthOpenForWrite, isSettlementMonthLocked, WorkflowErr
 
 const AMOUNT_SCALE = 6;
 const AMOUNT_FACTOR = 1_000_000n;
+const QUANTITY_COLUMN_INDEX = 7;
 const AMOUNT_COLUMN_INDEX = 9;
 // Real销量导出模板（如君权/秉宏系列）在 J 列（金额）之后还带有仓库、快递、收款状态等尾列，
 // 实测可延伸到 Z 列（index 25）。留出余量，同时仍对超宽/畸形表格设防。
@@ -19,6 +20,7 @@ export type SalesMonthlyStatsFeeDirection = 'add' | 'subtract';
 export interface SalesMonthlyStatsSheet {
   sheetName: string;
   lastRowNo: number;
+  quantity: string;
   amount: string;
 }
 
@@ -50,6 +52,7 @@ export interface SalesMonthlyStatsPerson {
   salespersonName: string;
   sourceFilename: string;
   grossAmount: string;
+  totalQuantity: string;
   feeNetAmount: string;
   commissionAmount: string;
   sheets: SalesMonthlyStatsSheet[];
@@ -64,6 +67,7 @@ export interface SalesMonthlyStatsOverview {
   settlementCopy: string;
   summary: {
     personCount: number;
+    totalQuantity: string;
     grossAmount: string;
     feeNetAmount: string;
     commissionAmount: string;
@@ -80,6 +84,7 @@ export interface SalesMonthlyStatsPreview {
   fingerprint: string;
   sheets: SalesMonthlyStatsSheet[];
   skippedSheets: SalesMonthlyStatsSkippedSheet[];
+  totalQuantity: string;
   grossAmount: string;
   existingPerson: { id: string; sourceFilename: string; grossAmount: string } | null;
 }
@@ -206,17 +211,22 @@ function amountFromDb(value: unknown) {
   return formatMicros(requireAmount(value, '金额', { allowNegative: true }));
 }
 
-function lastNumericColumnJ(rows: Array<{ rowNo: number; cells: Array<string | number | boolean | undefined> }>) {
+function lastNumericTotals(rows: Array<{ rowNo: number; cells: Array<string | number | boolean | undefined> }>) {
   for (let index = rows.length - 1; index >= 0; index -= 1) {
     const row = rows[index];
     if (!row) {
       continue;
     }
-    const micros = parseAmountToMicros(row.cells[AMOUNT_COLUMN_INDEX]);
-    if (micros == null) {
+    const amountMicros = parseAmountToMicros(row.cells[AMOUNT_COLUMN_INDEX]);
+    if (amountMicros == null) {
       continue;
     }
-    return { lastRowNo: row.rowNo, amount: formatMicros(micros) };
+    const quantityMicros = parseAmountToMicros(row.cells[QUANTITY_COLUMN_INDEX]) ?? 0n;
+    return {
+      lastRowNo: row.rowNo,
+      amount: formatMicros(amountMicros),
+      quantity: formatMicros(quantityMicros)
+    };
   }
   return null;
 }
@@ -239,12 +249,12 @@ export function parseSalesMonthlyStatsWorkbook(buffer: Buffer | Uint8Array, sour
   for (const sheet of inspection.sheets) {
     try {
       const parsed = parseXlsxWorksheet(buffer, sheet.name, { ...OUTBOUND_WORKBOOK_UPLOAD_LIMITS, maxColumns: MAX_WORKSHEET_COLUMNS });
-      const last = lastNumericColumnJ(parsed.rows);
+      const last = lastNumericTotals(parsed.rows);
       if (!last) {
         skippedSheets.push({ sheetName: sheet.name, reason: 'J 列没有可识别的金额合计' });
         continue;
       }
-      sheets.push({ sheetName: sheet.name, lastRowNo: last.lastRowNo, amount: last.amount });
+      sheets.push({ sheetName: sheet.name, lastRowNo: last.lastRowNo, quantity: last.quantity, amount: last.amount });
     } catch {
       skippedSheets.push({ sheetName: sheet.name, reason: '工作表无法读取' });
     }
@@ -253,12 +263,14 @@ export function parseSalesMonthlyStatsWorkbook(buffer: Buffer | Uint8Array, sour
     fail(422, 'SALES_MONTHLY_STATS_NO_SHEETS', '附件里没有可用的工作表金额合计。请确认每个销量 Sheet 的 J 列最后一行是合计金额。');
   }
   const grossMicros = sheets.reduce((sum, sheet) => sum + (parseAmountToMicros(sheet.amount) ?? 0n), 0n);
+  const totalQuantityMicros = sheets.reduce((sum, sheet) => sum + (parseAmountToMicros(sheet.quantity) ?? 0n), 0n);
   return {
     fingerprint: inspection.fingerprint,
     sourceFilename: sourceFilename || '销量附件.xlsx',
     sheets,
     skippedSheets,
-    grossAmount: formatMicros(grossMicros)
+    grossAmount: formatMicros(grossMicros),
+    totalQuantity: formatMicros(totalQuantityMicros)
   };
 }
 
@@ -382,8 +394,8 @@ async function loadPersonGraph(db: StagingDatabase, settlementMonth: string) {
     return [];
   }
   const personIds = people.map((person) => person.id);
-  const sheets = (await db.query<{ person_id: string; sheet_name: string; last_row_no: number; amount: string }>(
-    `SELECT person_id, sheet_name, last_row_no, amount::text AS amount
+  const sheets = (await db.query<{ person_id: string; sheet_name: string; last_row_no: number; quantity: string | null; amount: string }>(
+    `SELECT person_id, sheet_name, last_row_no, COALESCE(quantity::text, '0') AS quantity, amount::text AS amount
      FROM sales_monthly_stat_sheets
      WHERE person_id = ANY($1::text[])
      ORDER BY person_id, sort_order, sheet_name`,
@@ -407,7 +419,12 @@ async function loadPersonGraph(db: StagingDatabase, settlementMonth: string) {
   const sheetsByPerson = new Map<string, SalesMonthlyStatsSheet[]>();
   for (const sheet of sheets) {
     const list = sheetsByPerson.get(sheet.person_id) ?? [];
-    list.push({ sheetName: sheet.sheet_name, lastRowNo: sheet.last_row_no, amount: amountFromDb(sheet.amount) });
+    list.push({
+      sheetName: sheet.sheet_name,
+      lastRowNo: sheet.last_row_no,
+      quantity: amountFromDb(sheet.quantity),
+      amount: amountFromDb(sheet.amount)
+    });
     sheetsByPerson.set(sheet.person_id, list);
   }
   const feesByPerson = new Map<string, SalesMonthlyStatsFee[]>();
@@ -424,6 +441,8 @@ async function loadPersonGraph(db: StagingDatabase, settlementMonth: string) {
     feesByPerson.set(fee.person_id, list);
   }
   return people.map((person) => {
+    const personSheets = sheetsByPerson.get(person.id) ?? [];
+    const totalQuantityMicros = personSheets.reduce((sum, s) => sum + (parseAmountToMicros(s.quantity) ?? 0n), 0n);
     const personFees = feesByPerson.get(person.id) ?? [];
     const mapped: SalesMonthlyStatsPerson = {
       id: person.id,
@@ -432,9 +451,10 @@ async function loadPersonGraph(db: StagingDatabase, settlementMonth: string) {
       salespersonName: person.salesperson_name,
       sourceFilename: person.source_filename,
       grossAmount: amountFromDb(person.gross_amount),
+      totalQuantity: formatMicros(totalQuantityMicros),
       feeNetAmount: amountFromDb(person.fee_net_amount),
       commissionAmount: amountFromDb(person.commission_amount),
-      sheets: sheetsByPerson.get(person.id) ?? [],
+      sheets: personSheets,
       fees: personFees,
       settlementBlock: ''
     };
@@ -445,6 +465,7 @@ async function loadPersonGraph(db: StagingDatabase, settlementMonth: string) {
 
 function overviewFromPeople(settlementMonth: string, locked: boolean, people: SalesMonthlyStatsPerson[]): SalesMonthlyStatsOverview {
   const gross = people.reduce((sum, person) => sum + requireAmount(person.grossAmount, '总销售额', { allowNegative: true }), 0n);
+  const totalQuantityMicros = people.reduce((sum, person) => sum + requireAmount(person.totalQuantity, '总销售数量', { allowNegative: true }), 0n);
   const feeNet = people.reduce((sum, person) => sum + requireAmount(person.feeNetAmount, '费用净额', { allowNegative: true }), 0n);
   const commission = people.reduce((sum, person) => sum + requireAmount(person.commissionAmount, '提成部分', { allowNegative: true }), 0n);
   return {
@@ -454,6 +475,7 @@ function overviewFromPeople(settlementMonth: string, locked: boolean, people: Sa
     settlementCopy: formatMonthSettlementCopy(settlementMonth, people),
     summary: {
       personCount: people.length,
+      totalQuantity: formatMicros(totalQuantityMicros),
       grossAmount: formatMicros(gross),
       feeNetAmount: formatMicros(feeNet),
       commissionAmount: formatMicros(commission)
@@ -471,10 +493,11 @@ export async function getSalesMonthlyStatsOverview(db: StagingDatabase, settleme
 async function replacePersonSheets(db: StagingDatabase, personId: string, sheets: SalesMonthlyStatsSheet[]) {
   await db.query('DELETE FROM sales_monthly_stat_sheets WHERE person_id = $1', [personId]);
   for (const [index, sheet] of sheets.entries()) {
+    const quantityMicros = parseAmountToMicros(sheet.quantity) ?? 0n;
     await db.query(
-      `INSERT INTO sales_monthly_stat_sheets (id, person_id, sheet_name, sort_order, last_row_no, amount)
-       VALUES ($1, $2, $3, $4, $5, $6)`,
-      [`SMSS-${randomUUID()}`, personId, sheet.sheetName, index, sheet.lastRowNo, sheet.amount]
+      `INSERT INTO sales_monthly_stat_sheets (id, person_id, sheet_name, sort_order, last_row_no, quantity, amount)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [`SMSS-${randomUUID()}`, personId, sheet.sheetName, index, sheet.lastRowNo, formatMicros(quantityMicros), sheet.amount]
     );
   }
 }
@@ -561,6 +584,7 @@ export async function previewSalesMonthlyStatsImport(
       fingerprint: parsed.fingerprint,
       sheets: parsed.sheets,
       skippedSheets: parsed.skippedSheets,
+      totalQuantity: parsed.totalQuantity,
       grossAmount: parsed.grossAmount,
       existingPerson: existing
         ? { id: existing.id, sourceFilename: existing.source_filename, grossAmount: amountFromDb(existing.gross_amount) }
@@ -718,3 +742,59 @@ export async function replaceSalesMonthlyStatsFees(
     return getSalesMonthlyStatsOverview(db, person.settlement_month);
   });
 }
+
+export async function deleteSalesMonthlyStatsPerson(
+  db: StagingDatabase,
+  personIdInput: unknown,
+  operator: SalesMonthlyStatsOperator
+) {
+  const personId = text(personIdInput);
+  if (!personId) {
+    fail(400, 'SALES_MONTHLY_STATS_PERSON_NOT_FOUND', '请指定要删除的人员记录。');
+  }
+  return db.transaction(async () => {
+    const person = (await db.query<{
+      id: string;
+      settlement_month: string;
+      salesperson_user_id: string | null;
+      salesperson_name: string;
+      gross_amount: string;
+      source_filename: string;
+    }>(
+      `SELECT id, settlement_month, salesperson_user_id, salesperson_name,
+              gross_amount::text AS gross_amount, source_filename
+       FROM sales_monthly_stat_people
+       WHERE id = $1
+       FOR UPDATE`,
+      [personId]
+    )).rows[0];
+    if (!person) {
+      fail(404, 'SALES_MONTHLY_STATS_PERSON_NOT_FOUND', '该月度统计人员不存在或已被删除。');
+    }
+    await acquireAdvisoryTransactionLocks(db, [`sales-monthly-stats:${person.settlement_month}:${person.id}`]);
+    await assertSettlementMonthOpenForWrite(db, person.settlement_month);
+
+    await db.query('DELETE FROM sales_monthly_stat_people WHERE id = $1', [person.id]);
+
+    if (person.salesperson_user_id) {
+      await db.query(
+        `UPDATE sales_monthly_stat_previews
+         SET status = 'replaced'
+         WHERE settlement_month = $1 AND salesperson_user_id = $2 AND status = 'confirmed'`,
+        [person.settlement_month, person.salesperson_user_id]
+      );
+    }
+
+    await insertAuditLog(db, operator.name, '删除销售月度统计人员记录', person.id, {
+      settlementMonth: person.settlement_month,
+      salespersonUserId: person.salesperson_user_id,
+      salespersonName: person.salesperson_name,
+      grossAmount: amountFromDb(person.gross_amount),
+      sourceFilename: person.source_filename,
+      actorUserId: operator.id
+    });
+
+    return getSalesMonthlyStatsOverview(db, person.settlement_month);
+  });
+}
+

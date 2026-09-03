@@ -50,7 +50,7 @@ export function SalesMonthlyStatsImportPage() {
       .then((response) => {
         if (!active) return;
         setUsers(response.data);
-        setUserId((current) => current || response.data[0]?.id || '');
+        setUserId((current) => current || '');
       })
       .catch((error) => {
         if (active) notifyApiError(error, '销售名单加载失败。');
@@ -88,7 +88,10 @@ export function SalesMonthlyStatsImportPage() {
     return () => { cancelled = true; };
   }, [canManage, checkNonce, file, month, userId]);
 
-  const userOptions = useMemo(() => users.map((user) => ({ value: user.id, label: `${user.name} · ${user.roleLabel}` })), [users]);
+  const userOptions = useMemo(() => [
+    { value: '', label: '未选择 / 请选择销售人员' },
+    ...users.map((user) => ({ value: user.id, label: `${user.name} · ${user.roleLabel}` }))
+  ], [users]);
 
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
     const nextFile = event.target.files?.[0] ?? null;
@@ -181,6 +184,7 @@ export function SalesMonthlyStatsImportPage() {
               grossAmount={preview.grossAmount}
               preferenceKey="sales-monthly-stats.preview-sheets"
               sheets={preview.sheets}
+              totalQuantity={preview.totalQuantity}
             />
             {preview.skippedSheets.length ? <FeedbackNotice tone="warning">已跳过：{preview.skippedSheets.map((sheet) => `${sheet.sheetName}（${sheet.reason}）`).join('、')}</FeedbackNotice> : null}
           </section>

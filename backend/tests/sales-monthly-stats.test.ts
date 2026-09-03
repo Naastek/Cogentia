@@ -33,7 +33,7 @@ function columnName(index: number) {
   return result;
 }
 
-function salesWorkbook(sheets: Array<{ name: string; amount: string }>, options: { columnCount?: number } = {}) {
+function salesWorkbook(sheets: Array<{ name: string; amount: string; quantity?: string }>, options: { columnCount?: number } = {}) {
   const columnCount = options.columnCount ?? 10;
   const files: Record<string, Uint8Array> = {};
   const overrides: string[] = [];
@@ -54,7 +54,8 @@ function salesWorkbook(sheets: Array<{ name: string; amount: string }>, options:
     const detailCells = Array.from({ length: columnCount }, (_, column) => (
       `<c r="${columnName(column)}2" t="inlineStr"><is><t>明细${columnName(column)}</t></is></c>`
     )).join('');
-    files[`xl/${part}`] = strToU8(`<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1">${headerCells}</row><row r="2">${detailCells}</row><row r="3"><c r="J3"><v>${sheet.amount}</v></c></row></sheetData></worksheet>`);
+    const quantityCell = sheet.quantity !== undefined ? `<c r="H3"><v>${sheet.quantity}</v></c>` : '';
+    files[`xl/${part}`] = strToU8(`<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1">${headerCells}</row><row r="2">${detailCells}</row><row r="3">${quantityCell}<c r="J3"><v>${sheet.amount}</v></c></row></sheetData></worksheet>`);
   });
   files['[Content_Types].xml'] = strToU8(`<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${overrides.join('')}</Types>`);
   files['_rels/.rels'] = strToU8('<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
@@ -105,7 +106,7 @@ describe('销售月度统计中心', () => {
     const parsed = parseSalesMonthlyStatsWorkbook(salesWorkbook(junquanSheets), '7月君权销量.xlsx');
     expect(parsed.grossAmount).toBe('304856.6441');
     expect(parsed.sheets).toHaveLength(10);
-    expect(parsed.sheets[0]).toEqual({ sheetName: '鹰嘴豆奶', lastRowNo: 3, amount: '106709.4063' });
+    expect(parsed.sheets[0]).toEqual({ sheetName: '鹰嘴豆奶', lastRowNo: 3, quantity: '0', amount: '106709.4063' });
     expect(formatMicros(parseAmountToMicros('107990.2')!, true)).toBe('107,990.2');
     expect(formatMonthSettlementCopy('2026-07', [
       {
@@ -156,7 +157,7 @@ describe('销售月度统计中心', () => {
     await request(app).get('/api/sales-monthly-stats/salespeople').set('Authorization', `Bearer ${viewerToken}`).expect(403);
 
     const empty = await request(app).get('/api/sales-monthly-stats?settlementMonth=2026-07').set('Authorization', `Bearer ${admin}`).expect(200);
-    expect(empty.body.data.summary).toEqual({ personCount: 0, grossAmount: '0', feeNetAmount: '0', commissionAmount: '0' });
+    expect(empty.body.data.summary).toEqual({ personCount: 0, totalQuantity: '0', grossAmount: '0', feeNetAmount: '0', commissionAmount: '0' });
     expect(empty.body.data.settlementCopy).toBe('26年7月销售提成');
 
     const preview = await request(app)
@@ -229,6 +230,10 @@ describe('销售月度统计中心', () => {
       .set('Authorization', `Bearer ${admin}`)
       .send({ fees: [] })
       .expect(409);
+    await request(app)
+      .delete(`/api/sales-monthly-stats/people/${personId}`)
+      .set('Authorization', `Bearer ${admin}`)
+      .expect(409);
   });
 
   it('previews workbooks even when the browser sends zip or legacy excel content types', async () => {
@@ -247,6 +252,61 @@ describe('销售月度统计中心', () => {
       .set('Content-Type', 'application/vnd.ms-excel')
       .send(salesWorkbook([{ name: '销量', amount: '8.25' }]))
       .expect(201);
-    expect(excelPreview.body.data.sheets[0]).toEqual({ sheetName: '销量', lastRowNo: 3, amount: '8.25' });
+    expect(excelPreview.body.data.sheets[0]).toEqual({ sheetName: '销量', lastRowNo: 3, quantity: '0', amount: '8.25' });
+  });
+
+  it('parses column H quantity and computes total quantity', () => {
+    const parsed = parseSalesMonthlyStatsWorkbook(salesWorkbook([
+      { name: '鹰嘴豆奶', quantity: '2248', amount: '106709.4063' },
+      { name: '黑米奶', quantity: '1090', amount: '58305.8078' }
+    ]), 'test-quantities.xlsx');
+    expect(parsed.sheets[0].quantity).toBe('2248');
+    expect(parsed.sheets[1].quantity).toBe('1090');
+    expect(parsed.totalQuantity).toBe('3338');
+    expect(parsed.grossAmount).toBe('165015.2141');
+  });
+
+  it('supports deleting sales monthly stats person record with audit log and month lock guard', async () => {
+    const app = await appForTest();
+    const database = app.locals.stagingDatabase as StagingDatabase;
+    const admin = await token(app, 'junyu', 'Admin123321');
+    await insertLimitedUser(database, 'sms-viewer', ['salesMonthlyStats.view'], 'sms-viewer', 'SmsView123!');
+    const viewerToken = await token(app, 'sms-viewer', 'SmsView123!');
+
+    const preview = await request(app)
+      .post('/api/sales-monthly-stats/previews?settlementMonth=2026-08&salespersonUserId=U-ECM-01&sourceFilename=august.xlsx')
+      .set('Authorization', `Bearer ${admin}`)
+      .set('Content-Type', 'application/octet-stream')
+      .send(salesWorkbook([{ name: '测试品', quantity: '50', amount: '1200' }]))
+      .expect(201);
+    const confirmed = await request(app)
+      .post(`/api/sales-monthly-stats/previews/${preview.body.data.id}/confirm`)
+      .set('Authorization', `Bearer ${admin}`)
+      .send({})
+      .expect(200);
+    expect(confirmed.body.data.people).toHaveLength(1);
+    const personId = confirmed.body.data.people[0].id as string;
+    expect(confirmed.body.data.people[0].totalQuantity).toBe('50');
+
+    // Viewer cannot delete
+    await request(app)
+      .delete(`/api/sales-monthly-stats/people/${personId}`)
+      .set('Authorization', `Bearer ${viewerToken}`)
+      .expect(403);
+
+    // Admin can delete in open month
+    const afterDelete = await request(app)
+      .delete(`/api/sales-monthly-stats/people/${personId}`)
+      .set('Authorization', `Bearer ${admin}`)
+      .expect(200);
+    expect(afterDelete.body.data.people).toHaveLength(0);
+    expect(afterDelete.body.data.summary.personCount).toBe(0);
+    expect(afterDelete.body.data.summary.totalQuantity).toBe('0');
+
+    // Deleting again returns 404
+    await request(app)
+      .delete(`/api/sales-monthly-stats/people/${personId}`)
+      .set('Authorization', `Bearer ${admin}`)
+      .expect(404);
   });
 });

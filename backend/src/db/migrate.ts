@@ -1576,10 +1576,12 @@ async function ensureAdditiveSchema(db: PostgresExecutor) {
     sheet_name TEXT NOT NULL,
     sort_order INTEGER NOT NULL,
     last_row_no INTEGER NOT NULL,
+    quantity NUMERIC(20, 6) NOT NULL DEFAULT 0,
     amount NUMERIC(20, 6) NOT NULL,
     CONSTRAINT sales_monthly_stat_sheets_sort_check CHECK (sort_order >= 0),
     CONSTRAINT sales_monthly_stat_sheets_row_check CHECK (last_row_no > 0)
   )`);
+  await db.query('ALTER TABLE sales_monthly_stat_sheets ADD COLUMN IF NOT EXISTS quantity NUMERIC(20, 6) NOT NULL DEFAULT 0');
   await db.query(`CREATE TABLE IF NOT EXISTS sales_monthly_stat_fees (
     id TEXT PRIMARY KEY,
     person_id TEXT NOT NULL REFERENCES sales_monthly_stat_people(id) ON DELETE CASCADE,
