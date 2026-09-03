@@ -33,7 +33,8 @@ function columnName(index: number) {
   return result;
 }
 
-function salesWorkbook(sheets: Array<{ name: string; amount: string }>) {
+function salesWorkbook(sheets: Array<{ name: string; amount: string }>, options: { columnCount?: number } = {}) {
+  const columnCount = options.columnCount ?? 10;
   const files: Record<string, Uint8Array> = {};
   const overrides: string[] = [];
   const workbookSheets: string[] = [];
@@ -44,11 +45,16 @@ function salesWorkbook(sheets: Array<{ name: string; amount: string }>) {
     workbookSheets.push(`<sheet name="${escapeXml(sheet.name)}" sheetId="${sheetId}" r:id="rId${sheetId}"/>`);
     rels.push(`<Relationship Id="rId${sheetId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="${part}"/>`);
     overrides.push(`<Override PartName="/xl/${part}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`);
-    const headerCells = Array.from({ length: 10 }, (_, column) => {
+    const headerCells = Array.from({ length: columnCount }, (_, column) => {
       const label = column === 9 ? '金额' : `列${columnName(column)}`;
       return `<c r="${columnName(column)}1" t="inlineStr"><is><t>${label}</t></is></c>`;
     }).join('');
-    files[`xl/${part}`] = strToU8(`<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1">${headerCells}</row><row r="2"><c r="A2" t="inlineStr"><is><t>明细</t></is></c></row><row r="3"><c r="J3"><v>${sheet.amount}</v></c></row></sheetData></worksheet>`);
+    // 真实导出模板在金额列（J）之后仍带有仓库/快递/收款状态等尾列；
+    // 用明细行把这些尾列也填满，复现宽表场景。
+    const detailCells = Array.from({ length: columnCount }, (_, column) => (
+      `<c r="${columnName(column)}2" t="inlineStr"><is><t>明细${columnName(column)}</t></is></c>`
+    )).join('');
+    files[`xl/${part}`] = strToU8(`<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1">${headerCells}</row><row r="2">${detailCells}</row><row r="3"><c r="J3"><v>${sheet.amount}</v></c></row></sheetData></worksheet>`);
   });
   files['[Content_Types].xml'] = strToU8(`<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${overrides.join('')}</Types>`);
   files['_rels/.rels'] = strToU8('<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
@@ -120,6 +126,21 @@ describe('销售月度统计中心', () => {
       '「陈秉宏」',
       '总销售额112462.704'
     ].join('\n'));
+  });
+
+  it('parses sheets from real-world export templates that extend past column J with warehouse/express/payment-status columns (regression)', () => {
+    // 真实附件（如 7 月君权销量.xlsx）每个 Sheet 都有 26 列（到 Z 列），
+    // 之前写死的 16 列上限会让每个 Sheet 都在解析阶段抛错、被判定为"无法读取"，
+    // 最终整份附件报 SALES_MONTHLY_STATS_NO_SHEETS。
+    const parsed = parseSalesMonthlyStatsWorkbook(salesWorkbook(junquanSheets, { columnCount: 26 }), '7月君权销量.xlsx');
+    expect(parsed.skippedSheets).toEqual([]);
+    expect(parsed.sheets).toHaveLength(10);
+    expect(parsed.grossAmount).toBe('304856.6441');
+  });
+
+  it('still guards against pathologically wide worksheets', () => {
+    expect(() => parseSalesMonthlyStatsWorkbook(salesWorkbook([{ name: '销量', amount: '1' }], { columnCount: 200 }), 'too-wide.xlsx'))
+      .toThrow('附件里没有可用的工作表金额合计');
   });
 
   it('previews, confirms, keeps fees on re-import, and rejects locked months and missing permissions', async () => {

@@ -7,6 +7,9 @@ import { assertSettlementMonthOpenForWrite, isSettlementMonthLocked, WorkflowErr
 const AMOUNT_SCALE = 6;
 const AMOUNT_FACTOR = 1_000_000n;
 const AMOUNT_COLUMN_INDEX = 9;
+// Real销量导出模板（如君权/秉宏系列）在 J 列（金额）之后还带有仓库、快递、收款状态等尾列，
+// 实测可延伸到 Z 列（index 25）。留出余量，同时仍对超宽/畸形表格设防。
+const MAX_WORKSHEET_COLUMNS = 64;
 const MAX_FEE_LABEL_LENGTH = 80;
 const MAX_FEE_NOTE_LENGTH = 200;
 const MAX_FEES_PER_PERSON = 40;
@@ -235,7 +238,7 @@ export function parseSalesMonthlyStatsWorkbook(buffer: Buffer | Uint8Array, sour
   const skippedSheets: SalesMonthlyStatsSkippedSheet[] = [];
   for (const sheet of inspection.sheets) {
     try {
-      const parsed = parseXlsxWorksheet(buffer, sheet.name, { ...OUTBOUND_WORKBOOK_UPLOAD_LIMITS, maxColumns: 16 });
+      const parsed = parseXlsxWorksheet(buffer, sheet.name, { ...OUTBOUND_WORKBOOK_UPLOAD_LIMITS, maxColumns: MAX_WORKSHEET_COLUMNS });
       const last = lastNumericColumnJ(parsed.rows);
       if (!last) {
         skippedSheets.push({ sheetName: sheet.name, reason: 'J 列没有可识别的金额合计' });
