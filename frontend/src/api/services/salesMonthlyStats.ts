@@ -1,0 +1,105 @@
+import { apiGet, apiPost, apiPostBinary, apiPut } from '../client';
+import type { ApiResponse } from '../types';
+
+export interface SalesMonthlyStatsSheet extends Record<string, unknown> {
+  sheetName: string;
+  lastRowNo: number;
+  amount: string;
+}
+
+export interface SalesMonthlyStatsFee {
+  id: string;
+  label: string;
+  amount: string;
+  direction: 'add' | 'subtract';
+  note: string;
+  sortOrder: number;
+}
+
+export interface SalesMonthlyStatsPerson extends Record<string, unknown> {
+  id: string;
+  settlementMonth: string;
+  salespersonUserId: string | null;
+  salespersonName: string;
+  sourceFilename: string;
+  grossAmount: string;
+  feeNetAmount: string;
+  commissionAmount: string;
+  sheets: SalesMonthlyStatsSheet[];
+  fees: SalesMonthlyStatsFee[];
+  settlementBlock: string;
+}
+
+export interface SalesMonthlyStatsOverview {
+  settlementMonth: string;
+  locked: boolean;
+  title: string;
+  settlementCopy: string;
+  summary: {
+    personCount: number;
+    grossAmount: string;
+    feeNetAmount: string;
+    commissionAmount: string;
+  };
+  people: SalesMonthlyStatsPerson[];
+}
+
+export interface SalesMonthlyStatsSalesperson {
+  id: string;
+  name: string;
+  roleId: string;
+  roleLabel: string;
+}
+
+export interface SalesMonthlyStatsPreview {
+  id: string;
+  settlementMonth: string;
+  salespersonUserId: string;
+  salespersonName: string;
+  sourceFilename: string;
+  fingerprint: string;
+  sheets: SalesMonthlyStatsSheet[];
+  skippedSheets: Array<{ sheetName: string; reason: string }>;
+  grossAmount: string;
+  existingPerson: { id: string; sourceFilename: string; grossAmount: string } | null;
+}
+
+export interface SalesMonthlyStatsFeeInput {
+  label: string;
+  amount: string;
+  direction: 'add' | 'subtract';
+  note?: string;
+}
+
+export function listSalesMonthlyStats(settlementMonth: string): Promise<ApiResponse<SalesMonthlyStatsOverview>> {
+  return apiGet(`/sales-monthly-stats?settlementMonth=${encodeURIComponent(settlementMonth)}`);
+}
+
+export function listSalesMonthlyStatsSalespeople(): Promise<ApiResponse<SalesMonthlyStatsSalesperson[]>> {
+  return apiGet('/sales-monthly-stats/salespeople');
+}
+
+export function previewSalesMonthlyStatsWorkbook(
+  settlementMonth: string,
+  salespersonUserId: string,
+  file: File
+): Promise<ApiResponse<SalesMonthlyStatsPreview>> {
+  const query = new URLSearchParams({
+    settlementMonth,
+    salespersonUserId,
+    sourceFilename: file.name
+  });
+  return apiPostBinary(
+    `/sales-monthly-stats/previews?${query.toString()}`,
+    file,
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  );
+}
+
+export function confirmSalesMonthlyStatsPreview(previewId: string): Promise<ApiResponse<SalesMonthlyStatsOverview>> {
+  return apiPost(`/sales-monthly-stats/previews/${encodeURIComponent(previewId)}/confirm`, {});
+}
+
+export function saveSalesMonthlyStatsFees(personId: string, fees: SalesMonthlyStatsFeeInput[]): Promise<ApiResponse<SalesMonthlyStatsOverview>> {
+  return apiPut(`/sales-monthly-stats/people/${encodeURIComponent(personId)}/fees`, { fees });
+}

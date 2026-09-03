@@ -75,7 +75,7 @@ export const cogentiaModules: CogentiaModule[] = [
   },
   {
     center: center('sales'),
-    permissions: ['sales.view', 'salesData.view', 'salesData.import', 'sales.attribution.view', 'sales.attribution.manage', 'quote.view', 'performance.view'],
+    permissions: ['sales.view', 'salesData.view', 'salesData.import', 'sales.attribution.view', 'sales.attribution.manage', 'salesMonthlyStats.view', 'salesMonthlyStats.manage', 'quote.view', 'performance.view'],
     pages: [
       { id: 'outbound-dashboard', path: '/sales/volume', title: zhCN.nav.outboundDashboard, centerId: 'sales', pageId: 'sales-volume', type: 'analytics', permission: 'outbound.view', anyPermissions: ['inventory.view', 'inventory.manage', 'salesData.view', 'sales.view'], releaseStatus: 'released' },
       { id: 'sales-reconciliation', path: '/sales/reconciliation', title: zhCN.nav.salesReconciliation, centerId: 'sales', pageId: 'sales-reconciliation', type: 'list', permission: 'outbound.view', anyPermissions: ['inventory.view', 'inventory.manage', 'salesData.view', 'sales.view'], releaseStatus: 'released' },
@@ -84,6 +84,8 @@ export const cogentiaModules: CogentiaModule[] = [
       { id: 'sales-data-import', path: '/sales/data-import', title: zhCN.nav.salesDataImport, centerId: 'sales', pageId: 'sales-data-import', type: 'workflow', permission: 'salesData.view', releaseStatus: 'preview' },
       { id: 'sales-exceptions', path: '/sales/exceptions', title: '销售异常中心', centerId: 'sales', pageId: 'sales-exceptions', type: 'workflow', permission: 'salesData.view', releaseStatus: 'released' },
       { id: 'sales-refunds', path: '/sales/refunds', title: '退款处理', centerId: 'sales', pageId: 'sales-refunds', type: 'workflow', permission: 'salesData.view', releaseStatus: 'released' },
+      { id: 'sales-monthly-stats', path: '/sales/monthly-stats', title: zhCN.nav.salesMonthlyStats, centerId: 'sales', pageId: 'sales-monthly-stats', type: 'analytics', permission: 'salesMonthlyStats.view', releaseStatus: 'released' },
+      { id: 'sales-monthly-stats-import', path: '/sales/monthly-stats/import', title: '导入销量附件', centerId: 'sales', pageId: 'sales-monthly-stats', visibilityPageKey: 'sales.sales-monthly-stats', type: 'workflow', permission: 'salesMonthlyStats.manage', releaseStatus: 'released' },
       { id: 'sales-shops', path: '/sales/shops', title: zhCN.nav.storeManagement, centerId: 'sales', pageId: 'sales-shops', type: 'settings', permission: 'sales.view', anyPermissions: ['platformShop.manage', 'inventory.view', 'inventory.manage'], releaseStatus: 'released' },
       { id: 'sales-attribution', path: '/sales/attribution', title: zhCN.nav.salesAttribution, centerId: 'sales', pageId: 'sales-attribution', type: 'workflow', permission: 'sales.attribution.view', releaseStatus: 'released' },
       { id: 'sales-quotes', path: '/sales/quotes', title: zhCN.nav.channelQuotes, centerId: 'sales', pageId: 'sales-quotes', type: 'list', permission: 'quote.view', releaseStatus: 'released' },

@@ -317,6 +317,24 @@ describe('app routing', () => {
         title: '销售归属'
       })
     );
+    expect(routeDefinitions.find((route) => route.id === 'sales-monthly-stats')).toEqual(
+      expect.objectContaining({
+        path: '/sales/monthly-stats',
+        centerId: 'sales',
+        pageId: 'sales-monthly-stats',
+        permission: 'salesMonthlyStats.view',
+        title: '销售月度统计中心'
+      })
+    );
+    expect(routeDefinitions.find((route) => route.id === 'sales-monthly-stats-import')).toEqual(
+      expect.objectContaining({
+        path: '/sales/monthly-stats/import',
+        centerId: 'sales',
+        pageId: 'sales-monthly-stats',
+        visibilityPageKey: 'sales.sales-monthly-stats',
+        permission: 'salesMonthlyStats.manage'
+      })
+    );
     expect(routeDefinitions.find((route) => route.id === 'sales-quotes')).toEqual(
       expect.objectContaining({ path: '/sales/quotes', centerId: 'sales', pageId: 'sales-quotes', permission: 'quote.view' })
     );
@@ -333,6 +351,8 @@ describe('app routing', () => {
     expect(matchRoute('/settings/platform-brands')).toEqual({ from: '/settings/platform-brands', to: '/sales/shops', replace: true });
     expect(matchRoute('/sales/owner-rules')).toEqual({ from: '/sales/owner-rules', to: '/sales/attribution', replace: true });
     expect(matchRoute('/sales/attribution')).toEqual(expect.objectContaining({ centerId: 'sales', pageId: 'sales-attribution' }));
+    expect(matchRoute('/sales/monthly-stats')).toEqual(expect.objectContaining({ centerId: 'sales', pageId: 'sales-monthly-stats', permission: 'salesMonthlyStats.view' }));
+    expect(matchRoute('/sales/monthly-stats/import')).toEqual(expect.objectContaining({ id: 'sales-monthly-stats-import', permission: 'salesMonthlyStats.manage' }));
   });
 
   it('keeps sales data workflows and owns outbound volume inside sales operations', () => {
@@ -844,6 +864,37 @@ describe('app routing', () => {
     expect(await screen.findByText('当前角色没有所需权限，请联系系统管理员。')).toBeInTheDocument();
     expect(screen.getByText('如需使用，请联系系统管理员调整角色权限。')).toBeInTheDocument();
     expect(requests.some((request) => request.url.includes('/sales-attributions'))).toBe(false);
+  });
+
+  it('guards the sales monthly stats route with salesMonthlyStats.view before page fetches', async () => {
+    window.history.pushState({}, '', '/sales/monthly-stats');
+    setApiAuthToken('sales-token');
+    const requests: Array<{ method: string; url: string }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      requests.push({ method, url });
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-SA-01',
+            loginAccount: 'sales01',
+            name: '销售同事',
+            roleId: 'sales_assistant',
+            roleLabel: '销售助理',
+            permissions: ['sales.view'],
+            passwordSet: true,
+            passwordResetRequired: false
+          }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    expect(await screen.findByText('当前角色没有所需权限，请联系系统管理员。')).toBeInTheDocument();
+    expect(requests.some((request) => request.url.includes('/sales-monthly-stats'))).toBe(false);
   });
 
   it('opens goods detail deep links in the goods detail drawer', async () => {

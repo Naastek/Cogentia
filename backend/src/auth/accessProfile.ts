@@ -8,6 +8,7 @@ export type AccessCapabilityId =
   | 'goods'
   | 'salesAnalytics'
   | 'salesAttribution'
+  | 'salesMonthlyStats'
   | 'outbound'
   | 'inventory'
   | 'shops'
@@ -102,6 +103,15 @@ export const accessCapabilities: AccessCapability[] = [
     levels: ['none', 'read', 'manage'],
     readPermissions: ['sales.attribution.view'],
     managePermissions: ['sales.attribution.manage']
+  },
+  {
+    id: 'salesMonthlyStats',
+    group: '销售运营',
+    label: '销售月度统计',
+    description: '查看或导入销量附件，维护加减费用并生成提成计算底数。',
+    levels: ['none', 'read', 'manage'],
+    readPermissions: ['salesMonthlyStats.view'],
+    managePermissions: ['salesMonthlyStats.manage']
   },
   {
     id: 'inventory',

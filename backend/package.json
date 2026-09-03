@@ -9,6 +9,7 @@
     "db:seed": "tsx src/db/seed.ts",
     "db:bootstrap-admin": "tsx src/db/bootstrapAdmin.ts",
     "fixture:content-management:local": "tsx scripts/seed-local-content-management-fixture.ts",
+    "fixture:sales-monthly-stats:local": "tsx scripts/seed-local-sales-monthly-stats-fixture.ts",
     "fixture:content-object-classification:local": "tsx scripts/seed-local-content-object-classification-fixture.ts",
     "fixture:external-content-api:local": "tsx scripts/seed-local-external-content-api-fixture.ts",
     "db:backup": "bash ../scripts/backup-postgres.sh",
@@ -22,6 +23,7 @@
     "maintenance:update-runjia-amount-mapping": "node scripts/update-runjia-amount-mapping.mjs",
     "maintenance:grant-integration-roles": "node scripts/grant-integration-roles.mjs",
     "maintenance:grant-content-roles": "node scripts/grant-content-roles.mjs",
+    "maintenance:grant-sales-monthly-stats-roles": "node scripts/grant-sales-monthly-stats-roles.mjs",
     "typecheck": "tsc -p tsconfig.json --pretty false",
     "test": "vitest run --no-file-parallelism",
     "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
@@ -38,7 +40,8 @@
     "write-excel-file": "^4.1.1"
   },
   "overrides": {
-    "esbuild": "^0.28.1"
+    "esbuild": "^0.28.1",
+    "qs": "^6.16.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

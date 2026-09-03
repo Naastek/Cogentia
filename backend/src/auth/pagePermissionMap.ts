@@ -66,6 +66,8 @@ export const pagePermissionMap = {
   'sales.rule.manage': [],
   'sales.attribution.view': ['sales.sales-attribution'],
   'sales.attribution.manage': ['sales.sales-attribution'],
+  'salesMonthlyStats.view': ['sales.sales-monthly-stats'],
+  'salesMonthlyStats.manage': ['sales.sales-monthly-stats'],
   'sales.import': [],
   'salesData.view': ['sales.sales-data-import', 'sales.sales-exceptions', 'sales.sales-refunds', 'sales.sales-volume', 'sales.sales-reconciliation'],
   'salesData.import': ['sales.sales-data-import', 'sales.sales-exceptions', 'sales.sales-volume', 'sales.sales-reconciliation'],
@@ -226,6 +228,14 @@ export const permissionMetadata = {
     label: '销售归属管理',
     description: '按结算月份批量把订单归属到指定系统用户。'
   },
+  'salesMonthlyStats.view': {
+    label: '销售月度统计查看',
+    description: '查看销售月度统计中心的附件销售额、加减费用和结算单文案。'
+  },
+  'salesMonthlyStats.manage': {
+    label: '销售月度统计管理',
+    description: '导入销量附件、核对各 Sheet 金额合计，并维护加减费用后生成提成计算底数。'
+  },
   'salesData.view': {
     label: '销售数据运营查看',
     description: '查看销售数据导入、异常和退款工作台。'
@@ -354,6 +364,7 @@ export const permissionDependencies = {
   'sales.import': ['sales.view'],
   'sales.rule.manage': ['sales.view'],
   'sales.attribution.manage': ['sales.attribution.view'],
+  'salesMonthlyStats.manage': ['salesMonthlyStats.view'],
   'salesData.import': ['salesData.view'],
   'dealerPrice.manage': ['salesData.view', 'salesUnit.view'],
   'salesRefund.manage': ['salesData.view'],
@@ -420,6 +431,9 @@ export const auditActionPageMappings: readonly AuditActionPageMapping[] = [
   { prefix: '更新出库对账项目', pageKey: 'sales.sales-reconciliation', fallbackLabel: '月度出库对账' },
   { prefix: '更新出库行对账', pageKey: 'sales.sales-reconciliation', fallbackLabel: '月度出库对账' },
   { prefix: '分配出库包裹金额', pageKey: 'sales.sales-reconciliation', fallbackLabel: '月度出库对账' },
+  { prefix: '预览销售月度统计导入', pageKey: 'sales.sales-monthly-stats', fallbackLabel: '销售月度统计中心' },
+  { prefix: '确认销售月度统计导入', pageKey: 'sales.sales-monthly-stats', fallbackLabel: '销售月度统计中心' },
+  { prefix: '更新销售月度统计费用', pageKey: 'sales.sales-monthly-stats', fallbackLabel: '销售月度统计中心' },
   { prefix: '确认平台订单导入', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },
   { prefix: '自动对账销售订单', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },
   { prefix: '确认自营销售入账', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },

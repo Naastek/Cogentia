@@ -57,6 +57,9 @@ describe('Cogentia module registry', () => {
     expect(routeDefinitions.find((route) => route.id === 'sales-quotes')).toEqual(
       expect.objectContaining({ path: '/sales/quotes', centerId: 'sales', permission: 'quote.view', type: 'list' })
     );
+    expect(routeDefinitions.find((route) => route.id === 'sales-monthly-stats')).toEqual(
+      expect.objectContaining({ path: '/sales/monthly-stats', centerId: 'sales', permission: 'salesMonthlyStats.view', type: 'analytics' })
+    );
     expect(routeDefinitions.find((route) => route.id === 'sources-attribution')).toEqual(
       expect.objectContaining({ path: '/sources/attribution', centerId: 'sales', permission: 'performance.view', anyPermissions: ['sales.view', 'customer.view'], type: 'settings' })
     );

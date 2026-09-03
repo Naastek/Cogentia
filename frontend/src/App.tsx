@@ -54,6 +54,8 @@ import { SalesDataImportPage } from './features/sales-ops/SalesDataImportPage';
 import { SalesExceptionPage } from './features/sales-ops/SalesExceptionPage';
 import { SalesReconciliationPage } from './features/sales-ops/SalesReconciliationPage';
 import { SalesAttributionPage } from './features/sales-ops/SalesAttributionPage';
+import { SalesMonthlyStatsPage } from './features/sales-ops/SalesMonthlyStatsPage';
+import { SalesMonthlyStatsImportPage } from './features/sales-ops/SalesMonthlyStatsImportPage';
 import { RefundWorkbenchPage } from './features/sales-ops/RefundWorkbenchPage';
 import { SystemAuditLogsPage } from './features/system/SystemAuditLogsPage';
 import { ContentManagementPage } from './features/content/ContentManagementPage';
@@ -853,6 +855,14 @@ function AppContent() {
 
   if (route?.id === 'sales-attribution') {
     return renderAuthenticatedPage(<SalesAttributionPage />);
+  }
+
+  if (route?.id === 'sales-monthly-stats') {
+    return renderAuthenticatedPage(<SalesMonthlyStatsPage />);
+  }
+
+  if (route?.id === 'sales-monthly-stats-import') {
+    return renderAuthenticatedPage(<SalesMonthlyStatsImportPage />);
   }
 
   if (route?.id === 'sales-quotes') {

@@ -1,0 +1,231 @@
+import { randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { strToU8, zipSync } from 'fflate';
+import { afterEach, describe, expect, it } from 'vitest';
+import { hashPassword } from '../src/auth/password.js';
+import { createApp } from '../src/app.js';
+import type { StagingDatabase } from '../src/db/connection.js';
+import { formatMicros, formatMonthSettlementCopy, parseAmountToMicros, parseSalesMonthlyStatsWorkbook } from '../src/workflows/salesMonthlyStats.js';
+import { testDatabaseUrl } from './helpers/postgresTestDatabase.js';
+import request from './helpers/request.js';
+import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
+
+type TestApp = Awaited<ReturnType<typeof createApp>>;
+const apps: TestApp[] = [];
+
+afterEach(async () => {
+  await Promise.all(apps.splice(0).map(async (app) => app.locals.stagingDatabase?.close()));
+});
+
+function escapeXml(value: unknown) {
+  return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function columnName(index: number) {
+  let value = index + 1;
+  let result = '';
+  while (value > 0) {
+    const remainder = (value - 1) % 26;
+    result = String.fromCharCode(65 + remainder) + result;
+    value = Math.floor((value - 1) / 26);
+  }
+  return result;
+}
+
+function salesWorkbook(sheets: Array<{ name: string; amount: string }>) {
+  const files: Record<string, Uint8Array> = {};
+  const overrides: string[] = [];
+  const workbookSheets: string[] = [];
+  const rels: string[] = [];
+  sheets.forEach((sheet, index) => {
+    const sheetId = index + 1;
+    const part = `worksheets/sheet${sheetId}.xml`;
+    workbookSheets.push(`<sheet name="${escapeXml(sheet.name)}" sheetId="${sheetId}" r:id="rId${sheetId}"/>`);
+    rels.push(`<Relationship Id="rId${sheetId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="${part}"/>`);
+    overrides.push(`<Override PartName="/xl/${part}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`);
+    const headerCells = Array.from({ length: 10 }, (_, column) => {
+      const label = column === 9 ? '金额' : `列${columnName(column)}`;
+      return `<c r="${columnName(column)}1" t="inlineStr"><is><t>${label}</t></is></c>`;
+    }).join('');
+    files[`xl/${part}`] = strToU8(`<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1">${headerCells}</row><row r="2"><c r="A2" t="inlineStr"><is><t>明细</t></is></c></row><row r="3"><c r="J3"><v>${sheet.amount}</v></c></row></sheetData></worksheet>`);
+  });
+  files['[Content_Types].xml'] = strToU8(`<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${overrides.join('')}</Types>`);
+  files['_rels/.rels'] = strToU8('<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+  files['xl/workbook.xml'] = strToU8(`<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${workbookSheets.join('')}</sheets></workbook>`);
+  files['xl/_rels/workbook.xml.rels'] = strToU8(`<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.join('')}</Relationships>`);
+  return Buffer.from(zipSync(files));
+}
+
+const junquanSheets = [
+  { name: '鹰嘴豆奶', amount: '106709.4063' },
+  { name: '黑米奶', amount: '58305.8078' },
+  { name: '五黑红枣', amount: '36160.12' },
+  { name: '鹰嘴豆奶试喝', amount: '12253.812' },
+  { name: '黑米奶试喝', amount: '12610.269' },
+  { name: '五黑红枣试喝', amount: '7513.369' },
+  { name: '山药米饮', amount: '60402.04' },
+  { name: '山药米饮试喝装', amount: '9335.46' },
+  { name: '鹰嘴豆粉', amount: '1250.62' },
+  { name: '花生酱', amount: '315.74' }
+];
+
+async function appForTest() {
+  const app = await createApp({ databaseUrl: await testDatabaseUrl(join(tmpdir(), `cogentia-sms-${randomUUID()}.sqlite`)) });
+  await seedDefaultTestUsers(app.locals.stagingDatabase);
+  apps.push(app);
+  return app;
+}
+
+async function token(app: TestApp, loginAccount: string, password: string) {
+  return (await request(app).post('/api/auth/login').send({ loginAccount, password }).expect(200)).body.data.token as string;
+}
+
+async function insertLimitedUser(database: StagingDatabase, roleId: string, permissions: string[], loginAccount: string, password: string) {
+  const passwordHash = hashPassword(password);
+  await database.database.prepare('INSERT INTO roles(id,label,name,permissions_json,data_json) VALUES(?,?,?,?,?)')
+    .run(roleId, roleId, roleId, JSON.stringify(permissions), JSON.stringify({ status: '启用' }));
+  await database.database.prepare('INSERT INTO users(id,email,name,role_id,password_hash,status,data_json) VALUES(?,?,?,?,?,?,?)')
+    .run(loginAccount, `${loginAccount}@example.com`, loginAccount, roleId, passwordHash, '启用', JSON.stringify({
+      loginAccount,
+      tokenVersion: 0,
+      passwordResetRequired: false,
+      status: '启用'
+    }));
+}
+
+describe('销售月度统计中心', () => {
+  it('parses each sheet J-column last numeric total and formats settlement copy', () => {
+    const parsed = parseSalesMonthlyStatsWorkbook(salesWorkbook(junquanSheets), '7月君权销量.xlsx');
+    expect(parsed.grossAmount).toBe('304856.6441');
+    expect(parsed.sheets).toHaveLength(10);
+    expect(parsed.sheets[0]).toEqual({ sheetName: '鹰嘴豆奶', lastRowNo: 3, amount: '106709.4063' });
+    expect(formatMicros(parseAmountToMicros('107990.2')!, true)).toBe('107,990.2');
+    expect(formatMonthSettlementCopy('2026-07', [
+      {
+        salespersonName: '陈君权',
+        grossAmount: '304856.6441',
+        commissionAmount: '196866.4441',
+        fees: [{ label: '投流费用扣除 pdd 补贴', amount: '107990.2' }]
+      },
+      { salespersonName: '陈秉宏', grossAmount: '112462.704', commissionAmount: '112462.704', fees: [] }
+    ])).toBe([
+      '26年7月销售提成',
+      '',
+      '「陈君权」',
+      '总销售额304856.6441',
+      '投流费用扣除 pdd 补贴107,990.2',
+      '总共计算提成部分196,866.4441',
+      '',
+      '「陈秉宏」',
+      '总销售额112462.704'
+    ].join('\n'));
+  });
+
+  it('previews, confirms, keeps fees on re-import, and rejects locked months and missing permissions', async () => {
+    const app = await appForTest();
+    const database = app.locals.stagingDatabase as StagingDatabase;
+    const admin = await token(app, 'junyu', 'Admin123321');
+    await insertLimitedUser(database, 'sms-none', ['dashboard.view'], 'sms-none', 'SmsNone123!');
+    await insertLimitedUser(database, 'sms-viewer', ['salesMonthlyStats.view'], 'sms-viewer', 'SmsView123!');
+    const noneToken = await token(app, 'sms-none', 'SmsNone123!');
+    const viewerToken = await token(app, 'sms-viewer', 'SmsView123!');
+
+    await request(app).get('/api/sales-monthly-stats?settlementMonth=2026-07').set('Authorization', `Bearer ${noneToken}`).expect(403);
+    await request(app).get('/api/sales-monthly-stats/salespeople').set('Authorization', `Bearer ${viewerToken}`).expect(403);
+
+    const empty = await request(app).get('/api/sales-monthly-stats?settlementMonth=2026-07').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(empty.body.data.summary).toEqual({ personCount: 0, grossAmount: '0', feeNetAmount: '0', commissionAmount: '0' });
+    expect(empty.body.data.settlementCopy).toBe('26年7月销售提成');
+
+    const preview = await request(app)
+      .post('/api/sales-monthly-stats/previews?settlementMonth=2026-07&salespersonUserId=U-ECM-01&sourceFilename=7%E6%9C%88%E5%90%9B%E6%9D%83%E9%94%80%E9%87%8F.xlsx')
+      .set('Authorization', `Bearer ${admin}`)
+      .set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .send(salesWorkbook(junquanSheets))
+      .expect(201);
+    expect(preview.body.data.grossAmount).toBe('304856.6441');
+    expect(preview.body.data.sheets).toHaveLength(10);
+
+    const confirmed = await request(app)
+      .post(`/api/sales-monthly-stats/previews/${preview.body.data.id}/confirm`)
+      .set('Authorization', `Bearer ${admin}`)
+      .send({})
+      .expect(200);
+    expect(confirmed.body.data.people).toHaveLength(1);
+    const personId = confirmed.body.data.people[0].id as string;
+    expect(confirmed.body.data.people[0].grossAmount).toBe('304856.6441');
+
+    const withFee = await request(app)
+      .put(`/api/sales-monthly-stats/people/${personId}/fees`)
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ fees: [{ label: '投流费用扣除 pdd 补贴', amount: '107990.2', direction: 'subtract' }] })
+      .expect(200);
+    expect(withFee.body.data.people[0].commissionAmount).toBe('196866.4441');
+    expect(withFee.body.data.settlementCopy).toContain('总共计算提成部分196,866.4441');
+
+    const binghong = await request(app)
+      .post('/api/sales-monthly-stats/previews?settlementMonth=2026-07&salespersonUserId=U-SALES-01&sourceFilename=binghong.xlsx')
+      .set('Authorization', `Bearer ${admin}`)
+      .set('Content-Type', 'application/octet-stream')
+      .send(salesWorkbook([{ name: '销量', amount: '112462.704' }]))
+      .expect(201);
+    await request(app).post(`/api/sales-monthly-stats/previews/${binghong.body.data.id}/confirm`).set('Authorization', `Bearer ${admin}`).send({}).expect(200);
+
+    const reimport = await request(app)
+      .post('/api/sales-monthly-stats/previews?settlementMonth=2026-07&salespersonUserId=U-ECM-01&sourceFilename=7%E6%9C%88%E5%90%9B%E6%9D%83%E9%94%80%E9%87%8F-v2.xlsx')
+      .set('Authorization', `Bearer ${admin}`)
+      .set('Content-Type', 'application/octet-stream')
+      .send(salesWorkbook(junquanSheets))
+      .expect(201);
+    expect(reimport.body.data.existingPerson.id).toBe(personId);
+    const afterReimport = await request(app)
+      .post(`/api/sales-monthly-stats/previews/${reimport.body.data.id}/confirm`)
+      .set('Authorization', `Bearer ${admin}`)
+      .send({})
+      .expect(200);
+    const junquan = afterReimport.body.data.people.find((person: { salespersonName: string }) => person.salespersonName === '陈君权');
+    expect(junquan.fees).toEqual([expect.objectContaining({ label: '投流费用扣除 pdd 补贴', amount: '107990.2', direction: 'subtract' })]);
+    expect(junquan.commissionAmount).toBe('196866.4441');
+
+    await request(app)
+      .put(`/api/sales-monthly-stats/people/${personId}/fees`)
+      .set('Authorization', `Bearer ${viewerToken}`)
+      .send({ fees: [] })
+      .expect(403);
+
+    await database.database.prepare(`INSERT INTO month_close_batches (id, settlement_month, locked, status, diff_json, data_json)
+      VALUES ('MC-SMS-2026-07', '2026-07', 1, '已锁账', '{}', '{}')`).run();
+    const lockedPreview = await request(app)
+      .post('/api/sales-monthly-stats/previews?settlementMonth=2026-07&salespersonUserId=U-MKT-01&sourceFilename=locked.xlsx')
+      .set('Authorization', `Bearer ${admin}`)
+      .set('Content-Type', 'application/octet-stream')
+      .send(salesWorkbook([{ name: '销量', amount: '4537.17' }]))
+      .expect(409);
+    expect(lockedPreview.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED');
+    await request(app)
+      .put(`/api/sales-monthly-stats/people/${personId}/fees`)
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ fees: [] })
+      .expect(409);
+  });
+
+  it('previews workbooks even when the browser sends zip or legacy excel content types', async () => {
+    const app = await appForTest();
+    const admin = await token(app, 'junyu', 'Admin123321');
+    const zipPreview = await request(app)
+      .post('/api/sales-monthly-stats/previews?settlementMonth=2026-08&salespersonUserId=U-ECM-01&sourceFilename=zip.xlsx')
+      .set('Authorization', `Bearer ${admin}`)
+      .set('Content-Type', 'application/zip')
+      .send(salesWorkbook([{ name: '销量', amount: '12.5' }]))
+      .expect(201);
+    expect(zipPreview.body.data.grossAmount).toBe('12.5');
+    const excelPreview = await request(app)
+      .post('/api/sales-monthly-stats/previews?settlementMonth=2026-08&salespersonUserId=U-SALES-01&sourceFilename=excel.xlsx')
+      .set('Authorization', `Bearer ${admin}`)
+      .set('Content-Type', 'application/vnd.ms-excel')
+      .send(salesWorkbook([{ name: '销量', amount: '8.25' }]))
+      .expect(201);
+    expect(excelPreview.body.data.sheets[0]).toEqual({ sheetName: '销量', lastRowNo: 3, amount: '8.25' });
+  });
+});

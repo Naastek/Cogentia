@@ -161,6 +161,16 @@ bash scripts/apply-sales-attribution-roles.sh --apply
 
 该事务仅为销售助理、系统管理员、财务和销售角色追加或移除销售归属/月结权限，并写入操作日志；重复执行不会重复改写。
 
+销售月度统计中心首次发布到已有数据库时，普通种子不会覆盖现有角色权限。完成并校验 PostgreSQL 备份后，必须对精确目标库显式执行：
+
+```bash
+CONFIRM_SALES_MONTHLY_STATS_ROLE_UPDATE=YES \
+VERIFIED_POSTGRES_BACKUP=/absolute/path/to/verified.dump \
+bash -lc 'cd backend && npm run maintenance:grant-sales-monthly-stats-roles -- --apply'
+```
+
+该事务仅为电商经理、销售助理、财务、系统管理员追加查看+维护权限，并为主管、销售、市场经理追加查看权限；若角色 `visiblePages` 不是 null，还会补上 `sales.sales-monthly-stats`。重复执行不会重复改写。
+
 润佳出库模板升级到 V3 时，普通种子不会覆盖已有金额规则或操作员选择的当前模板。发布到既有数据库必须先完成 `pg_dump -Fc` 备份并用同主版本 `pg_restore --list` 校验，然后对精确目标库先预演、再显式应用：
 
 ```bash

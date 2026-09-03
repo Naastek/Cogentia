@@ -24,6 +24,13 @@ import { sendData, sendError } from './types.js';
 import { confirmSalesImport, createCorrection, createMonthCloseBatch, createPerformanceAttribution, getMonthCloseBatch, lockMonthClose, previewCommission, previewSalesImport, snapshotCommission, WorkflowError } from './workflows/trialWorkflows.js';
 import { createManualSalesOrders, createOwnerAssignmentRule, listOwnerAssignmentRules, listSalesDashboardSummary, listSalesOrders, listSalesRefunds, SalesOperationError, updateOwnerAssignmentRule } from './workflows/salesOperations.js';
 import { assignSalesAttributions, getSalesMonthClosePreflight, listSalesAttributions, listSalesAttributionUsers, previewSalesAttributions, SalesAttributionError } from './workflows/salesAttribution.js';
+import {
+    confirmSalesMonthlyStatsPreview,
+    getSalesMonthlyStatsOverview,
+    listSalesMonthlyStatsSalespeople,
+    previewSalesMonthlyStatsImport,
+    replaceSalesMonthlyStatsFees
+} from './workflows/salesMonthlyStats.js';
 import { captureOutboundReconciliationSnapshot, confirmOutboundImport, finalizeOutboundImportConfirmation, getOutboundDashboardSummary, getOutboundImportBatch, getOutboundReconciliationSummary, getSalesDataWorkspaceAmounts, listOutboundImportTaskHistory, listOutboundDashboardFilters, listOutboundDashboardLines, listOutboundDashboardProduct, listOutboundDashboardRegions, listOutboundDashboardShopProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, listOutboundDashboardWarehouse, listOutboundRegionCorrections, OUTBOUND_ASYNC_CONFIRM_ROW_THRESHOLD, OUTBOUND_ASYNC_PREVIEW_ROW_THRESHOLD, previewOutboundImport, queueOutboundImportConfirmation, queueOutboundImportPreview, queueOutboundImportRecheck, readOnlyOutboundImportBatch, recheckOutboundImport, resolveOutboundDuplicateIssue, resumeOutboundImportConfirmations, resumeOutboundImportPreviews, sanitizeOutboundImportBatch, saveOutboundRegionCorrection, scheduleOutboundImportConfirmation, scheduleOutboundImportPreview } from './workflows/outboundImport.js';
 import { createOutboundRemarkOption, listOutboundRemarkOptions, saveOutboundAmountAllocations, saveOutboundLineRemark, updateOutboundRemarkOption } from './workflows/outboundReconciliation.js';
 import { buildOutboundReconciliationWorkbook, outboundReconciliationFilename } from './workflows/outboundReconciliationXlsx.js';
@@ -5111,6 +5118,81 @@ export async function createApp(options: CreateAppOptions = {}) {
         try {
             sendData(response, await assignSalesAttributions(database, request.body as Record<string, unknown>, operatorName(response)));
         } catch (error) {
+            if (!sendWorkflowError(response, error)) throw error;
+        }
+    });
+    app.get('/api/sales-monthly-stats/salespeople', requirePermission('salesMonthlyStats.manage'), async (_request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        sendData(response, await listSalesMonthlyStatsSalespeople(database));
+    });
+    app.get('/api/sales-monthly-stats', requirePermission('salesMonthlyStats.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        try {
+            sendData(response, await getSalesMonthlyStatsOverview(database, queryText(request.query.settlementMonth) ?? request.query.month));
+        } catch (error) {
+            if (!sendWorkflowError(response, error)) throw error;
+        }
+    });
+    const salesMonthlyStatsRawBody = express.raw({
+        type: (request) => {
+            const contentType = String(request.headers['content-type'] ?? '').toLowerCase();
+            return contentType.length === 0
+                || contentType.includes('octet-stream')
+                || contentType.includes('spreadsheet')
+                || contentType.includes('excel')
+                || contentType.includes('zip');
+        },
+        limit: '20mb'
+    });
+    app.post('/api/sales-monthly-stats/previews', requirePermission('salesMonthlyStats.manage'), salesMonthlyStatsRawBody, async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        const operator = response.locals.user as AuthenticatedUser;
+        try {
+            const result = await previewSalesMonthlyStatsImport(
+                database,
+                Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0),
+                {
+                    settlementMonth: queryText(request.query.settlementMonth),
+                    salespersonUserId: queryText(request.query.salespersonUserId),
+                    sourceFilename: queryText(request.query.sourceFilename) ?? request.header('x-source-filename')
+                },
+                { id: operator.id, name: operatorName(response) }
+            );
+            response.status(201);
+            sendData(response, result);
+        } catch (error) {
+            if (sendSettlementMonthLockedError(response, error, queryText(request.query.settlementMonth) ?? '')) return;
+            if (sendWorkflowError(response, error)) return;
+            if (error instanceof Error && (error.message.startsWith('XLSX ') || error.message === 'INVALID_XLSX_ZIP')) {
+                sendError(response, 422, 'SALES_MONTHLY_STATS_XLSX_INVALID', error.message === 'INVALID_XLSX_ZIP' ? 'XLSX 文件读取失败，请确认文件格式为有效的 xlsx。' : error.message);
+                return;
+            }
+            throw error;
+        }
+    });
+    app.post('/api/sales-monthly-stats/previews/:previewId/confirm', requirePermission('salesMonthlyStats.manage'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        const operator = response.locals.user as AuthenticatedUser;
+        try {
+            sendData(response, await confirmSalesMonthlyStatsPreview(database, request.params.previewId, { id: operator.id, name: operatorName(response) }));
+        } catch (error) {
+            if (sendSettlementMonthLockedError(response, error)) return;
+            if (!sendWorkflowError(response, error)) throw error;
+        }
+    });
+    app.put('/api/sales-monthly-stats/people/:personId/fees', requirePermission('salesMonthlyStats.manage'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        const operator = response.locals.user as AuthenticatedUser;
+        try {
+            const body = (request.body ?? {}) as Record<string, unknown>;
+            sendData(response, await replaceSalesMonthlyStatsFees(database, request.params.personId, body.fees, { id: operator.id, name: operatorName(response) }));
+        } catch (error) {
+            if (sendSettlementMonthLockedError(response, error)) return;
             if (!sendWorkflowError(response, error)) throw error;
         }
     });

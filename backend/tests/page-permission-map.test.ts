@@ -99,8 +99,13 @@ describe('page permission suppression map', () => {
             'dealerPrice.manage',
             'salesRefund.manage',
             'salesRefund.approve',
-            'salesException.manage'
+            'salesException.manage',
+            'salesMonthlyStats.view',
+            'salesMonthlyStats.manage'
         ]));
+        expect(pagePermissionMap['salesMonthlyStats.view']).toEqual(['sales.sales-monthly-stats']);
+        expect(pagePermissionMap['salesMonthlyStats.manage']).toEqual(['sales.sales-monthly-stats']);
+        expect(resolveAuditActionPage('确认销售月度统计导入')).toEqual({ pageKey: 'sales.sales-monthly-stats', fallbackLabel: '销售月度统计中心' });
     });
     it('owns outbound import audit activity under sales volume while preserving task labels', () => {
         for (const action of ['预览仓库出库导入', '检查仓库出库文件', '重新检查仓库出库文件', '确认仓库出库导入']) {

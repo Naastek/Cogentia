@@ -76,7 +76,7 @@ HTTP composition (app.ts)
 
 - `backend/src/app.ts`：HTTP 路由组合、权限门、响应 envelope、脱敏和错误映射。
 - `backend/src/middleware`：请求身份、RBAC 和统一错误处理。
-- `backend/src/workflows`：导入、销售、退款、对账、锁账等跨表业务流程。
+- `backend/src/workflows`：导入、销售、退款、对账、锁账、销售月度统计等跨表业务流程。
 - `backend/src/db/repositories/postgresRepositories.ts`：参数化 SQL、事务内数据访问和投影。
 - `backend/src/db/migrate.ts`：加法式 schema 迁移。
 - `backend/src/db/seed.ts`：幂等补齐基础角色、权限及基础仓库行，不覆盖已有数据。

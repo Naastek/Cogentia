@@ -1,18 +1,29 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 export default function setup() {
   const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
   const containerName = `cogentia-vitest-postgres-${suffix}`;
   const password = `vitest-${suffix}`;
+  const dataDir = mkdtempSync(join(tmpdir(), 'cogentia-vitest-pg-'));
   execFileSync('docker', [
     'run', '-d', '--name', containerName,
+    '--shm-size', '256m',
     '-e', `POSTGRES_PASSWORD=${password}`,
     '-e', 'POSTGRES_USER=postgres',
     '-e', 'POSTGRES_DB=postgres',
     '-p', '127.0.0.1::5432',
+    '-v', `${dataDir}:/var/lib/postgresql/data`,
     'postgres:17-alpine'
   ], { stdio: 'ignore' });
+
+  const removeHarness = () => {
+    execFileSync('docker', ['rm', '-f', '-v', containerName], { stdio: 'ignore' });
+    rmSync(dataDir, { recursive: true, force: true });
+  };
 
   try {
     let ready = false;
@@ -33,11 +44,9 @@ export default function setup() {
     process.env.DATABASE_URL = process.env.TEST_POSTGRES_ADMIN_URL;
     process.env.NODE_ENV = 'test';
   } catch (error) {
-    execFileSync('docker', ['rm', '-f', '-v', containerName], { stdio: 'ignore' });
+    removeHarness();
     throw error;
   }
 
-  return () => {
-    execFileSync('docker', ['rm', '-f', '-v', containerName], { stdio: 'ignore' });
-  };
+  return removeHarness;
 }

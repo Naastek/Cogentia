@@ -1553,6 +1553,70 @@ async function ensureAdditiveSchema(db: PostgresExecutor) {
   await db.query('CREATE INDEX IF NOT EXISTS idx_integration_sync_jobs_connector ON integration_sync_jobs(connector_id, created_at)');
   await db.query('CREATE UNIQUE INDEX IF NOT EXISTS idx_integration_sync_cursors_resource_unique ON integration_sync_cursors(connector_id, resource_type)');
   await db.query('CREATE INDEX IF NOT EXISTS idx_integration_credentials_connector_status ON integration_credentials(connector_id, status, created_at)');
+  await db.query(`CREATE TABLE IF NOT EXISTS sales_monthly_stat_people (
+    id TEXT PRIMARY KEY,
+    settlement_month TEXT NOT NULL,
+    salesperson_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    salesperson_name TEXT NOT NULL,
+    source_filename TEXT NOT NULL,
+    gross_amount NUMERIC(20, 6) NOT NULL,
+    fee_net_amount NUMERIC(20, 6) NOT NULL DEFAULT 0,
+    commission_amount NUMERIC(20, 6) NOT NULL,
+    preview_id TEXT,
+    data_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_by TEXT,
+    updated_by TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT sales_monthly_stat_people_month_check CHECK (settlement_month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$')
+  )`);
+  await db.query(`CREATE TABLE IF NOT EXISTS sales_monthly_stat_sheets (
+    id TEXT PRIMARY KEY,
+    person_id TEXT NOT NULL REFERENCES sales_monthly_stat_people(id) ON DELETE CASCADE,
+    sheet_name TEXT NOT NULL,
+    sort_order INTEGER NOT NULL,
+    last_row_no INTEGER NOT NULL,
+    amount NUMERIC(20, 6) NOT NULL,
+    CONSTRAINT sales_monthly_stat_sheets_sort_check CHECK (sort_order >= 0),
+    CONSTRAINT sales_monthly_stat_sheets_row_check CHECK (last_row_no > 0)
+  )`);
+  await db.query(`CREATE TABLE IF NOT EXISTS sales_monthly_stat_fees (
+    id TEXT PRIMARY KEY,
+    person_id TEXT NOT NULL REFERENCES sales_monthly_stat_people(id) ON DELETE CASCADE,
+    label TEXT NOT NULL,
+    amount NUMERIC(20, 6) NOT NULL,
+    direction TEXT NOT NULL,
+    note TEXT,
+    sort_order INTEGER NOT NULL,
+    CONSTRAINT sales_monthly_stat_fees_direction_check CHECK (direction IN ('add', 'subtract')),
+    CONSTRAINT sales_monthly_stat_fees_amount_check CHECK (amount >= 0),
+    CONSTRAINT sales_monthly_stat_fees_sort_check CHECK (sort_order >= 0)
+  )`);
+  await db.query(`CREATE TABLE IF NOT EXISTS sales_monthly_stat_previews (
+    id TEXT PRIMARY KEY,
+    settlement_month TEXT NOT NULL,
+    salesperson_user_id TEXT NOT NULL REFERENCES users(id),
+    salesperson_name TEXT NOT NULL,
+    source_filename TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    sheets_json TEXT NOT NULL,
+    skipped_sheets_json TEXT NOT NULL DEFAULT '[]',
+    gross_amount NUMERIC(20, 6) NOT NULL,
+    status TEXT NOT NULL DEFAULT 'previewed',
+    created_by TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    confirmed_at TIMESTAMPTZ,
+    confirmed_by TEXT,
+    CONSTRAINT sales_monthly_stat_previews_month_check CHECK (settlement_month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
+    CONSTRAINT sales_monthly_stat_previews_status_check CHECK (status IN ('previewed', 'confirmed', 'replaced'))
+  )`);
+  await db.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_monthly_stat_people_month_user
+    ON sales_monthly_stat_people (settlement_month, salesperson_user_id)
+    WHERE salesperson_user_id IS NOT NULL`);
+  await db.query('CREATE INDEX IF NOT EXISTS idx_sales_monthly_stat_people_month ON sales_monthly_stat_people (settlement_month, created_at)');
+  await db.query('CREATE INDEX IF NOT EXISTS idx_sales_monthly_stat_sheets_person ON sales_monthly_stat_sheets (person_id, sort_order)');
+  await db.query('CREATE INDEX IF NOT EXISTS idx_sales_monthly_stat_fees_person ON sales_monthly_stat_fees (person_id, sort_order)');
+  await db.query('CREATE INDEX IF NOT EXISTS idx_sales_monthly_stat_previews_month_user ON sales_monthly_stat_previews (settlement_month, salesperson_user_id, created_at DESC)');
   await ensureExternalApiDataRevisionSchema(db);
 }
 

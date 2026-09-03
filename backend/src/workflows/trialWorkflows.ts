@@ -119,7 +119,7 @@ async function lockSettlementMonthState(db: StagingDatabase, settlementMonth: st
         .get<{ locked: number }>(settlementMonth);
     return Boolean(batch?.locked || snapshot?.locked);
 }
-async function assertSettlementMonthOpenForWrite(db: StagingDatabase, settlementMonth: string) {
+export async function assertSettlementMonthOpenForWrite(db: StagingDatabase, settlementMonth: string) {
     const normalizedSettlementMonth = requireSettlementMonth(settlementMonth);
     if (!db.database.isTransaction) {
         throw new Error('Settlement-month write checks must run inside a transaction.');

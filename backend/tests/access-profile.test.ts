@@ -107,6 +107,7 @@ describe('business access profile', () => {
       'salesAnalytics',
       'outbound',
       'salesAttribution',
+      'salesMonthlyStats',
       'inventory',
       'shops',
       'integrations',
