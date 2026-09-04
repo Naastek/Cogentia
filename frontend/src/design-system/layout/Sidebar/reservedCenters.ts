@@ -51,7 +51,7 @@ export const reservedCenters: NavCenter[] = [
     developmentOrder: 4,
     pages: [
       { id: 'sales-volume', label: zhCN.nav.outboundDashboard, href: '/sales/volume', permission: 'outbound.view', anyPermissions: ['inventory.view', 'inventory.manage', 'salesData.view', 'sales.view'], releaseStatus: 'released' },
-      { id: 'sales-reconciliation', label: zhCN.nav.salesReconciliation, href: '/sales/reconciliation', permission: 'outbound.view', anyPermissions: ['inventory.view', 'inventory.manage', 'salesData.view', 'sales.view'], releaseStatus: 'released' },
+      { id: 'sales-reconciliation', label: zhCN.nav.salesReconciliation, href: '/sales/reconciliation', permission: 'reconciliation.view', releaseStatus: 'released' },
       { id: 'sales-data-import', label: zhCN.nav.salesDataImport, href: '/sales/data-import', permission: 'salesData.view', releaseStatus: 'preview' },
       { id: 'sales-exceptions', label: '销售异常中心', href: '/sales/exceptions', permission: 'salesData.view', releaseStatus: 'released' },
       { id: 'sales-refunds', label: '退款处理', href: '/sales/refunds', permission: 'salesData.view', releaseStatus: 'released' },

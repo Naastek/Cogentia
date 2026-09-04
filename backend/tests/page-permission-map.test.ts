@@ -77,13 +77,15 @@ describe('page permission suppression map', () => {
             'sales.sales-data-import',
             'sales.sales-exceptions',
             'sales.sales-refunds',
-            'sales.sales-volume',
-            'sales.sales-reconciliation'
+            'sales.sales-volume'
         ]);
-        expect(pagePermissionMap['salesData.import']).toEqual(['sales.sales-data-import', 'sales.sales-exceptions', 'sales.sales-volume', 'sales.sales-reconciliation']);
+        expect(pagePermissionMap['salesData.import']).toEqual(['sales.sales-data-import', 'sales.sales-exceptions', 'sales.sales-volume']);
         expect(pagePermissionMap['inventory.manage']).toContain('sales.sales-volume');
-        expect(pagePermissionMap['inventory.manage']).toContain('sales.sales-reconciliation');
-        expect(pagePermissionMap['export.excel']).toContain('sales.sales-reconciliation');
+        expect(pagePermissionMap['inventory.manage']).not.toContain('sales.sales-reconciliation');
+        expect(pagePermissionMap['export.excel']).not.toContain('sales.sales-reconciliation');
+        for (const permission of ['reconciliation.view', 'reconciliation.source.field.view', 'reconciliation.amount.field.view', 'reconciliation.edit', 'reconciliation.settings.manage', 'reconciliation.export'] as const) {
+            expect(pagePermissionMap[permission]).toEqual(['sales.sales-reconciliation']);
+        }
         expect(effectivePermissionsForPages(['salesData.view', 'salesData.import'], ['inventory.outbound-dashboard'])).toEqual([
             'salesData.view',
             'salesData.import'

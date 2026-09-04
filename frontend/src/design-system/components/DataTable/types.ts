@@ -4,6 +4,8 @@ import type { StatusSemantic, TableDensity } from '../../tokens';
 export interface Column<T = Record<string, unknown>> {
   key: keyof T & string;
   title: string;
+  /** Columns in a group are kept adjacent and are moved or frozen together. */
+  columnGroup?: string;
   width?: number | 'auto';
   minWidth?: number;
   maxWidth?: number;
@@ -16,6 +18,13 @@ export interface Column<T = Record<string, unknown>> {
   sensitive?: boolean;
   render?: (row: T) => ReactNode;
   truncate?: (row: T) => string;
+}
+
+export type FrozenColumnSide = 'left' | 'right';
+
+export interface FrozenColumnSelection {
+  key: string;
+  side: FrozenColumnSide;
 }
 
 export function isColumnReorderable<T>(column: Column<T>) {
@@ -60,7 +69,65 @@ export function normalizeColumnOrder<T>(columns: Column<T>[], requestedOrder: re
       seen.add(column.key);
     }
   }
-  return normalizedKeys;
+  return normalizeColumnGroups(columns, normalizedKeys);
+}
+
+/**
+ * A column group is an atomic layout unit.  The declaration order is its
+ * canonical internal order, which also repairs preferences saved before the
+ * group existed.
+ */
+export function normalizeColumnGroups<T>(columns: Column<T>[], order: readonly string[]) {
+  const groupMembers = new Map<string, string[]>();
+  const groupForKey = new Map<string, string>();
+  for (const column of columns) {
+    if (!column.columnGroup) continue;
+    const members = groupMembers.get(column.columnGroup) ?? [];
+    members.push(column.key);
+    groupMembers.set(column.columnGroup, members);
+    groupForKey.set(column.key, column.columnGroup);
+  }
+  const emittedGroups = new Set<string>();
+  const normalized: string[] = [];
+  for (const key of order) {
+    const group = groupForKey.get(key);
+    if (!group) {
+      normalized.push(key);
+      continue;
+    }
+    if (emittedGroups.has(group)) continue;
+    normalized.push(...(groupMembers.get(group) ?? []));
+    emittedGroups.add(group);
+  }
+  return normalized;
+}
+
+export function columnKeysForGroup<T>(columns: Column<T>[], key: string) {
+  const column = columns.find((candidate) => candidate.key === key);
+  if (!column?.columnGroup) return [key];
+  return columns.filter((candidate) => candidate.columnGroup === column.columnGroup).map((candidate) => candidate.key);
+}
+
+export function normalizeFrozenColumns<T>(columns: Column<T>[], requested: readonly FrozenColumnSelection[] = []) {
+  const columnKeys = new Set<string>(columns.map((column) => column.key));
+  const requestedSideByKey = new Map<string, FrozenColumnSide>();
+  for (const selection of requested) {
+    if (columnKeys.has(selection.key) && (selection.side === 'left' || selection.side === 'right')) {
+      requestedSideByKey.set(selection.key, selection.side);
+    }
+  }
+  // A group cannot span frozen partitions.  The first declared group member
+  // with a saved placement determines the group placement.
+  for (const column of columns) {
+    if (!column.columnGroup) continue;
+    const keys = columnKeysForGroup(columns, column.key);
+    const side = keys.map((key) => requestedSideByKey.get(key)).find(Boolean);
+    if (side) keys.forEach((key) => requestedSideByKey.set(key, side));
+  }
+  return columns.flatMap((column) => {
+    const side = requestedSideByKey.get(column.key);
+    return side ? [{ key: column.key, side }] : [];
+  });
 }
 
 export interface SortState {

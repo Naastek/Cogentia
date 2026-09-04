@@ -2,7 +2,6 @@
   position: fixed;
   right: max(var(--space-6), env(safe-area-inset-right));
   bottom: max(var(--space-6), env(safe-area-inset-bottom));
-  z-index: var(--z-raised);
 }
 
 .ai-insights-fab__trigger {

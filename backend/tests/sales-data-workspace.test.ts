@@ -85,6 +85,70 @@ describe('sales data workspace amounts', () => {
         return app;
     }
 
+    it('isolates reconciliation grants, masks amounts, checks writes, and retires allocation writes', async () => {
+        const app = await setup();
+        const db = app.locals.stagingDatabase as StagingDatabase;
+        // Use an activated account with a purpose-built role whose only page is reconciliation.
+        await db.database.prepare("UPDATE users SET data_json = data_json || '{\"passwordResetRequired\":false}'::jsonb WHERE id = 'U-SA-01'").run();
+        const setPermissions = async (permissions: string[], visiblePages = ['sales.sales-reconciliation']) => {
+            await db.database.prepare("UPDATE roles SET permissions_json = ?, data_json = data_json || ?::jsonb WHERE id = 'sales_assistant'")
+                .run(JSON.stringify(permissions), JSON.stringify({ visiblePages }));
+        };
+        await db.database.prepare("UPDATE warehouse_outbound_lines SET data_json = data_json || ?::jsonb WHERE id = 'OUT-LINE'")
+            .run(JSON.stringify({ sourceValues: { 客服备注: '原表专属暗号', 支付金额: '87654321' } }));
+        await setPermissions(['reconciliation.view']);
+        const token = await login(app, 'wangjiaojiao', 'Demo123!');
+        const get = (path: string) => request(app).get(path).set('Authorization', `Bearer ${token}`);
+        const lines = await get('/api/reconciliation/lines').expect(200);
+        expect(lines.body.data).toHaveLength(3);
+        expect(lines.body.data.every((row: Record<string, unknown>) => row.amountCents === undefined && row.reconciledAmountCents === undefined)).toBe(true);
+        expect(lines.body.data.every((row: Record<string, unknown>) => row.sourceValues === undefined)).toBe(true);
+        const hiddenSourceSearch = await get('/api/reconciliation/lines?search=原表专属暗号').expect(200);
+        expect(hiddenSourceSearch.body.data).toEqual([]);
+        await get('/api/reconciliation/filters').expect(200);
+        await get('/api/outbound-dashboard/lines').expect(403);
+        await get('/api/outbound-dashboard/reconciliation-summary').expect(403);
+        await get('/api/outbound-dashboard/lines/export?dateFrom=2026-07-01&dateTo=2026-07-31').expect(403);
+        await request(app).patch('/api/outbound-dashboard/lines/OUT-LINE/remark').set('Authorization', `Bearer ${token}`).send({ optionId: null }).expect(403);
+        await setPermissions(['reconciliation.view', 'reconciliation.amount.field.view', 'reconciliation.edit', 'reconciliation.settings.manage', 'reconciliation.export']);
+        const amountLines = await get('/api/reconciliation/lines').expect(200);
+        expect(amountLines.body.data.find((row: { id: string }) => row.id === 'OUT-LINE').amountCents).toBe(10000);
+        await get('/api/outbound-dashboard/lines').expect(403);
+        await get('/api/channel-quotes').expect(403);
+        await request(app).post('/api/outbound-import/preview').set('Authorization', `Bearer ${token}`).send({}).expect(403);
+        const project = await request(app).post('/api/outbound-dashboard/remark-options').set('Authorization', `Bearer ${token}`)
+            .send({ label: '独立权限核验', amountRule: 'manual_actual' }).expect(200);
+        await request(app).patch('/api/outbound-dashboard/lines/OUT-LINE/remark').set('Authorization', `Bearer ${token}`)
+            .send({ optionId: project.body.data.id, amountInputCents: 9000 }).expect(200);
+        await get('/api/outbound-dashboard/reconciliation-summary?dateFrom=2026-07-01&dateTo=2026-07-31').expect(200);
+        const hiddenSummary = await get('/api/outbound-dashboard/reconciliation-summary?dateFrom=2026-07-01&dateTo=2026-07-31&search=原表专属暗号').expect(200);
+        expect(hiddenSummary.body.data.totalRows).toBe(0);
+        const exportXml = async () => {
+            const exported = await get('/api/outbound-dashboard/lines/export?dateFrom=2026-07-01&dateTo=2026-07-31').buffer(true)
+                .parse((response, callback) => { const chunks: Buffer[] = []; response.on('data', (chunk: Buffer) => chunks.push(chunk)); response.on('end', () => callback(null, Buffer.concat(chunks))); }).expect(200);
+            return Object.entries(unzipSync(exported.body as Uint8Array)).filter(([path]) => path.endsWith('.xml'))
+                .map(([, bytes]) => strFromU8(bytes)).join('\n');
+        };
+        const maskedExport = await exportXml();
+        expect(maskedExport).not.toContain('客服备注');
+        expect(maskedExport).not.toContain('原表专属暗号');
+        await setPermissions(['reconciliation.view', 'reconciliation.source.field.view', 'reconciliation.export']);
+        const sourceOnly = await get('/api/reconciliation/lines?search=原表专属暗号').expect(200);
+        expect(sourceOnly.body.data).toHaveLength(1);
+        expect(sourceOnly.body.data[0].sourceValues).toEqual({ 客服备注: '原表专属暗号' });
+        expect((await get('/api/reconciliation/lines?search=87654321').expect(200)).body.data).toEqual([]);
+        const sourceExport = await exportXml();
+        expect(sourceExport).toContain('客服备注');
+        expect(sourceExport).toContain('原表专属暗号');
+        expect(sourceExport).not.toContain('87654321');
+        await setPermissions(['reconciliation.view', 'reconciliation.source.field.view', 'reconciliation.amount.field.view', 'reconciliation.edit']);
+        const visibleSummary = await get('/api/outbound-dashboard/reconciliation-summary?dateFrom=2026-07-01&dateTo=2026-07-31&search=原表专属暗号').expect(200);
+        expect(visibleSummary.body.data.totalRows).toBe(1);
+        await request(app).put('/api/outbound-dashboard/amount-groups/unused/allocations').set('Authorization', `Bearer ${token}`).send({ allocations: [] }).expect(410);
+        await setPermissions(['reconciliation.view', 'reconciliation.amount.field.view'], ['sales.sales-volume']);
+        await get('/api/reconciliation/lines').expect(403);
+    });
+
     it('uses the latest active imported amount snapshots, deduplicates packages, and enforces sales permission', async () => {
         const app = await setup();
         const admin = await login(app, 'junyu', 'Admin123321');

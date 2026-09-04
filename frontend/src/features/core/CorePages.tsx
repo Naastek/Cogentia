@@ -36,7 +36,7 @@ import { PermissionMatrix, RegionMap, useProvideAiInsightsContext, type AccessPr
 import type { ChartTheme, Column, SortState } from '@ds';
 import { getRuntimeUser, hasAnyPermission, setRuntimeUser, usePermission, type RuntimeUser } from '@lib/permission';
 import { useMonthCloseLock } from '@lib/month-close';
-import { appNavCenters, type RouteDefinition } from '../../app/routes';
+import { appNavCenters, routeDefinitions, type RouteDefinition } from '../../app/routes';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
 import { createPerformanceAttribution, getMonthClosePreflight, lockMonthClose, type MonthClosePreflight } from '../../api/services/trialWorkflows';
 import {
@@ -4416,7 +4416,12 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
     if (!canManageSelectedRole || isEditingOwnRole) {
       return;
     }
-    setRoleAccessProfile((current) => ({ ...current, [capabilityId]: level }));
+    setRoleAccessProfile((current) => {
+      if (capabilityId === 'reconciliation' && level === 'none') {
+        return { ...current, reconciliation: 'none', reconciliationSource: 'none', reconciliationAmounts: 'none', reconciliationEdit: 'none', reconciliationSettings: 'none', reconciliationExport: 'none' };
+      }
+      return { ...current, [capabilityId]: level, ...(capabilityId.startsWith('reconciliation') && level !== 'none' ? { reconciliation: 'read' as const } : {}) };
+    });
   }
 
   async function saveRolePermissions() {
@@ -4737,9 +4742,15 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
         width="lg"
       >
         <div className="core-page__visibility-impact" role="note">
-          <strong>统一业务档位</strong>
-          <span>侧栏只显示当前角色可用的已发布页面；直接输入网址或调用接口仍会校验权限。</span>
+          <strong>按页面配置权限</strong>
+          <span>侧栏只显示当前角色可用的已发布页面；保存权限会保留已有页面可见范围。我的账号供所有登录用户访问，无需单独授权。产品中心和操作日志还受角色限制。</span>
         </div>
+        {Array.isArray(selectedRole?.visiblePages) && (
+          <div className="core-page__visibility-impact" role="note">
+            <strong>此角色设置了页面可见范围</strong>
+            <span>范围外的页面即使授予能力也不会开放；当前范围：{(selectedRole.visiblePages as string[]).map((key) => routeDefinitions.find((route) => (route.visibilityPageKey ?? `${route.centerId}.${route.pageId}`) === key)?.title ?? key).join('、') || '未开放页面'}。</span>
+          </div>
+        )}
         <PermissionMatrix
           capabilities={accessCapabilities}
           loading={roleAccessLoading}

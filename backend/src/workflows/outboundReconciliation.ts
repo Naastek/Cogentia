@@ -159,7 +159,7 @@ function allocationsForGroup(rows: ReconciliationLineRow[]) {
         const total = [...allocations.values()].reduce((sum, value) => sum + value, 0);
         if (total === sourceAmount && [...allocations.values()].every((value) => value >= 0)) return allocations;
     }
-    if (explicitSplit) fail(409, 'OUTBOUND_RECONCILIATION_ALLOCATION_STALE', '包裹导入金额或明细已变化，请重新拆分金额后继续对账。');
+    if (explicitSplit) fail(409, 'OUTBOUND_RECONCILIATION_ALLOCATION_STALE', '历史金额分配异常，请联系管理员核对。');
     return new Map(rows.map((row, index) => [row.id, index === 0 ? sourceAmount : 0]));
 }
 

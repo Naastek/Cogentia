@@ -1,4 +1,11 @@
 export const pagePermissionMap = {
+  'reconciliation.view': ['sales.sales-reconciliation'],
+  'reconciliation.amount.field.view': ['sales.sales-reconciliation'],
+  'reconciliation.source.field.view': ['sales.sales-reconciliation'],
+  'reconciliation.edit': ['sales.sales-reconciliation'],
+  'reconciliation.settings.manage': ['sales.sales-reconciliation'],
+  'reconciliation.export': ['sales.sales-reconciliation'],
+
   'content.view': ['content.content-overview', 'content.content-products', 'content.content-videos', 'content.content-accounts', 'content.content-imports'],
   'content.manage': ['content.content-products', 'content.content-videos', 'content.content-accounts', 'content.content-imports'],
   'content.metrics.field.view': ['content.content-overview', 'content.content-products', 'content.content-videos'],
@@ -21,23 +28,21 @@ export const pagePermissionMap = {
     'workbench.profit-dashboard',
     'product.products',
     'goods.sales-units',
-    'sales.sales-reconciliation',
     'sales.sales-quotes',
     'inventory.inventory',
     'sales.sales-shops'
   ],
-  'inventory.manage': ['inventory.inventory', 'sales.sales-volume', 'sales.sales-reconciliation', 'sales.sales-shops'],
+  'inventory.manage': ['inventory.inventory', 'sales.sales-volume', 'sales.sales-shops'],
   'inventory.view': [
     'product.products',
     'inventory.inventory',
     'sales.sales-volume',
-    'sales.sales-reconciliation',
     'sales.sales-shops'
   ],
   'monthClose.lock': ['month-close.month-close'],
   'monthClose.view': ['month-close.month-close', 'sales.sales-quotes'],
-  'outbound.import': ['sales.sales-volume', 'sales.sales-reconciliation'],
-  'outbound.view': ['sales.sales-volume', 'sales.sales-reconciliation'],
+  'outbound.import': ['sales.sales-volume'],
+  'outbound.view': ['sales.sales-volume'],
   'performance.edit': ['workbench.performance'],
   'performance.view': [
     'workbench.performance',
@@ -69,15 +74,14 @@ export const pagePermissionMap = {
   'salesMonthlyStats.view': ['sales.sales-monthly-stats'],
   'salesMonthlyStats.manage': ['sales.sales-monthly-stats'],
   'sales.import': [],
-  'salesData.view': ['sales.sales-data-import', 'sales.sales-exceptions', 'sales.sales-refunds', 'sales.sales-volume', 'sales.sales-reconciliation'],
-  'salesData.import': ['sales.sales-data-import', 'sales.sales-exceptions', 'sales.sales-volume', 'sales.sales-reconciliation'],
+  'salesData.view': ['sales.sales-data-import', 'sales.sales-exceptions', 'sales.sales-refunds', 'sales.sales-volume'],
+  'salesData.import': ['sales.sales-data-import', 'sales.sales-exceptions', 'sales.sales-volume'],
   'dealerPrice.manage': ['sales.sales-data-import', 'sales.sales-shops'],
   'salesRefund.manage': ['sales.sales-refunds'],
   'salesRefund.approve': ['sales.sales-refunds'],
   'salesException.manage': ['sales.sales-exceptions'],
   'sales.view': [
     'sales.sales-volume',
-    'sales.sales-reconciliation',
     'sales.sales-shops',
     'sales.sources-attribution',
     'sales.sources-business-source'
@@ -100,6 +104,13 @@ export type PermissionMetadata = {
 };
 
 export const permissionMetadata = {
+  'reconciliation.source.field.view': { label: '月度出库对账 · 查看原表字段与搜索', description: '允许查看、搜索和导出已授权原表字段；金额字段另行校验。' },
+  'reconciliation.view': { label: '月度出库对账 · 查看明细', description: '月度出库对账的查看明细权限。' },
+  'reconciliation.amount.field.view': { label: '月度出库对账 · 查看金额', description: '月度出库对账的查看金额权限。' },
+  'reconciliation.edit': { label: '月度出库对账 · 编辑对账', description: '月度出库对账的编辑对账权限。' },
+  'reconciliation.settings.manage': { label: '月度出库对账 · 管理项目', description: '月度出库对账的管理项目权限。' },
+  'reconciliation.export': { label: '月度出库对账 · 导出', description: '月度出库对账的导出权限。' },
+
   'content.view': {
     label: '内容管理查看',
     description: '查看内容总览、产品工作台、账号、达人、视频多维表、导入覆盖状态和非敏感内容指标。'
@@ -345,6 +356,12 @@ export type PermissionDependencyViolation = {
 };
 
 export const permissionDependencies = {
+  'reconciliation.source.field.view': ['reconciliation.view'],
+  'reconciliation.amount.field.view': ['reconciliation.view'],
+  'reconciliation.edit': ['reconciliation.view'],
+  'reconciliation.settings.manage': ['reconciliation.view'],
+  'reconciliation.export': ['reconciliation.view'],
+
   'product.create': ['product.view'],
   'product.edit': ['product.view'],
   'product.field.view': ['product.view'],

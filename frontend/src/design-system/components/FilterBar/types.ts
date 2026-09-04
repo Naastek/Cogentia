@@ -20,4 +20,18 @@ export interface FilterBarProps {
   quickSearch?: boolean;
   savedViews?: SavedView[];
   onSaveView?: (name: string, value: Record<string, unknown>) => void;
+  /** Keys whose input is intentionally held locally until the supplied action is used. */
+  deferredKeys?: string[];
+  /** Replaces the generic apply button for a deferred filter such as keyword search. */
+  deferredAction?: { key: string; label: string };
+  /** Optional content rendered in the filter card header, for scoped page actions. */
+  actions?: ReactNode;
+  /** Runs instead of the default clear-all behavior when a page has a required default filter. */
+  onReset?: () => void;
+  /** Only non-visible, applied filters should be summarized as chips. */
+  summaryKeys?: string[];
+  /** Allows a page to clear a summarized hidden filter without reopening its controls. */
+  onSummaryKeyRemove?: (key: string) => void;
+  className?: string;
 }
+import type { ReactNode } from 'react';

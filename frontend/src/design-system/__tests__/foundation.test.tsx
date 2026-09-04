@@ -631,7 +631,7 @@ describe('design-system foundation', () => {
     expect(scrollRule).toContain('background-size: 100% 16px, 100% 16px');
     expect(scrollRule).toContain('background-attachment: local, local');
     expect(readFileSync('src/design-system/components/Combobox/Component.tsx', 'utf8')).toContain('className="ds-combobox__scroll ds-scrollarea"');
-    expect(sharedScrollRule).toContain('scrollbar-color: color-mix(in srgb, var(--color-text-tertiary) 36%, transparent) transparent');
+    expect(sharedScrollRule).toContain('scrollbar-color: color-mix(in srgb, var(--color-text-secondary) 65%, transparent) var(--color-surface-hover)');
     expect(optionRule).toContain('background-color: transparent');
     expect(optionActiveRule).toContain('background-color: var(--color-option-hover-bg)');
     expect(optionSelectedRule).toContain('background-color: var(--color-option-current-bg)');
@@ -2442,9 +2442,9 @@ describe('design-system foundation', () => {
     expect(sidebarRule).toContain('border-radius: 0');
     expect(sidebarRule).toContain('box-shadow: none');
     expect(scrollAreaRule).toContain('scrollbar-gutter: stable');
-    expect(scrollAreaRule).toContain('scrollbar-width: thin');
-    expect(scrollAreaScrollbarRule).toContain('width: 8px');
-    expect(scrollAreaScrollbarRule).toContain('height: 8px');
+    expect(scrollAreaRule).toContain('scrollbar-width: auto');
+    expect(scrollAreaScrollbarRule).toContain('width: 12px');
+    expect(scrollAreaScrollbarRule).toContain('height: 12px');
     expect(navRule).toContain('padding-right: var(--space-3)');
     expect(navRule).toContain('scrollbar-gutter: stable');
     expect(navRule).toContain('overscroll-behavior: none');

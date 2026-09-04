@@ -1,10 +1,11 @@
 import { createContext, useContext } from 'react';
-import type { SortState } from './types';
+import type { FrozenColumnSelection, SortState } from './types';
 
 export interface TablePreferenceValue extends Record<string, unknown> {
   columnOrder: string[];
   columnWidths?: Record<string, number>;
   hiddenColumnKeys?: string[];
+  frozenColumns?: FrozenColumnSelection[];
   sorts: SortState[];
 }
 

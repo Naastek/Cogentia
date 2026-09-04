@@ -14,6 +14,7 @@
     "fixture:external-content-api:local": "tsx scripts/seed-local-external-content-api-fixture.ts",
     "db:backup": "bash ../scripts/backup-postgres.sh",
     "maintenance:apply-mvp-role-profiles": "node scripts/apply-mvp-role-profiles.mjs",
+    "maintenance:grant-reconciliation-roles": "node scripts/grant-reconciliation-roles.mjs",
     "maintenance:apply-sales-attribution-roles": "node scripts/apply-sales-attribution-roles.mjs",
     "maintenance:repair-legacy-pending-goods": "node scripts/repair-legacy-pending-goods.mjs",
     "maintenance:repair-legacy-data": "node scripts/repair-legacy-data.mjs",
@@ -27,7 +28,8 @@
     "typecheck": "tsc -p tsconfig.json --pretty false",
     "test": "vitest run --no-file-parallelism",
     "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
-    "lint": "eslint . --max-warnings=0"
+    "lint": "eslint . --max-warnings=0",
+    "fixture:reconciliation:local": "tsx scripts/seed-local-reconciliation-fixture.ts"
   },
   "dependencies": {
     "cn-division": "^2026.0.0",

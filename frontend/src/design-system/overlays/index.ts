@@ -4,6 +4,7 @@ export * from './Drawer';
 export * from './DropdownMenu';
 export * from './FocusTrap';
 export * from './FloatingLayer';
+export * from './GlobalFloatingAction';
 export * from './Modal';
 export * from './NotificationProvider';
 export * from './OperationNotification';

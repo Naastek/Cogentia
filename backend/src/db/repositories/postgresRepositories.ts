@@ -174,7 +174,7 @@ function validatedTableKey(value: string) {
 }
 function validatedTablePreferenceValue(value: unknown): TablePreferenceValue {
     const record = plainRecord(value);
-    if (!record || !Array.isArray(record.columnOrder) || !Array.isArray(record.sorts) || record.columnOrder.length > 200 || record.sorts.length > 20) {
+    if (!record || !Array.isArray(record.columnOrder) || !Array.isArray(record.sorts) || record.columnOrder.length > 1024 || record.sorts.length > 20) {
         throw new Error('INVALID_TABLE_PREFERENCE');
     }
     const columnOrder = record.columnOrder.filter((column): column is string => typeof column === 'string');
@@ -199,7 +199,7 @@ function validatedTablePreferenceValue(value: unknown): TablePreferenceValue {
         throw new Error('INVALID_TABLE_PREFERENCE');
     }
     const rawHiddenColumnKeys = record.hiddenColumnKeys ?? [];
-    if (!Array.isArray(rawHiddenColumnKeys) || rawHiddenColumnKeys.length > 200) {
+    if (!Array.isArray(rawHiddenColumnKeys) || rawHiddenColumnKeys.length > 1024) {
         throw new Error('INVALID_TABLE_PREFERENCE');
     }
     const hiddenColumnKeys = rawHiddenColumnKeys.filter((column): column is string => typeof column === 'string');
@@ -208,11 +208,27 @@ function validatedTablePreferenceValue(value: unknown): TablePreferenceValue {
         new Set(hiddenColumnKeys).size !== hiddenColumnKeys.length) {
         throw new Error('INVALID_TABLE_PREFERENCE');
     }
-    if (record.columnWidths === undefined) {
-        return record.hiddenColumnKeys === undefined ? { columnOrder, sorts } : { columnOrder, hiddenColumnKeys, sorts };
+    const result: TablePreferenceValue = { columnOrder, sorts };
+    if (record.hiddenColumnKeys !== undefined) result.hiddenColumnKeys = hiddenColumnKeys;
+    if (record.frozenColumns !== undefined) {
+        if (!Array.isArray(record.frozenColumns) || record.frozenColumns.length > 1024) {
+            throw new Error('INVALID_TABLE_PREFERENCE');
+        }
+        const frozenKeys = new Set<string>();
+        result.frozenColumns = record.frozenColumns.map((selection) => {
+            const entry = plainRecord(selection);
+            if (!entry || typeof entry.key !== 'string' || !tableColumnKeyPattern.test(entry.key)
+                || !columnOrder.includes(entry.key) || frozenKeys.has(entry.key)
+                || (entry.side !== 'left' && entry.side !== 'right')) {
+                throw new Error('INVALID_TABLE_PREFERENCE');
+            }
+            frozenKeys.add(entry.key);
+            return { key: entry.key, side: entry.side };
+        });
     }
+    if (record.columnWidths === undefined) return result;
     const rawColumnWidths = plainRecord(record.columnWidths);
-    if (!rawColumnWidths || Object.keys(rawColumnWidths).length > 200) {
+    if (!rawColumnWidths || Object.keys(rawColumnWidths).length > 1024) {
         throw new Error('INVALID_TABLE_PREFERENCE');
     }
     const columnWidths = Object.fromEntries(Object.entries(rawColumnWidths).map(([column, width]) => {
@@ -221,9 +237,7 @@ function validatedTablePreferenceValue(value: unknown): TablePreferenceValue {
         }
         return [column, Math.round(width)];
     }));
-    return record.hiddenColumnKeys === undefined
-        ? { columnOrder, columnWidths, sorts }
-        : { columnOrder, columnWidths, hiddenColumnKeys, sorts };
+    return { ...result, columnWidths };
 }
 function parseStoredTablePreference(valueJson: string) {
     try {

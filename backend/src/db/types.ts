@@ -37,6 +37,7 @@ export type TablePreferenceValue = {
     columnOrder: string[];
     columnWidths?: Record<string, number>;
     hiddenColumnKeys?: string[];
+    frozenColumns?: Array<{ key: string; side: 'left' | 'right' }>;
     sorts: Array<{
         field: string;
         direction: 'asc' | 'desc';

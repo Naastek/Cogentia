@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { createApp } from '../src/app.js';
 import type { StagingDatabase } from '../src/db/connection.js';
 import { getOutboundDashboardSummary, identifyWarehouseFromFilename, listOutboundDashboardProduct, listOutboundDashboardShopProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, normalizeLookupValue, queueOutboundImportConfirmation, resumeOutboundImportConfirmations, scheduleOutboundImportConfirmation } from '../src/workflows/outboundImport.js';
+import { saveOutboundAmountAllocations } from '../src/workflows/outboundReconciliation.js';
 import { reaggregateAffectedOrders } from '../src/workflows/salesData/reconciliation.js';
 import { SALES_REGION_DATASET_VERSION } from '../src/workflows/salesRegions.js';
 import { inspectOutboundWorkbookBuffer, OUTBOUND_WORKBOOK_UPLOAD_LIMITS, parseOutboundWorkbookBuffer, parseOutboundWorkbookFile, type StandardOutboundImportRow, type WarehouseOutboundImportSettings } from '../src/workflows/outboundXlsx.js';
@@ -985,8 +986,10 @@ describe('warehouse outbound import stage 1 backend', () => {
             .send({ batchId: preview.body.data.batchId }).expect(200);
         expect(await app.locals.stagingDatabase.database.prepare('SELECT COUNT(*) AS count FROM staged_sales_orders').get()).toEqual({ count: 1 });
     });
-    it('configures every reconciliation project and safely splits one package amount across editable lines', async () => {
+    it('preserves historical package allocations while retiring manual allocation HTTP writes', async () => {
         const app = await appForTest();
+        // This regression exercises an operations-only assistant, independent from the new full default role.
+        await app.locals.stagingDatabase.database.prepare("UPDATE roles SET permissions_json = (permissions_json::jsonb - 'reconciliation.amount.field.view')::text WHERE id = 'sales_assistant'").run();
         const admin = await adminToken(app);
         const salesAssistant = await activatedTokenFor(app, 'wangjiaojiao', 'Reconciliation123!');
         const db = app.locals.stagingDatabase.database;
@@ -1056,11 +1059,11 @@ describe('warehouse outbound import stage 1 backend', () => {
 
         await request(app).put(`/api/outbound-dashboard/amount-groups/${groupId}/allocations`)
             .set('Authorization', `Bearer ${admin}`)
-            .send({ allocations: [{ lineId: carrier.id, amountCents: 2000 }, { lineId: peer.id, amountCents: 500 }] }).expect(422)
-            .expect((response) => expect(response.body.error.code).toBe('OUTBOUND_RECONCILIATION_ALLOCATION_TOTAL_MISMATCH'));
-        await request(app).put(`/api/outbound-dashboard/amount-groups/${groupId}/allocations`)
-            .set('Authorization', `Bearer ${admin}`)
-            .send({ allocations: [{ lineId: carrier.id, amountCents: 2000 }, { lineId: peer.id, amountCents: 1000 }] }).expect(200);
+            .send({ allocations: [{ lineId: carrier.id, amountCents: 2000 }, { lineId: peer.id, amountCents: 1000 }] }).expect(410)
+            .expect((response) => expect(response.body.error.code).toBe('OUTBOUND_ALLOCATION_RETIRED'));
+        // Seed a legacy allocation through the retained workflow to verify historical compatibility.
+        await saveOutboundAmountAllocations(app.locals.stagingDatabase, groupId,
+            { allocations: [{ lineId: carrier.id, amountCents: 2000 }, { lineId: peer.id, amountCents: 1000 }] }, 'legacy-fixture');
 
         const finalLines = await request(app).get('/api/outbound-dashboard/lines')
             .set('Authorization', `Bearer ${admin}`).query({ dateFrom: '2026-06-01', dateTo: '2026-06-30', search: 'ORDER-PACKAGE-30' }).expect(200);
@@ -1105,9 +1108,9 @@ describe('warehouse outbound import stage 1 backend', () => {
         const staleSummary = await request(app).get('/api/outbound-dashboard/reconciliation-summary')
             .set('Authorization', `Bearer ${admin}`).query({ dateFrom: '2026-06-01', dateTo: '2026-06-30', search: 'ORDER-PACKAGE-30' }).expect(200);
         expect(staleSummary.body.data).toMatchObject({ totalRows: 2, importedAmountCents: 0, reconciledAmountCents: 0, unresolvedAmountRows: 2 });
-        await request(app).put(`/api/outbound-dashboard/amount-groups/${groupId}/allocations`)
-            .set('Authorization', `Bearer ${admin}`)
-            .send({ allocations: [{ lineId: carrier.id, amountCents: 2500 }, { lineId: peer.id, amountCents: 1500 }] }).expect(200);
+        await saveOutboundAmountAllocations(app.locals.stagingDatabase, groupId,
+            { allocations: [{ lineId: carrier.id, amountCents: 2500 }, { lineId: peer.id, amountCents: 1500 }] }, 'legacy-fixture');
+
         const repaired = await request(app).get('/api/outbound-dashboard/lines')
             .set('Authorization', `Bearer ${admin}`).query({ dateFrom: '2026-06-01', dateTo: '2026-06-30', search: 'ORDER-PACKAGE-30' }).expect(200);
         expect(repaired.body.data.find((row: { id: string }) => row.id === carrier.id)).toMatchObject({
@@ -1134,9 +1137,9 @@ describe('warehouse outbound import stage 1 backend', () => {
             .set('Authorization', `Bearer ${admin}`).send({ optionId: null, reconciledAmountCents: 1000 }).expect(409)
             .expect((response) => expect(response.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED'));
         await request(app).put(`/api/outbound-dashboard/amount-groups/${groupId}/allocations`)
-            .set('Authorization', `Bearer ${admin}`)
-            .send({ allocations: [{ lineId: carrier.id, amountCents: 1500 }, { lineId: peer.id, amountCents: 1500 }] }).expect(409)
-            .expect((response) => expect(response.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED'));
+            .set('Authorization', `Bearer ${admin}`).send({ allocations: [] }).expect(410)
+            .expect((response) => expect(response.body.error.code).toBe('OUTBOUND_ALLOCATION_RETIRED'));
+
         const lockedSummary = await request(app).get('/api/outbound-dashboard/reconciliation-summary')
             .set('Authorization', `Bearer ${admin}`).query({ dateFrom: '2026-06-01', dateTo: '2026-06-30', search: 'ORDER-PACKAGE-30' }).expect(200);
         expect(lockedSummary.body.data).toMatchObject({ statisticsSource: 'locked', importedAmountCents: 4000,
@@ -1148,11 +1151,11 @@ describe('warehouse outbound import stage 1 backend', () => {
             .run(json(['dashboard.view', 'inventory.view', 'outbound.view', 'quote.view', 'quote.field.view']));
         const quoteOnly = await activatedTokenFor(app, 'liuxiaoyang', 'LockedSummaryPrivacy123!');
         const protectedSourceSearch = await request(app).get('/api/outbound-dashboard/reconciliation-summary')
-            .set('Authorization', `Bearer ${quoteOnly}`).query({ dateFrom: '2026-06-01', dateTo: '2026-06-30', search: '锁账搜索词' }).expect(200);
-        expect(protectedSourceSearch.body.data).toMatchObject({ totalRows: 0, involvedOrderCount: 0, reconciledAmountCents: 0 });
+            .set('Authorization', `Bearer ${quoteOnly}`).query({ dateFrom: '2026-06-01', dateTo: '2026-06-30', search: '锁账搜索词' }).expect(403);
+        expect(protectedSourceSearch.body.error.code).toBe('FORBIDDEN');
         const permittedOperationalSearch = await request(app).get('/api/outbound-dashboard/reconciliation-summary')
-            .set('Authorization', `Bearer ${quoteOnly}`).query({ dateFrom: '2026-06-01', dateTo: '2026-06-30', search: 'ORDER-PACKAGE-30' }).expect(200);
-        expect(permittedOperationalSearch.body.data).toMatchObject({ totalRows: 2, reconciledAmountCents: 1110 });
+            .set('Authorization', `Bearer ${quoteOnly}`).query({ dateFrom: '2026-06-01', dateTo: '2026-06-30', search: 'ORDER-PACKAGE-30' }).expect(403);
+        expect(permittedOperationalSearch.body.error.code).toBe('FORBIDDEN');
         await request(app).patch(`/api/outbound-dashboard/remark-options/${operationsOnly.body.data.id}`)
             .set('Authorization', `Bearer ${admin}`)
             .send({ label: '锁账后新名称', amountRule: 'zero' }).expect(200);
@@ -1191,10 +1194,8 @@ describe('warehouse outbound import stage 1 backend', () => {
         const juneGroupId = june.body.data[0].amountGroupId as string;
         await db.prepare(`INSERT INTO month_close_batches (id, settlement_month, locked, status, diff_json, data_json)
           VALUES (?, ?, ?, ?, ?, ?)`).run('MC-NFKC-JULY', '2026-07', 1, '已锁定', json({}), json({ settlementMonth: '2026-07', locked: true }));
-        await request(app).put(`/api/outbound-dashboard/amount-groups/${juneGroupId}/allocations`)
-            .set('Authorization', `Bearer ${admin}`)
-            .send({ allocations: june.body.data.map((row: { id: string }, index: number) => ({ lineId: row.id, amountCents: index === 0 ? 1800 : 1200 })) })
-            .expect(200);
+        await saveOutboundAmountAllocations(app.locals.stagingDatabase, juneGroupId,
+            { allocations: june.body.data.map((row: { id: string }, index: number) => ({ lineId: row.id, amountCents: index === 0 ? 1800 : 1200 })) }, 'legacy-fixture');
         expect(await db.prepare('SELECT COUNT(*) AS count FROM outbound_line_remarks WHERE line_id = ?').get('WOL-NFKC-JULY')).toEqual({ count: 0 });
     });
     it('requires explicit confirmation before replacing one warehouse month without comparing CK identities', async () => {
@@ -1279,6 +1280,8 @@ describe('warehouse outbound import stage 1 backend', () => {
     });
     it('asks before deleting manually maintained remarks during monthly replacement', async () => {
         const app = await appForTest();
+        // This regression exercises an operations-only assistant, independent from the new full default role.
+        await app.locals.stagingDatabase.database.prepare("UPDATE roles SET permissions_json = (permissions_json::jsonb - 'reconciliation.amount.field.view')::text WHERE id = 'sales_assistant'").run();
         const token = await adminToken(app);
         const salesAssistantToken = await activatedTokenFor(app, 'wangjiaojiao', 'ReplaceRemark123!');
         const db = app.locals.stagingDatabase.database;
@@ -4616,6 +4619,8 @@ describe('warehouse outbound import stage 1 backend', () => {
     });
     it('does not adopt a legacy line through order and express fallback after the old identity is retired', async () => {
         const app = await appForTest();
+        // This regression exercises an operations-only assistant, independent from the new full default role.
+        await app.locals.stagingDatabase.database.prepare("UPDATE roles SET permissions_json = (permissions_json::jsonb - 'reconciliation.amount.field.view')::text WHERE id = 'sales_assistant'").run();
         const token = await adminToken(app);
         const salesAssistantToken = await activatedTokenFor(app, 'wangjiaojiao', 'LegacyAdoption123!');
         const db = app.locals.stagingDatabase.database;
@@ -4684,6 +4689,8 @@ describe('warehouse outbound import stage 1 backend', () => {
     });
     it('does not adopt a legacy line from another shop with otherwise identical fallback fields', async () => {
         const app = await appForTest();
+        // This regression exercises an operations-only assistant, independent from the new full default role.
+        await app.locals.stagingDatabase.database.prepare("UPDATE roles SET permissions_json = (permissions_json::jsonb - 'reconciliation.amount.field.view')::text WHERE id = 'sales_assistant'").run();
         const token = await adminToken(app);
         const salesAssistantToken = await activatedTokenFor(app, 'wangjiaojiao', 'CrossShopAdoption123!');
         const db = app.locals.stagingDatabase.database;
@@ -4720,6 +4727,8 @@ describe('warehouse outbound import stage 1 backend', () => {
     });
     it('incrementally updates present three-field identities while preserving absent lines and their remarks', async () => {
         const app = await appForTest();
+        // This regression exercises an operations-only assistant, independent from the new full default role.
+        await app.locals.stagingDatabase.database.prepare("UPDATE roles SET permissions_json = (permissions_json::jsonb - 'reconciliation.amount.field.view')::text WHERE id = 'sales_assistant'").run();
         const token = await adminToken(app);
         const salesAssistantToken = await activatedTokenFor(app, 'wangjiaojiao', 'IncrementalRemark123!');
         const db = app.locals.stagingDatabase.database;

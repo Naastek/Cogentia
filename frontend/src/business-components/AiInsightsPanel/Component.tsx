@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { MessageCircle, RefreshCw, Sparkles, X } from 'lucide-react';
-import { Button, FeedbackNotice, LoadingState, Popover, PromptDialog } from '@ds';
+import { Button, FeedbackNotice, GlobalFloatingAction, LoadingState, Popover, PromptDialog } from '@ds';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import {
   analyzeBusinessData,
@@ -162,20 +162,21 @@ export function AiInsightsPanel({
   }
 
   return (
-    <div className="ai-insights-fab">
-      <Popover
-        ariaLabel={title}
-        className="ai-insights-popover"
-        onOpenChange={setPanelOpen}
-        open={panelOpen}
-        placement="top-end"
-        trigger={(
-          <button aria-label={`打开${title}`} className="ai-insights-fab__trigger" type="button">
-            <Sparkles aria-hidden size={20} />
-            <span>AI 洞察</span>
-          </button>
-        )}
-      >
+    <>
+      <GlobalFloatingAction className="ai-insights-fab">
+          <Popover
+            ariaLabel={title}
+            className="ai-insights-popover"
+            onOpenChange={setPanelOpen}
+            open={panelOpen}
+            placement="top-end"
+            trigger={(
+              <button aria-label={`打开${title}`} className="ai-insights-fab__trigger" type="button">
+                <Sparkles aria-hidden size={20} />
+                <span>AI 洞察</span>
+              </button>
+            )}
+          >
         <section aria-labelledby={`${surface}-ai-insights-title`} className="ai-insights">
           <header className="ai-insights__header">
             <div className="ai-insights__heading">
@@ -234,8 +235,9 @@ export function AiInsightsPanel({
             <Button disabled={!analysis} leadingIcon={<MessageCircle aria-hidden size={16} />} onClick={() => openQuestion()} variant="primary">继续提问</Button>
             <Button aria-label="重新生成 AI 数据洞察" disabled={!enabled} leadingIcon={<RefreshCw aria-hidden size={16} />} loading={loading} loadingLabel="分析中" onClick={refresh} variant="ghost">重新分析</Button>
           </footer>
-        </section>
-      </Popover>
+          </section>
+          </Popover>
+      </GlobalFloatingAction>
 
       <PromptDialog
         cancelDisabled={asking}
@@ -253,6 +255,6 @@ export function AiInsightsPanel({
         value={question}
         validate={(value) => value.trim().length > 500 ? '问题不能超过 500 个字符。' : undefined}
       />
-    </div>
+    </>
   );
 }

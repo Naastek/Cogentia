@@ -70,6 +70,28 @@
   overflow: hidden;
 }
 
+.ds-table-horizontal-scroll {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  height: var(--space-5);
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-bottom: 1px solid var(--color-border-subtle);
+  background: var(--color-surface-sunken);
+  scrollbar-gutter: stable;
+}
+
+.ds-table-horizontal-scroll:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--color-focus-ring);
+}
+
+.ds-table-horizontal-scroll__content {
+  height: 1px;
+  min-width: 100%;
+}
+
 .ds-table-column-drag-preview {
   position: fixed;
   top: -10000px;
@@ -100,7 +122,7 @@
 }
 
 .ds-table-column-settings {
-  width: min(320px, calc(100vw - (2 * var(--space-4))));
+  width: min(560px, calc(100vw - (2 * var(--space-4))));
   padding: var(--space-4);
 }
 
@@ -125,14 +147,121 @@
 }
 
 .ds-table-column-settings__item {
+  display: grid;
+  grid-template-columns: auto minmax(120px, 1fr) auto auto;
+  align-items: center;
   min-height: var(--control-menu-item-height);
   border-top: 1px solid var(--color-border-subtle);
+  padding: var(--space-2) 0;
 }
 
 .ds-table-column-settings__item .ds-field {
   flex: 1;
   grid-template-columns: auto minmax(0, 1fr);
   margin: 0;
+}
+
+.ds-table-column-settings__item[data-column-settings-drop-indicator='before'] {
+  box-shadow: inset 0 3px 0 var(--color-brand-primary);
+}
+
+.ds-table-column-settings__item[data-column-settings-drop-indicator='after'] {
+  box-shadow: inset 0 -3px 0 var(--color-brand-primary);
+}
+
+.ds-table-column-settings__drag-handle,
+.ds-table-column-settings__more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-7);
+  height: var(--space-7);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-tertiary);
+  cursor: grab;
+  padding: 0;
+}
+
+.ds-table-column-settings__drag-handle:disabled {
+  cursor: not-allowed;
+}
+
+.ds-table-column-settings__drag-handle:hover:not(:disabled),
+.ds-table-column-settings__drag-handle:focus-visible,
+.ds-table-column-settings__more:hover,
+.ds-table-column-settings__more:focus-visible {
+  background: var(--color-surface-hover);
+  color: var(--color-text-primary);
+  outline: none;
+}
+
+.ds-table-column-settings__drag-handle:focus-visible,
+.ds-table-column-settings__more:focus-visible {
+  box-shadow: var(--shadow-focus);
+}
+
+.ds-table-column-settings__state {
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+
+.ds-table-column-settings__move {
+  grid-column: 2 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-2);
+  padding-bottom: var(--space-1);
+}
+
+.ds-table-column-settings__move [data-column-settings-move-target],
+.ds-table-column-settings__move .ds-select {
+  min-width: 0;
+}
+
+.ds-table-column-settings__menu {
+  display: grid;
+  min-width: 172px;
+}
+
+.ds-table-column-settings__menu > div {
+  display: grid;
+}
+
+.ds-table-column-settings__menu > button,
+.ds-table-column-settings__menu > div > button {
+  border: 0;
+  background: transparent;
+  color: var(--color-text-primary);
+  cursor: pointer;
+  padding: var(--space-2) var(--space-3);
+  text-align: left;
+}
+
+.ds-table-column-settings__menu > button:hover:not(:disabled),
+.ds-table-column-settings__menu > button:focus-visible,
+.ds-table-column-settings__menu > div > button:hover:not(:disabled),
+.ds-table-column-settings__menu > div > button:focus-visible {
+  background: var(--color-surface-hover);
+  outline: none;
+}
+
+@media (max-width: 640px) {
+  .ds-table-column-settings__item {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .ds-table-column-settings__state {
+    grid-column: 2;
+  }
+
+  .ds-table-column-settings__more {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+  }
 }
 
 .ds-table-column-settings__hint {

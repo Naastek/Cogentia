@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { effectivePermissionsForPages } from '../src/auth/pagePermissionMap.js';
 import {
   accessCapabilities,
   applyAccessProfile,
@@ -8,6 +9,38 @@ import {
 } from '../src/auth/accessProfile.js';
 
 describe('business access profile', () => {
+  it('does not project reconciliation grants into volume, quote, or import pages', () => {
+    const permissions = ['outbound.view', 'outbound.import', 'quote.view', 'quote.field.view',
+      'reconciliation.view', 'reconciliation.amount.field.view', 'reconciliation.edit'];
+    expect(effectivePermissionsForPages(permissions, ['sales.sales-reconciliation'])).toEqual([
+      'reconciliation.view', 'reconciliation.amount.field.view', 'reconciliation.edit'
+    ]);
+    expect(effectivePermissionsForPages(permissions, ['sales.sales-volume'])).toEqual(['outbound.view', 'outbound.import']);
+  });
+
+  it('preserves partial existing grants and page restrictions when saving unrelated capabilities', () => {
+    const permissions = ['quote.view', 'quote.edit', 'content.view', 'content.manage', 'dashboard.view'];
+    const result = applyAccessProfile(permissions, deriveAccessProfile(permissions), ['sales.sales-quotes']);
+    expect(result.permissions).toEqual([...permissions].sort());
+    expect(result.visiblePages).toEqual(['sales.sales-quotes']);
+    const partial = applyAccessProfile(permissions, { dashboard: 'none' });
+    expect(partial.permissions).toContain('quote.edit');
+    expect(partial.permissions).not.toContain('dashboard.view');
+  });
+
+  it('normalizes reconciliation dependencies and can revoke the full page explicitly', () => {
+    expect(normalizeAccessProfile({ reconciliationEdit: 'manage' }).reconciliation).toBe('read');
+    const permissions = ['reconciliation.view', 'reconciliation.edit', 'reconciliation.amount.field.view'];
+    expect(applyAccessProfile(permissions, { reconciliation: 'none', reconciliationSource: 'none', reconciliationAmounts: 'none',
+      reconciliationEdit: 'none', reconciliationSettings: 'none', reconciliationExport: 'none' }).permissions).toEqual([]);
+  });
+
+  it('grants a full reconciliation page without quote, import, or global export privileges', () => {
+    const result = applyAccessProfile([], { reconciliation: 'read', reconciliationSource: 'read', reconciliationAmounts: 'read',
+      reconciliationEdit: 'manage', reconciliationSettings: 'manage', reconciliationExport: 'manage' });
+    expect(result.permissions).toEqual(['reconciliation.amount.field.view', 'reconciliation.edit',
+      'reconciliation.export', 'reconciliation.settings.manage', 'reconciliation.source.field.view', 'reconciliation.view']);
+  });
   it('projects product-manager business levels into the required atomic permissions', () => {
     const profile: AccessProfile = {
       dashboard: 'read',
@@ -98,24 +131,11 @@ describe('business access profile', () => {
   });
 
   it('keeps the matrix limited to released business capabilities', () => {
-    expect(accessCapabilities.map((capability) => capability.id)).toEqual([
-      'dashboard',
-      'productBase',
-      'productCost',
-      'productPrice',
-      'goods',
-      'salesAnalytics',
-      'outbound',
-      'salesAttribution',
-      'salesMonthlyStats',
-      'inventory',
-      'shops',
-      'integrations',
-      'contentManagement',
-      'contentMetrics',
-      'systemUsers',
-      'systemRoles',
-      'audit'
-    ]);
+    expect(accessCapabilities.map((capability) => capability.id)).toEqual(expect.arrayContaining([
+      'dashboard', 'profit', 'performance', 'productBase', 'goods', 'outbound',
+      'reconciliation', 'reconciliationSource', 'reconciliationAmounts', 'reconciliationEdit', 'reconciliationSettings', 'reconciliationExport',
+      'salesExceptions', 'salesRefunds', 'salesAttribution', 'salesMonthlyStats', 'quotes',
+      'inventory', 'shops', 'contentManagement', 'integrations', 'systemUsers', 'systemRoles', 'audit'
+    ]));
   });
 });

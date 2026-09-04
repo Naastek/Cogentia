@@ -3738,7 +3738,7 @@ export function analyzeOutboundDetailAmounts(rows: OutboundAmountAnalysisRow[]) 
                 states.set(row.id, {
                     status: 'conflict', amountCents: sourceAmount, issueId, issueType: 'stale_allocation', peerIds,
                     amountGroupId: groupId,
-                    issueMessage: '包裹导入金额已变化，原金额拆分不再平衡。请重新拆分后继续对账。'
+                    issueMessage: '历史金额分配与当前导入金额不一致，请联系管理员核对。'
                 });
             }
             continue;

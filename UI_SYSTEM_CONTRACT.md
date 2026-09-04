@@ -212,10 +212,21 @@ Alignment is owned by the shared component:
   set a manual width, double-click or Home restores that column's automatic width, and authenticated
   table personalization persists manual widths together with column order and sorting.
 - A DataTable with `toolbar.columnToggle` exposes the shared keyboard-accessible column-settings
-  Popover. Visibility changes apply immediately and are persisted with column order, widths and
-  sorting when the user saves the view. `hideable: false` keeps a business-key column visible;
+  Popover. Its vertically draggable list follows the actual column order and exposes explicit
+  movement and left/right freezing. Visibility changes apply immediately and are persisted with
+  column order, widths, frozen positions and sorting when the user saves their layout. Linked
+  `columnGroup` members move and freeze together in their declared internal order, including
+  when older saved layouts are restored. `hideable: false` keeps a business-key column visible;
   operation columns and the final visible business column cannot be hidden. Restoring the default
   applies the resolved system view, or the code defaults when no system view exists.
+- Personal layouts take precedence over the system layout. Only administrators may set the
+  shared default through the explicitly labelled layout menu; this must not overwrite other
+  users' saved personal layouts. Imported-source column keys must remain stable across pages.
+- FilterBar labels sit above their corresponding controls. Visible controls do not repeat their
+  values as chips; summaries are reserved for explicitly collapsed conditions and describe the
+  applied values. Dedicated submitted search has an explicit Search action and Enter support.
+- Global floating launchers, including AI insights, mount outside page stacking and clipping
+  contexts through the public `GlobalFloatingAction` seam. They remain below modal backdrops and dialogs.
 - DataTable quick search belongs in the record toolbar beside view/export actions; a lone search
   trigger must never create a full-width control row. Column reorder handles and unfrozen pin
   controls are visually quiet until their header is hovered, focused, dragged, or shown on a
@@ -275,7 +286,9 @@ Overlay behavior is centralized infrastructure; feature screens must consume it 
 
 Required infrastructure:
 
-- `Portal`: mounts top-layer UI outside page flow.
+- `Portal`: mounts top-layer UI outside page flow; only Design System infrastructure owns it.
+- `GlobalFloatingAction`: mounts a persistent viewport launcher outside page clipping and stacking
+  contexts at the dropdown layer, below modal backdrops and dialogs.
 - `Presence`: keeps closing overlays mounted until exit animation completes.
 - `FocusTrap`: traps tab flow in modal surfaces and restores focus to the trigger on close.
 - `OverlayManager`: owns stacking, body scroll lock, Escape handling, outside-click policy, and top-layer ordering.
@@ -424,7 +437,7 @@ change touches the owning area and focused regression coverage can be added.
 | `window.alert`, `window.confirm` or `window.prompt` | Feedback, ConfirmDialog or PromptDialog | Immediately |
 | Page-local operation success/error/loading notices | `notification`, `acknowledgement`, or a specifically named persistent condition | When the owning workflow changes |
 | Bare skeleton, disabled-only or Chip-only loading | LoadingState, Progress or Button loading | When the owning async state changes |
-| Direct feature import of ToastStore, `createPortal`, or low-level `Portal` | Feedback public API or Design System overlay | Immediately |
+| Direct feature import of ToastStore, `createPortal`, or low-level `Portal` | Feedback public API, Design System overlay, or `GlobalFloatingAction` for persistent launchers | Immediately |
 | Page-local segmented controls, adjacent peer buttons, or paired primary/secondary buttons whose variants encode the selected mode | Sliding-pill `SegmentedControl` primitive | When the owning form changes; statically recognizable adjacent pairs are rejected by `verify-ui-contract` |
 | Page CSS mutating app-shell layout (`body:has(...) .ds-app-shell/.ds-sidebar/.ds-app-content`) | Shell-owned narrow-viewport behavior | Immediately |
 | Hard-coded color, px font-size, motion timing or off-scale z-index in feature/business CSS | Tokens and declared chart/status custom properties | Immediately |

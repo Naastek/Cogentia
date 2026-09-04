@@ -185,7 +185,7 @@ describe('RefundWorkbenchPage', () => {
     }) as typeof fetch;
     render(<RefundWorkbenchPage futureWriteApis />);
     const drawer = await openOrderDetail();
-    expect(within(drawer).getByText(/2026-06 历史月份调整/)).toBeInTheDocument();
+    expect(await within(drawer).findByText(/2026-06 历史月份调整/)).toBeInTheDocument();
     expect(within(drawer).getAllByText(/¥30.00/).length).toBeGreaterThan(0);
     expect(within(drawer).getAllByText(/退货 1/).length).toBeGreaterThan(0);
   });

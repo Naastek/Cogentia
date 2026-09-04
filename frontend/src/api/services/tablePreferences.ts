@@ -6,10 +6,16 @@ export interface TablePreferenceSort {
   direction: 'asc' | 'desc';
 }
 
+export interface TablePreferenceFrozenColumn {
+  key: string;
+  side: 'left' | 'right';
+}
+
 export interface TablePreferenceValue extends Record<string, unknown> {
   columnOrder: string[];
   columnWidths?: Record<string, number>;
   hiddenColumnKeys?: string[];
+  frozenColumns?: TablePreferenceFrozenColumn[];
   sorts: TablePreferenceSort[];
 }
 

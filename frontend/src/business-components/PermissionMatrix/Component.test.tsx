@@ -3,6 +3,19 @@ import { describe, expect, it, vi } from 'vitest';
 import { PermissionMatrix } from './Component';
 
 describe('PermissionMatrix', () => {
+  it('grants all reconciliation capabilities without touching other pages', () => {
+    const onChange = vi.fn();
+    render(<PermissionMatrix capabilities={[
+      { id: 'reconciliation', group: '销售运营', label: '月度出库对账', description: '查看', levels: ['none', 'read'] },
+      { id: 'reconciliationSource', group: '销售运营', label: '原表', description: '原表字段', levels: ['none', 'read'] },
+      { id: 'reconciliationAmounts', group: '销售运营', label: '金额', description: '金额', levels: ['none', 'read'] },
+      { id: 'reconciliationEdit', group: '销售运营', label: '编辑', description: '编辑', levels: ['none', 'read', 'manage'] },
+      { id: 'outbound', group: '销售运营', label: '销售数据', description: '导入', levels: ['none', 'read', 'manage'] }
+    ]} profile={{}} onChange={onChange} />);
+    fireEvent.click(screen.getByRole('button', { name: '本页全部权限' }));
+    expect(onChange.mock.calls).toEqual([['reconciliation', 'read'], ['reconciliationSource', 'read'], ['reconciliationAmounts', 'read'], ['reconciliationEdit', 'manage']]);
+  });
+
   it('renders grouped business capabilities as access-level dropdowns', () => {
     const onChange = vi.fn();
     render(

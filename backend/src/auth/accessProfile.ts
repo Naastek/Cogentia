@@ -1,6 +1,17 @@
 export type AccessLevel = 'none' | 'read' | 'manage';
 
 export type AccessCapabilityId =
+  | 'reconciliation'
+  | 'reconciliationSource'
+  | 'reconciliationAmounts'
+  | 'reconciliationEdit'
+  | 'reconciliationSettings'
+  | 'reconciliationExport'
+  | 'profit'
+  | 'performance'
+  | 'quotes'
+  | 'salesExceptions'
+  | 'salesRefunds'
   | 'dashboard'
   | 'productBase'
   | 'productCost'
@@ -34,18 +45,36 @@ export interface AccessCapability {
 export const accessCapabilities: AccessCapability[] = [
   {
     id: 'dashboard',
-    group: '仪表盘',
-    label: '经营仪表盘',
+    group: '工作台',
+    label: '工作台',
     description: '查看销售额、销量、排行和业务待办。',
     levels: ['none', 'read'],
     readPermissions: ['dashboard.view'],
     managePermissions: []
   },
   {
+    id: 'profit',
+    group: '工作台',
+    label: '成本与利润',
+    description: '查看成本与利润页面；可操作同时授予利润金额查看和费用维护。',
+    levels: ['none', 'read', 'manage'],
+    readPermissions: ['profit.view'],
+    managePermissions: ['profit.field.view', 'profit.expense.edit']
+  },
+  {
+    id: 'performance',
+    group: '工作台',
+    label: '业绩与提成',
+    description: '查看业绩；操作档可维护业绩和试算提成。',
+    levels: ['none', 'read', 'manage'],
+    readPermissions: ['performance.view'],
+    managePermissions: ['performance.edit', 'commission.preview']
+  },
+  {
     id: 'productBase',
     group: '产品中心',
     label: '产品基础资料',
-    description: '查看或维护产品编码、名称、规格和生命周期。',
+    description: '查看或维护产品编码、名称、规格和生命周期；页面仅开放给产品经理、供应链经理和系统管理员角色。',
     levels: ['none', 'read', 'manage'],
     readPermissions: ['product.view'],
     managePermissions: ['product.create', 'product.edit']
@@ -80,7 +109,7 @@ export const accessCapabilities: AccessCapability[] = [
   {
     id: 'salesAnalytics',
     group: '销售运营',
-    label: '销售额与销量',
+    label: '销售金额查看',
     description: '查看销售额、退款、净销售额和经营维度。',
     levels: ['none', 'read'],
     readPermissions: ['sales.view'],
@@ -88,12 +117,93 @@ export const accessCapabilities: AccessCapability[] = [
   },
   {
     id: 'outbound',
-    group: '库存与出库',
-    label: '出库数据',
+    group: '销售运营',
+    label: '销售数据',
     description: '查看出库数据；可操作时允许检查、预览和确认旺店通出库文件。',
     levels: ['none', 'read', 'manage'],
     readPermissions: ['outbound.view'],
     managePermissions: ['outbound.import']
+  },
+  {
+    id: 'reconciliation',
+    group: '销售运营',
+    label: '月度出库对账 · 查看明细',
+    description: '仅作用于月度出库对账；金额查看单独授权。',
+    levels: ['none', 'read'],
+    readPermissions: ['reconciliation.view'],
+    managePermissions: []
+  },
+  {
+    id: 'reconciliationSource',
+    group: '销售运营',
+    label: '月度出库对账 · 查看原表字段与搜索',
+    description: '允许查看、搜索和导出原表中的业务字段；其中金额、成本、价格和利润仍分别校验对应查看权限。',
+    levels: ['none', 'read'],
+    readPermissions: ['reconciliation.view', 'reconciliation.source.field.view'],
+    managePermissions: []
+  },
+  {
+    id: 'reconciliationAmounts',
+    group: '销售运营',
+    label: '月度出库对账 · 查看金额',
+    description: '仅作用于月度出库对账；金额查看单独授权。',
+    levels: ['none', 'read'],
+    readPermissions: ['reconciliation.view', 'reconciliation.amount.field.view'],
+    managePermissions: []
+  },
+  {
+    id: 'reconciliationEdit',
+    group: '销售运营',
+    label: '月度出库对账 · 编辑对账',
+    description: '仅作用于月度出库对账；金额查看单独授权。',
+    levels: ['none', 'read', 'manage'],
+    readPermissions: ['reconciliation.view'],
+    managePermissions: ['reconciliation.edit']
+  },
+  {
+    id: 'reconciliationSettings',
+    group: '销售运营',
+    label: '月度出库对账 · 管理对账项目',
+    description: '仅作用于月度出库对账；金额查看单独授权。',
+    levels: ['none', 'read', 'manage'],
+    readPermissions: ['reconciliation.view'],
+    managePermissions: ['reconciliation.settings.manage']
+  },
+  {
+    id: 'reconciliationExport',
+    group: '销售运营',
+    label: '月度出库对账 · 导出对账单',
+    description: '仅作用于月度出库对账；金额查看单独授权。',
+    levels: ['none', 'read', 'manage'],
+    readPermissions: ['reconciliation.view'],
+    managePermissions: ['reconciliation.export']
+  },
+  {
+    id: 'salesExceptions',
+    group: '销售运营',
+    label: '销售异常中心',
+    description: '与退款处理共用销售明细查看权限，异常处理独立授权。',
+    levels: ['none', 'read', 'manage'],
+    readPermissions: ['salesData.view'],
+    managePermissions: ['salesException.manage']
+  },
+  {
+    id: 'salesRefunds',
+    group: '销售运营',
+    label: '退款处理',
+    description: '与销售异常中心共用销售明细查看权限，退款处理独立授权。',
+    levels: ['none', 'read', 'manage'],
+    readPermissions: ['salesData.view'],
+    managePermissions: ['salesRefund.manage', 'salesRefund.approve']
+  },
+  {
+    id: 'quotes',
+    group: '销售运营',
+    label: '店铺报价',
+    description: '查看报价；可操作允许查看金额及维护报价，创建同时需要货品查看。',
+    levels: ['none', 'read', 'manage'],
+    readPermissions: ['quote.view'],
+    managePermissions: ['quote.field.view', 'quote.create', 'quote.edit', 'quote.void', 'salesUnit.view']
   },
   {
     id: 'salesAttribution',
@@ -115,7 +225,7 @@ export const accessCapabilities: AccessCapability[] = [
   },
   {
     id: 'inventory',
-    group: '库存与出库',
+    group: '库存中心',
     label: '库存与仓库',
     description: '查看或维护库存快照和仓库资料。',
     levels: ['none', 'read', 'manage'],
@@ -134,24 +244,24 @@ export const accessCapabilities: AccessCapability[] = [
   {
     id: 'integrations',
     group: '集成中心',
-    label: '外部 API 接入',
-    description: '查看 API 密钥与访问记录；可管理时同时授予销售金额、库存货值查看权，并允许创建和撤销只读密钥。',
+    label: 'AI 数据分析 / 外部 API 接入',
+    description: '两个页面共用 API 权限，统一设置。可操作允许创建和撤销只读密钥，同时授予销售金额、库存货值查看权。',
     levels: ['none', 'read', 'manage'],
     readPermissions: ['api.view'],
     managePermissions: ['api.manage', 'api.salesAmount.field.view', 'api.inventoryValue.field.view']
   },
   {
     id: 'contentManagement',
-    group: '内容管理',
-    label: '内容管理与报表导入',
-    description: '查看内容、账号与趋势；可操作时允许维护视频标记并管理报表导入。',
+    group: '内容数据',
+    label: '数据分析 / 产品工作台 / 多维表格 / 账号与达人 / 数据导入',
+    description: '以上五个页面共用内容查看和维护权限，统一设置；原有页面可见范围继续生效。可操作包括维护视频标记和导入报表。',
     levels: ['none', 'read', 'manage'],
     readPermissions: ['content.view'],
     managePermissions: ['content.manage', 'content.sync.manage']
   },
   {
     id: 'contentMetrics',
-    group: '内容管理',
+    group: '内容数据',
     label: '投流与支付指标',
     description: '查看投流消耗、归因支付金额、订单数和平台支付 ROI。',
     levels: ['none', 'read'],
@@ -180,12 +290,19 @@ export const accessCapabilities: AccessCapability[] = [
     id: 'audit',
     group: '系统管理',
     label: '操作日志',
-    description: '查看登录和业务操作日志。',
+    description: '查看登录和业务操作日志；页面当前仅允许系统管理员角色访问。',
     levels: ['none', 'read'],
     readPermissions: ['audit.view'],
     managePermissions: []
   }
 ];
+
+// Keep the configuration order aligned with the released sidebar pages.
+const capabilityOrder: AccessCapabilityId[] = ['dashboard', 'profit', 'performance', 'productBase', 'productCost', 'productPrice',
+  'goods', 'outbound', 'salesAnalytics', 'reconciliation', 'reconciliationSource', 'reconciliationAmounts', 'reconciliationEdit', 'reconciliationSettings', 'reconciliationExport',
+  'salesExceptions', 'salesRefunds', 'salesMonthlyStats', 'shops', 'salesAttribution', 'quotes', 'contentManagement', 'contentMetrics',
+  'inventory', 'integrations', 'systemUsers', 'systemRoles', 'audit'];
+accessCapabilities.sort((left, right) => capabilityOrder.indexOf(left.id) - capabilityOrder.indexOf(right.id));
 
 const capabilityById = new Map(accessCapabilities.map((capability) => [capability.id, capability]));
 const managedPermissionSet = new Set(
@@ -205,6 +322,10 @@ export function normalizeAccessProfile(input: AccessProfile): Record<AccessCapab
     if (normalized.productBase === 'none') {
       normalized.productBase = 'read';
     }
+  }
+  if (['reconciliationSource', 'reconciliationAmounts', 'reconciliationEdit', 'reconciliationSettings', 'reconciliationExport']
+    .some((id) => normalized[id as AccessCapabilityId] !== 'none')) {
+    normalized.reconciliation = 'read';
   }
   return normalized;
 }
@@ -227,9 +348,12 @@ export function deriveAccessProfile(permissions: readonly string[]): Record<Acce
   return normalizeAccessProfile(profile);
 }
 
-export function applyAccessProfile(existingPermissions: readonly string[], input: AccessProfile) {
-  const profile = normalizeAccessProfile(input);
-  const permissions = new Set(existingPermissions.filter((permission) => !managedPermissionSet.has(permission)));
+export function applyAccessProfile(existingPermissions: readonly string[], input: AccessProfile, visiblePages: string[] | null = null) {
+  const previous = deriveAccessProfile(existingPermissions);
+  const profile = normalizeAccessProfile({ ...previous, ...input });
+  const changed = accessCapabilities.filter((capability) => profile[capability.id] !== previous[capability.id]);
+  const changedPermissions = new Set(changed.flatMap((capability) => [...capability.readPermissions, ...capability.managePermissions]));
+  const permissions = new Set(existingPermissions.filter((permission) => !changedPermissions.has(permission)));
   for (const [capabilityId, level] of Object.entries(profile) as Array<[AccessCapabilityId, AccessLevel]>) {
     if (level === 'none') continue;
     const capability = capabilityById.get(capabilityId);
@@ -242,7 +366,7 @@ export function applyAccessProfile(existingPermissions: readonly string[], input
   return {
     profile,
     permissions: Array.from(permissions).sort(),
-    visiblePages: null
+    visiblePages
   };
 }
 

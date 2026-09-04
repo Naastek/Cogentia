@@ -186,6 +186,20 @@ npm run maintenance:update-runjia-amount-mapping -- --apply
 
 ## 7. 完成定义
 
+月度出库对账使用独立的 `reconciliation.*` 权限，不能通过授予报价或出库导入权限替代。
+已有环境升级时，在已验证的 PostgreSQL 备份之后先执行
+`bash scripts/grant-reconciliation-roles.sh` 只读预演，再设置
+`CONFIRM_RECONCILIATION_ROLE_UPDATE=YES`、`VERIFIED_POSTGRES_BACKUP` 并传入 `--apply`。
+该操作为销售助理和系统管理员补齐本页能力；其他角色仅按原有生效范围追加兼容权限，
+保留已有授权和页面限制。重复执行不重复改写。手工包裹拆分写接口已停用，历史读取保持兼容。
+
+本地对账验收使用 `npm run fixture:reconciliation:local`（在 `backend` 执行）。
+它要求显式 `CONFIRM_LOCAL_RECONCILIATION_FIXTURE=YES`、`COMPOSE_PROJECT_NAME=cogentia-local`、
+回环地址、`PGDATABASE=cogentia-reconciliation-local` 和回环 `API_BASE_URL`；
+`LOCAL_RECONCILIATION_FIXTURE_OUTPUT` 指定权限为 0600 的本地凭据文件。脚本只对基础数据
+和首个管理员调用启动接口，其余示例通过受权 HTTP API 创建；重复运行保留账号并复用示例。
+凭据文件不进入版本控制。
+
 只有同时满足以下条件，任务才算完成：
 
 - 修改位于正确模块，公共复杂度没有泄漏到调用方。

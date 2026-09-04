@@ -1,4 +1,4 @@
-import { apiDownload, apiGet, apiPatch, apiPost, apiPostBinary, apiPut } from '../client';
+import { apiDownload, apiGet, apiPatch, apiPost, apiPostBinary } from '../client';
 import type { ApiResponse } from '../types';
 
 const DASHBOARD_READ_CACHE_TTL_MS = 5 * 60_000;
@@ -632,8 +632,18 @@ export function listOutboundDashboardFilters(): Promise<ApiResponse<OutboundDash
   return apiGet('/outbound-dashboard/filters', { cacheTtlMs: DASHBOARD_FILTER_CACHE_TTL_MS });
 }
 
+/** Dedicated monthly-reconciliation projection. Unlike the outbound dashboard it is authorized by reconciliation.view. */
+export function listReconciliationFilters(): Promise<ApiResponse<OutboundDashboardFilterOptions>> {
+  return apiGet('/reconciliation/filters', { cacheTtlMs: DASHBOARD_FILTER_CACHE_TTL_MS });
+}
+
 export function listOutboundDashboardLines(filters: OutboundDashboardLineFilters): Promise<ApiResponse<OutboundDashboardLine[]>> {
   return apiGet(`/outbound-dashboard/lines${queryString(filters)}`);
+}
+
+/** Dedicated monthly-reconciliation projection. Amount fields are omitted unless separately authorized. */
+export function listReconciliationLines(filters: OutboundDashboardLineFilters): Promise<ApiResponse<OutboundDashboardLine[]>> {
+  return apiGet(`/reconciliation/lines${queryString(filters)}`);
 }
 
 export function getOutboundReconciliationSummary(filters: OutboundDashboardLineFilters): Promise<ApiResponse<OutboundReconciliationSummary>> {
@@ -670,14 +680,6 @@ export function saveOutboundLineRemark(lineId: string, input: { optionId: string
   remarkUpdatedAt: string;
 }>> {
   return apiPatch(`/outbound-dashboard/lines/${encodeURIComponent(lineId)}/remark`, input);
-}
-
-export function saveOutboundAmountAllocations(groupId: string, allocations: Array<{ lineId: string; amountCents: number }>): Promise<ApiResponse<{
-  groupId: string;
-  sourceAmountCents: number;
-  allocations: Array<{ lineId: string; amount: number }>;
-}>> {
-  return apiPut(`/outbound-dashboard/amount-groups/${encodeURIComponent(groupId)}/allocations`, { allocations });
 }
 
 export function getSalesDataWorkspaceAmounts(filters: OutboundDashboardFilters): Promise<ApiResponse<SalesDataWorkspaceAmounts>> {

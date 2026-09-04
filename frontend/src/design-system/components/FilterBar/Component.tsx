@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { DatePicker, MultiSelect, Select, type DateRangeValue } from '../../primitives';
 import { displayStatus } from '../../tokens/status-map';
 import type { FilterBarProps } from './types';
+import './FilterBar.css';
 
 function isDateRangeValue(value: unknown): value is DateRangeValue {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value) && ('from' in value || 'to' in value));
@@ -22,9 +23,9 @@ function isStatusFilter(key: string, filters: FilterBarProps['filters']) {
   return key.toLowerCase().includes('status') || Boolean(filter?.label.includes('状态'));
 }
 
-function printable(value: unknown, statusFilter = false) {
+function printable(value: unknown, statusFilter = false, options?: FilterBarProps['filters'][number]['options']): string {
   if (Array.isArray(value)) {
-    return value.map((item) => (statusFilter ? displayStatus(String(item)) : String(item))).join(', ');
+    return value.map((item) => printable(item, statusFilter, options)).join(', ');
   }
   if (isDateRangeValue(value)) {
     const range = dateRangeValue(value);
@@ -44,7 +45,9 @@ function printable(value: unknown, statusFilter = false) {
   if (value === false) {
     return '否';
   }
-  return statusFilter ? displayStatus(String(value)) : String(value);
+  const option = options?.find((item) => String(item.value) === String(value));
+  const text = option?.label ?? String(value);
+  return statusFilter ? displayStatus(text) : text;
 }
 
 function labelFor(key: string, filters: FilterBarProps['filters']) {
@@ -82,33 +85,82 @@ function filterValueWithUpdate(value: Record<string, unknown>, key: string, next
   return nextValue;
 }
 
-export function FilterBar({ filters, value, onChange, mode = 'instant', quickSearch = false, savedViews = [] }: FilterBarProps) {
+function valuesForKeys(value: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
+  return Object.fromEntries(keys.map((key) => [key, value[key] ?? '']));
+}
+
+function hasSameValues(left: Record<string, unknown>, right: Record<string, unknown>, keys: readonly string[]) {
+  return keys.every((key) => Object.is(left[key], right[key]));
+}
+
+export function FilterBar({
+  actions,
+  className,
+  deferredAction,
+  deferredKeys = [],
+  filters,
+  value,
+  onChange,
+  mode = 'instant',
+  onReset,
+  onSummaryKeyRemove,
+  quickSearch = false,
+  savedViews = [],
+  summaryKeys = []
+}: FilterBarProps) {
   const [draft, setDraft] = useState(value);
-  const active = mode === 'apply' ? draft : value;
-  const chips = useMemo(() => Object.entries(active).filter(([, item]) => hasFilterValue(item)), [active]);
+  const deferredKeySignature = deferredKeys.join('|');
+  const deferredKeySet = useMemo(() => new Set(deferredKeys), [deferredKeys]);
+  const [deferredDraft, setDeferredDraft] = useState<Record<string, unknown>>(() => valuesForKeys(value, deferredKeys));
+  const appliedDeferredRef = useRef({ keys: deferredKeySignature, value: valuesForKeys(value, deferredKeys) });
+  const active = mode === 'apply' ? draft : { ...value, ...deferredDraft };
+  const chips = useMemo(
+    () => summaryKeys
+      .filter((key) => hasFilterValue(value[key]))
+      .map((key) => [key, value[key]] as const),
+    [summaryKeys, value]
+  );
 
   useEffect(() => {
     if (mode === 'apply') {
       setDraft(value);
+      return;
     }
-  }, [mode, value]);
+    if (deferredKeySet.size === 0) return;
+    const nextApplied = valuesForKeys(value, deferredKeys);
+    const previous = appliedDeferredRef.current;
+    if (previous.keys !== deferredKeySignature || !hasSameValues(previous.value, nextApplied, deferredKeys)) {
+      appliedDeferredRef.current = { keys: deferredKeySignature, value: nextApplied };
+      setDeferredDraft(nextApplied);
+    }
+  }, [deferredKeySet, deferredKeySignature, deferredKeys, mode, value]);
 
   function update(key: string, next: unknown) {
     const nextValue = filterValueWithUpdate(active, key, next);
     if (mode === 'apply') {
       setDraft(nextValue);
+    } else if (deferredKeySet.has(key)) {
+      setDeferredDraft((current) => ({ ...current, [key]: next }));
     } else {
-      onChange(nextValue);
+      onChange(filterValueWithUpdate(value, key, next));
     }
   }
 
   function reset() {
     setDraft({});
-    onChange({});
+    setDeferredDraft(valuesForKeys({}, deferredKeys));
+    if (onReset) onReset();
+    else onChange({});
+  }
+
+  function submitDeferred() {
+    if (!deferredAction) return;
+    onChange(filterValueWithUpdate(value, deferredAction.key, deferredDraft[deferredAction.key]));
   }
 
   return (
-    <div className="ds-filter-bar">
+    <div className={`ds-filter-bar${className ? ` ${className}` : ''}`}>
+      {actions ? <div className="ds-filter-bar__header">{actions}</div> : null}
       <div className="ds-filter-bar__controls">
         {quickSearch ? (
           <input className="ds-input" onChange={(event) => update('keyword', event.target.value)} placeholder="搜索" value={String(active.keyword ?? '')} />
@@ -154,13 +206,29 @@ export function FilterBar({ filters, value, onChange, mode = 'instant', quickSea
                 value={String(active[filter.key] ?? '')}
               />
             ) : (
-              <input className="ds-input" onChange={(event) => update(filter.key, event.target.value)} placeholder={filter.placeholder} value={String(active[filter.key] ?? '')} />
+              <input
+                className="ds-input"
+                onChange={(event) => update(filter.key, event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && deferredAction?.key === filter.key) {
+                    event.preventDefault();
+                    submitDeferred();
+                  }
+                }}
+                placeholder={filter.placeholder}
+                value={String(active[filter.key] ?? '')}
+              />
             )}
           </label>
         ))}
         {mode === 'apply' ? (
           <button className="ds-button ds-button--primary" onClick={() => onChange(draft)} type="button">
             应用
+          </button>
+        ) : null}
+        {deferredAction ? (
+          <button className="ds-button ds-button--primary" onClick={submitDeferred} type="button">
+            {deferredAction.label}
           </button>
         ) : null}
         <button className="ds-button" onClick={reset} type="button">
@@ -172,7 +240,8 @@ export function FilterBar({ filters, value, onChange, mode = 'instant', quickSea
         <div className="ds-filter-bar__chips">
           {chips.map(([key, item]) => (
             <span className="ds-chip" key={key}>
-              {labelFor(key, filters)}: {printable(item, isStatusFilter(key, filters))}
+              {labelFor(key, filters)}: {printable(item, isStatusFilter(key, filters), filters.find((filter) => filter.key === key)?.options)}
+              {onSummaryKeyRemove ? <button aria-label={`清除${labelFor(key, filters)}筛选`} className="ds-filter-bar__chip-remove" onClick={() => onSummaryKeyRemove(key)} type="button">×</button> : null}
             </span>
           ))}
         </div>

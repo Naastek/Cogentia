@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Save, Scissors, Settings2 } from 'lucide-react';
+import { Download, Save, Settings2 } from 'lucide-react';
 import {
   AppShell,
   Button,
@@ -26,11 +26,10 @@ import {
   createOutboundRemarkOption,
   downloadOutboundDashboardLines,
   getOutboundReconciliationSummary,
-  listOutboundDashboardFilters,
-  listOutboundDashboardLines,
+  listReconciliationFilters,
+  listReconciliationLines,
   listOutboundRemarkOptions,
   saveOutboundLineRemark,
-  saveOutboundAmountAllocations,
   updateOutboundRemarkOption,
   type OutboundDashboardFilterOptions,
   type OutboundDashboardLine,
@@ -40,7 +39,7 @@ import {
   type OutboundReconciliationAmountRule,
   type OutboundReconciliationSummary
 } from '../../api/services/outbound';
-import { getRuntimePermissions, hasAnyPermission, usePermission } from '@lib/permission';
+import { getRuntimePermissions, usePermission } from '@lib/permission';
 import './SalesReconciliationPage.css';
 
 const PAGE_SIZE = 50;
@@ -66,7 +65,7 @@ const amountRuleOptions: Array<{ value: OutboundConfigurableReconciliationAmount
 ];
 
 const amountRuleHints: Record<OutboundReconciliationAmountRule, string> = {
-  keep_source: '不调整金额；普通订单使用导入金额，拆包订单使用分配到该行的金额。',
+  keep_source: '使用该行的导入分配金额；同一包裹的金额只计算一次。',
   manual_actual: '逐笔填写最终实际收到的金额。',
   manual_refund: '逐笔填写正数退款金额，系统会从该行的导入分配金额中扣减。',
   zero: '该行对账金额自动归 0。',
@@ -97,8 +96,8 @@ function optionRule(option?: OutboundRemarkOption): OutboundReconciliationAmount
   return option?.amountRule ?? 'keep_source';
 }
 
-function automaticAmount(rule: OutboundReconciliationAmountRule, allocationCents: number) {
-  if (rule === 'negate_source') return -Math.abs(allocationCents);
+function automaticAmount(rule: OutboundReconciliationAmountRule, allocationCents: number | undefined) {
+  if (rule === 'negate_source') return allocationCents === undefined ? undefined : -Math.abs(allocationCents);
   if (rule === 'zero') return 0;
   return allocationCents;
 }
@@ -109,11 +108,52 @@ function moneyInput(cents: number | undefined) {
 
 function rowAmountInput(row: OutboundDashboardLine) {
   if (row.amountInputCents !== undefined) return row.amountInputCents;
-  if (row.amountRule === 'manual_refund' && row.reconciledAmountCents !== undefined) {
-    return (row.importedAllocationCents ?? 0) - row.reconciledAmountCents;
+  if (row.amountRule === 'manual_refund' && row.reconciledAmountCents !== undefined && row.importedAllocationCents !== undefined) {
+    return row.importedAllocationCents - row.reconciledAmountCents;
   }
   if (row.amountRule === 'manual') return row.reconciledAmountCents;
   return row.reconciledAmountCents;
+}
+
+function amountRuleExplanation({
+  inputCents,
+  locked,
+  preservedManualSnapshot,
+  row,
+  rule
+}: {
+  inputCents?: number;
+  locked: boolean;
+  preservedManualSnapshot: boolean;
+  row: OutboundDashboardLine;
+  rule: OutboundReconciliationAmountRule;
+}) {
+  const base = row.importedAllocationCents;
+  const currentInput = inputCents ?? rowAmountInput(row);
+  const amount = (value: number | undefined) => value === undefined ? '—' : `${moneyInput(value)} 元`;
+  const lockedText = locked ? '本月已锁账，显示的是锁账快照，不会按现行项目规则重算。' : '';
+  const calculatedResult = rule === 'keep_source' ? base
+    : rule === 'zero' ? 0
+      : rule === 'negate_source' ? base === undefined ? undefined : -Math.abs(base)
+        : rule === 'manual_refund' ? currentInput === undefined || base === undefined ? undefined : base - currentInput
+          : currentInput;
+  const result = inputCents === undefined ? row.reconciledAmountCents : calculatedResult;
+
+  if (preservedManualSnapshot) {
+    return `保留的人工金额：导入分配金额 ${amount(base)}，对账金额 ${amount(result)}。该行不随项目规则变更而改写；重新选择项目后才会使用新规则。${lockedText}`;
+  }
+  if (base === undefined && (rule === 'keep_source' || rule === 'manual_refund' || rule === 'negate_source')) {
+    return `缺少导入金额：当前无法按“${rule === 'keep_source' ? '使用导入金额' : rule === 'manual_refund' ? '填写退款金额' : '整额负数冲减'}”计算，对账金额待确认。${lockedText}`;
+  }
+  if (rule === 'keep_source') return `使用导入金额：导入分配金额 ${amount(base)}，对账金额 = ${amount(base)}。${lockedText}`;
+  if (rule === 'zero') return `金额归零：导入分配金额 ${amount(base)}，对账金额 = 0.00 元。${lockedText}`;
+  if (rule === 'manual_refund') {
+    const refundResult = result ?? (base === undefined || currentInput === undefined ? undefined : base - currentInput);
+    return `填写退款金额：导入分配金额 ${amount(base)} − 退款金额 ${amount(currentInput)} = 对账金额 ${amount(refundResult)}。${lockedText}`;
+  }
+  if (rule === 'manual_actual') return `填写实际收款：对账金额以人工填写的实际收款 ${amount(currentInput)} 为准。${lockedText}`;
+  if (rule === 'negate_source') return `旧规则：导入分配金额 ${amount(base)}，对账金额 = −${amount(base === undefined ? undefined : Math.abs(base))}。${lockedText}`;
+  return `旧规则：对账金额以人工填写的金额 ${amount(currentInput)} 为准。${lockedText}`;
 }
 
 function parseMoneyInput(value: string, label: string) {
@@ -226,10 +266,24 @@ function syncQuery(filters: ReconciliationFilterValue, page: number) {
   window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
 }
 
-function sourceHeadersForRows(rows: OutboundDashboardLine[]) {
+function sourceHeaderKey(header: string) {
+  const hash = (seed: number) => {
+    let value = seed;
+    for (let index = 0; index < header.length; index += 1) {
+      value ^= header.charCodeAt(index);
+      value = Math.imul(value, 0x01000193);
+    }
+    return (value >>> 0).toString(16).padStart(8, '0');
+  };
+  // The byte length plus two independent FNV-1a hashes is stable across pages and
+  // remains within the backend's 128-character column-key limit.
+  return `sourceValue-${new TextEncoder().encode(header).length.toString(16)}-${hash(0x811c9dc5)}${hash(0x9e3779b9)}`;
+}
+
+function sourceColumnsForRows(rows: OutboundDashboardLine[]) {
   const headers = new Set<string>();
   for (const row of rows) for (const header of Object.keys(row.sourceValues ?? {})) headers.add(header);
-  return [...headers];
+  return [...headers].map((header) => ({ header, key: sourceHeaderKey(header) }));
 }
 
 function sourceCell(value: unknown) {
@@ -394,56 +448,13 @@ function ProjectSettingsDrawer({
   );
 }
 
-function AllocationDrawer({ onClose, onSaved, row }: { onClose: () => void; onSaved: () => void; row: OutboundDashboardLine | null }) {
-  const peers = row?.amountGroupPeers ?? [];
-  const [values, setValues] = useState<Record<string, string>>({});
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string>();
-
-  useEffect(() => {
-    const nextPeers = row?.amountGroupPeers ?? [];
-    setValues(Object.fromEntries(nextPeers.map((peer) => [peer.id, moneyInput(peer.importedAllocationCents)])));
-    setError(undefined);
-  }, [row]);
-
-  async function save() {
-    if (!row?.amountGroupId) return;
-    try {
-      const allocations = peers.map((peer) => ({ lineId: peer.id, amountCents: parseMoneyInput(values[peer.id] ?? '', `${peer.salesUnitCode} 分配金额`) }));
-      if (allocations.some((item) => item.amountCents < 0)) throw new Error('分配金额不能为负数。');
-      const total = allocations.reduce((sum, item) => sum + item.amountCents, 0);
-      if (total !== row.amountCents) throw new Error(`分配金额合计必须等于包裹导入金额 ${moneyInput(row.amountCents)} 元。`);
-      setSaving(true);
-      setError(undefined);
-      await saveOutboundAmountAllocations(row.amountGroupId, allocations);
-      onSaved();
-    } catch (failure) {
-      setError(failure instanceof ApiError ? '金额分配保存失败，请检查金额后重试。' : failure instanceof Error ? failure.message : '金额分配保存失败，请检查金额后重试。');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <DetailDrawer footerActions={[{ key: 'save', label: '保存金额分配', loading: saving, onClick: () => void save() }]} onClose={onClose} open={Boolean(row)} subtitle={row ? `包裹导入金额 ${moneyInput(row.amountCents)} 元 · 分配后仍按行选择对账项目` : undefined} title="拆分包裹金额" width="lg">
-      <div className="sales-reconciliation__allocation">
-        {error ? <FeedbackNotice title="金额分配未保存" tone="error">{error}</FeedbackNotice> : null}
-        <FeedbackNotice title="分配规则" tone="info">同一包裹所有明细的分配金额合计必须等于包裹导入金额；保存后，每行独立计算对账金额。</FeedbackNotice>
-        {peers.map((peer) => (
-          <div className="sales-reconciliation__allocation-row" key={peer.id}>
-            <div><strong>{peer.salesUnitCode || '未关联货品'}</strong><span className="sales-reconciliation__secondary-text">{peer.salesUnitName} · 数量 {peer.quantity}</span></div>
-            <FormField label="分配金额"><Input aria-label={`${peer.salesUnitCode} 分配金额`} inputMode="decimal" onChange={(event) => setValues((current) => ({ ...current, [peer.id]: event.target.value }))} value={values[peer.id] ?? ''} /></FormField>
-          </div>
-        ))}
-      </div>
-    </DetailDrawer>
-  );
-}
-
 export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) {
-  const canViewAmounts = hasAnyPermission(['quote.field.view']);
-  const canEdit = canViewAmounts && hasAnyPermission(['outbound.import', 'inventory.manage', 'salesData.import']);
-  const canExport = usePermission('export.excel');
+  const canView = usePermission('reconciliation.view');
+  const canViewAmounts = usePermission('reconciliation.amount.field.view');
+  const canViewSource = usePermission('reconciliation.source.field.view');
+  const canEdit = usePermission('reconciliation.edit');
+  const canManageSettings = usePermission('reconciliation.settings.manage');
+  const canExport = usePermission('reconciliation.export');
   const [filters, setFilters] = useState<ReconciliationFilterValue>(initialFilters);
   const [page, setPage] = useState(initialPage);
   const [rows, setRows] = useState<OutboundDashboardLine[]>([]);
@@ -464,12 +475,11 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
   const [lineDrafts, setLineDrafts] = useState<Record<string, LineDraft>>({});
   const [lineErrors, setLineErrors] = useState<Record<string, string>>({});
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [allocationRow, setAllocationRow] = useState<OutboundDashboardLine | null>(null);
   const [exporting, setExporting] = useState(false);
   const appliedServerFilters = useMemo(() => serverFilters(filters, page), [filters, page]);
 
   useEffect(() => {
-    if (!canViewAmounts) return undefined;
+    if (!canView || !canViewAmounts) return undefined;
     let active = true;
     setSummaryLoading(true);
     getOutboundReconciliationSummary(serverFilters(filters, 1))
@@ -485,13 +495,14 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
       })
       .finally(() => { if (active) setSummaryLoading(false); });
     return () => { active = false; };
-  }, [canViewAmounts, filters, reloadToken, summaryReloadToken]);
+  }, [canView, canViewAmounts, filters, reloadToken, summaryReloadToken]);
 
   useEffect(() => {
+    if (!canView) return undefined;
     let active = true;
     setLoading(true);
     setError(null);
-    listOutboundDashboardLines(appliedServerFilters)
+    listReconciliationLines(appliedServerFilters)
       .then((response) => {
         if (!active) return;
         setRows(response.data);
@@ -509,12 +520,13 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
       })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [appliedServerFilters, page, reloadToken]);
+  }, [appliedServerFilters, canView, page, reloadToken]);
 
   useEffect(() => {
+    if (!canView) return undefined;
     let active = true;
     setOptionsLoading(true);
-    Promise.all([listOutboundDashboardFilters(), listOutboundRemarkOptions()])
+    Promise.all([listReconciliationFilters(), listOutboundRemarkOptions()])
       .then(([filterResponse, remarkResponse]) => {
         if (!active) return;
         setFilterOptions(filterResponse.data);
@@ -528,7 +540,7 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
       })
       .finally(() => { if (active) setOptionsLoading(false); });
     return () => { active = false; };
-  }, [reloadToken]);
+  }, [canView, reloadToken]);
 
   const replaceLineRemark = useCallback((lineId: string, next: Partial<OutboundDashboardLine>) => {
     setRows((current) => current.map((row) => row.id === lineId ? { ...row, ...next } : row));
@@ -543,7 +555,7 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
   const selectLineProject = useCallback((row: OutboundDashboardLine, optionId: string) => {
     const option = remarkOptions.find((item) => item.id === optionId);
     const rule = optionRule(option);
-    const allocation = row.importedAllocationCents ?? 0;
+    const allocation = row.importedAllocationCents;
     setLineDrafts((current) => ({
       ...current,
       [row.id]: {
@@ -610,7 +622,7 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
       .sort((left, right) => left.label.localeCompare(right.label, 'zh-Hans-CN')));
   }, []);
 
-  const sourceHeaders = useMemo(() => sourceHeadersForRows(rows), [rows]);
+  const sourceColumns = useMemo(() => canViewSource ? sourceColumnsForRows(rows) : [], [canViewSource, rows]);
   const columns = useMemo<Array<Column<OutboundDashboardLine>>>(() => [
     { key: 'warehouseName', title: '仓库', minWidth: 170, frozen: 'left', sortable: true, truncate: (row) => row.warehouseName },
     { key: 'systemOrderNo', title: '系统单号', minWidth: 180, frozen: 'left', render: (row) => row.systemOrderNo || '—', truncate: (row) => row.systemOrderNo || '' },
@@ -623,8 +635,8 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
     { key: 'salesUnitCode', title: '货品编号', minWidth: 150, render: (row) => row.salesUnitCode || row.sourceSkuCode || '—', truncate: (row) => row.salesUnitCode || row.sourceSkuCode || '' },
     { key: 'salesUnitName', title: '货品名称', minWidth: 180, render: (row) => row.salesUnitName || row.sourceProductName || '—', truncate: (row) => row.salesUnitName || row.sourceProductName || '' },
     { key: 'quantity', title: '数量', type: 'quantity', width: 96 },
-    ...sourceHeaders.map((header, index) => ({
-      key: `sourceValue-${index}`,
+    ...sourceColumns.map(({ header, key }) => ({
+      key,
       title: `原表 · ${header}`,
       minWidth: 160,
       render: (row: OutboundDashboardLine) => sourceCell(row.sourceValues?.[header]) || '—',
@@ -649,10 +661,12 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
     {
       key: 'remarkLabel',
       title: '对账项目',
+      columnGroup: 'reconciliation-amount',
       minWidth: 220,
       frozen: 'right',
       render: (row) => {
         if (!canEdit) return row.remarkLabel || '无对账项目';
+        const locked = summary.statisticsSource === 'locked';
         const draft = currentDraft(row);
         const identity = row.systemOrderNo && row.sourceSubOrderNo && row.sourceSkuCode
           ? `${row.systemOrderNo} / ${row.sourceSubOrderNo} / ${row.sourceSkuCode}`
@@ -660,8 +674,8 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
         return (
           <Select
             ariaLabel={`出库明细 ${identity} 的对账项目`}
-            disabled={pendingLineIds.has(row.id)}
-            menuFooter={<Button leadingIcon={<Settings2 aria-hidden size={16} />} onClick={() => setSettingsOpen(true)} type="button" variant="ghost">管理对账项目</Button>}
+            disabled={pendingLineIds.has(row.id) || locked}
+            menuFooter={canManageSettings ? <Button leadingIcon={<Settings2 aria-hidden size={16} />} onClick={() => setSettingsOpen(true)} type="button" variant="ghost">管理对账项目</Button> : undefined}
             onValueChange={(value) => selectLineProject(row, value)}
             options={[{ value: '', label: '无对账项目' }, ...remarkOptions.map((option) => ({ value: option.id, label: option.label }))]}
             value={draft.optionId}
@@ -672,6 +686,7 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
     ...(canViewAmounts ? [{
       key: 'reconciledAmountCents',
       title: '金额处理',
+      columnGroup: 'reconciliation-amount',
       minWidth: 252,
       frozen: 'right',
       render: (row: OutboundDashboardLine) => {
@@ -679,16 +694,27 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
         const draft = currentDraft(row);
         const option = remarkOptions.find((item) => item.id === draft.optionId);
         const rule = optionRule(option);
-        const preservedManualSnapshot = !draft.dirty && row.amountIsManual && row.amountRule !== undefined && row.amountRule !== rule;
+        const preservedManualSnapshot = Boolean(!draft.dirty && row.amountIsManual && row.amountRule !== undefined && row.amountRule !== rule);
+        const draftInputCents = /^-?\d+(?:\.\d{1,2})?$/.test(draft.amountText.trim()) ? Math.round(Number(draft.amountText) * 100) : undefined;
+        const locked = summary.statisticsSource === 'locked';
+        const explainedRule = (locked || preservedManualSnapshot) && row.amountRule ? row.amountRule : rule;
+        const amountExplanation = amountRuleExplanation({
+          inputCents: draft.dirty && !locked ? draftInputCents : undefined,
+          locked,
+          preservedManualSnapshot,
+          row,
+          rule: explainedRule
+        });
         if (preservedManualSnapshot) {
           return (
             <div className="sales-reconciliation__money-cell">
               {row.reconciledAmountCents === undefined ? '—' : <MoneyText value={row.reconciledAmountCents / 100} />}
               <small className="sales-reconciliation__amount-hint">已保留规则变更前的人工对账金额；重新选择项目后才会应用新规则</small>
+              <InfoTooltip content={amountExplanation} label="对账金额计算说明" />
             </div>
           );
         }
-        const editable = isManualEntryRule(rule);
+        const editable = !locked && isManualEntryRule(rule);
         const amountLabel = rule === 'manual_refund' ? '退款金额' : rule === 'manual_actual' ? '实际收款金额' : '对账金额';
         const pending = pendingLineIds.has(row.id);
         return (
@@ -697,18 +723,18 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
               <div className="sales-reconciliation__amount-input">
                 <Input
                   aria-label={`出库明细 ${row.systemOrderNo || row.orderNo || row.id} 的${amountLabel}`}
-                  disabled={pending}
+                  disabled={pending || locked}
                   inputMode="decimal"
                   onChange={(event) => changeLineAmount(row, event.target.value)}
                   placeholder={editable ? `${amountLabel}（元）` : undefined}
                   readOnly={!editable}
                   value={draft.amountText}
                 />
-                {!editable ? <InfoTooltip content="由所选项目规则自动计算" label="对账金额计算说明" /> : null}
+                <InfoTooltip content={amountExplanation} label="对账金额计算说明" />
               </div>
               <Button
                 aria-label={`保存出库明细 ${row.systemOrderNo || row.orderNo || row.id} 的对账`}
-                disabled={!draft.dirty || pending}
+                disabled={!draft.dirty || pending || locked}
                 leadingIcon={<Save aria-hidden size={16} />}
                 loading={pending}
                 loadingLabel="保存中"
@@ -726,9 +752,6 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
               </small>
             ) : null}
             {lineErrors[row.id] ? <small className="sales-reconciliation__field-error" role="alert">{lineErrors[row.id]}</small> : null}
-            {row.amountGroupId && (row.amountGroupPeers?.length ?? 0) > 1 ? (
-              <Button className="sales-reconciliation__split-trigger" leadingIcon={<Scissors aria-hidden size={15} />} onClick={() => setAllocationRow(row)} variant="ghost">拆分包裹金额</Button>
-            ) : null}
           </div>
         );
       }
@@ -738,7 +761,7 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
       width: 132,
       render: (row: OutboundDashboardLine) => row.reconciliationDifferenceCents === undefined ? '—' : <MoneyText value={row.reconciliationDifferenceCents / 100} />
     } as Column<OutboundDashboardLine>] : [])
-  ], [canEdit, canViewAmounts, changeLineAmount, currentDraft, lineErrors, pendingLineIds, persistRemark, remarkOptions, selectLineProject, sourceHeaders]);
+  ], [canEdit, canManageSettings, canViewAmounts, changeLineAmount, currentDraft, lineErrors, pendingLineIds, persistRemark, remarkOptions, selectLineProject, sourceColumns, summary.statisticsSource]);
 
   const filterDefinitions = useMemo<FilterBarProps['filters']>(() => [
     { key: 'month', label: '对账月份', type: 'month', placeholder: '选择月份' },
@@ -755,11 +778,23 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
       { label: '缺少金额', value: 'missing' },
       { label: '金额冲突', value: 'conflict' }
     ] }] : []),
-    { key: 'search', label: '任意原表字段', type: 'search', placeholder: '输入单号、货品或原表内容' }
-  ], [canViewAmounts, filterOptions, optionsLoading, remarkOptions]);
+    {
+      key: 'search',
+      label: canViewSource ? '搜索原表内容' : '搜索单号或货品',
+      type: 'search',
+      placeholder: canViewSource ? '输入单号、货品或原表内容' : '输入单号或货品'
+    }
+  ], [canViewAmounts, canViewSource, filterOptions, optionsLoading, remarkOptions]);
 
   function applyFilters(nextValue: Record<string, unknown>) {
     const next = { ...nextValue, month: validMonth(textFilter(nextValue.month)) } as ReconciliationFilterValue;
+    setFilters(next);
+    setPage(1);
+    syncQuery(next, 1);
+  }
+
+  function resetFilters() {
+    const next = { month: currentMonth() } as ReconciliationFilterValue;
     setFilters(next);
     setPage(1);
     syncQuery(next, 1);
@@ -788,7 +823,7 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
 
   const reconciliationSummary = (
     <div className="sales-reconciliation__summary-stack">
-      {canViewAmounts ? (
+      {canView && canViewAmounts ? (
         <section aria-label="月度对账金额汇总" className="sales-reconciliation__summary-grid">
           <KpiCard format="money" loading={summaryLoading} title="导入分配金额" value={summary.importedAmountCents === null ? null : summary.importedAmountCents / 100} />
           <KpiCard format="money" loading={summaryLoading} title="对账金额" value={summary.reconciledAmountCents === null ? null : summary.reconciledAmountCents / 100} />
@@ -799,12 +834,12 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
           <KpiCard format="quantity" loading={summaryLoading} status={summary.pendingOrderCount > 0 ? 'warning' : 'normal'} title="待处理订单" unit="单" value={summary.pendingOrderCount} />
         </section>
       ) : null}
-      {canViewAmounts ? <FeedbackNotice title={summary.statisticsSource === 'locked' ? '锁账统计' : '实时草稿统计'} tone="info">
+      {canView && canViewAmounts ? <FeedbackNotice title={summary.statisticsSource === 'locked' ? '锁账统计' : '实时草稿统计'} tone="info">
         {summary.statisticsSource === 'locked' ? '本月已锁账，金额与订单统计使用冻结口径。' : '本月未锁账，金额与订单统计会随每次对账操作实时更新。'}
       </FeedbackNotice> : null}
       <OperationNotification message={summaryError} title="金额汇总暂不可用" tone="warning" />
       <OperationNotification message={optionsError} title="筛选项暂不可用" tone="warning" />
-      {!canEdit ? <FeedbackNotice title="只读模式" tone="info">当前账号可以查看{canExport ? '和导出' : ''}对账明细，不能修改对账项目或对账金额。</FeedbackNotice> : null}
+      {canView && !canEdit ? <FeedbackNotice title="只读模式" tone="info">当前账号可以查看{canExport ? '和导出' : ''}对账明细，不能修改对账项目或对账金额。</FeedbackNotice> : null}
     </div>
   );
 
@@ -820,13 +855,21 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
     <AppShell activeCenter={route?.centerId ?? 'sales'} activePage={route?.pageId ?? 'sales-reconciliation'} navModel={appNavCenters} permissions={getRuntimePermissions()}>
       <div className="sales-reconciliation-page">
         <ListPagePattern
-          filters={{ filters: filterDefinitions, mode: 'apply', onChange: applyFilters, value: filters }}
+          filters={{
+            actions: canManageSettings ? <Button leadingIcon={<Settings2 aria-hidden size={16} />} onClick={() => setSettingsOpen(true)} variant="secondary">对账项目设置</Button> : undefined,
+            className: 'ds-filter-bar--reconciliation',
+            deferredAction: { key: 'search', label: '搜索' },
+            deferredKeys: ['search'],
+            filters: filterDefinitions,
+            onChange: applyFilters,
+            onReset: resetFilters,
+            value: filters
+          }}
           footer={pagination}
           header={{
             title: route?.title ?? '月度出库对账',
-            description: '按出库明细选择对账项目并确认最终金额；包裹金额先分配到行，避免重复计入。',
+            description: '按出库明细选择对账项目并确认最终金额。',
             secondaryActions: [
-              ...(canEdit ? [{ key: 'settings', label: '对账项目设置', icon: <Settings2 aria-hidden size={16} />, onClick: () => setSettingsOpen(true), variant: 'secondary' as const }] : []),
               ...(error ? [{ key: 'retry', label: '重新加载', onClick: () => setReloadToken((value) => value + 1), variant: 'secondary' as const }] : [])
             ]
           }}
@@ -866,15 +909,6 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
           setReloadToken((value) => value + 1);
           setSummaryReloadToken((value) => value + 1);
         }} open={settingsOpen} options={remarkOptions} />
-        <AllocationDrawer
-          onClose={() => setAllocationRow(null)}
-          onSaved={() => {
-            setAllocationRow(null);
-            setReloadToken((value) => value + 1);
-            setSummaryReloadToken((value) => value + 1);
-          }}
-          row={allocationRow}
-        />
       </div>
     </AppShell>
   );

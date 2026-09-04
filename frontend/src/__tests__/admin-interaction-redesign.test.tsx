@@ -1628,7 +1628,7 @@ describe('admin interaction shell', () => {
     actionMenu = await screen.findByRole('menu', { name: '运营主管 操作选单' });
     fireEvent.click(within(actionMenu).getByRole('menuitem', { name: '权限配置' }));
     const permissionsDialog = await screen.findByRole('dialog', { name: '业务权限矩阵' });
-    expect(within(permissionsDialog).getByText('统一业务档位')).toBeInTheDocument();
+    expect(within(permissionsDialog).getByText('按页面配置权限')).toBeInTheDocument();
     expect(within(permissionsDialog).getByText(/侧栏只显示当前角色可用的已发布页面/)).toBeInTheDocument();
     expect(within(permissionsDialog).getByRole('heading', { name: '产品中心' })).toBeInTheDocument();
     expect(within(permissionsDialog).getByRole('combobox', { name: '产品测算成本权限' })).toHaveTextContent('无权限');
@@ -1796,7 +1796,9 @@ describe('admin interaction shell', () => {
     const dialog = await screen.findByRole('dialog', { name: '业务权限矩阵' });
     expect(within(dialog).getByRole('combobox', { name: '产品基本资料权限' })).toBeEnabled();
     expect(within(dialog).getByRole('combobox', { name: '用户管理权限' })).toBeEnabled();
-    expect(within(dialog).getByText(/直接输入网址或调用接口仍会校验权限/)).toBeInTheDocument();
+    expect(within(dialog).getByText('按页面配置权限')).toBeInTheDocument();
+    expect(within(dialog).getByText(/保存权限会保留已有页面可见范围/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: '保存权限' })).toBeEnabled();
   });
 
   it('keeps every write action disabled for the immutable built-in system role', async () => {

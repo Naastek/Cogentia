@@ -1,4 +1,4 @@
-import { Select } from '@ds';
+import { Button, Select } from '@ds';
 import type { AccessLevel, PermissionMatrixProps } from './types';
 
 const accessLevelLabels: Record<AccessLevel, string> = {
@@ -28,6 +28,11 @@ export function PermissionMatrix({ capabilities, profile, readonly = false, load
                 <div className="bc-permission-matrix__summary">
                   <strong>{capability.label}</strong>
                   <span>{capability.description}</span>
+                  {capability.id === 'reconciliation' && (
+                    <Button disabled={readonly || loading} onClick={() => capabilities.filter((row) => row.id.startsWith('reconciliation')).forEach((row) => {
+                      onChange?.(row.id, row.levels.includes('manage') ? 'manage' : 'read');
+                    })} variant="secondary">本页全部权限</Button>
+                  )}
                 </div>
                 <Select
                   ariaLabel={`${capability.label}权限`}

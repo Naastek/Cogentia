@@ -112,13 +112,14 @@ describe('Cogentia module registry', () => {
         type: 'analytics'
       })
     );
+    expect(appNavCenters.find((center) => center.id === 'sales')?.pages?.find((page) => page.id === 'sales-reconciliation'))
+      .toEqual(expect.objectContaining({ permission: 'reconciliation.view' }));
     expect(routeDefinitions.find((route) => route.id === 'sales-reconciliation')).toEqual(
       expect.objectContaining({
         path: '/sales/reconciliation',
         centerId: 'sales',
         pageId: 'sales-reconciliation',
-        permission: 'outbound.view',
-        anyPermissions: ['inventory.view', 'inventory.manage', 'salesData.view', 'sales.view'],
+        permission: 'reconciliation.view',
         type: 'list',
         releaseStatus: 'released'
       })

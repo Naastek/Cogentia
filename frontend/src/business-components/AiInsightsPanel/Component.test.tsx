@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
@@ -127,5 +128,29 @@ describe('AiInsightsPanel', () => {
     expect(analysisMock).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole('button', { name: '重新生成 AI 数据洞察' }));
     await waitFor(() => expect(analysisMock).toHaveBeenCalledTimes(2));
+  });
+
+  it('portals the launcher out of clipped page content and keeps prompts in the dialog layer', async () => {
+    statusMock.mockResolvedValue({ data: { enabled: true, model: 'analysis-model' } });
+    analysisMock.mockResolvedValue({ data: overview });
+    render(
+      <div data-testid="clipped-page" style={{ overflow: 'hidden', transform: 'translateZ(0)' }}>
+        <AiInsightsPanel filters={{ dateFrom: '2026-08-01', dateTo: '2026-08-12' }} surface="sales" />
+      </div>
+    );
+
+    const launcher = screen.getByRole('button', { name: '打开AI 销售洞察' }).closest('.ds-global-floating-action');
+    expect(launcher).not.toBeNull();
+    await waitFor(() => expect(launcher?.parentElement).toBe(document.body));
+
+    fireEvent.click(screen.getByRole('button', { name: '打开AI 销售洞察' }));
+    await screen.findByText(overview.summary);
+    fireEvent.click(screen.getByRole('button', { name: '哪个货品增长最快？' }));
+
+    const dialog = await screen.findByRole('dialog', { name: '向 AI 询问销售数据' });
+    expect(dialog.closest('.ds-dialog-backdrop')?.parentElement).toBe(document.body);
+    expect(launcher).toHaveStyle({ zIndex: 'var(--z-dropdown)' });
+    expect(readFileSync(`${process.cwd()}/src/design-system/overlays/GlobalFloatingAction.tsx`, 'utf8'))
+      .toContain("<Portal>");
   });
 });

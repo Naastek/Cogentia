@@ -594,6 +594,142 @@ describe('DataTable column ordering', () => {
 
     expect(screen.getByRole('button', { name: '取消冻结名称列' })).toBeInTheDocument();
   });
+
+  it('shows a keyboard-accessible top scrollbar only for horizontal overflow and keeps both rails synchronized', () => {
+    const clientWidthDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+    const scrollWidthDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollWidth');
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true,
+      get() { return this instanceof HTMLElement && this.classList.contains('ds-table-wrap') ? 300 : 0; }
+    });
+    Object.defineProperty(HTMLElement.prototype, 'scrollWidth', {
+      configurable: true,
+      get() { return this instanceof HTMLElement && this.classList.contains('ds-table-wrap') ? 900 : 0; }
+    });
+    try {
+      const { container, rerender } = render(<DataTable columns={columns} rowKey="id" rows={[]} />);
+      expect(screen.queryByRole('region', { name: '横向滚动表格' })).not.toBeInTheDocument();
+      rerender(<DataTable columns={columns} rowKey="id" rows={rows} />);
+      const tableWrap = container.querySelector('.ds-table-wrap') as HTMLDivElement;
+      const topScroll = screen.getByRole('region', { name: '横向滚动表格' });
+
+      tableWrap.scrollLeft = 140;
+      fireEvent.scroll(tableWrap);
+      expect(topScroll).toHaveProperty('scrollLeft', 140);
+
+      (topScroll as HTMLDivElement).scrollLeft = 260;
+      fireEvent.scroll(topScroll);
+      expect(tableWrap).toHaveProperty('scrollLeft', 260);
+
+      fireEvent.keyDown(topScroll, { key: 'End' });
+      expect(tableWrap).toHaveProperty('scrollLeft', 600);
+    } finally {
+      if (clientWidthDescriptor) Object.defineProperty(HTMLElement.prototype, 'clientWidth', clientWidthDescriptor);
+      else delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+      if (scrollWidthDescriptor) Object.defineProperty(HTMLElement.prototype, 'scrollWidth', scrollWidthDescriptor);
+      else delete (HTMLElement.prototype as { scrollWidth?: number }).scrollWidth;
+    }
+  });
+
+  it('does not render the top scrollbar when the table fits its viewport', () => {
+    render(<DataTable columns={columns} rowKey="id" rows={rows} />);
+
+    expect(screen.queryByRole('region', { name: '横向滚动表格' })).not.toBeInTheDocument();
+  });
+
+  it('measures horizontal overflow after a loading table with existing rows becomes visible', () => {
+    const clientWidthDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+    const scrollWidthDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollWidth');
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true,
+      get() { return this instanceof HTMLElement && this.classList.contains('ds-table-wrap') ? 300 : 0; }
+    });
+    Object.defineProperty(HTMLElement.prototype, 'scrollWidth', {
+      configurable: true,
+      get() { return this instanceof HTMLElement && this.classList.contains('ds-table-wrap') ? 900 : 0; }
+    });
+    try {
+      const { rerender } = render(<DataTable columns={columns} loading rowKey="id" rows={rows} />);
+      expect(screen.queryByRole('region', { name: '横向滚动表格' })).not.toBeInTheDocument();
+
+      rerender(<DataTable columns={columns} rowKey="id" rows={rows} />);
+      expect(screen.getByRole('region', { name: '横向滚动表格' })).toBeInTheDocument();
+    } finally {
+      if (clientWidthDescriptor) Object.defineProperty(HTMLElement.prototype, 'clientWidth', clientWidthDescriptor);
+      else delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+      if (scrollWidthDescriptor) Object.defineProperty(HTMLElement.prototype, 'scrollWidth', scrollWidthDescriptor);
+      else delete (HTMLElement.prototype as { scrollWidth?: number }).scrollWidth;
+    }
+  });
+
+  it('opens and focuses a precise move picker in column settings from the header menu', async () => {
+    render(<DataTable columns={columns} rowKey="id" rows={rows} toolbar={{ columnToggle: true }} />);
+
+    expect(screen.queryByRole('combobox', { name: '选择名称列移动目标' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '名称列表头更多操作' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '移动到…' }));
+
+    const moveTarget = screen.getByRole('combobox', { name: '选择名称列移动目标' });
+    const nameSetting = moveTarget.closest('[data-column-settings-key="name"]');
+    expect(nameSetting).toBeInTheDocument();
+    expect(moveTarget).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '将名称列移至所选列之前' })).toBeInTheDocument();
+    await waitFor(() => expect(moveTarget).toHaveFocus());
+  });
+
+  it('keeps grouped columns adjacent when an older layout separated them', () => {
+    const groupedColumns = [
+      { key: 'name' as const, title: '名称' },
+      { columnGroup: 'reconciliation-amount', key: 'project' as const, title: '对账项目' },
+      { columnGroup: 'reconciliation-amount', key: 'amount' as const, title: '金额处理' },
+      { key: 'status' as const, title: '状态' },
+      { key: 'action' as const, title: '操作' }
+    ];
+
+    expect(normalizeColumnOrder(groupedColumns, ['name', 'project', 'status', 'amount', 'action'])).toEqual(['name', 'project', 'amount', 'status', 'action']);
+  });
+
+  it('moves and freezes a grouped column from column settings with keyboard controls', () => {
+    const groupedColumns = [
+      { key: 'name' as const, title: '名称' },
+      { columnGroup: 'reconciliation-amount', key: 'project' as const, title: '对账项目' },
+      { columnGroup: 'reconciliation-amount', key: 'amount' as const, title: '金额处理', type: 'money' as const },
+      { key: 'status' as const, title: '状态' },
+      { key: 'action' as const, title: '操作' }
+    ];
+    const groupedRows = [{ action: '查看', amount: 10, id: '1', name: '报价 A', project: '项目 A', status: '已生效' }];
+    const { container } = render(<DataTable columns={groupedColumns} rowKey="id" rows={groupedRows} toolbar={{ columnToggle: true }} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '列设置' }));
+    fireEvent.keyDown(screen.getByRole('button', { name: '移动对账项目列设置顺序' }), { key: 'ArrowDown' });
+    expect(renderedColumnKeys(container).header).toEqual(['name', 'status', 'project', 'amount']);
+
+    fireEvent.click(screen.getByRole('button', { name: '对账项目列更多操作' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '冻结到右侧' }));
+    expect(screen.getByRole('button', { name: '列设置' })).toHaveAttribute('aria-expanded', 'true');
+    expect(container.querySelector('th[data-column-key="project"]')).toHaveAttribute('data-frozen', 'right');
+    expect(container.querySelector('th[data-column-key="amount"]')).toHaveAttribute('data-frozen', 'right');
+    expect(renderedColumnKeys(container).header).toEqual(['name', 'status', 'project', 'amount']);
+  });
+
+  it('reorders columns when a settings drag handle is dragged onto another settings row', () => {
+    const { container } = render(<DataTable columns={columns} rowKey="id" rows={rows} toolbar={{ columnToggle: true }} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '列设置' }));
+    const nameHandle = screen.getByRole('button', { name: '移动名称列设置顺序' });
+    const statusHandle = screen.getByRole('button', { name: '移动状态列设置顺序' });
+    const statusSetting = statusHandle.closest('[data-column-settings-key="status"]') as HTMLDivElement;
+    vi.spyOn(statusSetting, 'getBoundingClientRect').mockReturnValue({ height: 40, top: 100 } as DOMRect);
+
+    expect(nameHandle).toHaveAttribute('draggable', 'true');
+    fireEvent.dragStart(nameHandle);
+    // Browsers cancel the pointer stream when a native HTML drag takes over.
+    fireEvent.pointerCancel(nameHandle);
+    fireEvent.dragOver(statusSetting, { clientY: 130 });
+    fireEvent.drop(statusSetting, { clientY: 130 });
+
+    expect(renderedColumnKeys(container).header).toEqual(['amount', 'status', 'name']);
+  });
 });
 
 describe('DataTable account-backed preferences', () => {
@@ -677,7 +813,7 @@ describe('DataTable account-backed preferences', () => {
     const nameResizer = screen.getByRole('separator', { name: '调整名称列宽' });
     fireEvent.keyDown(nameResizer, { key: 'ArrowRight' });
     const savedNameWidth = Number(nameResizer.getAttribute('aria-valuenow'));
-    fireEvent.click(screen.getByRole('button', { name: '保存视图' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存我的布局' }));
 
     await waitFor(() => expect(calls).toHaveLength(2));
     expect(calls[1]).toEqual([
@@ -687,6 +823,7 @@ describe('DataTable account-backed preferences', () => {
           columnOrder: ['status', 'name', 'amount', 'action'],
           columnWidths: { name: savedNameWidth },
           hiddenColumnKeys: [],
+          frozenColumns: [],
           sorts: [
             { field: 'name', direction: 'asc' },
             { field: 'amount', direction: 'asc' }
@@ -714,10 +851,156 @@ describe('DataTable account-backed preferences', () => {
 
     expect(headerKeys(container)).toEqual(['name', 'status']);
     expect(screen.getByText('2/3 列')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '保存视图' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存我的布局' }));
 
     await waitFor(() => expect(calls).toHaveLength(2));
     expect(JSON.parse(String(calls[1]?.[1]?.body))).toEqual(expect.objectContaining({ hiddenColumnKeys: ['amount'] }));
+  });
+
+  it('persists and restores frozen column placements with the layout', async () => {
+    setRuntimeUser(runtimeUser());
+    const calls = installFetch((_input, init) =>
+      init?.method === 'GET'
+        ? jsonResponse({
+            data: {
+              source: 'personal',
+              tableKey: 'quotes-table',
+              value: { columnOrder: ['name', 'amount', 'status', 'action'], frozenColumns: [{ key: 'amount', side: 'right' }], sorts: [] }
+            }
+          })
+        : jsonResponse({ data: { source: 'personal', tableKey: 'quotes-table', value: JSON.parse(String(init?.body)) } })
+    );
+    const { container } = render(<DataTable columns={columns} preferenceKey="quotes-table" rowKey="id" rows={rows} toolbar={{ columnToggle: true }} />);
+
+    await waitFor(() => expect(container.querySelector('th[data-column-key="amount"]')).toHaveAttribute('data-frozen', 'right'));
+    fireEvent.click(screen.getByRole('button', { name: '保存我的布局' }));
+
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(JSON.parse(String(calls[1]?.[1]?.body))).toEqual(expect.objectContaining({ frozenColumns: [{ key: 'amount', side: 'right' }] }));
+  });
+
+  it('keeps code frozen defaults for legacy preferences and honors an explicit unfreeze-all layout', async () => {
+    setRuntimeUser(runtimeUser());
+    const frozenColumns = [{ ...columns[0], frozen: 'left' as const }, ...columns.slice(1)];
+    let explicitEmpty = false;
+    installFetch(() => jsonResponse({
+      data: {
+        source: 'personal',
+        tableKey: 'quotes-table',
+        value: explicitEmpty
+          ? { columnOrder: ['name', 'amount', 'status', 'action'], frozenColumns: [], sorts: [] }
+          : { columnOrder: ['name', 'amount', 'status', 'action'], sorts: [] }
+      }
+    }));
+    const { container, rerender } = render(<DataTable columns={frozenColumns} preferenceKey="quotes-table" rowKey="id" rows={rows} toolbar={{ columnToggle: true }} />);
+
+    await waitFor(() => expect(container.querySelector('th[data-column-key="name"]')).toHaveAttribute('data-frozen', 'left'));
+    explicitEmpty = true;
+    rerender(<DataTable columns={frozenColumns} preferenceKey="second-quotes-table" rowKey="id" rows={rows} toolbar={{ columnToggle: true }} />);
+    await waitFor(() => expect(container.querySelector('th[data-column-key="name"]')).not.toHaveAttribute('data-frozen'));
+  });
+
+  it('adds only newly introduced code-default frozen columns without resetting existing placements', () => {
+    const initialColumns = [
+      { frozen: 'left' as const, key: 'name' as const, title: '名称' },
+      { key: 'status' as const, title: '状态' },
+      { key: 'action' as const, title: '操作' }
+    ];
+    const expandedColumns = [
+      ...initialColumns.slice(0, 2),
+      { frozen: 'right' as const, key: 'amount' as const, title: '金额' },
+      initialColumns[2]
+    ];
+    const conditionalRows = [{ action: '查看', amount: 10, id: '1', name: '报价 A', status: '已生效' }];
+    const { container, rerender } = render(<DataTable columns={initialColumns} rowKey="id" rows={conditionalRows} toolbar={{ columnToggle: true }} />);
+
+    expect(container.querySelector('th[data-column-key="name"]')).toHaveAttribute('data-frozen', 'left');
+    rerender(<DataTable columns={expandedColumns} rowKey="id" rows={conditionalRows} toolbar={{ columnToggle: true }} />);
+    expect(container.querySelector('th[data-column-key="name"]')).toHaveAttribute('data-frozen', 'left');
+    expect(container.querySelector('th[data-column-key="amount"]')).toHaveAttribute('data-frozen', 'right');
+  });
+
+  it('reconciles a loaded layout when asynchronous source columns arrive later', async () => {
+    setRuntimeUser(runtimeUser());
+    installFetch(() => jsonResponse({
+      data: {
+        source: 'personal',
+        tableKey: 'quotes-table',
+        value: {
+          columnOrder: ['sourceValue-0', 'name', 'amount', 'status', 'action'],
+          columnWidths: { 'sourceValue-0': 320 },
+          frozenColumns: [{ key: 'sourceValue-0', side: 'left' }],
+          sorts: []
+        }
+      }
+    }));
+    const initialColumns = columns.filter((column) => column.key !== 'status');
+    const rowsWithSource = rows.map((row) => ({ ...row, 'sourceValue-0': '原表备注' }));
+    const sourceColumn: Column<(typeof rowsWithSource)[number]> = { key: 'sourceValue-0', title: '原表 · 订单备注' };
+    const { container, rerender } = render(<DataTable columns={initialColumns} preferenceKey="quotes-table" rowKey="id" rows={rowsWithSource} toolbar={{ columnToggle: true }} />);
+
+    await waitFor(() => expect(headerKeys(container)).toEqual(['name', 'amount']));
+    rerender(<DataTable columns={[...initialColumns, sourceColumn]} preferenceKey="quotes-table" rowKey="id" rows={rowsWithSource} toolbar={{ columnToggle: true }} />);
+
+    await waitFor(() => expect(headerKeys(container)).toEqual(['sourceValue-0', 'name', 'amount']));
+    expect(container.querySelector('col[data-column-key="sourceValue-0"]')).toHaveStyle({ width: '320px' });
+    expect(container.querySelector('th[data-column-key="sourceValue-0"]')).toHaveAttribute('data-frozen', 'left');
+  });
+
+  it('keeps a restored system layout when asynchronous source columns arrive after a personal layout', async () => {
+    setRuntimeUser(runtimeUser());
+    installFetch((_input, init) => {
+      if (init?.method === 'DELETE') {
+        return jsonResponse({
+          data: {
+            source: 'system',
+            tableKey: 'quotes-table',
+            value: { columnOrder: ['sourceValue-0', 'name', 'amount', 'action'], sorts: [] }
+          }
+        });
+      }
+      return jsonResponse({
+        data: {
+          source: 'personal',
+          tableKey: 'quotes-table',
+          value: { columnOrder: ['amount', 'sourceValue-0', 'name', 'action'], sorts: [] }
+        }
+      });
+    });
+    const initialColumns = columns.filter((column) => column.key !== 'status');
+    const rowsWithSource = rows.map((row) => ({ ...row, 'sourceValue-0': '原表备注' }));
+    const sourceColumn: Column<(typeof rowsWithSource)[number]> = { key: 'sourceValue-0', title: '原表 · 订单备注' };
+    const { container, rerender } = render(<DataTable columns={initialColumns} preferenceKey="quotes-table" rowKey="id" rows={rowsWithSource} toolbar={{ columnToggle: true }} />);
+
+    await waitFor(() => expect(headerKeys(container)).toEqual(['amount', 'name']));
+    fireEvent.click(screen.getByRole('button', { name: '恢复默认布局' }));
+    await waitFor(() => expect(headerKeys(container)).toEqual(['name', 'amount']));
+
+    rerender(<DataTable columns={[...initialColumns, sourceColumn]} preferenceKey="quotes-table" rowKey="id" rows={rowsWithSource} toolbar={{ columnToggle: true }} />);
+    await waitFor(() => expect(headerKeys(container)).toEqual(['sourceValue-0', 'name', 'amount']));
+  });
+
+  it('does not overwrite a later user column move when asynchronous source columns arrive', async () => {
+    setRuntimeUser(runtimeUser());
+    installFetch(() => jsonResponse({
+      data: {
+        source: 'personal',
+        tableKey: 'quotes-table',
+        value: { columnOrder: ['sourceValue-0', 'name', 'amount', 'action'], sorts: [] }
+      }
+    }));
+    const initialColumns = columns.filter((column) => column.key !== 'status');
+    const rowsWithSource = rows.map((row) => ({ ...row, 'sourceValue-0': '原表备注' }));
+    const sourceColumn: Column<(typeof rowsWithSource)[number]> = { key: 'sourceValue-0', title: '原表 · 订单备注' };
+    const { container, rerender } = render(<DataTable columns={initialColumns} preferenceKey="quotes-table" rowKey="id" rows={rowsWithSource} toolbar={{ columnToggle: true }} />);
+
+    await waitFor(() => expect(headerKeys(container)).toEqual(['name', 'amount']));
+    fireEvent.dragStart(screen.getByRole('button', { name: '移动金额列顺序' }));
+    fireDragEnterWithoutCoordinates(screen.getByRole('button', { name: '移动名称列顺序' }));
+    expect(headerKeys(container)).toEqual(['amount', 'name']);
+
+    rerender(<DataTable columns={[...initialColumns, sourceColumn]} preferenceKey="quotes-table" rowKey="id" rows={rowsWithSource} toolbar={{ columnToggle: true }} />);
+    await waitFor(() => expect(headerKeys(container)).toEqual(['amount', 'name', 'sourceValue-0']));
   });
 
   it('keeps fixed columns visible while allowing other columns to stay hidden', async () => {
@@ -769,7 +1052,7 @@ describe('DataTable account-backed preferences', () => {
     const { container } = render(<DataTable columns={columns} preferenceKey="quotes-table" rowKey="id" rows={rows} />);
     await waitFor(() => expect(headerKeys(container)[0]).toBe('status'));
 
-    fireEvent.click(screen.getByRole('button', { name: '恢复默认' }));
+    fireEvent.click(screen.getByRole('button', { name: '恢复默认布局' }));
 
     await waitFor(() => expect(calls.some(([, init]) => init?.method === 'DELETE')).toBe(true));
     await waitFor(() => expect(headerKeys(container)).toEqual(['amount', 'name', 'status']));
@@ -793,7 +1076,7 @@ describe('DataTable account-backed preferences', () => {
     const { container } = render(<DataTable columns={columns} preferenceKey="quotes-table" rowKey="id" rows={rows} />);
 
     await waitFor(() => expect(calls).toHaveLength(1));
-    fireEvent.click(screen.getByRole('button', { name: '恢复默认' }));
+    fireEvent.click(screen.getByRole('button', { name: '恢复默认布局' }));
     await waitFor(() => expect(headerKeys(container)).toEqual(['amount', 'name', 'status']));
 
     await act(async () => {
@@ -828,7 +1111,7 @@ describe('DataTable account-backed preferences', () => {
     fireEvent.dragStart(screen.getByRole('button', { name: '移动状态列顺序' }));
     fireDragEnterWithoutCoordinates(screen.getByRole('button', { name: '移动名称列顺序' }));
     expect(headerKeys(container)[0]).toBe('status');
-    fireEvent.click(screen.getByRole('button', { name: '保存视图' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存我的布局' }));
     await waitFor(() => expect(calls).toHaveLength(2));
 
     await act(async () => {
@@ -852,16 +1135,16 @@ describe('DataTable account-backed preferences', () => {
     setRuntimeUser(runtimeUser({ roleId: 'system_admin' }));
     const { rerender } = render(<DataTable columns={columns} preferenceKey="quotes-table" rowKey="id" rows={rows} />);
 
-    expect(await screen.findByRole('button', { name: '设为默认' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '保存视图' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '恢复默认' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '布局更多操作' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '保存我的布局' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '恢复默认布局' })).toBeInTheDocument();
 
     setRuntimeUser(runtimeUser({ impersonation: { active: true, readOnly: true } }));
     rerender(<DataTable columns={columns} preferenceKey="quotes-table" rowKey="id" rows={rows} />);
 
-    expect(screen.queryByRole('button', { name: '设为默认' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '保存视图' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '恢复默认' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '布局更多操作' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '保存我的布局' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '恢复默认布局' })).not.toBeInTheDocument();
   });
 
   it('keeps rows usable and emits a toast when preference loading fails', async () => {
@@ -889,7 +1172,7 @@ describe('DataTable account-backed preferences', () => {
       />
     );
 
-    await waitFor(() => expect(screen.getByRole('button', { name: '保存视图' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('button', { name: '保存我的布局' })).toBeInTheDocument());
     expect(headerKeys(container)).toEqual(['amount', 'name', 'status']);
     expect(rowTexts(container)[0]).toContain('报价 B');
   });
@@ -924,7 +1207,7 @@ describe('DataTable account-backed preferences', () => {
 
     const { container } = render(<ControlledTable />);
     await waitFor(() => expect(headerKeys(container)[0]).toBe('status'));
-    fireEvent.click(screen.getByRole('button', { name: '恢复默认' }));
+    fireEvent.click(screen.getByRole('button', { name: '恢复默认布局' }));
 
     await waitFor(() => expect(headerKeys(container)).toEqual(['amount', 'name', 'status']));
   });
@@ -1039,8 +1322,8 @@ describe('DataTable account-backed preferences', () => {
     await Promise.resolve();
 
     expect(calls).toHaveLength(0);
-    expect(screen.queryByRole('button', { name: '保存视图' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '恢复默认' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '保存我的布局' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '恢复默认布局' })).not.toBeInTheDocument();
   });
 
   it('keeps preference controls available when an authenticated table is empty', async () => {
@@ -1056,7 +1339,7 @@ describe('DataTable account-backed preferences', () => {
       />
     );
 
-    expect(await screen.findByRole('button', { name: '保存视图' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '保存我的布局' })).toBeInTheDocument();
     expect(screen.getByText('暂无报价')).toBeInTheDocument();
     expect(screen.getByText('创建后会显示在这里。')).toBeInTheDocument();
   });
