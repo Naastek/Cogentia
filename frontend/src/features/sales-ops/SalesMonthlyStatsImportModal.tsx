@@ -126,15 +126,24 @@ export function SalesMonthlyStatsImportModal({
 
   return (
     <Modal
-      description="选择附件后会自动核对应计入提成的各 Sheet 金额与数量。确认纳入后将替换该人当月工作表金额，并保留已有加减费用。"
       onOpenChange={onOpenChange}
       open={open}
       size="lg"
       title={`导入销量附件 (${month})`}
     >
       <div className="sales-monthly-stats__modal-content">
+        <div className="sales-monthly-stats__modal-header">
+          <div className="sales-monthly-stats__modal-title-row">
+            <h2>导入销量附件</h2>
+            <span className="ds-chip">{month}</span>
+          </div>
+          <p className="sales-monthly-stats__modal-desc">
+            选择附件后会自动核对应计入提成的各 Sheet 金额与数量。确认纳入后将替换该人当月工作表金额，并保留已有加减费用。
+          </p>
+        </div>
+
         <div className="sales-monthly-stats__modal-form">
-          <FormField label="销售人员 (必选)">
+          <FormField label="1. 销售人员 (必选)">
             <Select
               disabled={loadingUsers || saving}
               onValueChange={(val) => {
@@ -146,9 +155,9 @@ export function SalesMonthlyStatsImportModal({
             />
           </FormField>
 
-          <div className="sales-monthly-stats__file-field">
-            <span className="ds-form-field__label">销量附件 (.xlsx)</span>
-            <div className="sales-monthly-stats__file-row">
+          <div className="sales-monthly-stats__file-section">
+            <span className="ds-form-field__label">2. 销量附件 (.xlsx)</span>
+            <div className="sales-monthly-stats__file-card">
               <Button
                 disabled={saving}
                 onClick={() => fileInputRef.current?.click()}
@@ -165,11 +174,14 @@ export function SalesMonthlyStatsImportModal({
                 type="file"
               />
               {file ? (
-                <span className="sales-monthly-stats__file-name">
-                  {file.name} ({(file.size / 1024).toFixed(1)} KB)
-                </span>
+                <div className="sales-monthly-stats__file-info">
+                  <span className="sales-monthly-stats__file-name">{file.name}</span>
+                  <span className="sales-monthly-stats__file-size">({(file.size / 1024).toFixed(1)} KB)</span>
+                </div>
               ) : (
-                <span className="sales-monthly-stats__file-hint">支持常规包含多 Sheet 的月度销量表格</span>
+                <span className="sales-monthly-stats__file-hint">
+                  支持常规包含多 Sheet 的月度销量表格（.xlsx）
+                </span>
               )}
             </div>
           </div>

@@ -72,16 +72,33 @@
 .sales-monthly-stats__calc-base { color: var(--color-text-secondary); font-size: var(--font-size-sm); }
 .sales-monthly-stats__calc-payout { font-weight: var(--font-weight-semibold); color: var(--color-status-success-fg); }
 
+/* 页面顶部操作栏防拉伸保障 */
+.sales-monthly-stats .ds-page-header__actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
+.sales-monthly-stats .ds-page-header__actions > * { flex: 0 0 auto; min-width: 0; }
+
 /* 导入弹窗样式 */
-.sales-monthly-stats__modal-content { display: grid; gap: var(--space-5); min-width: 0; padding-top: var(--space-2); }
-.sales-monthly-stats__modal-form { display: grid; grid-template-columns: minmax(14rem, 20rem) minmax(0, 1fr); gap: var(--space-4); align-items: end; }
+.sales-monthly-stats__modal-content { display: grid; gap: var(--space-4); min-width: 0; }
+.sales-monthly-stats__modal-header { display: grid; gap: var(--space-1); padding-bottom: var(--space-3); border-bottom: 1px solid var(--color-border-default); }
+.sales-monthly-stats__modal-title-row { display: flex; align-items: center; gap: var(--space-2); }
+.sales-monthly-stats__modal-title-row h2 { margin: 0; font-size: var(--font-size-xl); font-weight: var(--font-weight-semibold); color: var(--color-text-primary); }
+.sales-monthly-stats__modal-desc { margin: 0; color: var(--color-text-secondary); font-size: var(--font-size-sm); line-height: var(--line-height-relaxed); }
+
+.sales-monthly-stats__modal-form { display: grid; gap: var(--space-4); }
+.sales-monthly-stats__file-section { display: grid; gap: var(--space-2); }
+.sales-monthly-stats__file-card { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); background: var(--color-bg-subtle); border: 1px dashed var(--color-border-default); border-radius: var(--radius-md); flex-wrap: wrap; }
+.sales-monthly-stats__file-info { display: inline-flex; align-items: baseline; gap: var(--space-2); font-size: var(--font-size-sm); }
+.sales-monthly-stats__file-size { color: var(--color-text-secondary); font-size: var(--font-size-xs); }
+.sales-monthly-stats__file-hint { color: var(--color-text-muted); font-size: var(--font-size-xs); }
+
+/* 原生文件输入框绝对隐藏（无障碍友好） */
+.sales-monthly-stats__file-input { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
 .sales-monthly-stats__modal-footer { display: flex; justify-content: flex-end; gap: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--color-border-default); }
-.sales-monthly-stats__preview-section { display: grid; gap: var(--space-4); max-height: 55vh; overflow-y: auto; padding-right: var(--space-1); }
+.sales-monthly-stats__preview-section { display: grid; gap: var(--space-4); max-height: 50vh; overflow-y: auto; padding-right: var(--space-1); }
 
 @media (max-width: 960px) {
   .sales-monthly-stats__toolbar,
   .sales-monthly-stats__overview-bar,
-  .sales-monthly-stats__modal-form,
   .sales-monthly-stats__calc-row,
   .sales-monthly-stats__fee-row { grid-template-columns: minmax(0, 1fr); }
 }

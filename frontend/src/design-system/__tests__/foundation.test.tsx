@@ -662,11 +662,11 @@ describe('design-system foundation', () => {
     expect(lightTokenRule).toContain('--color-nav-current-bg: #1A4265');
     expect(lightTokenRule).toContain('--color-option-current-bg: #EAF2F8');
     expect(lightTokenRule).toContain('--radius-xs: 4px');
-    expect(lightTokenRule).toContain('--radius-sm: 12px');
-    expect(lightTokenRule).toContain('--radius-md: 14px');
-    expect(lightTokenRule).toContain('--radius-lg: 16px');
-    expect(lightTokenRule).toContain('--radius-xl: 20px');
-    expect(lightTokenRule).toContain('--shadow-card: 0 10px 28px');
+    expect(lightTokenRule).toContain('--radius-sm: 6px');
+    expect(lightTokenRule).toContain('--radius-md: 8px');
+    expect(lightTokenRule).toContain('--radius-lg: 10px');
+    expect(lightTokenRule).toContain('--radius-xl: 12px');
+    expect(lightTokenRule).toContain('--shadow-card: 0 1px 3px');
     expect(darkTokenRule).toContain('--color-nav-current-rail: #F2C94C');
     expect(darkTokenRule).toContain('--color-segmented-current-bg: #172E4D');
     expect(cssRule('.ds-app-shell')).toContain('background: var(--color-workspace-bg)');
@@ -802,7 +802,7 @@ describe('design-system foundation', () => {
     expect(compactHeaderStyles).toContain('.ds-page-header__main');
     expect(compactHeaderStyles).toContain('flex-direction: column');
     expect(compactHeaderStyles).toContain('.ds-page-header__actions > *');
-    expect(compactHeaderStyles).toContain('flex: 1 1 100%');
+    expect(compactHeaderStyles).toContain('flex: 0 0 auto');
   });
 
   it('keeps single-line form controls and aligned form-row companions on one height contract', () => {

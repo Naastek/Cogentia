@@ -4621,17 +4621,13 @@ button.ds-status-badge:focus-visible:not(:disabled) {
 
   .ds-page-header__actions {
     flex-wrap: wrap;
-    align-items: stretch;
-    width: 100%;
+    align-items: center;
+    gap: var(--space-2);
   }
 
   .ds-page-header__actions > * {
-    flex: 1 1 100%;
+    flex: 0 0 auto;
     min-width: 0;
-  }
-
-  .ds-page-header__actions .ds-button {
-    justify-content: center;
   }
 }
 
@@ -4658,16 +4654,13 @@ button.ds-status-badge:focus-visible:not(:disabled) {
 
   .ds-page-header__actions {
     flex-wrap: wrap;
-    align-items: stretch;
+    align-items: center;
+    gap: var(--space-2);
   }
 
   .ds-page-header__actions > * {
-    flex: 1 1 100%;
+    flex: 0 0 auto;
     min-width: 0;
-  }
-
-  .ds-page-header__actions .ds-button {
-    justify-content: center;
   }
 }
 

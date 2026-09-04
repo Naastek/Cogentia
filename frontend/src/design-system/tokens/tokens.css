@@ -183,22 +183,22 @@
 
   --radius-none: 0px;
   --radius-xs: 4px;
-  --radius-sm: 12px;
-  --radius-md: 14px;
-  --radius-lg: 16px;
-  --radius-xl: 20px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
   --radius-pill: 999px;
 
   --shadow-none: none;
-  --shadow-xs: 0 1px 3px rgba(48, 35, 28, 0.05);
-  --shadow-sm: 0 8px 22px rgba(48, 35, 28, 0.07), 0 2px 6px rgba(48, 35, 28, 0.04);
-  --shadow-md: 0 14px 36px rgba(48, 35, 28, 0.10), 0 3px 10px rgba(48, 35, 28, 0.05);
-  --shadow-lg: 0 24px 64px rgba(48, 35, 28, 0.15), 0 6px 18px rgba(48, 35, 28, 0.07);
-  --shadow-card: 0 10px 28px rgba(48, 35, 28, 0.07), 0 2px 8px rgba(48, 35, 28, 0.04);
-  --shadow-card-hover: 0 16px 38px rgba(48, 35, 28, 0.10), 0 4px 12px rgba(48, 35, 28, 0.05);
-  --shadow-sidebar: 0 18px 42px rgba(15, 23, 32, 0.18);
-  --shadow-nav-current: 0 8px 20px rgba(4, 10, 16, 0.20);
-  --shadow-focus: 0 0 0 3px rgba(200, 37, 28, 0.24);
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
+  --shadow-md: 0 4px 6px -1px rgba(15, 23, 42, 0.06), 0 2px 4px -2px rgba(15, 23, 42, 0.03);
+  --shadow-lg: 0 10px 15px -3px rgba(15, 23, 42, 0.07), 0 4px 6px -4px rgba(15, 23, 42, 0.03);
+  --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.04);
+  --shadow-card-hover: 0 4px 6px -1px rgba(15, 23, 42, 0.06);
+  --shadow-sidebar: 0 4px 12px rgba(0, 0, 0, 0.12);
+  --shadow-nav-current: 0 2px 4px rgba(0, 0, 0, 0.15);
+  --shadow-focus: 0 0 0 3px rgba(37, 99, 235, 0.24);
 
   --table-density-comfortable-row-height: 44px;
   --table-density-comfortable-cell-padding-y: 10px;
