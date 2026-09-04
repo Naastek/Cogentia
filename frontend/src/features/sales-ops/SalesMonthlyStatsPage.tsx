@@ -13,7 +13,8 @@ import {
   OperationNotification,
   PageHeader,
   SectionHeader,
-  SegmentedControl
+  SegmentedControl,
+  notification
 } from '@ds';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import {
@@ -30,7 +31,7 @@ import { usePermission } from '@lib/permission';
 import { SalesMonthlyStatsSheetOrder } from './SalesMonthlyStatsSheets';
 import { SalesMonthlyStatsImportModal } from './SalesMonthlyStatsImportModal';
 import { FeeAttachmentUploader } from './FeeAttachmentUploader';
-import { exportMonthOverviewXlsx, exportPersonMonthlyStatsXlsx } from './salesMonthlyStatsExport';
+import { downloadPersonMonthlyStatsFile, exportMonthOverviewXlsx } from './salesMonthlyStatsExport';
 import './SalesMonthlyStatsPage.css';
 
 function currentMonth() {
@@ -115,10 +116,15 @@ function PersonCard({
   async function handleExport() {
     setExporting(true);
     try {
-      await exportPersonMonthlyStatsXlsx(person, person.settlementMonth);
+      const result = await downloadPersonMonthlyStatsFile(person, person.settlementMonth);
+      if (result.sourceRetained) {
+        notification.success(`已成功下载原始上传附件「${result.filename}」`);
+      } else {
+        notification.info(`该记录未归档原始上传文件（历史导入数据），已为您导出销售明细表格。`);
+      }
     } catch (err) {
-      console.error('导出 XLSX 失败:', err);
-      onError('导出表格失败，请重试。');
+      console.error('下载 XLSX 失败:', err);
+      onError('下载文件失败，请重试。');
     } finally {
       setExporting(false);
     }
@@ -135,13 +141,14 @@ function PersonCard({
         </div>
         <div className="sales-monthly-stats__person-actions">
           <Button
+            aria-label={person.hasRawFile ? `下载 ${person.salespersonName} 的源 XLSX 附件` : `下载 ${person.salespersonName} 的明细 XLSX`}
             loading={exporting}
-            loadingLabel="正在生成"
+            loadingLabel="正在下载"
             onClick={() => void handleExport()}
             variant="secondary"
           >
             <Download aria-hidden size={14} style={{ marginRight: 6 }} />
-            <span>下载 XLSX 表格</span>
+            <span>{person.hasRawFile ? '下载源 XLSX 附件' : '下载明细 XLSX'}</span>
           </Button>
           <Button onClick={onToggle} variant="ghost">
             {expanded ? '收起明细' : `查看明细 (${person.sheets.length})`}

@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NotificationProvider, resetNotificationsForTests } from '@ds';
 import { clearApiGetCache, configureApiClient } from '../../api/client';
 import { setRuntimePermissions } from '../../lib/permission';
@@ -7,6 +7,9 @@ import { SalesMonthlyStatsImportPage } from './SalesMonthlyStatsImportPage';
 import { SalesMonthlyStatsPage } from './SalesMonthlyStatsPage';
 
 const originalFetch = globalThis.fetch;
+const originalCreateObjectURL = window.URL.createObjectURL;
+const originalRevokeObjectURL = window.URL.revokeObjectURL;
+const originalAnchorClick = HTMLAnchorElement.prototype.click;
 
 function response(data: unknown, status = 200) {
   return new Response(JSON.stringify({ data }), { status, headers: { 'Content-Type': 'application/json' } });
@@ -34,6 +37,7 @@ const overview = {
     totalQuantity: '2248',
     feeNetAmount: '-107990.2',
     commissionAmount: '196866.4441',
+    hasRawFile: true,
     sheets: [
       { sheetName: '鹰嘴豆奶', lastRowNo: 3, quantity: '1500', amount: '106709.4063' },
       { sheetName: '鹰嘴豆奶试喝', lastRowNo: 3, quantity: '748', amount: '58305.8078' }
@@ -66,10 +70,16 @@ describe('SalesMonthlyStatsPage', () => {
     configureApiClient({ baseUrl: 'http://127.0.0.1:8787/api' });
     setRuntimePermissions(['salesMonthlyStats.view', 'salesMonthlyStats.manage']);
     window.history.pushState({}, '', '/sales/monthly-stats?month=2026-07');
+    window.URL.createObjectURL = vi.fn(() => 'blob:mock-blob-url');
+    window.URL.revokeObjectURL = vi.fn();
+    HTMLAnchorElement.prototype.click = vi.fn();
   });
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
+    window.URL.createObjectURL = originalCreateObjectURL;
+    window.URL.revokeObjectURL = originalRevokeObjectURL;
+    HTMLAnchorElement.prototype.click = originalAnchorClick;
     setRuntimePermissions([]);
     resetNotificationsForTests();
     clearApiGetCache();
@@ -180,9 +190,12 @@ describe('SalesMonthlyStatsPage', () => {
   });
 
   it('provides single person and monthly overview XLSX download buttons and fee attachment uploader', async () => {
+    const fetchedUrls: string[] = [];
     globalThis.fetch = (async (input) => {
       const url = String(input);
+      fetchedUrls.push(url);
       if (url.includes('/sales-monthly-stats?settlementMonth=2026-07')) return response(overview);
+      if (url.includes('/source-file')) return new Response(new Blob(['fake-excel']), { status: 200 });
       throw new Error(`Unexpected request: ${url}`);
     }) as typeof fetch;
 
@@ -192,8 +205,15 @@ describe('SalesMonthlyStatsPage', () => {
     // 顶部全月汇总导出按钮存在
     expect(screen.getByRole('button', { name: '导出全月汇总 (XLSX)' })).toBeInTheDocument();
 
-    // 单人卡片有下载 XLSX 按钮
-    expect(screen.getByRole('button', { name: '下载 XLSX 表格' })).toBeInTheDocument();
+    // 具备源文件的单人卡片显示下载源 XLSX 附件按钮
+    const downloadBtn = screen.getByRole('button', { name: /下载.*源 XLSX 附件/ });
+    expect(downloadBtn).toBeInTheDocument();
+
+    // 点击下载触发 source-file 请求
+    await act(async () => {
+      fireEvent.click(downloadBtn);
+    });
+    expect(fetchedUrls.some((u) => u.includes('/source-file'))).toBe(true);
 
     // 展开明细查看费用图片凭证控件
     await act(async () => {

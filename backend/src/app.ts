@@ -28,6 +28,7 @@ import {
     confirmSalesMonthlyStatsPreview,
     deleteSalesMonthlyStatsPerson,
     getSalesMonthlyStatsOverview,
+    getSalesMonthlyStatsPersonSourceFile,
     listSalesMonthlyStatsSalespeople,
     previewSalesMonthlyStatsImport,
     replaceSalesMonthlyStatsFees
@@ -5205,6 +5206,23 @@ export async function createApp(options: CreateAppOptions = {}) {
             sendData(response, await deleteSalesMonthlyStatsPerson(database, request.params.personId, { id: operator.id, name: operatorName(response) }));
         } catch (error) {
             if (sendSettlementMonthLockedError(response, error)) return;
+            if (!sendWorkflowError(response, error)) throw error;
+        }
+    });
+    app.get('/api/sales-monthly-stats/people/:personId/source-file', requirePermission('salesMonthlyStats.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        try {
+            const file = await getSalesMonthlyStatsPersonSourceFile(database, request.params.personId);
+            if (!file) {
+                sendError(response, 404, 'SOURCE_FILE_NOT_RETAINED', '该月度统计记录未保留原始上传附件，请使用导出表格功能。');
+                return;
+            }
+            const encodedFilename = encodeURIComponent(file.sourceFilename);
+            response.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+            response.setHeader('Content-Disposition', `attachment; filename="${encodedFilename}"; filename*=UTF-8''${encodedFilename}`);
+            response.send(file.buffer);
+        } catch (error) {
             if (!sendWorkflowError(response, error)) throw error;
         }
     });

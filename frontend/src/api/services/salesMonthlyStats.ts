@@ -1,4 +1,4 @@
-import { apiDelete, apiGet, apiPost, apiPostBinary, apiPut } from '../client';
+import { apiDelete, apiGet, apiGetBlob, apiPost, apiPostBinary, apiPut } from '../client';
 import type { ApiResponse } from '../types';
 
 export interface SalesMonthlyStatsSheet extends Record<string, unknown> {
@@ -34,6 +34,7 @@ export interface SalesMonthlyStatsPerson extends Record<string, unknown> {
   totalQuantity: string;
   feeNetAmount: string;
   commissionAmount: string;
+  hasRawFile?: boolean;
   sheets: SalesMonthlyStatsSheet[];
   fees: SalesMonthlyStatsFee[];
   settlementBlock: string;
@@ -119,3 +120,8 @@ export function saveSalesMonthlyStatsFees(personId: string, fees: SalesMonthlySt
 export function deleteSalesMonthlyStatsPerson(personId: string): Promise<ApiResponse<SalesMonthlyStatsOverview>> {
   return apiDelete(`/sales-monthly-stats/people/${encodeURIComponent(personId)}`);
 }
+
+export function fetchSalesMonthlyStatsPersonSourceFile(personId: string): Promise<Blob> {
+  return apiGetBlob(`/sales-monthly-stats/people/${encodeURIComponent(personId)}/source-file`);
+}
+

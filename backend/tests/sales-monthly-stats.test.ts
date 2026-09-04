@@ -361,4 +361,56 @@ describe('销售月度统计中心', () => {
     expect(retrievedPerson.fees[0].attachments).toHaveLength(1);
     expect(retrievedPerson.fees[0].attachments[0].name).toBe('凭证截图.png');
   });
+
+  it('saves and downloads source raw workbook file with hasRawFile indicator and fallback error', async () => {
+    const app = await appForTest();
+    const database = app.locals.stagingDatabase as StagingDatabase;
+    const admin = await token(app, 'junyu', 'Admin123321');
+    const workbookContent = salesWorkbook([{ name: '原始Sheet', quantity: '50', amount: '2500' }]);
+
+    const preview = await request(app)
+      .post('/api/sales-monthly-stats/previews?settlementMonth=2026-10&salespersonUserId=U-SALES-01&sourceFilename=origin-sales.xlsx')
+      .set('Authorization', `Bearer ${admin}`)
+      .set('Content-Type', 'application/octet-stream')
+      .send(workbookContent)
+      .expect(201);
+
+    const confirmed = await request(app)
+      .post(`/api/sales-monthly-stats/previews/${preview.body.data.id}/confirm`)
+      .set('Authorization', `Bearer ${admin}`)
+      .send({})
+      .expect(200);
+
+    const person = confirmed.body.data.people[0];
+    expect(person.hasRawFile).toBe(true);
+
+    const downloadRes = await request(app)
+      .get(`/api/sales-monthly-stats/people/${person.id}/source-file`)
+      .set('Authorization', `Bearer ${admin}`)
+      .buffer(true)
+      .parse((response, callback) => {
+        const chunks: Buffer[] = [];
+        response.on('data', (chunk: Buffer) => chunks.push(chunk));
+        response.on('end', () => callback(null, Buffer.concat(chunks)));
+      })
+      .expect(200);
+
+    expect(downloadRes.headers['content-type']).toContain('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    expect(downloadRes.headers['content-disposition']).toContain('origin-sales.xlsx');
+    expect(Buffer.isBuffer(downloadRes.body)).toBe(true);
+    expect(downloadRes.body.length).toBeGreaterThan(0);
+
+    // Test a person without raw_file returns 404
+    await database.query(
+      `INSERT INTO sales_monthly_stat_people (id, settlement_month, salesperson_user_id, salesperson_name, source_filename, gross_amount, fee_net_amount, commission_amount, raw_file)
+       VALUES ('SMSPN-NO-FILE', '2026-10', 'U-MKT-01', '无文件人员', 'old.xlsx', 100, 0, 100, NULL)`
+    );
+
+    const noFileRes = await request(app)
+      .get('/api/sales-monthly-stats/people/SMSPN-NO-FILE/source-file')
+      .set('Authorization', `Bearer ${admin}`)
+      .expect(404);
+
+    expect(noFileRes.body.error.code).toBe('SOURCE_FILE_NOT_RETAINED');
+  });
 });

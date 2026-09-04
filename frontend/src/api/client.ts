@@ -467,3 +467,19 @@ export async function apiDelete<TResponse>(path: string): Promise<ApiResponse<TR
   refreshCacheAfterWrite(path);
   return payload;
 }
+
+export async function apiGetBlob(path: string): Promise<Blob> {
+  const requestToken = getStoredAuthToken();
+  const response = await fetch(joinUrl(apiClientConfig.baseUrl, path), {
+    method: 'GET',
+    headers: requestHeadersForToken(requestToken, { Accept: '*/*' })
+  });
+  await recordApiResponse(response, requestToken, path);
+
+  if (!response.ok) {
+    await throwApiError(response, requestToken);
+  }
+
+  return await response.blob();
+}
+

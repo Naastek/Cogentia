@@ -63,6 +63,7 @@ export interface SalesMonthlyStatsPerson {
   totalQuantity: string;
   feeNetAmount: string;
   commissionAmount: string;
+  hasRawFile: boolean;
   sheets: SalesMonthlyStatsSheet[];
   fees: SalesMonthlyStatsFee[];
   settlementBlock: string;
@@ -404,9 +405,11 @@ async function loadPersonGraph(db: StagingDatabase, settlementMonth: string) {
     gross_amount: string;
     fee_net_amount: string;
     commission_amount: string;
+    has_raw_file?: boolean;
   }>(
     `SELECT id, settlement_month, salesperson_user_id, salesperson_name, source_filename,
-            gross_amount::text AS gross_amount, fee_net_amount::text AS fee_net_amount, commission_amount::text AS commission_amount
+            gross_amount::text AS gross_amount, fee_net_amount::text AS fee_net_amount, commission_amount::text AS commission_amount,
+            (raw_file IS NOT NULL) AS has_raw_file
      FROM sales_monthly_stat_people
      WHERE settlement_month = $1
      ORDER BY created_at, salesperson_name, id`,
@@ -481,6 +484,7 @@ async function loadPersonGraph(db: StagingDatabase, settlementMonth: string) {
       totalQuantity: formatMicros(totalQuantityMicros),
       feeNetAmount: amountFromDb(person.fee_net_amount),
       commissionAmount: amountFromDb(person.commission_amount),
+      hasRawFile: Boolean(person.has_raw_file),
       sheets: personSheets,
       fees: personFees,
       settlementBlock: ''
@@ -571,8 +575,8 @@ export async function previewSalesMonthlyStatsImport(
     await db.query(
       `INSERT INTO sales_monthly_stat_previews (
          id, settlement_month, salesperson_user_id, salesperson_name, source_filename,
-         fingerprint, sheets_json, skipped_sheets_json, gross_amount, status, created_by
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'previewed', $10)`,
+         fingerprint, sheets_json, skipped_sheets_json, gross_amount, status, raw_file, created_by
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'previewed', $10, $11)`,
       [
         previewId,
         settlementMonth,
@@ -583,6 +587,7 @@ export async function previewSalesMonthlyStatsImport(
         json(parsed.sheets),
         json(parsed.skippedSheets),
         parsed.grossAmount,
+        Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer),
         operator.name
       ]
     );
@@ -641,9 +646,10 @@ export async function confirmSalesMonthlyStatsPreview(
       skipped_sheets_json: unknown;
       gross_amount: string;
       status: string;
+      raw_file: Buffer | null;
     }>(
       `SELECT id, settlement_month, salesperson_user_id, salesperson_name, source_filename, fingerprint,
-              sheets_json, skipped_sheets_json, gross_amount::text AS gross_amount, status
+              sheets_json, skipped_sheets_json, gross_amount::text AS gross_amount, status, raw_file
        FROM sales_monthly_stat_previews
        WHERE id = $1
        FOR UPDATE`,
@@ -677,16 +683,16 @@ export async function confirmSalesMonthlyStatsPreview(
       await db.query(
         `UPDATE sales_monthly_stat_people
          SET salesperson_name = $2, source_filename = $3, preview_id = $4, data_json = $5::jsonb,
-             updated_by = $6, updated_at = CURRENT_TIMESTAMP
+             raw_file = COALESCE($6, raw_file), updated_by = $7, updated_at = CURRENT_TIMESTAMP
          WHERE id = $1`,
-        [personId, preview.salesperson_name, preview.source_filename, preview.id, json(data), operator.name]
+        [personId, preview.salesperson_name, preview.source_filename, preview.id, json(data), preview.raw_file, operator.name]
       );
     } else {
       await db.query(
         `INSERT INTO sales_monthly_stat_people (
            id, settlement_month, salesperson_user_id, salesperson_name, source_filename,
-           gross_amount, fee_net_amount, commission_amount, preview_id, data_json, created_by, updated_by
-         ) VALUES ($1, $2, $3, $4, $5, $6, 0, $6, $7, $8::jsonb, $9, $9)`,
+           gross_amount, fee_net_amount, commission_amount, preview_id, data_json, raw_file, created_by, updated_by
+         ) VALUES ($1, $2, $3, $4, $5, $6, 0, $6, $7, $8::jsonb, $9, $10, $10)`,
         [
           personId,
           preview.settlement_month,
@@ -696,6 +702,7 @@ export async function confirmSalesMonthlyStatsPreview(
           preview.gross_amount,
           preview.id,
           json(data),
+          preview.raw_file,
           operator.name
         ]
       );
@@ -823,5 +830,29 @@ export async function deleteSalesMonthlyStatsPerson(
 
     return getSalesMonthlyStatsOverview(db, person.settlement_month);
   });
+}
+
+export async function getSalesMonthlyStatsPersonSourceFile(
+  db: StagingDatabase,
+  personIdInput: unknown
+): Promise<{ sourceFilename: string; buffer: Buffer } | null> {
+  const personId = text(personIdInput);
+  if (!personId) {
+    fail(400, 'SALES_MONTHLY_STATS_PERSON_NOT_FOUND', '请指定销售人员。');
+  }
+  const row = (await db.query<{ source_filename: string; raw_file: Buffer | null }>(
+    `SELECT source_filename, raw_file FROM sales_monthly_stat_people WHERE id = $1`,
+    [personId]
+  )).rows[0];
+  if (!row) {
+    fail(404, 'SALES_MONTHLY_STATS_PERSON_NOT_FOUND', '未找到对应的销售统计人员记录。');
+  }
+  if (!row.raw_file || row.raw_file.length === 0) {
+    return null;
+  }
+  return {
+    sourceFilename: row.source_filename || '销量附件.xlsx',
+    buffer: row.raw_file
+  };
 }
 

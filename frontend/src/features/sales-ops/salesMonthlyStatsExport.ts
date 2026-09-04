@@ -1,5 +1,9 @@
 import writeExcelFile from 'write-excel-file/browser';
-import type { SalesMonthlyStatsOverview, SalesMonthlyStatsPerson } from '../../api/services/salesMonthlyStats';
+import {
+  fetchSalesMonthlyStatsPersonSourceFile,
+  type SalesMonthlyStatsOverview,
+  type SalesMonthlyStatsPerson
+} from '../../api/services/salesMonthlyStats';
 
 type CellValue = string | number | null;
 
@@ -136,3 +140,33 @@ export async function exportMonthOverviewXlsx(overview: SalesMonthlyStatsOvervie
     ]
   }).toFile(filename);
 }
+
+function triggerBlobDownload(blob: Blob, filename: string) {
+  if (typeof window === 'undefined' || typeof window.URL?.createObjectURL !== 'function') {
+    return;
+  }
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  URL.revokeObjectURL(url);
+}
+
+export async function downloadPersonMonthlyStatsFile(
+  person: SalesMonthlyStatsPerson,
+  settlementMonth: string
+): Promise<{ sourceRetained: boolean; filename: string }> {
+  try {
+    const blob = await fetchSalesMonthlyStatsPersonSourceFile(person.id);
+    const filename = person.sourceFilename || `${person.salespersonName}_${settlementMonth}_销量附件.xlsx`;
+    triggerBlobDownload(blob, filename);
+    return { sourceRetained: true, filename };
+  } catch {
+    await exportPersonMonthlyStatsXlsx(person, settlementMonth);
+    return { sourceRetained: false, filename: `${settlementMonth}_${person.salespersonName}_销售明细.xlsx` };
+  }
+}
+

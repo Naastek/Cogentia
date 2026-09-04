@@ -1619,6 +1619,8 @@ async function ensureAdditiveSchema(db: PostgresExecutor) {
   await db.query('CREATE INDEX IF NOT EXISTS idx_sales_monthly_stat_sheets_person ON sales_monthly_stat_sheets (person_id, sort_order)');
   await db.query('CREATE INDEX IF NOT EXISTS idx_sales_monthly_stat_fees_person ON sales_monthly_stat_fees (person_id, sort_order)');
   await db.query("ALTER TABLE sales_monthly_stat_fees ADD COLUMN IF NOT EXISTS attachments_json TEXT DEFAULT '[]'");
+  await db.query('ALTER TABLE sales_monthly_stat_previews ADD COLUMN IF NOT EXISTS raw_file BYTEA');
+  await db.query('ALTER TABLE sales_monthly_stat_people ADD COLUMN IF NOT EXISTS raw_file BYTEA');
   await db.query('CREATE INDEX IF NOT EXISTS idx_sales_monthly_stat_previews_month_user ON sales_monthly_stat_previews (settlement_month, salesperson_user_id, created_at DESC)');
   await ensureExternalApiDataRevisionSchema(db);
 }
