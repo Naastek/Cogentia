@@ -170,7 +170,12 @@ describe('SystemAuditLogsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '产品列表 x 2' }));
     expect(await screen.findByText('创建货品')).toBeInTheDocument();
     expect(screen.getByText('货品 P-1')).toBeInTheDocument();
+    expect(document.querySelector('.audit-page__payload')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '查看记录详情' }));
     expect(document.querySelector('.audit-page__payload')).toHaveClass('ds-scrollarea');
+    expect(document.querySelector('.audit-page__payload')).toHaveTextContent('productId');
+    fireEvent.click(screen.getByRole('button', { name: '查看记录详情' }));
+    expect(document.querySelector('.audit-page__payload')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: '操作明细' }));
     await waitFor(() => expect(screen.getByText('编辑货品')).toBeInTheDocument());

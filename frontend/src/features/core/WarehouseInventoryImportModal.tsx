@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileUp, PencilLine, Plus } from 'lucide-react';
-import {
+import { Input,
   Button,
   Checkbox,
   DataTable,
@@ -492,8 +492,8 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
       >
         {goodsEditor ? (
           <div className="warehouse-inventory-import__goods-editor">
-            <label><span>货品编号</span><input className="ds-input" disabled value={goodsEditor.goodsCode} /></label>
-            <label><span>货品名称</span><input aria-label="Cogentia 货品名称" autoFocus className="ds-input" onChange={(event) => setGoodsEditor((current) => current ? { ...current, goodsName: event.target.value } : current)} value={goodsEditor.goodsName} /></label>
+            <label><span>货品编号</span><Input disabled value={goodsEditor.goodsCode} /></label>
+            <label><span>货品名称</span><Input aria-label="Cogentia 货品名称" autoFocus  onChange={(event) => setGoodsEditor((current) => current ? { ...current, goodsName: event.target.value } : current)} value={goodsEditor.goodsName} /></label>
             <div className="warehouse-inventory-import__goods-editor-actions">
               <Button disabled={goodsSaving} onClick={() => setGoodsEditor(null)} variant="secondary">取消</Button>
               <Button loading={goodsSaving} loadingLabel="正在保存" onClick={() => void saveGoodsEditor()} variant="primary">{goodsEditor.mode === 'create' ? '创建并匹配' : '保存名称'}</Button>

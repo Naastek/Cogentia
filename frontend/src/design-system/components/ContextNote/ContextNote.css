@@ -1,0 +1,23 @@
+.ds-context-note {
+  min-width: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+  overflow-wrap: anywhere;
+}
+
+.ds-context-note__title {
+  margin-inline-end: var(--space-3);
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-medium);
+}
+
+.ds-context-note__message {
+  display: inline;
+}
+
+.ds-context-note--caution {
+  border-inline-start: 2px solid var(--color-status-warning-border);
+  padding-inline-start: var(--space-3);
+  color: var(--color-text-primary);
+}

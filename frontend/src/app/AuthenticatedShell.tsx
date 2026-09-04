@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Button } from '@ds';
 import type { CurrentUserDto } from '../api/types';
 
 export interface AuthenticatedShellProps {
@@ -21,9 +22,9 @@ export function AuthenticatedShell({ children, dialogs, onExitImpersonation, use
             <strong>{simulationLabel}</strong>
             <span>以 {user.name} 视角查看，所有写入操作已禁用。</span>
           </div>
-          <button className="ds-button ds-button--ghost" onClick={onExitImpersonation} type="button">
+          <Button onClick={onExitImpersonation} variant="ghost">
             {exitSimulationLabel}
-          </button>
+          </Button>
         </div>
       ) : null}
       {children}

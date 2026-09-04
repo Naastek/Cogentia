@@ -481,7 +481,10 @@ describe('ProductListPage price display modes', () => {
       firstListResponse.resolve(jsonResponse({ error: { code: 'PRODUCTS_DOWN', message: '产品资料暂时不可用。' } }, 503));
     });
 
-    expect(await screen.findByText('PRODUCT_LIST_API_ERROR')).toBeInTheDocument();
+    expect(await screen.findByText('产品资料加载失败，请稍后重试。')).toBeInTheDocument();
+    expect(screen.queryByText('PRODUCT_LIST_API_ERROR')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '查看错误编号' }));
+    expect(screen.getByText('PRODUCT_LIST_API_ERROR')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '新增产品' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
@@ -494,14 +497,14 @@ describe('ProductListPage price display modes', () => {
 
     expect(await screen.findByText('价格口径测试产品')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '新增产品' })).toBeInTheDocument();
-    expect(screen.queryByText('PRODUCT_LIST_API_ERROR')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '查看错误编号' })).not.toBeInTheDocument();
   });
 
   it('defaults the product list to online pricing and switches to offline pricing', async () => {
     render(<ProductListPage />);
 
     expect(await screen.findByRole('heading', { name: '产品中心' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '线上版' })).toHaveAttribute('aria-pressed', 'true');
+    expect(await screen.findByRole('button', { name: '线上版' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('columnheader', { name: /^线上测算成本/ })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: /^线上建议零售价/ })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: /^预计成交价/ })).toBeInTheDocument();
@@ -1527,6 +1530,28 @@ describe('ProductListPage price display modes', () => {
     expect(state.requests.some((request) => request.url.endsWith(`/products/${product.productId}/cost-versions`))).toBe(false);
     expect(state.requests.some((request) => request.url.endsWith(`/products/${product.productId}/price-versions`))).toBe(false);
     expect(state.requests.some((request) => request.url.includes(`/sales-units?productId=${product.productId}`))).toBe(false);
+  });
+
+  it('keeps internal product and version identifiers in the closed traceability disclosure', async () => {
+    window.history.pushState({}, '', `/products/${product.productId}`);
+    setRuntimePermissions(['product.view', 'cost.field.view', 'price.field.view']);
+    installProductFetch();
+
+    render(<ProductDetailPage productId={product.productId} />);
+
+    expect(await screen.findByRole('heading', { name: '价格口径测试产品' })).toBeInTheDocument();
+    expect(screen.queryByText(product.productId)).not.toBeInTheDocument();
+    const traceability = screen.getByRole('button', { name: '追溯信息' });
+    fireEvent.click(traceability);
+    expect(screen.getByText(product.productId)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: /测算成本/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'C1' }));
+    const versionDrawer = await screen.findByRole('dialog', { name: '成本版本 C1' });
+    expect(within(versionDrawer).getByText(product.productCode)).toBeInTheDocument();
+    expect(within(versionDrawer).queryByText(costVersion.id)).not.toBeInTheDocument();
+    fireEvent.click(within(versionDrawer).getByRole('button', { name: '追溯信息' }));
+    expect(within(versionDrawer).getByText(costVersion.id)).toBeInTheDocument();
   });
 
   it('shows a real empty state when inventory permission exists but the backend has no rows', async () => {

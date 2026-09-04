@@ -130,6 +130,15 @@ describe('AiInsightsPanel', () => {
     await waitFor(() => expect(analysisMock).toHaveBeenCalledTimes(2));
   });
 
+  it('uses a restrained secondary launcher without a decorative gradient', () => {
+    const css = readFileSync(`${process.cwd()}/src/business-components/AiInsightsPanel/styles.css`, 'utf8');
+    const trigger = css.match(/\.ai-insights-fab__trigger\s*\{([^}]+)\}/)?.[1] ?? '';
+    expect(trigger).toContain('background: var(--color-surface-card)');
+    expect(trigger).toContain('min-height: var(--control-touch-height)');
+    expect(trigger).toContain('border-radius: var(--radius-md)');
+    expect(css).not.toContain('linear-gradient');
+  });
+
   it('portals the launcher out of clipped page content and keeps prompts in the dialog layer', async () => {
     statusMock.mockResolvedValue({ data: { enabled: true, model: 'analysis-model' } });
     analysisMock.mockResolvedValue({ data: overview });

@@ -11,6 +11,13 @@ type FetchCall = { method: string; url: string; body?: unknown };
 async function expectFloatingNotification(text: string) {
   await waitFor(() => expect(getNotifications().some((notice) => String(notice.message).includes(text))).toBe(true));
 }
+
+async function expectLoadFailureWithCode() {
+  expect(await screen.findByText('导入加载失败，请稍后重试。')).toBeInTheDocument();
+  expect(screen.queryByText('OUTBOUND_BATCH_LOAD_FAILED')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '查看错误编号' }));
+  expect(screen.getByText('OUTBOUND_BATCH_LOAD_FAILED')).toBeInTheDocument();
+}
 type FetchOptions = {
   batch?: Record<string, unknown>;
   batchStatus?: number;
@@ -174,8 +181,7 @@ describe('OutboundImportConflictPage', () => {
 
     render(<OutboundImportConflictPage />);
 
-    expect(await screen.findByText('找不到这次导入')).toBeInTheDocument();
-    expect(screen.getByText('找不到这次导入。')).toBeInTheDocument();
+    await expectLoadFailureWithCode();
   });
 
   it('renders confirmed batches as read-only and hides write actions', async () => {
@@ -436,7 +442,8 @@ describe('OutboundImportConflictPage', () => {
     fireEvent.change((await screen.findByRole('dialog', { name: '新建店铺档案' })).querySelector('input[aria-label="店铺编码"]')!, { target: { value: 'SHOP-RJ' } });
     fireEvent.click(await screen.findByRole('button', { name: '创建店铺' }));
 
-    await expectFloatingNotification('店铺类别必须是自营或渠道。');
+    await expectFloatingNotification('冲突处理失败，请稍后重试。');
+    expect(screen.queryByText('店铺类别必须是自营或渠道。')).not.toBeInTheDocument();
     expect(screen.queryByText('待重新检查')).not.toBeInTheDocument();
     expect(calls.some((call) => call.url.endsWith('/platform-shops') && call.method === 'POST')).toBe(true);
   });
@@ -574,7 +581,7 @@ describe('OutboundImportConflictPage', () => {
     window.history.pushState({}, '', '/sales/volume/import/conflicts?batchId=OBI-B');
     view.rerender(<OutboundImportConflictPage />);
     expect(screen.queryByRole('dialog', { name: '确认绑定现有货品' })).not.toBeInTheDocument();
-    expect(await screen.findByText('找不到这次导入')).toBeInTheDocument();
+    await expectLoadFailureWithCode();
     expect(calls.some((call) => call.url.endsWith('/sales-units/warehouse-codes/confirm'))).toBe(false);
   });
 
@@ -607,7 +614,7 @@ describe('OutboundImportConflictPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: '建立或绑定货品 HSJMD' }));
     await screen.findByRole('dialog', { name: '确认建立待校正货品' });
     fireEvent.click(screen.getByRole('button', { name: '确认新建' }));
-    await expectFloatingNotification('货品状态已变化');
+    await expectFloatingNotification('冲突处理失败，请稍后重试。');
     expect(calls.some((call) => call.url.endsWith('/sales-units/warehouse-codes/confirm'))).toBe(false);
   });
 
@@ -623,7 +630,7 @@ describe('OutboundImportConflictPage', () => {
     render(<OutboundImportConflictPage />);
     fireEvent.click(await screen.findByRole('button', { name: '建立或绑定货品 HSJMD' }));
     fireEvent.click(await screen.findByRole('button', { name: '确认绑定' }));
-    await expectFloatingNotification('货品状态已变化，请重新检查。');
+    await expectFloatingNotification('冲突处理失败，请稍后重试。');
     expect(screen.getByRole('button', { name: '建立或绑定货品 HSJMD' })).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: '确认绑定现有货品' })).not.toBeInTheDocument();
   });
@@ -652,7 +659,8 @@ describe('OutboundImportConflictPage', () => {
     await waitFor(() => expect(match).not.toBeDisabled());
     fireEvent.click(match);
     fireEvent.click(await screen.findByRole('button', { name: '确认匹配' }));
-    await expectFloatingNotification('来源店铺匹配已变化，请重试。');
+    await expectFloatingNotification('冲突处理失败，请稍后重试。');
+    expect(screen.queryByText('来源店铺匹配已变化，请重试。')).not.toBeInTheDocument();
     expect(screen.queryByText('待重新检查')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '匹配到现有店铺 润佳旗舰店' })).toBeInTheDocument();
     expect(calls.some((call) => call.url.endsWith('/sales-units/warehouse-codes/confirm'))).toBe(false);

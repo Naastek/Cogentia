@@ -14,13 +14,14 @@ import {
   ShieldAlert,
   ShieldCheck
 } from 'lucide-react';
-import {
+import { Input,
   AppShell,
   Button,
   DataTable,
   DetailDrawer,
   ErrorState,
   FeedbackNotice,
+  ContextNote,
   FormField,
   LoadingState,
   PageHeader,
@@ -1062,14 +1063,14 @@ export function PlatformConnectorsPage({
       width: 82,
       reorderable: false,
       render: (row) => (
-        <button
+        <Button
           aria-label={`查看${row.label}配置`}
-          className="ds-button ds-button--ghost"
+          variant="ghost"
           onClick={() => setSelectedPlatform(row)}
           type="button"
         >
           查看
-        </button>
+        </Button>
       )
     }
   ];
@@ -1117,17 +1118,17 @@ export function PlatformConnectorsPage({
         </section>
 
         {!canManage ? (
-          <FeedbackNotice title="只读访问" tone="warning">
+          <ContextNote title="只读访问">
             当前账号只有查看权限。创建连接需要“平台连接管理”权限，填写或替换密钥还需要“平台凭证管理”权限。
-          </FeedbackNotice>
+          </ContextNote>
         ) : !integrationWrites ? (
-          <FeedbackNotice title="当前环境为只读" tone="warning">
+          <ContextNote title="当前环境为只读">
             当前环境尚未开放平台连接写入。管理员启用安全凭证库后，才可创建连接或替换凭证。
-          </FeedbackNotice>
+          </ContextNote>
         ) : !canManageCredentials ? (
-          <FeedbackNotice title="凭证权限受限" tone="warning">
+          <ContextNote title="凭证权限受限">
             当前账号可以管理连接和授权步骤，但填写或替换密钥仍需“平台凭证管理”权限。
-          </FeedbackNotice>
+          </ContextNote>
         ) : null}
 
         {alerts.map((item) => (
@@ -1245,9 +1246,9 @@ export function PlatformConnectorsPage({
             </div>
           ) : null}
           <FormField error={formError ?? undefined} label="连接名称" required>
-            <input
+            <Input
               aria-label="连接名称"
-              className="ds-input"
+
               maxLength={80}
               onChange={(event) => setDisplayName(event.target.value)}
               placeholder="例如：阿里官方应用"
@@ -1319,21 +1320,21 @@ export function PlatformConnectorsPage({
                   </div>
                   <div className="platform-connectors__connector-actions">
                     <StatusBadge label={statusLabel(connector.status)} size="sm" status={statusTone(connector.status)} />
-                    <button
-                      className="ds-button ds-button--ghost"
+                    <Button
+                      variant="ghost"
                       onClick={() => void loadAuthorization(connector, 'steps')}
                       type="button"
                     >
                       {canManage ? '继续配置' : '查看配置'}
-                    </button>
-                    <button
-                      className="ds-button ds-button--ghost"
+                    </Button>
+                    <Button
+                      variant="ghost"
                       disabled={!canManageCredentials || !integrationWrites}
                       onClick={() => void loadAuthorization(connector, 'credentials')}
                       type="button"
                     >
                       凭证设置
-                    </button>
+                    </Button>
                   </div>
                 </div>
               ))
@@ -1551,18 +1552,18 @@ export function PlatformConnectorsPage({
                         <span className="platform-connectors__step-blocker"><Clock3 aria-hidden size={14} />{focusedSetupStep.blocker}</span>
                       ) : null}
                       <div className="platform-connectors__focused-step-actions">
-                        <button
-                          className="ds-button ds-button--ghost"
+                        <Button
+                          variant="ghost"
                           disabled={focusedStepIndex <= 0}
                           onClick={() => focusedStepIndex > 0 && changeSelectedSetupStep(authorization.steps[focusedStepIndex - 1].key)}
                           type="button"
-                        >上一步</button>
+                        >上一步</Button>
                         {focusedSetupStep.key === 'credentials_saved' && canManageCredentials ? (
-                          <button className="ds-button ds-button--ghost" disabled={!integrationWrites} onClick={openCredentialSettings} type="button">配置应用凭证</button>
+                          <Button variant="ghost" disabled={!integrationWrites} onClick={openCredentialSettings} type="button">配置应用凭证</Button>
                         ) : null}
                         {focusedSetupStep.completionMode === 'manual' && canManage && integrationWrites ? (
-                          <button
-                            className="ds-button ds-button--primary"
+                          <Button
+                            variant="primary"
                             disabled={authorizationSaving
                               || setupDraftSaveState === 'saving'
                               || setupDraftSaveState === 'error'
@@ -1570,14 +1571,14 @@ export function PlatformConnectorsPage({
                               || (!focusedRequiredItemsComplete && focusedSetupStep.status !== 'completed')}
                             onClick={() => void toggleManualStep(focusedSetupStep)}
                             type="button"
-                          >{focusedSetupStep.status === 'completed' ? '撤销人工确认' : '标记平台后台已完成'}</button>
+                          >{focusedSetupStep.status === 'completed' ? '撤销人工确认' : '标记平台后台已完成'}</Button>
                         ) : focusedSetupStep.completionMode === 'adapter' ? <span className="platform-connectors__step-note">需等 Cogentia 生成回调地址或完成真实验权后才可继续。</span> : null}
-                        <button
-                          className="ds-button ds-button--ghost"
+                        <Button
+                          variant="ghost"
                           disabled={focusedStepIndex >= authorization.steps.length - 1}
                           onClick={() => focusedStepIndex < authorization.steps.length - 1 && changeSelectedSetupStep(authorization.steps[focusedStepIndex + 1].key)}
                           type="button"
-                        >下一步</button>
+                        >下一步</Button>
                       </div>
                     </article>
                   </div>
@@ -1608,10 +1609,10 @@ export function PlatformConnectorsPage({
                       label={`${item.label}${item.required ? '' : '（选填）'}`}
                       required={item.required}
                     >
-                      <input
+                      <Input
                         aria-label={item.label}
                         autoComplete={item.secret ? 'new-password' : 'off'}
-                        className="ds-input"
+
                         maxLength={512}
                         onChange={(event) => setCredentialValues((current) => ({ ...current, [item.key]: event.target.value }))}
                         placeholder={authorization.credential.configured || authorization.credential.legacyConfigured
@@ -1657,8 +1658,8 @@ export function PlatformConnectorsPage({
                   <KeyRound size={20} />
                 </div>
                 {canManageCredentials ? (
-                  <button
-                    className="ds-button ds-button--primary platform-connectors__credential-entry"
+                  <Button
+                    className="platform-connectors__credential-entry" variant="primary"
                     disabled={!integrationWrites}
                     onClick={openCredentialSettings}
                     type="button"
@@ -1668,7 +1669,7 @@ export function PlatformConnectorsPage({
                       : authorization.credential.legacyConfigured
                         ? '替换旧版凭证'
                         : '打开凭证设置'}
-                  </button>
+                  </Button>
                 ) : (
                   <div className="platform-connectors__credential-restricted">
                     <KeyRound size={18} />

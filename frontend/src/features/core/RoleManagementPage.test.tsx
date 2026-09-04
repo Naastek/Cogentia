@@ -158,12 +158,12 @@ describe('RoleManagementPage workspace', () => {
 
   it('disables saving on load failure and recovers through retry', async () => {
     failLoad = true; renderPage();
-    expect(await screen.findByText('权限加载失败')).toBeInTheDocument();
+    expect(await screen.findByText('权限加载失败，请重试。')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '保存权限' })).toBeDisabled();
     failLoad = false;
     fireEvent.click(screen.getByRole('button', { name: /重试/ }));
     await ready();
-    expect(screen.queryByText('权限加载失败')).not.toBeInTheDocument();
+    expect(screen.queryByText('权限加载失败，请重试。')).not.toBeInTheDocument();
   });
 
   it('preserves a rejected save as a draft for retry', async () => {

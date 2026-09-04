@@ -50,7 +50,7 @@ describe('ProductCreationRequestsPanel', () => {
     }) as typeof fetch;
 
     render(<ProductCreationRequestsPanel />);
-    expect(await screen.findByText(/电商经理在货品校正中确认缺少产品后/)).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '待校正产品（1）' })).toHaveAttribute('aria-expanded', 'true');
     fireEvent.click(await screen.findByRole('row', { name: /PCR-001/ }));
     fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
     expect(screen.getByText('需要电商经理重新确认？')).toBeInTheDocument();
@@ -97,7 +97,7 @@ describe('ProductCreationRequestsPanel', () => {
     fireEvent.click(screen.getAllByRole('button', { name: '删除申请' }).at(-1)!);
 
     await waitFor(() => expect(calls.some((call) => call.method === 'DELETE' && call.url.endsWith('/PCR-DELETE'))).toBe(true));
-    expect(await screen.findByText('没有待校正产品')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '待校正产品（0）' })).toHaveAttribute('aria-expanded', 'false');
     await expectFloatingNotification('待校正产品申请已删除。');
   });
 });

@@ -10,12 +10,12 @@
   justify-content: center;
   gap: var(--space-2);
   min-width: 48px;
-  min-height: 48px;
-  border: 1px solid color-mix(in srgb, var(--color-brand-primary) 72%, var(--color-border-default));
-  border-radius: var(--radius-pill);
-  background: var(--color-brand-primary);
-  box-shadow: var(--shadow-lg);
-  color: var(--color-brand-on-primary);
+  min-height: var(--control-touch-height);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-card);
+  box-shadow: var(--shadow-sm);
+  color: var(--color-text-secondary);
   padding: var(--space-3) var(--space-4);
   font: inherit;
   font-size: var(--font-size-sm);
@@ -27,8 +27,9 @@
 .ai-insights-fab__trigger:hover,
 .ai-insights-fab__trigger:active,
 .ai-insights-fab__trigger[aria-expanded='true'] {
-  background: var(--color-brand-primary-hover);
-  box-shadow: var(--shadow-xl, var(--shadow-lg));
+  background: var(--color-surface-hover);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-sm);
 }
 
 .ai-insights-fab__trigger:focus-visible,
@@ -52,7 +53,7 @@
   grid-template-rows: auto auto minmax(0, 1fr) auto;
   min-width: 0;
   max-height: min(76vh, 760px);
-  background: linear-gradient(135deg, color-mix(in srgb, var(--color-brand-primary) 7%, var(--color-surface-card)), var(--color-surface-card) 48%);
+  background: var(--color-surface-card);
 }
 
 .ai-insights__header,

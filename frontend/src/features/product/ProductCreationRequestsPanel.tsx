@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ClipboardCheck, CornerUpLeft } from 'lucide-react';
-import { Button, ConfirmDialog, DataTable, DetailDrawer, EmptyState, FeedbackNotice, FormField, Input, LoadingState, OperationNotification, Select, StatusBadge, Textarea } from '@ds';
+import { Button, ConfirmDialog, DataTable, DetailDrawer, Disclosure, FeedbackNotice, FormField, Input, LoadingState, OperationNotification, Select, StatusBadge, Textarea } from '@ds';
 import type { Column } from '@ds';
 import { OwnerSelect } from '@bc';
 import { beginAppOperation } from '../../app/feedbackAdapter';
@@ -174,16 +174,12 @@ export function ProductCreationRequestsPanel({ onResolved }: { onResolved?: () =
   ];
 
   return (
-    <section className="product-detail__panel product-correction-requests" aria-label="待校正产品">
-      <div className="product-correction-requests__heading">
-        <div><h2>{`待校正产品 (${requests.length})`}</h2><p>电商经理在货品校正中确认缺少产品后，申请才会进入这里；由产品经理补全正式产品资料。</p></div>
-      </div>
+    <section className="product-correction-requests" aria-label="待校正产品">
       <OperationNotification message={message} tone={message?.includes('失败') ? 'error' : 'info'} />
-      {loading ? <LoadingState label="正在加载待校正产品" skeleton={{ rows: 4, variant: 'table' }} /> : requests.length === 0 ? (
-        <EmptyState description="电商经理从货品中心提交创建申请后，会出现在这里。" title="没有待校正产品" />
-      ) : (
-        <DataTable columns={columns} onRowClick={openRequest} preferenceKey="products.correction-requests" rowKey="requestId" rows={requests} />
-      )}
+      <Disclosure key={`${loading}-${requests.length}-${Boolean(message?.includes('加载失败'))}`} defaultOpen={loading || requests.length > 0 || Boolean(message?.includes('加载失败'))} title={`待校正产品（${requests.length}）`}>
+        {loading ? <LoadingState label="正在加载待校正产品" skeleton={{ rows: 4, variant: 'table' }} /> : null}
+        {!loading && requests.length > 0 ? <DataTable columns={columns} onRowClick={openRequest} preferenceKey="products.correction-requests" rowKey="requestId" rows={requests} /> : null}
+      </Disclosure>
       <DetailDrawer
         footerActions={[
           { key: 'close', label: '关闭', disabled: saving, onClick: () => setSelected(null) },

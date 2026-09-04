@@ -67,6 +67,27 @@ test('rejects generic page-local operation results rendered through FeedbackNoti
   assert.deepEqual(result.violations.map((violation) => violation.rule), ['page-local-operation-feedback']);
 });
 
+test('rejects native DS replicas with variants, callbacks and conditional classes without legacy exemptions', async (t) => {
+  const root = await fixture({
+    'frontend/src/features/core/CorePages.tsx': `<><button onClick={() => save()} className="ds-button ds-button--primary">保存</button><textarea className={'ds-input ds-scrollarea'} /><input className={invalid ? 'ds-input invalid' : 'ds-input'} /><button className="ds-chip">筛选</button></>`
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const result = await scanUiContract({ root });
+  assert.equal(result.violations.filter((v) => v.rule === 'native-design-system-class').length, 4);
+  assert.equal(result.trackedDebt.filter((v) => v.rule === 'native-design-system-class').length, 0);
+});
+
+test('requires shared Disclosure but permits implementation-owned native markup', async (t) => {
+  const root = await fixture({
+    'frontend/src/features/orders/Page.tsx': '<details><summary>详情</summary>内容</details>',
+    'frontend/src/design-system/components/Disclosure/Component.tsx': '<details><summary>详情</summary></details>',
+    'frontend/src/features/sales/Page.tsx': "import { Disclosure, Input } from '@ds'; export const Page = () => <Disclosure title='更多筛选'><Input /></Disclosure>;"
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const result = await scanUiContract({ root });
+  assert.deepEqual(result.violations.map((v) => v.rule), ['native-disclosure', 'native-disclosure']);
+});
+
 test('rejects domain-prefixed operation results rendered through FeedbackNotice', async (t) => {
   const root = await fixture({
     'frontend/src/features/inventory/Page.tsx':

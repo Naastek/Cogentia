@@ -2,7 +2,7 @@ import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from
 import { AuthenticatedShell } from './app/AuthenticatedShell';
 import { stripAppBasePath, toAppHistoryPath, withAppBasePath } from './app/basePath';
 import { appNavCenters, isLegacyRedirect, matchRoute, routeDefinitions, type RouteDefinition } from './app/routes';
-import {
+import { Input,
   AppNavigationProvider,
   AppShell,
   Button,
@@ -14,8 +14,8 @@ import {
   NoPermissionState,
   PageHeader,
   TablePreferenceProvider
-} from './design-system';
-import { resolveAccessDecision, type AccessDecision } from './design-system/layout/Sidebar';
+} from '@ds';
+import { resolveAccessDecision, type AccessDecision } from '@ds';
 import {
   changePassword as changePasswordRequest,
   exitAuthenticatedUserSwitch,
@@ -171,16 +171,16 @@ function LoginPage({
     <main className="auth-page">
       <section className="auth-panel" aria-labelledby="login-title">
         <div className="auth-panel__header">
-          <h1 id="login-title">登录{zhCN.appName}</h1>
+          <h1 id="login-title">登录 {zhCN.appName}</h1>
         </div>
         <form className="auth-form" onSubmit={submit}>
           <label className="auth-field">
             <span>登录账号</span>
-            <input className="ds-input" name="loginAccount" onChange={(event) => setLoginAccount(event.target.value)} type="text" value={loginAccount} />
+            <Input autoComplete="username" name="loginAccount" onChange={(event) => setLoginAccount(event.target.value)} type="text" value={loginAccount} />
           </label>
           <label className="auth-field">
             <span>密码</span>
-            <input className="ds-input" name="password" onChange={(event) => setPassword(event.target.value)} type="password" value={password} />
+            <Input autoComplete="current-password" name="password" onChange={(event) => setPassword(event.target.value)} type="password" value={password} />
           </label>
           {error ? <FeedbackNotice tone="error">{error}</FeedbackNotice> : null}
           <Button loading={loading} loadingLabel="正在登录" type="submit" variant="primary">
@@ -260,15 +260,15 @@ function InitialPasswordResetDialog({
       <div className="core-page__write-grid">
         <label className="core-page__write-field">
           <span>当前密码</span>
-          <input className="ds-input" onChange={(event) => setCurrentPassword(event.target.value)} type="password" value={currentPassword} />
+          <Input autoComplete="current-password" onChange={(event) => setCurrentPassword(event.target.value)} type="password" value={currentPassword} />
         </label>
         <label className="core-page__write-field">
           <span>新密码</span>
-          <input className="ds-input" onChange={(event) => setNewPassword(event.target.value)} type="password" value={newPassword} />
+          <Input autoComplete="new-password" onChange={(event) => setNewPassword(event.target.value)} type="password" value={newPassword} />
         </label>
         <label className="core-page__write-field">
           <span>确认新密码</span>
-          <input className="ds-input" onChange={(event) => setConfirmPassword(event.target.value)} type="password" value={confirmPassword} />
+          <Input autoComplete="new-password" onChange={(event) => setConfirmPassword(event.target.value)} type="password" value={confirmPassword} />
         </label>
         {error ? <FeedbackNotice tone="error">{error}</FeedbackNotice> : null}
       </div>
@@ -441,9 +441,9 @@ function GuardedNoPermission({ access, route, user }: { access: AccessDecision; 
     >
       <NoPermissionState
         actions={
-          <button className="ds-button ds-button--primary" onClick={navigateHome} type="button">
+          <Button variant="primary" onClick={navigateHome} type="button">
             返回工作台
-          </button>
+          </Button>
         }
         description={access.message ?? '当前角色不能使用此功能'}
         requiredPermission={route.permission}

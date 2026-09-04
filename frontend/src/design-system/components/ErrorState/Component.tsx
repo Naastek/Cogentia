@@ -1,4 +1,6 @@
 import { CircleAlert } from 'lucide-react';
+import { Button } from '../../primitives';
+import { Disclosure } from '../Disclosure';
 import type { ErrorStateProps } from './types';
 
 export function ErrorState({ title = '加载失败', description, helpText, errorCode, onRetry, actions }: ErrorStateProps) {
@@ -8,11 +10,11 @@ export function ErrorState({ title = '加载失败', description, helpText, erro
       <div className="ds-state__title">{title}</div>
       {description ? <div>{description}</div> : null}
       {helpText ? <div className="ds-value ds-value--muted">{helpText}</div> : null}
-      {errorCode ? <code>{errorCode}</code> : null}
+      {errorCode ? <Disclosure title="查看错误编号"><code>{errorCode}</code></Disclosure> : null}
       {onRetry ? (
-        <button className="ds-button" onClick={onRetry} type="button">
+        <Button onClick={onRetry} variant="secondary">
           重试
-        </button>
+        </Button>
       ) : null}
       {actions}
     </div>

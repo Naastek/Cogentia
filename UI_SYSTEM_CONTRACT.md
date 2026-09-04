@@ -50,6 +50,10 @@ The authenticated application uses a thin shell plus declarative route and navig
 - A multi-page Sidebar module stays on the Sidebar surface instead of introducing a bordered,
   padded or shadowed group card. Its disclosure arrow remains visible when either the module row
   or the disclosure control is hovered, and keyboard focus uses the shared focus ring.
+- Sidebar is the single navigation surface for peer pages in a business center, including its
+  narrow-screen menu. Page-level tabs are for local views, not a second copy of the same routes.
+  Expanded navigation labels need no explanatory hover tooltip; collapsed icons keep their label
+  tooltip, and unavailable actions keep the actual access reason.
 
 Current public shape (simplified; source of truth is `frontend/src/app/routes.ts`):
 
@@ -109,6 +113,14 @@ Page-level anti-patterns:
 
 ### Visual hierarchy and alignment
 
+Desktop workspaces use compact, token-owned chrome: `--layout-page-padding-x/y` controls the
+outer gutter, `--layout-page-gap` separates peer sections, `--layout-panel-padding` owns panel
+insets, and `--layout-section-gap` separates related content. PageHeader uses a 22px semibold title
+and keeps actions beside it when they fit; only narrow content panes (720px or less) force a new
+row. Wider screens do not introduce proportional empty gutters. Keep the existing 34px desktop
+and 44px touch control contract; density comes from fewer containers and repeated explanations,
+not smaller hit targets. Use one surface per task group, with unboxed headings and context inside.
+
 The radius scale is structural, not decorative:
 
 - Primary cards, persistent notices and page-level panels use `--radius-lg` (10px).
@@ -129,6 +141,14 @@ The radius scale is structural, not decorative:
 Color, type, motion and layering are likewise structural and scanner-enforced in feature and
 business-component CSS:
 
+- Neutral surfaces and graphite text form the workspace in both themes. The light sidebar is a
+  neutral inset surface; dark mode uses charcoal instead of a separate saturated navy palette.
+  One restrained blue family owns primary actions, links, focus and the primary chart series.
+  Status colors remain semantic; categorical chart colors remain distinct when data requires them.
+  Keep runtime JSON, CSS and `docs/design/tokens.json` synchronized and verify text/mark contrast.
+- Resting cards and selected navigation rows use borders or tonal surfaces without shadows.
+  Hover changes tone without glow or movement; floating menus/dialogs retain elevation and
+  keyboard focus retains the visible shared ring. Global helper launchers use secondary emphasis.
 - Color-bearing properties (`color`, `background*`, `fill`, `stroke`, `border-*-color`,
   `outline-color`) must reference tokens or declared custom properties. Hard-coded `#hex`,
   `rgb()` and `hsl()` values are rejected (`feature-hardcoded-color`). Sequential chart palettes
@@ -168,8 +188,9 @@ Filter bars and toolbars compose controls, they do not stretch them:
   a dedicated trailing group that hugs content instead of stretching across a grid column.
 - Raw `<button className="ds-button">` and unclassed `<input>`/`<select>` elements are not allowed
   in feature markup; use `Button`, `Input` and `Select` so loading, disabledReason and focus
-  behavior stay consistent. The verifier keeps exact per-file counts for legacy native controls as
-  bounded debt: a touched workflow should reduce that count, and no file may add a new instance.
+  behavior stay consistent. Text areas use `Textarea`. The verifier rejects native controls that
+  imitate DS classes, including variants, multiple classes and conditional class expressions;
+  there are no per-file legacy exemptions for these replicas.
 
 Alignment is owned by the shared component:
 
@@ -197,6 +218,10 @@ Alignment is owned by the shared component:
   instead of `更新状态 / 已更新至 2026-08-14`; grouped secondary metadata uses concise values such as
   `18:08 · 王娇娇` instead of repeating `最后更新时间` and `更新人`. A page title is not followed by
   “查看…” or “管理…” copy when the visible sections and actions already communicate the same scope.
+- Routine freshness uses one quiet timestamp, not a success badge plus the same timestamp.
+  Delayed, stale or unavailable data still exposes its actual condition. Refresh is a secondary
+  action. Selected filters supply their own source/metric context; do not repeat that metadata in
+  another strip. Keep a concise visible coverage limit and every interpretation-changing warning.
 - Split navigation rows use the public `SectionNav` component: the label stays horizontally at
   the start, metadata stays at the end, and both share one vertically centered row. Compact hints
   use the shared hover/focus disclosure; persistent explanatory hints use the `detailed` variant's
@@ -274,11 +299,13 @@ both themes. Disabled controls remain readable: use native `disabled`/`aria-disa
 behavior to communicate unavailability; do not lower copy opacity. Status text and status
 background tokens are a tested pair and must not be mixed independently.
 
-The product palette is operational rather than decorative: ink navy owns shell and primary-action
-surfaces, interaction blue owns focus and selection, yellow is reserved for pending/recommended
-attention, and red is reserved for danger or destructive meaning. Navigation, tabs, options and
-selected table rows use the shared blue selection family; they must not borrow danger red. Status
-badges always combine text, dot/icon and a tested tonal background so color is never the only cue.
+The product palette is operational rather than decorative. Neutral surfaces own workspace chrome;
+one restrained blue family owns primary actions, focus, chart emphasis and selection accents.
+Tabs may use a neutral selected fill and text, with their semantic selection border. Yellow is
+reserved for pending attention and red for danger, never ordinary navigation. Focus rings and
+essential chart marks meet 3:1 against adjacent surfaces; gridlines are quiet decorative guides,
+with readable axes, labels and values carrying the data. Status badges combine business text and
+a tested tonal background; critical states may add one semantic icon, never duplicate markers.
 
 Foreground ownership stops at component boundaries. Feature and page styles must not use broad
 descendant element selectors such as `.feature-card span` or `.feature-actions svg` to set
@@ -287,6 +314,52 @@ Button and other Design System controls. Target a direct structural child or a f
 instead. Filled interactive surfaces must keep their Design System foreground/background pair in
 default, hover, focus, active, loading and disabled states; page CSS must not override either half
 of that pair. Feature CSS must never use a `.ds-*` selector to set `color`, `fill` or `stroke`.
+
+### Information priority and secondary details
+
+Choose the surface by the information's purpose, before writing page copy:
+
+| Information | Surface |
+|---|---|
+| Business name, product code, current status and primary task | Normal headings, labels and values |
+| Data coverage, read-only scope, temporary calculation lifetime | Always-visible, unboxed `ContextNote` |
+| Non-additive metrics or snapshot interpretation limits | `ContextNote tone="caution"` with an explicit boundary in text |
+| Lock state, missing required data, actionable errors or destructive consequences | Visible `FeedbackNotice`, adjacent validation, or explicit confirmation |
+| Optional instructions explaining an existing control | `InfoTooltip` / `SectionHeader.description` |
+| Support error number, internal reference, audit payload, long source details, advanced filters | Explicitly opened `Disclosure` |
+| Related metrics inside an existing panel | `KpiGroup` with `KpiCard`; default flat presentation, adaptive equal columns |
+
+- `PageHeader.code` is for a meaningful business code, not a database primary key or import batch ID.
+  Preserve business-identifying platform video/product numbers when needed to distinguish records;
+  supplementary internal references belong in a labelled detail section. Disclosure changes
+  presentation, never authorization, masking, exports or audit retention.
+- `Disclosure` owns the trigger, expanded state, linked region, keyboard behavior, wrapping,
+  reduced motion and `ds-scrollarea`. Its content is mounted only while open: keep form values in
+  the owning workflow, outside the disclosure. Business code must not implement native
+  `<details>/<summary>` or a second expandable-details visual language.
+- Empty secondary queues may start collapsed. A loading failure, actionable pending work or a
+  warning must stay discoverable without opening optional help; keep existing accessible region names.
+- Technical enums (`daily`, `cents`, `observed_only`, aggregation keys) use an explicit business
+  presentation map. Unknown values remain “待确认” or a safe unavailable state, never an invented
+  success, amount, completeness claim or raw implementation string.
+- Error copy is owned by `api/errorGuidance.ts`, not arbitrary server messages. Known business
+  errors receive reviewed recovery guidance; unknown and server failures use a contextual fallback.
+  `ErrorState.errorCode` is support detail, closed by default; error messages and retry remain visible.
+- Summaries show a value once. Avoid empty grid columns, nested decorative KPI cards, repeated
+  dates and long privacy or architecture declarations. Temporary calculations state their lifetime
+  and exclusion from formal settlement in one visible sentence. Use the existing icon family,
+  not emoji, for system feedback.
+- Restricted KPI values use a compact mask within the same metric shape, not a page-sized
+  permission panel. Full-page access failures continue to use `NoPermissionState`.
+- `ContextNote` is static context (`role="note"`), without a live announcement, icon, filled box or
+  fixed height. It keeps the short title and body in one text flow; `caution` adds only a small
+  leading rule. Required coverage and aggregation limits stay visible. Actionable failures and
+  unknown warnings must not be demoted into optional disclosure or static helper text.
+
+Verification: exercise disclosure expand/collapse and keyboard activation, preserve input values
+across collapse, inspect long labels at narrow widths, confirm sensitive values stay masked, and run
+the UI contract scanner. The two specialized product matrix tables remain the sole bounded raw-table
+allowance; this exception does not extend to their input controls.
 
 ## 5. Overlay And Motion Contract
 
@@ -361,13 +434,18 @@ surface by how long the information must remain visible and where the user can r
 | Existing workflow whose operation result is still held in React message state | `OperationNotification` | Declarative migration adapter into the same top-right stack; renders no page-flow box; new event handlers still use `notification.*` |
 | Result or warning the user must explicitly know before continuing | `acknowledgement.*` / `AcknowledgementDialog` | Centered floating `alertdialog`; never auto-dismisses and closes only by confirm, close, Escape or backdrop |
 | Long operation that may complete after navigation | app `beginAppOperation(...)`, then handle `update` / `dismiss` | Persistent until updated or dismissed; one stable ID/dedupe key |
-| Page or workflow condition that remains true after the operation | `FeedbackNotice` | Inline and persistent; may include one contextual action; never used only to announce a completed operation |
+| Static data scope, permissions or interpretation context | `ContextNote` | Inline and always visible; no notification semantics or decorative warning icon |
+| Page or workflow condition requiring attention, recovery or progress | `FeedbackNotice` | Inline and persistent; may include one contextual action; never used only to announce a completed operation |
 | Page, panel or resource loading | `LoadingState` | Visible loading label, `aria-busy`, skeleton or progress |
 | Page or resource loading failure | `ErrorState` | Inline error plus retry or recovery action |
 | Field validation | `FormField` | Adjacent error, `aria-invalid`, `aria-errormessage`; never Toast-only |
 | Button submission | `Button loading` | Disables duplicate submission and replaces the label with a spinner and loading label |
 
 The public feedback tones are `success`, `error`, `warning`, `info`, and `loading`.
+
+Persistent FeedbackNotice surfaces use a neutral background with a semantic leading border and
+one small icon. A large tinted box is not the default way to distinguish a warning. ContextNote
+uses the separate static tones `neutral` and `caution`; it is not an operation-notification API.
 
 - Error notifications use assertive `role="alert"` semantics. Other notifications use polite
   `role="status"` semantics. Feature code must not choose or override these roles.
@@ -424,6 +502,10 @@ These rules are non-negotiable because they protect business meaning:
 - Money, cost, price, profit, commission, and fee values use `MoneyText` or a business component wrapping it.
 - Percent and ratios use `PercentText`; growth/trend coloring must not be applied to neutral share-of-total ratios.
 - Quantity uses `QuantityText`; date/time uses `DateText`.
+- Preserve business precision when moving values into `KpiCard`: use the shared
+  `maximumFractionDigits` option on `KpiCard`, `MoneyText` and `QuantityText` for up to six
+  decimal places. Keep missing values as `null` (displayed as `—`), not zero. Signed money
+  adjustments use `signed`; pages must not rebuild currency formatting to recover precision.
 - Business status uses `StatusBadge`; page-local color badges are not allowed. Status badges are
   pill-shaped and communicate ordinary state through semantic text, foreground and a soft
   background rather than a redundant leading dot. Their border is a low-contrast contour, not a

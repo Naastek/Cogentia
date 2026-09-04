@@ -1,0 +1,21 @@
+.ds-kpi-group {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.ds-kpi-group--flat > .ds-kpi-card:not(.ds-kpi-card--warning):not(.ds-kpi-card--danger) {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+@media (max-width: 640px) {
+  .ds-kpi-group {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -19,6 +19,8 @@ export function MoneyText({
   value,
   currency = 'CNY',
   precision = 2,
+  maximumFractionDigits,
+  signed = false,
   colored = false,
   sensitive = false,
   abbreviate = false
@@ -27,7 +29,7 @@ export function MoneyText({
     return <span className="ds-value ds-value--muted">{currencySymbol(currency)}••••</span>;
   }
 
-  if (value === null || value === undefined || Number.isNaN(value)) {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
     return <span className="ds-value ds-value--empty">—</span>;
   }
 
@@ -37,10 +39,10 @@ export function MoneyText({
     : new Intl.NumberFormat('zh-CN', {
         style: 'currency',
         currency,
-        minimumFractionDigits: precision,
-        maximumFractionDigits: precision
+        minimumFractionDigits: maximumFractionDigits === undefined ? precision : 0,
+        maximumFractionDigits: maximumFractionDigits ?? precision
       }).format(value);
 
   const tone = colored && value > 0 ? ' ds-value--positive' : value < 0 ? ' ds-value--negative' : '';
-  return <span className={`ds-value${tone}`}>{formatted}</span>;
+  return <span className={`ds-value${tone}`}>{signed && value > 0 ? '+' : ''}{formatted}</span>;
 }

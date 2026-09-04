@@ -1,4 +1,5 @@
 import { LockKeyhole } from 'lucide-react';
+import { Button } from '../../primitives';
 import type { NoPermissionStateProps } from './types';
 
 export function NoPermissionState({
@@ -13,9 +14,9 @@ export function NoPermissionState({
       <div>{description}</div>
       <div className="ds-value ds-value--muted">如需使用，请联系系统管理员调整角色权限。</div>
       {onBack ? (
-        <button className="ds-button" onClick={onBack} type="button">
+        <Button onClick={onBack} variant="secondary">
           返回
-        </button>
+        </Button>
       ) : null}
       {actions}
     </div>

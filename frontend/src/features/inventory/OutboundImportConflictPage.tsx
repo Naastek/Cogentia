@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AppShell, Button, ConfirmDialog, DataTable, ErrorState, FeedbackNotice, KpiCard, LoadingState, Modal, NoPermissionState, OperationNotification, PageHeader, SectionHeader, SegmentedControl, Select, StatusBadge } from '@ds';
+import { AppShell, Button, ConfirmDialog, DataTable, ErrorState, FeedbackNotice, Input, KpiCard, LoadingState, Modal, NoPermissionState, OperationNotification, PageHeader, SectionHeader, SegmentedControl, Select, StatusBadge } from '@ds';
 import type { Column } from '@ds';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
@@ -50,6 +50,18 @@ type ShopCreateForm = {
   channel: string;
 };
 
+function outboundBatchStatusLabel(status: OutboundImportPreview['status']) {
+  return ({
+    previewed: '待确认',
+    confirming: '正在确认',
+    processing: '正在导入',
+    reconciling: '正在核对',
+    confirmed: '已确认',
+    replaced: '已被后续导入替换',
+    voided: '已作废'
+  } as Record<string, string>)[status] ?? '历史只读';
+}
+
 const filterOptions = [
   { label: '全部', value: 'all' },
   { label: '货品编号', value: 'sku' },
@@ -63,10 +75,7 @@ const CREATE_PENDING_SALES_UNIT_WARNINGS = new Set([
 ]);
 
 function errorMessage(error: unknown, fallback: string) {
-  if (error instanceof ApiError) {
-    return getApiErrorMessage(error, fallback);
-  }
-  return error instanceof Error && error.message ? error.message : fallback;
+  return getApiErrorMessage(error, fallback);
 }
 
 function hasBlockingWarehouseCodeWarnings(row: SalesUnitWarehouseCodePreviewRow) {
@@ -512,7 +521,6 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
 
   const pageHeader = (
     <PageHeader
-      code={batch?.batchId}
       description="冲突处理只维护主数据；正式出库写入仍只会发生在最终确认导入时。"
       status={
         batch
@@ -524,7 +532,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
                 ? '待确认'
                 : batch.sourceFileRequired
                   ? '需重新上传'
-                  : '历史只读'
+                  : outboundBatchStatusLabel(batch.status)
           : undefined
       }
       subtitle={batch?.sourceFilename}
@@ -569,7 +577,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
         {!confirmed && batch.status === 'voided' ? <div className="outbound-page__fail-closed">批次已作废，仅供查看</div> : null}
         {!confirmed && batch.status !== 'voided' && !writable ? (
           <div className="outbound-page__fail-closed">
-            {batch.sourceFileRequired ? '历史批次缺少原始文件，请返回导入页重新上传。' : `批次状态为 ${batch.status}，仅供查看。`}
+            {batch.sourceFileRequired ? '历史批次缺少原始文件，请返回导入页重新上传。' : `${outboundBatchStatusLabel(batch.status)}，仅供查看。`}
           </div>
         ) : null}
         {rows.some((row) => row.kind === 'shop') ? (
@@ -654,11 +662,11 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
           <div className="outbound-conflict-page__shop-form">
             <label className="outbound-conflict-page__shop-field">
               <span>店铺编码</span>
-              <input aria-label="店铺编码" className="ds-input" onChange={(event) => setShopCreateForm((current) => ({ ...current, shopCode: event.target.value.toUpperCase() }))} value={shopCreateForm.shopCode} />
+              <Input aria-label="店铺编码" onChange={(event) => setShopCreateForm((current) => ({ ...current, shopCode: event.target.value.toUpperCase() }))} value={shopCreateForm.shopCode} />
             </label>
             <label className="outbound-conflict-page__shop-field">
               <span>店铺名称</span>
-              <input aria-label="店铺名称" className="ds-input" onChange={(event) => setShopCreateForm((current) => ({ ...current, shop: event.target.value }))} value={shopCreateForm.shop} />
+              <Input aria-label="店铺名称" onChange={(event) => setShopCreateForm((current) => ({ ...current, shop: event.target.value }))} value={shopCreateForm.shop} />
             </label>
             <label className="outbound-conflict-page__shop-field">
               <span>店铺类型</span>
@@ -671,11 +679,11 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
             </label>
             <label className="outbound-conflict-page__shop-field">
               <span>平台</span>
-              <input aria-label="平台" className="ds-input" onChange={(event) => setShopCreateForm((current) => ({ ...current, platform: event.target.value }))} value={shopCreateForm.platform} />
+              <Input aria-label="平台" onChange={(event) => setShopCreateForm((current) => ({ ...current, platform: event.target.value }))} value={shopCreateForm.platform} />
             </label>
             <label className="outbound-conflict-page__shop-field">
               <span>平台标识</span>
-              <input aria-label="平台标识" className="ds-input" onChange={(event) => setShopCreateForm((current) => ({ ...current, channel: event.target.value }))} value={shopCreateForm.channel} />
+              <Input aria-label="平台标识" onChange={(event) => setShopCreateForm((current) => ({ ...current, channel: event.target.value }))} value={shopCreateForm.channel} />
             </label>
           </div>
           <div className="ds-modal__footer">

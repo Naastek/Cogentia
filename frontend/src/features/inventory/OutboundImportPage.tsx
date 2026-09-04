@@ -1154,8 +1154,8 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       const receipt = amountReceipt(completed);
       const incremental = completed.writeMode === 'incremental';
       const completedMessage = incremental
-        ? `增量导入完成：新增 ${completed.insertedRows ?? 0} 行，更新 ${completed.updatedRows ?? 0} 行，未变化 ${completed.unchangedRows ?? 0} 行，归档已移除明细 ${completed.supersededRows ?? 0} 行；${receipt.title}。`
-        : `出库导入完成：写入 ${completed.insertedRows ?? 0} 行，覆盖当前有效数据 ${completed.overwriteImpact.totalRows} 行，清理旧明细 ${completed.removedRows ?? 0} 行、旧批次 ${completed.replacedBatchCount ?? 0} 个；${receipt.title}。`;
+        ? `增量导入已完成；新增或更新的明细已生效，归档 ${completed.supersededRows ?? 0} 行旧明细。${receipt.title}。`
+        : `出库导入已完成；已更新当前范围，并覆盖 ${completed.overwriteImpact.totalRows} 行有效数据。${receipt.title}。`;
       operation.update({ message: completedMessage, tone: 'success', progress: 100 });
       confirmedPreview = completed;
     } catch (error) {

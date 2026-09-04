@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileUp } from 'lucide-react';
-import { acknowledgement, Button, FeedbackNotice, Modal, notification, SegmentedControl, Select } from '@ds';
+import { Input, acknowledgement, Button, FeedbackNotice, Modal, notification, SegmentedControl, Select } from '@ds';
 import { appApiErrorMessage } from '../../app/feedbackAdapter';
 import {
   getWarehouseImportTemplateBinding,
@@ -345,7 +345,7 @@ export function WarehouseTemplateSettingsModal({
               <input accept={kind === 'inventory' ? '.csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'} aria-label={`上传${titleForKind(kind)}空模板`} className="core-page__file-input" onChange={(event) => { const file = event.target.files?.[0]; if (file) void inspectFile(file); event.target.value = ''; }} ref={fileRef} type="file" />
               <Button leadingIcon={<FileUp aria-hidden size={16} />} loading={saving && !inspection} loadingLabel="正在读取" onClick={() => fileRef.current?.click()} variant="secondary">{binding ? '更换空模板' : '选择空模板'}</Button>
               {inspection && selectedHeader ? <div className="core-page__template-meta-grid">
-                <label className="core-page__write-field"><span>模板名称</span><input aria-label="模板名称" className="ds-input" onChange={(event) => setTemplateName(event.target.value)} value={templateName} /></label>
+                <label className="core-page__write-field"><span>模板名称</span><Input aria-label="模板名称"  onChange={(event) => setTemplateName(event.target.value)} value={templateName} /></label>
                 <label className="core-page__write-field"><span>工作表</span><Select ariaLabel="模板工作表" onValueChange={(value) => { const candidate = inspection.sheets.find((sheet) => sheet.name === value)?.headerCandidates[0]; if (candidate) applyCandidate(inspection, value, candidate.rowNo); }} options={inspection.sheets.filter((sheet) => sheet.headerCandidates.length > 0).map((sheet) => ({ label: sheet.name, value: sheet.name }))} value={sheetName} /></label>
                 <label className="core-page__write-field"><span>表头行</span><Select ariaLabel="模板表头行" onValueChange={(value) => applyCandidate(inspection, sheetName, Number(value))} options={(selectedSheet?.headerCandidates ?? []).map((candidate) => ({ label: `第 ${candidate.rowNo} 行 · ${candidate.columns.slice(0, 3).join(' / ')}`, value: String(candidate.rowNo) }))} value={String(headerRow ?? '')} /></label>
               </div> : null}

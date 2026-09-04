@@ -3,10 +3,30 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NotificationProvider, resetAcknowledgementsForTests, resetNotificationsForTests } from '@ds';
 import { clearApiGetCache, configureApiClient } from '../../api/client';
 import { routeDefinitions } from '../../app/routes';
+import type { ChartTheme, EChartProps } from '../../design-system/components/EChart/types';
 import { setRuntimePermissions } from '../../lib/permission';
 import { ContentManagementPage, defaultContentFactReportType } from './ContentManagementPage';
 
 const originalFetch = globalThis.fetch;
+const chartCapture = vi.hoisted(() => ({ options: new Map<string, EChartProps['option']>() }));
+
+vi.mock('@ds', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../design-system')>();
+  return {
+    ...actual,
+    EChart: (props: EChartProps) => {
+      chartCapture.options.set(props.ariaLabel, props.option);
+      const OriginalEChart = actual.EChart;
+      return <OriginalEChart {...props} />;
+    }
+  };
+});
+
+const chartTheme: ChartTheme = {
+  accent: '#0891b2', axis: '#c8d8e5', background: '#fff', border: '#ddd', brand: '#173b63', categorical: ['#0072B2', '#D55E00'],
+  fontFamily: 'sans-serif', gridline: '#e8f0f6', numericFontFamily: 'monospace', palette: ['#1', '#2', '#3', '#4', '#5', '#6'],
+  surface: '#fff', text: '#1c232b', textMuted: '#5c626a', textSubtle: '#7a8188', tooltipBorder: '#b8d2e3', tooltipShadow: 'rgba(23, 109, 148, 0.16)', tooltipText: '#111'
+};
 function jsonResponse(data: unknown, meta?: Record<string, unknown>) { return new Response(JSON.stringify({ data, ...(meta ? { meta } : {}) }), { status: 200, headers: { 'content-type': 'application/json' } }); }
 
 function renderImports() { const route = routeDefinitions.find((item) => item.id === 'content-imports'); if (!route) throw new Error('content-imports route is missing'); return render(<ContentManagementPage route={route} />); }
@@ -51,6 +71,7 @@ describe('导入事实多维表格', () => {
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith(expect.stringContaining('/content/analysis/catalog'), expect.anything()));
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith(expect.stringContaining('/content/analysis/facts?'), expect.anything()));
     expect(await screen.findByRole('columnheader', { name: /发布时间/ })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /^素材 / })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: /素材创建时间/ })).toBeInTheDocument();
     const table = screen.getByRole('table');
     expect(within(table).getByText('2026-08-30 12:00:00')).toBeInTheDocument();
@@ -124,15 +145,15 @@ describe('导入事实多维表格', () => {
     if (!route) throw new Error('content-videos route is missing');
     const { container } = render(<ContentManagementPage route={route} />);
 
-    await waitFor(() => expect(container.querySelector('.content-import-facts')).toHaveTextContent('来源事实：当前第 1 / 2 页，共 101 条；每页最多 100 条'));
+    await waitFor(() => expect(container.querySelector('.content-import-facts')).toHaveTextContent('来源数据：当前第 1 / 2 页，共 101 条；每页最多 100 条'));
     const factsSection = container.querySelector('.content-import-facts');
     if (!factsSection) throw new Error('source facts table is missing');
     fireEvent.click(within(factsSection as HTMLElement).getByRole('button', { name: '下一页' }));
-    await waitFor(() => expect(container.querySelector('.content-import-facts')).toHaveTextContent('来源事实：当前第 2 / 2 页，共 101 条；每页最多 100 条'));
+    await waitFor(() => expect(container.querySelector('.content-import-facts')).toHaveTextContent('来源数据：当前第 2 / 2 页，共 101 条；每页最多 100 条'));
     expect(globalThis.fetch).toHaveBeenCalledWith(expect.stringContaining('/content/analysis/facts?reportType=ad_material_daily&page=2&pageSize=100'), expect.anything());
 
-    fireEvent.change(screen.getByRole('combobox', { name: '事实表报表' }), { target: { value: 'natural_works' } });
-    await waitFor(() => expect(container.querySelector('.content-import-facts')).toHaveTextContent('来源事实：当前第 1 / 1 页，共 1 条；每页最多 100 条'));
+    fireEvent.change(screen.getByRole('combobox', { name: '来源数据报表' }), { target: { value: 'natural_works' } });
+    await waitFor(() => expect(container.querySelector('.content-import-facts')).toHaveTextContent('来源数据：当前第 1 / 1 页，共 1 条；每页最多 100 条'));
     expect(globalThis.fetch).toHaveBeenCalledWith(expect.stringContaining('/content/analysis/facts?reportType=natural_works&page=1&pageSize=100'), expect.anything());
   });
 });
@@ -216,7 +237,7 @@ describe('ContentManagementPage manual imports', () => {
     fireEvent.click(await screen.findByRole('button', { name: '确认此文件' }));
     await waitFor(() => expect(screen.getAllByText('2026-08-31').length).toBeGreaterThan(0));
     expect(globalThis.fetch).toHaveBeenCalledWith('http://content.test/api/content/imports/IMPORT-1/confirm', expect.objectContaining({ method: 'POST' }));
-    expect(screen.getByText(/所有已确认事实进入来源多维表/)).toBeInTheDocument();
+    expect(screen.getByText(/可识别视频标识的记录已进入内容多维表/)).toBeInTheDocument();
   });
 
   it('keeps the import workflow read-only without content.sync.manage', async () => {
@@ -234,7 +255,7 @@ describe('ContentManagementPage manual imports', () => {
     fireEvent.change(screen.getByLabelText('选择导入文件'), { target: { files: [new File(['x'], '内容日报.xlsx')] } });
     fireEvent.click(screen.getByRole('button', { name: '校验文件' }));
     expect(await screen.findByText(/该文件已确认并生成/)).toBeInTheDocument();
-    expect(screen.getByText(/所有已确认事实进入来源多维表/)).toBeInTheDocument();
+    expect(screen.getByText(/可识别视频标识的记录已进入内容多维表/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '确认此文件' })).toBeDisabled();
   });
 
@@ -363,7 +384,7 @@ describe('ContentManagementPage manual imports', () => {
     await screen.findByRole('heading', { name: '手工样表导入' });
     fireEvent.change(screen.getByLabelText('选择导入文件'), { target: { files: [new File(['x'], '待识别.xlsx')] } });
     expect(await screen.findByText('该文件未完成')).toBeInTheDocument();
-    expect(screen.getByText(/文件表头不属于已验证的 11 种报表模板/)).toBeInTheDocument();
+    expect(screen.getByText('文件格式不在当前支持的内容报表范围内，请上传受支持平台导出的原始报表；请勿通过手动指定类型跳过格式核对。')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(globalThis.fetch).not.toHaveBeenCalledWith(expect.stringContaining('reportType='), expect.anything());
   });
@@ -379,7 +400,7 @@ const workspaceDashboard = {
   trend: [],
   groupRows: [{ key: 'PRODUCT-1', value: '产品甲', videos: 2, playCount: 2000, likeCount: 60, commentCount: 13, shareCount: 5, adSpendCents: 10000, attributedPaymentCents: 24000, paymentRoi: 2.4 }],
   rankings: workspaceVideos,
-  freshness: { latestAt: '2026-08-30T08:00:00.000Z' },
+  freshness: { latestAt: new Date().toISOString() },
   coverage: { status: 'partial', note: '手工样例仅覆盖部分指标' }
 };
 
@@ -409,21 +430,24 @@ describe('ContentManagementPage data workspace', () => {
   it('uses one shared analytics workspace with truthful empty trend and no platform connector surface', async () => {
     renderContentRoute('content-overview');
 
-    expect(await screen.findByRole('heading', { name: '内容数据工作台' })).toBeInTheDocument();
-    for (const tab of ['数据分析', '产品工作台', '多维表格', '账号与达人', '数据导入']) expect(screen.getByRole('tab', { name: tab })).toBeInTheDocument();
-    expect(screen.getByText('支持按内容发布时间范围和各业务维度组合筛选。')).toBeInTheDocument();
-    expect(screen.getByText('展示所选发布时间范围内内容的播放量变化趋势。')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '内容分析' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText('搜索标题、视频标识或达人')).toBeInTheDocument();
+    expect(screen.getByText('数据截至')).toBeInTheDocument();
+    expect(screen.queryByText('已更新')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '刷新数据' })).not.toHaveClass('ds-button--primary');
     expect(screen.getByText('导入包含日期的内容数据后，将在此展示变化趋势。')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '数据源状态' })).not.toBeInTheDocument();
     expect(screen.queryByText('平台授权')).not.toBeInTheDocument();
   });
 
-  it('paginates non-additive observation series through the server and resets the initial request to page one', async () => {
+  it('keeps work snapshots as paginated observations even when their metric is marked as a sum', async () => {
+    const unknownWarnings = ['来源字段尚待确认。', '指定报表类型的数据尚未校验，请重新导入。', '周期或作品快照校验失败，请检查文件。', '部分记录不可相加，请核对来源字段。'];
     globalThis.fetch = vi.fn(async (input) => {
       const url = new URL(String(input)); const path = url.pathname;
-      if (path.endsWith('/content/analysis/catalog')) return jsonResponse({ mappingVersion: 'map-v1', reportTypes: [{ reportType: 'self_commerce_video_period', label: '自营视频周期', originPlatform: '抖音罗盘', grain: 'work_snapshot', entityKind: 'work', dimensions: [], metrics: [{ key: 'completionRate', label: '完播率', unit: 'percent', aggregation: 'not_additive', sensitive: false }], factCount: 101, latestConfirmedAt: '2026-09-01T09:00:00.000Z' }] });
+      if (path.endsWith('/content/analysis/catalog')) return jsonResponse({ mappingVersion: 'map-v1', reportTypes: [{ reportType: 'self_commerce_video_period', label: '自营视频周期', originPlatform: '抖音罗盘', grain: 'work_snapshot', entityKind: 'work', dimensions: [], metrics: [{ key: 'views', label: '播放量', unit: 'count', aggregation: 'sum', sensitive: false }], factCount: 101, latestConfirmedAt: '2026-09-01T09:00:00.000Z' }] });
       if (path.endsWith('/content/analysis/facts')) return jsonResponse({ rows: [], total: 101, canViewSensitiveMetrics: true });
-      if (path.endsWith('/content/analysis/summary')) { const page = Number(url.searchParams.get('page') ?? '1'); return jsonResponse({ selection: {}, metric: { key: 'completionRate', label: '完播率', unit: 'percent', aggregation: 'not_additive', sensitive: false }, coverage: {}, totals: { value: null, entityCount: 101 }, series: [{ key: `CF-${page}`, label: `第 ${page} 页观测`, value: 0.58 }], seriesPagination: { page, pageSize: 100, total: 101, totalPages: 2, hasMore: page < 2 }, warnings: [], canViewSensitiveMetrics: true }); }
+      if (path.endsWith('/content/analysis/summary')) { const page = Number(url.searchParams.get('page') ?? '1'); return jsonResponse({ selection: {}, metric: { key: 'views', label: '播放量', unit: 'count', aggregation: 'sum', sensitive: false }, coverage: { status: 'observed_only' }, totals: { value: null, entityCount: 101 }, series: [{ key: `CF-${page}`, label: `第 ${page} 页观测`, value: 58 }], seriesPagination: { page, pageSize: 100, total: 101, totalPages: 2, hasMore: page < 2 }, warnings: ['该报表是周期或作品快照，周期可能重叠；仅返回逐事实观测，未伪装为日趋势或跨周期求和。', '跨 reportType 默认不汇总；本结果仅包含指定报表类型。', ...unknownWarnings], canViewSensitiveMetrics: true }); }
       if (path.endsWith('/content/dashboard')) return jsonResponse({ summary: {}, trend: [], groupRows: [], rankings: [], freshness: {}, coverage: {} });
       if (path.endsWith('/content/videos')) return jsonResponse([], { total: 0 });
       if (path.endsWith('/content/filter-options')) return jsonResponse({});
@@ -431,11 +455,69 @@ describe('ContentManagementPage data workspace', () => {
     }) as typeof fetch;
     renderContentRoute('content-overview');
 
-    await waitFor(() => expect(document.querySelector('.content-import-facts > .content-pagination')).toHaveTextContent('逐事实观测：当前第 1 / 2 页，共 101 条；每页最多 100 条'));
-    expect(globalThis.fetch).toHaveBeenCalledWith(expect.stringContaining('/content/analysis/summary?reportType=self_commerce_video_period&metricKey=completionRate&groupBy=date&page=1&pageSize=100'), expect.anything());
+    await waitFor(() => expect(document.querySelector('.content-import-facts > .content-pagination')).toHaveTextContent('逐条观测：当前第 1 / 2 页，共 101 条；每页最多 100 条'));
+    expect(screen.getByText('快照不可跨周期汇总')).toBeInTheDocument();
+    const scopeNote = screen.getByText('仅含已导入数据，不代表平台全量；不同报表不合并。').closest('[role="note"]');
+    expect(scopeNote?.querySelector('svg')).toBeNull();
+    expect(screen.queryByRole('button', { name: '查看统计口径' })).not.toBeInTheDocument();
+    for (const warning of unknownWarnings) expect(screen.getByText(warning).closest('[role="status"]')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: '导入分组' })).toBeDisabled();
+    expect(screen.getByRole('combobox', { name: '导入分组' })).toHaveTextContent('按对象');
+    expect(screen.getByRole('heading', { name: '播放量逐条观测' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('导入数据播放量趋势图')).not.toBeInTheDocument();
+    expect(globalThis.fetch).toHaveBeenCalledWith(expect.stringContaining('/content/analysis/summary?reportType=self_commerce_video_period&metricKey=views&groupBy=entity&page=1&pageSize=100'), expect.anything());
     fireEvent.click(screen.getByRole('button', { name: '下一页观测' }));
-    await waitFor(() => expect(document.querySelector('.content-import-facts > .content-pagination')).toHaveTextContent('逐事实观测：当前第 2 / 2 页，共 101 条；每页最多 100 条'));
-    expect(globalThis.fetch).toHaveBeenCalledWith(expect.stringContaining('groupBy=date&page=2&pageSize=100'), expect.anything());
+    await waitFor(() => expect(document.querySelector('.content-import-facts > .content-pagination')).toHaveTextContent('逐条观测：当前第 2 / 2 页，共 101 条；每页最多 100 条'));
+    expect(globalThis.fetch).toHaveBeenCalledWith(expect.stringContaining('groupBy=entity&page=2&pageSize=100'), expect.anything());
+  });
+
+  it('keeps same-day non-additive values as discrete observations instead of a time trend', async () => {
+    globalThis.fetch = vi.fn(async (input) => {
+      const path = new URL(String(input)).pathname;
+      if (path.endsWith('/content/analysis/catalog')) return jsonResponse({ mappingVersion: 'map-v1', reportTypes: [{ reportType: 'video_daily', label: '视频日报', originPlatform: '抖音罗盘', grain: 'daily', entityKind: 'work', dimensions: [], metrics: [{ key: 'completionRate', label: '完播率', unit: 'percent', aggregation: 'not_additive', sensitive: false }], factCount: 2, latestConfirmedAt: '2026-09-05T09:00:00.000Z' }] });
+      if (path.endsWith('/content/analysis/facts')) return jsonResponse({ rows: [], total: 2, canViewSensitiveMetrics: true });
+      if (path.endsWith('/content/analysis/summary')) return jsonResponse({ selection: {}, metric: { key: 'completionRate', label: '完播率', unit: 'percent', aggregation: 'not_additive', sensitive: false }, coverage: {}, totals: { value: null, entityCount: 2 }, series: [{ key: 'WORK-A', label: '2026-09-05 · 作品 A', value: 0.25 }, { key: 'WORK-B', label: '2026-09-05 · 作品 B', value: 0.5 }], warnings: ['指标“完播率”的聚合方式为 not_additive，多行结果不可相加。'], canViewSensitiveMetrics: true });
+      if (path.endsWith('/content/dashboard')) return jsonResponse({ summary: {}, trend: [], groupRows: [], rankings: [], freshness: {}, coverage: {} });
+      if (path.endsWith('/content/videos')) return jsonResponse([], { total: 0 });
+      if (path.endsWith('/content/filter-options')) return jsonResponse({});
+      return jsonResponse([]);
+    }) as typeof fetch;
+    renderContentRoute('content-overview');
+
+    expect(await screen.findByRole('heading', { name: '完播率逐条观测' })).toBeInTheDocument();
+    await waitFor(() => expect(chartCapture.options.get('导入数据完播率逐条观测图')).toBeDefined());
+    expect(screen.queryByRole('heading', { name: '完播率趋势' })).not.toBeInTheDocument();
+    const option = chartCapture.options.get('导入数据完播率逐条观测图');
+    const resolved = typeof option === 'function' ? option(chartTheme) : option;
+    const chart = resolved as { series: Array<{ data: Array<number | null>; smooth?: boolean; type: string }>; xAxis: { data: string[] } };
+    expect(chart.series).toEqual([expect.objectContaining({ data: [0.25, 0.5], type: 'bar' })]);
+    expect(chart.series[0].smooth).toBe(false);
+    expect(chart.xAxis.data).toEqual(['2026-09-05 · 作品 A', '2026-09-05 · 作品 B']);
+  });
+
+  it('names an additive entity grouping as an object comparison and keeps its bars discrete', async () => {
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input)); const path = url.pathname;
+      if (path.endsWith('/content/analysis/catalog')) return jsonResponse({ mappingVersion: 'map-v1', reportTypes: [{ reportType: 'material_daily', label: '素材日报', originPlatform: '巨量引擎', grain: 'daily', entityKind: 'material', dimensions: [], metrics: [{ key: 'views', label: '播放量', unit: 'count', aggregation: 'sum', sensitive: false }], factCount: 2, latestConfirmedAt: '2026-09-05T09:00:00.000Z' }] });
+      if (path.endsWith('/content/analysis/facts')) return jsonResponse({ rows: [], total: 2, canViewSensitiveMetrics: true });
+      if (path.endsWith('/content/analysis/summary')) return jsonResponse({ selection: {}, metric: { key: 'views', label: '播放量', unit: 'count', aggregation: 'sum', sensitive: false }, coverage: {}, totals: { value: 300, entityCount: 2 }, series: url.searchParams.get('groupBy') === 'entity' ? [{ key: 'MATERIAL-A', label: '素材 A', value: 100 }, { key: 'MATERIAL-B', label: '素材 B', value: 200 }] : [{ key: '2026-09-05', label: '2026-09-05', value: 300 }], warnings: [], canViewSensitiveMetrics: true });
+      if (path.endsWith('/content/dashboard')) return jsonResponse({ summary: {}, trend: [], groupRows: [], rankings: [], freshness: {}, coverage: {} });
+      if (path.endsWith('/content/videos')) return jsonResponse([], { total: 0 });
+      if (path.endsWith('/content/filter-options')) return jsonResponse({});
+      return jsonResponse([]);
+    }) as typeof fetch;
+    renderContentRoute('content-overview');
+    await screen.findByRole('heading', { name: '播放量趋势' });
+    fireEvent.click(screen.getByRole('combobox', { name: '导入分组' }));
+    fireEvent.click(await screen.findByRole('option', { name: '按对象' }));
+
+    expect(await screen.findByRole('heading', { name: '播放量对象对比' })).toBeInTheDocument();
+    await waitFor(() => expect(chartCapture.options.get('导入数据播放量对象对比图')).toBeDefined());
+    const option = chartCapture.options.get('导入数据播放量对象对比图');
+    const resolved = typeof option === 'function' ? option(chartTheme) : option;
+    const chart = resolved as { series: Array<{ data: Array<number | null>; smooth?: boolean; type: string }> };
+    expect(chart.series).toEqual([expect.objectContaining({ data: [100, 200], type: 'bar' })]);
+    expect(chart.series[0].smooth).toBe(false);
   });
 
   it('renders a content database keyed by fixed content ID and keeps raw facts as an audit section', async () => {
@@ -443,11 +525,11 @@ describe('ContentManagementPage data workspace', () => {
 
     expect(await screen.findByRole('heading', { name: '内容数据库' })).toBeInTheDocument();
     expect(screen.getByText('新品成分讲解')).toBeInTheDocument();
-    expect(screen.getByText('VIDEO-001')).toBeInTheDocument();
+    expect(screen.queryByText('VIDEO-001')).not.toBeInTheDocument();
     expect(screen.getByText('抖音罗盘、全域推广')).toBeInTheDocument();
     expect(screen.getByText('Excel 导入')).toBeInTheDocument();
-    expect(screen.getByText(/2 条记录缺少内容 ID/)).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '来源事实明细' })).toBeInTheDocument();
+    expect(screen.getByText(/2 条记录缺少内容标识/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '来源数据明细' })).toBeInTheDocument();
     expect(container.querySelectorAll('table')).toHaveLength(1);
     expect(screen.queryByText('已完成身份关联的视频主表')).not.toBeInTheDocument();
   });
@@ -496,7 +578,7 @@ describe('ContentManagementPage product workbench', () => {
   it('shows three separate panes after a product is selected and does not invent a combined total', async () => {
     renderContentRoute('content-products');
     expect(await screen.findByRole('heading', { name: '产品工作台' })).toBeInTheDocument();
-    expect(screen.getByText('三区各自计数，不会跨表加总')).toBeInTheDocument();
+    expect(screen.getByText('视频、素材和投放计划不跨表汇总；店品映射需人工确认。')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('combobox', { name: '产品中心产品' }));
     fireEvent.click(await screen.findByRole('option', { name: '山药米饮店品' }));
     expect(await screen.findByRole('heading', { name: '视频（1）' })).toBeInTheDocument();
@@ -507,13 +589,13 @@ describe('ContentManagementPage product workbench', () => {
     expect(screen.queryByText('合计 2')).not.toBeInTheDocument();
     expect(screen.getByText('待关联队列')).toBeInTheDocument();
     expect(screen.getByText('工作台计划')).toBeInTheDocument();
-    expect(screen.getAllByText('SHOP-SAME-NAME').length).toBeGreaterThan(1);
+    expect(screen.queryByText('SHOP-SAME-NAME')).not.toBeInTheDocument();
   });
 
   it('confirms a same-name shop product only after an explicit map save, then applies the video suggestion separately', async () => {
     renderContentRoute('content-products');
-    expect(await screen.findByRole('combobox', { name: '店品 SHOP-SAME-NAME 映射产品' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('combobox', { name: '店品 SHOP-SAME-NAME 映射产品' }));
+    expect(await screen.findByRole('combobox', { name: '店品 山药米饮店品 映射产品' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('combobox', { name: '店品 山药米饮店品 映射产品' }));
     fireEvent.click(await screen.findByRole('option', { name: '山药米饮店品' }));
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('http://content.test/api/content/shop-product-maps', expect.objectContaining({ method: 'PATCH' })));
     fireEvent.click(await screen.findByRole('button', { name: '应用建议 · 山药米饮店品' }));
@@ -523,9 +605,9 @@ describe('ContentManagementPage product workbench', () => {
   it('keeps shop-product mapping read-only without content.manage', async () => {
     setRuntimePermissions(['content.view']);
     renderContentRoute('content-products');
-    expect(await screen.findByRole('heading', { name: '店品 ID 建议映射' })).toBeInTheDocument();
-    expect(screen.getAllByText('SHOP-SAME-NAME').length).toBeGreaterThan(0);
-    expect(screen.queryByRole('combobox', { name: '店品 SHOP-SAME-NAME 映射产品' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '店品建议映射' })).toBeInTheDocument();
+    expect(screen.queryByText('SHOP-SAME-NAME')).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: '店品 山药米饮店品 映射产品' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /应用建议/ })).not.toBeInTheDocument();
   });
 });

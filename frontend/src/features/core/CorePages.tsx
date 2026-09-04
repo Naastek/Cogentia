@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { Ban, BrainCircuit, Braces, CheckCircle2, ChevronLeft, ChevronRight, CirclePlus, Copy, Eye, KeyRound, Laptop, Moon, MoreHorizontal, PencilLine, RefreshCw, ShieldCheck, Sun, Trash2, UserCircle, UsersRound } from 'lucide-react';
-import {
+import { Textarea,
   AppShell,
   ActionGroup,
   Button,
@@ -17,6 +17,7 @@ import {
   FeedbackNotice,
   Input,
   KpiCard,
+  KpiGroup,
   LoadingState,
   Modal,
   NoPermissionState,
@@ -1341,11 +1342,11 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
         description="展示当前周期净销售额、退款金额与已确认出库量。"
         title="销售概况"
       >
-        <div className="core-page__kpis">
+        <KpiGroup>
           <KpiCard error={operating.salesError ? { message: operating.salesError } : null} format="money" loading={operating.salesLoading} noPermission={!canViewSales} noData={canViewSales && !operating.summary} title="净销售额" value={operating.summary ? Number(operating.summary.netSalesCents ?? 0) / 100 : null} />
           <KpiCard error={operating.outboundError ? { message: operating.outboundError } : null} format="quantity" loading={operating.outboundLoading} noPermission={!canViewOutbound} noData={canViewOutbound && !outboundHasData} title="出库量" unit="件" value={outboundHasData ? Number(operating.outboundSummary?.totalQuantity ?? 0) : null} />
           <KpiCard error={operating.salesError ? { message: operating.salesError } : null} format="money" loading={operating.salesLoading} noPermission={!canViewSales} noData={canViewSales && !operating.summary} status={Number(operating.summary?.confirmedRefundCents ?? 0) > 0 ? 'warning' : 'normal'} title="退款金额" value={operating.summary ? Number(operating.summary.confirmedRefundCents ?? 0) / 100 : null} />
-        </div>
+        </KpiGroup>
       </Section>
       {canViewSales || canViewOutbound ? (
         <Section
@@ -1415,12 +1416,12 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
         {operating.inventoryError ? <FeedbackNotice title="库存概况暂不可用" tone="warning">{operating.inventoryError}</FeedbackNotice> : null}
         {!operating.inventoryLoading && !operating.inventoryError && latestInventoryRows.length === 0 ? <EmptyState description="形成库存快照后，这里会展示最新库存规模。" title="暂无库存快照" /> : null}
         {latestInventoryRows.length > 0 ? <>
-          <div className="core-page__kpis">
+          <KpiGroup>
             <KpiCard format="quantity" title="库存散件" unit="件" value={inventoryPieceQuantity} />
             <KpiCard format="quantity" title="库存箱数" unit="箱/盒" value={inventoryBoxQuantity} />
             <KpiCard format="quantity" title="覆盖产品" unit="个" value={inventoryProductCount} />
             <KpiCard format="quantity" title="覆盖仓库" unit="个" value={inventoryWarehouseCount} />
-          </div>
+          </KpiGroup>
           <p className="core-page__dashboard-inventory-date">{inventoryDateLabel}</p>
         </> : null}
       </Section> : null}
@@ -2257,11 +2258,11 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
         <div className="core-page__write-grid">
           <label className="core-page__write-field">
             <span>货品名称</span>
-            <input className="ds-input" value={skuForm.name} onChange={(event) => setSkuForm((form) => ({ ...form, name: event.target.value }))} />
+            <Input value={skuForm.name} onChange={(event) => setSkuForm((form) => ({ ...form, name: event.target.value }))} />
           </label>
           <label className="core-page__write-field">
             <span>货品编号</span>
-            <input className="ds-input" value={skuForm.salesUnitId} onChange={(event) => setSkuForm((form) => ({ ...form, salesUnitId: event.target.value }))} />
+            <Input value={skuForm.salesUnitId} onChange={(event) => setSkuForm((form) => ({ ...form, salesUnitId: event.target.value }))} />
           </label>
           <div className="core-page__write-field core-page__write-field--wide">
             <span>组成产品</span>
@@ -2302,9 +2303,9 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
                 <div className="core-page__temporary-product-row">
                   <label className="core-page__write-field">
                     <span>临时产品名称</span>
-                    <input
+                    <Input
                       aria-label="临时产品名称"
-                      className="ds-input"
+
                       value={skuProductRequest.requestedName}
                       onChange={(event) => setSkuProductRequest((current) => current ? { ...current, requestedName: event.target.value } : current)}
                     />
@@ -2847,7 +2848,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
         action={
           <div className="core-page__inline">
             <label className="core-page__checkbox">
-              <input checked={showArchivedWarehouses} onChange={(event) => setShowArchivedWarehouses(event.target.checked)} type="checkbox" />
+              <Checkbox checked={showArchivedWarehouses} onChange={(event) => setShowArchivedWarehouses(event.target.checked)} />
               <span>显示已归档</span>
             </label>
             {canManageInventory ? <Button onClick={openCreateWarehouse} variant="primary">新增仓库</Button> : null}
@@ -2974,12 +2975,12 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
             <div className="core-page__write-grid">
               <label className="core-page__write-field">
                 <span>仓库名称</span>
-                <input className="ds-input" onChange={(event) => updateWarehouseForm('name', event.target.value)} value={warehouseForm.name ?? ''} />
+                <Input onChange={(event) => updateWarehouseForm('name', event.target.value)} value={warehouseForm.name ?? ''} />
               </label>
               <label className="core-page__write-field">
                 <span>仓库编号</span>
-                <input
-                  className="ds-input"
+                <Input
+
                   disabled={warehouseFormMode === 'edit'}
                   onChange={(event) => updateWarehouseForm('code', event.target.value)}
                   placeholder="可选"
@@ -2988,8 +2989,8 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
               </label>
               <label className="core-page__write-field">
                 <span>区域</span>
-                <input
-                  className="ds-input"
+                <Input
+
                   onChange={(event) => updateWarehouseForm('region', event.target.value)}
                   placeholder="可选"
                   value={warehouseForm.region ?? ''}
@@ -3025,9 +3026,9 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
             <OperationNotification message={warehouseMessage} tone={feedbackToneForText(warehouseMessage ?? '')} />
           </div>
           <div className="core-page__modal-footer">
-            <button className="ds-button" disabled={warehouseSaving} onClick={() => setWarehouseFormMode(null)} type="button">
+            <Button disabled={warehouseSaving} onClick={() => setWarehouseFormMode(null)} type="button">
               取消
-            </button>
+            </Button>
             <Button loading={warehouseSaving} loadingLabel="正在保存" onClick={() => void saveWarehouseForm()} variant="primary">
               保存仓库
             </Button>
@@ -3237,9 +3238,9 @@ export function PerformanceCommissionPage({ route }: { route: RouteDefinition })
     <PageFrame route={route}>
       <Section title="业绩归因试运行">
         <div className="core-page__write-grid">
-          <label className="core-page__write-field"><span>归因人</span><input className="ds-input" value={attribution.owner} onChange={(event) => setAttribution((form) => ({ ...form, owner: event.target.value }))} /></label>
-          <label className="core-page__write-field"><span>销售金额</span><input className="ds-input" value={attribution.salesAmount} onChange={(event) => setAttribution((form) => ({ ...form, salesAmount: event.target.value }))} /></label>
-          <label className="core-page__write-field"><span>归因比例</span><input className="ds-input" value={attribution.ratio} onChange={(event) => setAttribution((form) => ({ ...form, ratio: event.target.value }))} /></label>
+          <label className="core-page__write-field"><span>归因人</span><Input value={attribution.owner} onChange={(event) => setAttribution((form) => ({ ...form, owner: event.target.value }))} /></label>
+          <label className="core-page__write-field"><span>销售金额</span><Input value={attribution.salesAmount} onChange={(event) => setAttribution((form) => ({ ...form, salesAmount: event.target.value }))} /></label>
+          <label className="core-page__write-field"><span>归因比例</span><Input value={attribution.ratio} onChange={(event) => setAttribution((form) => ({ ...form, ratio: event.target.value }))} /></label>
           <label className="core-page__write-field"><span>归属月份</span><DatePicker ariaLabel="归属月份" mode="month" value={attribution.settlementMonth} onValueChange={(value) => setAttribution((form) => ({ ...form, settlementMonth: value }))} /></label>
         </div>
         <Button disabled={!canEditPerformance} loading={attributionSaving} loadingLabel="正在保存" onClick={saveAttribution} variant="primary">保存归因</Button>
@@ -3358,10 +3359,10 @@ export function MyAccountPage({
         </div>
         {user.canSwitchAccount && !user.impersonation?.active ? (
           <div className="core-page__account-form-actions">
-            <button className="ds-button ds-button--secondary" onClick={() => window.dispatchEvent(new Event('rbos:switch-account'))} type="button">
+            <Button variant="secondary" onClick={() => window.dispatchEvent(new Event('rbos:switch-account'))} type="button">
               <UsersRound aria-hidden="true" size={14} />
               切换账户
-            </button>
+            </Button>
           </div>
         ) : null}
       </Section>
@@ -3369,15 +3370,15 @@ export function MyAccountPage({
         <form className="core-page__account-form" onSubmit={(event) => void savePassword(event)}>
           <label className="core-page__write-field">
             <span>当前密码</span>
-            <input className="ds-input" onChange={(event) => setCurrentPassword(event.target.value)} type="password" value={currentPassword} />
+            <Input onChange={(event) => setCurrentPassword(event.target.value)} type="password" value={currentPassword} />
           </label>
           <label className="core-page__write-field">
             <span>新密码</span>
-            <input className="ds-input" onChange={(event) => setNewPassword(event.target.value)} type="password" value={newPassword} />
+            <Input onChange={(event) => setNewPassword(event.target.value)} type="password" value={newPassword} />
           </label>
           <label className="core-page__write-field">
             <span>确认新密码</span>
-            <input className="ds-input" onChange={(event) => setConfirmPassword(event.target.value)} type="password" value={confirmPassword} />
+            <Input onChange={(event) => setConfirmPassword(event.target.value)} type="password" value={confirmPassword} />
           </label>
           <div className="core-page__account-form-actions">
             <Button
@@ -3424,10 +3425,9 @@ export function MyAccountPage({
             />
           </div>
           <label className="core-page__preference-toggle">
-            <input
+            <Checkbox
               checked={preferences.reduceMotion}
               onChange={(event) => updatePreference({ reduceMotion: event.target.checked })}
-              type="checkbox"
             />
             <span>
               <strong>减少动效</strong>
@@ -3836,10 +3836,10 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
     return (
       <div className="core-page__initial-password">
         <code>{credential.initialPassword}</code>
-        <button className="ds-button" aria-label={`复制 ${String(row.name)} 初始密码`} onClick={() => void copyInitialPassword(row)} type="button">
+        <Button aria-label={`复制 ${String(row.name)} 初始密码`} onClick={() => void copyInitialPassword(row)} type="button">
           <Copy aria-hidden="true" size={14} />
           复制
-        </button>
+        </Button>
         {credential.copied ? <span className="ds-value ds-value--muted">已复制</span> : null}
       </div>
     );
@@ -3998,12 +3998,12 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
         <div className="core-page__write-grid">
           <label className="core-page__write-field">
             <span>姓名</span>
-            <input className="ds-input" value={newUserForm.name} onChange={(event) => setNewUserForm((form) => ({ ...form, name: event.target.value }))} />
+            <Input value={newUserForm.name} onChange={(event) => setNewUserForm((form) => ({ ...form, name: event.target.value }))} />
           </label>
           <label className="core-page__write-field">
             <span>登录账号</span>
-            <input
-              className="ds-input"
+            <Input
+
               type="text"
               value={newUserForm.loginAccount}
               onChange={(event) => setNewUserForm((form) => ({ ...form, loginAccount: event.target.value }))}
@@ -4095,12 +4095,12 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
         <div className="core-page__write-grid">
           <label className="core-page__write-field">
             <span>姓名</span>
-            <input className="ds-input" value={userForm.name} onChange={(event) => setUserForm((form) => ({ ...form, name: event.target.value }))} />
+            <Input value={userForm.name} onChange={(event) => setUserForm((form) => ({ ...form, name: event.target.value }))} />
           </label>
           <label className="core-page__write-field">
             <span>登录账号</span>
-            <input
-              className="ds-input"
+            <Input
+
               type="text"
               value={userForm.loginAccount}
               onChange={(event) => setUserForm((form) => ({ ...form, loginAccount: event.target.value }))}
@@ -4637,8 +4637,8 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
         <div className="core-page__write-grid">
           <label className="core-page__write-field">
             <span>角色名称</span>
-            <input
-              className="ds-input"
+            <Input
+
               value={newRoleForm.role}
               onChange={(event) =>
                 setNewRoleForm((form) => {
@@ -4655,7 +4655,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
           </label>
           <label className="core-page__write-field">
             <span>角色编码</span>
-            <input className="ds-input" value={newRoleForm.code} onChange={(event) => setNewRoleForm((form) => ({ ...form, code: normalizeRoleCode(event.target.value) }))} />
+            <Input value={newRoleForm.code} onChange={(event) => setNewRoleForm((form) => ({ ...form, code: normalizeRoleCode(event.target.value) }))} />
           </label>
         </div>
       </DetailDrawer>
@@ -4673,11 +4673,11 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
         <div className="core-page__write-grid">
           <label className="core-page__write-field">
             <span>角色名称</span>
-            <input className="ds-input" value={displayRoleLabel(roleForm.role)} onChange={(event) => setRoleForm((form) => ({ ...form, role: event.target.value }))} />
+            <Input value={displayRoleLabel(roleForm.role)} onChange={(event) => setRoleForm((form) => ({ ...form, role: event.target.value }))} />
           </label>
           <label className="core-page__write-field">
             <span>角色编码</span>
-            <input className="ds-input" value={roleForm.code} onChange={(event) => setRoleForm((form) => ({ ...form, code: normalizeRoleCode(event.target.value) }))} />
+            <Input value={roleForm.code} onChange={(event) => setRoleForm((form) => ({ ...form, code: normalizeRoleCode(event.target.value) }))} />
           </label>
           <label className="core-page__write-field">
             <span>状态</span>
@@ -4997,11 +4997,11 @@ function ShopEditorContent({
             <div className="core-page__catalog-form">
               <label className="core-page__write-field">
                 <span>店铺编码</span>
-                <input className="ds-input" value={form.shopCode} onChange={(event) => onFormChange((current) => ({ ...current, shopCode: event.target.value.toUpperCase() }))} />
+                <Input value={form.shopCode} onChange={(event) => onFormChange((current) => ({ ...current, shopCode: event.target.value.toUpperCase() }))} />
               </label>
               <label className="core-page__write-field">
                 <span>店铺名称</span>
-                <input className="ds-input" value={form.shop} onChange={(event) => onFormChange((current) => ({ ...current, shop: event.target.value }))} />
+                <Input value={form.shop} onChange={(event) => onFormChange((current) => ({ ...current, shop: event.target.value }))} />
               </label>
               <label className="core-page__write-field">
                 <span>负责人</span>
@@ -5044,15 +5044,15 @@ function ShopEditorContent({
             <div className="core-page__catalog-form">
               <label className="core-page__write-field">
                 <span>平台</span>
-                <input className="ds-input" value={form.platform} onChange={(event) => onFormChange((current) => ({ ...current, platform: event.target.value }))} />
+                <Input value={form.platform} onChange={(event) => onFormChange((current) => ({ ...current, platform: event.target.value }))} />
               </label>
               <label className="core-page__write-field">
                 <span>平台标识</span>
-                <input className="ds-input" value={form.channel} onChange={(event) => onFormChange((current) => ({ ...current, channel: event.target.value }))} />
+                <Input value={form.channel} onChange={(event) => onFormChange((current) => ({ ...current, channel: event.target.value }))} />
               </label>
               <label className="core-page__write-field core-page__write-field--wide">
                 <span>前台店铺链接</span>
-                <input className="ds-input" value={form.frontStoreUrl} onChange={(event) => onFormChange((current) => ({ ...current, frontStoreUrl: event.target.value }))} />
+                <Input value={form.frontStoreUrl} onChange={(event) => onFormChange((current) => ({ ...current, frontStoreUrl: event.target.value }))} />
               </label>
             </div>
           ) : null}
@@ -5060,26 +5060,26 @@ function ShopEditorContent({
             <div className="core-page__catalog-form">
               <label className="core-page__write-field">
                 <span>数据导入设置</span>
-                <input className="ds-input" value={form.importTemplate} onChange={(event) => onFormChange((current) => ({ ...current, importTemplate: event.target.value }))} />
+                <Input value={form.importTemplate} onChange={(event) => onFormChange((current) => ({ ...current, importTemplate: event.target.value }))} />
               </label>
               <label className="core-page__write-field">
                 <span>报表口径</span>
-                <input className="ds-input" value={form.salesReportScope} onChange={(event) => onFormChange((current) => ({ ...current, salesReportScope: event.target.value }))} />
+                <Input value={form.salesReportScope} onChange={(event) => onFormChange((current) => ({ ...current, salesReportScope: event.target.value }))} />
               </label>
               <label className="core-page__write-field">
                 <span>结算主体</span>
-                <input className="ds-input" value={form.settlementEntity} onChange={(event) => onFormChange((current) => ({ ...current, settlementEntity: event.target.value }))} />
+                <Input value={form.settlementEntity} onChange={(event) => onFormChange((current) => ({ ...current, settlementEntity: event.target.value }))} />
               </label>
             </div>
           ) : null}
           <div className="core-page__catalog-actions">
-            <button className="ds-button ds-button--primary" disabled={!ownerOptionsReady} onClick={onSave} type="button">
+            <Button variant="primary" disabled={!ownerOptionsReady} onClick={onSave} type="button">
               保存店铺档案
-            </button>
+            </Button>
             {mode === 'edit' ? (
-              <button className="ds-button" onClick={onCancelEdit} type="button">
+              <Button onClick={onCancelEdit} type="button">
                 取消编辑
-              </button>
+              </Button>
             ) : null}
           </div>
         </section>
@@ -5585,7 +5585,7 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
           </DropdownMenu>
         ) : null}
       <Section
-        action={<button aria-label="投流数据导入暂未开放" className="ds-button ds-button--primary" disabled title="投流数据导入暂未开放" type="button">投流数据导入</button>}
+        action={<Button aria-label="投流数据导入暂未开放" variant="primary" disabled title="投流数据导入暂未开放" type="button">投流数据导入</Button>}
         title="投流数据导入"
       >
         <DataTable<CoreRow>
@@ -6220,10 +6220,10 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
               <div className="core-page__write-grid">
                 <label className="core-page__write-field" htmlFor="integration-key-caller">
                   <span>调用方</span>
-                  <input
+                  <Input
                     id="integration-key-caller"
                     aria-label="调用方"
-                    className="ds-input"
+
                     readOnly
                     value={callerName}
                   />
@@ -6231,11 +6231,11 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
                 </label>
                 <label className="core-page__write-field" htmlFor="integration-key-name">
                   <span>{isInternalAi ? 'AI 工具名称' : '凭证名称'}</span>
-                  <input
+                  <Input
                     id="integration-key-name"
                     aria-label={isInternalAi ? 'AI 工具名称' : '凭证名称'}
                     autoFocus
-                    className="ds-input"
+
                     maxLength={80}
                     onChange={(event) => setKeyName(event.target.value)}
                     value={keyName}
@@ -6346,7 +6346,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
             <FeedbackNotice tone="info">下面的说明不含密钥，可发送给已授权的{isInternalAi ? '内部 AI 工具配置负责人' : '调用系统负责人'}。密钥请通过上方独立步骤配置。</FeedbackNotice>
             <label className="core-page__write-field">
               <span>{isInternalAi ? '非秘密接入 Prompt' : '非秘密 API 接入说明'}</span>
-              <textarea className="ds-input ds-scrollarea" readOnly rows={18} value={createdAccessPrompt()} />
+              <Textarea className="ds-scrollarea" readOnly rows={18} value={createdAccessPrompt()} />
             </label>
           </div>
           <div className="core-page__modal-footer">

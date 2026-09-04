@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import writeExcelFile from 'write-excel-file/browser';
-import {
+import { Input,
   AppShell,
   AuditLogTimeline,
   Button,
@@ -359,7 +359,7 @@ function QuoteWritePanel({
         </label>
         <label className="channel-quotes__write-field">
           <span>店铺</span>
-          <input className="ds-input" value={form.shop} onChange={(event) => updateField('shop', event.target.value)} />
+          <Input value={form.shop} onChange={(event) => updateField('shop', event.target.value)} />
         </label>
         <label className="channel-quotes__write-field">
           <span>货品编号</span>
@@ -371,16 +371,16 @@ function QuoteWritePanel({
               value={form.salesUnitCode}
             />
           ) : (
-            <input className="ds-input" value={form.salesUnitCode} onChange={(event) => updateField('salesUnitCode', event.target.value)} />
+            <Input value={form.salesUnitCode} onChange={(event) => updateField('salesUnitCode', event.target.value)} />
           )}
         </label>
         <label className="channel-quotes__write-field">
           <span>报价金额</span>
-          <input className="ds-input" value={form.quotePrice} onChange={(event) => updateField('quotePrice', event.target.value)} />
+          <Input value={form.quotePrice} onChange={(event) => updateField('quotePrice', event.target.value)} />
         </label>
         <label className="channel-quotes__write-field">
           <span>最低允许价</span>
-          <input className="ds-input" value={form.floorPrice} onChange={(event) => updateField('floorPrice', event.target.value)} />
+          <Input value={form.floorPrice} onChange={(event) => updateField('floorPrice', event.target.value)} />
         </label>
         <label className="channel-quotes__write-field">
           <span>生效日期</span>
@@ -396,7 +396,7 @@ function QuoteWritePanel({
               value={form.ownerUser}
             />
           ) : (
-            <input className="ds-input" value={form.ownerUser} onChange={(event) => updateField('ownerUser', event.target.value)} />
+            <Input value={form.ownerUser} onChange={(event) => updateField('ownerUser', event.target.value)} />
           )}
         </label>
       </div>

@@ -1,16 +1,10 @@
-.sales-monthly-stats { display: grid; gap: var(--space-6); min-width: 0; }
+.sales-monthly-stats { display: grid; gap: var(--layout-page-gap); min-width: 0; }
 .sales-monthly-stats__toolbar,
 .sales-monthly-stats__import-grid { display: grid; gap: var(--space-4); min-width: 0; }
 .sales-monthly-stats__toolbar { grid-template-columns: minmax(12rem, 16rem) auto; align-items: end; }
 .sales-monthly-stats__import-grid { grid-template-columns: repeat(2, minmax(12rem, 20rem)); align-items: end; align-content: start; }
 .sales-monthly-stats__panel,
-.sales-monthly-stats__settlement { display: grid; gap: var(--space-4); min-width: 0; padding: var(--space-5); border: 1px solid var(--color-border-default); border-radius: var(--radius-lg); background: var(--color-surface-card); box-shadow: var(--shadow-sm); align-content: start; }
-
-/* 月度数据总览栏 (替代原有杂乱的 KPI 卡片) */
-.sales-monthly-stats__overview-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: var(--space-4); padding: var(--space-4) var(--space-5); background: var(--color-bg-subtle); border-radius: var(--radius-md); border: 1px solid var(--color-border-subtle, var(--color-border-default)); }
-.sales-monthly-stats__overview-item { display: flex; flex-direction: column; gap: var(--space-1); }
-.sales-monthly-stats__overview-label { font-size: var(--font-size-xs); color: var(--color-text-secondary); font-weight: var(--font-weight-medium); }
-.sales-monthly-stats__overview-value { font-size: var(--font-size-xl); font-weight: var(--font-weight-bold); color: var(--color-text-primary); }
+.sales-monthly-stats__settlement { display: grid; gap: var(--space-4); min-width: 0; padding: var(--layout-panel-padding); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-lg); background: var(--color-surface-card); box-shadow: var(--shadow-card); align-content: start; }
 
 .sales-monthly-stats__heading,
 .sales-monthly-stats__person-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; }
@@ -22,13 +16,7 @@
 .sales-monthly-stats__person-actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 
 .sales-monthly-stats__people { display: grid; gap: var(--space-5); min-width: 0; }
-.sales-monthly-stats__person { display: grid; gap: var(--space-4); padding: var(--space-5); border: 1px solid var(--color-border-default); border-radius: var(--radius-lg); background: var(--color-surface-card); box-shadow: var(--shadow-sm); align-content: start; }
-
-/* 个人核心指标栏 */
-.sales-monthly-stats__metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: var(--space-3); padding: var(--space-3) var(--space-4); background: var(--color-bg-subtle); border-radius: var(--radius-md); border: 1px solid var(--color-border-subtle, var(--color-border-default)); }
-.sales-monthly-stats__metric-item { display: flex; flex-direction: column; gap: 2px; font-size: var(--font-size-xs); color: var(--color-text-secondary); }
-.sales-monthly-stats__metric-item strong { font-size: var(--font-size-md); font-weight: var(--font-weight-semibold); color: var(--color-text-primary); }
-.sales-monthly-stats__metric-item--highlight strong { color: var(--color-text-link); font-weight: var(--font-weight-bold); font-size: var(--font-size-lg); }
+.sales-monthly-stats__person { display: grid; gap: var(--space-4); padding-block: var(--space-4); border-top: 1px solid var(--color-border-subtle); align-content: start; }
 
 /* 展开明细与费用区域 (100% 满宽) */
 .sales-monthly-stats__order { display: grid; gap: var(--space-4); min-width: 0; width: 100%; }
@@ -49,6 +37,7 @@
 .fee-attachment-uploader__list { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .fee-attachment-uploader__item { position: relative; display: inline-flex; border-radius: var(--radius-xs); }
 .fee-attachment-uploader__thumb-btn { padding: 0; border: 1px solid var(--color-border-default); border-radius: var(--radius-xs); overflow: hidden; width: 38px; height: 38px; cursor: pointer; background: var(--color-surface-subtle); display: flex; align-items: center; justify-content: center; }
+.fee-attachment-uploader__thumb-btn:focus-visible, .fee-attachment-uploader__delete-btn:focus-visible, .fee-attachment-uploader__add-btn:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
 .fee-attachment-uploader__thumb { width: 100%; height: 100%; object-fit: cover; }
 .fee-attachment-uploader__delete-btn { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; border-radius: var(--radius-pill); background: var(--color-status-danger-dot); color: var(--color-text-inverse); border: 1px solid var(--color-text-inverse); display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
 .fee-attachment-uploader__add-btn { width: 38px; height: 38px; border: 1px dashed var(--color-border-default); border-radius: var(--radius-xs); background: transparent; color: var(--color-text-secondary); display: flex; align-items: center; justify-content: center; cursor: pointer; transition: border-color var(--motion-duration-fast) var(--motion-easing-standard), color var(--motion-duration-fast) var(--motion-easing-standard); }
@@ -58,11 +47,9 @@
 
 .sales-monthly-stats__actions { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
 
-/* 结算单与提成试算区 */
 .sales-monthly-stats__settlement-actions { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
 .sales-monthly-stats__settlement-copy { max-width: 48rem; margin: 0; padding: var(--space-4); border-radius: var(--radius-md); background: var(--color-bg-subtle); color: var(--color-text-primary); font: inherit; line-height: var(--line-height-relaxed); white-space: pre-wrap; border: 1px solid var(--color-border-subtle, var(--color-border-default)); }
 
-/* 计算器区域 */
 .sales-monthly-stats__calc-section { display: grid; gap: var(--space-4); padding: var(--space-4); border: 1px solid var(--color-border-default); border-radius: var(--radius-md); background: var(--color-surface-subtle, var(--color-bg-subtle)); }
 .sales-monthly-stats__calc-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; }
 .sales-monthly-stats__calc-presets { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
@@ -71,10 +58,6 @@
 .sales-monthly-stats__calc-person { font-weight: var(--font-weight-medium); color: var(--color-text-primary); }
 .sales-monthly-stats__calc-base { color: var(--color-text-secondary); font-size: var(--font-size-sm); }
 .sales-monthly-stats__calc-payout { font-weight: var(--font-weight-semibold); color: var(--color-status-success-fg); }
-
-/* 页面顶部操作栏防拉伸保障 */
-.sales-monthly-stats .ds-page-header__actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
-.sales-monthly-stats .ds-page-header__actions > * { flex: 0 0 auto; min-width: 0; }
 
 /* 导入弹窗样式 */
 .sales-monthly-stats__modal-content { display: grid; gap: var(--space-4); min-width: 0; }
@@ -98,7 +81,6 @@
 
 @media (max-width: 960px) {
   .sales-monthly-stats__toolbar,
-  .sales-monthly-stats__overview-bar,
   .sales-monthly-stats__calc-row,
   .sales-monthly-stats__fee-row { grid-template-columns: minmax(0, 1fr); }
 }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AppShell, Button, ConfirmDialog, DataTable, DatePicker, FeedbackNotice, FormField, LoadingState, MoneyText, OperationNotification, PageHeader, Select, StatusBadge, type Column } from '@ds';
+import { Input, Textarea, AppShell, Button, ConfirmDialog, DataTable, DatePicker, FeedbackNotice, FormField, LoadingState, MoneyText, OperationNotification, PageHeader, Select, StatusBadge, type Column } from '@ds';
 import { appNavCenters } from '../../app/routes';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import { assignSalesAttributions, listSalesAttributions, listSalesAttributionUsers, previewSalesAttributions, type SalesAttributionList, type SalesAttributionPreview, type SalesAttributionRow, type SalesAttributionUser } from '../../api/services/salesAttribution';
@@ -124,8 +124,8 @@ export function SalesAttributionPage() {
             <div className="sales-attribution__form">
               <FormField label="结算月份"><DatePicker ariaLabel="结算月份" mode="month" value={month} onValueChange={setMonth} /></FormField>
               <FormField label="归属用户"><Select ariaLabel="归属用户" options={userOptions} value={userId} onValueChange={setUserId} /></FormField>
-              <FormField className="sales-attribution__orders" label="订单号"><textarea aria-label="订单号" className="sales-attribution__textarea" placeholder={'每行输入一个订单号\n也支持使用逗号分隔'} rows={10} value={orderText} onChange={(event) => { setOrderText(event.target.value); setPreview(null); }} /></FormField>
-              <FormField className="sales-attribution__reason" label="改派原因（仅改派时必填）"><input className="ds-input" value={changeReason} onChange={(event) => setChangeReason(event.target.value)} /></FormField>
+              <FormField className="sales-attribution__orders" label="订单号"><Textarea aria-label="订单号" className="sales-attribution__textarea ds-scrollarea" placeholder={'每行输入一个订单号\n也支持使用逗号分隔'} rows={10} value={orderText} onChange={(event) => { setOrderText(event.target.value); setPreview(null); }} /></FormField>
+              <FormField className="sales-attribution__reason" label="改派原因（仅改派时必填）"><Input value={changeReason} onChange={(event) => setChangeReason(event.target.value)} /></FormField>
             </div>
             <div className="sales-attribution__actions">
               <Button disabled={!canManage || Boolean(data?.locked) || !userId || !orderText.trim()} loading={checking} loadingLabel="正在检查" onClick={() => void checkOrders()}>检查订单</Button>

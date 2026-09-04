@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CirclePlus, PencilLine, Send } from 'lucide-react';
-import { Button, Combobox, DataTable, DetailDrawer, EmptyState, FeedbackNotice, KpiCard, LoadingState, OperationNotification, StatusBadge } from '@ds';
+import { Button, Combobox, DataTable, DetailDrawer, EmptyState, FeedbackNotice, Input, KpiCard, LoadingState, OperationNotification, StatusBadge } from '@ds';
 import type { Column } from '@ds';
 import { QuantityStepper } from '../SalesUnitFormControls';
 import { beginAppOperation } from '../../app/feedbackAdapter';
@@ -238,7 +238,7 @@ export function GoodsCorrectionWorkspace({ onCompleted, onOpenGoodsCenter, surfa
         onClose={() => !saving && setSelected(null)}
         open={Boolean(selected)}
         status={selected ? '待校正' : undefined}
-        subtitle={selected ? `${selected.goodsCode}${selected.sourceBatchId ? ` · ${selected.sourceBatchId}` : ''}` : undefined}
+        subtitle={selected?.goodsCode}
         title="校正导入货品"
         width="xl"
       >
@@ -247,7 +247,7 @@ export function GoodsCorrectionWorkspace({ onCompleted, onOpenGoodsCenter, surfa
             <FeedbackNotice title="销量不会丢失" tone="info">待校正期间，货品销量已经按原货品编号统计；完成组成关系后，组成产品销量会自动补充。</FeedbackNotice>
             <label className="goods-correction__field">
               <span>货品名称</span>
-              <input className="ds-input" value={goodsName} onChange={(event) => setGoodsName(event.target.value)} />
+              <Input value={goodsName} onChange={(event) => setGoodsName(event.target.value)} />
             </label>
             <section className="goods-correction__section">
               <div className="goods-correction__section-heading">
@@ -279,7 +279,7 @@ export function GoodsCorrectionWorkspace({ onCompleted, onOpenGoodsCenter, surfa
             <section className="goods-correction__section goods-correction__request">
               <div className="goods-correction__section-heading"><div><h3>找不到对应产品？</h3><p>这里只提交产品创建申请，不生成临时产品编码。</p></div></div>
               <div className="goods-correction__request-grid">
-                <label className="goods-correction__field"><span>拟创建产品名称</span><input className="ds-input" value={requestedName} onChange={(event) => setRequestedName(event.target.value)} /></label>
+                <label className="goods-correction__field"><span>拟创建产品名称</span><Input value={requestedName} onChange={(event) => setRequestedName(event.target.value)} /></label>
                 <label className="goods-correction__field"><span>组成数量</span><QuantityStepper value={requestedQuantity} onChange={setRequestedQuantity} /></label>
                 <Button leadingIcon={<Send aria-hidden size={16} />} loading={saving} loadingLabel="正在提交" onClick={() => void requestProduct()} variant="primary">提交产品中心</Button>
               </div>

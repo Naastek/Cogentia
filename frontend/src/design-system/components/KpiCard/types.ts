@@ -5,6 +5,9 @@ export interface KpiCardProps {
   value: number | string | null;
   unit?: string;
   format?: 'money' | 'percent' | 'quantity' | 'number';
+  /** Business precision for money, quantity and number formats; defaults remain unchanged. */
+  maximumFractionDigits?: 0 | 1 | 2 | 3 | 4 | 5 | 6;
+  signed?: boolean;
   trend?: {
     value: number;
     direction: 'up' | 'down' | 'flat';

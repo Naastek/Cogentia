@@ -109,13 +109,14 @@ export function FeeAttachmentUploader({
           type="button"
           variant="secondary"
         >
-          {uploading ? '处理中...' : '上传凭证图片'}
+          {uploading ? '正在处理' : '上传凭证图片'}
         </Button>
       ) : (
         <div className="fee-attachment-uploader__list">
           {attachments.map((item) => (
             <div className="fee-attachment-uploader__item" key={item.id}>
               <button
+                aria-label={`查看凭证：${item.name}`}
                 className="fee-attachment-uploader__thumb-btn"
                 onClick={() => setPreviewItem(item)}
                 title={`查看凭证：${item.name}`}
@@ -131,7 +132,7 @@ export function FeeAttachmentUploader({
                   title="移除此凭证"
                   type="button"
                 >
-                  <X size={12} />
+                  <X aria-hidden size={12} />
                 </button>
               ) : null}
             </div>
@@ -146,18 +147,17 @@ export function FeeAttachmentUploader({
               title="添加更多凭证"
               type="button"
             >
-              <Plus size={14} />
+              <Plus aria-hidden size={14} />
             </button>
           ) : null}
         </div>
       )}
 
-      {/* 大图预览弹窗 */}
       <Modal
         description={previewItem?.name ?? ''}
         onOpenChange={(open) => !open && setPreviewItem(null)}
         open={Boolean(previewItem)}
-        title="费用凭证大图查看"
+        title="查看费用凭证"
       >
         <div className="fee-attachment-uploader__preview-content">
           {previewItem ? (

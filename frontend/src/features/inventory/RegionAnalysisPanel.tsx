@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronRight, MapPinned } from 'lucide-react';
-import { Button, DataTable, EChart, EmptyState, ErrorState, FeedbackNotice, KpiCard, LoadingState, MoneyText, SectionHeader, SegmentedControl } from '@ds';
+import { Button, DataTable, Disclosure, EChart, EmptyState, ErrorState, FeedbackNotice, KpiCard, LoadingState, MoneyText, SectionHeader, SegmentedControl } from '@ds';
 import type { ChartClickEvent, ChartTheme, Column } from '@ds';
 import { RegionMap } from '../../business-components';
 import { listOutboundDashboardRegions, type OutboundDashboardFilters, type OutboundRegionDashboard, type OutboundRegionGroup, type OutboundRegionLevel } from '../../api/services/outbound';
@@ -146,7 +146,9 @@ export function RegionAnalysisPanel({ canCorrect, canViewAmounts, filters, reloa
         <SectionHeader meta="地图的等价数据表，可排序、搜索并通过地域名称下钻。" title="地域明细" />
         <DataTable columns={columns} density="compact" emptyState={{ title: '暂无地域统计' }} preferenceKey={`sales-region.${current.level}`} quickSearch rowKey="code" rows={resource.data.groups} toolbar={{ densityToggle: true }} />
       </section>
-      <p className="sales-region__source">行政区划匹配：民政部地名服务 2026（cn-division）；地图边界：国家地理信息公共服务平台相关公开数据，经依赖包标准化。地域数据版本：{resource.data.datasetVersion || '加载中'}。</p>
+      <Disclosure className="sales-region__source" title="数据来源">
+        行政区划匹配：民政部地名服务 2026（cn-division）；地图边界：国家地理信息公共服务平台相关公开数据，经依赖包标准化。地域数据版本：{resource.data.datasetVersion || '加载中'}。
+      </Disclosure>
       <RegionCorrectionDrawer filters={filters} level={current.level} onClose={() => setCorrectionOpen(false)} onSaved={() => setLocalReloadToken((value) => value + 1)} open={correctionOpen} parentCode={current.code} />
     </div>
   );

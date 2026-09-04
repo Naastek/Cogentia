@@ -131,12 +131,6 @@
   .core-page__role-editor-footer .ds-action-group { margin-left: auto; margin-right: 70px; }
 }
 
-.core-page__kpis {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(180px, 1fr));
-  gap: var(--space-4);
-}
-
 .core-page__panel {
   display: grid;
   min-width: 0;
@@ -1775,10 +1769,6 @@ label.core-page__write-field > span,
 }
 
 @media (max-width: 960px) {
-  .core-page__kpis {
-    grid-template-columns: repeat(2, minmax(180px, 1fr));
-  }
-
   .core-page__trend-grid {
     grid-template-columns: 1fr;
   }
@@ -1846,10 +1836,6 @@ label.core-page__write-field > span,
 }
 
 @media (max-width: 720px) {
-  .core-page__kpis {
-    grid-template-columns: 1fr;
-  }
-
   .core-page__dashboard-trend-series-editor {
     grid-template-columns: 1fr;
   }

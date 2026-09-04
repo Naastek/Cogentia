@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AppShell, Button, DataTable, DatePicker, DateText, DetailDrawer, ErrorState, FormField, Input, LoadingState, PageHeader, StatusBadge, Tabs } from '@ds';
+import { AppShell, Button, DataTable, DatePicker, DateText, DetailDrawer, Disclosure, ErrorState, FormField, Input, LoadingState, PageHeader, StatusBadge, Tabs } from '@ds';
 import type { Column } from '@ds';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import {
@@ -260,7 +260,7 @@ export function SystemAuditLogsPage({ route }: { route: RouteDefinition }) {
       { key: 'at', title: '时间', type: 'date', render: (row) => <DateText format="datetime" value={row.at} /> },
       { key: 'action', title: '动作' },
       { key: 'target', title: '对象' },
-      { key: 'id', title: '载荷', render: (row) => <pre className="audit-page__payload ds-scrollarea">{payloadText(row.payload)}</pre> }
+      { key: 'id', title: '操作详情', render: (row) => <Disclosure title="查看记录详情"><pre className="audit-page__payload ds-scrollarea">{payloadText(row.payload)}</pre></Disclosure> }
     ],
     []
   );
@@ -314,9 +314,9 @@ export function SystemAuditLogsPage({ route }: { route: RouteDefinition }) {
                   </div>
                   <div className="audit-page__chips">
                     {expandedRecord.pageSummaries.map((page) => (
-                      <button className="ds-chip audit-page__chip-button" key={`${page.pageKey ?? page.fallbackLabel}-${page.count}`} onClick={() => void openActions(expandedRecord, page)} type="button">
+                      <Button key={`${page.pageKey ?? page.fallbackLabel}-${page.count}`} onClick={() => void openActions(expandedRecord, page)} variant="ghost">
                         {pageLabel(page)} x {page.count}
-                      </button>
+                      </Button>
                     ))}
                     {expandedRecord.pageSummaries.length === 0 ? <span className="ds-value ds-value--muted">本次会话没有写操作。</span> : null}
                   </div>
@@ -354,7 +354,7 @@ export function SystemAuditLogsPage({ route }: { route: RouteDefinition }) {
               />
             </FormField>
             <FormField className="audit-page__filter-field" label="操作人"><Input onChange={(event) => updateAuditFilter('operator', event.target.value)} value={filters.operator} /></FormField>
-            <FormField className="audit-page__filter-field" label="动作前缀"><Input onChange={(event) => updateAuditFilter('action', event.target.value)} value={filters.action} /></FormField>
+            <FormField className="audit-page__filter-field" hint="按操作名称开头匹配" label="操作类型"><Input onChange={(event) => updateAuditFilter('action', event.target.value)} value={filters.action} /></FormField>
           </div>
           {auditError ? <ErrorState description={auditError} onRetry={() => setAuditReloadToken((value) => value + 1)} title="无法加载操作日志" /> : null}
           {auditLoading ? <LoadingState label="正在加载操作日志" skeleton={{ rows: 5, variant: 'table' }} /> : null}

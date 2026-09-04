@@ -768,7 +768,8 @@ describe('PlatformConnectorsPage', () => {
 
     fireEvent.click(within(screen.getByText('淘宝').closest('tr')!).getByRole('button', { name: '查看淘宝配置' }));
     fireEvent.click(within(screen.getByText('连接 B').closest('.platform-connectors__connector-row')!).getByRole('button', { name: '凭证设置' }));
-    expect(await screen.findByText('连接 B 授权加载失败')).toBeInTheDocument();
+    expect(await screen.findByText('授权配置加载失败，请稍后重试。')).toBeInTheDocument();
+    expect(screen.queryByText('连接 B 授权加载失败')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('App Secret')).not.toBeInTheDocument();
     expect(screen.queryByText('连接 A')).not.toBeInTheDocument();
   });

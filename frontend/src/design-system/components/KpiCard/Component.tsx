@@ -1,6 +1,5 @@
 import { MoneyText, PercentText, QuantityText } from '../../primitives';
 import { LoadingSkeleton } from '../LoadingSkeleton';
-import { NoPermissionState } from '../NoPermissionState';
 import type { KpiCardProps } from './types';
 
 function renderValue(props: KpiCardProps) {
@@ -11,15 +10,15 @@ function renderValue(props: KpiCardProps) {
     return <span>{props.value}</span>;
   }
   if (props.format === 'money') {
-    return <MoneyText value={props.value} sensitive={props.sensitive} />;
+    return <MoneyText value={props.value} sensitive={props.sensitive} maximumFractionDigits={props.maximumFractionDigits} signed={props.signed} />;
   }
   if (props.format === 'percent') {
     return <PercentText value={props.value} sensitive={props.sensitive} />;
   }
   if (props.format === 'quantity') {
-    return <QuantityText value={props.value} unit={props.unit} sensitive={props.sensitive} />;
+    return <QuantityText value={props.value} unit={props.unit} sensitive={props.sensitive} maximumFractionDigits={props.maximumFractionDigits} signed={props.signed} />;
   }
-  return <span className="ds-value">{new Intl.NumberFormat('zh-CN').format(props.value)}</span>;
+  return <QuantityText value={props.value} sensitive={props.sensitive} maximumFractionDigits={props.maximumFractionDigits} signed={props.signed} />;
 }
 
 export function KpiCard(props: KpiCardProps) {
@@ -33,7 +32,9 @@ export function KpiCard(props: KpiCardProps) {
       {props.loading ? (
         <LoadingSkeleton label={`正在加载${props.title}`} rows={1} variant="kpi" />
       ) : props.noPermission ? (
-        <NoPermissionState description="无权限查看该指标" />
+        <div className="ds-kpi-card__value">
+          <span aria-label="无权限查看该指标" className="ds-value ds-value--muted" title="如需查看，请联系系统管理员调整角色权限。">••••</span>
+        </div>
       ) : props.error ? (
         <div className="ds-kpi-card__error ds-value ds-value--danger" role="alert">
           {props.error.message}

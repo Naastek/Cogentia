@@ -1,4 +1,5 @@
 import { AlertCircle, CheckCircle2, Info, LoaderCircle, TriangleAlert } from 'lucide-react';
+import { Button } from '../../primitives/Button';
 import type { FeedbackNoticeProps } from './types';
 
 function FeedbackIcon({ tone }: { tone: NonNullable<FeedbackNoticeProps['tone']> }) {
@@ -36,9 +37,9 @@ export function FeedbackNotice({ tone = 'info', title, children, action, progres
         ) : null}
       </div>
       {action ? (
-        <button aria-label={action.ariaLabel ?? action.label} className="ds-feedback-notice__action" onClick={action.onClick} type="button">
+        <Button aria-label={action.ariaLabel ?? action.label} className="ds-feedback-notice__action" onClick={action.onClick} variant="secondary">
           {action.label}
-        </button>
+        </Button>
       ) : null}
     </div>
   );

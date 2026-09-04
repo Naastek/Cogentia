@@ -29,7 +29,7 @@ test('invalid credentials remain on the login boundary', async ({ page }) => {
   await page.getByRole('button', { name: '登录' }).click();
 
   await expect(page.getByRole('alert')).toHaveText('登录账号或密码不正确，请重新输入。');
-  await expect(page.getByRole('heading', { name: '登录Cogentia' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '登录 Cogentia' })).toBeVisible();
 });
 
 test('login drives the UI through the API into the account page', async ({ page }) => {

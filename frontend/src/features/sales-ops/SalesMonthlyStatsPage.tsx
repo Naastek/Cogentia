@@ -7,8 +7,11 @@ import {
   DatePicker,
   EmptyState,
   FeedbackNotice,
+  ContextNote,
   FormField,
   Input,
+  KpiCard,
+  KpiGroup,
   LoadingState,
   OperationNotification,
   PageHeader,
@@ -62,11 +65,10 @@ function draftsFromFees(fees: SalesMonthlyStatsFee[]): FeeDraft[] {
   }));
 }
 
-function formatNumberString(value: unknown): string {
-  if (value == null) return '0';
-  const num = Number(String(value).replace(/,/g, ''));
-  if (isNaN(num)) return String(value);
-  return num.toLocaleString('zh-CN', { maximumFractionDigits: 6 });
+function metricNumber(value: string | number | null | undefined): number | null {
+  if (value == null || String(value).trim() === '') return null;
+  const number = Number(String(value).replace(/,/g, ''));
+  return Number.isFinite(number) ? number : null;
 }
 
 function PersonCard({
@@ -164,33 +166,17 @@ function PersonCard({
         </div>
       </div>
 
-      <div className="sales-monthly-stats__metrics">
-        <div className="sales-monthly-stats__metric-item">
-          <span>销售数量:</span>
-          <strong>{formatNumberString(person.totalQuantity)}</strong>
-        </div>
-        <div className="sales-monthly-stats__metric-item">
-          <span>销售金额:</span>
-          <strong>¥{person.grossAmount}</strong>
-        </div>
-        <div className="sales-monthly-stats__metric-item">
-          <span>费用调整:</span>
-          <strong>
-            {Number(person.feeNetAmount) >= 0
-              ? `+¥${person.feeNetAmount}`
-              : `-¥${person.feeNetAmount.replace(/^-/, '')}`}
-          </strong>
-        </div>
-        <div className="sales-monthly-stats__metric-item sales-monthly-stats__metric-item--highlight">
-          <span>提成计算底数:</span>
-          <strong>¥{person.commissionAmount}</strong>
-        </div>
-      </div>
+      <KpiGroup>
+        <KpiCard format="quantity" maximumFractionDigits={6} title="销售数量" value={metricNumber(person.totalQuantity)} />
+        <KpiCard format="money" maximumFractionDigits={6} title="销售金额" value={metricNumber(person.grossAmount)} />
+        <KpiCard format="money" maximumFractionDigits={6} signed title="费用调整" value={metricNumber(person.feeNetAmount)} />
+        <KpiCard format="money" maximumFractionDigits={6} title="提成计算底数" value={metricNumber(person.commissionAmount)} />
+      </KpiGroup>
 
       {expanded ? (
         <>
           <SalesMonthlyStatsSheetOrder
-            emptyDescription="确认导入后会显示各 Sheet 的销售数量与末行金额合计。"
+            emptyDescription="确认导入后会显示各来源工作表的销售汇总。"
             grossAmount={person.grossAmount}
             preferenceKey={`sales-monthly-stats.sheets.${person.id}`}
             sheets={person.sheets}
@@ -277,22 +263,17 @@ export function SalesMonthlyStatsPage() {
   const [data, setData] = useState<SalesMonthlyStatsOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
-  // 需求 2(c): 默认收起明细表格，避免一进来占满版面；支持一键展开/收起
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [reload, setReload] = useState(0);
 
-  // 需求 1(a): 数据删除
   const [personToDelete, setPersonToDelete] = useState<SalesMonthlyStatsPerson | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  // 需求 2(a): 导入销量附件改为弹窗
   const [importModalOpen, setImportModalOpen] = useState(false);
 
-  // 需求 3: 结算单计算器（临时提成计算，纯内存态，算完即销毁不留存）
   const [calculatorOpen, setCalculatorOpen] = useState(false);
   const [commissionRates, setCommissionRates] = useState<Record<string, string>>({});
 
-  // 月份切换时，彻底销毁内存中的临时提成试算数据
   useEffect(() => {
     setCommissionRates({});
   }, [month]);
@@ -326,7 +307,6 @@ export function SalesMonthlyStatsPage() {
     setExpanded(next);
   }
 
-  // 需求 1(a): 执行删除
   async function confirmDeletePerson() {
     if (!personToDelete) return;
     setDeleting(true);
@@ -342,7 +322,6 @@ export function SalesMonthlyStatsPage() {
     }
   }
 
-  // 需求 3: 生成含临时提成试算的结算单文案
   const calculatedSettlementCopy = useMemo(() => {
     if (!data) return '';
     const hasAnyRate = Object.values(commissionRates).some((r) => r.trim() !== '');
@@ -397,7 +376,7 @@ export function SalesMonthlyStatsPage() {
     <AppShell activeCenter="sales" activePage="sales-monthly-stats" navModel={appNavCenters}>
       <div className="sales-monthly-stats">
         <PageHeader
-          description="按月汇总每位销售附件各工作表的销售数量与销售额，维护加减费用凭据，核算当月销售提成。"
+          description="按月汇总销售数据、维护费用调整并查看提成底数。"
           locked={data?.locked}
           primaryAction={canManage ? { key: 'import', label: '导入销量附件', onClick: () => setImportModalOpen(true) } : undefined}
           secondaryActions={[
@@ -421,31 +400,13 @@ export function SalesMonthlyStatsPage() {
             </FormField>
           </div>
           {data?.locked ? <FeedbackNotice tone="warning">{month} 已月结，本页只读。如需处理差异，请通过月结校正流程追加记录。</FeedbackNotice> : null}
-          {!canManage ? <FeedbackNotice tone="info">当前账号可查看销售月度统计，但不能导入附件或维护费用。</FeedbackNotice> : null}
-          <div className="sales-monthly-stats__overview-bar">
-            <div className="sales-monthly-stats__overview-item">
-              <span className="sales-monthly-stats__overview-label">当月销售总额</span>
-              <strong className="sales-monthly-stats__overview-value">{data ? `¥${data.summary.grossAmount}` : '—'}</strong>
-            </div>
-            <div className="sales-monthly-stats__overview-item">
-              <span className="sales-monthly-stats__overview-label">销售总数量</span>
-              <strong className="sales-monthly-stats__overview-value">{data ? formatNumberString(data.summary.totalQuantity) : '—'}</strong>
-            </div>
-            <div className="sales-monthly-stats__overview-item">
-              <span className="sales-monthly-stats__overview-label">费用调整净额</span>
-              <strong className="sales-monthly-stats__overview-value">
-                {data
-                  ? Number(data.summary.feeNetAmount) >= 0
-                    ? `+¥${data.summary.feeNetAmount}`
-                    : `-¥${data.summary.feeNetAmount.replace(/^-/, '')}`
-                  : '—'}
-              </strong>
-            </div>
-            <div className="sales-monthly-stats__overview-item">
-              <span className="sales-monthly-stats__overview-label">统计销售人数</span>
-              <strong className="sales-monthly-stats__overview-value">{data ? `${data.summary.personCount} 人` : '—'}</strong>
-            </div>
-          </div>
+          {!canManage ? <ContextNote>当前账号可查看销售月度统计，但不能导入附件或维护费用。</ContextNote> : null}
+          <KpiGroup variant="flat">
+            <KpiCard format="money" maximumFractionDigits={6} title="当月销售总额" value={metricNumber(data?.summary.grossAmount)} />
+            <KpiCard format="quantity" maximumFractionDigits={6} title="销售总数量" value={metricNumber(data?.summary.totalQuantity)} />
+            <KpiCard format="money" maximumFractionDigits={6} signed title="费用调整净额" value={metricNumber(data?.summary.feeNetAmount)} />
+            <KpiCard format="quantity" title="统计销售人数" unit="人" value={data?.summary.personCount ?? null} />
+          </KpiGroup>
         </section>
 
         <section className="sales-monthly-stats__panel">
@@ -458,7 +419,6 @@ export function SalesMonthlyStatsPage() {
               ) : undefined
             }
             description="每人卡片支持展开各 Sheet 数量/金额合计（可一键合并同类项），并可维护加减费用。"
-            meta={month}
             title={`${month} 销售明细`}
           />
 
@@ -482,13 +442,12 @@ export function SalesMonthlyStatsPage() {
             </div>
           ) : (
             <EmptyState
-              description="点击右上角「导入销量附件」导入 Excel 表格后，会自动按人汇总各 Sheet 的 H 列数量与 J 列末行金额。"
+              description="导入销量附件后生成按销售人员汇总的月度统计。"
               title="本月还没有销售统计"
             />
           )}
         </section>
 
-        {/* 需求 3: 结算单计算器（临时提成计算） */}
         <section className="sales-monthly-stats__settlement">
           <SectionHeader
             action={
@@ -497,7 +456,7 @@ export function SalesMonthlyStatsPage() {
                   onClick={() => setCalculatorOpen((v) => !v)}
                   variant="secondary"
                 >
-                  {calculatorOpen ? '收起提成试算器' : '打开提成试算器 (纯内存)'}
+                  {calculatorOpen ? '收起提成试算器' : '启用临时试算'}
                 </Button>
                 {calculatorOpen && Object.values(commissionRates).some((r) => r.trim() !== '') ? (
                   <Button
@@ -518,8 +477,8 @@ export function SalesMonthlyStatsPage() {
                 )}
               </div>
             }
-            description="用于快速生成汇报或沟通文案。支持开启纯前端内存提成计算器，算完即销毁，绝不留存后台保障隐私。"
-            title="结算单文案"
+            description="用于生成汇报或沟通文案；临时试算不计入结算或审批。"
+            title="结算单"
           />
 
           {calculatorOpen ? (
@@ -528,20 +487,18 @@ export function SalesMonthlyStatsPage() {
                 <div>
                   <strong>临时提成比例试算</strong>
                   <div className="sales-monthly-stats__order-hint">
-                    设置每个人的提成百分比，实时计算预计提成金额。
+                    按输入比例预估提成金额。
                   </div>
                 </div>
                 <div className="sales-monthly-stats__calc-presets">
                   <Button onClick={() => setAllRates('3')} variant="ghost">设为 3%</Button>
                   <Button onClick={() => setAllRates('5')} variant="ghost">设为 5%</Button>
                   <Button onClick={() => setAllRates('8')} variant="ghost">设为 8%</Button>
-                  <Button onClick={() => setCommissionRates({})} variant="ghost">清空销毁数据</Button>
+                  <Button onClick={() => setCommissionRates({})} variant="ghost">清空试算</Button>
                 </div>
               </div>
 
-              <FeedbackNotice tone="info">
-                🔒 隐私安全保障：本计算器为一次性纯前端内存试算，所有比例与计算结果只存在于当前浏览器标签页内存中，离开或刷新页面立即彻底销毁，绝不发送到后端数据库或本地存储，杜绝薪资数据泄露隐患。
-              </FeedbackNotice>
+              <ContextNote>试算仅在当前页面有效，不会写入结算、审批或费用记录。</ContextNote>
 
               <div className="sales-monthly-stats__calc-grid">
                 {people.map((person) => {
@@ -586,7 +543,6 @@ export function SalesMonthlyStatsPage() {
           </pre>
         </section>
 
-        {/* 需求 1(a): 数据删除确认弹窗 */}
         <ConfirmDialog
           cancelDisabled={deleting}
           confirmText="确认删除"
@@ -599,7 +555,6 @@ export function SalesMonthlyStatsPage() {
           title={`删除【${personToDelete?.salespersonName}】月度统计`}
         />
 
-        {/* 需求 2(a): 导入弹窗 */}
         <SalesMonthlyStatsImportModal
           month={month}
           onOpenChange={setImportModalOpen}

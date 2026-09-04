@@ -280,12 +280,12 @@ describe('design-system foundation', () => {
     expect(baseRule).toContain('gap: var(--space-3)');
     expect(baseRule).toContain('background-color var(--motion-duration-base)');
     expect(defaultHoverRule).toContain('border-color: var(--color-brand-primary-border)');
-    expect(defaultHoverRule).toContain('box-shadow: var(--shadow-xs)');
+    expect(defaultHoverRule).toContain('box-shadow: none');
     expect(defaultFocusRule).toContain('box-shadow: var(--shadow-focus)');
     expect(defaultActiveRule).toContain('background: var(--color-surface-selected)');
     expect(defaultActiveRule).toContain('box-shadow: inset');
     expect(primaryHoverRule).toContain('background: var(--color-brand-primary-hover)');
-    expect(primaryHoverRule).toContain('box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-brand-primary) 20%, transparent), var(--shadow-xs)');
+    expect(primaryHoverRule).toContain('box-shadow: none');
     expect(primaryHoverRule).toContain('color: var(--color-brand-on-primary)');
     expect(primaryFocusRule).toContain('background: var(--color-brand-primary-hover)');
     expect(primaryFocusRule).toContain('box-shadow: var(--shadow-focus)');
@@ -467,9 +467,15 @@ describe('design-system foundation', () => {
     const appContentRule = cssRule('.ds-app-content');
     const pageHeaderRule = cssRule('.ds-page-header');
 
-    expect(appContentRule).toContain('padding: var(--space-7) var(--space-8)');
-    expect(pageHeaderRule).toContain('gap: var(--space-4)');
+    expect(appContentRule).toContain('padding: var(--layout-page-padding-y) var(--layout-page-padding-x)');
+    expect(pageHeaderRule).toContain('gap: var(--layout-section-gap)');
     expect(pageHeaderRule).not.toContain('margin-bottom');
+    expect(cssRule('.ds-page-header h1')).toContain('font-size: var(--font-size-2xl)');
+    expect(cssRule('.ds-page-header__main')).toContain('flex-wrap: wrap');
+    expect(cssAtRule('@container app-content (max-width: 1024px)')).toBe('');
+    expect(cssAtRule('@container app-content (max-width: 720px)')).toContain('flex-direction: column');
+    expect(cssRule('.ds-page-pattern__panel')).toContain('padding: var(--layout-panel-padding)');
+    expect(cssAtRule('@media (min-width: 1440px) and (min-aspect-ratio: 4 / 3)')).not.toContain('4vw');
   });
 
   it('renders DataTable normal and empty states', () => {
@@ -657,18 +663,18 @@ describe('design-system foundation', () => {
     const currentRowRule = cssRule(".ds-table tbody tr[data-selected='true']");
     const mobileRule = cssAtRule('@media (max-width: 640px)');
 
-    expect(lightTokenRule).toContain('--color-workspace-bg: #EEF2F6');
-    expect(lightTokenRule).toContain('--color-sidebar-bg: #0B1F33');
-    expect(lightTokenRule).toContain('--color-nav-current-bg: #1A4265');
-    expect(lightTokenRule).toContain('--color-option-current-bg: #EAF2F8');
+    expect(lightTokenRule).toContain('--color-workspace-bg: #F7F7F8');
+    expect(lightTokenRule).toContain('--color-sidebar-bg: #F1F2F4');
+    expect(lightTokenRule).toContain('--color-nav-current-bg: #E1E7EF');
+    expect(lightTokenRule).toContain('--color-option-current-bg: #EDF2F7');
     expect(lightTokenRule).toContain('--radius-xs: 4px');
     expect(lightTokenRule).toContain('--radius-sm: 6px');
     expect(lightTokenRule).toContain('--radius-md: 8px');
     expect(lightTokenRule).toContain('--radius-lg: 10px');
     expect(lightTokenRule).toContain('--radius-xl: 12px');
-    expect(lightTokenRule).toContain('--shadow-card: 0 1px 3px');
-    expect(darkTokenRule).toContain('--color-nav-current-rail: #F2C94C');
-    expect(darkTokenRule).toContain('--color-segmented-current-bg: #172E4D');
+    expect(lightTokenRule).toContain('--shadow-card: none');
+    expect(darkTokenRule).toContain('--color-nav-current-rail: #A6BED8');
+    expect(darkTokenRule).toContain('--color-segmented-current-bg: #383E47');
     expect(cssRule('.ds-app-shell')).toContain('background: var(--color-workspace-bg)');
     expect(cssRule('.ds-sidebar')).toContain('background: var(--color-sidebar-bg)');
     expect(currentNavRule).toContain('background: var(--color-nav-current-bg)');
@@ -686,7 +692,7 @@ describe('design-system foundation', () => {
     expect(designSystemStyles).not.toContain(".ds-tab[aria-selected='true']::after");
     expect(currentTabRule).toContain('background: var(--color-tab-current-bg)');
     expect(currentTabRule).toContain('border-color: var(--color-tab-indicator)');
-    expect(currentTabRule).toContain('box-shadow: var(--shadow-sm)');
+    expect(currentTabRule).toContain('box-shadow: none');
     expect(segmentIndicatorRule).toContain('background: var(--color-segmented-current-bg)');
     expect(currentSegmentRule).toContain('color: var(--color-segmented-current-fg)');
     expect(activeOptionRule).toContain('background: var(--color-option-hover-bg)');
@@ -756,7 +762,7 @@ describe('design-system foundation', () => {
       '.ds-combobox__toggle:disabled'
     ];
     const mobileTableStyles = cssAtRule('@media (max-width: 640px)');
-    const compactHeaderStyles = cssAtRule('@media (max-width: 1024px)');
+    const compactHeaderStyles = cssAtRule('@media (max-width: 720px)', 'src/design-system/styles.css', -1);
     const modalChrome = cssRule('.ds-modal__header,\n.ds-modal__footer,\n.ds-dialog__header,\n.ds-dialog__footer');
     const styles = readFileSync('src/design-system/styles.css', 'utf8');
 
@@ -801,6 +807,12 @@ describe('design-system foundation', () => {
     expect(mobileTableStyles).toContain('grid-column: 1 / -1');
     expect(compactHeaderStyles).toContain('.ds-page-header__main');
     expect(compactHeaderStyles).toContain('flex-direction: column');
+    expect(compactHeaderStyles).toContain('align-items: stretch');
+    expect(compactHeaderStyles).toContain('display: grid');
+    expect(compactHeaderStyles).toContain('grid-template-columns: minmax(0, 1fr)');
+    expect(compactHeaderStyles).toContain('.ds-page-header__main > :first-child');
+    expect(compactHeaderStyles).toContain('flex: 0 1 auto');
+    expect(cssAtRule('@container app-content (max-width: 720px)')).toContain('flex: 0 1 auto');
     expect(compactHeaderStyles).toContain('.ds-page-header__actions > *');
     expect(compactHeaderStyles).toContain('flex: 0 0 auto');
   });
@@ -1037,6 +1049,29 @@ describe('design-system foundation', () => {
         expect(contrastRatio(status.text, status.bg)).toBeGreaterThanOrEqual(4.5);
       });
     });
+  });
+
+  it('keeps neutral chrome and sidebar/chart contrast consistent in both themes', () => {
+    const source = JSON.parse(readFileSync('src/design-system/tokens/tokens.json', 'utf8'));
+    for (const theme of [source, source.themes.dark]) {
+      const { color, shadow } = theme;
+      for (const foreground of [color.workspace.sidebarText, color.workspace.sidebarSecondary, color.workspace.sidebarMuted]) {
+        expect(contrastRatio(foreground, color.workspace.sidebar)).toBeGreaterThanOrEqual(4.5);
+      }
+      expect(color.chart.primary).toBe(color.brand.primary);
+      expect(color.border.focus).toBe(color.brand.primary);
+      expect(contrastRatio(color.chart.primary, color.surface.card)).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(color.chart.axis, color.surface.card)).toBeGreaterThanOrEqual(3);
+      for (const background of [color.surface.card, color.workspace.sidebar, color.interaction.navCurrentBg]) {
+        expect(contrastRatio(color.focus.ring, background)).toBeGreaterThanOrEqual(3);
+      }
+      expect(contrastRatio(color.chart.label, color.surface.card)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(color.interaction.navCurrentText, color.interaction.navCurrentBg)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(color.interaction.tabIndicator, color.interaction.tabCurrentBg)).toBeGreaterThanOrEqual(3);
+      expect(shadow.role.card).toBe('none');
+      expect(shadow.role.navCurrent).toBe('none');
+    }
+    expect(cssRule('.ds-kpi-card--clickable:hover')).not.toContain('transform:');
   });
 
   it('does not leave production color variables without a declaration or fallback', () => {

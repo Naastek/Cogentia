@@ -3,6 +3,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { PageHeader } from './Component';
 
 describe('PageHeader permissions', () => {
+  it('omits empty action chrome when the page has no actions', () => {
+    const { container } = render(<PageHeader title="内容资料" />);
+    expect(screen.getByRole('heading', { name: '内容资料' })).toBeVisible();
+    expect(container.querySelector('.ds-page-header__actions')).not.toBeInTheDocument();
+  });
+
   it('wraps header action icons in the shared centered icon slot', () => {
     render(
       <PageHeader
@@ -39,5 +45,12 @@ describe('PageHeader permissions', () => {
       'aria-description',
       '当前账号只有查看权限，请联系系统管理员开通操作权限。'
     );
+  });
+
+  it('renders one semantic lock icon for a locked page header', () => {
+    const { container } = render(<PageHeader locked title="销售月度统计" />);
+
+    expect(screen.getByTestId('status-badge')).toHaveTextContent('已锁定');
+    expect(container.querySelectorAll('.ds-status-badge__icon')).toHaveLength(1);
   });
 });

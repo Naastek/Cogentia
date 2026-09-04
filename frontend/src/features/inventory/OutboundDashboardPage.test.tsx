@@ -739,6 +739,7 @@ describe('OutboundDashboardPage', () => {
     expect(await screen.findByRole('heading', { name: '全国地域分布' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '地域 Top 10' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '地域明细' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '数据来源' })).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByText('10 行暂未识别到当前层级')).toBeInTheDocument();
     expect(screen.getAllByText('广东省').length).toBeGreaterThan(0);
     fireEvent.click(screen.getAllByRole('button', { name: '记录数' }).find((button) => button.hasAttribute('aria-pressed'))!);

@@ -1,4 +1,3 @@
-import { LockKeyhole } from 'lucide-react';
 import { Button, StatusBadge } from '../../primitives';
 import { InfoTooltip } from '../../components/InfoTooltip';
 import { getOperationButtonKind, OperationButton } from '../../components/OperationButton';
@@ -59,16 +58,15 @@ export function PageHeader({
             {subtitle ? <span className="ds-value ds-value--muted">{subtitle}</span> : null}
             {status ? <StatusBadge status={status} /> : null}
             {locked ? <StatusBadge status="已锁账" label="已锁定" withIcon /> : null}
-            {locked ? <LockKeyhole aria-hidden className="ds-status-badge__icon" /> : null}
           </div>
           {meta}
         </div>
-        <div className="ds-page-header__actions">
+        {primaryAction || secondaryActions.length > 0 ? <div className="ds-page-header__actions">
           {secondaryActions.map((action) => (
             <ActionButton action={action} key={action.key} />
           ))}
           {primaryAction ? <ActionButton action={{ ...primaryAction, variant: primaryAction.variant ?? 'primary' }} /> : null}
-        </div>
+        </div> : null}
       </div>
       {tabs ? <Tabs {...tabs} /> : null}
     </section>

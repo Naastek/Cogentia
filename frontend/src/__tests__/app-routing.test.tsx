@@ -271,6 +271,8 @@ describe('app routing', () => {
       firstGoodsResponse.resolve(jsonResponse({ error: { code: 'GOODS_DOWN', message: 'goods down' } }, 500));
     });
     expect(await screen.findByText('货品列表加载失败')).toBeInTheDocument();
+    expect(screen.queryByText('GOODS_LIST_LOAD_FAILED')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '查看错误编号' }));
     expect(screen.getByText('GOODS_LIST_LOAD_FAILED')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
@@ -3057,7 +3059,7 @@ describe('app routing', () => {
 
     render(<App />);
 
-    expect(screen.getByRole('heading', { name: '登录Cogentia' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '登录 Cogentia' })).toBeInTheDocument();
     expect(screen.queryByText('使用公司内部账号登录。')).not.toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: '登录账号' })).toHaveValue('');
   });
@@ -3347,7 +3349,7 @@ describe('app routing', () => {
     await waitFor(() => expect(getStoredAuthToken()).toBe('target-token'));
     expect((await screen.findAllByText('蔡燕')).length).toBeGreaterThan(0);
     expect(await screen.findByText('caiyan')).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: '登录Cogentia' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '登录 Cogentia' })).not.toBeInTheDocument();
     expect(requests).toContainEqual(
       expect.objectContaining({
         method: 'POST',
@@ -3435,7 +3437,7 @@ describe('app routing', () => {
 
     render(<App />);
 
-    expect(await screen.findByRole('heading', { name: '登录Cogentia' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '登录 Cogentia' })).toBeInTheDocument();
     expect(screen.getByText('登录状态已失效，请重新登录')).toBeInTheDocument();
     expect(getStoredAuthToken()).toBeUndefined();
   });
@@ -3504,7 +3506,7 @@ describe('app routing', () => {
         auth: 'Bearer refresh-session-token',
         url: 'http://127.0.0.1:8787/api/auth/me'
       });
-      expect(screen.queryByRole('heading', { name: '登录Cogentia' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: '登录 Cogentia' })).not.toBeInTheDocument();
     } finally {
       if (originalSharedWorker) {
         Object.defineProperty(globalThis, 'SharedWorker', originalSharedWorker);

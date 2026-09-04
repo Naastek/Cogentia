@@ -26,9 +26,9 @@ export const contentFieldGroupLabels: Record<ContentFieldGroup, string> = {
  * 等待样表的字段不会进入表格或聚合，直到粒度、单位、分母和来源优先级全部确认。
  */
 export const contentFieldCatalog: ContentFieldDefinition[] = [
-  { key: 'title', label: '视频', group: 'content', status: 'supported', aggregation: 'identity', source: '统一视频', emptyMeaning: '未命名视频', description: '统一视频标题与内部 ID。' },
-  { key: 'accountName', label: '账号 / 达人', group: 'content', status: 'supported', aggregation: 'identity', source: '统一视频', emptyMeaning: '未关联', description: '发布账号与内容创作者。' },
-  { key: 'productName', label: '产品', group: 'content', status: 'supported', aggregation: 'identity', source: '运营维护', emptyMeaning: '待关联', description: '每条统一视频当前关联一个产品。' },
+  { key: 'title', label: '视频', group: 'content', status: 'supported', aggregation: 'identity', source: '已关联视频', emptyMeaning: '未命名视频', description: '视频标题与可追溯标识。' },
+  { key: 'accountName', label: '账号 / 达人', group: 'content', status: 'supported', aggregation: 'identity', source: '已关联视频', emptyMeaning: '未关联', description: '发布账号与内容创作者。' },
+  { key: 'productName', label: '产品', group: 'content', status: 'supported', aggregation: 'identity', source: '运营维护', emptyMeaning: '待关联', description: '每条已关联视频当前关联一个产品。' },
   { key: 'promotionScenes', label: '推广场景', group: 'content', status: 'supported', aggregation: 'not_additive', source: '运营维护', emptyMeaning: '未设置', description: '多选字段；分组小计不可直接相加。' },
   { key: 'labels', label: '数据标签', group: 'content', status: 'supported', aggregation: 'not_additive', source: '运营维护', emptyMeaning: '未设置', description: '多选字段；分组小计不可直接相加。' },
   { key: 'ownerName', label: '负责人', group: 'content', status: 'supported', aggregation: 'identity', source: '运营维护', emptyMeaning: '未分配', description: '当前内容运营负责人。' },
@@ -46,7 +46,7 @@ export const contentFieldCatalog: ContentFieldDefinition[] = [
   { key: 'paymentCents', label: '归因支付金额', group: 'commerce', status: 'permission_protected', aggregation: 'sum', source: '电商归因事实', emptyMeaning: '不可用或无权限', description: '敏感字段；平台归因支付，不等同于财务收入。' },
   { key: 'paymentRoi', label: '平台支付 ROI', group: 'commerce', status: 'permission_protected', aggregation: 'ratio_of_sums', source: '投放 + 电商归因', emptyMeaning: '不可计算或无权限', description: '归因支付金额 ÷ 投流消耗；消耗为 0 时保持不可计算。' },
   { key: 'sourceKinds', label: '数据来源', group: 'quality', status: 'supported', aggregation: 'not_additive', source: '来源映射', emptyMeaning: '待导入', description: '一条视频可对应多个来源；来源分组小计不可直接相加。' },
-  { key: 'identityStatus', label: '身份映射', group: 'quality', status: 'supported', aggregation: 'latest', source: '来源映射', emptyMeaning: '未匹配', description: '外部视频身份与统一视频的映射状态。' },
+  { key: 'identityStatus', label: '身份映射', group: 'quality', status: 'supported', aggregation: 'latest', source: '来源映射', emptyMeaning: '未匹配', description: '外部视频标识与已关联视频的映射状态。' },
   { key: 'updatedAt', label: '最新更新', group: 'quality', status: 'supported', aggregation: 'latest', source: '导入记录', emptyMeaning: '待验证', description: '最近一次可验证的数据更新时间。' }
 ];
 

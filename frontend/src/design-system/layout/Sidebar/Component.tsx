@@ -506,7 +506,7 @@ export function Sidebar({
     const CenterIcon = centerIcons[center.id as keyof typeof centerIcons] ?? Boxes;
     const tooltipId = `nav-tooltip-${center.id}`;
     const pagesId = `ds-nav-pages-${center.id}`;
-    const tooltipText = [center.description, centerReason].filter(Boolean).join(' ');
+    const tooltipText = centerReason ?? (collapsed ? center.label : '');
     const commonItemProps = {
       'aria-current': centerCurrent ? ('page' as const) : undefined,
       'aria-description': centerReason,

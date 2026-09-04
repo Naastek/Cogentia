@@ -1,4 +1,5 @@
 import { Inbox } from 'lucide-react';
+import { Button } from '../../primitives';
 import type { EmptyStateProps } from './types';
 
 export function EmptyState({ icon, title, description, action }: EmptyStateProps) {
@@ -8,9 +9,9 @@ export function EmptyState({ icon, title, description, action }: EmptyStateProps
       <div className="ds-state__title">{title}</div>
       {description ? <div>{description}</div> : null}
       {action ? (
-        <button className="ds-button ds-button--primary" onClick={action.onClick} type="button">
+        <Button onClick={action.onClick} variant="primary">
           {action.label}
-        </button>
+        </Button>
       ) : null}
     </div>
   );

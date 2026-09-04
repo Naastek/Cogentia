@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import writeExcelFile from 'write-excel-file/browser';
 import { ProfitWaterfall } from '@bc';
-import {
+import { Input,
   AppShell,
   Button,
   DataTable,
@@ -278,7 +278,7 @@ function ExpenseWritePanel({ canEdit, onSaved }: { canEdit: boolean; onSaved: ()
         </label>
         <label className="profit-dashboard__write-field">
           <span>金额</span>
-          <input className="ds-input" value={form.amount} onChange={(event) => updateField('amount', event.target.value)} />
+          <Input value={form.amount} onChange={(event) => updateField('amount', event.target.value)} />
         </label>
         <label className="profit-dashboard__write-field">
           <span>归属月份</span>
@@ -286,7 +286,7 @@ function ExpenseWritePanel({ canEdit, onSaved }: { canEdit: boolean; onSaved: ()
         </label>
         <label className="profit-dashboard__write-field">
           <span>来源</span>
-          <input className="ds-input" value={form.source} onChange={(event) => updateField('source', event.target.value)} />
+          <Input value={form.source} onChange={(event) => updateField('source', event.target.value)} />
         </label>
       </div>
       <div className="profit-dashboard__inline">

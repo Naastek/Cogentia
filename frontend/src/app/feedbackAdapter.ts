@@ -3,7 +3,7 @@ import {
   notification,
   type NotificationAction,
   type NotificationHandle
-} from '../design-system';
+} from '@ds';
 
 export type AppFeedbackOptions = {
   action?: NotificationAction;

@@ -105,7 +105,7 @@ describe('admin interaction shell', () => {
 
     render(<App />);
 
-    expect(screen.getByRole('heading', { name: '登录Cogentia' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '登录 Cogentia' })).toBeInTheDocument();
   });
 
   it('uses effective permissions from auth/me for route access', async () => {

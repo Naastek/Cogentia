@@ -575,9 +575,19 @@ describe('Sidebar', () => {
     expect(screen.queryByRole('link', { name: '库存中心' })).not.toBeInTheDocument();
   });
 
-  it('portals nav tooltips outside the scroll container', () => {
+  it('does not repeat expanded navigation labels with descriptive tooltips', () => {
+    render(<Sidebar centers={reservedCenters} permissions={adminPermissions} user={{ name: '王钧宇', role: '系统管理员', roleId: 'system_admin' }} />);
+    const link = screen.getByRole('link', { name: '货品中心' });
+    fireEvent.mouseEnter(link);
+    fireEvent.focus(link);
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(link).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('portals collapsed navigation labels outside the scroll container', () => {
     const { container } = render(
       <Sidebar
+        collapsed
         centers={reservedCenters}
         permissions={adminPermissions}
         user={{ name: '王钧宇', role: '系统管理员', roleId: 'system_admin' }}
@@ -589,6 +599,7 @@ describe('Sidebar', () => {
 
     fireEvent.mouseEnter(productLink);
     const tooltip = screen.getByRole('tooltip');
+    expect(tooltip).toHaveTextContent('货品中心');
     expect(tooltip).toHaveClass('ds-nav__tooltip--visible');
     expect(document.body).toContainElement(tooltip);
     expect(container.querySelector('.ds-nav')).not.toContainElement(tooltip);

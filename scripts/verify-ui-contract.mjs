@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { readdir, readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -16,22 +17,30 @@ const tableAllowances = new Map([
   ]
 ]);
 const pageLocalOperationFeedbackAllowances = new Map();
-const nativeDesignSystemClassAllowances = new Map([
-  ['frontend/src/App.tsx', 5],
-  ['frontend/src/business-components/GoodsCorrectionWorkspace/Component.tsx', 2],
-  ['frontend/src/features/core/CorePages.tsx', 33],
-  ['frontend/src/features/core/FactoryInventoryPanel.tsx', 4],
-  ['frontend/src/features/core/WarehouseInventoryImportModal.tsx', 2],
-  ['frontend/src/features/core/WarehouseTemplateSettingsModal.tsx', 1],
-  ['frontend/src/features/integration/PlatformConnectorsPage.tsx', 2],
-  ['frontend/src/features/inventory/OutboundImportConflictPage.tsx', 4],
-  ['frontend/src/features/product/ProductCreationRequestsPanel.tsx', 5],
-  ['frontend/src/features/product/ProductDetailPage.tsx', 44],
-  ['frontend/src/features/profit/ProfitDashboardPage.tsx', 2],
-  ['frontend/src/features/sales-ops/ChannelQuotePage.tsx', 5],
-  ['frontend/src/features/sales-ops/SalesAttributionPage.tsx', 1],
-  ['frontend/src/features/system/SystemAuditLogsPage.tsx', 10]
-]);
+const requireFromFrontend = createRequire(new URL('../frontend/package.json', import.meta.url));
+const ts = requireFromFrontend('typescript');
+
+// Read JSX syntax, not text up to the next `>`: event callbacks, multiple classes
+// and conditional class names must not bypass the shared-control boundary.
+function scanSharedControls({ relativePath, source, violations }) {
+  const ast = ts.createSourceFile(relativePath, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  function visit(node) {
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const tag = node.tagName.getText(ast);
+      if (tag === 'details' || tag === 'summary') {
+        violations.push({ file: relativePath, line: lineNumber(source, node.getStart(ast)), rule: 'native-disclosure', message: 'Use the public Disclosure component for expandable secondary content and filters.' });
+      }
+      if (['button', 'input', 'select', 'textarea'].includes(tag)) {
+        const attribute = node.attributes.properties.find((item) => ts.isJsxAttribute(item) && item.name.getText(ast) === 'className');
+        if (attribute?.initializer && /\bds-(?:button|input|select|chip)(?:\b|--)/.test(attribute.initializer.getText(ast))) {
+          violations.push({ file: relativePath, line: lineNumber(source, node.getStart(ast)), rule: 'native-design-system-class', message: 'Do not imitate a Design System control with ds-* classes; use the public Button, Input, Select, Textarea or Chip component.' });
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(ast);
+}
 
 function slash(value) {
   return value.split(path.sep).join('/');
@@ -393,6 +402,7 @@ export async function scanUiContract({ root }) {  const files = (await listFiles
     if (!outsideDesignSystem) {
       continue;
     }
+    scanSharedControls({ relativePath, source, violations });
 
     const rules = [
       {
@@ -459,31 +469,6 @@ export async function scanUiContract({ root }) {  const files = (await listFiles
           line: lineNumber(source, match.index ?? 0),
           message: rule.message,
           rule: rule.id
-        });
-      }
-    }
-
-    const nativeDesignSystemClasses = matches(
-      source,
-      /<(?:button|input|select|textarea)\b[^>]*\bclassName\s*=\s*["']ds-(?:button|input|select)["'][^>]*>/g
-    );
-    if (nativeDesignSystemClasses.length > 0) {
-      const allowance = nativeDesignSystemClassAllowances.get(relativePath) ?? 0;
-      if (allowance > 0) {
-        trackedDebt.push({
-          file: relativePath,
-          count: Math.min(nativeDesignSystemClasses.length, allowance),
-          maximum: allowance,
-          reason: 'Legacy native controls must migrate to public Button, Input or Select components when their owning workflow changes.',
-          rule: 'native-design-system-class'
-        });
-      }
-      for (const match of nativeDesignSystemClasses.slice(allowance)) {
-        violations.push({
-          file: relativePath,
-          line: lineNumber(source, match.index ?? 0),
-          message: 'Do not imitate a Design System control by attaching ds-* classes to a native element; use Button, Input or Select through @ds.',
-          rule: 'native-design-system-class'
         });
       }
     }

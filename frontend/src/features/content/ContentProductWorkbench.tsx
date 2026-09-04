@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Button, DataTable, EmptyState, ErrorState, FeedbackNotice, LoadingState, QuantityText, SectionHeader, Select, StatusBadge } from '@ds';
+import { Button, DataTable, Disclosure, EmptyState, ErrorState, FeedbackNotice, LoadingState, QuantityText, SectionHeader, Select, StatusBadge } from '@ds';
 import type { Column } from '@ds';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
@@ -24,6 +24,10 @@ function productOptions(products: ContentWorkbenchProduct[]) {
 
 function objectLabel(row: ContentWorkbenchObjectRow) {
   return row.entityName || row.objectKey;
+}
+
+function TraceabilityDisclosure({ value }: { value: string }) {
+  return <Disclosure className="content-workbench-trace" title="查看来源标识"><span>{value}</span></Disclosure>;
 }
 
 export function ContentProductWorkbench() {
@@ -104,19 +108,19 @@ export function ContentProductWorkbench() {
   const options = productOptions(products);
 
   const videoColumns = useMemo<Array<Column<ContentWorkbenchVideoRow>>>(() => [
-    { key: 'title', title: '视频', minWidth: 180, render: (row) => <div><strong>{row.title}</strong><small>{row.id}</small></div> },
+    { key: 'title', title: '视频', minWidth: 180, render: (row) => <div><strong>{row.title}</strong><TraceabilityDisclosure value={row.id} /></div> },
     { key: 'ownershipType', title: '类型', minWidth: 88, render: (row) => ownershipLabel[row.ownershipType] ?? row.ownershipType }
   ], []);
 
   const objectColumns = useMemo<Array<Column<ContentWorkbenchObjectRow>>>(() => [
-    { key: 'entityName', title: '对象', minWidth: 160, render: (row) => <div><strong>{objectLabel(row)}</strong><small>{row.objectKey}</small></div> },
+    { key: 'entityName', title: '对象', minWidth: 160, render: (row) => <div><strong>{objectLabel(row)}</strong><TraceabilityDisclosure value={row.objectKey} /></div> },
     { key: 'lastObservedOn', title: '最近观察', minWidth: 112, render: (row) => row.lastObservedOn || '—' },
     { key: 'originPlatform', title: '来源', minWidth: 112, render: (row) => row.originPlatform || '—' }
   ], []);
 
   const queueVideoColumns = useMemo<Array<Column<ContentWorkbenchVideoRow>>>(() => [
-    { key: 'title', title: '待关联视频', minWidth: 180, render: (row) => <div><strong>{row.title}</strong><small>{row.id}</small></div> },
-    { key: 'shopProductId', title: '报表店品 ID', minWidth: 140, render: (row) => row.shopProductId ? <div><strong>{row.shopProductId}</strong><small>{row.shopProductName || '未提供店品名称'}</small></div> : '—' },
+    { key: 'title', title: '待关联视频', minWidth: 180, render: (row) => <div><strong>{row.title}</strong><TraceabilityDisclosure value={row.id} /></div> },
+    { key: 'shopProductId', title: '报表店品', minWidth: 160, render: (row) => row.shopProductId ? <div><strong>{row.shopProductName || '未提供店品名称'}</strong><TraceabilityDisclosure value={row.shopProductId} /></div> : '—' },
     { key: 'suggestedProductId', title: '产品建议', minWidth: 220, render: (row) => {
       if (!canManage) return row.suggestedProductName || '暂无已确认映射';
       return <div className="content-workbench-suggest">
@@ -127,7 +131,7 @@ export function ContentProductWorkbench() {
   ], [applyVideoSuggestion, canManage, options, saveVideoProduct]);
 
   const queueObjectColumns = useCallback((kind: 'material' | 'plan'): Array<Column<ContentWorkbenchObjectRow>> => [
-    { key: 'entityName', title: kind === 'material' ? '待关联素材' : '待关联计划', minWidth: 160, render: (row) => <div><strong>{objectLabel(row)}</strong><small>{row.objectKey}</small></div> },
+    { key: 'entityName', title: kind === 'material' ? '待关联素材' : '待关联计划', minWidth: 160, render: (row) => <div><strong>{objectLabel(row)}</strong><TraceabilityDisclosure value={row.objectKey} /></div> },
     { key: 'lastObservedOn', title: '最近观察', minWidth: 112, render: (row) => row.lastObservedOn || '—' },
     { key: 'factCount', title: '产品', minWidth: 180, render: (row) => canManage
       ? <Select ariaLabel={`${kind === 'material' ? '素材' : '计划'} ${objectLabel(row)} 关联产品`} onValueChange={(value) => { void saveObject(row, value); }} options={[{ value: '', label: '待关联' }, ...options]} value="" />
@@ -135,11 +139,11 @@ export function ContentProductWorkbench() {
   ], [canManage, options, saveObject]);
 
   const shopColumns = useMemo<Array<Column<ContentWorkbenchShopProductRow>>>(() => [
-    { key: 'shopProductId', title: '店铺商品 ID', minWidth: 160, render: (row) => <div><strong>{row.shopProductId}</strong><small>{row.shopProductName || '未提供店品名称'}</small></div> },
+    { key: 'shopProductId', title: '店铺商品', minWidth: 180, render: (row) => <div><strong>{row.shopProductName || '未提供店品名称'}</strong><TraceabilityDisclosure value={row.shopProductId} /></div> },
     { key: 'status', title: '映射状态', minWidth: 108, render: (row) => <StatusBadge status={row.status === 'confirmed' ? '已确认' : '待确认'} /> },
     { key: 'unlinkedVideoCount', title: '待关联视频', minWidth: 108, align: 'right', render: (row) => <QuantityText value={row.unlinkedVideoCount} /> },
     { key: 'productId', title: '产品中心产品', minWidth: 220, render: (row) => canManage
-      ? <Select ariaLabel={`店品 ${row.shopProductId} 映射产品`} onValueChange={(value) => { void saveShopMap(row, value); }} options={[{ value: '', label: '待确认映射' }, ...options]} value={row.productId ?? ''} />
+      ? <Select ariaLabel={`店品 ${row.shopProductName || '未命名店品'} 映射产品`} onValueChange={(value) => { void saveShopMap(row, value); }} options={[{ value: '', label: '待确认映射' }, ...options]} value={row.productId ?? ''} />
       : (row.productName || '待确认映射') }
   ], [canManage, options, saveShopMap]);
 
@@ -151,12 +155,12 @@ export function ContentProductWorkbench() {
   const selectedLabel = data?.product?.productName ?? '未选择产品';
 
   return <div className="content-product-workbench">
-    <SectionHeader title="产品工作台" description="选择产品中心产品后，视频、素材和投放计划分表并排查看，不会加总成一行。店品 ID 只提供建议，确认映射不会自动改写视频或素材。" />
+    <SectionHeader title="产品工作台" description="按视频、素材和投放计划分别查看产品关联。" />
     <div className="content-analysis-controls">
       <div><strong>当前产品</strong><span className="content-analysis-controls__hint">{selectedLabel}</span></div>
       <Select ariaLabel="产品中心产品" onValueChange={selectProduct} options={[{ value: '', label: '请选择产品中心产品' }, ...options]} value={productId} />
     </div>
-    <FeedbackNotice tone="info" title="三区各自计数，不会跨表加总">视频来自规范视频上的产品标注；素材和计划来自运营标注表。确认店品映射后，待关联视频可以一键应用建议，但仍要人点确认。</FeedbackNotice>
+    <FeedbackNotice tone="info" title="各区域独立计数">视频、素材和投放计划不跨表汇总；店品映射需人工确认。</FeedbackNotice>
     {productId ? <div className="content-product-panes">
       <section className="content-table-section" aria-labelledby="content-workbench-videos-title">
         <SectionHeader title={`视频（${panes?.videos.total ?? 0}）`} description="只列出已绑定该产品的规范视频。" />
@@ -172,7 +176,7 @@ export function ContentProductWorkbench() {
       </section>
     </div> : <EmptyState title="请选择产品中心产品" description="选定后将分表展示该产品下的视频、素材和计划，而不是合成一张宽表。" />}
     <section className="content-table-section" aria-labelledby="content-workbench-queue-title">
-      <SectionHeader title="待关联队列" description="尚未绑定产品中心产品的视频、素材和计划。素材/计划可在此标注；视频可应用已确认的店品映射建议。" />
+      <SectionHeader title="待关联队列" description="为尚未关联产品的素材和计划补充标注。" />
       <div className="content-product-queue">
         <div className="ds-scrollarea"><DataTable columns={queueVideoColumns} density="compact" emptyState={{ title: '没有待关联视频' }} loading={loading} preferenceKey="content.product-workbench.queue-videos" rowKey="id" rows={queue?.videos.rows ?? []} /></div>
         <div className="ds-scrollarea"><DataTable columns={queueObjectColumns('material')} density="compact" emptyState={{ title: '没有待关联素材' }} loading={loading} preferenceKey="content.product-workbench.queue-materials" rowKey="objectKey" rows={queue?.materials.rows ?? []} /></div>
@@ -180,8 +184,8 @@ export function ContentProductWorkbench() {
       </div>
     </section>
     <section className="content-table-section" aria-labelledby="content-workbench-shop-title">
-      <SectionHeader title="店品 ID 建议映射" description="报表里的店铺商品 ID 不等于产品中心产品。同名也不会自动关联，必须人工确认。确认后只保存映射，不会自动改视频、素材或计划。" />
-      <div className="ds-scrollarea"><DataTable columns={shopColumns} density="compact" emptyState={{ title: '还没有出现店铺商品 ID' }} loading={loading} preferenceKey="content.product-workbench.shop-products" rowKey="shopProductId" rows={data?.shopProducts.rows ?? []} /></div>
+      <SectionHeader title="店品建议映射" description="店品与产品需人工确认；确认后不改写既有内容标注。" />
+      <div className="ds-scrollarea"><DataTable columns={shopColumns} density="compact" emptyState={{ title: '还没有可确认的店品映射' }} loading={loading} preferenceKey="content.product-workbench.shop-products" rowKey="shopProductId" rows={data?.shopProducts.rows ?? []} /></div>
     </section>
   </div>;
 }

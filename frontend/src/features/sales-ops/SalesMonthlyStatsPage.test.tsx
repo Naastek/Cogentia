@@ -95,9 +95,9 @@ describe('SalesMonthlyStatsPage', () => {
     render(<SalesMonthlyStatsPage />);
 
     expect(await screen.findByText('陈君权')).toBeInTheDocument();
-    expect(screen.getAllByText(/304856.6441/).length).toBeGreaterThan(0);
-    // H 列销售数量展示
+    expect(screen.getAllByText(/304,856.6441/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/2,248/).length).toBeGreaterThan(0);
+    expect(document.querySelector('.sales-monthly-stats__panel .ds-kpi-group')).toHaveClass('ds-kpi-group--flat');
 
     // 默认收起明细，点击展开后显示工作表明细与合并同类项
     await act(async () => {
@@ -117,8 +117,26 @@ describe('SalesMonthlyStatsPage', () => {
     expect(screen.getByRole('button', { name: '导入销量附件' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '复制结算单' })).toBeInTheDocument();
     const detailHeading = screen.getByRole('heading', { name: '2026-07 销售明细' });
-    const settlementHeading = screen.getByRole('heading', { name: '结算单文案' });
+    expect(detailHeading.closest('.ds-section-header')?.querySelector('.ds-section-header__meta')).not.toBeInTheDocument();
+    const settlementHeading = screen.getByRole('heading', { name: '结算单' });
     expect(detailHeading.compareDocumentPosition(settlementHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeGreaterThan(0);
+  });
+
+  it('keeps missing monthly KPI values empty instead of treating them as zero', async () => {
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.includes('/sales-monthly-stats?settlementMonth=2026-07')) return response({
+        ...overview,
+        summary: { ...overview.summary, grossAmount: null, totalQuantity: null, feeNetAmount: null, personCount: null },
+        people: []
+      });
+      throw new Error(`Unexpected request: ${url}`);
+    }) as typeof fetch;
+
+    render(<SalesMonthlyStatsPage />);
+    expect(await screen.findByText('当月销售总额')).toBeInTheDocument();
+    expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(3);
+    expect(screen.queryByText('¥0')).not.toBeInTheDocument();
   });
 
   it('supports temporary in-memory commission calculator that updates settlement copy without persistence', async () => {
@@ -131,12 +149,11 @@ describe('SalesMonthlyStatsPage', () => {
     render(<SalesMonthlyStatsPage />);
     expect(await screen.findByText('陈君权')).toBeInTheDocument();
 
-    // 打开临时提成试算器
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /打开提成试算器/ }));
+      fireEvent.click(screen.getByRole('button', { name: '启用临时试算' }));
     });
 
-    expect(screen.getByText(/隐私安全保障/)).toBeInTheDocument();
+    expect(screen.getByText('试算仅在当前页面有效，不会写入结算、审批或费用记录。')).toBeInTheDocument();
 
     // 点击预设 "设为 5%"
     await act(async () => {
@@ -147,9 +164,8 @@ describe('SalesMonthlyStatsPage', () => {
     expect(screen.getByText(/预计提成: ¥9,843.32/)).toBeInTheDocument();
     expect(screen.getByText(/复制含提成结算单/)).toBeInTheDocument();
 
-    // 点击清空销毁
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: '清空销毁数据' }));
+      fireEvent.click(screen.getByRole('button', { name: '清空试算' }));
     });
     expect(screen.queryByText(/预计提成: ¥9,843.32/)).not.toBeInTheDocument();
   });

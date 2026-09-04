@@ -707,7 +707,8 @@ describe('OutboundImportPage', () => {
     window.history.pushState({}, '', '/sales/volume?import=1&batchId=OBI-B');
     view.rerender(<OutboundImportPage />);
     expect(screen.queryByRole('dialog', { name: '出库导入确认' })).not.toBeInTheDocument();
-    await expectFloatingNotification('找不到这次导入。');
+    await expectFloatingNotification('导入恢复失败，请稍后重试。');
+    expect(screen.queryByText('找不到这次导入。')).not.toBeInTheDocument();
     expect(calls.some((call) => call.url.endsWith('/outbound-import/confirm'))).toBe(false);
   });
 
@@ -1140,7 +1141,8 @@ describe('OutboundImportPage', () => {
     fireEvent.click(within(previewDialog).getByRole('checkbox', { name: /我确认以本次文件覆盖 2026-06/ }));
     fireEvent.click(within(previewDialog).getByRole('button', { name: '确认覆盖数据并导入' }));
 
-    await expectFloatingNotification('所选范围已有人工对账记录，不能覆盖删除。请改用增量导入以保留对账项目和人工金额。');
+    await expectFloatingNotification('所选范围已有人工对账记录，不能覆盖。请改用增量导入以保留对账项目和人工金额。');
+    expect(getNotifications().some((notice) => String(notice.message).includes('不能覆盖删除'))).toBe(false);
     expect(screen.queryByRole('dialog', { name: '确认删除人工备注' })).not.toBeInTheDocument();
     expect(calls.filter((call) => call.url.endsWith('/outbound-import/confirm'))).toHaveLength(1);
     expect(calls.find((call) => call.url.endsWith('/outbound-import/confirm'))?.body).not.toContain('confirmRemarkDeletionCount');
@@ -1317,7 +1319,8 @@ describe('OutboundImportPage', () => {
     expect(await screen.findByRole('button', { name: /^确认导入/ })).not.toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: '重新检查' }));
 
-    await expectFloatingNotification('重新检查失败，旧检查结果已失效。');
+    await expectFloatingNotification('出库导入检查失败，请检查文件名、权限或模板。');
+    expect(screen.queryByText('重新检查失败，旧检查结果已失效。')).not.toBeInTheDocument();
     expect(getNotifications()).toEqual(expect.arrayContaining([expect.objectContaining({ dedupeKey: 'outbound-import-preview', tone: 'error' })]));
     await waitFor(() => expect(screen.queryByRole('button', { name: /^确认导入/ })).not.toBeInTheDocument());
     expect(calls.filter((call) => call.url.includes('/outbound-import/preview-file'))).toHaveLength(2);
@@ -1489,9 +1492,9 @@ describe('OutboundImportPage', () => {
         replacedBatchCount: 2
       })
     }));
-    await expectFloatingNotification('增量导入完成：新增 8 行，更新 0 行，未变化 0 行，归档已移除明细 4 行');
+    await expectFloatingNotification('增量导入已完成；新增或更新的明细已生效，归档 4 行旧明细');
     expect(getNotifications().filter((notice) =>
-      notice.open && String(notice.message).startsWith('增量导入完成：新增 8 行，更新 0 行，未变化 0 行，归档已移除明细 4 行')
+      notice.open && String(notice.message).startsWith('增量导入已完成；新增或更新的明细已生效，归档 4 行旧明细')
     )).toHaveLength(1);
     expect(getNotifications()).toEqual(expect.arrayContaining([expect.objectContaining({ dedupeKey: 'outbound-import-confirm', tone: 'success' })]));
   });

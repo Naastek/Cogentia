@@ -1,7 +1,11 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { KpiCard } from '../components/KpiCard/Component';
+import { Disclosure } from '../components/Disclosure/Component';
+import { EmptyState } from '../components/EmptyState/Component';
+import { ErrorState } from '../components/ErrorState/Component';
 import { LoadingSkeleton } from '../components/LoadingSkeleton/Component';
 import { LoadingState } from '../components/LoadingState/Component';
+import { NoPermissionState } from '../components/NoPermissionState/Component';
 import { Progress } from '../components/Progress/Component';
 import { Button } from '../primitives/Button/Component';
 import { FormField } from '../primitives/FormField/Component';
@@ -101,5 +105,56 @@ describe('design-system asynchronous feedback components', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('指标加载失败');
     expect(screen.queryByText('120')).not.toBeInTheDocument();
     expect(screen.getByText('销售额').closest('.ds-kpi-card')).toHaveClass('ds-kpi-card--danger');
+  });
+
+  it('keeps a restricted KPI compact and masks the value without a nested page-level permission state', () => {
+    const { container } = render(<KpiCard noPermission title="销售额" value={987654} />);
+    expect(screen.getByLabelText('无权限查看该指标')).toHaveTextContent('••••');
+    expect(screen.queryByText('987,654')).not.toBeInTheDocument();
+    expect(container.querySelector('.ds-state')).not.toBeInTheDocument();
+    expect(screen.getByText('销售额')).toBeVisible();
+  });
+
+  it('keeps disclosure content unmounted until users explicitly expand it', () => {
+    render(<Disclosure title="查看技术详情">OUTBOUND_IMPORT_FAILED</Disclosure>);
+
+    const trigger = screen.getByRole('button', { name: '查看技术详情' });
+    const region = screen.getByRole('region', { hidden: true });
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(trigger).toHaveAttribute('aria-controls', region.id);
+    expect(region).toHaveAttribute('aria-labelledby', `${region.id}-trigger`);
+    expect(region).toHaveAttribute('hidden');
+    expect(screen.queryByText('OUTBOUND_IMPORT_FAILED')).not.toBeInTheDocument();
+
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(region).not.toHaveAttribute('hidden');
+    expect(screen.getByText('OUTBOUND_IMPORT_FAILED')).toBeVisible();
+    expect(region).toHaveClass('ds-scrollarea');
+  });
+
+  it('uses Button for state actions and keeps error identifiers behind disclosure', () => {
+    const onRetry = vi.fn();
+    const onAction = vi.fn();
+    const onBack = vi.fn();
+    render(
+      <>
+        <ErrorState description="读取失败" errorCode="OUTBOUND_IMPORT_FAILED" onRetry={onRetry} />
+        <EmptyState action={{ label: '新建记录', onClick: onAction }} title="暂无记录" />
+        <NoPermissionState onBack={onBack} />
+      </>
+    );
+
+    expect(screen.queryByText('OUTBOUND_IMPORT_FAILED')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '查看错误编号' }));
+    expect(screen.getByText('OUTBOUND_IMPORT_FAILED')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    fireEvent.click(screen.getByRole('button', { name: '新建记录' }));
+    fireEvent.click(screen.getByRole('button', { name: '返回' }));
+    expect(onRetry).toHaveBeenCalledOnce();
+    expect(onAction).toHaveBeenCalledOnce();
+    expect(onBack).toHaveBeenCalledOnce();
+    expect(screen.getByRole('button', { name: '重试' })).toHaveClass('ds-button');
+    expect(screen.getByRole('button', { name: '新建记录' })).toHaveClass('ds-button--primary');
   });
 });

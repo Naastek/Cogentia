@@ -40,10 +40,6 @@
   justify-content: space-between;
 }
 
-.audit-page__chip-button {
-  cursor: pointer;
-}
-
 .audit-page__payload {
   max-width: 420px;
   max-height: 160px;
