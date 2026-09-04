@@ -36,6 +36,8 @@ import { PermissionMatrix, RegionMap, useProvideAiInsightsContext, type AccessPr
 import type { ChartTheme, Column, SortState } from '@ds';
 import { getRuntimeUser, hasAnyPermission, setRuntimeUser, usePermission, type RuntimeUser } from '@lib/permission';
 import { useMonthCloseLock } from '@lib/month-close';
+import { useUnsavedChangesWarning } from '../../lib/navigation/useUnsavedChangesWarning';
+import { useNavigationGuard, type PendingNavigation } from '../../lib/navigation/useNavigationGuard';
 import { appNavCenters, routeDefinitions, type RouteDefinition } from '../../app/routes';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
 import { createPerformanceAttribution, getMonthClosePreflight, lockMonthClose, type MonthClosePreflight } from '../../api/services/trialWorkflows';
@@ -279,15 +281,15 @@ function CoreStatePage({ route }: { route: RouteDefinition }) {
   return null;
 }
 
-function PageFrame({ route, description, children }: { route: RouteDefinition; description?: string; children: React.ReactNode }) {
+function PageFrame({ route, description, children, workspace = false }: { route: RouteDefinition; description?: string; children: React.ReactNode; workspace?: boolean }) {
   const statePage = CoreStatePage({ route });
   if (statePage) {
     return statePage;
   }
   return (
     <CoreShell route={route}>
-      <div className="core-page">
-        <PageHeader description={description} title={route.title} />
+      <div className={workspace ? "core-page core-page--workspace" : "core-page"}>
+        {!workspace && <PageHeader description={description} title={route.title} />}
         {children}
       </div>
     </CoreShell>
@@ -301,10 +303,6 @@ function Section({ title, description, action, children }: { title: string; desc
       {children}
     </section>
   );
-}
-
-function boolBadge(value: unknown) {
-  return <StatusBadge label={value ? '允许' : '隐藏'} status={value ? '启用' : '停用'} size="sm" />;
 }
 
 function statusFor(row: CoreRow) {
@@ -4179,7 +4177,13 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
 export function RoleManagementPage({ route }: { route: RouteDefinition }) {
   const canManageRoles = usePermission('role.manage');
   const [message, setMessage] = useState<string | null>(null);
-  const [roleSort, setRoleSort] = useState<SortState>({ field: 'role', direction: 'asc' });
+  const [roleSearch, setRoleSearch] = useState('');
+  const [savedRoleAccessProfile, setSavedRoleAccessProfile] = useState<AccessProfile>({});
+  const [loadedRoleId, setLoadedRoleId] = useState('');
+  const [roleAccessError, setRoleAccessError] = useState<string | null>(null);
+  const [profileReload, setProfileReload] = useState(0);
+  const [pendingRoleId, setPendingRoleId] = useState<string | null>(null);
+  const [pendingNavigation, setPendingNavigation] = useState<PendingNavigation | null>(null);
   const [usersState, setUsersState] = useState<CoreRow[]>([]);
   const [rolesState, setRolesState] = useState<CoreRow[]>([]);
   const [rolesLoading, setRolesLoading] = useState(true);
@@ -4188,16 +4192,16 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
   const [roleAccessProfile, setRoleAccessProfile] = useState<AccessProfile>({});
   const [roleAccessLoading, setRoleAccessLoading] = useState(false);
   const [roleAccessSaving, setRoleAccessSaving] = useState(false);
-  const [selectedRoleId, setSelectedRoleId] = useState(String(roleRows[0]?.id ?? ''));
+  const [selectedRoleId, setSelectedRoleId] = useState('sales_assistant');
   const [createRoleDrawerOpen, setCreateRoleDrawerOpen] = useState(false);
-  const [roleDrawerMode, setRoleDrawerMode] = useState<'view' | 'edit' | 'permissions' | null>(null);
+  const [roleDrawerMode, setRoleDrawerMode] = useState<'view' | 'edit' | null>(null);
   const [roleDeleteTarget, setRoleDeleteTarget] = useState<CoreRow | null>(null);
   const [roleActionMenu, setRoleActionMenu] = useState<RoleActionMenuState | null>(null);
   const roleActionMenuTriggerRef = useRef<HTMLElement | null>(null);
   const [newRoleForm, setNewRoleForm] = useState({ role: '运营主管', code: 'OPS' });
   const [roleForm, setRoleForm] = useState({ role: '', code: '', status: '启用' });
   const roleRuntimeUser = getRuntimeUser();
-  const selectedRole = rolesState.find((row) => String(row.id) === selectedRoleId) ?? rolesState[0];
+  const selectedRole = rolesState.find((row) => String(row.id) === selectedRoleId);
   const isEditingOwnRole = roleRuntimeUser?.roleId === selectedRoleId;
   const isImmutableSystemRole = String(selectedRole?.id ?? '') === 'system_admin';
   const canManageSelectedRole = canManageRoles && !isImmutableSystemRole && roleWithinRuntimeUserCeiling(selectedRole, roleRuntimeUser);
@@ -4218,12 +4222,31 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
     ...row,
     users: usersState.filter((user) => String(user.roleId ?? '') === String(row.id)).length
   }));
-  const selectableRoleRows: CoreRow[] = sortedRows(
-    roleRowsWithUserCount.map((row) => ({ ...row, __selected: String(row.id) === selectedRoleId })),
-    roleSort
+  const visibleRoleRows = roleRowsWithUserCount.filter((row) =>
+    `${displayRoleLabel(row.role)} ${String(row.code ?? '')}`.toLocaleLowerCase().includes(roleSearch.trim().toLocaleLowerCase())
   );
-  const enabledRoleCount = rolesState.filter((row) => row.status === '启用').length;
-  const assignedUserCount = roleRowsWithUserCount.reduce((sum, row) => sum + Number(row.users ?? 0), 0);
+  const roleChoiceLabel = (row: CoreRow) => {
+    const label = displayRoleLabel(row.role);
+    return rolesState.filter((item) => displayRoleLabel(item.role) === label).length > 1
+      ? `${label} · ${String(row.code || row.id)}` : label;
+  };
+  const roleAccessReady = loadedRoleId === selectedRoleId && !roleAccessLoading && !roleAccessError;
+  const roleAccessDirty = roleAccessReady && accessCapabilities.some(({ id }) =>
+    (roleAccessProfile[id] ?? 'none') !== (savedRoleAccessProfile[id] ?? 'none')
+  );
+  const roleAccessReadonly = !canManageSelectedRole || isEditingOwnRole;
+  const roleAccessReadonlyReason = isImmutableSystemRole ? '内置系统管理员权限固定，仅可查看。'
+    : isEditingOwnRole ? '不能修改当前操作者自身角色的权限。'
+      : !canManageRoles ? '当前账号只有查看权限。'
+        : !canManageSelectedRole ? '此角色超出当前账号的授权上限，仅可查看。' : null;
+  useUnsavedChangesWarning(roleAccessDirty);
+  useNavigationGuard(roleAccessDirty || roleAccessSaving, setPendingNavigation);
+  useEffect(() => {
+    if (pendingNavigation && roleAccessReady && !roleAccessDirty && !roleAccessSaving) {
+      pendingNavigation.proceed();
+      setPendingNavigation(null);
+    }
+  }, [pendingNavigation, roleAccessReady, roleAccessDirty, roleAccessSaving]);
 
   const reloadRoleManagementData = useCallback(async () => {
     setRolesLoading(true);
@@ -4237,7 +4260,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
       setUsersState(accountUsersToRows(usersResponse.data));
       setRolesState(accountRolesToRows(rolesResponse.data));
       setAccessCapabilities(capabilitiesResponse.data);
-      setSelectedRoleId((current) => current || (rolesResponse.data[0]?.id ?? ''));
+      setSelectedRoleId((current) => rolesResponse.data.some((role) => role.id === current) ? current : (rolesResponse.data[0]?.id ?? ''));
     } catch {
       setUsersState([]);
       setRolesState([]);
@@ -4252,8 +4275,35 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
     void reloadRoleManagementData();
   }, [reloadRoleManagementData]);
 
+  useEffect(() => {
+    if (rolesLoading || rolesError || !selectedRoleId) return;
+    let cancelled = false;
+    setRoleAccessLoading(true);
+    setRoleAccessError(null);
+    setLoadedRoleId('');
+    void getRoleAccessProfile(selectedRoleId).then((response) => {
+      if (cancelled) return;
+      setRoleAccessProfile(response.data.profile);
+      setSavedRoleAccessProfile(response.data.profile);
+      setLoadedRoleId(selectedRoleId);
+    }).catch((error: unknown) => {
+      if (!cancelled) setRoleAccessError(getApiErrorMessage(error, '权限加载失败，请重试。'));
+    }).finally(() => {
+      if (!cancelled) setRoleAccessLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [selectedRoleId, rolesLoading, rolesError, profileReload]);
+
+  function selectRole(roleId: string) {
+    if (roleAccessSaving || roleId === selectedRoleId) return;
+    if (roleAccessDirty) {
+      setPendingRoleId(roleId);
+      return;
+    }
+    setSelectedRoleId(roleId);
+  }
+
   function openRoleActionMenu(row: CoreRow, event: ReactKeyboardEvent<HTMLElement> | ReactMouseEvent<HTMLElement>) {
-    setSelectedRoleId(String(row.id));
     roleActionMenuTriggerRef.current = event.currentTarget;
     setRoleActionMenu({ roleId: String(row.id) });
   }
@@ -4332,27 +4382,9 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
     setRoleDrawerMode('view');
   }
 
-  async function openRolePermissions(row: CoreRow) {
-    if (String(row.id) === 'system_admin') {
-      setMessage('内置系统管理员角色不可修改权限。');
-      return;
-    }
-    if (!roleWithinRuntimeUserCeiling(row, getRuntimeUser()) || getRuntimeUser()?.roleId === String(row.id)) {
-      setMessage(getRuntimeUser()?.roleId === String(row.id) ? '不能修改当前操作者自身角色的权限。' : '该角色超出当前账号授权上限。');
-      return;
-    }
-    setSelectedRoleId(String(row.id));
-    setRoleDrawerMode('permissions');
-    setRoleAccessLoading(true);
-    try {
-      const response = await getRoleAccessProfile(String(row.id));
-      setRoleAccessProfile(response.data.profile);
-    } catch (error) {
-      setRoleDrawerMode(null);
-      setMessage(getApiErrorMessage(error, '业务权限矩阵加载失败，请稍后重试。'));
-    } finally {
-      setRoleAccessLoading(false);
-    }
+  function openRolePermissions(row: CoreRow) {
+    setRoleDrawerMode(null);
+    selectRole(String(row.id));
   }
 
   async function refreshCurrentUserAfterRoleWrite(roleId: string) {
@@ -4413,7 +4445,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
   }
 
   function setRoleAccessLevel(capabilityId: string, level: AccessLevel) {
-    if (!canManageSelectedRole || isEditingOwnRole) {
+    if (!canManageSelectedRole || isEditingOwnRole || !roleAccessReady || roleAccessSaving) {
       return;
     }
     setRoleAccessProfile((current) => {
@@ -4432,7 +4464,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
     if (!selectedRole) {
       return;
     }
-    if (roleAccessSaving) return;
+    if (roleAccessSaving || !roleAccessReady || !roleAccessDirty) return;
     setRoleAccessSaving(true);
     try {
       const response = await updateRoleAccessProfile(selectedRoleId, roleAccessProfile);
@@ -4441,7 +4473,8 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
         setRolesState((rows) => rows.map((row) => (String(row.id) === selectedRoleId ? { ...row, ...updatedRole } : row)));
       }
       await refreshCurrentUserAfterRoleWrite(selectedRoleId);
-      setRoleDrawerMode(null);
+      setRoleAccessProfile(response.data.profile);
+      setSavedRoleAccessProfile(response.data.profile);
       setMessage(`${selectedRoleName} 的权限已保存`);
     } catch {
       setMessage(`${selectedRoleName} 的权限保存失败，请检查登录状态和权限。`);
@@ -4480,96 +4513,73 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
   }
 
   return (
-    <PageFrame route={route}>
+    <PageFrame route={route} workspace>
       <OperationNotification message={message} tone={feedbackToneForText(message ?? '')} />
-      <Section title="角色管理总览">
-        <div className="core-page__import-summary">
-          <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">角色数</span>
-            <strong>{rolesState.length}</strong>
-            <span className="ds-value ds-value--muted">{enabledRoleCount} 个启用角色。</span>
-          </div>
-          <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">已分配用户</span>
-            <strong>{assignedUserCount}</strong>
-            <span className="ds-value ds-value--muted">统计启用与停用的全部绑定账户。</span>
-          </div>
-          <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">业务能力</span>
-            <strong>{accessCapabilities.length}</strong>
-            <span className="ds-value ds-value--muted">统一使用无权限、只读、可操作三档。</span>
-          </div>
-          <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">敏感字段角色</span>
-            <strong>{rolesState.filter((row) => row.sensitiveProfit).length}</strong>
-            <span className="ds-value ds-value--muted">利润、成本字段需显式开放。</span>
-          </div>
+      {rolesError ? (
+        <ErrorState description="角色列表暂时无法加载，请稍后重试。" errorCode={rolesError.code} onRetry={() => void reloadRoleManagementData()} />
+      ) : (
+        <div className="core-page__role-workspace">
+          <aside className="core-page__role-sidebar" aria-label="角色列表">
+            <div className="core-page__role-sidebar-heading">
+              <h2>角色管理</h2>
+              <Button aria-label="新增角色" title="新增角色" leadingIcon={<CirclePlus size={18} />} variant="ghost"
+                disabled={!canManageRoles || rolesLoading || roleAccessSaving || roleAccessDirty}
+                onClick={() => setCreateRoleDrawerOpen(true)} />
+            </div>
+            <Input aria-label="搜索角色" placeholder="搜索角色" value={roleSearch} onChange={(event) => setRoleSearch(event.target.value)} />
+            <div className="core-page__role-mobile-picker">
+              <Select ariaLabel="当前角色" value={selectedRoleId} onValueChange={selectRole}
+                disabled={rolesLoading || roleAccessSaving}
+                options={rolesState.map((row) => ({ value: String(row.id), label: roleChoiceLabel(row) }))} />
+            </div>
+            <nav className="core-page__role-list ds-scrollarea" aria-label="选择角色">
+              {rolesLoading ? <LoadingState label="正在加载角色" /> : visibleRoleRows.map((row) => (
+                <Button key={String(row.id)} variant="ghost" className="core-page__role-choice"
+                  aria-label={roleChoiceLabel(row)}
+                  aria-pressed={String(row.id) === selectedRoleId} disabled={roleAccessSaving}
+                  onClick={() => selectRole(String(row.id))}>
+                  <span className="core-page__role-choice-label">{roleChoiceLabel(row)}<small aria-hidden="true">{String(row.users)} 人</small></span>
+                  {row.status !== '启用' && <small>已停用</small>}
+                </Button>
+              ))}
+              {!rolesLoading && visibleRoleRows.length === 0 && <EmptyState title={rolesState.length ? '未找到角色' : '暂无角色'}
+                action={roleSearch ? { label: '清空搜索', onClick: () => setRoleSearch('') } : undefined} />}
+            </nav>
+          </aside>
+          <section className="core-page__role-editor" aria-label="角色权限设置">
+            <header className="core-page__role-editor-heading">
+              <div>
+                <h1>{selectedRoleDisplayName || '角色权限'}</h1>
+                <p>设置这个角色可查看的内容与可执行的操作。</p>
+              </div>
+              {selectedRole && <Button aria-label={`打开 ${selectedRoleDisplayName} 操作选单`} leadingIcon={<MoreHorizontal size={18} />}
+                disabled={roleAccessSaving || roleAccessDirty || roleAccessLoading}
+                onClick={(event) => openRoleActionMenu(selectedRole, event)} variant="ghost">角色资料</Button>}
+            </header>
+            <div className="core-page__role-editor-content ds-scrollarea">
+              {rolesLoading || (selectedRole && !roleAccessReady && !roleAccessError)
+                ? <LoadingState label="正在加载角色权限" />
+                : roleAccessError ? <ErrorState description={roleAccessError} onRetry={() => setProfileReload((value) => value + 1)} />
+                  : selectedRole ? <>
+                    {roleAccessReadonlyReason && <FeedbackNotice tone="info" title="仅可查看">{roleAccessReadonlyReason}</FeedbackNotice>}
+                    {Array.isArray(selectedRole.visiblePages) && <FeedbackNotice tone="warning" title="此角色设有页面可见范围"
+                      >{`范围外的页面即使授予能力也不会开放。当前范围：${(selectedRole.visiblePages as string[]).map((key) => routeDefinitions.find((item) => (item.visibilityPageKey ?? `${item.centerId}.${item.pageId}`) === key)?.title ?? key).join('、') || '未开放页面'}。`}</FeedbackNotice>}
+                    <PermissionMatrix key={selectedRoleId} capabilities={accessCapabilities} loading={roleAccessSaving}
+                      readonly={roleAccessReadonly} onChange={setRoleAccessLevel} profile={roleAccessProfile} />
+                  </> : <EmptyState title="选择一个角色查看权限" />}
+            </div>
+            <footer className="core-page__role-editor-footer">
+              <span role="status">{roleAccessSaving ? '正在保存权限…' : !roleAccessReady ? '权限尚未加载' : roleAccessDirty ? '有未保存的修改' : roleAccessReadonly ? '仅查看' : '所有修改已保存'}</span>
+              <ActionGroup>
+                <Button disabled={!roleAccessDirty || roleAccessSaving} onClick={() => setRoleAccessProfile(savedRoleAccessProfile)}>取消</Button>
+                <Button variant="primary" loading={roleAccessSaving} loadingLabel="正在保存"
+                  disabled={roleAccessReadonly || !roleAccessReady || !roleAccessDirty || roleAccessSaving}
+                  onClick={() => void saveRolePermissions()}>保存权限</Button>
+              </ActionGroup>
+            </footer>
+          </section>
         </div>
-      </Section>
-      <Section
-        action={
-          <Button
-            disabled={!canManageRoles || rolesLoading || Boolean(rolesError)}
-            disabledReason={!canManageRoles ? writePermissionDisabledReason : undefined}
-            onClick={() => setCreateRoleDrawerOpen(true)}
-            variant="primary"
-          >
-            新增角色
-          </Button>
-        }
-        title="角色列表"
-      >
-        {rolesError ? (
-          <ErrorState description="角色列表暂时无法加载，请稍后重试。" errorCode={rolesError.code} onRetry={() => void reloadRoleManagementData()} />
-        ) : (
-          <DataTable<CoreRow>
-            columns={[
-              { key: 'role', title: '角色', sortable: true, render: (row) => displayRoleLabel(row.role) },
-              { key: 'code', title: '角色编码', sortable: true, width: 120 },
-              { key: 'users', title: '用户数', sortable: true, type: 'quantity' },
-              { key: 'sensitiveProfit', title: '利润敏感字段', render: (row) => boolBadge(row.sensitiveProfit) },
-              statusColumn,
-              {
-                key: 'action',
-                reorderable: false,
-                title: '操作',
-                width: 72,
-                render: (row) => (
-                  <div className="core-page__row-actions core-page__row-actions--menu">
-                    <button
-                      aria-expanded={roleActionMenu?.roleId === String(row.id)}
-                      aria-haspopup="menu"
-                      aria-label={`打开 ${displayRoleLabel(row.role)} 操作选单`}
-                      className="core-page__row-action-trigger"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        openRoleActionMenu(row, event);
-                      }}
-                      title="操作"
-                      type="button"
-                    >
-                      <MoreHorizontal aria-hidden="true" size={16} />
-                    </button>
-                  </div>
-                )
-              }
-            ]}
-            density="compact"
-            emptyState={{ title: '暂无角色' }}
-            loading={rolesLoading}
-            onRowClick={openRoleActionMenu}
-            onSortChange={setRoleSort}
-            preferenceKey="role-management.roles"
-            rowActivationDescription={(row) => `按 Enter 或空格打开 ${displayRoleLabel(row.role)} 操作选单`}
-            rowActivationHasPopup="menu"
-            rowKey="id"
-            rowStatus={statusFor}
-            rows={rolesLoading ? [] : selectableRoleRows}
-            sort={roleSort}
-            toolbar={{ densityToggle: true }}
-          />
-        )}
-      </Section>
+      )}
       {roleActionMenu && roleActionMenuRow ? (
           <DropdownMenu
             anchorRef={roleActionMenuTriggerRef}
@@ -4720,8 +4730,8 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
           </div>
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">业务权限</span>
-            <strong>三档管理</strong>
-            <span className="ds-value ds-value--muted">通过业务权限矩阵查看无权限、只读和可操作档位。</span>
+            <strong>按页面配置</strong>
+            <span className="ds-value ds-value--muted">按业务模块展开页面，分别查看内容与操作授权。</span>
           </div>
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">敏感字段</span>
@@ -4730,34 +4740,24 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
           </div>
         </div>
       </DetailDrawer>
-      <DetailDrawer
-        footerActions={[
-          { key: 'cancel', label: '取消', onClick: () => setRoleDrawerMode(null) },
-          { key: 'save', label: roleAccessSaving ? '正在保存' : '保存权限', onClick: () => void saveRolePermissions(), variant: 'primary' }
-        ]}
-        onClose={() => setRoleDrawerMode(null)}
-        open={canManageSelectedRole && !isEditingOwnRole && roleDrawerMode === 'permissions' && Boolean(selectedRole)}
-        subtitle={selectedRoleDisplayName}
-        title="业务权限矩阵"
-        width="lg"
-      >
-        <div className="core-page__visibility-impact" role="note">
-          <strong>按页面配置权限</strong>
-          <span>侧栏只显示当前角色可用的已发布页面；保存权限会保留已有页面可见范围。我的账号供所有登录用户访问，无需单独授权。产品中心和操作日志还受角色限制。</span>
-        </div>
-        {Array.isArray(selectedRole?.visiblePages) && (
-          <div className="core-page__visibility-impact" role="note">
-            <strong>此角色设置了页面可见范围</strong>
-            <span>范围外的页面即使授予能力也不会开放；当前范围：{(selectedRole.visiblePages as string[]).map((key) => routeDefinitions.find((route) => (route.visibilityPageKey ?? `${route.centerId}.${route.pageId}`) === key)?.title ?? key).join('、') || '未开放页面'}。</span>
-          </div>
-        )}
-        <PermissionMatrix
-          capabilities={accessCapabilities}
-          loading={roleAccessLoading}
-          onChange={setRoleAccessLevel}
-          profile={roleAccessProfile}
-        />
-      </DetailDrawer>
+      <ConfirmDialog
+        open={pendingNavigation !== null} title="离开权限页？"
+        description={pendingNavigation?.canCancel === false
+          ? '当前历史记录无法恢复，未保存的权限修改仍保留在此页面。继续离开将放弃这些修改。'
+          : '当前角色有未保存的权限修改，离开后将丢失。'}
+        confirmText="放弃修改并离开"
+        loading={roleAccessSaving}
+        cancelDisabled={pendingNavigation?.canCancel === false}
+        onCancel={() => { pendingNavigation?.cancel(); setPendingNavigation(null); }}
+        onConfirm={() => { pendingNavigation?.proceed(); setPendingNavigation(null); }}
+      />
+      <ConfirmDialog
+        open={pendingRoleId !== null} title="放弃未保存的权限修改？"
+        description="切换角色后，当前角色未保存的修改将丢失。"
+        confirmText="放弃修改并切换"
+        onCancel={() => setPendingRoleId(null)}
+        onConfirm={() => { if (pendingRoleId) setSelectedRoleId(pendingRoleId); setPendingRoleId(null); }}
+      />
       <ConfirmDialog
         confirmText="删除角色"
         description={`若 ${displayRoleLabel(roleDeleteTarget?.role)} 仍绑定任何用户（包括停用用户），系统会拒绝删除；请先将全部关联用户迁移到其他角色。`}

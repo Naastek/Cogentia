@@ -61,6 +61,7 @@ import { SystemAuditLogsPage } from './features/system/SystemAuditLogsPage';
 import { ContentManagementPage } from './features/content/ContentManagementPage';
 import { zhCN } from './i18n/zhCN';
 import { resolveRuntimePermissions, setRuntimeUser } from './lib/permission';
+import { installAppNavigation, replaceAppHistory } from './lib/navigation/appNavigation';
 import { tablePreferenceAdapter } from './app/tablePreferenceAdapter';
 import { AiInsightsAssistant, AiInsightsProvider, type AiInsightsPageContext } from './business-components';
 
@@ -511,7 +512,7 @@ function AppContent() {
     if (matched && !isLegacyRedirect(matched) && canUserAccessRoute(user, matched) && (matched.path !== '/workbench' || landingPath === '/workbench')) {
       return;
     }
-    window.history.replaceState({}, '', toAppHistoryPath(landingPath));
+    replaceAppHistory(toAppHistoryPath(landingPath));
     setRouteVersion((version) => version + 1);
   }, []);
 
@@ -558,32 +559,14 @@ function AppContent() {
       return;
     }
     const preservedSearch = window.location.search ? (legacyRedirect.to.includes('?') ? `&${window.location.search.slice(1)}` : window.location.search) : '';
-    window.history.replaceState({}, '', toAppHistoryPath(`${legacyRedirect.to}${preservedSearch}${window.location.hash}`));
+    replaceAppHistory(toAppHistoryPath(`${legacyRedirect.to}${preservedSearch}${window.location.hash}`));
     setRouteVersion((version) => version + 1);
   }, [legacyRedirect]);
 
-  useEffect(() => {
-    function syncPath() {
-      setRouteVersion((version) => version + 1);
-    }
-    function navigateWithinApp(event: Event) {
-      const href = (event as CustomEvent<{ href?: unknown }>).detail?.href;
-      if (typeof href !== 'string' || !href.startsWith('/')) {
-        return;
-      }
-      const nextPath = toAppHistoryPath(href);
-      if (`${window.location.pathname}${window.location.search}${window.location.hash}` !== nextPath) {
-        window.history.pushState({}, '', nextPath);
-      }
-      setRouteVersion((version) => version + 1);
-    }
-    window.addEventListener('popstate', syncPath);
-    window.addEventListener('rbos:navigate', navigateWithinApp);
-    return () => {
-      window.removeEventListener('popstate', syncPath);
-      window.removeEventListener('rbos:navigate', navigateWithinApp);
-    };
-  }, []);
+  useEffect(() => installAppNavigation({
+    onNavigate: () => setRouteVersion((version) => version + 1),
+    resolvePath: toAppHistoryPath
+  }), []);
 
   useEffect(() => {
     if (!getStoredAuthToken() && typeof SharedWorker === 'undefined') {
@@ -606,7 +589,7 @@ function AppContent() {
         if (!cancelled) {
           const landingPath = firstAccessiblePath(response.data);
           if (currentPath() === '/workbench' && landingPath !== '/workbench') {
-            window.history.replaceState({}, '', toAppHistoryPath(landingPath));
+            replaceAppHistory(toAppHistoryPath(landingPath));
             setRouteVersion((version) => version + 1);
           }
           setSession({ status: 'authenticated', user: response.data });
