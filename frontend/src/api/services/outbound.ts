@@ -555,12 +555,11 @@ export async function inspectOutboundImportFile(input: { sourceFilename: string;
   return apiPostBinary(`/outbound-import/inspect-file?${params.toString()}`, body, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 }
 
-export function confirmOutboundImport(batchId: string, confirmedPendingGoodsCodes: string[] = [], confirmScopeOverwrite = false, confirmRemarkDeletionCount?: number): Promise<ApiResponse<OutboundImportPreview>> {
+export function confirmOutboundImport(batchId: string, confirmedPendingGoodsCodes: string[] = [], confirmScopeOverwrite = false): Promise<ApiResponse<OutboundImportPreview>> {
   return apiPost('/outbound-import/confirm', {
     batchId,
     confirmedPendingGoodsCodes,
-    ...(confirmScopeOverwrite ? { confirmScopeOverwrite: true } : {}),
-    ...(confirmRemarkDeletionCount !== undefined ? { confirmRemarkDeletionCount } : {})
+    ...(confirmScopeOverwrite ? { confirmScopeOverwrite: true } : {})
   });
 }
 

@@ -580,11 +580,6 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   const [templateSaving, setTemplateSaving] = useState(false);
   const [writeMode, setWriteMode] = useState<ImportWriteMode>('incremental');
   const [overwriteConfirmOpen, setOverwriteConfirmOpen] = useState(false);
-  const [remarkDeletionConfirmation, setRemarkDeletionConfirmation] = useState<{
-    remarkCount: number;
-    confirmedPendingGoodsCodes: string[];
-    confirmScopeOverwrite: boolean;
-  } | null>(null);
   const warehouseOptions = useMemo(
     () =>
       warehouses
@@ -1134,7 +1129,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     }
   }
 
-  async function runConfirm(confirmedPendingGoodsCodes: string[], confirmScopeOverwrite: boolean, confirmRemarkDeletionCount?: number) {
+  async function runConfirm(confirmedPendingGoodsCodes: string[], confirmScopeOverwrite: boolean) {
     if (!preview?.confirmable) {
       notification.warning(preview ? `先解决 ${unresolvedCount(preview)} 个未匹配。` : '请先检查文件并完成检查。', { dedupeKey: 'outbound-import-confirm-blocked' });
       return;
@@ -1144,7 +1139,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     const operation = beginAppOperation('正在确认出库导入', { dedupeKey: 'outbound-import-confirm' });
     let confirmedPreview: OutboundImportPreview | null = null;
     try {
-      const response = await confirmOutboundImport(preview.batchId, confirmedPendingGoodsCodes, confirmScopeOverwrite, confirmRemarkDeletionCount);
+      const response = await confirmOutboundImport(preview.batchId, confirmedPendingGoodsCodes, confirmScopeOverwrite);
       const completed = await waitForOutboundBatch(response.data, (batch) => {
         setPreview(batch);
         if (outboundBatchIsRunning(batch)) {
@@ -1164,20 +1159,6 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       operation.update({ message: completedMessage, tone: 'success', progress: 100 });
       confirmedPreview = completed;
     } catch (error) {
-      const details = error instanceof ApiError && error.details && typeof error.details === 'object' && !Array.isArray(error.details)
-        ? error.details as Record<string, unknown>
-        : undefined;
-      const remarkCount = details?.remarkCount;
-      if (error instanceof ApiError
-        && error.code === 'OUTBOUND_IMPORT_REMARK_DELETE_CONFIRMATION_REQUIRED'
-        && typeof remarkCount === 'number'
-        && Number.isInteger(remarkCount)
-        && remarkCount > 0) {
-        setRemarkDeletionConfirmation({ remarkCount, confirmedPendingGoodsCodes, confirmScopeOverwrite });
-        setMessage(error.message);
-        operation.dismiss();
-        return;
-      }
       const errorMessage = getApiErrorMessage(error, '确认导入失败，请检查批次状态或锁账状态。');
       operation.dismiss();
       notifyApiError(error, errorMessage, { dedupeKey: 'outbound-import-confirm' });
@@ -1334,26 +1315,6 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         open={overwriteConfirmOpen}
         risk="danger"
         title="确认使用覆盖数据"
-      />
-      <ConfirmDialog
-        confirmText="删除备注并继续覆盖"
-        description={remarkDeletionConfirmation
-          ? `将删除 ${remarkDeletionConfirmation.remarkCount} 条人工维护的出库备注，并继续覆盖 ${scopeMode === 'exact_date' ? `${dateFrom} 至 ${dateTo}` : settlementMonth || '所选月份'} 的原记录。该操作完成后不能从当前数据中恢复这些备注。`
-          : undefined}
-        onCancel={() => {
-          setRemarkDeletionConfirmation(null);
-          setMessage('已取消删除人工备注，原有记录保持不变。');
-        }}
-        onConfirm={() => {
-          const confirmation = remarkDeletionConfirmation;
-          setRemarkDeletionConfirmation(null);
-          if (confirmation) {
-            void runConfirm(confirmation.confirmedPendingGoodsCodes, confirmation.confirmScopeOverwrite, confirmation.remarkCount);
-          }
-        }}
-        open={remarkDeletionConfirmation !== null}
-        risk="danger"
-        title="确认删除人工备注"
       />
     </div>
   ) : (

@@ -1278,7 +1278,7 @@ describe('warehouse outbound import stage 1 backend', () => {
             { source_document_no: 'CK-LATER', quantity: 11, status: 'active' }
         ]);
     });
-    it('asks before deleting manually maintained remarks during monthly replacement', async () => {
+    it.each(['replace_month', 'replace_scope'] as const)('protects manually maintained records against %s even with legacy deletion consent', async (writeMode) => {
         const app = await appForTest();
         // This regression exercises an operations-only assistant, independent from the new full default role.
         await app.locals.stagingDatabase.database.prepare("UPDATE roles SET permissions_json = (permissions_json::jsonb - 'reconciliation.amount.field.view')::text WHERE id = 'sales_assistant'").run();
@@ -1305,14 +1305,14 @@ describe('warehouse outbound import stage 1 backend', () => {
             .send({
                 source_filename: '润佳-replacement-after-remark.xlsx',
                 settlementMonth: '2026-06',
-                writeMode: 'replace_month',
+                writeMode, scopeMode: writeMode === 'replace_scope' ? 'exact_date' : 'month_range', dateFrom: '2026-06-01', dateTo: '2026-06-30',
                 rows: [{ ...base, rowNo: 1, sourceDocumentNo: 'CK-REMARK-NEW', sourceSubOrderNo: 'SUB-NEW', orderNo: 'ORDER-REMARK-NEW', expressNo: 'EXP-REMARK-NEW', shippedAt: '2026-06-08', quantity: 9 }]
             }).expect(201);
 
         await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
             .send({ batchId: replacement.body.data.batchId, confirmMonthlyOverwrite: true }).expect(409)
             .expect((response) => expect(response.body.error).toMatchObject({
-                code: 'OUTBOUND_IMPORT_REMARK_DELETE_CONFIRMATION_REQUIRED',
+                code: 'OUTBOUND_IMPORT_RECONCILIATION_PROTECTED',
                 details: { remarkCount: 1 }
             }));
         expect(await db.prepare('SELECT status FROM warehouse_outbound_import_batches WHERE id = ?').get(replacement.body.data.batchId)).toEqual({ status: 'previewed' });
@@ -1321,13 +1321,65 @@ describe('warehouse outbound import stage 1 backend', () => {
         ]);
         expect(await db.prepare('SELECT option_label_snapshot FROM outbound_line_remarks WHERE line_id = ?').get(originalLine.id)).toEqual({ option_label_snapshot: '人工复核' });
 
-        const confirmedReplacement = await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
-            .send({ batchId: replacement.body.data.batchId, confirmMonthlyOverwrite: true, confirmRemarkDeletionCount: 1 }).expect(200);
-        expect(confirmedReplacement.body.data.deletedRemarkCount).toBe(1);
+        const before = await db.prepare('SELECT * FROM outbound_line_remarks WHERE line_id = ?').get(originalLine.id);
+        await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
+            .send({ batchId: replacement.body.data.batchId, confirmMonthlyOverwrite: true, confirmRemarkDeletionCount: 1 }).expect(409)
+            .expect((response) => expect(response.body.error.code).toBe('OUTBOUND_IMPORT_RECONCILIATION_PROTECTED'));
         expect(await db.prepare('SELECT order_no FROM warehouse_outbound_lines WHERE status = ?').all('active')).toEqual([
-            { order_no: 'ORDER-REMARK-NEW' }
+            { order_no: 'ORDER-REMARK-OLD' }
         ]);
-        expect(await db.prepare('SELECT COUNT(*) AS count FROM outbound_line_remarks WHERE line_id = ?').get(originalLine.id)).toEqual({ count: 0 });
+        expect(await db.prepare('SELECT * FROM outbound_line_remarks WHERE line_id = ?').get(originalLine.id)).toEqual(before);
+    });
+    it.each(['quantity', 'amount', 'date', 'order', 'express', 'peer', 'peerAmount', 'peerScope', 'rawIdentity'] as const)(
+        'rolls back incremental changes to reviewed financial basis: %s', async (change) => {
+        const app = await appForTest();
+        const token = await adminToken(app);
+        const db = app.locals.stagingDatabase.database;
+        const base = matchedRowsWithAmount(parseOutboundWorkbookFile(runjiaFixture).rows)[0];
+        const source = { ...base, rowNo: 1, systemOrderNo: 'SYS-REVIEWED', sourceSubOrderNo: 'SUB-REVIEWED',
+            sourceDocumentNo: 'CK-REVIEWED', orderNo: 'ORDER-REVIEWED', expressNo: 'EXP-REVIEWED',
+            shippedAt: '2026-06-03', quantity: 2, salesAmount: '30.00' };
+        const peer = { ...source, rowNo: 2, systemOrderNo: 'SYS-Z-PEER', sourceSubOrderNo: 'SUB-PEER', shippedAt: '2026-06-10' };
+        const upload = async (rows: typeof source[], scope = false) => request(app).post('/api/outbound-import/preview')
+            .set('Authorization', `Bearer ${token}`).send({ source_filename: '润佳-protected-financial-basis.xlsx',
+                warehouseId: 'WH-RUNJIA', templateType: 'runjia_chuzhou', writeMode: scope ? 'replace_scope' : 'incremental',
+                ...(scope ? { scopeMode: 'exact_date', dateFrom: '2026-06-10', dateTo: '2026-06-10' } : {}),
+                mappingSnapshot: amountMappingSnapshot('货品成交总价', 'package'), rows }).expect(201);
+        const original = await upload(['peerAmount', 'peerScope'].includes(change) ? [source, peer] : [source]);
+        await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
+            .send({ batchId: original.body.data.batchId }).expect(200);
+        const line = await db.prepare('SELECT id FROM warehouse_outbound_lines WHERE system_order_no = ?').get(source.systemOrderNo) as { id: string };
+        const option = await request(app).post('/api/outbound-dashboard/remark-options').set('Authorization', `Bearer ${token}`)
+            .send({ label: '人工金额保护', amountRule: change === 'amount' ? 'manual_refund' : 'manual_actual' }).expect(200);
+        await request(app).patch(`/api/outbound-dashboard/lines/${line.id}/remark`).set('Authorization', `Bearer ${token}`)
+            .send({ optionId: option.body.data.id, amountInputCents: 1234 }).expect(200);
+        const beforeLines = await db.prepare('SELECT * FROM warehouse_outbound_lines ORDER BY id').all();
+        const beforeRemark = await db.prepare('SELECT * FROM outbound_line_remarks WHERE line_id = ?').get(line.id);
+        const altered = { ...source, ...(change === 'quantity' ? { quantity: 3 } : {}),
+            ...(change === 'amount' ? { salesAmount: '35.00' } : {}),
+            ...(change === 'date' ? { shippedAt: '2026-07-03' } : {}),
+            ...(change === 'order' ? { orderNo: 'ORDER-CHANGED' } : {}),
+            ...(change === 'express' ? { expressNo: 'EXP-CHANGED' } : {}),
+            ...(change === 'rawIdentity' ? { systemOrderNo: 'sys-reviewed' } : {}) };
+        const unrelated = { ...source, rowNo: 3, systemOrderNo: 'SYS-UNRELATED', sourceSubOrderNo: 'SUB-UNRELATED',
+            orderNo: 'ORDER-UNRELATED', expressNo: 'EXP-UNRELATED' };
+        const incoming = change === 'peer' ? [peer, unrelated]
+            : change === 'peerAmount' ? [{ ...peer, salesAmount: '35.00' }, unrelated] : [altered, unrelated];
+        const next = await upload(change === 'peerScope' ? [{ ...peer, quantity: 5 }] : incoming, change === 'peerScope');
+        await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
+            .send({ batchId: next.body.data.batchId, confirmScopeOverwrite: true }).expect(409)
+            .expect((response) => expect(response.body.error.code).toBe('OUTBOUND_IMPORT_RECONCILIATION_BASIS_CHANGED'));
+        expect(await db.prepare('SELECT * FROM warehouse_outbound_lines ORDER BY id').all()).toEqual(beforeLines);
+        expect(await db.prepare('SELECT * FROM outbound_line_remarks WHERE line_id = ?').get(line.id)).toEqual(beforeRemark);
+        expect(await db.prepare('SELECT status FROM warehouse_outbound_import_batches WHERE id = ?').get(next.body.data.batchId))
+            .toEqual({ status: 'previewed' });
+
+        // Re-uploading the same financial facts, changing CK and ordinary source notes,
+        // and adding an unrelated package must remain possible after reconciliation.
+        const harmless = await upload([{ ...source, sourceDocumentNo: 'CK-REFRESHED' }, unrelated]);
+        await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
+            .send({ batchId: harmless.body.data.batchId }).expect(200);
+        expect(await db.prepare('SELECT * FROM outbound_line_remarks WHERE line_id = ?').get(line.id)).toEqual(beforeRemark);
     });
     it('infers incremental mode from the three-field identity when an old preview summary lacks write mode', async () => {
         const app = await appForTest();
@@ -4617,7 +4669,7 @@ describe('warehouse outbound import stage 1 backend', () => {
             { outbound_date: '2026-06-21', order_no: 'ORDER-EXACT-AFTER', quantity: 4 }
         ]);
     });
-    it('does not adopt a legacy line through order and express fallback after the old identity is retired', async () => {
+    it('protects a reviewed legacy package instead of adopting its line or inserting a new peer', async () => {
         const app = await appForTest();
         // This regression exercises an operations-only assistant, independent from the new full default role.
         await app.locals.stagingDatabase.database.prepare("UPDATE roles SET permissions_json = (permissions_json::jsonb - 'reconciliation.amount.field.view')::text WHERE id = 'sales_assistant'").run();
@@ -4653,12 +4705,11 @@ describe('warehouse outbound import stage 1 backend', () => {
             .set('Authorization', `Bearer ${token}`)
             .send({ source_filename: '润佳完整出库.xlsx', warehouseId: 'WH-RUNJIA', templateType: 'runjia_chuzhou', rows: [incrementalRow] })
             .expect(201);
-        const confirmed = await request(app).post('/api/outbound-import/confirm')
-            .set('Authorization', `Bearer ${token}`).send({ batchId: incrementalPreview.body.data.batchId }).expect(200);
-        expect(confirmed.body.data).toMatchObject({ insertedRows: 1, updatedRows: 0, unchangedRows: 0 });
+        await request(app).post('/api/outbound-import/confirm')
+            .set('Authorization', `Bearer ${token}`).send({ batchId: incrementalPreview.body.data.batchId }).expect(409)
+            .expect((response) => expect(response.body.error.code).toBe('OUTBOUND_IMPORT_RECONCILIATION_BASIS_CHANGED'));
         expect(await db.prepare("SELECT id, source_document_no, quantity, outbound_date, status FROM warehouse_outbound_lines WHERE order_no = 'ORDER-LEGACY-ADOPT' ORDER BY outbound_date").all()).toEqual([
-            { id: legacyLine.id, source_document_no: baseRow.sourceDocumentNo, quantity: 2, outbound_date: '2026-06-03', status: 'active' },
-            expect.objectContaining({ source_document_no: 'CK-LEGACY-ADOPT', quantity: 5, outbound_date: '2026-06-04', status: 'active' })
+            { id: legacyLine.id, source_document_no: baseRow.sourceDocumentNo, quantity: 2, outbound_date: '2026-06-03', status: 'active' }
         ]);
         expect(await db.prepare('SELECT option_label_snapshot FROM outbound_line_remarks WHERE line_id = ?').get(legacyLine.id)).toEqual({ option_label_snapshot: '拦截' });
     });
@@ -4763,7 +4814,7 @@ describe('warehouse outbound import stage 1 backend', () => {
             .set('Authorization', `Bearer ${salesAssistantToken}`).send({ optionId: remark.body.data.id }).expect(200);
 
         const refreshRows = [
-            identityRow({ rowNo: 1, sourceDocumentNo: 'CK-KEEP-LINES', sourceSubOrderNo: 'SUB-UPDATE', orderNo: 'ORDER-UPDATE', expressNo: 'EXP-UPDATE', quantity: 8 }),
+            identityRow({ rowNo: 1, sourceDocumentNo: 'CK-KEEP-LINES', sourceSubOrderNo: 'SUB-UPDATE', orderNo: 'ORDER-UPDATE', expressNo: 'EXP-UPDATE', quantity: 2, productName: 'Updated source description' }),
             identityRow({ rowNo: 2, sourceDocumentNo: 'CK-NEW', sourceSubOrderNo: 'SUB-NEW', orderNo: 'ORDER-NEW', expressNo: 'EXP-NEW', quantity: 5 })
         ];
         const refreshPreview = await request(app).post('/api/outbound-import/preview')
@@ -4780,7 +4831,7 @@ describe('warehouse outbound import stage 1 backend', () => {
         expect(refreshed.body.data).toMatchObject({ insertedRows: 1, updatedRows: 1, unchangedRows: 0, supersededRows: 0, removedRows: 0 });
 
         expect(await db.prepare('SELECT id, quantity, status FROM warehouse_outbound_lines WHERE id = ?').get(updateLine.id)).toEqual({
-            id: updateLine.id, quantity: 8, status: 'active'
+            id: updateLine.id, quantity: 2, status: 'active'
         });
         expect(await db.prepare('SELECT option_label_snapshot FROM outbound_line_remarks WHERE line_id = ?').get(updateLine.id)).toEqual({ option_label_snapshot: '部分退款' });
         expect(await db.prepare('SELECT status FROM warehouse_outbound_lines WHERE id = ?').get(removedLine.id)).toEqual({ status: 'active' });

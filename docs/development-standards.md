@@ -187,6 +187,9 @@ npm run maintenance:update-runjia-amount-mapping -- --apply
 ## 7. 完成定义
 
 月度出库对账使用独立的 `reconciliation.*` 权限，不能通过授予报价或出库导入权限替代。
+导入必须保留人工对账记录：整月或日期范围覆盖只要命中人工记录就返回 409，历史的删除数量确认参数也不能放行；操作员应使用增量导入。
+增量和范围覆盖均在原有事务与月份锁内比较已对账明细及完整包裹的财务依据。数量、原始金额、日期、货品映射、店铺/订单/快递身份或包裹成员变化会取消整个批次；不能把旧人工金额静默套到新依据上。
+相同财务依据的重复上传、普通来源说明/出库单号更新和无关包裹新增仍可写入。需要修正已对账原始依据时，必须通过另行设计的可审计更正流程处理，不能以清空记录或旧删除确认绕过保护。
 已有环境升级时，在已验证的 PostgreSQL 备份之后先执行
 `bash scripts/grant-reconciliation-roles.sh` 只读预演，再设置
 `CONFIRM_RECONCILIATION_ROLE_UPDATE=YES`、`VERIFIED_POSTGRES_BACKUP` 并传入 `--apply`。

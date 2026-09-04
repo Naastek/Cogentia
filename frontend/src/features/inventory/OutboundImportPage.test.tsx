@@ -1112,7 +1112,7 @@ describe('OutboundImportPage', () => {
     expect(confirmCall?.body).toMatchObject({ confirmScopeOverwrite: true });
   });
 
-  it('asks before deleting manually maintained remarks and confirms the exact count', async () => {
+  it('keeps manual reconciliation records protected and never retries a replacement import', async () => {
     const calls = installOutboundImportFetch([confirmablePreview({
       settlementMonth: '2026-06',
       writeMode: 'replace_month',
@@ -1122,8 +1122,8 @@ describe('OutboundImportPage', () => {
         status: 409,
         payload: {
           error: {
-            code: 'OUTBOUND_IMPORT_REMARK_DELETE_CONFIRMATION_REQUIRED',
-            message: '覆盖数据将删除 1 条人工维护的出库备注，请确认后继续。',
+            code: 'OUTBOUND_IMPORT_RECONCILIATION_PROTECTED',
+            message: '所选范围已有人工对账记录，不能覆盖删除。请改用增量导入以保留对账项目和人工金额。',
             details: { remarkCount: 1 }
           }
         }
@@ -1140,16 +1140,10 @@ describe('OutboundImportPage', () => {
     fireEvent.click(within(previewDialog).getByRole('checkbox', { name: /我确认以本次文件覆盖 2026-06/ }));
     fireEvent.click(within(previewDialog).getByRole('button', { name: '确认覆盖数据并导入' }));
 
-    const remarkDialog = await screen.findByRole('dialog', { name: '确认删除人工备注' });
-    expect(remarkDialog).toHaveTextContent('将删除 1 条人工维护的出库备注');
-    fireEvent.click(within(remarkDialog).getByRole('button', { name: '删除备注并继续覆盖' }));
-
-    await waitFor(() => expect(calls.filter((call) => call.url.endsWith('/outbound-import/confirm'))).toHaveLength(2));
-    const confirmCalls = calls.filter((call) => call.url.endsWith('/outbound-import/confirm'));
-    expect(confirmCalls[1]?.body).toMatchObject({
-      confirmScopeOverwrite: true,
-      confirmRemarkDeletionCount: 1
-    });
+    await expectFloatingNotification('所选范围已有人工对账记录，不能覆盖删除。请改用增量导入以保留对账项目和人工金额。');
+    expect(screen.queryByRole('dialog', { name: '确认删除人工备注' })).not.toBeInTheDocument();
+    expect(calls.filter((call) => call.url.endsWith('/outbound-import/confirm'))).toHaveLength(1);
+    expect(calls.find((call) => call.url.endsWith('/outbound-import/confirm'))?.body).not.toContain('confirmRemarkDeletionCount');
   });
 
   it('keeps a sanitized amount snapshot useful without rendering an undefined source column', async () => {

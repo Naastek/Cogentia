@@ -10,6 +10,7 @@ import { ensureGoodsCorrectionTask } from './masterDataCorrections.js';
 import { getWarehouseImportTemplateBinding } from './importTemplates.js';
 import { outboundAmountGroupId, outboundPackageIdentity } from './outboundAmountIdentity.js';
 import { persistOutboundBatchAffectedOrders, uniqueOutboundBatchAffectedOrders, type OutboundBatchAffectedOrder } from './outboundBatchAffectedOrders.js';
+import { preserveOutboundReconciliationDuring } from './outboundReconciliationProtection.js';
 import { persistOutboundLineRegionProjection } from './outboundLineRegionProjection.js';
 import { correctedSalesRegion, isSalesRegionMatch, isTerminalSalesRegion, listSalesRegionOptions, listSalesRegionProvinces, matchSalesRegion, SALES_REGION_DATASET_VERSION, type SalesRegionMatch } from './salesRegions.js';
 type WarehouseResolution = {
@@ -1633,7 +1634,7 @@ async function applyIncrementalOutboundDetails(
     }
     return { insertedRows, updatedRows, unchangedRows, supersededRows, removedRows: 0, replacedBatchCount: 0 };
 }
-async function replaceOutboundDetailsInScope(db: StagingDatabase, warehouseId: string, scope: { start: string; end: string }, replacementBatchId: string, replacedAt: string, confirmedRemarkDeletionCount?: number, legacyAuditMonth?: string) {
+async function replaceOutboundDetailsInScope(db: StagingDatabase, warehouseId: string, scope: { start: string; end: string }, replacementBatchId: string, replacedAt: string, legacyAuditMonth?: string) {
     const obsolete = await db.database.prepare(`SELECT id, batch_id, status
       FROM warehouse_outbound_lines
       WHERE warehouse_id = ? AND outbound_date BETWEEN ? AND ?
@@ -1647,8 +1648,8 @@ async function replaceOutboundDetailsInScope(db: StagingDatabase, warehouseId: s
       WHERE line.warehouse_id = ? AND line.outbound_date BETWEEN ? AND ?
       FOR UPDATE OF remark`).all(warehouseId, scope.start, scope.end) as Array<{ line_id: string }>;
     const remarkCount = remarkRows.length;
-    if (remarkCount > 0 && confirmedRemarkDeletionCount !== remarkCount) {
-        fail(409, 'OUTBOUND_IMPORT_REMARK_DELETE_CONFIRMATION_REQUIRED', `覆盖数据将删除 ${remarkCount} 条人工维护的出库对账记录，请确认后继续。`, { remarkCount });
+    if (remarkCount > 0) {
+        fail(409, 'OUTBOUND_IMPORT_RECONCILIATION_PROTECTED', '所选范围已有人工对账记录，不能覆盖删除。请改用增量导入以保留对账项目和人工金额。', { remarkCount });
     }
     await db.database.prepare(`DELETE FROM outbound_line_duplicate_resolutions resolution
       WHERE EXISTS (
@@ -1657,13 +1658,6 @@ async function replaceOutboundDetailsInScope(db: StagingDatabase, warehouseId: s
         JOIN warehouse_outbound_lines line ON line.id = line_id.value
         WHERE line.warehouse_id = ? AND line.outbound_date BETWEEN ? AND ?
       )`).run(warehouseId, scope.start, scope.end);
-    if (remarkCount > 0) {
-        await db.database.prepare(`DELETE FROM outbound_line_remarks remark
-          USING warehouse_outbound_lines line
-          WHERE remark.line_id = line.id
-            AND line.warehouse_id = ?
-            AND line.outbound_date BETWEEN ? AND ?`).run(warehouseId, scope.start, scope.end);
-    }
     await db.database.prepare('DELETE FROM warehouse_outbound_lines WHERE warehouse_id = ? AND outbound_date BETWEEN ? AND ?').run(warehouseId, scope.start, scope.end);
     let replacedBatchCount = 0;
     for (const batchId of uniqueSorted(obsolete.map((row) => row.batch_id).filter((batchId) => batchId !== replacementBatchId))) {
@@ -2702,60 +2696,61 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
             end: replacementScope?.end ?? outboundDates[outboundDates.length - 1] ?? null
         };
         incrementalIdentity = writeMode === 'incremental' && hasIncrementalSourceIdentity(rows);
-        if (isOverwriteWriteMode(writeMode)) {
-            if (writeMode === 'replace_month' && !settlementMonth) {
-                fail(422, 'OUTBOUND_IMPORT_REPLACE_MONTH_REQUIRED', '覆盖数据必须先选择数据月份。');
+        const protectedMonths = uniqueSorted([
+            ...outboundDates.map((date) => date.slice(0, 7)),
+            ...overwriteImpact.scopes.map((scope) => text(scope.outboundDate).slice(0, 7)),
+            ...(replacementScope ? monthsInDateRange(replacementScope.start, replacementScope.end) : [])
+        ].filter(Boolean));
+        for (const month of protectedMonths) await lockOpenSettlementMonth(db, month);
+        await preserveOutboundReconciliationDuring(db, stored.warehouse_id, protectedMonths, async () => {
+            if (isOverwriteWriteMode(writeMode)) {
+                if (writeMode === 'replace_month' && !settlementMonth) {
+                    fail(422, 'OUTBOUND_IMPORT_REPLACE_MONTH_REQUIRED', '覆盖数据必须先选择数据月份。');
+                }
+                if (!replacementScope) {
+                    fail(422, 'OUTBOUND_IMPORT_REPLACE_SCOPE_REQUIRED', '覆盖数据必须先选择有效的日期范围。');
+                }
+                const replacement = await replaceOutboundDetailsInScope(db, stored.warehouse_id, replacementScope, id, confirmedAt, writeMode === 'replace_month' ? settlementMonth : undefined);
+                supersededRows = replacement.supersededRows;
+                removedRows = replacement.removedRows;
+                replacedBatchCount = replacement.replacedBatchCount;
+                deletedRemarkCount = replacement.deletedRemarkCount;
             }
-            if (!replacementScope) {
-                fail(422, 'OUTBOUND_IMPORT_REPLACE_SCOPE_REQUIRED', '覆盖数据必须先选择有效的日期范围。');
+            else if (incrementalIdentity) {
+                const result = await applyIncrementalOutboundDetails(db, stored.warehouse_id, rows, id);
+                insertedRows = result.insertedRows;
+                updatedRows = result.updatedRows;
+                unchangedRows = result.unchangedRows;
+                supersededRows = result.supersededRows;
+                removedRows = result.removedRows;
+                replacedBatchCount = result.replacedBatchCount;
             }
-            for (const month of monthsInDateRange(replacementScope.start, replacementScope.end)) {
-                await lockOpenSettlementMonth(db, month);
+            else {
+                fail(422, 'OUTBOUND_IMPORT_IDENTITY_REQUIRED', '增量导入必须为每行提供系统单号、明细子单号和货品编号。');
             }
-            const requestedRemarkDeletionCount = numberValue(input.confirmRemarkDeletionCount);
-            const confirmedRemarkDeletionCount = Number.isInteger(requestedRemarkDeletionCount) && Number(requestedRemarkDeletionCount) >= 0
-                ? Number(requestedRemarkDeletionCount)
-                : undefined;
-            const replacement = await replaceOutboundDetailsInScope(db, stored.warehouse_id, replacementScope, id, confirmedAt, confirmedRemarkDeletionCount, writeMode === 'replace_month' ? settlementMonth : undefined);
-            supersededRows = replacement.supersededRows;
-            removedRows = replacement.removedRows;
-            replacedBatchCount = replacement.replacedBatchCount;
-            deletedRemarkCount = replacement.deletedRemarkCount;
-        }
-        else if (incrementalIdentity) {
-            const result = await applyIncrementalOutboundDetails(db, stored.warehouse_id, rows, id);
-            insertedRows = result.insertedRows;
-            updatedRows = result.updatedRows;
-            unchangedRows = result.unchangedRows;
-            supersededRows = result.supersededRows;
-            removedRows = result.removedRows;
-            replacedBatchCount = result.replacedBatchCount;
-        }
-        else {
-            fail(422, 'OUTBOUND_IMPORT_IDENTITY_REQUIRED', '增量导入必须为每行提供系统单号、明细子单号和货品编号。');
-        }
-        const insertStatement = db.database.prepare(`INSERT INTO warehouse_outbound_lines
-         (id, batch_id, warehouse_id, shop_id, sales_unit_id, raw_shop_name, source_sku_code, normalized_source_sku_code, source_product_name,
-          system_order_no, normalized_system_order_no, source_sub_order_no, normalized_source_sub_order_no,
-          source_document_no, normalized_source_document_no, source_line_key,
-          quantity, outbound_date, paid_date, order_no, normalized_order_no, express_no, status, data_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`);
-        if (!incrementalIdentity) {
-            for (const row of rows) {
-                const hasBusinessIdentity = Boolean(row.systemOrderNo && row.sourceSubOrderNo);
-                await insertStatement.run(
-                    lineId(), id, stored.warehouse_id, row.shopId, row.salesUnitId, row.shopName,
-                    row.skuCode, hasBusinessIdentity ? normalizedOrderIdentity(row.skuCode) : null, row.productName,
-                    hasBusinessIdentity ? row.systemOrderNo : null, hasBusinessIdentity ? normalizedOrderIdentity(row.systemOrderNo) : null,
-                    hasBusinessIdentity ? row.sourceSubOrderNo : null, hasBusinessIdentity ? normalizedOrderIdentity(row.sourceSubOrderNo) : null,
-                    hasBusinessIdentity ? row.sourceDocumentNo : null, hasBusinessIdentity ? normalizedSourceDocumentIdentity(row.sourceDocumentNo) : null,
-                    hasBusinessIdentity ? row.sourceLineKey : null,
-                    row.quantity, row.outboundDate, row.paidDate, row.orderNo, normalizedOrderIdentity(row.orderNo),
-                    row.expressNo, json(outboundLineData(row))
-                );
-                insertedRows += 1;
+            const insertStatement = db.database.prepare(`INSERT INTO warehouse_outbound_lines
+             (id, batch_id, warehouse_id, shop_id, sales_unit_id, raw_shop_name, source_sku_code, normalized_source_sku_code, source_product_name,
+              system_order_no, normalized_system_order_no, source_sub_order_no, normalized_source_sub_order_no,
+              source_document_no, normalized_source_document_no, source_line_key,
+              quantity, outbound_date, paid_date, order_no, normalized_order_no, express_no, status, data_json)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`);
+            if (!incrementalIdentity) {
+                for (const row of rows) {
+                    const hasBusinessIdentity = Boolean(row.systemOrderNo && row.sourceSubOrderNo);
+                    await insertStatement.run(
+                        lineId(), id, stored.warehouse_id, row.shopId, row.salesUnitId, row.shopName,
+                        row.skuCode, hasBusinessIdentity ? normalizedOrderIdentity(row.skuCode) : null, row.productName,
+                        hasBusinessIdentity ? row.systemOrderNo : null, hasBusinessIdentity ? normalizedOrderIdentity(row.systemOrderNo) : null,
+                        hasBusinessIdentity ? row.sourceSubOrderNo : null, hasBusinessIdentity ? normalizedOrderIdentity(row.sourceSubOrderNo) : null,
+                        hasBusinessIdentity ? row.sourceDocumentNo : null, hasBusinessIdentity ? normalizedSourceDocumentIdentity(row.sourceDocumentNo) : null,
+                        hasBusinessIdentity ? row.sourceLineKey : null,
+                        row.quantity, row.outboundDate, row.paidDate, row.orderNo, normalizedOrderIdentity(row.orderNo),
+                        row.expressNo, json(outboundLineData(row))
+                    );
+                    insertedRows += 1;
+                }
             }
-        }
+        });
         await persistOutboundLineRegionProjection(db, id);
         const confirmedStatus = backgroundConfirmation ? 'reconciling' : 'confirmed';
         const confirmedSummary = {
@@ -2873,9 +2868,6 @@ export async function queueOutboundImportConfirmation(db: StagingDatabase, input
             confirmedPendingGoodsCodes: stringValues(input.confirmedPendingGoodsCodes),
             ...(input.confirmScopeOverwrite === true ? { confirmScopeOverwrite: true } : {}),
             ...(input.confirmMonthlyOverwrite === true ? { confirmMonthlyOverwrite: true } : {}),
-            ...(Number.isInteger(numberValue(input.confirmRemarkDeletionCount))
-                ? { confirmRemarkDeletionCount: numberValue(input.confirmRemarkDeletionCount) }
-                : {}),
             operator
         };
         const summary = {
@@ -2957,7 +2949,7 @@ export function scheduleOutboundImportConfirmation(db: StagingDatabase, id: stri
                     if (!stored || !['confirming', 'reconciling'].includes(stored.status)) return;
                     const data = plainRecord(jsonValue(stored.data_json)) ?? {};
                     const summary = plainRecord(data.summary) ?? {};
-                    const remarkCount = error instanceof WorkflowError && error.code === 'OUTBOUND_IMPORT_REMARK_DELETE_CONFIRMATION_REQUIRED'
+                    const remarkCount = error instanceof WorkflowError && ['OUTBOUND_IMPORT_RECONCILIATION_PROTECTED', 'OUTBOUND_IMPORT_RECONCILIATION_BASIS_CHANGED'].includes(error.code)
                         ? numberValue(plainRecord(error.details)?.remarkCount)
                         : undefined;
                     const retryablePreview = stored.status === 'confirming';
