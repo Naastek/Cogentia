@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { act, fireEvent, render as testingLibraryRender, screen, waitFor, type RenderOptions } from '@testing-library/react';
+import { act, fireEvent, render as testingLibraryRender, screen, waitFor, within, type RenderOptions } from '@testing-library/react';
 import { afterEach, beforeEach } from 'vitest';
 import { useState, type ReactElement } from 'react';
 import { configureApiClient } from '../../../api/client';
@@ -584,15 +584,16 @@ describe('DataTable column ordering', () => {
     expect(container.querySelector('tbody')).not.toHaveTextContent('已失效');
   });
 
-  it('preserves a manual frozen column while other columns are hidden', () => {
-    render(<DataTable columns={columns} rowKey="id" rows={rows} toolbar={{ columnToggle: true }} />);
+  it('preserves an in-place frozen column while other columns are hidden', () => {
+    const { container } = render(<DataTable columns={columns} rowKey="id" rows={rows} toolbar={{ columnToggle: true }} />);
 
-    fireEvent.click(screen.getByRole('button', { name: '冻结名称列' }));
-    expect(screen.getByRole('button', { name: '取消冻结名称列' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '名称列表头更多操作' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /原地冻结/ }));
+    expect(container.querySelector('th[data-column-key="name"]')).toHaveAttribute('data-frozen', 'left');
     fireEvent.click(screen.getByRole('button', { name: '列设置' }));
     fireEvent.click(screen.getByRole('checkbox', { name: '金额' }));
 
-    expect(screen.getByRole('button', { name: '取消冻结名称列' })).toBeInTheDocument();
+    expect(container.querySelector('th[data-column-key="name"]')).toHaveAttribute('data-frozen', 'left');
   });
 
   it('shows a keyboard-accessible top scrollbar only for horizontal overflow and keeps both rails synchronized', () => {
@@ -670,10 +671,10 @@ describe('DataTable column ordering', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: '移动到…' }));
 
     const moveTarget = screen.getByRole('combobox', { name: '选择名称列移动目标' });
-    const nameSetting = moveTarget.closest('[data-column-settings-key="name"]');
-    expect(nameSetting).toBeInTheDocument();
+    const dialog = screen.getByRole('dialog', { name: '列设置' });
+    expect(within(dialog).getByRole('heading', { name: '移动「名称」' })).toBeInTheDocument();
     expect(moveTarget).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '将名称列移至所选列之前' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: '移至所选列之前' })).toBeInTheDocument();
     await waitFor(() => expect(moveTarget).toHaveFocus());
   });
 
@@ -705,10 +706,10 @@ describe('DataTable column ordering', () => {
     expect(renderedColumnKeys(container).header).toEqual(['name', 'status', 'project', 'amount']);
 
     fireEvent.click(screen.getByRole('button', { name: '对账项目列更多操作' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: '冻结到右侧' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /原地冻结/ }));
     expect(screen.getByRole('button', { name: '列设置' })).toHaveAttribute('aria-expanded', 'true');
-    expect(container.querySelector('th[data-column-key="project"]')).toHaveAttribute('data-frozen', 'right');
-    expect(container.querySelector('th[data-column-key="amount"]')).toHaveAttribute('data-frozen', 'right');
+    expect(container.querySelector('th[data-column-key="project"]')).toHaveAttribute('data-frozen', 'left');
+    expect(container.querySelector('th[data-column-key="amount"]')).toHaveAttribute('data-frozen', 'left');
     expect(renderedColumnKeys(container).header).toEqual(['name', 'status', 'project', 'amount']);
   });
 
@@ -729,6 +730,141 @@ describe('DataTable column ordering', () => {
     fireEvent.drop(statusSetting, { clientY: 130 });
 
     expect(renderedColumnKeys(container).header).toEqual(['amount', 'status', 'name']);
+  });
+
+  it('uses one compact header menu for header and column-settings-row context actions', () => {
+    const sortableRows = [
+      { id: '2', name: '报价 B', amount: 120, status: '已失效', action: '查看' },
+      { id: '1', name: '报价 A', amount: 69, status: '已生效', action: '查看' }
+    ];
+    const { container } = render(
+      <DataTable
+        columns={columns}
+        filters={[{ field: 'status', key: 'status', label: '状态', options: [{ label: '已生效', value: '已生效' }], type: 'select' }]}
+        rowKey="id"
+        rows={sortableRows}
+        toolbar={{ columnToggle: true }}
+      />
+    );
+
+    expect(screen.getByRole('button', { name: '名称列表头更多操作' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '移动名称列顺序' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '冻结名称列' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '筛选状态列' })).not.toBeInTheDocument();
+
+    fireEvent.contextMenu(container.querySelector('th[data-column-key="name"]') as HTMLTableCellElement, { clientX: 120, clientY: 40 });
+    expect(screen.getByRole('menu', { name: '名称列操作' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('menuitem', { name: '升序' }));
+    expect(Array.from(container.querySelectorAll('tbody tr'), (row) => row.textContent)).toEqual([
+      expect.stringContaining('报价 A'),
+      expect.stringContaining('报价 B')
+    ]);
+
+    fireEvent.click(screen.getByRole('button', { name: '状态列表头更多操作' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '筛选…' }));
+    expect(screen.getByRole('group', { name: '状态筛选选单' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('option', { name: '已生效' }));
+    expect(container.querySelector('tbody')).toHaveTextContent('报价 A');
+    expect(container.querySelector('tbody')).not.toHaveTextContent('报价 B');
+
+    fireEvent.click(screen.getByRole('button', { name: '列设置' }));
+    const nameSetting = screen.getByRole('button', { name: '移动名称列设置顺序' }).closest('[data-column-settings-key="name"]') as HTMLDivElement;
+    fireEvent.contextMenu(nameSetting, { clientX: 160, clientY: 80 });
+    expect(screen.getByRole('menu', { name: '名称列操作' })).toBeInTheDocument();
+  });
+
+  it('pins without rewriting base order, restores it when unpinned, and reorders only the pinned partition', () => {
+    const { container } = render(
+      <DataTable columns={columns} defaultColumnOrder={['amount', 'name', 'status', 'action']} rowKey="id" rows={rows} toolbar={{ columnToggle: true }} />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '名称列表头更多操作' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /置顶到最左侧/ }));
+    expect(renderedColumnKeys(container).header).toEqual(['name', 'amount', 'status']);
+    expect(container.querySelector('th[data-column-key="name"]')).toHaveAttribute('data-fixed-mode', 'pinned');
+
+    fireEvent.click(screen.getByRole('button', { name: '金额列表头更多操作' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /置顶到最左侧/ }));
+    expect(renderedColumnKeys(container).header).toEqual(['amount', 'name', 'status']);
+
+    fireEvent.click(screen.getByRole('button', { name: '列设置' }));
+    fireEvent.keyDown(screen.getByRole('button', { name: '移动名称列设置顺序' }), { key: 'ArrowUp' });
+    expect(renderedColumnKeys(container).header).toEqual(['name', 'amount', 'status']);
+
+    fireEvent.click(screen.getByRole('button', { name: '名称列更多操作' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '取消固定' }));
+    expect(renderedColumnKeys(container).header).toEqual(['amount', 'name', 'status']);
+  });
+
+  it('applies pin and in-place freeze mutually exclusively to every related column', () => {
+    const groupedColumns = [
+      { key: 'name' as const, title: '名称' },
+      { columnGroup: 'reconciliation-amount', key: 'project' as const, title: '对账项目' },
+      { columnGroup: 'reconciliation-amount', key: 'amount' as const, title: '金额处理', type: 'money' as const },
+      { key: 'status' as const, title: '状态' },
+      { key: 'action' as const, title: '操作' }
+    ];
+    const groupedRows = [{ action: '查看', amount: 10, id: '1', name: '报价 A', project: '项目 A', status: '已生效' }];
+    const { container } = render(<DataTable columns={groupedColumns} rowKey="id" rows={groupedRows} toolbar={{ columnToggle: true }} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '对账项目列表头更多操作' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /原地冻结/ }));
+    expect(container.querySelector('th[data-column-key="project"]')).toHaveAttribute('data-fixed-mode', 'in-place');
+    expect(container.querySelector('th[data-column-key="amount"]')).toHaveAttribute('data-fixed-mode', 'in-place');
+
+    fireEvent.click(screen.getByRole('button', { name: '对账项目列表头更多操作' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /置顶到最左侧/ }));
+    expect(renderedColumnKeys(container).header).toEqual(['project', 'amount', 'name', 'status']);
+    expect(container.querySelector('th[data-column-key="project"]')).toHaveAttribute('data-fixed-mode', 'pinned');
+    expect(container.querySelector('th[data-column-key="amount"]')).toHaveAttribute('data-fixed-mode', 'pinned');
+
+    fireEvent.click(screen.getByRole('button', { name: '对账项目列表头更多操作' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '取消固定' }));
+    expect(renderedColumnKeys(container).header).toEqual(['name', 'project', 'amount', 'status']);
+    expect(container.querySelector('th[data-column-key="project"]')).not.toHaveAttribute('data-frozen');
+    expect(container.querySelector('th[data-column-key="amount"]')).not.toHaveAttribute('data-frozen');
+  });
+
+  it('shows and hides every member of a column group together from column settings', () => {
+    const groupedColumns = [
+      { key: 'name' as const, title: '名称' },
+      { columnGroup: 'reconciliation-amount', key: 'project' as const, title: '对账项目' },
+      { columnGroup: 'reconciliation-amount', key: 'amount' as const, title: '金额处理', type: 'money' as const },
+      { key: 'status' as const, title: '状态' },
+      { key: 'action' as const, title: '操作' }
+    ];
+    const groupedRows = [{ action: '查看', amount: 10, id: '1', name: '报价 A', project: '项目 A', status: '已生效' }];
+    const { container } = render(<DataTable columns={groupedColumns} rowKey="id" rows={groupedRows} toolbar={{ columnToggle: true }} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '列设置' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '对账项目' }));
+    expect(renderedColumnKeys(container).header).toEqual(['name', 'status']);
+    expect(screen.getByRole('checkbox', { name: '对账项目' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: '金额处理' })).not.toBeChecked();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: '对账项目' }));
+    expect(renderedColumnKeys(container).header).toEqual(['name', 'project', 'amount', 'status']);
+    expect(screen.getByRole('checkbox', { name: '对账项目' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: '金额处理' })).toBeChecked();
+  });
+
+  it('keeps clear-sort unavailable for a legacy controlled single sort and available for an uncontrolled sort', () => {
+    const controlled = render(
+      <DataTable columns={columns} rowKey="id" rows={rows} sort={{ direction: 'asc', field: 'name' }} sortMode="single" toolbar={{ columnToggle: true }} />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '名称列表头更多操作' }));
+    expect(screen.queryByRole('menuitem', { name: '清除排序' })).not.toBeInTheDocument();
+    controlled.unmount();
+
+    const { container } = render(<DataTable columns={columns} rowKey="id" rows={rows} toolbar={{ columnToggle: true }} />);
+    fireEvent.click(screen.getByRole('button', { name: '名称列表头更多操作' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '升序' }));
+    expect(container.querySelector('th[data-column-key="name"] [aria-label="升序"]')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '名称列表头更多操作' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '清除排序' }));
+    expect(container.querySelector('th[data-column-key="name"] [aria-label="升序"]')).not.toBeInTheDocument();
   });
 });
 
@@ -806,14 +942,18 @@ describe('DataTable account-backed preferences', () => {
     );
     await waitFor(() => expect(calls).toHaveLength(1));
 
-    fireEvent.dragStart(screen.getByRole('button', { name: '移动状态列顺序' }));
-    fireDragEnterWithoutCoordinates(screen.getByRole('button', { name: '移动名称列顺序' }));
-    fireEvent.click(screen.getByRole('button', { name: '名称' }));
-    fireEvent.click(screen.getByRole('button', { name: '金额' }));
+    fireEvent.click(screen.getByRole('button', { name: '列设置' }));
+    const statusHandle = screen.getByRole('button', { name: '移动状态列设置顺序' });
+    fireEvent.keyDown(statusHandle, { key: 'ArrowUp' });
+    fireEvent.keyDown(screen.getByRole('button', { name: '移动状态列设置顺序' }), { key: 'ArrowUp' });
+    fireEvent.click(screen.getByRole('button', { name: '名称列表头更多操作' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '升序' }));
+    fireEvent.click(screen.getByRole('button', { name: '金额列表头更多操作' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '升序' }));
     const nameResizer = screen.getByRole('separator', { name: '调整名称列宽' });
     fireEvent.keyDown(nameResizer, { key: 'ArrowRight' });
     const savedNameWidth = Number(nameResizer.getAttribute('aria-valuenow'));
-    fireEvent.click(screen.getByRole('button', { name: '保存我的布局' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: '列设置' })).getByRole('button', { name: '保存我的布局' }));
 
     await waitFor(() => expect(calls).toHaveLength(2));
     expect(calls[1]).toEqual([
@@ -824,6 +964,7 @@ describe('DataTable account-backed preferences', () => {
           columnWidths: { name: savedNameWidth },
           hiddenColumnKeys: [],
           frozenColumns: [],
+          pinnedColumns: [],
           sorts: [
             { field: 'name', direction: 'asc' },
             { field: 'amount', direction: 'asc' }
@@ -851,7 +992,7 @@ describe('DataTable account-backed preferences', () => {
 
     expect(headerKeys(container)).toEqual(['name', 'status']);
     expect(screen.getByText('2/3 列')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '保存我的布局' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: '列设置' })).getByRole('button', { name: '保存我的布局' }));
 
     await waitFor(() => expect(calls).toHaveLength(2));
     expect(JSON.parse(String(calls[1]?.[1]?.body))).toEqual(expect.objectContaining({ hiddenColumnKeys: ['amount'] }));
@@ -873,7 +1014,8 @@ describe('DataTable account-backed preferences', () => {
     const { container } = render(<DataTable columns={columns} preferenceKey="quotes-table" rowKey="id" rows={rows} toolbar={{ columnToggle: true }} />);
 
     await waitFor(() => expect(container.querySelector('th[data-column-key="amount"]')).toHaveAttribute('data-frozen', 'right'));
-    fireEvent.click(screen.getByRole('button', { name: '保存我的布局' }));
+    fireEvent.click(screen.getByRole('button', { name: '列设置' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: '列设置' })).getByRole('button', { name: '保存我的布局' }));
 
     await waitFor(() => expect(calls).toHaveLength(2));
     expect(JSON.parse(String(calls[1]?.[1]?.body))).toEqual(expect.objectContaining({ frozenColumns: [{ key: 'amount', side: 'right' }] }));
@@ -995,8 +1137,8 @@ describe('DataTable account-backed preferences', () => {
     const { container, rerender } = render(<DataTable columns={initialColumns} preferenceKey="quotes-table" rowKey="id" rows={rowsWithSource} toolbar={{ columnToggle: true }} />);
 
     await waitFor(() => expect(headerKeys(container)).toEqual(['name', 'amount']));
-    fireEvent.dragStart(screen.getByRole('button', { name: '移动金额列顺序' }));
-    fireDragEnterWithoutCoordinates(screen.getByRole('button', { name: '移动名称列顺序' }));
+    fireEvent.click(screen.getByRole('button', { name: '列设置' }));
+    fireEvent.keyDown(screen.getByRole('button', { name: '移动金额列设置顺序' }), { key: 'ArrowUp' });
     expect(headerKeys(container)).toEqual(['amount', 'name']);
 
     rerender(<DataTable columns={[...initialColumns, sourceColumn]} preferenceKey="quotes-table" rowKey="id" rows={rowsWithSource} toolbar={{ columnToggle: true }} />);

@@ -312,12 +312,14 @@ describe('backend API foundation', () => {
             columnOrder: ['productCode', 'productName', 'createdAt', 'action'],
             columnWidths: { productCode: 168, productName: 280 },
             hiddenColumnKeys: ['createdAt'],
+            pinnedColumns: ['productCode'],
             sorts: [{ field: 'createdAt', direction: 'asc' }]
         };
         const personalValue = {
             columnOrder: ['productName', 'productCode', 'createdAt', 'action'],
             columnWidths: { productName: 320 },
             hiddenColumnKeys: ['productCode'],
+            pinnedColumns: [],
             sorts: [
                 { field: 'productName', direction: 'asc' },
                 { field: 'createdAt', direction: 'desc' }
@@ -385,6 +387,18 @@ describe('backend API foundation', () => {
             .send({ ...value, hiddenColumnKeys: ['action'] })
             .expect(400);
         expect(invalidHiddenColumn.body.error.code).toBe('INVALID_TABLE_PREFERENCE');
+        const invalidPinnedColumn = await request(app)
+            .put('/api/table-preferences/products.main')
+            .set('Authorization', `Bearer ${productManager}`)
+            .send({ ...value, pinnedColumns: ['not-in-layout'] })
+            .expect(400);
+        expect(invalidPinnedColumn.body.error.code).toBe('INVALID_TABLE_PREFERENCE');
+        const contradictoryPinnedColumn = await request(app)
+            .put('/api/table-preferences/products.main')
+            .set('Authorization', `Bearer ${productManager}`)
+            .send({ ...value, pinnedColumns: ['productName'], frozenColumns: [{ key: 'productName', side: 'left' }] })
+            .expect(400);
+        expect(contradictoryPinnedColumn.body.error.code).toBe('INVALID_TABLE_PREFERENCE');
         const switched = await request(app)
             .post('/api/auth/switch-user')
             .set('Authorization', `Bearer ${admin}`)

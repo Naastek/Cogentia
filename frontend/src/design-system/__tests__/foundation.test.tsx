@@ -1312,7 +1312,7 @@ describe('design-system foundation', () => {
     expect(brandHeader).not.toHaveAttribute('data-frozen');
   });
 
-  it('lets users change frozen DataTable columns from column header pins', () => {
+  it('lets users change frozen DataTable columns from the shared header menu', () => {
     const columns = [
       { key: 'brand' as const, title: '品牌', width: 120 },
       { frozen: 'left' as const, key: 'name' as const, title: '产品名称', width: 180 },
@@ -1329,12 +1329,13 @@ describe('design-system foundation', () => {
     );
 
     expect(screen.queryByRole('button', { name: '设置冻结列' })).not.toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: /列$/ })).toHaveLength(3);
-    expect(screen.getByRole('button', { name: '取消冻结产品名称列' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: '冻结品牌列' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getAllByRole('button', { name: /列表头更多操作$/ })).toHaveLength(3);
+    expect(container.querySelector('th[data-column-key="name"]')).toHaveAttribute('data-frozen', 'left');
 
-    fireEvent.click(screen.getByRole('button', { name: '冻结品牌列' }));
-    fireEvent.click(screen.getByRole('button', { name: '取消冻结产品名称列' }));
+    fireEvent.click(screen.getByRole('button', { name: '品牌列表头更多操作' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /原地冻结/ }));
+    fireEvent.click(screen.getByRole('button', { name: '产品名称列表头更多操作' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '取消固定' }));
 
     const headers = Array.from(container.querySelectorAll('thead th'));
     const brandHeader = headers.find((header) => header.textContent === '品牌');
@@ -1374,8 +1375,10 @@ describe('design-system foundation', () => {
         />
       );
 
-      fireEvent.click(screen.getByRole('button', { name: '冻结状态列' }));
-      fireEvent.click(screen.getByRole('button', { name: '冻结货品编号列' }));
+      fireEvent.click(screen.getByRole('button', { name: '状态列表头更多操作' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: /原地冻结/ }));
+      fireEvent.click(screen.getByRole('button', { name: '货品编号列表头更多操作' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: /原地冻结/ }));
 
       const codeHeader = container.querySelector('th[data-column-key="code"]') as HTMLElement;
       await waitFor(() => expect(codeHeader).toHaveStyle({ left: '130px' }));
@@ -1407,7 +1410,8 @@ describe('design-system foundation', () => {
     expect(actionHeader).toBeUndefined();
     expect(amountHeader).toHaveAttribute('data-frozen', 'right');
 
-    fireEvent.click(screen.getByRole('button', { name: '取消冻结金额列' }));
+    fireEvent.click(screen.getByRole('button', { name: '金额列表头更多操作' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '取消固定' }));
 
     expect(amountHeader).not.toHaveAttribute('data-frozen');
   });
@@ -2011,9 +2015,9 @@ describe('design-system foundation', () => {
     );
 
     const noteHeader = container.querySelector('th[data-align="center"]');
-    expect(Number.parseInt((noteHeader as HTMLElement).style.minWidth, 10)).toBeGreaterThan(120);
-    expect(noteHeader?.querySelector('.ds-table-header-actions')).toBeInTheDocument();
-    expect(noteHeader?.querySelector('.ds-table-header-actions')).not.toHaveAttribute('data-has-active-tools');
+    expect(Number.parseInt((noteHeader as HTMLElement).style.minWidth, 10)).toBe(114);
+    expect(noteHeader?.querySelector('.ds-table-header-menu-button')).toBeInTheDocument();
+    expect(noteHeader?.querySelector('.ds-table-header-actions')).not.toBeInTheDocument();
     expect(cssRule('.ds-table-header-title-row')).toContain('position: relative');
     expect(cssRule('.ds-table-header-title-row')).toContain('display: inline-flex');
     expect(cssRule('.ds-table-header-title-row')).toContain('gap: var(--space-2)');

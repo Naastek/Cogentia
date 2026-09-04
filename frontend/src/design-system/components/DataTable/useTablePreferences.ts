@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { getRuntimeUser } from '@lib/permission';
 import { notification } from '../../overlays';
 import { useTablePreferenceAdapter, type TablePreferenceValue } from './TablePreferenceAdapter';
-import { normalizeColumnOrder, normalizeFrozenColumns, normalizeHiddenColumnKeys, type Column, type FrozenColumnSelection, type SortState } from './types';
+import { normalizeColumnOrder, normalizeFrozenColumns, normalizeHiddenColumnKeys, normalizePinnedColumns, type Column, type FrozenColumnSelection, type SortState } from './types';
 
 const validTableKeyPattern = /^(?=.{1,200}$)(?=.*[A-Za-z0-9])[A-Za-z0-9._:/,|=-]+$/;
 const maximumSavedColumns = 1024;
@@ -66,6 +66,11 @@ function sameFrozenColumns(left: readonly FrozenColumnSelection[], right: readon
   return left.length === right.length && left.every((selection, index) => selection.key === right[index]?.key && selection.side === right[index]?.side);
 }
 
+function withoutPinnedFrozenColumns<T>(columns: Column<T>[], frozenColumns: readonly FrozenColumnSelection[], pinnedColumns: readonly string[]) {
+  const pinnedKeys = new Set(pinnedColumns);
+  return normalizeFrozenColumns(columns, frozenColumns.filter((selection) => !pinnedKeys.has(selection.key)));
+}
+
 interface TableDefaults {
   tableKey: string;
   value: TablePreferenceValue;
@@ -77,17 +82,20 @@ interface UseTablePreferencesOptions<T> {
   currentColumnWidths: Record<string, number>;
   currentHiddenColumnKeys: string[];
   currentFrozenColumns: FrozenColumnSelection[];
+  currentPinnedColumns: string[];
   currentSorts: SortState[];
   defaultColumnOrder: string[];
   defaultColumnWidths: Record<string, number>;
   defaultHiddenColumnKeys: string[];
   defaultFrozenColumns: FrozenColumnSelection[];
+  defaultPinnedColumns?: string[];
   defaultSorts: SortState[];
   enabled?: boolean;
   onApplyColumnOrder: (columnOrder: string[]) => void;
   onApplyColumnWidths: (columnWidths: Record<string, number>) => void;
   onApplyHiddenColumnKeys: (hiddenColumnKeys: string[]) => void;
   onApplyFrozenColumns: (frozenColumns: FrozenColumnSelection[]) => void;
+  onApplyPinnedColumns: (pinnedColumns: string[]) => void;
   onApplySorts: (sorts: SortState[]) => void;
   preferenceKey?: string;
   rowKey: string;
@@ -116,6 +124,7 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
         columnWidths: normalizeColumnWidths(options.columns, options.defaultColumnWidths),
         hiddenColumnKeys: normalizeHiddenColumnKeys(options.columns, options.defaultHiddenColumnKeys),
         frozenColumns: normalizeFrozenColumns(options.columns, options.defaultFrozenColumns),
+        pinnedColumns: normalizePinnedColumns(options.columns, options.defaultPinnedColumns),
         sorts: normalizeSorts(options.columns, options.defaultSorts, options.sortMode)
       }
     };
@@ -136,14 +145,22 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
     const activeColumnWidths = normalizeColumnWidths(current.columns, current.currentColumnWidths);
     const nextHiddenColumnKeys = normalizeHiddenColumnKeys(current.columns, value.hiddenColumnKeys);
     const activeHiddenColumnKeys = normalizeHiddenColumnKeys(current.columns, current.currentHiddenColumnKeys);
+    // Older saved layouts omit this field. Keep the code default for those
+    // records; an explicit empty array is the user's unpin action.
+    const nextPinnedColumns = normalizePinnedColumns(
+      current.columns,
+      value.pinnedColumns === undefined ? current.defaultPinnedColumns : value.pinnedColumns
+    );
+    const activePinnedColumns = normalizePinnedColumns(current.columns, current.currentPinnedColumns);
     // Preferences created before frozen placements were introduced have no
     // `frozenColumns` field. Preserve the code defaults for those layouts;
     // an explicit empty array still means that the user unfroze every column.
-    const nextFrozenColumns = normalizeFrozenColumns(
+    const nextFrozenColumns = withoutPinnedFrozenColumns(
       current.columns,
-      value.frozenColumns === undefined ? current.defaultFrozenColumns : value.frozenColumns
+      value.frozenColumns === undefined ? current.defaultFrozenColumns : value.frozenColumns,
+      nextPinnedColumns
     );
-    const activeFrozenColumns = normalizeFrozenColumns(current.columns, current.currentFrozenColumns);
+    const activeFrozenColumns = withoutPinnedFrozenColumns(current.columns, current.currentFrozenColumns, activePinnedColumns);
     const nextSorts = normalizeSorts(current.columns, value.sorts, current.sortMode);
     const activeSorts = normalizeSorts(current.columns, current.currentSorts, current.sortMode);
     appliedPreferenceForKnownColumnsRef.current = {
@@ -151,6 +168,7 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
       columnWidths: nextColumnWidths,
       hiddenColumnKeys: nextHiddenColumnKeys,
       frozenColumns: nextFrozenColumns,
+      pinnedColumns: nextPinnedColumns,
       sorts: nextSorts
     };
     if (!sameColumnOrder(activeColumnOrder, nextColumnOrder)) {
@@ -165,6 +183,9 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
     if (!sameFrozenColumns(activeFrozenColumns, nextFrozenColumns)) {
       current.onApplyFrozenColumns(nextFrozenColumns);
     }
+    if (!sameColumnOrder(activePinnedColumns, nextPinnedColumns)) {
+      current.onApplyPinnedColumns(nextPinnedColumns);
+    }
     if (!sameSorts(activeSorts, nextSorts)) {
       current.onApplySorts(nextSorts);
     }
@@ -175,7 +196,18 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
     return sameColumnOrder(normalizeColumnOrder(current.columns, current.currentColumnOrder), normalizeColumnOrder(current.columns, value.columnOrder))
       && sameColumnWidths(normalizeColumnWidths(current.columns, current.currentColumnWidths), normalizeColumnWidths(current.columns, value.columnWidths))
       && sameColumnOrder(normalizeHiddenColumnKeys(current.columns, current.currentHiddenColumnKeys), normalizeHiddenColumnKeys(current.columns, value.hiddenColumnKeys))
-      && sameFrozenColumns(normalizeFrozenColumns(current.columns, current.currentFrozenColumns), normalizeFrozenColumns(current.columns, value.frozenColumns))
+      && sameFrozenColumns(
+        withoutPinnedFrozenColumns(current.columns, current.currentFrozenColumns, normalizePinnedColumns(current.columns, current.currentPinnedColumns)),
+        withoutPinnedFrozenColumns(
+          current.columns,
+          value.frozenColumns === undefined ? current.defaultFrozenColumns : value.frozenColumns,
+          normalizePinnedColumns(current.columns, value.pinnedColumns === undefined ? current.defaultPinnedColumns : value.pinnedColumns)
+        )
+      )
+      && sameColumnOrder(
+        normalizePinnedColumns(current.columns, current.currentPinnedColumns),
+        normalizePinnedColumns(current.columns, value.pinnedColumns === undefined ? current.defaultPinnedColumns : value.pinnedColumns)
+      )
       && sameSorts(normalizeSorts(current.columns, current.currentSorts, current.sortMode), normalizeSorts(current.columns, value.sorts, current.sortMode));
   }
 
@@ -185,11 +217,13 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
     if (columnOrder.length > maximumSavedColumns) {
       throw new Error(`当前表格共有 ${columnOrder.length} 列，超过可保存布局的 ${maximumSavedColumns} 列上限。`);
     }
+    const pinnedColumns = normalizePinnedColumns(current.columns, current.currentPinnedColumns);
     return {
       columnOrder,
       columnWidths: normalizeColumnWidths(current.columns, current.currentColumnWidths),
       hiddenColumnKeys: normalizeHiddenColumnKeys(current.columns, current.currentHiddenColumnKeys),
-      frozenColumns: normalizeFrozenColumns(current.columns, current.currentFrozenColumns),
+      frozenColumns: withoutPinnedFrozenColumns(current.columns, current.currentFrozenColumns, pinnedColumns),
+      pinnedColumns,
       sorts: normalizeSorts(current.columns, current.currentSorts, current.sortMode)
     };
   }
@@ -198,7 +232,7 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
     const generation = requestGenerationRef.current + 1;
     requestGenerationRef.current = generation;
     setPending(false);
-    const codeDefaults = defaultsRef.current?.tableKey === tableKey ? defaultsRef.current.value : { columnOrder: [], columnWidths: {}, hiddenColumnKeys: [], frozenColumns: [], sorts: [] };
+    const codeDefaults = defaultsRef.current?.tableKey === tableKey ? defaultsRef.current.value : { columnOrder: [], columnWidths: {}, hiddenColumnKeys: [], frozenColumns: [], pinnedColumns: [], sorts: [] };
     resolvedPreferenceRef.current = codeDefaults;
     appliedPreferenceForKnownColumnsRef.current = null;
     knownColumnKeysRef.current = optionsRef.current.columns.map((column) => column.key);
@@ -280,7 +314,7 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
     try {
       const value = await adapter.reset(tableKey);
       if (requestGenerationRef.current === generation) {
-        const codeDefaults = defaultsRef.current?.tableKey === tableKey ? defaultsRef.current.value : { columnOrder: [], columnWidths: {}, hiddenColumnKeys: [], frozenColumns: [], sorts: [] };
+        const codeDefaults = defaultsRef.current?.tableKey === tableKey ? defaultsRef.current.value : { columnOrder: [], columnWidths: {}, hiddenColumnKeys: [], frozenColumns: [], pinnedColumns: [], sorts: [] };
         const resolvedValue = value ?? codeDefaults;
         resolvedPreferenceRef.current = resolvedValue;
         applyValue(resolvedValue);

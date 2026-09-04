@@ -6,6 +6,7 @@ export interface TablePreferenceValue extends Record<string, unknown> {
   columnWidths?: Record<string, number>;
   hiddenColumnKeys?: string[];
   frozenColumns?: FrozenColumnSelection[];
+  pinnedColumns?: string[];
   sorts: SortState[];
 }
 

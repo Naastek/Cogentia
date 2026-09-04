@@ -218,10 +218,11 @@ describe('ChannelQuotePage', () => {
     expect(await screen.findByText('CQ-JULY')).toBeInTheDocument();
     expect(screen.getByText('CQ-AUG')).toBeInTheDocument();
 
-    fireEvent.click(screen.getAllByRole('button', { name: '生效日期筛选' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: '生效起列表头更多操作' })[0]);
+    fireEvent.click(screen.getByRole('menuitem', { name: '筛选…' }));
     chooseDateRange('2026-07-01', '2026-07-31');
 
-    expect(screen.getByRole('button', { name: '生效日期筛选，已筛选' })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: '生效起列表头更多操作' })[0].closest('th')?.querySelector('[aria-label="已筛选"]')).toBeInTheDocument();
     expect(screen.getByText('CQ-JULY')).toBeInTheDocument();
     expect(screen.queryByText('CQ-AUG')).not.toBeInTheDocument();
 

@@ -2587,7 +2587,8 @@ describe('app routing', () => {
     expect(await screen.findAllByText('滁州库存产品')).toHaveLength(2);
     expect(screen.getAllByText('湖南库存产品')).toHaveLength(2);
 
-    fireEvent.click(screen.getByRole('button', { name: '仓库筛选' }));
+    fireEvent.click(screen.getByRole('button', { name: '仓库列表头更多操作' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '筛选…' }));
     const filterLayer = await screen.findByRole('group', { name: '仓库筛选选单' });
     chooseSelectOption(within(filterLayer).getByRole('combobox', { name: '仓库' }), '滁州润佳');
 
@@ -3916,13 +3917,14 @@ describe('app routing', () => {
     expect(brandHeader).not.toHaveAttribute('data-frozen');
     expect(brandHeader).toHaveAttribute('data-align', 'center');
     expect(within(productTable as HTMLElement).getByText('鹰嘴豆奶').closest('td')).toHaveAttribute('data-align', 'center');
-    expect(within(productTable as HTMLElement).getByRole('button', { name: '取消冻结产品名称列' })).toHaveAttribute('aria-pressed', 'true');
-    expect(within(productTable as HTMLElement).getByRole('button', { name: '冻结品牌列' })).toHaveAttribute('aria-pressed', 'false');
+    expect(productNameHeader).toHaveAttribute('data-fixed-mode', 'in-place');
+    expect(brandHeader).not.toHaveAttribute('data-fixed-mode');
     expect(screen.queryByRole('button', { name: '设置冻结列' })).not.toBeInTheDocument();
     expect(within(productTable as HTMLElement).getByText('原始备注')).toBeInTheDocument();
     expect(container.querySelector('.ds-filter-bar')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: '生命周期筛选' }));
+    fireEvent.click(screen.getByRole('button', { name: '生命周期列表头更多操作' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '筛选…' }));
     const lifecycleSelect = screen.getByRole('combobox', { name: '生命周期' });
     chooseSelectOption(lifecycleSelect, '试销期');
 

@@ -226,6 +226,19 @@ function validatedTablePreferenceValue(value: unknown): TablePreferenceValue {
             return { key: entry.key, side: entry.side };
         });
     }
+    if (record.pinnedColumns !== undefined) {
+        if (!Array.isArray(record.pinnedColumns) || record.pinnedColumns.length > 1024) {
+            throw new Error('INVALID_TABLE_PREFERENCE');
+        }
+        const pinnedColumns = record.pinnedColumns.filter((column): column is string => typeof column === 'string');
+        if (pinnedColumns.length !== record.pinnedColumns.length
+            || pinnedColumns.some((column) => !tableColumnKeyPattern.test(column) || column === 'action' || !columnOrder.includes(column))
+            || new Set(pinnedColumns).size !== pinnedColumns.length
+            || result.frozenColumns?.some((selection) => pinnedColumns.includes(selection.key))) {
+            throw new Error('INVALID_TABLE_PREFERENCE');
+        }
+        result.pinnedColumns = pinnedColumns;
+    }
     if (record.columnWidths === undefined) return result;
     const rawColumnWidths = plainRecord(record.columnWidths);
     if (!rawColumnWidths || Object.keys(rawColumnWidths).length > 1024) {

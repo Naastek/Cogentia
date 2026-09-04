@@ -36,11 +36,39 @@ export function isColumnHideable<T>(column: Column<T>) {
 }
 
 export function normalizeHiddenColumnKeys<T>(columns: Column<T>[], requestedKeys: readonly string[] = []) {
-  const hideableKeys = new Set<string>(columns.filter(isColumnHideable).map((column) => column.key));
-  const normalized = requestedKeys.filter((key, index) => hideableKeys.has(key) && requestedKeys.indexOf(key) === index);
+  const columnsByKey = new Map<string, Column<T>>(columns.map((column) => [column.key, column]));
+  const groupMembers = new Map<string, Column<T>[]>();
+  for (const column of columns) {
+    if (!column.columnGroup) continue;
+    const members = groupMembers.get(column.columnGroup) ?? [];
+    members.push(column);
+    groupMembers.set(column.columnGroup, members);
+  }
+  const hiddenGroups = new Set<string>();
+  const hiddenKeys = new Set<string>();
+  for (const key of requestedKeys) {
+    const column = columnsByKey.get(key);
+    if (!column || !isColumnHideable(column)) continue;
+    if (!column.columnGroup) {
+      hiddenKeys.add(column.key);
+      continue;
+    }
+    const members = groupMembers.get(column.columnGroup) ?? [];
+    if (members.every(isColumnHideable)) {
+      hiddenGroups.add(column.columnGroup);
+    }
+  }
+  const normalized = columns.flatMap((column) => {
+    if (column.columnGroup && hiddenGroups.has(column.columnGroup)) return [column.key];
+    return hiddenKeys.has(column.key) ? [column.key] : [];
+  });
   const businessColumns = columns.filter((column) => column.title !== '操作');
   if (businessColumns.length > 0 && businessColumns.every((column) => normalized.includes(column.key))) {
-    return normalized.filter((key) => key !== businessColumns[0]?.key);
+    const firstBusinessColumn = businessColumns[0];
+    const visibleKeys = firstBusinessColumn?.columnGroup
+      ? (groupMembers.get(firstBusinessColumn.columnGroup) ?? []).map((column) => column.key)
+      : [firstBusinessColumn?.key];
+    return normalized.filter((key) => !visibleKeys.includes(key));
   }
   return normalized;
 }
@@ -130,6 +158,39 @@ export function normalizeFrozenColumns<T>(columns: Column<T>[], requested: reado
   });
 }
 
+/**
+ * Pinned columns are an ordered leading partition. They are persisted
+ * separately from column order so unpinning restores the base layout position.
+ * A grouped column is an atomic pinning unit and retains declaration order.
+ */
+export function normalizePinnedColumns<T>(columns: Column<T>[], requested: readonly string[] = []) {
+  const columnsByKey = new Map<string, Column<T>>(columns.map((column) => [column.key, column]));
+  const emittedKeys = new Set<string>();
+  const emittedGroups = new Set<string>();
+  const normalized: string[] = [];
+
+  for (const key of requested) {
+    const column = columnsByKey.get(key);
+    if (!column || !isColumnReorderable(column)) continue;
+    if (!column.columnGroup) {
+      if (!emittedKeys.has(column.key)) {
+        normalized.push(column.key);
+        emittedKeys.add(column.key);
+      }
+      continue;
+    }
+    if (emittedGroups.has(column.columnGroup)) continue;
+    for (const member of columns) {
+      if (member.columnGroup === column.columnGroup && isColumnReorderable(member) && !emittedKeys.has(member.key)) {
+        normalized.push(member.key);
+        emittedKeys.add(member.key);
+      }
+    }
+    emittedGroups.add(column.columnGroup);
+  }
+  return normalized;
+}
+
 export interface SortState {
   field: string;
   direction: 'asc' | 'desc';
@@ -176,6 +237,9 @@ export interface DataTableProps<T = Record<string, unknown>> {
   hiddenColumnKeys?: string[];
   defaultHiddenColumnKeys?: string[];
   onHiddenColumnKeysChange?: (hiddenColumnKeys: string[]) => void;
+  pinnedColumns?: string[];
+  defaultPinnedColumns?: string[];
+  onPinnedColumnsChange?: (pinnedColumns: string[]) => void;
   rows: T[];
   rowKey: keyof T & string;
   density?: TableDensity | 'default';

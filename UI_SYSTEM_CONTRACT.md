@@ -211,14 +211,22 @@ Alignment is owned by the shared component:
 - Every DataTable header exposes the shared column-width resizer. Pointer drag and keyboard arrows
   set a manual width, double-click or Home restores that column's automatic width, and authenticated
   table personalization persists manual widths together with column order and sorting.
-- A DataTable with `toolbar.columnToggle` exposes the shared keyboard-accessible column-settings
-  Popover. Its vertically draggable list follows the actual column order and exposes explicit
-  movement and left/right freezing. Visibility changes apply immediately and are persisted with
-  column order, widths, frozen positions and sorting when the user saves their layout. Linked
-  `columnGroup` members move and freeze together in their declared internal order, including
-  when older saved layouts are restored. `hideable: false` keeps a business-key column visible;
-  operation columns and the final visible business column cannot be hidden. Restoring the default
-  applies the resolved system view, or the code defaults when no system view exists.
+- A DataTable with `toolbar.columnToggle` exposes one fixed-size, internally scrolling column-settings
+  Popover with a searchable pinned section and an ordinary section. Pinning moves a group immediately
+  to the left prefix; in-place freezing keeps its base order and sticks when scrolled to the left.
+  The two modes are mutually exclusive. Pinned order is saved separately from base `columnOrder`, so
+  unpinning returns to the base order. Dragging and precise movement reorder within the current section
+  without changing its fixed mode. Legacy left/right frozen layouts retain their meaning.
+- Column-enabled table headers show names, active status indicators and one quiet ellipsis. Header and
+  settings-row right-click/keyboard menus share sort, filter, fixed-mode, move and visibility actions.
+  Legacy controlled single-sort owners that cannot represent no sort do not offer a clear-sort action.
+  The settings footer owns the personal save action. Floating portals position before being shown;
+  opening/focusing them must not scroll the page or resize the settings panel.
+- Visibility changes apply immediately and are saved with order, widths, fixed modes and sorting.
+  Linked `columnGroup` members move, freeze, pin and hide together in their declared internal order,
+  including when older layouts are restored. A group containing `hideable: false` remains visible;
+  operation columns and the final visible business group cannot be hidden. Restoring defaults applies
+  the resolved system view, or the code defaults when no system view exists.
 - Personal layouts take precedence over the system layout. Only administrators may set the
   shared default through the explicitly labelled layout menu; this must not overwrite other
   users' saved personal layouts. Imported-source column keys must remain stable across pages.

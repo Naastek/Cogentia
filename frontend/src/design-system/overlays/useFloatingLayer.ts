@@ -17,6 +17,7 @@ export type FloatingPlacement =
 export type UseFloatingLayerOptions = {
   anchorRef: RefObject<HTMLElement | null>;
   anchorPoint?: FloatingAnchorPoint;
+  contentElement?: HTMLElement | null;
   contentRef: RefObject<HTMLElement | null>;
   enabled: boolean;
   offset?: number;
@@ -75,6 +76,18 @@ function alignedOffset(start: number, size: number, floatingSize: number, placem
 
 function clamp(value: number, minimum: number, maximum: number) {
   return Math.min(Math.max(value, minimum), Math.max(minimum, maximum));
+}
+
+function measuredFloatingRect(element: HTMLElement) {
+  const rect = element.getBoundingClientRect();
+  // getBoundingClientRect includes CSS transforms. Floating layers animate with a
+  // transform, so use the layout box for collision math while retaining the rect
+  // fallback that also works in environments without layout metrics.
+  return {
+    ...rect,
+    height: element.offsetHeight || rect.height,
+    width: element.offsetWidth || rect.width
+  } as DOMRect;
 }
 
 function calculatePosition(
@@ -136,6 +149,7 @@ function calculatePosition(
 export function useFloatingLayer({
   anchorRef,
   anchorPoint,
+  contentElement,
   contentRef,
   enabled,
   offset = 8,
@@ -145,9 +159,10 @@ export function useFloatingLayer({
     placement,
     style: { left: viewportPadding, position: 'fixed', top: viewportPadding, zIndex: 'var(--z-dropdown)' }
   }));
+  const [isPositioned, setIsPositioned] = useState(false);
 
   const updatePosition = useCallback(() => {
-    const content = contentRef.current;
+    const content = contentElement ?? contentRef.current;
     if ((!anchorRef.current && !anchorPoint) || !content || typeof window === 'undefined') {
       return;
     }
@@ -155,22 +170,32 @@ export function useFloatingLayer({
     const anchorRect = anchorPoint
       ? new DOMRect(anchorPoint.x, anchorPoint.y, 0, 0)
       : anchorRef.current!.getBoundingClientRect();
-    setPosition(calculatePosition(anchorRect, content.getBoundingClientRect(), placement, offset));
-  }, [anchorPoint, anchorRef, contentRef, offset, placement]);
+    setPosition(calculatePosition(anchorRect, measuredFloatingRect(content), placement, offset));
+    setIsPositioned(true);
+  }, [anchorPoint, anchorRef, contentElement, contentRef, offset, placement]);
 
   useLayoutEffect(() => {
     if (!enabled || typeof window === 'undefined') {
       return undefined;
     }
 
+    setIsPositioned(false);
     updatePosition();
     window.addEventListener('resize', updatePosition);
     window.addEventListener('scroll', updatePosition, true);
+    const observer = contentElement && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updatePosition) : null;
+    if (observer && contentElement) {
+      observer.observe(contentElement);
+      if (!anchorPoint && anchorRef.current) {
+        observer.observe(anchorRef.current);
+      }
+    }
     return () => {
       window.removeEventListener('resize', updatePosition);
       window.removeEventListener('scroll', updatePosition, true);
+      observer?.disconnect();
     };
-  }, [enabled, updatePosition]);
+  }, [anchorPoint, anchorRef, contentElement, enabled, updatePosition]);
 
-  return { dataPlacement: position.placement, floatingStyle: position.style, updatePosition };
+  return { dataPlacement: position.placement, floatingStyle: position.style, isPositioned, updatePosition };
 }

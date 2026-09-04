@@ -1,56 +1,50 @@
-# 角色权限工作区 · 第 3 版验收
-
-日期：2026-09-04
-
-## 视觉依据与状态
-
-- source visual truth path: `/Users/junyu/.codex/generated_images/01a06b0d-ff25-73d1-8282-38442c3f3857/exec-59101234-281c-490b-bb0e-c6b2f5a2f1d1.png`
-- implementation screenshot path: `/tmp/cogentia-role-workspace-desktop-final.png`
-- 本地实现：`http://127.0.0.1:15173/system/roles`
-- viewport：1487 × 1058 CSS px；源图与实际截图均为 1487 × 1058 px，1:1 比较，无密度缩放。
-- 状态：浅色、收起全局侧栏、销售助理、销售运营模块、展开月度出库对账、六项全部开放。
-- 源图展示示意角色与未保存状态；实现使用隔离本地数据库的真实 API 数据，最终截图为保存后状态。未为了匹配示意图而改写其他角色权限。
-
-## 比较证据
-
-源图与实现截图在同一视觉输入中并排审查两次；分别检查整个工作区，以及角色列表、月度对账六项开关和底部保存区。全尺寸截图中上述区域的标签、状态和对齐均可直接辨认，未通过缩略图判断细节。
-
-- 字体：沿用项目中文系统字体和字号层级；标题、页面名、开关标签、辅助说明可区分。相比示意图采用既有产品较紧凑的字号，未另建字体体系。
-- 间距与布局：左侧角色、右侧模块和展开详情、固定底部保存区对应选定方向。保留现有 App 外边距与角色资料入口；搜索位于模块上方独立一行。整页预设位于展开内容内，避免把交互控件嵌入折叠按钮。
-- 颜色：全部使用现有 Design System 的表面、文字、边框、品牌和选中状态 token。深色截图 `/tmp/cogentia-role-workspace-dark.png` 验证同一结构的可读性。
-- 资产：复用已有 Cogentia 标识、Lucide 导航和控制图标。没有用手绘 SVG、CSS 图形或占位资产替代标识。业务行以文字标题识别，未新增示意图中的装饰图标。
-- 文案：保留真实后端能力标签及敏感字段边界；示意图未展示的“销售金额查看”等能力继续单列，避免遗漏既有授权。普通能力展开后显示后端提供的准确说明。整页操作明确指向月度对账六项权限。
-
-以上是对现有产品设计系统和授权模型的明确适配，不作为未解决视觉缺陷。
-
-## 迭代记录
-
-1. 初次桌面/窄屏审查发现 P2：开关标签重复、搜索图标单独占行、角色资料文字窄屏换行、横向角色列表无法直接看见当前角色，以及人数紧贴角色名。
-   - 修复：移除重复标签；搜索容器明确使用 flex；角色资料禁止压缩换行；窄屏改为自研 Select；角色名称与人数左右对齐，同名角色显示编号。
-   - 修复后证据：`/tmp/cogentia-role-workspace-desktop-final.png`、`/tmp/cogentia-role-workspace-mobile.png`。
-2. 交互审查发现 P2：关闭导出后摘要仍计为 6/6；侧栏导航会静默丢失草稿。
-   - 修复：查看项按 read、操作项按 manage 计数；增加离页守卫，正常历史导航取消时恢复原记录，确认时继续原目标。
-   - 修复后证据：单项撤销显示自定义 5/6；实际浏览器取消离页保留草稿，确认离页才进入用户列表；对应组件及导航回归测试通过。
-3. 第二次同尺寸源图/最终实现比较：未发现仍需修复的 P0/P1/P2 视觉问题。
-
-## 响应式与真实操作
-
-- 390 × 844 CSS px：页面宽度 390，无横向页面溢出；权限内容高度 495、可滚动内容高度 1376；点击最下面的导出权限后内容滚动至 602，固定保存区底部仍在视口内（812）。截图见 `/tmp/cogentia-role-workspace-mobile.png`。
-- 本地账号：本地验收·月度出库对账·管理员；检查角色 `sales_assistant`（销售助理）。所有保存只针对隔离本地数据库。
-- 实际通过：搜索原表字段后仍展示整组六项；单项调整；保存；切换角色再读回保存结果；恢复六项全开并保存；切换角色时取消/确认丢弃草稿；侧栏离页时取消/确认；窄屏最下面的开关和固定保存按钮可达；浅色和深色状态。
-- 控件使用现有 DS 按钮、分段控件、开关、Select 与 `ds-scrollarea`；折叠按钮具有展开状态与详情关联，开关有中文可访问名称。
-- 加载失败、保存拒绝、请求乱序、只读内置角色、同名角色 ID、历史导航恢复另由回归测试覆盖。未使用线上权限变更进行验收。
-- 旧的、没有可恢复索引的同文档历史记录属于例外：保留当前草稿并明确提示无法恢复历史，不伪造历史方向；正常应用内历史支持取消。
-
-## 交付检查
-
-- [x] 同一输入中比较源图与最终实现。
-- [x] 六项权限完整展示，查看和操作分组清楚。
-- [x] 固定保存区与内容滚动独立。
-- [x] 真实 API 保存与重新读取、角色切换、离页保护。
-- [x] 窄屏、长角色名、深色主题检查。
-- [x] 保留权限上限、自身角色和内置角色边界。
-
-本报告只判定设计与交互验收；发布检查和部署状态以实际命令结果为准。
+# Column settings design QA — 2026-09-04
 
 final result: passed
+
+## Selected target and scope
+
+The user selected the third displayed Product Design image: `exec-ee380406-c825-4aa1-839a-56c1f5f08f5c.png`.
+The target and the actual 1487 × 1058 local screenshot were opened together for comparison.
+This change applies its column workspace and menu design to the existing reconciliation page. Existing
+navigation, KPI cards, reconciliation filters, real field names and business data remain the product context.
+No new raster artwork is required; the existing Cogentia logo and Design System icons are reused.
+
+## Verified implementation
+
+- Searchable, fixed-size column settings with pinned and ordinary sections, quiet status labels,
+  drag handles, visibility controls, ellipsis menus and one footer save action.
+- Clean column-enabled headers with state indicators and one menu entry; matching header/row
+  context menus expose supported sort/filter, fixed modes, movement and visibility.
+- Pinning immediately moves a group to the left prefix. In-place freezing preserves base order.
+  Removing a pin restores base order; moving within either section preserves the fixed mode.
+- Reconciliation project and amount handling stay together for reorder, pin, freeze and visibility.
+- Older left/right freezes are preserved. Layout persistence was exercised against local PostgreSQL:
+  save, reload, sign in again, and recover the pinned order.
+- Escape closes the child menu, leaves settings open and returns focus to its trigger.
+- Real filter journey reduced the 35 synthetic rows to one, with a working clear-filter chip.
+- Horizontal scroll moved from 0 to 2512px: pinned positions remained at x=280/470/750, in-place
+  columns stopped at x=1002/1172, while the ordinary next column scrolled from x=1352 to x=-1160.
+- Scrolling settings to the final imported field changed list scrollTop from 0 to 583 while the panel
+  stayed at x=698.523, y=388, width=562, height=662. The child menu remained usable.
+- At 640 × 720 the panel fits inside the viewport and its own list scrolls (465px viewport, 1464px content).
+
+## Evidence
+
+- Desktop/menu screenshot: `/tmp/cogentia-column-final-desktop.png`
+- Narrow screenshot: `/tmp/cogentia-column-final-narrow.png`
+- Local journey: `http://127.0.0.1:15173/sales/reconciliation`
+- Data: September 2026, `本地验收·月度出库对账·合成店铺`, 35 synthetic lines.
+- Component, floating-layer, normalization, persistence and integration regressions cover the new behavior.
+
+## Review resolutions
+
+The independent review's grouped visibility, legacy controlled single-sort clear action, and duplicate
+save action findings are resolved. A legacy single-sort owner that cannot represent an empty sort
+omits clear-sort; ordinary multi-sort tables retain it. Nested Escape preserves the parent panel.
+
+## Remaining polish
+
+P3: the production page retains its existing expanded navigation/KPI area and its denser typography;
+the ideation image simplified those areas. No blocking layout, clipping or core interaction issue remains.
+This design QA result does not replace release test, audit or deployment gates.

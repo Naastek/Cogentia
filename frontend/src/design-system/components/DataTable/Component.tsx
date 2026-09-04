@@ -1,5 +1,5 @@
 import { cloneElement, isValidElement, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
-import { Columns3, Ellipsis, GripVertical, ListFilter, Pin, PinOff, Search, X } from 'lucide-react';
+import { ArrowLeft, ArrowDown, ArrowUp, Columns3, Ellipsis, GripVertical, ListFilter, LockKeyhole, Pin, Search, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import writeExcelFile from 'write-excel-file/browser';
 import { hasPermission } from '@lib/permission';
@@ -10,7 +10,7 @@ import { ErrorState } from '../ErrorState';
 import { LoadingState } from '../LoadingState';
 import { NoPermissionState } from '../NoPermissionState';
 import { displayStatus } from '../../tokens/status-map';
-import { columnKeysForGroup, isColumnHideable, isColumnReorderable, normalizeColumnOrder, normalizeFrozenColumns, normalizeHiddenColumnKeys, type Column, type DataTableFilterDef, type DataTableFilterValue, type DataTableProps, type FrozenColumnSelection, type FrozenColumnSide, type SortState } from './types';
+import { columnKeysForGroup, isColumnHideable, isColumnReorderable, normalizeColumnOrder, normalizeFrozenColumns, normalizeHiddenColumnKeys, normalizePinnedColumns, type Column, type DataTableFilterDef, type DataTableFilterValue, type DataTableProps, type FrozenColumnSelection, type FrozenColumnSide, type SortState } from './types';
 import { TruncatedText } from '../TruncatedText';
 import { useTablePreferences } from './useTablePreferences';
 import './DataTable.css';
@@ -1026,6 +1026,9 @@ export function DataTable<T extends Record<string, unknown>>({
   columnOrder,
   defaultColumnOrder,
   onColumnOrderChange,
+  pinnedColumns,
+  defaultPinnedColumns,
+  onPinnedColumnsChange,
   hiddenColumnKeys,
   defaultHiddenColumnKeys,
   onHiddenColumnKeysChange,
@@ -1073,10 +1076,13 @@ export function DataTable<T extends Record<string, unknown>>({
   const [filterPriority, setFilterPriority] = useState<string[]>([]);
   const [quickSearchOpen, setQuickSearchOpen] = useState(false);
   const [columnSettingsOpen, setColumnSettingsOpen] = useState(false);
-  const [columnSettingsMenuKey, setColumnSettingsMenuKey] = useState<string | null>(null);
+  const [columnMenu, setColumnMenu] = useState<{ key: string; point?: { x: number; y: number } } | null>(null);
+  const [columnSettingsQuery, setColumnSettingsQuery] = useState('');
+  const [internalPinnedColumns, setInternalPinnedColumns] = useState<string[]>(() => normalizePinnedColumns(columns, defaultPinnedColumns));
+  const normalizedPinnedColumns = useMemo(() => normalizePinnedColumns(columns, pinnedColumns ?? internalPinnedColumns), [columns, pinnedColumns, internalPinnedColumns]);
+  const pinnedColumnKeySet = useMemo(() => new Set(normalizedPinnedColumns), [normalizedPinnedColumns]);
   const [columnSettingsPreciseMoveKey, setColumnSettingsPreciseMoveKey] = useState<string | null>(null);
   const [columnSettingsMoveTarget, setColumnSettingsMoveTarget] = useState<Record<string, string>>({});
-  const [headerColumnMenuKey, setHeaderColumnMenuKey] = useState<string | null>(null);
   const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
   const [sortSummaryVisible, setSortSummaryVisible] = useState(false);
   const normalizedColumnOrder = useMemo(() => normalizeColumnOrder(columns, columnOrder ?? internalColumnOrder), [columnOrder, columns, internalColumnOrder]);
@@ -1097,12 +1103,13 @@ export function DataTable<T extends Record<string, unknown>>({
   const [customFrozenColumns, setCustomFrozenColumns] = useState<FrozenColumnSelection[]>(() => defaultFrozenColumnSelection);
   const knownFrozenColumnKeysRef = useRef(new Set(columns.map((column) => column.key)));
   const normalizedCustomFrozenColumns = useMemo(
-    () => normalizeFrozenColumns(baseOrderedColumns, customFrozenColumns),
-    [baseOrderedColumns, customFrozenColumns]
+    () => normalizeFrozenColumns(baseOrderedColumns, customFrozenColumns).filter((item) => !pinnedColumnKeySet.has(item.key)),
+    [baseOrderedColumns, customFrozenColumns, pinnedColumnKeySet]
   );
-  // Pinning makes a column sticky but never rewrites its declared/user-selected
-  // visual order. This keeps existing table order stable and grouped columns adjacent.
-  const orderedColumns = baseOrderedColumns;
+  const orderedColumns = useMemo(() => [
+    ...normalizedPinnedColumns.flatMap((key) => baseOrderedColumns.filter((column) => column.key === key)),
+    ...baseOrderedColumns.filter((column) => !pinnedColumnKeySet.has(column.key))
+  ], [baseOrderedColumns, normalizedPinnedColumns, pinnedColumnKeySet]);
   const normalizedHiddenColumnKeys = useMemo(
     () => normalizeHiddenColumnKeys(columns, hiddenColumnKeys ?? internalHiddenColumnKeys),
     [columns, hiddenColumnKeys, internalHiddenColumnKeys]
@@ -1124,6 +1131,10 @@ export function DataTable<T extends Record<string, unknown>>({
   const tableWrapRef = useRef<HTMLDivElement | null>(null);
   const tableElementRef = useRef<HTMLTableElement | null>(null);
   const tableHorizontalScrollRef = useRef<HTMLDivElement | null>(null);
+  const columnSettingsMoveViewRef = useRef<HTMLDivElement | null>(null);
+  const activeFilterAnchorRef = useRef<HTMLElement | null>(null);
+  const columnMenuAnchorRef = useRef<HTMLElement | null>(null);
+  const columnSettingsMenuRef = useRef<HTMLDivElement | null>(null);
   const columnSettingsListRef = useRef<HTMLDivElement | null>(null);
   const columnSettingsItemRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const columnHeaderRefs = useRef<Record<string, HTMLTableCellElement | null>>({});
@@ -1151,6 +1162,9 @@ export function DataTable<T extends Record<string, unknown>>({
     currentColumnWidths: columnWidths,
     currentHiddenColumnKeys: normalizedHiddenColumnKeys,
     currentFrozenColumns: normalizedCustomFrozenColumns,
+    currentPinnedColumns: normalizedPinnedColumns,
+    defaultPinnedColumns: defaultPinnedColumns ?? [],
+    onApplyPinnedColumns: commitPinnedColumns,
     currentSorts: activeSorts,
     defaultColumnOrder: normalizeColumnOrder(columns, defaultColumnOrder ?? columnOrder),
     defaultColumnWidths: {},
@@ -1189,14 +1203,14 @@ export function DataTable<T extends Record<string, unknown>>({
   const visibleRows = useMemo(() => sortRows(filteredRows, activeSorts), [activeSorts, filteredRows]);
   const columnSizings = useMemo(
     () => displayColumns.map((column) => withManualColumnWidth(
-      columnSizing(column, visibleRows, headerActionCountForColumn(resolvedFilters, column, freezePinsEnabled)),
+      columnSizing(column, visibleRows, columnSettingsEnabled ? 1 : headerActionCountForColumn(resolvedFilters, column, freezePinsEnabled)),
       columnWidths[column.key]
     )),
-    [columnWidths, displayColumns, freezePinsEnabled, resolvedFilters, visibleRows]
+    [columnWidths, displayColumns, freezePinsEnabled, columnSettingsEnabled, resolvedFilters, visibleRows]
   );
   const activeFrozenColumnSides = useMemo(
-    () => (freezePinsEnabled ? new Map(normalizedCustomFrozenColumns.map((selection) => [selection.key, selection.side])) : undefined),
-    [freezePinsEnabled, normalizedCustomFrozenColumns]
+    () => (freezePinsEnabled ? new Map<string, FrozenColumnSide>([...normalizedCustomFrozenColumns.map((selection) => [selection.key, selection.side] as const), ...normalizedPinnedColumns.map((key) => [key, 'left'] as const)]) : undefined),
+    [freezePinsEnabled, normalizedCustomFrozenColumns, normalizedPinnedColumns]
   );
   const frozenPlacements = useMemo(
     () => frozenCellPlacements(displayColumns, columnSizings, frozenLeft, frozenRight, activeFrozenColumnSides, renderedColumnWidths),
@@ -1357,14 +1371,11 @@ export function DataTable<T extends Record<string, unknown>>({
     if (tableWrap && horizontalScroll) horizontalScroll.scrollLeft = tableWrap.scrollLeft;
   }, [hasTableHorizontalOverflow, tableHorizontalMetrics.scrollWidth]);
 
+
   useEffect(() => {
     if (!columnSettingsOpen || !columnSettingsPreciseMoveKey) return undefined;
-    const animationFrame = window.requestAnimationFrame(() => {
-      const item = columnSettingsItemRefs.current[columnSettingsPreciseMoveKey];
-      item?.scrollIntoView?.({ block: 'nearest' });
-      item?.querySelector<HTMLButtonElement>('[data-column-settings-move-target] [role="combobox"]')?.focus();
-    });
-    return () => window.cancelAnimationFrame(animationFrame);
+    const frame = requestAnimationFrame(() => columnSettingsMoveViewRef.current?.querySelector<HTMLElement>('[role="combobox"]')?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(frame);
   }, [columnSettingsOpen, columnSettingsPreciseMoveKey]);
 
   useEffect(() => {
@@ -1479,8 +1490,8 @@ export function DataTable<T extends Record<string, unknown>>({
   }, [quickSearchOpen]);
 
   const updateFilterLayerPosition = useCallback((filterKey: string) => {
-    const button = filterButtonRefs.current[filterKey];
-    if (!button) {
+    const button = activeFilterAnchorRef.current ?? filterButtonRefs.current[filterKey];
+    if (!button?.isConnected) {
       return;
     }
     setFilterLayerPosition(filterLayerPositionFromRect(button.getBoundingClientRect()));
@@ -1508,7 +1519,10 @@ export function DataTable<T extends Record<string, unknown>>({
       return undefined;
     }
     updateFilterLayerPosition(openFilterKey);
-    const handleViewportChange = () => updateFilterLayerPosition(openFilterKey);
+    const handleViewportChange = () => {
+      if (activeFilterAnchorRef.current && !activeFilterAnchorRef.current.isConnected) { setOpenFilterKey(null); setFilterLayerPosition(null); return; }
+      updateFilterLayerPosition(openFilterKey);
+    };
     window.addEventListener('resize', handleViewportChange);
     window.addEventListener('scroll', handleViewportChange, true);
     return () => {
@@ -1546,12 +1560,13 @@ export function DataTable<T extends Record<string, unknown>>({
     setFilterPriority((current) => current.filter((item) => item !== key));
   }
 
-  function toggleFilter(filterKey: string, anchor: HTMLButtonElement) {
+  function toggleFilter(filterKey: string, anchor: HTMLElement) {
     if (openFilterKey === filterKey) {
       setOpenFilterKey(null);
       setFilterLayerPosition(null);
       return;
     }
+    activeFilterAnchorRef.current = anchor;
     setFilterLayerPosition(filterLayerPositionFromRect(anchor.getBoundingClientRect()));
     setOpenFilterKey(filterKey);
   }
@@ -1618,6 +1633,40 @@ export function DataTable<T extends Record<string, unknown>>({
     onColumnOrderChange?.(normalizedNextOrder);
   }
 
+  function commitPinnedColumns(next: string[]) {
+    const normalized = normalizePinnedColumns(columns, next);
+    if (pinnedColumns === undefined) setInternalPinnedColumns(normalized);
+    onPinnedColumnsChange?.(normalized);
+  }
+
+  function columnGestureOrder(key: string) {
+    return pinnedColumnKeySet.has(key) ? normalizedPinnedColumns : normalizedColumnOrder;
+  }
+
+  function commitColumnGesture(key: string, next: string[]) {
+    if (pinnedColumnKeySet.has(key)) commitPinnedColumns(next.filter((item) => pinnedColumnKeySet.has(item)));
+    else commitColumnOrder(next);
+  }
+
+  function movedColumnOrder(source: string, target: string, placement: 'before' | 'after', order = columnGestureOrder(source)) {
+    const next = moveColumnGroupRelative(columns, order, source, target, placement);
+    return pinnedColumnKeySet.has(source) ? next.filter((key) => pinnedColumnKeySet.has(key)) : next;
+  }
+
+  function openColumnMenu(key: string, event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>, contextual = false) {
+    event.preventDefault();
+    event.stopPropagation();
+    columnMenuAnchorRef.current = event.currentTarget;
+    setColumnMenu({ key, point: contextual && 'clientX' in event ? { x: event.clientX, y: event.clientY } : undefined });
+    if (!('clientX' in event) || event.detail === 0) {
+      requestAnimationFrame(() => columnSettingsMenuRef.current?.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus({ preventScroll: true }));
+    }
+  }
+
+  function columnContextKeyDown(key: string, event: KeyboardEvent<HTMLElement>) {
+    if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) openColumnMenu(key, event);
+  }
+
   function commitHiddenColumnKeys(nextHiddenColumnKeys: string[]) {
     const normalizedNextKeys = normalizeHiddenColumnKeys(columns, nextHiddenColumnKeys);
     if (hiddenColumnKeys === undefined) {
@@ -1626,10 +1675,16 @@ export function DataTable<T extends Record<string, unknown>>({
     onHiddenColumnKeysChange?.(normalizedNextKeys);
   }
 
+  function canHideColumnGroup(columnKey: string) {
+    const group = columnKeysForGroup(columns, columnKey);
+    return columns.filter((column) => group.includes(column.key)).every(isColumnHideable)
+      && displayColumns.some((column) => !group.includes(column.key));
+  }
+
   function setColumnVisible(columnKey: string, visible: boolean) {
     commitHiddenColumnKeys(
       visible
-        ? normalizedHiddenColumnKeys.filter((key) => key !== columnKey)
+        ? normalizedHiddenColumnKeys.filter((key) => !columnKeysForGroup(columns, columnKey).includes(key))
         : [...normalizedHiddenColumnKeys, columnKey]
     );
   }
@@ -1637,7 +1692,7 @@ export function DataTable<T extends Record<string, unknown>>({
   function startColumnSettingsDrag(columnKey: string, dataTransfer: DataTransfer | null) {
     nativeColumnDragRef.current = true;
     draggingColumnKeyRef.current = columnKey;
-    draggingColumnOrderRef.current = normalizedColumnOrder;
+    draggingColumnOrderRef.current = columnGestureOrder(columnKey);
     setDraggingColumnKey(columnKey);
     if (dataTransfer) {
       dataTransfer.effectAllowed = 'move';
@@ -1657,10 +1712,10 @@ export function DataTable<T extends Record<string, unknown>>({
   function reorderColumnSettings(sourceKey: string, targetKey: string, clientY: number, targetRect: DOMRect) {
     if (!canMoveColumnGroup(sourceKey, targetKey)) return;
     const placement = clientY < targetRect.top + targetRect.height / 2 ? 'before' : 'after';
-    const nextOrder = moveColumnGroupRelative(columns, draggingColumnOrderRef.current ?? normalizedColumnOrder, sourceKey, targetKey, placement);
-    if (!sameColumnOrder(nextOrder, draggingColumnOrderRef.current ?? normalizedColumnOrder)) {
+    const nextOrder = movedColumnOrder(sourceKey, targetKey, placement, draggingColumnOrderRef.current ?? columnGestureOrder(sourceKey));
+    if (!sameColumnOrder(nextOrder, draggingColumnOrderRef.current ?? columnGestureOrder(sourceKey))) {
       draggingColumnOrderRef.current = nextOrder;
-      commitColumnOrder(nextOrder);
+      commitColumnGesture(sourceKey, nextOrder);
     }
     setColumnDropIndicator({ key: targetKey, placement });
   }
@@ -1679,7 +1734,8 @@ export function DataTable<T extends Record<string, unknown>>({
   }
 
   function canMoveColumnGroup(sourceKey: string, targetKey: string) {
-    return frozenSideForKey(sourceKey) === frozenSideForKey(targetKey)
+    return configurableReorderableColumnKeys.has(sourceKey) && configurableReorderableColumnKeys.has(targetKey)
+      && pinnedColumnKeySet.has(sourceKey) === pinnedColumnKeySet.has(targetKey)
       && !columnKeysForGroup(columns, sourceKey).some((key) => columnKeysForGroup(columns, targetKey).includes(key));
   }
 
@@ -1688,8 +1744,7 @@ export function DataTable<T extends Record<string, unknown>>({
   }
 
   function openColumnSettingsPreciseMove(columnKey: string) {
-    setColumnSettingsMenuKey(null);
-    setHeaderColumnMenuKey(null);
+    setColumnMenu(null);
     setColumnSettingsPreciseMoveKey(columnKey);
     setColumnSettingsOpen(true);
   }
@@ -1698,27 +1753,21 @@ export function DataTable<T extends Record<string, unknown>>({
     if (!configurableReorderableColumnKeys.has(sourceKey) || !configurableReorderableColumnKeys.has(targetKey) || !canMoveColumnGroup(sourceKey, targetKey)) {
       return;
     }
-    const nextOrder = moveColumnGroupRelative(columns, normalizedColumnOrder, sourceKey, targetKey, placement);
-    if (!sameColumnOrder(normalizedColumnOrder, nextOrder)) {
-      commitColumnOrder(nextOrder);
+    const nextOrder = movedColumnOrder(sourceKey, targetKey, placement);
+    if (!sameColumnOrder(columnGestureOrder(sourceKey), nextOrder)) {
+      commitColumnGesture(sourceKey, nextOrder);
     }
   }
 
   function moveColumnByOffset(sourceKey: string, offset: -1 | 1) {
     const sourceKeys = columnKeysForGroup(columns, sourceKey);
-    const partition = orderedColumns.filter((column) => configurableReorderableColumnKeys.has(column.key) && frozenSideForKey(column.key) === frozenSideForKey(sourceKey));
+    const partition = orderedColumns.filter((column) => configurableReorderableColumnKeys.has(column.key) && pinnedColumnKeySet.has(column.key) === pinnedColumnKeySet.has(sourceKey));
     const sourceIndex = partition.findIndex((column) => column.key === sourceKeys[0]);
     const targetKey = partition[offset === -1 ? sourceIndex - 1 : sourceIndex + sourceKeys.length]?.key;
     if (sourceIndex === -1 || !targetKey) {
       return;
     }
     moveColumnRelative(sourceKey, targetKey, offset === -1 ? 'before' : 'after');
-  }
-
-  function moveColumnToPartitionEdge(sourceKey: string, edge: 'first' | 'last') {
-    const partition = orderedColumns.filter((column) => configurableReorderableColumnKeys.has(column.key) && frozenSideForKey(column.key) === frozenSideForKey(sourceKey));
-    const targetKey = edge === 'first' ? partition[0]?.key : partition.at(-1)?.key;
-    if (targetKey) moveColumnRelative(sourceKey, targetKey, edge === 'first' ? 'before' : 'after');
   }
 
   function applyColumnDropIndicator(indicator: { key: string; placement: 'before' | 'after' } | null) {
@@ -1750,7 +1799,7 @@ export function DataTable<T extends Record<string, unknown>>({
       applyColumnDropIndicator(null);
       return;
     }
-    const gestureOrder = draggingColumnOrderRef.current ?? normalizedColumnOrder;
+    const gestureOrder = draggingColumnOrderRef.current ?? columnGestureOrder(sourceKey);
     const sourceIndex = gestureOrder.indexOf(sourceKey);
     const targetIndex = gestureOrder.indexOf(targetKey);
     if (sourceIndex === -1 || targetIndex === -1) {
@@ -1774,12 +1823,12 @@ export function DataTable<T extends Record<string, unknown>>({
       return;
     }
     lastColumnDragTargetRef.current = targetKey;
-    const nextOrder = moveColumnGroupRelative(columns, gestureOrder, sourceKey, targetKey, placement);
+    const nextOrder = movedColumnOrder(sourceKey, targetKey, placement, gestureOrder);
     if (sameColumnOrder(gestureOrder, nextOrder)) {
       return;
     }
     draggingColumnOrderRef.current = nextOrder;
-    commitColumnOrder(nextOrder);
+    commitColumnGesture(sourceKey, nextOrder);
   }
 
   function hasColumnDragCoordinates(x: number, y: number) {
@@ -1867,6 +1916,8 @@ export function DataTable<T extends Record<string, unknown>>({
   }
 
   function setFrozenColumnSide(columnKey: string, side?: FrozenColumnSide) {
+    const group = columnKeysForGroup(columns, columnKey);
+    commitPinnedColumns(normalizedPinnedColumns.filter((key) => !group.includes(key)));
     setCustomFrozenColumns((current) => {
       const selected = new Map(current.map((selection) => [selection.key, selection.side]));
       for (const key of columnKeysForGroup(columns, columnKey)) {
@@ -1880,8 +1931,10 @@ export function DataTable<T extends Record<string, unknown>>({
     });
   }
 
-  function toggleFrozenColumn(columnKey: string, currentSide?: FrozenCellPlacement['side']) {
-    setFrozenColumnSide(columnKey, currentSide ? undefined : 'left');
+  function pinColumn(columnKey: string) {
+    const group = columnKeysForGroup(columns, columnKey);
+    setCustomFrozenColumns((current) => current.filter((item) => !group.includes(item.key)));
+    commitPinnedColumns([...group, ...normalizedPinnedColumns.filter((key) => !group.includes(key))]);
   }
 
   function exportVisibleRows() {
@@ -1955,6 +2008,37 @@ export function DataTable<T extends Record<string, unknown>>({
 
   return (
     <div className="ds-data-table">
+      {columnMenu ? (() => {
+        const column = configurableColumns.find((item) => item.key === columnMenu.key);
+        if (!column) return null;
+        const columnFilter = filterForColumn(resolvedFilters, column);
+        const frozen = pinnedColumnKeySet.has(column.key) || Boolean(frozenSideForKey(column.key));
+        const sorted = activeSorts.find((item) => item.field === column.key);
+        const run = (action: () => void) => { setColumnMenu(null); action(); };
+        const sortColumn = (direction: SortState['direction']) => commitSorts(sortMode === 'single' ? [{ field: column.key, direction }] : sorted ? activeSorts.map((item) => item.field === column.key ? { ...item, direction } : item) : [...activeSorts, { field: column.key, direction }]);
+        return <DropdownMenu anchorRef={columnMenuAnchorRef} anchorPoint={columnMenu.point} ariaLabel={`${column.title}列操作`} contentClassName="ds-table-column-settings__menu ds-table-column-context-menu" contentRef={columnSettingsMenuRef} open onOpenChange={(open) => { if (!open) setColumnMenu(null); }} placement="bottom-end">
+          <div className="ds-table-column-context-menu__title">{column.title}</div>
+          {column.sortable ? <>
+            <button role="menuitem" type="button" onClick={() => run(() => sortColumn('asc'))}><ArrowUp aria-hidden size={15} /><span>升序</span>{sorted?.direction === 'asc' ? <span>已选</span> : null}</button>
+            <button role="menuitem" type="button" onClick={() => run(() => sortColumn('desc'))}><ArrowDown aria-hidden size={15} /><span>降序</span>{sorted?.direction === 'desc' ? <span>已选</span> : null}</button>
+            {sortMode !== 'single' || sort === undefined || sorts !== undefined ? <button role="menuitem" type="button" disabled={!sorted} onClick={() => run(() => clearSort(column.key))}>清除排序</button> : null}
+          </> : null}
+          {columnFilter ? <button role="menuitem" type="button" onClick={() => {
+            const anchor = columnMenuAnchorRef.current;
+            setColumnMenu(null);
+            if (anchor) { activeFilterAnchorRef.current = anchor; setFilterLayerPosition(filterLayerPositionFromRect(anchor.getBoundingClientRect())); setOpenFilterKey(columnFilter.key); }
+            setColumnSettingsOpen(false);
+          }}><ListFilter aria-hidden size={15} />筛选…</button> : null}
+          <div className="ds-table-column-context-menu__divider" role="separator" />
+          <button role="menuitem" type="button" disabled={!isColumnReorderable(column)} onClick={() => run(() => setFrozenColumnSide(column.key, 'left'))}><LockKeyhole aria-hidden size={15} /><span>原地冻结<small>保持顺序，滚到左侧时停靠</small></span></button>
+          <button role="menuitem" type="button" disabled={!isColumnReorderable(column)} onClick={() => run(() => pinColumn(column.key))}><Pin aria-hidden size={15} /><span>置顶到最左侧<small>立即移到置顶区并固定</small></span></button>
+          <button role="menuitem" type="button" disabled={!frozen} onClick={() => run(() => setFrozenColumnSide(column.key))}>取消固定</button>
+          <div className="ds-table-column-context-menu__divider" role="separator" />
+          <button role="menuitem" type="button" disabled={moveTargetsForColumn(column.key).length === 0} onClick={() => openColumnSettingsPreciseMove(column.key)}>移动到…</button>
+          <button role="menuitem" type="button" disabled={!isColumnHideable(column) || (!hiddenColumnKeySet.has(column.key) && !canHideColumnGroup(column.key))} onClick={() => run(() => setColumnVisible(column.key, hiddenColumnKeySet.has(column.key)))}>{hiddenColumnKeySet.has(column.key) ? '显示此列' : '隐藏此列'}</button>
+        </DropdownMenu>;
+      })() : null}
+
       {hasFilters && showControlBar ? (
         <div className="ds-table-control-bar">
           <div className="ds-table-control-main">
@@ -2175,7 +2259,8 @@ export function DataTable<T extends Record<string, unknown>>({
                 <Popover
                   ariaLabel="列设置"
                   contentClassName="ds-table-column-settings"
-                  onOpenChange={setColumnSettingsOpen}
+                  insideRefs={[columnSettingsMenuRef]}
+                  onOpenChange={(open) => { setColumnSettingsOpen(open); if (!open) { setColumnMenu(null); setColumnSettingsPreciseMoveKey(null); } }}
                   open={columnSettingsOpen}
                   placement="bottom-end"
                   trigger={(
@@ -2186,113 +2271,62 @@ export function DataTable<T extends Record<string, unknown>>({
                   )}
                 >
                   <div className="ds-table-column-settings__header">
-                    <strong>列设置</strong>
-                    <span className="ds-value ds-value--muted">{displayColumns.length}/{configurableColumns.length} 列</span>
+                    <strong>列设置 <span className="ds-table-column-settings__count">{displayColumns.length}/{configurableColumns.length} 列</span></strong>
+                    <button aria-label="关闭列设置" className="ds-table-column-settings__more" onClick={() => setColumnSettingsOpen(false)} type="button"><X aria-hidden size={18} /></button>
                   </div>
-                  <div className="ds-table-column-settings__list ds-scrollarea" ref={columnSettingsListRef}>
-                    {configurableColumns.map((column) => {
-                      const visible = !hiddenColumnKeySet.has(column.key);
-                      const fixed = !isColumnHideable(column);
-                      const isLastVisibleColumn = visible && displayColumns.length === 1;
-                      const frozenSide = frozenSideForKey(column.key);
-                      const moveTargets = moveTargetsForColumn(column.key);
-                      const selectedMoveTarget = columnSettingsMoveTarget[column.key] ?? moveTargets[0]?.key ?? '';
-                      return (
-                        <div
-                          className="ds-table-column-settings__item"
-                          data-column-settings-drop-indicator={columnDropIndicator?.key === column.key ? columnDropIndicator.placement : undefined}
-                          data-column-settings-key={column.key}
-                          draggable={isColumnReorderable(column)}
-                          key={column.key}
-                          onDragEnd={finishColumnDrag}
-                          onDragEnter={(event) => reorderColumnSettingsFromDragEvent(event, column.key)}
-                          onDragOver={(event) => {
-                            reorderColumnSettingsFromDragEvent(event, column.key);
-                          }}
-                          onDrop={(event) => {
-                            reorderColumnSettingsFromDragEvent(event, column.key);
-                            finishColumnDrag();
-                          }}
-                          onDragStart={(event) => {
-                            if (!isColumnReorderable(column)) {
-                              event.preventDefault();
-                              return;
-                            }
-                            startColumnSettingsDrag(column.key, event.dataTransfer);
-                          }}
-                          ref={(node) => {
-                            columnSettingsItemRefs.current[column.key] = node;
-                          }}
-                        >
-                          <button
-                            aria-description={`当前第 ${configurableColumns.indexOf(column) + 1} 列，共 ${configurableColumns.length} 列。使用上下方向键移动。`}
-                            aria-keyshortcuts="ArrowUp ArrowDown"
-                            aria-label={`移动${column.title}列设置顺序`}
-                            className="ds-table-column-settings__drag-handle"
-                            disabled={!isColumnReorderable(column)}
-                            draggable={isColumnReorderable(column)}
-                            onKeyDown={(event) => {
-                              if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
-                              event.preventDefault();
-                              moveColumnByOffset(column.key, event.key === 'ArrowUp' ? -1 : 1);
-                            }}
-                            type="button"
-                          >
-                            <GripVertical aria-hidden size={15} strokeWidth={2.1} />
-                          </button>
-                          <Checkbox
-                            checked={visible}
-                            disabled={fixed || isLastVisibleColumn}
-                            id={`table-column-${tablePreferences.tableKey}-${column.key}`}
-                            label={column.title}
-                            onChange={(event) => setColumnVisible(column.key, event.target.checked)}
-                          />
-                          <span className="ds-table-column-settings__state">{fixed ? '固定显示' : frozenSide === 'left' ? '冻结左侧' : frozenSide === 'right' ? '冻结右侧' : '未冻结'}</span>
-                          <DropdownMenu
-                            ariaLabel={`${column.title}列操作`}
-                            contentClassName="ds-table-column-settings__menu"
-                            onOpenChange={(open) => setColumnSettingsMenuKey(open ? column.key : null)}
-                            open={columnSettingsMenuKey === column.key}
-                            placement="bottom-end"
-                            trigger={<button aria-label={`${column.title}列更多操作`} className="ds-table-column-settings__more" type="button"><Ellipsis aria-hidden size={16} /></button>}
-                          >
-                            <div onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
-                              <button onClick={() => { setFrozenColumnSide(column.key, 'left'); setColumnSettingsMenuKey(null); }} role="menuitem" type="button">冻结到左侧</button>
-                              <button onClick={() => { setFrozenColumnSide(column.key, 'right'); setColumnSettingsMenuKey(null); }} role="menuitem" type="button">冻结到右侧</button>
-                              <button disabled={!frozenSide} onClick={() => { setFrozenColumnSide(column.key); setColumnSettingsMenuKey(null); }} role="menuitem" type="button">取消冻结</button>
-                              <button onClick={() => { moveColumnToPartitionEdge(column.key, 'first'); setColumnSettingsMenuKey(null); }} role="menuitem" type="button">移至最前</button>
-                              <button onClick={() => { moveColumnToPartitionEdge(column.key, 'last'); setColumnSettingsMenuKey(null); }} role="menuitem" type="button">移至最后</button>
-                              <button onClick={() => { moveColumnByOffset(column.key, -1); setColumnSettingsMenuKey(null); }} role="menuitem" type="button">前移一列</button>
-                              <button onClick={() => { moveColumnByOffset(column.key, 1); setColumnSettingsMenuKey(null); }} role="menuitem" type="button">后移一列</button>
-                              <button disabled={moveTargets.length === 0} onClick={() => openColumnSettingsPreciseMove(column.key)} role="menuitem" type="button">移动到…</button>
-                            </div>
-                          </DropdownMenu>
-                          {columnSettingsPreciseMoveKey === column.key && moveTargets.length > 0 ? (
-                            <div className="ds-table-column-settings__move">
-                              <div data-column-settings-move-target>
-                                <Select
-                                  ariaLabel={`选择${column.title}列移动目标`}
-                                  onValueChange={(value) => setColumnSettingsMoveTarget((current) => ({ ...current, [column.key]: value }))}
-                                  options={moveTargets.map((candidate) => ({ label: candidate.title, value: candidate.key }))}
-                                  value={selectedMoveTarget}
-                                />
-                              </div>
-                              <button aria-label={`将${column.title}列移至所选列之前`} className="ds-button" onClick={() => moveColumnRelative(column.key, selectedMoveTarget, 'before')} type="button">之前</button>
-                              <button aria-label={`将${column.title}列移至所选列之后`} className="ds-button" onClick={() => moveColumnRelative(column.key, selectedMoveTarget, 'after')} type="button">之后</button>
-                            </div>
-                          ) : null}
-                        </div>
-                      );
-                    })}
+                  {columnSettingsPreciseMoveKey ? (() => {
+                    const column = configurableColumns.find((item) => item.key === columnSettingsPreciseMoveKey);
+                    if (!column) return null;
+                    const targets = moveTargetsForColumn(column.key);
+                    const target = targets.some((item) => item.key === columnSettingsMoveTarget[column.key]) ? columnSettingsMoveTarget[column.key] : targets[0]?.key ?? '';
+                    return <div className="ds-table-column-settings__move-view ds-scrollarea" ref={columnSettingsMoveViewRef}>
+                      <button className="ds-button" onClick={() => setColumnSettingsPreciseMoveKey(null)} type="button"><ArrowLeft aria-hidden size={16} />返回列设置</button>
+                      <h3>移动「{column.title}」</h3>
+                      <p>在{pinnedColumnKeySet.has(column.key) ? '置顶区' : '其余列'}中调整顺序，固定方式保持不变。关联列会一起移动。</p>
+                      <Select ariaLabel={`选择${column.title}列移动目标`} onValueChange={(value) => setColumnSettingsMoveTarget((current) => ({ ...current, [column.key]: value }))} options={targets.map((item) => ({ label: item.title, value: item.key }))} value={target} />
+                      <div className="ds-table-column-settings__move-actions">
+                        <button disabled={!target} className="ds-button" onClick={() => { moveColumnRelative(column.key, target, 'before'); setColumnSettingsPreciseMoveKey(null); }} type="button">移至所选列之前</button>
+                        <button disabled={!target} className="ds-button" onClick={() => { moveColumnRelative(column.key, target, 'after'); setColumnSettingsPreciseMoveKey(null); }} type="button">移至所选列之后</button>
+                      </div>
+                    </div>;
+                  })() : <>
+                    <label className="ds-table-column-settings__search"><Search aria-hidden size={16} /><input className="ds-input" aria-label="搜索列名" placeholder="搜索列名" value={columnSettingsQuery} onChange={(event) => setColumnSettingsQuery(event.target.value)} /></label>
+                    <div className="ds-table-column-settings__list ds-scrollarea" ref={columnSettingsListRef}>
+                      {[true, false].map((pinned) => {
+                        const sectionColumns = configurableColumns.filter((column) => pinnedColumnKeySet.has(column.key) === pinned && column.title.toLocaleLowerCase().includes(columnSettingsQuery.trim().toLocaleLowerCase()));
+                        return <section className="ds-table-column-settings__section" key={String(pinned)}>
+                          <div className="ds-table-column-settings__section-heading">{pinned ? <Pin aria-hidden size={14} /> : <Columns3 aria-hidden size={14} />}<strong>{pinned ? '置顶区' : '其余列'}</strong><span>· {pinned ? '始终固定在最左侧' : '保留原有顺序'}</span><span className="ds-table-column-settings__section-count">{sectionColumns.length}</span></div>
+                          {pinned && sectionColumns.length > 0 ? <p className="ds-table-column-settings__section-hint">上下拖动，调整置顶列的左右顺序</p> : null}
+                          {sectionColumns.length === 0 ? <p className="ds-table-column-settings__empty">{columnSettingsQuery ? '无匹配列' : pinned ? '通过列的右键菜单或「…」置顶到最左侧' : '所有列均已置顶'}</p> : null}
+                          {sectionColumns.map((column) => {
+                            const visible = !hiddenColumnKeySet.has(column.key);
+                            const fixed = !isColumnHideable(column);
+                            const frozenSide = frozenSideForKey(column.key);
+                            return <div className="ds-table-column-settings__item" data-column-settings-key={column.key} data-column-settings-drop-indicator={columnDropIndicator?.key === column.key ? columnDropIndicator.placement : undefined} data-pinned={pinned || undefined} key={column.key}
+                              draggable={isColumnReorderable(column)} onDragEnd={finishColumnDrag} onDragEnter={(event) => reorderColumnSettingsFromDragEvent(event, column.key)} onDragOver={(event) => reorderColumnSettingsFromDragEvent(event, column.key)} onDrop={(event) => { reorderColumnSettingsFromDragEvent(event, column.key); finishColumnDrag(); }}
+                              onDragStart={(event) => { if (!isColumnReorderable(column)) { event.preventDefault(); return; } startColumnSettingsDrag(column.key, event.dataTransfer); }}
+                              onContextMenu={(event) => openColumnMenu(column.key, event, true)} onKeyDown={(event) => columnContextKeyDown(column.key, event)} ref={(node) => { columnSettingsItemRefs.current[column.key] = node; }}>
+                              <button aria-description="使用上下方向键移动。关联列会一起移动。" aria-keyshortcuts="ArrowUp ArrowDown" aria-label={`移动${column.title}列设置顺序`} className="ds-table-column-settings__drag-handle" disabled={!isColumnReorderable(column)} draggable={isColumnReorderable(column)} onKeyDown={(event) => { if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return; event.preventDefault(); moveColumnByOffset(column.key, event.key === 'ArrowUp' ? -1 : 1); }} type="button"><GripVertical aria-hidden size={15} /></button>
+                              <Checkbox checked={visible} disabled={fixed || (visible && !canHideColumnGroup(column.key))} id={`table-column-${tablePreferences.tableKey}-${column.key}`} label={column.title} onChange={(event) => setColumnVisible(column.key, event.target.checked)} />
+                              <span className="ds-table-column-settings__state">{pinned ? <><Pin aria-hidden size={12} />已置顶</> : frozenSide ? <><LockKeyhole aria-hidden size={12} />{frozenSide === 'right' ? '右侧冻结' : '原地冻结'}</> : fixed ? '固定显示' : ''}</span>
+                              <button aria-label={`${column.title}列更多操作`} aria-haspopup="menu" aria-expanded={columnMenu?.key === column.key} className="ds-table-column-settings__more" onClick={(event) => openColumnMenu(column.key, event)} type="button"><Ellipsis aria-hidden size={16} /></button>
+                            </div>;
+                          })}
+                        </section>;
+                      })}
+                    </div>
+                  </>}
+                  <div className="ds-table-column-settings__footer">
+                    <p className="ds-table-column-settings__hint"><LockKeyhole aria-hidden size={13} />原地冻结：滚到左侧时停靠<br /><Pin aria-hidden size={13} />置顶：立即移至最左侧并固定</p>
+                    {tablePreferences.canWrite ? <button className="ds-button ds-button--primary" disabled={tablePreferences.pending} onClick={() => void tablePreferences.savePersonal()} type="button">保存我的布局</button> : null}
                   </div>
-                  <p className="ds-table-column-settings__hint">显示、顺序、冻结和列宽会立即生效。关联列会一起移动和冻结；保存我的布局后，下次进入仍保持当前设置。</p>
                 </Popover>
               ) : null}
               {tablePreferences.canWrite ? (
                 <>
-                  <button className="ds-button" disabled={tablePreferences.pending} onClick={() => void tablePreferences.savePersonal()} type="button">
+                  {!columnSettingsEnabled ? <button className="ds-button" disabled={tablePreferences.pending} onClick={() => void tablePreferences.savePersonal()} type="button">
                     保存我的布局
-                  </button>
+                  </button> : null}
                   <button className="ds-button" disabled={tablePreferences.pending} onClick={() => void tablePreferences.restoreSystem()} type="button">
                     恢复默认布局
                   </button>
@@ -2354,7 +2388,7 @@ export function DataTable<T extends Record<string, unknown>>({
               event.preventDefault();
               if (!draggingColumnKeyRef.current) {
                 draggingColumnKeyRef.current = event.dataTransfer?.getData('text/plain') || null;
-                draggingColumnOrderRef.current = normalizedColumnOrder;
+                draggingColumnOrderRef.current = columnGestureOrder(draggingColumnKeyRef.current ?? '');
               }
               reorderColumnAtGap(event.clientX, event.clientY);
               finishColumnDrag();
@@ -2404,6 +2438,10 @@ export function DataTable<T extends Record<string, unknown>>({
                         data-ds-column-drop-target={column.key}
                         data-frozen={frozenPlacement?.side}
                         key={column.key}
+                        onContextMenu={columnSettingsEnabled ? (event) => openColumnMenu(column.key, event, true) : undefined}
+                        onKeyDown={columnSettingsEnabled ? (event) => columnContextKeyDown(column.key, event) : undefined}
+                        tabIndex={columnSettingsEnabled ? 0 : undefined}
+                        data-fixed-mode={pinnedColumnKeySet.has(column.key) ? 'pinned' : frozenPlacement ? 'in-place' : undefined}
                         onDragEnter={(event) => hasColumnDragCoordinates(event.clientX, event.clientY) ? reorderColumnAtGap(event.clientX, event.clientY) : reorderColumnToward(column.key)}
                         onPointerEnter={(event) => hasColumnDragCoordinates(event.clientX, event.clientY) ? reorderColumnAtGap(event.clientX, event.clientY) : reorderColumnToward(column.key)}
                         ref={(cell) => {
@@ -2411,7 +2449,15 @@ export function DataTable<T extends Record<string, unknown>>({
                         }}
                         style={frozenCellStyle(sizing, frozenPlacement)}
                       >
-                        {hasTableHeaderControls ? (
+                        {columnSettingsEnabled ? (
+                          <div className="ds-table-header-title-row ds-table-header-title-row--compact">
+                            <span className="ds-table-header-title">{column.title}</span>
+                            {activeColumnSort ? <span className="ds-table-header-state" aria-label={activeColumnSort.direction === 'asc' ? '升序' : '降序'}>{activeColumnSort.direction === 'asc' ? <ArrowUp aria-hidden size={13} /> : <ArrowDown aria-hidden size={13} />}{sortMode === 'multiple' ? sortIndex + 1 : null}</span> : null}
+                            {frozen ? <span className="ds-table-header-state" title={pinnedColumnKeySet.has(column.key) ? '已置顶' : '原地冻结'}>{pinnedColumnKeySet.has(column.key) ? <Pin aria-hidden size={12} /> : <LockKeyhole aria-hidden size={12} />}</span> : null}
+                            {filterActive ? <ListFilter className="ds-table-header-state" aria-label="已筛选" size={13} /> : null}
+                            <button aria-label={`${column.title}列表头更多操作`} aria-haspopup="menu" aria-expanded={columnMenu?.key === column.key} className="ds-table-header-menu-button" onClick={(event) => openColumnMenu(column.key, event)} type="button"><Ellipsis aria-hidden size={15} /></button>
+                          </div>
+                        ) : hasTableHeaderControls ? (
                           <div className="ds-table-header-control">
                             <div className="ds-table-header-title-row">
                               {columnReorderingEnabled && isColumnReorderable(column) ? (
@@ -2430,7 +2476,7 @@ export function DataTable<T extends Record<string, unknown>>({
                                     nativeColumnDragRef.current = true;
                                     draggingColumnKeyRef.current = column.key;
                                     lastColumnDragTargetRef.current = null;
-                                    draggingColumnOrderRef.current = normalizedColumnOrder;
+                                    draggingColumnOrderRef.current = columnGestureOrder(column.key);
                                     setDraggingColumnKey(column.key);
                                     event.dataTransfer?.setData('text/plain', column.key);
                                     setColumnDragPreview(column.key, event.dataTransfer);
@@ -2454,7 +2500,7 @@ export function DataTable<T extends Record<string, unknown>>({
                                     nativeColumnDragRef.current = false;
                                     draggingColumnKeyRef.current = column.key;
                                     lastColumnDragTargetRef.current = null;
-                                    draggingColumnOrderRef.current = normalizedColumnOrder;
+                                    draggingColumnOrderRef.current = columnGestureOrder(column.key);
                                     setDraggingColumnKey(column.key);
                                   }}
                                   onPointerUp={finishColumnDrag}
@@ -2492,38 +2538,6 @@ export function DataTable<T extends Record<string, unknown>>({
                                     >
                                       <ListFilter aria-hidden size={13} strokeWidth={2} />
                                     </button>
-                                  ) : null}
-                                  {freezePinsEnabled ? (
-                                    <button
-                                      aria-label={`${frozen ? '取消冻结' : '冻结'}${column.title}列`}
-                                      aria-pressed={frozen}
-                                      className="ds-table-freeze-button"
-                                      data-active={frozen || undefined}
-                                      onClick={() => toggleFrozenColumn(column.key, frozenPlacement?.side)}
-                                      title={`${frozen ? '取消冻结' : '冻结'}${column.title}列`}
-                                      type="button"
-                                    >
-                                      {frozen ? <Pin aria-hidden size={13} strokeWidth={2} /> : <PinOff aria-hidden size={13} strokeWidth={2} />}
-                                    </button>
-                                  ) : null}
-                                  {columnSettingsEnabled && columnReorderingEnabled ? (
-                                    <DropdownMenu
-                                      ariaLabel={`${column.title}列表头操作`}
-                                      contentClassName="ds-table-column-settings__menu"
-                                      onOpenChange={(open) => setHeaderColumnMenuKey(open ? column.key : null)}
-                                      open={headerColumnMenuKey === column.key}
-                                      placement="bottom-end"
-                                      trigger={<button aria-label={`${column.title}列表头更多操作`} className="ds-table-freeze-button" type="button"><Ellipsis aria-hidden size={14} /></button>}
-                                    >
-                                      <button onClick={() => { setFrozenColumnSide(column.key, 'left'); setHeaderColumnMenuKey(null); }} role="menuitem" type="button">冻结到左侧</button>
-                                      <button onClick={() => { setFrozenColumnSide(column.key, 'right'); setHeaderColumnMenuKey(null); }} role="menuitem" type="button">冻结到右侧</button>
-                                      <button disabled={!frozen} onClick={() => { setFrozenColumnSide(column.key); setHeaderColumnMenuKey(null); }} role="menuitem" type="button">取消冻结</button>
-                                      <button onClick={() => { moveColumnToPartitionEdge(column.key, 'first'); setHeaderColumnMenuKey(null); }} role="menuitem" type="button">移至最前</button>
-                                      <button onClick={() => { moveColumnToPartitionEdge(column.key, 'last'); setHeaderColumnMenuKey(null); }} role="menuitem" type="button">移至最后</button>
-                                      <button onClick={() => { moveColumnByOffset(column.key, -1); setHeaderColumnMenuKey(null); }} role="menuitem" type="button">前移一列</button>
-                                      <button onClick={() => { moveColumnByOffset(column.key, 1); setHeaderColumnMenuKey(null); }} role="menuitem" type="button">后移一列</button>
-                                      <button disabled={moveTargetsForColumn(column.key).length === 0} onClick={() => openColumnSettingsPreciseMove(column.key)} role="menuitem" type="button">移动到…</button>
-                                    </DropdownMenu>
                                   ) : null}
                                 </span>
                               ) : null}

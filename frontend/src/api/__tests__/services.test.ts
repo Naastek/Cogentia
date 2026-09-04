@@ -97,6 +97,7 @@ describe('API services', () => {
   it('loads and writes resolved table preferences through the account-backed endpoints', async () => {
     const personalValue = {
       columnOrder: ['status', 'name', 'action'],
+      pinnedColumns: ['status'],
       sorts: [
         { field: 'status', direction: 'desc' as const },
         { field: 'name', direction: 'asc' as const }
@@ -104,6 +105,7 @@ describe('API services', () => {
     };
     const systemValue = {
       columnOrder: ['name', 'status', 'action'],
+      pinnedColumns: [],
       sorts: [{ field: 'name', direction: 'asc' as const }]
     };
     const calls = installFetchQueue([

@@ -29,6 +29,8 @@ export type PopoverProps = {
   children: ReactNode;
   className?: string;
   contentClassName?: string;
+  /** Portaled descendants that remain part of this popover for outside-pointer dismissal. */
+  insideRefs?: ReadonlyArray<RefObject<HTMLElement | null>>;
   /** The first focus target when the non-modal dialog opens. Defaults to the first focusable child. */
   initialFocusRef?: RefObject<HTMLElement | null>;
   offset?: number;
@@ -61,12 +63,17 @@ function firstFocusableElement(container: HTMLElement | null) {
   )).find((element) => !element.hasAttribute('disabled')) ?? null;
 }
 
+function focusWithoutScrolling(element: HTMLElement | null) {
+  element?.focus({ preventScroll: true });
+}
+
 export function Popover({
   anchorRef: externalAnchorRef,
   ariaLabel = '浮层内容',
   children,
   className,
   contentClassName,
+  insideRefs,
   initialFocusRef,
   offset,
   onOpenChange,
@@ -80,30 +87,32 @@ export function Popover({
   const anchorRef = externalAnchorRef ?? internalAnchorRef;
   const contentRef = useRef<HTMLDivElement>(null);
   const wasOpenRef = useRef(false);
+  const openedFromKeyboardRef = useRef(false);
   const shouldRestoreFocusRef = useRef(false);
 
   useEffect(() => {
     const wasOpen = wasOpenRef.current;
     if (open && !wasOpen) {
-      const openedFromKeyboardOrTrigger = document.activeElement === anchorRef.current;
+      const openedFromKeyboard = openedFromKeyboardRef.current;
       wasOpenRef.current = true;
-      shouldRestoreFocusRef.current = openedFromKeyboardOrTrigger;
-      if (!openedFromKeyboardOrTrigger) {
+      shouldRestoreFocusRef.current = openedFromKeyboard;
+      if (!openedFromKeyboard) {
         return undefined;
       }
       // FloatingLayer mounts through a Portal, so wait for its ref assignment before
       // moving focus into the non-modal dialog. Hover/programmatic previews must
       // not steal focus from the user's current task.
       const timer = window.setTimeout(() => {
-        (initialFocusRef?.current ?? firstFocusableElement(contentRef.current) ?? contentRef.current)?.focus();
+        focusWithoutScrolling(initialFocusRef?.current ?? firstFocusableElement(contentRef.current) ?? contentRef.current);
       }, 0);
       return () => window.clearTimeout(timer);
     }
     if (!open && wasOpen) {
       if (shouldRestoreFocusRef.current) {
-        (returnFocusRef?.current ?? anchorRef.current)?.focus();
+        focusWithoutScrolling(returnFocusRef?.current ?? anchorRef.current);
       }
       shouldRestoreFocusRef.current = false;
+      openedFromKeyboardRef.current = false;
     }
     wasOpenRef.current = open;
     return undefined;
@@ -111,6 +120,7 @@ export function Popover({
 
   const toggle = (event: MouseEvent<HTMLElement>) => {
     if (!event.defaultPrevented) {
+      openedFromKeyboardRef.current = false;
       onOpenChange?.(!open);
     }
   };
@@ -120,6 +130,7 @@ export function Popover({
     }
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
+      openedFromKeyboardRef.current = true;
       onOpenChange?.(!open);
     }
     if (event.key === 'Escape' && open) {
@@ -167,6 +178,7 @@ export function Popover({
         contentRef={contentRef}
         id={contentId}
         offset={offset}
+        insideRefs={insideRefs}
         onOpenChange={onOpenChange}
         open={open}
         placement={placement}

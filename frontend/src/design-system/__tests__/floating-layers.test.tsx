@@ -110,12 +110,41 @@ function PointerAnchoredMenuHarness() {
   );
 }
 
+function NestedPortalMenuHarness() {
+  const [popoverOpen, setPopoverOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuAnchorRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  return (
+    <Popover
+      ariaLabel="列设置"
+      insideRefs={[menuRef]}
+      onOpenChange={setPopoverOpen}
+      open={popoverOpen}
+      trigger={<button type="button">打开列设置</button>}
+    >
+      <button onClick={() => setMenuOpen(true)} ref={menuAnchorRef} type="button">打开列操作</button>
+      <DropdownMenu
+        anchorPoint={{ x: 40, y: 50 }}
+        anchorRef={menuAnchorRef}
+        ariaLabel="列操作"
+        contentRef={menuRef}
+        onOpenChange={setMenuOpen}
+        open={menuOpen}
+      >
+        <button role="menuitem" type="button">冻结到左侧</button>
+      </DropdownMenu>
+    </Popover>
+  );
+}
+
 describe('design-system floating layers', () => {
   it('gives dropdown menus a controlled trigger and complete roving menu keyboard behavior', async () => {
     render(<MenuHarness />);
 
     const trigger = screen.getByRole('button', { name: '更多操作' });
-    fireEvent.click(trigger);
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
     const menu = screen.getByRole('menu');
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
     expect(menu).toHaveClass('ds-floating-layer');
@@ -168,6 +197,26 @@ describe('design-system floating layers', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '返回到这里' })).toHaveFocus());
   });
 
+  it('focuses keyboard-opened popovers without requesting a page scroll', async () => {
+    const nativeFocus = HTMLElement.prototype.focus;
+    const focusSpy = vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, options?: FocusOptions) {
+      nativeFocus.call(this, options);
+    });
+
+    try {
+      render(<PopoverFocusHarness />);
+      const trigger = screen.getByRole('button', { name: '用键盘打开说明' });
+      trigger.focus();
+      fireEvent.keyDown(trigger, { key: 'Enter' });
+      await waitFor(() => expect(screen.getByRole('button', { name: '首选操作' })).toHaveFocus());
+      fireEvent.keyDown(document, { key: 'Escape' });
+      await waitFor(() => expect(screen.getByRole('button', { name: '返回到这里' })).toHaveFocus());
+      expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
+    } finally {
+      focusSpy.mockRestore();
+    }
+  });
+
   it('does not steal focus when a popover opens as a pointer preview', async () => {
     render(<PopoverHoverHarness />);
 
@@ -196,7 +245,7 @@ describe('design-system floating layers', () => {
     expect(trigger).not.toHaveAttribute('aria-describedby');
   });
 
-  it('supports an externally owned trigger without rendering a duplicate trigger', async () => {
+  it('supports an externally owned trigger without rendering a duplicate trigger or stealing pointer focus', () => {
     render(<ExternalAnchorMenuHarness />);
 
     const trigger = screen.getByRole('button', { name: '打开行操作' });
@@ -205,7 +254,7 @@ describe('design-system floating layers', () => {
     expect(trigger).toHaveAttribute('aria-controls', menu.id);
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getAllByRole('button')).toHaveLength(1);
-    await waitFor(() => expect(screen.getByRole('menuitem', { name: '查看' })).toHaveFocus());
+    expect(screen.getByRole('menuitem', { name: '查看' })).not.toHaveFocus();
   });
 
   it('positions contextual menus from the pointer while retaining a focus-return anchor', async () => {
@@ -223,6 +272,31 @@ describe('design-system floating layers', () => {
     } finally {
       rectSpy.mockRestore();
     }
+  });
+
+  it('closes only the nested menu on Escape and restores its trigger without scrolling', async () => {
+    render(<NestedPortalMenuHarness />);
+    fireEvent.click(screen.getByRole('button', { name: '打开列设置' }));
+    const trigger = screen.getByRole('button', { name: '打开列操作' });
+    fireEvent.click(trigger);
+    const item = screen.getByRole('menuitem', { name: '冻结到左侧' });
+    item.focus();
+    fireEvent.keyDown(item, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+    expect(screen.getByRole('dialog', { name: '列设置' })).toBeInTheDocument();
+    await waitFor(() => expect(trigger).toHaveFocus());
+  });
+
+  it('keeps a parent popover open when a registered child menu portal is used', () => {
+    render(<NestedPortalMenuHarness />);
+
+    fireEvent.click(screen.getByRole('button', { name: '打开列设置' }));
+    fireEvent.click(screen.getByRole('button', { name: '打开列操作' }));
+    const menuItem = screen.getByRole('menuitem', { name: '冻结到左侧' });
+    fireEvent.mouseDown(menuItem);
+
+    expect(screen.getByRole('dialog', { name: '列设置' })).toBeInTheDocument();
+    expect(menuItem).toBeInTheDocument();
   });
 
   it('flips, clamps, and repositions layers from viewport changes', () => {
@@ -253,6 +327,47 @@ describe('design-system floating layers', () => {
       expect(layer.style.position).toBe('fixed');
     } finally {
       rectSpy.mockRestore();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('uses the untransformed layout size before making an initially opened layer visible', () => {
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(220);
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(200);
+    const rect = (top: number, left: number, width: number, height: number): DOMRect => ({
+      bottom: top + height,
+      height,
+      left,
+      right: left + width,
+      toJSON: () => undefined,
+      top,
+      width,
+      x: left,
+      y: top
+    });
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      // The entering transform reports a smaller visual rect. Layout dimensions
+      // must drive the first anchored placement instead.
+      return this.classList.contains('ds-floating-layer') ? rect(0, 0, 60, 40) : rect(190, 180, 40, 20);
+    });
+    const widthSpy = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('ds-floating-layer') ? 100 : 0;
+    });
+    const heightSpy = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('ds-floating-layer') ? 80 : 0;
+    });
+
+    try {
+      render(<PositionedLayerHarness />);
+      const layer = screen.getByText('位置内容').closest('.ds-floating-layer') as HTMLElement;
+      expect(layer).toHaveAttribute('data-placement', 'top-start');
+      expect(layer.style.left).toBe('92px');
+      expect(layer.style.top).toBe('102px');
+      expect(layer.style.visibility).not.toBe('hidden');
+    } finally {
+      rectSpy.mockRestore();
+      widthSpy.mockRestore();
+      heightSpy.mockRestore();
       vi.restoreAllMocks();
     }
   });

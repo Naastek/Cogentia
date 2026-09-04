@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type HTMLAttributes, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type HTMLAttributes, type ReactNode, type Ref, type RefObject } from 'react';
 import { Portal } from './Portal';
 import { Presence } from './Presence';
 import { useFloatingLayer, type FloatingAnchorPoint, type FloatingPlacement } from './useFloatingLayer';
@@ -8,7 +8,9 @@ export type FloatingLayerProps = Omit<HTMLAttributes<HTMLDivElement>, 'children'
   anchorPoint?: FloatingAnchorPoint;
   children: ReactNode;
   contentClassName?: string;
-  contentRef?: RefObject<HTMLDivElement | null>;
+  contentRef?: Ref<HTMLDivElement>;
+  /** Portaled descendants that count as inside this layer for outside-pointer dismissal. */
+  insideRefs?: ReadonlyArray<RefObject<HTMLElement | null>>;
   closeOnEscape?: boolean;
   closeOnOutsidePointer?: boolean;
   closeOnViewportChange?: boolean;
@@ -22,8 +24,10 @@ function joinClassNames(...values: Array<string | undefined>) {
   return values.filter(Boolean).join(' ');
 }
 
-function assignRef<T>(ref: RefObject<T | null> | undefined, value: T | null) {
-  if (ref) {
+function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
+  if (typeof ref === 'function') {
+    ref(value);
+  } else if (ref) {
     (ref as { current: T | null }).current = value;
   }
 }
@@ -38,6 +42,7 @@ export function FloatingLayer({
   closeOnViewportChange = false,
   contentClassName,
   contentRef: forwardedContentRef,
+  insideRefs = [],
   offset,
   onOpenChange,
   open,
@@ -45,9 +50,11 @@ export function FloatingLayer({
   ...props
 }: FloatingLayerProps) {
   const localContentRef = useRef<HTMLDivElement>(null);
-  const { dataPlacement, floatingStyle, updatePosition } = useFloatingLayer({
+  const [contentElement, setContentElement] = useState<HTMLDivElement | null>(null);
+  const { dataPlacement, floatingStyle, isPositioned } = useFloatingLayer({
     anchorRef,
     anchorPoint,
+    contentElement,
     contentRef: localContentRef,
     enabled: open,
     offset,
@@ -55,11 +62,9 @@ export function FloatingLayer({
   });
   const setContentRef = useCallback((node: HTMLDivElement | null) => {
     localContentRef.current = node;
+    setContentElement(node);
     assignRef(forwardedContentRef, node);
-    if (node) {
-      window.requestAnimationFrame(updatePosition);
-    }
-  }, [forwardedContentRef, updatePosition]);
+  }, [forwardedContentRef]);
 
   useEffect(() => {
     if (!open || typeof document === 'undefined') {
@@ -67,14 +72,18 @@ export function FloatingLayer({
     }
 
     const containsTarget = (target: EventTarget | null) =>
-      target instanceof Node && Boolean(anchorRef.current?.contains(target) || localContentRef.current?.contains(target));
+      target instanceof Node && Boolean(
+        anchorRef.current?.contains(target)
+        || localContentRef.current?.contains(target)
+        || insideRefs.some((ref) => ref.current?.contains(target))
+      );
     const dismissOutside = (event: Event) => {
       if (closeOnOutsidePointer && !containsTarget(event.target)) {
         onOpenChange?.(false);
       }
     };
     const dismissEscape = (event: KeyboardEvent) => {
-      if (closeOnEscape && event.key === 'Escape') {
+      if (closeOnEscape && !event.defaultPrevented && event.key === 'Escape') {
         event.preventDefault();
         onOpenChange?.(false);
       }
@@ -86,7 +95,7 @@ export function FloatingLayer({
       document.removeEventListener(usePointerEvents ? 'pointerdown' : 'mousedown', dismissOutside);
       document.removeEventListener('keydown', dismissEscape);
     };
-  }, [anchorRef, closeOnEscape, closeOnOutsidePointer, onOpenChange, open]);
+  }, [anchorRef, closeOnEscape, closeOnOutsidePointer, insideRefs, onOpenChange, open]);
 
   useEffect(() => {
     if (!open || !closeOnViewportChange || typeof window === 'undefined') {
@@ -111,7 +120,7 @@ export function FloatingLayer({
             className={joinClassNames('ds-floating-layer', className)}
             data-placement={dataPlacement}
             data-state={state}
-            style={{ ...floatingStyle, ...props.style }}
+            style={{ ...floatingStyle, ...props.style, visibility: isPositioned ? undefined : 'hidden' }}
           >
             {contentClassName ? <div className={contentClassName}>{children}</div> : children}
           </div>

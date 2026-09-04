@@ -1,6 +1,7 @@
 import {
   cloneElement,
   isValidElement,
+  useCallback,
   useEffect,
   useId,
   useRef,
@@ -32,6 +33,10 @@ export type DropdownMenuProps = {
   className?: string;
   closeOnViewportChange?: boolean;
   contentClassName?: string;
+  /** Receives the portaled menu node so a parent floating layer can treat it as inside. */
+  contentRef?: Ref<HTMLDivElement>;
+  /** Portaled descendants that remain part of this menu for outside-pointer dismissal. */
+  insideRefs?: ReadonlyArray<RefObject<HTMLElement | null>>;
   offset?: number;
   onOpenChange?: (open: boolean) => void;
   open: boolean;
@@ -51,7 +56,7 @@ function focusTrigger(anchor: HTMLElement | null) {
   const candidate = anchor.matches('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')
     ? anchor
     : anchor.querySelector<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
-  candidate?.focus();
+  candidate?.focus({ preventScroll: true });
 }
 
 function mergeRefs<T>(...refs: Array<Ref<T> | undefined>) {
@@ -66,6 +71,14 @@ function mergeRefs<T>(...refs: Array<Ref<T> | undefined>) {
   };
 }
 
+function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
+  if (typeof ref === 'function') {
+    ref(value);
+  } else if (ref) {
+    (ref as { current: T | null }).current = value;
+  }
+}
+
 export function DropdownMenu({
   anchorRef: externalAnchorRef,
   anchorPoint,
@@ -74,6 +87,8 @@ export function DropdownMenu({
   className,
   closeOnViewportChange,
   contentClassName,
+  contentRef: forwardedContentRef,
+  insideRefs,
   offset,
   onOpenChange,
   open,
@@ -83,6 +98,10 @@ export function DropdownMenu({
   const menuId = useId();
   const internalAnchorRef = useRef<HTMLElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const setMenuRef = useCallback((node: HTMLDivElement | null) => {
+    menuRef.current = node;
+    assignRef(forwardedContentRef, node);
+  }, [forwardedContentRef]);
   const focusLastRef = useRef(false);
   const wasOpenRef = useRef(open);
   const anchorRef = externalAnchorRef ?? internalAnchorRef;
@@ -121,7 +140,7 @@ export function DropdownMenu({
       wasOpenRef.current = true;
       const frame = window.requestAnimationFrame(() => {
         const items = getMenuItems(menuRef.current);
-        (focusLastRef.current ? items.at(-1) : items[0])?.focus();
+        (focusLastRef.current ? items.at(-1) : items[0])?.focus({ preventScroll: true });
         focusLastRef.current = false;
       });
       return () => window.cancelAnimationFrame(frame);
@@ -186,7 +205,10 @@ export function DropdownMenu({
     const currentIndex = items.indexOf(document.activeElement as HTMLElement);
     if (event.key === 'Escape') {
       event.preventDefault();
+      event.stopPropagation();
+      const anchor = anchorRef.current;
       onOpenChange?.(false);
+      window.requestAnimationFrame(() => focusTrigger(anchor));
       return;
     }
     if (event.key === 'Tab') {
@@ -218,7 +240,7 @@ export function DropdownMenu({
         className={className}
         closeOnViewportChange={closeOnViewportChange}
         contentClassName={contentClassName}
-        contentRef={menuRef}
+        contentRef={setMenuRef}
         id={menuId}
         offset={offset}
         onKeyDown={handleMenuKeyDown}
@@ -226,6 +248,7 @@ export function DropdownMenu({
         open={open}
         placement={placement}
         role="menu"
+        insideRefs={insideRefs}
       >
         {children}
       </FloatingLayer>

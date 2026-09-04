@@ -22,21 +22,22 @@ describe('table layout persistence', () => {
     columnWidths: { orderNo: 180 },
     hiddenColumnKeys: [],
     frozenColumns: [
-      { key: 'orderNo', side: 'left' },
       { key: 'remarkLabel', side: 'right' },
       { key: 'reconciledAmountCents', side: 'right' }
     ],
+    pinnedColumns: ['orderNo'],
     sorts: []
   };
 
-  it('round-trips frozen positions and preserves personal overrides of the shared default', async () => {
+  it('round-trips independent pinned and frozen positions while preserving personal overrides of the shared default', async () => {
     const repository = await preferences();
     const key = 'sales-ops.monthly-outbound-reconciliation';
-    await repository.savePersonal('local-assistant', key, { ...layout, frozenColumns: [] });
-    await repository.savePersonal('local-admin', key, { ...layout, frozenColumns: [] });
+    await repository.savePersonal('local-assistant', key, { ...layout, frozenColumns: [], pinnedColumns: [] });
+    await repository.savePersonal('local-admin', key, { ...layout, frozenColumns: [], pinnedColumns: [] });
     await repository.saveSystem(key, layout, 'local-admin');
     expect(await repository.resolve('local-admin', key)).toEqual({ tableKey: key, source: 'system', value: layout });
     expect((await repository.resolve('local-assistant', key)).value?.frozenColumns).toEqual([]);
+    expect((await repository.resolve('local-assistant', key)).value?.pinnedColumns).toEqual([]);
     await repository.deletePersonal('local-assistant', key);
     expect((await repository.resolve('local-assistant', key)).value).toEqual(layout);
     const legacy = { columnOrder: ['orderNo'], sorts: [] };
@@ -44,7 +45,7 @@ describe('table layout persistence', () => {
     expect((await repository.resolve('local-admin', 'legacy-table')).value).toEqual(legacy);
   });
 
-  it('rejects invalid or contradictory frozen positions without replacing the existing layout', async () => {
+  it('rejects invalid or contradictory frozen and pinned positions without replacing the existing layout', async () => {
     const repository = await preferences();
     await repository.saveSystem('guarded-table', layout);
     for (const frozenColumns of [
@@ -56,6 +57,21 @@ describe('table layout persistence', () => {
     ]) {
       await expect(repository.saveSystem('guarded-table', { ...layout, frozenColumns })).rejects.toThrow('INVALID_TABLE_PREFERENCE');
     }
+    for (const pinnedColumns of [
+      ['action'],
+      ['orderNo', 'orderNo'],
+      ['../invalid'],
+      ['not-in-layout'],
+      [null],
+      'orderNo',
+      Array.from({ length: 1025 }, (_, index) => `column-${index}`)
+    ]) {
+      await expect(repository.saveSystem('guarded-table', { ...layout, pinnedColumns })).rejects.toThrow('INVALID_TABLE_PREFERENCE');
+    }
+    await expect(repository.saveSystem('guarded-table', {
+      ...layout,
+      frozenColumns: [{ key: 'orderNo', side: 'left' }]
+    })).rejects.toThrow('INVALID_TABLE_PREFERENCE');
     expect((await repository.resolve('local-admin', 'guarded-table')).value).toEqual(layout);
   });
 
