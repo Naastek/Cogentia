@@ -48,6 +48,22 @@ printf '%s\n' '{"auditReportVersion":2,"metadata":{"vulnerabilities":{"total":0}
   assert.match(result.stdout, /found 0 vulnerabilities/);
 });
 
+test('retries an explicit network timeout failure and accepts a valid zero-vulnerability report', () => {
+  const { count, result } = runWithFakeNpm(`#!/usr/bin/env bash
+set -euo pipefail
+count=0
+if [ -f "$FAKE_NPM_COUNT_FILE" ]; then count="$(cat "$FAKE_NPM_COUNT_FILE")"; fi
+count=$((count + 1))
+printf '%s' "$count" > "$FAKE_NPM_COUNT_FILE"
+if [ "$count" -eq 1 ]; then echo 'npm warn audit network timeout at: https://registry.npmjs.org/-/npm/v1/security/advisories/bulk' >&2; exit 1; fi
+printf '%s\n' '{"auditReportVersion":2,"metadata":{"vulnerabilities":{"total":0}}}'
+`);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(count, 2);
+  assert.match(result.stderr, /retrying within the bounded gate/);
+  assert.match(result.stdout, /found 0 vulnerabilities/);
+});
+
 test('fails immediately when npm returns a valid vulnerability report', () => {
   const { count, result } = runWithFakeNpm(`#!/usr/bin/env bash
 set -euo pipefail

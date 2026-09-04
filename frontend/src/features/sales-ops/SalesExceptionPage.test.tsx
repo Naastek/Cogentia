@@ -66,6 +66,7 @@ describe('SalesExceptionPage', () => {
     expect(await screen.findByRole('heading', { name: '销售异常中心' })).toBeInTheDocument();
     expect(screen.getByText('阻断异常')).toBeInTheDocument();
     expect(screen.getByText('提示异常')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '平台条件' })).toBeEnabled());
     chooseSelectOption('平台条件', '抖音');
     fireEvent.click(screen.getByRole('button', { name: '查询' }));
     await waitFor(() => expect(calls.some((call) => call.includes('platform=%E6%8A%96%E9%9F%B3'))).toBe(true));

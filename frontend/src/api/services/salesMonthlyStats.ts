@@ -8,6 +8,12 @@ export interface SalesMonthlyStatsSheet extends Record<string, unknown> {
   amount: string;
 }
 
+export interface SalesMonthlyStatsFeeAttachment {
+  id: string;
+  name: string;
+  url: string;
+}
+
 export interface SalesMonthlyStatsFee {
   id: string;
   label: string;
@@ -15,6 +21,7 @@ export interface SalesMonthlyStatsFee {
   direction: 'add' | 'subtract';
   note: string;
   sortOrder: number;
+  attachments?: SalesMonthlyStatsFeeAttachment[];
 }
 
 export interface SalesMonthlyStatsPerson extends Record<string, unknown> {
@@ -73,6 +80,7 @@ export interface SalesMonthlyStatsFeeInput {
   amount: string;
   direction: 'add' | 'subtract';
   note?: string;
+  attachments?: SalesMonthlyStatsFeeAttachment[];
 }
 
 export function listSalesMonthlyStats(settlementMonth: string): Promise<ApiResponse<SalesMonthlyStatsOverview>> {

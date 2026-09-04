@@ -29,6 +29,12 @@ export interface SalesMonthlyStatsSkippedSheet {
   reason: string;
 }
 
+export interface SalesMonthlyStatsFeeAttachment {
+  id: string;
+  name: string;
+  url: string;
+}
+
 export interface SalesMonthlyStatsFee {
   id: string;
   label: string;
@@ -36,6 +42,7 @@ export interface SalesMonthlyStatsFee {
   direction: SalesMonthlyStatsFeeDirection;
   note: string;
   sortOrder: number;
+  attachments: SalesMonthlyStatsFeeAttachment[];
 }
 
 export interface SalesMonthlyStatsFeeInput {
@@ -43,6 +50,7 @@ export interface SalesMonthlyStatsFeeInput {
   amount: unknown;
   direction: unknown;
   note?: unknown;
+  attachments?: unknown;
 }
 
 export interface SalesMonthlyStatsPerson {
@@ -312,7 +320,7 @@ function feeNetFromFees(fees: Array<{ amount: string; direction: SalesMonthlySta
   }, 0n);
 }
 
-function normalizeFeeInputs(input: unknown): Array<{ label: string; amount: string; direction: SalesMonthlyStatsFeeDirection; note: string }> {
+function normalizeFeeInputs(input: unknown): Array<{ label: string; amount: string; direction: SalesMonthlyStatsFeeDirection; note: string; attachments: SalesMonthlyStatsFeeAttachment[] }> {
   if (!Array.isArray(input)) {
     fail(400, 'SALES_MONTHLY_STATS_INVALID_FEE', '费用必须是列表。');
   }
@@ -336,11 +344,25 @@ function normalizeFeeInputs(input: unknown): Array<{ label: string; amount: stri
     if (note.length > MAX_FEE_NOTE_LENGTH) {
       fail(400, 'SALES_MONTHLY_STATS_INVALID_FEE', `第 ${index + 1} 条费用备注过长。`);
     }
+    const attachmentsRaw = Array.isArray(row.attachments) ? row.attachments : [];
+    const attachments: SalesMonthlyStatsFeeAttachment[] = [];
+    for (const att of attachmentsRaw.slice(0, 10)) {
+      if (att && typeof att === 'object') {
+        const attObj = att as Record<string, unknown>;
+        const id = text(attObj.id) || `att-${randomUUID()}`;
+        const name = text(attObj.name, '凭证图片');
+        const url = typeof attObj.url === 'string' && attObj.url.trim() ? attObj.url.trim() : '';
+        if (url) {
+          attachments.push({ id, name, url });
+        }
+      }
+    }
     return {
       label,
       amount: formatMicros(requireAmount(row.amount, `第 ${index + 1} 条费用金额`)),
       direction,
-      note
+      note,
+      attachments
     };
   });
 }
@@ -409,8 +431,10 @@ async function loadPersonGraph(db: StagingDatabase, settlementMonth: string) {
     direction: SalesMonthlyStatsFeeDirection;
     note: string | null;
     sort_order: number;
+    attachments_json?: string | null;
   }>(
-    `SELECT id, person_id, label, amount::text AS amount, direction, note, sort_order
+    `SELECT id, person_id, label, amount::text AS amount, direction, note, sort_order,
+            COALESCE(attachments_json, '[]') AS attachments_json
      FROM sales_monthly_stat_fees
      WHERE person_id = ANY($1::text[])
      ORDER BY person_id, sort_order, id`,
@@ -430,13 +454,16 @@ async function loadPersonGraph(db: StagingDatabase, settlementMonth: string) {
   const feesByPerson = new Map<string, SalesMonthlyStatsFee[]>();
   for (const fee of fees) {
     const list = feesByPerson.get(fee.person_id) ?? [];
+    const rawAttachments = parseJson<SalesMonthlyStatsFeeAttachment[]>(fee.attachments_json, []);
+    const attachments = Array.isArray(rawAttachments) ? rawAttachments : [];
     list.push({
       id: fee.id,
       label: fee.label,
       amount: amountFromDb(fee.amount),
       direction: fee.direction,
       note: fee.note ?? '',
-      sortOrder: fee.sort_order
+      sortOrder: fee.sort_order,
+      attachments
     });
     feesByPerson.set(fee.person_id, list);
   }
@@ -505,14 +532,14 @@ async function replacePersonSheets(db: StagingDatabase, personId: string, sheets
 async function replacePersonFees(
   db: StagingDatabase,
   personId: string,
-  fees: Array<{ label: string; amount: string; direction: SalesMonthlyStatsFeeDirection; note: string }>
+  fees: Array<{ label: string; amount: string; direction: SalesMonthlyStatsFeeDirection; note: string; attachments?: SalesMonthlyStatsFeeAttachment[] }>
 ) {
   await db.query('DELETE FROM sales_monthly_stat_fees WHERE person_id = $1', [personId]);
   for (const [index, fee] of fees.entries()) {
     await db.query(
-      `INSERT INTO sales_monthly_stat_fees (id, person_id, label, amount, direction, note, sort_order)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [`SMSF-${randomUUID()}`, personId, fee.label, fee.amount, fee.direction, fee.note || null, index]
+      `INSERT INTO sales_monthly_stat_fees (id, person_id, label, amount, direction, note, sort_order, attachments_json)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [`SMSF-${randomUUID()}`, personId, fee.label, fee.amount, fee.direction, fee.note || null, index, json(fee.attachments || [])]
     );
   }
 }

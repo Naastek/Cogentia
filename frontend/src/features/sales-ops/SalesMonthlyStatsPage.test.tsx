@@ -178,6 +178,31 @@ describe('SalesMonthlyStatsPage', () => {
 
     await waitFor(() => expect(deletedPersonId).toBe('SMSPN-1'));
   });
+
+  it('provides single person and monthly overview XLSX download buttons and fee attachment uploader', async () => {
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.includes('/sales-monthly-stats?settlementMonth=2026-07')) return response(overview);
+      throw new Error(`Unexpected request: ${url}`);
+    }) as typeof fetch;
+
+    render(<SalesMonthlyStatsPage />);
+    expect(await screen.findByText('陈君权')).toBeInTheDocument();
+
+    // 顶部全月汇总导出按钮存在
+    expect(screen.getByRole('button', { name: '导出全月汇总 (XLSX)' })).toBeInTheDocument();
+
+    // 单人卡片有下载 XLSX 按钮
+    expect(screen.getByRole('button', { name: '下载 XLSX 表格' })).toBeInTheDocument();
+
+    // 展开明细查看费用图片凭证控件
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /查看明细/ }));
+    });
+
+    // 费用凭证上传控件存在
+    expect(screen.getByRole('button', { name: '上传凭证图片' })).toBeInTheDocument();
+  });
 });
 
 describe('SalesMonthlyStatsImportPage', () => {

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Download } from 'lucide-react';
 import {
   AppShell,
   Button,
@@ -8,7 +9,6 @@ import {
   FeedbackNotice,
   FormField,
   Input,
-  KpiCard,
   LoadingState,
   OperationNotification,
   PageHeader,
@@ -21,6 +21,7 @@ import {
   listSalesMonthlyStats,
   saveSalesMonthlyStatsFees,
   type SalesMonthlyStatsFee,
+  type SalesMonthlyStatsFeeAttachment,
   type SalesMonthlyStatsOverview,
   type SalesMonthlyStatsPerson
 } from '../../api/services/salesMonthlyStats';
@@ -28,6 +29,8 @@ import { appNavCenters } from '../../app/routes';
 import { usePermission } from '@lib/permission';
 import { SalesMonthlyStatsSheetOrder } from './SalesMonthlyStatsSheets';
 import { SalesMonthlyStatsImportModal } from './SalesMonthlyStatsImportModal';
+import { FeeAttachmentUploader } from './FeeAttachmentUploader';
+import { exportMonthOverviewXlsx, exportPersonMonthlyStatsXlsx } from './salesMonthlyStatsExport';
 import './SalesMonthlyStatsPage.css';
 
 function currentMonth() {
@@ -40,10 +43,22 @@ function monthFromLocation() {
   return month && /^\d{4}-\d{2}$/.test(month) ? month : currentMonth();
 }
 
-type FeeDraft = { key: string; label: string; amount: string; direction: 'add' | 'subtract' };
+type FeeDraft = {
+  key: string;
+  label: string;
+  amount: string;
+  direction: 'add' | 'subtract';
+  attachments: SalesMonthlyStatsFeeAttachment[];
+};
 
 function draftsFromFees(fees: SalesMonthlyStatsFee[]): FeeDraft[] {
-  return fees.map((fee) => ({ key: fee.id, label: fee.label, amount: fee.amount, direction: fee.direction }));
+  return fees.map((fee) => ({
+    key: fee.id,
+    label: fee.label,
+    amount: fee.amount,
+    direction: fee.direction,
+    attachments: fee.attachments ?? []
+  }));
 }
 
 function formatNumberString(value: unknown): string {
@@ -74,6 +89,7 @@ function PersonCard({
 }) {
   const [fees, setFees] = useState<FeeDraft[]>(() => draftsFromFees(person.fees));
   const [saving, setSaving] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     setFees(draftsFromFees(person.fees));
@@ -85,13 +101,26 @@ function PersonCard({
       const result = await saveSalesMonthlyStatsFees(person.id, fees.map((fee) => ({
         label: fee.label,
         amount: fee.amount,
-        direction: fee.direction
+        direction: fee.direction,
+        attachments: fee.attachments
       })));
       onSaved(result.data);
     } catch (error) {
       onError(getApiErrorMessage(error, '保存费用失败。'));
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleExport() {
+    setExporting(true);
+    try {
+      await exportPersonMonthlyStatsXlsx(person, person.settlementMonth);
+    } catch (err) {
+      console.error('导出 XLSX 失败:', err);
+      onError('导出表格失败，请重试。');
+    } finally {
+      setExporting(false);
     }
   }
 
@@ -105,6 +134,15 @@ function PersonCard({
           </p>
         </div>
         <div className="sales-monthly-stats__person-actions">
+          <Button
+            loading={exporting}
+            loadingLabel="正在生成"
+            onClick={() => void handleExport()}
+            variant="secondary"
+          >
+            <Download aria-hidden size={14} style={{ marginRight: 6 }} />
+            <span>下载 XLSX 表格</span>
+          </Button>
           <Button onClick={onToggle} variant="ghost">
             {expanded ? '收起明细' : `查看明细 (${person.sheets.length})`}
           </Button>
@@ -120,31 +158,39 @@ function PersonCard({
       </div>
 
       <div className="sales-monthly-stats__metrics">
-        <span className="sales-monthly-stats__metric-item">
-          销售总数量 (H列): <strong>{formatNumberString(person.totalQuantity)}</strong>
-        </span>
-        <span className="sales-monthly-stats__metric-item">
-          总销售额 (J列): <strong>¥{person.grossAmount}</strong>
-        </span>
-        <span className="sales-monthly-stats__metric-item">
-          费用净额: <strong>{Number(person.feeNetAmount) >= 0 ? `+¥${person.feeNetAmount}` : `-¥${person.feeNetAmount.replace(/^-/, '')}`}</strong>
-        </span>
-        <span className="sales-monthly-stats__metric-item">
-          提成底数: <strong>¥{person.commissionAmount}</strong>
-        </span>
+        <div className="sales-monthly-stats__metric-item">
+          <span>销售数量:</span>
+          <strong>{formatNumberString(person.totalQuantity)}</strong>
+        </div>
+        <div className="sales-monthly-stats__metric-item">
+          <span>销售金额:</span>
+          <strong>¥{person.grossAmount}</strong>
+        </div>
+        <div className="sales-monthly-stats__metric-item">
+          <span>费用调整:</span>
+          <strong>
+            {Number(person.feeNetAmount) >= 0
+              ? `+¥${person.feeNetAmount}`
+              : `-¥${person.feeNetAmount.replace(/^-/, '')}`}
+          </strong>
+        </div>
+        <div className="sales-monthly-stats__metric-item sales-monthly-stats__metric-item--highlight">
+          <span>提成计算底数:</span>
+          <strong>¥{person.commissionAmount}</strong>
+        </div>
       </div>
 
       {expanded ? (
         <>
           <SalesMonthlyStatsSheetOrder
-            emptyDescription="确认导入后会显示各 Sheet 的 H 列与 J 列末行合计。"
+            emptyDescription="确认导入后会显示各 Sheet 的销售数量与末行金额合计。"
             grossAmount={person.grossAmount}
             preferenceKey={`sales-monthly-stats.sheets.${person.id}`}
             sheets={person.sheets}
             totalQuantity={person.totalQuantity}
           />
           <div className="sales-monthly-stats__fees">
-            <SectionHeader description="有费用时，结算单才会显示费用行和“总共计算提成部分”。" headingLevel={3} title="加减费用调整" />
+            <SectionHeader description="调整项将直接增减提成底数；可上传发票凭据或截图留底。" headingLevel={3} title="加减费用调整与凭证" />
             {fees.map((fee) => (
               <div className="sales-monthly-stats__fee-row" key={fee.key}>
                 <FormField label="费用名称">
@@ -172,6 +218,19 @@ function PersonCard({
                     value={fee.direction}
                   />
                 </FormField>
+                <FormField label="凭证图片">
+                  <FeeAttachmentUploader
+                    attachments={fee.attachments}
+                    disabled={!canManage || locked}
+                    onChange={(newAttachments) =>
+                      setFees((current) =>
+                        current.map((item) =>
+                          item.key === fee.key ? { ...item, attachments: newAttachments } : item
+                        )
+                      )
+                    }
+                  />
+                </FormField>
                 <Button
                   disabled={!canManage || locked}
                   onClick={() => setFees((current) => current.filter((item) => item.key !== fee.key))}
@@ -184,7 +243,7 @@ function PersonCard({
             <div className="sales-monthly-stats__actions">
               <Button
                 disabled={!canManage || locked}
-                onClick={() => setFees((current) => [...current, { key: `draft-${current.length + 1}`, label: '', amount: '', direction: 'subtract' }])}
+                onClick={() => setFees((current) => [...current, { key: `draft-${Date.now()}-${current.length + 1}`, label: '', amount: '', direction: 'subtract', attachments: [] }])}
               >
                 添加费用
               </Button>
@@ -260,15 +319,6 @@ export function SalesMonthlyStatsPage() {
     setExpanded(next);
   }
 
-  // 需求 4(a): 在 KPI 卡片中汇总 H 列销售总数量
-  const kpis = useMemo(() => [
-    { title: '总销售额 (J列)', value: data ? `¥${data.summary.grossAmount}` : '—' },
-    { title: '销售总数量 (H列)', value: data ? formatNumberString(data.summary.totalQuantity) : '—' },
-    { title: '费用净额', value: data ? (Number(data.summary.feeNetAmount) >= 0 ? `+¥${data.summary.feeNetAmount}` : `-¥${data.summary.feeNetAmount.replace(/^-/, '')}`) : '—' },
-    { title: '计算提成部分', value: data ? `¥${data.summary.commissionAmount}` : '—' },
-    { title: '统计人数', value: data ? `${data.summary.personCount} 人` : '—' }
-  ], [data]);
-
   // 需求 1(a): 执行删除
   async function confirmDeletePerson() {
     if (!personToDelete) return;
@@ -339,12 +389,21 @@ export function SalesMonthlyStatsPage() {
   return (
     <AppShell activeCenter="sales" activePage="sales-monthly-stats" navModel={appNavCenters}>
       <div className="sales-monthly-stats">
-        {/* 需求 2(b): 移除所有页面中冗余的「可维护」标签，仅在锁账时展示警示状态 */}
         <PageHeader
-          description="按月汇总每位销售附件里各 Sheet 的 H 列数量与 J 列末行金额，加减费用后得到提成计算底数。支持明细合并同类项与临时提成试算。"
+          description="按月汇总每位销售附件各工作表的销售数量与销售额，维护加减费用凭据，核算当月销售提成。"
           locked={data?.locked}
           primaryAction={canManage ? { key: 'import', label: '导入销量附件', onClick: () => setImportModalOpen(true) } : undefined}
-          secondaryActions={[{ key: 'refresh', label: '刷新', onClick: () => setReload((value) => value + 1) }]}
+          secondaryActions={[
+            {
+              key: 'export',
+              label: '导出全月汇总 (XLSX)',
+              disabled: !people.length,
+              onClick: () => {
+                if (data) void exportMonthOverviewXlsx(data);
+              }
+            },
+            { key: 'refresh', label: '刷新', onClick: () => setReload((value) => value + 1) }
+          ]}
           title="销售月度统计中心"
         />
 
@@ -356,8 +415,29 @@ export function SalesMonthlyStatsPage() {
           </div>
           {data?.locked ? <FeedbackNotice tone="warning">{month} 已月结，本页只读。如需处理差异，请通过月结校正流程追加记录。</FeedbackNotice> : null}
           {!canManage ? <FeedbackNotice tone="info">当前账号可查看销售月度统计，但不能导入附件或维护费用。</FeedbackNotice> : null}
-          <div className="sales-monthly-stats__kpis">
-            {kpis.map((item) => <KpiCard key={item.title} title={item.title} value={item.value} />)}
+          <div className="sales-monthly-stats__overview-bar">
+            <div className="sales-monthly-stats__overview-item">
+              <span className="sales-monthly-stats__overview-label">当月销售总额</span>
+              <strong className="sales-monthly-stats__overview-value">{data ? `¥${data.summary.grossAmount}` : '—'}</strong>
+            </div>
+            <div className="sales-monthly-stats__overview-item">
+              <span className="sales-monthly-stats__overview-label">销售总数量</span>
+              <strong className="sales-monthly-stats__overview-value">{data ? formatNumberString(data.summary.totalQuantity) : '—'}</strong>
+            </div>
+            <div className="sales-monthly-stats__overview-item">
+              <span className="sales-monthly-stats__overview-label">费用调整净额</span>
+              <strong className="sales-monthly-stats__overview-value">
+                {data
+                  ? Number(data.summary.feeNetAmount) >= 0
+                    ? `+¥${data.summary.feeNetAmount}`
+                    : `-¥${data.summary.feeNetAmount.replace(/^-/, '')}`
+                  : '—'}
+              </strong>
+            </div>
+            <div className="sales-monthly-stats__overview-item">
+              <span className="sales-monthly-stats__overview-label">统计销售人数</span>
+              <strong className="sales-monthly-stats__overview-value">{data ? `${data.summary.personCount} 人` : '—'}</strong>
+            </div>
           </div>
         </section>
 

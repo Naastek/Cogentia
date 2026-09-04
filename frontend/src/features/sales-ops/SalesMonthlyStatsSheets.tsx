@@ -48,26 +48,26 @@ function normalizeCategoryName(name: string): string {
 }
 
 const detailColumns: Array<Column<SalesMonthlyStatsSheet>> = [
-  { key: 'sheetName', title: '工作表名称', minWidth: 160 },
-  { key: 'lastRowNo', title: '合计行', width: 100, align: 'right', render: (row) => `第 ${row.lastRowNo} 行` },
+  { key: 'sheetName', title: '工作表名称', minWidth: 180 },
+  { key: 'lastRowNo', title: '合计行', width: 110, align: 'right', render: (row) => `第 ${row.lastRowNo} 行` },
   {
     key: 'quantity',
-    title: '销售数量 (H列)',
-    width: 130,
+    title: '销售数量',
+    width: 140,
     align: 'right',
     render: (row) => formatMicros(parseToMicros(row.quantity))
   },
   {
     key: 'amount',
-    title: '金额 (J列)',
-    width: 150,
+    title: '销售金额',
+    width: 160,
     align: 'right',
     render: (row) => `¥${formatMicros(parseToMicros(row.amount))}`
   }
 ];
 
 const mergedColumns: Array<Column<MergedSheetCategory>> = [
-  { key: 'categoryName', title: '同类商品 / 规格合并', minWidth: 160 },
+  { key: 'categoryName', title: '同类商品 / 规格合并', minWidth: 180 },
   {
     key: 'sheetNamesText',
     title: '包含工作表',
@@ -80,22 +80,22 @@ const mergedColumns: Array<Column<MergedSheetCategory>> = [
   },
   {
     key: 'quantity',
-    title: '合计数量 (H列)',
-    width: 130,
+    title: '合计数量',
+    width: 140,
     align: 'right',
     render: (row) => formatMicros(parseToMicros(row.quantity))
   },
   {
     key: 'amount',
-    title: '合计金额 (J列)',
-    width: 150,
+    title: '合计金额',
+    width: 160,
     align: 'right',
     render: (row) => `¥${formatMicros(parseToMicros(row.amount))}`
   },
   {
     key: 'percentage',
     title: '金额占比',
-    width: 100,
+    width: 110,
     align: 'right',
     render: (row) => row.percentage
   }
@@ -173,20 +173,26 @@ export function SalesMonthlyStatsSheetOrder({
           columns={detailColumns}
           density="compact"
           emptyState={{ title: '没有可用工作表', description: emptyDescription }}
-          fit="content"
+          fit="fill"
           preferenceKey={`${preferenceKey}.detail`}
           rowKey="sheetName"
           rows={sheets}
+          toolbar={{
+            export: { scope: `${preferenceKey}.detail` }
+          }}
         />
       ) : (
         <DataTable
           columns={mergedColumns}
           density="compact"
           emptyState={{ title: '没有同类项数据', description: emptyDescription }}
-          fit="content"
+          fit="fill"
           preferenceKey={`${preferenceKey}.merged`}
           rowKey="categoryName"
           rows={mergedRows}
+          toolbar={{
+            export: { scope: `${preferenceKey}.merged` }
+          }}
         />
       )}
 

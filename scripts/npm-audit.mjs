@@ -48,6 +48,7 @@ function retryableFailure(result) {
   const diagnostic = `${result.error?.code ?? ''}\n${result.stderr ?? ''}`.toUpperCase();
   const errorCode = diagnostic.match(/\b(?:EAI_AGAIN|ECONNREFUSED|ECONNRESET|EHOSTUNREACH|ENETDOWN|ENETUNREACH|ENOTFOUND|EPIPE|ETIMEDOUT|FETCH_ERROR|ERR_SOCKET_TIMEOUT|UND_ERR_CONNECT_TIMEOUT|UND_ERR_HEADERS_TIMEOUT)\b/)?.[0];
   if (errorCode && retryableNetworkCodes.has(errorCode)) return `failed with retryable network error ${errorCode}`;
+  if (diagnostic.includes('NETWORK TIMEOUT')) return 'failed with retryable network error NETWORK_TIMEOUT';
 
   const retryableStatus = diagnostic.match(/(?:\bE|HTTP(?:\/\d(?:\.\d)?)?\s+|STATUS(?:CODE)?\s*[:=]?\s*|REGISTRY(?: RESPONSE)?\s*[:=]?\s*)(408|425|429|500|502|503|504)\b/)?.[1]
     ?? diagnostic.match(/\b(408 REQUEST TIMEOUT|425 TOO EARLY|429 TOO MANY REQUESTS|500 INTERNAL SERVER ERROR|502 BAD GATEWAY|503 SERVICE UNAVAILABLE|504 GATEWAY TIMEOUT)\b/)?.[1]?.slice(0, 3);

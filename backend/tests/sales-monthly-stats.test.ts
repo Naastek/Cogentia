@@ -309,4 +309,56 @@ describe('销售月度统计中心', () => {
       .set('Authorization', `Bearer ${admin}`)
       .expect(404);
   });
+
+  it('saves and retrieves fee attachments correctly', async () => {
+    const app = await appForTest();
+    const admin = await token(app, 'junyu', 'Admin123321');
+
+    const preview = await request(app)
+      .post('/api/sales-monthly-stats/previews?settlementMonth=2026-09&salespersonUserId=U-ECM-01&sourceFilename=september.xlsx')
+      .set('Authorization', `Bearer ${admin}`)
+      .set('Content-Type', 'application/octet-stream')
+      .send(salesWorkbook([{ name: '测试品', quantity: '100', amount: '5000' }]))
+      .expect(201);
+    const confirmed = await request(app)
+      .post(`/api/sales-monthly-stats/previews/${preview.body.data.id}/confirm`)
+      .set('Authorization', `Bearer ${admin}`)
+      .send({})
+      .expect(200);
+    const personId = confirmed.body.data.people[0].id as string;
+
+    // Save fees with attachments
+    const feeSave = await request(app)
+      .put(`/api/sales-monthly-stats/people/${personId}/fees`)
+      .set('Authorization', `Bearer ${admin}`)
+      .send({
+        fees: [
+          {
+            label: '投流扣费凭证',
+            amount: '500',
+            direction: 'subtract',
+            note: '抖音投流',
+            attachments: [
+              { id: 'att-1', name: '凭证截图.png', url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' }
+            ]
+          }
+        ]
+      })
+      .expect(200);
+
+    const savedPerson = feeSave.body.data.people.find((p: { id: string }) => p.id === personId);
+    expect(savedPerson.fees).toHaveLength(1);
+    expect(savedPerson.fees[0].attachments).toHaveLength(1);
+    expect(savedPerson.fees[0].attachments[0].name).toBe('凭证截图.png');
+    expect(savedPerson.fees[0].attachments[0].url).toContain('data:image/png');
+
+    // Retrieve via GET overview
+    const getRes = await request(app)
+      .get('/api/sales-monthly-stats?settlementMonth=2026-09')
+      .set('Authorization', `Bearer ${admin}`)
+      .expect(200);
+    const retrievedPerson = getRes.body.data.people.find((p: { id: string }) => p.id === personId);
+    expect(retrievedPerson.fees[0].attachments).toHaveLength(1);
+    expect(retrievedPerson.fees[0].attachments[0].name).toBe('凭证截图.png');
+  });
 });
