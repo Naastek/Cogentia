@@ -22,6 +22,7 @@ import { loggableRequestId, requestIdContext } from './observability/requestId.j
 import { requestLogging } from './observability/requestLogging.js';
 import { sendData, sendError } from './types.js';
 import { createMcpHttpHandler } from './mcp/http.js';
+import { createMcpReadOperations } from './workflows/integrations/mcpOperations.js';
 import { createTableViewService, TableViewError, type TableViewActor } from './workflows/tableViews.js';
 import { getWorkbenchTasks, WorkbenchTaskQueryError } from './workflows/workbenchTasks.js';
 import type { ExternalReadOperation } from './workflows/integrations/externalReadOperation.js';
@@ -2124,7 +2125,7 @@ export async function createApp(options: CreateAppOptions = {}) {
     );
     const mcpHandler = createMcpHttpHandler({
         database: () => initialized.database,
-        operations: externalReadOperations,
+        operations: [...externalReadOperations, ...createMcpReadOperations()],
         allowedOrigins: config.corsOrigin.split(',').map((origin) => origin.trim()).filter(Boolean),
         secret: externalApiSecret,
         sourceLimit: externalApiSourceRateLimitPerMinute,

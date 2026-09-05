@@ -19,5 +19,6 @@ output/
 outputs/
 backend/data/*.sqlite
 backend/data/*.sqlite-*
+backend/data/local-mcp-*/
 backend/backups/
 .worktree-backups/

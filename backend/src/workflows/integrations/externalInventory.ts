@@ -40,7 +40,11 @@ function parseObject(value: unknown) {
 }
 
 function finiteNumber(value: unknown) {
-  const parsed = typeof value === 'number' ? value : Number(value);
+  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
+  if (typeof value !== 'string') return undefined;
+  const normalized = value.trim();
+  if (!normalized || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(normalized)) return undefined;
+  const parsed = Number(normalized);
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
@@ -80,7 +84,9 @@ export async function getExternalInventory(db: StagingDatabase, query: Record<st
     ? 'snapshot.cutoff_date = ?'
     : `snapshot.cutoff_date = (SELECT MAX(candidate.cutoff_date) FROM (
         SELECT cutoff_date, warehouse_id FROM warehouse_goods_inventory_snapshots
+          WHERE status IN ('active', '有效', '启用')
         UNION ALL SELECT cutoff_date, warehouse_id FROM inventory_snapshots
+          WHERE status IN ('active', '有效', '启用')
       ) candidate WHERE candidate.warehouse_id = snapshot.warehouse_id)`;
   if (requestedDate) parameters.push(requestedDate);
   const goodsRows = await db.database.prepare(`SELECT snapshot.cutoff_date, snapshot.warehouse_id,
@@ -98,7 +104,9 @@ export async function getExternalInventory(db: StagingDatabase, query: Record<st
     ? 'snapshot.cutoff_date = ?'
     : `snapshot.cutoff_date = (SELECT MAX(candidate.cutoff_date) FROM (
         SELECT cutoff_date, warehouse_id FROM warehouse_goods_inventory_snapshots
+          WHERE status IN ('active', '有效', '启用')
         UNION ALL SELECT cutoff_date, warehouse_id FROM inventory_snapshots
+          WHERE status IN ('active', '有效', '启用')
       ) candidate WHERE candidate.warehouse_id = snapshot.warehouse_id)`;
   if (requestedDate) legacyParameters.push(requestedDate);
   const legacyRows = await db.database.prepare(`SELECT snapshot.cutoff_date, snapshot.warehouse_id,

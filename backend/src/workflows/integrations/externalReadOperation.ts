@@ -1,6 +1,6 @@
 import type { StagingDatabase } from '../../db/connection.js';
 
-/** The same registered operation is executed by both HTTP and MCP. */
+/** Shared read boundary. A path is a REST route or an internal mcp: operation key. */
 export type ExternalReadOperation = {
   path: string;
   scope?: string;

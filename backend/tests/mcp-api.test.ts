@@ -6,7 +6,7 @@ import { createApp } from '../src/app.js';
 import type { StagingDatabase } from '../src/db/connection.js';
 import { EXTERNAL_API_CONTRACT_VERSION, consumeIntegrationApiRateLimit } from '../src/workflows/integrations/apiKeys.js';
 import * as apiKeys from '../src/workflows/integrations/apiKeys.js';
-import { EXTERNAL_MCP_PATH, MCP_TOOL_NAMES } from '../src/workflows/integrations/mcpContract.js';
+import { EXTERNAL_MCP_PATH, MCP_CONTRACT_VERSION, MCP_TOOL_NAMES } from '../src/workflows/integrations/mcpContract.js';
 import { testDatabaseUrl } from './helpers/postgresTestDatabase.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
 import request from './helpers/request.js';
@@ -47,10 +47,13 @@ describe('MCP read API and existing scheduled HTTP clients', () => {
       protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'daily-report-check', version: '1' }
     }).expect(200);
     expect(initialized.body.result.serverInfo.name).toBe('cogentia');
+    expect(initialized.body.result.serverInfo.version).toBe(MCP_CONTRACT_VERSION);
+    expect(initialized.body.result.capabilities.tools.listChanged).toBeUndefined();
     expect(initialized.headers['mcp-session-id']).toBeUndefined();
     const tools = await rpc(app, key.secret, 'tools/list').expect(200);
     expect(tools.body.result.tools.map((tool: { name: string }) => tool.name).sort()).toEqual([
-      'cogentia_get_capabilities', 'cogentia_get_sales_metrics', 'cogentia_list_products'
+      'cogentia_get_capabilities', 'cogentia_get_outbound_filters', 'cogentia_get_outbound_lines',
+      'cogentia_get_outbound_summary', 'cogentia_get_sales_metrics', 'cogentia_list_products'
     ]);
     for (const tool of tools.body.result.tools) {
       expect(tool.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
@@ -171,6 +174,49 @@ describe('MCP read API and existing scheduled HTTP clients', () => {
     await db.database.prepare("UPDATE integration_api_access_logs SET request_query_json = 'legacy-invalid-json' WHERE api_key_id = ?").run(key.id);
     const keys = await request(app).get('/api/integration/api-keys').set('Authorization', `Bearer ${admin}`).expect(200);
     expect(keys.body.data.find((item: { id: string }) => item.id === key.id).connectionStatus).toBe('unverified');
-    expect(new Set(MCP_TOOL_NAMES).size).toBe(12);
+    expect(new Set(MCP_TOOL_NAMES).size).toBe(19);
+  });
+
+  it('publishes separate scoped MCP revisions without changing REST discovery or granting inventory access', async () => {
+    const { app, key, admin } = await setup(['sales.metrics.read']);
+    const before = (await call(app, key.secret, 'cogentia_get_capabilities').expect(200)).body.result.structuredContent;
+    const rest = await request(app).get('/api/external/v1/capabilities').set('X-API-Key', key.secret).expect(200);
+    expect(rest.body.data.mcp).toBeUndefined();
+    expect(before.meta.apiContract).toEqual(rest.body.meta.apiContract);
+    expect(before.meta.mcpContract).toMatchObject({ version: MCP_CONTRACT_VERSION, listChangedNotifications: false, refreshPolicy: 'before_each_report' });
+    expect(before.data.mcp.catalogFingerprint).toBe(before.meta.mcpContract.catalogFingerprint);
+    expect(before.data.mcp.reportingProfile.inventoryTools).toEqual([]);
+    expect(before.data.mcp.reportingProfile.outboundTools).toContain('cogentia_get_outbound_summary');
+    const denied = await call(app, key.secret, 'cogentia_list_inventory_warehouses').expect(200);
+    expect(denied.body.result.structuredContent.error.statusCode).toBe(403);
+    await request(app).patch(`/api/integration/api-keys/${key.id}/scopes`).set('Authorization', `Bearer ${admin}`)
+      .send({ scopes: ['sales.metrics.read', 'inventory.read'] }).expect(200);
+    const after = (await call(app, key.secret, 'cogentia_get_capabilities').expect(200)).body.result.structuredContent;
+    expect(after.meta.mcpContract.catalogFingerprint).not.toBe(before.meta.mcpContract.catalogFingerprint);
+    expect(after.data.mcp.reportingProfile.inventoryTools).toContain('cogentia_get_factory_inventory');
+    for (const name of ['cogentia_list_inventory_warehouses', 'cogentia_list_inventory_factories', 'cogentia_get_factory_inventory']) {
+      const result = await call(app, key.secret, name).expect(200);
+      expect(result.body.result.isError).not.toBe(true);
+      expect(result.body.result.structuredContent.meta.mcpContract).toEqual(after.meta.mcpContract);
+    }
+    const history = await call(app, key.secret, 'cogentia_get_inventory_snapshot_history', { dateFrom: '2026-09-01', dateTo: '2026-09-05' }).expect(200);
+    expect(history.body.result.isError).not.toBe(true);
+  });
+
+  it('invalidates related MCP reads when a factory or factory snapshot changes', async () => {
+    const { app, db, key } = await setup(['inventory.read']);
+    const initial = (await call(app, key.secret, 'cogentia_list_inventory_factories').expect(200)).body.result.structuredContent;
+    await db.database.prepare("INSERT INTO factories (id, name, status, data_json) VALUES ('F-MCP-REV', '本地测试工厂版本', '启用', '{}')").run();
+    const staleFactory = await call(app, key.secret, 'cogentia_list_inventory_factories', { dataRevision: initial.meta.dataRevision }).expect(200);
+    expect(staleFactory.body.result.structuredContent.error.code).toBe('EXTERNAL_DATA_REVISION_CHANGED');
+    await db.database.prepare("INSERT INTO products (product_id, product_code, product_name, status, data_json) VALUES ('P-MCP-REV', 'MCP-REV', '版本测试产品', '启用', '{}')").run();
+    const beforeSnapshot = (await call(app, key.secret, 'cogentia_get_factory_inventory', { factoryId: 'F-MCP-REV' }).expect(200)).body.result.structuredContent;
+    await db.database.prepare(`INSERT INTO factory_inventory_snapshots
+      (id, cutoff_date, factory_id, product_id, product_code, product_name, material_type, batch_no, status, data_json)
+      VALUES ('FS-MCP-REV', '2026-09-04', 'F-MCP-REV', 'P-MCP-REV', 'MCP-REV', '版本测试产品', '成品', 'TEST', 'active', '{"quantity":2}')`).run();
+    const staleSnapshot = await call(app, key.secret, 'cogentia_get_factory_inventory', { dataRevision: beforeSnapshot.meta.dataRevision }).expect(200);
+    expect(staleSnapshot.body.result.structuredContent.error.code).toBe('EXTERNAL_DATA_REVISION_CHANGED');
+    const current = await call(app, key.secret, 'cogentia_get_factory_inventory', { factoryId: 'F-MCP-REV' }).expect(200);
+    expect(current.body.result.structuredContent.data.rows).toEqual([expect.objectContaining({ quantity: 2, batchNo: 'TEST' })]);
   });
 });

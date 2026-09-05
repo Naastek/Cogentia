@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { contentAnalysisMetricCatalog, contentAnalysisReportProfiles } from '../src/workflows/contentAnalysis.js';
 import { externalApiCapabilities } from '../src/workflows/integrations/apiKeys.js';
 import { createMcpToolCatalog } from '../src/mcp/toolCatalog.js';
+import { MCP_OPERATION_PATHS, MCP_TOOL_NAMES } from '../src/workflows/integrations/mcpContract.js';
 
 const revision = `v1.${'a'.repeat(32)}`;
 
@@ -16,14 +17,10 @@ describe('MCP tool catalog', () => {
     const catalog = createMcpToolCatalog();
     const capabilityPaths = externalApiCapabilities().endpoints.map((endpoint) => endpoint.path).sort();
 
-    expect(catalog.map((definition) => definition.path).sort()).toEqual(capabilityPaths);
+    expect(catalog.filter((definition) => definition.path.startsWith('/api/')).map((definition) => definition.path).sort()).toEqual(capabilityPaths);
+    expect(catalog.filter((definition) => definition.path.startsWith('mcp:')).map((definition) => definition.path).sort()).toEqual(Object.values(MCP_OPERATION_PATHS).sort());
     expect(new Set(catalog.map((definition) => definition.name)).size).toBe(catalog.length);
-    expect(catalog.map((definition) => definition.name).sort()).toEqual([
-      'cogentia_get_capabilities', 'cogentia_get_content_analytics', 'cogentia_get_content_entities',
-      'cogentia_get_content_facts', 'cogentia_get_content_sources', 'cogentia_get_goods_sales',
-      'cogentia_get_inventory', 'cogentia_get_sales_metrics', 'cogentia_list_costs',
-      'cogentia_list_goods', 'cogentia_list_products', 'cogentia_list_users'
-    ]);
+    expect(catalog.map((definition) => definition.name).sort()).toEqual([...MCP_TOOL_NAMES].sort());
   });
 
   it('uses strict native MCP parameters and rejects invalid selectors', () => {
@@ -52,6 +49,20 @@ describe('MCP tool catalog', () => {
     if (unrelatedMetric) expect(tool('cogentia_get_content_analytics').inputSchema.safeParse({ reportType: profile.reportType, metricKey: unrelatedMetric.key }).success).toBe(false);
     expect(tool('cogentia_get_content_entities').inputSchema.safeParse({ q: '视频', contentId: 'video-1', page: 10_000, pageSize: 100, dataRevision: revision }).success).toBe(true);
     expect(tool('cogentia_get_content_entities').inputSchema.safeParse({ page: 10_001 }).success).toBe(false);
+  });
+
+  it('bounds new outbound and snapshot reads and rejects unsupported reporting features', () => {
+    const range = { dateFrom: '2026-09-01', dateTo: '2026-09-05' };
+    expect(tool('cogentia_get_outbound_summary').inputSchema.safeParse({ ...range, groupBy: 'platform', granularity: 'week', sortBy: 'importedAmountCents' }).success).toBe(true);
+    expect(tool('cogentia_get_outbound_summary').inputSchema.safeParse({ ...range, groupBy: 'personnel' }).success).toBe(false);
+    expect(tool('cogentia_get_outbound_summary').inputSchema.safeParse({ ...range, deductRefunds: true }).success).toBe(false);
+    expect(tool('cogentia_get_outbound_lines').inputSchema.safeParse({ ...range, pageSize: 101 }).success).toBe(false);
+    expect(tool('cogentia_get_outbound_filters').inputSchema.safeParse({ dimension: 'goods', q: '验收' }).success).toBe(true);
+    expect(tool('cogentia_get_inventory_snapshot_history').inputSchema.safeParse({ dateFrom: '2025-01-01', dateTo: '2026-09-05' }).success).toBe(false);
+    expect(tool('cogentia_get_factory_inventory').inputSchema.safeParse({ cutoffDate: '2026-02-30' }).success).toBe(false);
+    expect(tool('cogentia_get_factory_inventory').inputSchema.safeParse({ materialType: '在途' }).success).toBe(false);
+    expect(tool('cogentia_list_inventory_factories').scope).toBe('inventory.read');
+    expect(tool('cogentia_get_outbound_summary').scope).toBe('sales.metrics.read');
   });
 
   it('states pagination, null, and data-basis semantics in tool descriptions', () => {

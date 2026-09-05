@@ -117,4 +117,23 @@ describe('integration MCP access instructions', () => {
     expect(instructions).toContain('isError=true');
     expect(instructions).toContain('每日报告/定时任务客户端保持不变');
   });
+
+  it('documents the independent MCP catalog refresh and outbound-only inventory workflow', () => {
+    const instructions = buildIntegrationMcpAccessInstructions({ endpoint });
+
+    expect(instructions).toContain('每次报告、每个新会话和重新连接时');
+    expect(instructions).toContain('meta.mcpContract.version');
+    expect(instructions).toContain('catalogFingerprint');
+    expect(instructions).toContain('notifications/tools/list_changed');
+    expect(instructions).toContain('cogentia_get_outbound_summary');
+    expect(instructions).toContain('cogentia_get_inventory_snapshot_history');
+    expect(instructions).toContain('cogentia_get_inventory');
+    expect(instructions).toContain('不做正式销售、退款或对账合并');
+    expect(instructions).toContain('metricBasis 可能含正式销售和退款语义');
+    expect(instructions).toContain('completeness.amount.amountComplete');
+    expect(instructions).toContain('importedAmountCents 在不完整时为 null');
+    expect(instructions).toContain('groups.rows 与 groups.pagination 分页');
+    expect(instructions).toContain('跨日期不能相加');
+    expect(instructions).toContain('不需要');
+  });
 });

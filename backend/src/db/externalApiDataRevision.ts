@@ -13,6 +13,8 @@ export const externalApiRevisionTables = [
   'sales_units_optional',
   'sales_unit_components',
   'warehouses',
+  'factories',
+  'factory_inventory_snapshots',
   'warehouse_goods_inventory_snapshots',
   'inventory_snapshots',
   'warehouse_outbound_lines',

@@ -120,11 +120,14 @@ export function buildIntegrationMcpAccessInstructions(input: IntegrationMcpAcces
 - 服务不保存会话：仅对 MCP 请求使用 POST；GET 与 DELETE 返回 405，因此客户端不要创建、轮询或删除持久会话。
 
 【发现与调用】
-- 连接后通过 tools/list 发现当前密钥可用的工具，先调用 cogentia_get_capabilities；从结果 data 中读取 answerRules、contentCatalog 和数据口径，不能猜测未返回的工具、报表类型、指标或字段。
-- 读取 data.contractVersion 后，将 X-Cogentia-Contract-Version 请求头设为该版本，再调用一次 cogentia_get_capabilities 并完成业务查询；每次新会话或版本变化时重复。这是集成中心“已连接”的验证条件；未回传版本仍可读取，但状态保持“待验证”。
-- 只调用只读工具：cogentia_get_capabilities、cogentia_get_sales_metrics、cogentia_get_inventory、cogentia_get_goods_sales、cogentia_list_users、cogentia_list_products、cogentia_list_costs、cogentia_list_goods、cogentia_get_content_facts、cogentia_get_content_entities、cogentia_get_content_analytics、cogentia_get_content_sources。
+- 每次报告、每个新会话和重新连接时，先调用 tools/list，再调用 cogentia_get_capabilities；只使用该密钥实际列出的工具。从结果读取 data.mcp 的工作流和刷新规则、MCP 响应 meta.mcpContract.version 与 meta.mcpContract.catalogFingerprint，以及 REST 的 answerRules、contentCatalog 和数据口径，不能猜测未返回的工具、报表类型、指标或字段。
+- meta.mcpContract.version 与 catalogFingerprint 独立于 data.contractVersion；前者变更时重新 tools/list 和能力发现。X-Cogentia-Contract-Version 仍只回传 data.contractVersion，用于既有 REST 连接验证。服务不发 notifications/tools/list_changed；不要等待推送，缓存异常时刷新或重新连接。
+- 出库日报优先使用 cogentia_get_outbound_filters、cogentia_get_outbound_summary、cogentia_get_outbound_lines（sales.metrics.read）；库存使用 cogentia_get_inventory、cogentia_list_inventory_warehouses、cogentia_list_inventory_factories、cogentia_get_inventory_snapshot_history、cogentia_get_factory_inventory（inventory.read）。只有查找货品或产品身份时才需 goods.read 或 products.read；内容、用户、绩效和退款 scope 不需要。
+- 这条出库工作流只读已确认出库数量和已导入出库金额，不做正式销售、退款或对账合并。cogentia_get_goods_sales 保持兼容，但其 metricBasis 可能含正式销售和退款语义，不能用于出库日报。
+- 已有密钥的地址和认证方式不变；只有缺少新增 scope 时请管理员补授，不要重配密钥。服务不会自动优化、改写或替换已给出的参数语义。
 - 所有列表和分页结果从第一页开始；pagination.hasMore=true 时继续使用 nextPage，直到 hasMore=false。跨页或日期分段请求必须原样带入首个结果的 dataRevision；若版本不一致或冲突，重新从 cogentia_get_capabilities 开始并重新读取整组数据。
-- null 表示该字段在当前权限或数据口径下不可用，不能按 0、空值或推测值回答。按 answerRules 和 contentCatalog 解释金额、退款、覆盖范围、内容报表与敏感指标。
+- 出库筛选仅支持仓库、店铺、货品、平台和 q；汇总日期范围最多 366 天，可按货品/店铺/平台/仓库分组并查看日/周/月趋势，明细使用相同筛选范围。金额完整性只读取 completeness.amount.amountComplete、knownAmountCents、missingLineCount、conflictLineCount、unallocatedLineCount。summary 的 importedAmountCents 在不完整时为 null，不能改用 knownAmountCents；趋势项同理。只有 groups.rows 与 groups.pagination 分页，整份筛选汇总不分页。库存指定 cutoffDate 时只取精确日期；未指定时每个仓库/工厂取各自最新日期。库存历史是每日余额且只提供数量，跨日期不能相加；工厂数量保留单位并按 summary.quantityByUnit 汇总，不同或未知单位不能相加；库存单位与产品单位明确一致才估值，缺少单位或不一致时货值为 null。当前成本/价格估值不是历史货值。
+- null 表示该字段在当前权限或数据口径下不可用，不能按 0、空值或推测值回答。按 answerRules、data.mcp 和 contentCatalog 解释数据。
 
 【错误、权限与边界】
 - MCP 使用与现有 HTTP API 相同的后端 scope 与每个密钥的速率预算；同一把未撤销、未过期且已获所需只读 scope 的 API Key 可用于两者。既有 HTTP API URL 和每日报告/定时任务客户端保持不变。

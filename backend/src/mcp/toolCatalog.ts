@@ -11,6 +11,7 @@ import {
   USERS_READ_SCOPE
 } from '../workflows/integrations/apiKeys.js';
 import { contentAnalysisMetricCatalog, contentAnalysisReportProfiles } from '../workflows/contentAnalysis.js';
+import { MCP_OPERATION_PATHS } from '../workflows/integrations/mcpContract.js';
 
 export type McpToolDefinition = {
   name: string;
@@ -119,12 +120,44 @@ export function createMcpToolCatalog(): McpToolDefinition[] {
     { message: 'metricKey 不属于指定 reportType' }
   ).refine(hasValidDateRange, { message: 'dateFrom 不能晚于 dateTo' });
   const contentSourcesInput = z.object({ dataRevision: optionalRevision }).strict();
+  const identifier = z.string().trim().min(1).max(200);
+  const outboundSelectors = {
+    dateFrom: calendarDate, dateTo: calendarDate,
+    warehouseId: identifier.optional(), shopId: identifier.optional(),
+    goodsId: identifier.optional(), platform: identifier.optional()
+  };
+  const outboundFiltersInput = z.object({
+    dimension: z.enum(['warehouse', 'shop', 'goods', 'platform']).optional(),
+    q: search.optional(), ...optionalPagination
+  }).strict();
+  const outboundSummaryInput = z.object({
+    ...outboundSelectors,
+    granularity: z.enum(['day', 'week', 'month']).optional(),
+    groupBy: z.enum(['goods', 'shop', 'platform', 'warehouse']).optional(),
+    sortBy: z.enum(['quantity', 'importedAmountCents']).optional(),
+    sortDirection: z.enum(['asc', 'desc']).optional(), ...optionalPagination
+  }).strict().refine(hasValidDateRange, { message: 'dateFrom 不能晚于 dateTo' })
+    .refine(hasAtMost366Days, { message: '单次查询范围不能超过 366 天' });
+  const outboundLinesInput = z.object({ ...outboundSelectors, ...optionalPagination }).strict()
+    .refine(hasValidDateRange, { message: 'dateFrom 不能晚于 dateTo' })
+    .refine(hasAtMost366Days, { message: '单次查询范围不能超过 366 天' });
+  const inventoryHistoryInput = z.object({
+    dateFrom: calendarDate, dateTo: calendarDate,
+    warehouseId: identifier.optional(), goodsId: identifier.optional(),
+    q: search.optional(), ...optionalPagination
+  }).strict().refine(hasValidDateRange, { message: 'dateFrom 不能晚于 dateTo' })
+    .refine(hasAtMost366Days, { message: '单次查询范围不能超过 366 天' });
+  const factoryInventoryInput = z.object({
+    cutoffDate: calendarDate.optional(), factoryId: identifier.optional(), productId: identifier.optional(),
+    materialType: z.enum(['原料', '包材', '成品', '其他']).optional(),
+    q: search.optional(), ...optionalPagination
+  }).strict();
 
   return [
     {
       name: 'cogentia_get_capabilities',
       title: '读取 Cogentia 外部数据能力',
-      description: '读取当前外部数据契约、动态内容目录与访问范围。版本变化后需重新读取；dataRevision 用于同一版本的连续读取。',
+      description: '读取当前外部数据契约及 data.mcp 工具版本、授权工具目录、出库日报和库存查询流程。每次日报先刷新 tools/list 并调用本工具；版本变化后重新核对参数与口径。dataRevision 用于同一数据版本的连续读取。',
       path: EXTERNAL_API_DISCOVERY_PATH,
       inputSchema: capabilitiesInput
     },
@@ -139,7 +172,7 @@ export function createMcpToolCatalog(): McpToolDefinition[] {
     {
       name: 'cogentia_get_inventory',
       title: '读取库存与货值',
-      description: '读取仓库库存及成本/销售价货值，可按截止日、仓库、货品和文本筛选。货值为 null 且 status=not_configured 表示“没有配置”，不可按 0 处理；列表需翻至 hasMore=false。',
+      description: '读取仓库库存及当前成本/销售价货值。cutoffDate 是精确快照日，省略时取每仓最新快照；可按仓库、货品和文本筛选。货值按当前版本估算，不是历史快照日估值。null 且 status=not_configured 表示“没有配置”，不可按 0 处理；列表需翻至 hasMore=false。',
       path: '/api/external/v1/inventory',
       scope: INVENTORY_READ_SCOPE,
       inputSchema: inventoryInput
@@ -147,10 +180,45 @@ export function createMcpToolCatalog(): McpToolDefinition[] {
     {
       name: 'cogentia_get_goods_sales',
       title: '读取货品销售',
-      description: '按货品、平台、店铺、店铺类型或仓库汇总销量和销售金额；单次最多 366 天。金额为分，未配置金额为 null；按分页连续读取至 hasMore=false，返回的 metricBasis 说明正式或当前动态口径。',
+      description: '兼容既有正式销售/退款与当前动态销售的货品报表，metricBasis 说明口径。按出库金额做日报时使用 cogentia_get_outbound_summary。单次最多 366 天；金额为分，不可用为 null，分页读取至 hasMore=false。',
       path: '/api/external/v1/goods-sales',
       scope: GOODS_SALES_READ_SCOPE,
       inputSchema: goodsSalesInput
+    },
+    {
+      name: 'cogentia_get_outbound_filters', title: '查找出库查询维度',
+      description: '从已确认且当前有效的出库记录查找仓库、店铺、货品或平台标识。dimension 默认 warehouse，支持文本搜索和分页；先确认标识再查询销量，名称不是关联键。',
+      path: MCP_OPERATION_PATHS.outboundFilters, scope: SALES_METRICS_READ_SCOPE, inputSchema: outboundFiltersInput
+    },
+    {
+      name: 'cogentia_get_outbound_summary', title: '读取出库销量、金额与趋势',
+      description: '出库日报首选：按日期范围、仓库、店铺、货品、平台查询出库数量和导入金额，返回日/周/月趋势及货品/店铺/平台/仓库排名。仅当前有效已确认出库，不扣退款，不读取人员业绩。金额单位分；包裹金额去重，缺失、冲突或无法分摊时完整金额为 null，knownAmountCents 仅为已知部分。sourceCoverage 不等于来源全量；groups 分页不改变全范围 summary，不能重复累加 summary 或跨粒度累加。',
+      path: MCP_OPERATION_PATHS.outboundSummary, scope: SALES_METRICS_READ_SCOPE, inputSchema: outboundSummaryInput
+    },
+    {
+      name: 'cogentia_get_outbound_lines', title: '读取出库明细与金额完整性',
+      description: '按日期及出库维度分页读取安全明细，包含仓库、店铺、货品、数量与金额状态。金额缺失/冲突/包裹未分摊为 null；不可用零替代。用于解释汇总，包裹行金额不可盲目相加；不含订单号、运单号、收件信息、人员业绩或对账金额。',
+      path: MCP_OPERATION_PATHS.outboundLines, scope: SALES_METRICS_READ_SCOPE, inputSchema: outboundLinesInput
+    },
+    {
+      name: 'cogentia_list_inventory_warehouses', title: '列出库存仓库与快照覆盖',
+      description: '查找仓库稳定 ID、名称、状态及实际最新快照日期，包含尚无库存快照的仓库。no_snapshot 表示未提供库存，不能解释为零库存。支持文本搜索与分页。',
+      path: MCP_OPERATION_PATHS.inventoryWarehouses, scope: INVENTORY_READ_SCOPE, inputSchema: listInput
+    },
+    {
+      name: 'cogentia_list_inventory_factories', title: '列出工厂与快照覆盖',
+      description: '查找工厂稳定 ID、名称、状态及实际最新快照日期，包含无快照工厂。no_snapshot 不等于零库存。不返回联系人。支持文本搜索与分页。',
+      path: MCP_OPERATION_PATHS.inventoryFactories, scope: INVENTORY_READ_SCOPE, inputSchema: listInput
+    },
+    {
+      name: 'cogentia_get_inventory_snapshot_history', title: '读取仓库库存快照历史',
+      description: '按最多 366 天的日期范围读取实际存在的仓库/货品库存余额，支持仓库、货品与文本筛选。每仓每日优先货品快照，旧产品快照仅补位；不同日期余额不能相加作为总库存。未采集的日期不补零；只返回数量，不重建历史货值。分页读取至 hasMore=false。',
+      path: MCP_OPERATION_PATHS.inventoryHistory, scope: INVENTORY_READ_SCOPE, inputSchema: inventoryHistoryInput
+    },
+    {
+      name: 'cogentia_get_factory_inventory', title: '读取工厂批次库存与当前货值',
+      description: '读取工厂产品、物料类型、批次和库存数量及单位，可按工厂、产品、物料及文本筛选。cutoffDate 精确匹配快照日，省略时每工厂取最新快照。数量按 summary.quantityByUnit 分组，不同或未知单位不能相加。只有库存单位与产品单位明确一致时才估值；当前成本/售价货值不是历史估值，不可估值返回 null。不含在途库存。分页读取至 hasMore=false。',
+      path: MCP_OPERATION_PATHS.factoryInventory, scope: INVENTORY_READ_SCOPE, inputSchema: factoryInventoryInput
     },
     {
       name: 'cogentia_list_users',

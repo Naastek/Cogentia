@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { assertLocalMcpFixtureTarget, assertLocalMcpHealth } from '../scripts/seed-local-mcp-fixture.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { assertLocalMcpFixtureTarget, assertLocalMcpHealth, ensureOutboundWarehouse } from '../scripts/seed-local-mcp-fixture.js';
 
 const localTarget = {
   CONFIRM_LOCAL_MCP_FIXTURE: 'YES', COMPOSE_PROJECT_NAME: 'cogentia-local',
@@ -7,6 +7,45 @@ const localTarget = {
 };
 
 describe('MCP local acceptance fixture boundary', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const storedFixture = () => ({
+    version: 1 as const, generatedAt: '', apiBaseUrl: localTarget.API_BASE_URL,
+    accounts: {}, keys: {}, ids: { warehouseId: 'WH-AH-CZ' }
+  });
+
+  it('creates a dedicated warehouse instead of replacing snapshots in an existing ordinary warehouse', async () => {
+    const ordinary = [
+      { id: 'WH-AH-CZ', name: '安徽滁州润佳仓', status: '启用' },
+      { id: 'WH-OTHER', name: '润佳其他仓', status: '启用' }
+    ];
+    const dedicated = { id: 'WH-LOCAL-MCP-RUNJIA', code: 'LOCAL-MCP-RUNJIA', name: '本地验收 MCP 润佳仓', status: '启用' };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: ordinary })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: dedicated }), { status: 201 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const stored = storedFixture();
+    expect(await ensureOutboundWarehouse(localTarget.API_BASE_URL, 'local-test-token', stored)).toBe(dedicated.id);
+    expect(stored.ids.warehouseId).toBe(dedicated.id);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const creation = fetchMock.mock.calls[1][1] as RequestInit;
+    expect(creation.method).toBe('POST');
+    expect(JSON.parse(String(creation.body))).toMatchObject({ code: dedicated.code, name: dedicated.name });
+  });
+
+  it('reuses only its dedicated warehouse and refuses a conflicting fixture code without writing', async () => {
+    for (const name of ['本地验收 MCP 润佳仓', '普通仓库']) {
+      const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: [
+        { id: 'WH-LOCAL-MCP-RUNJIA', code: 'LOCAL-MCP-RUNJIA', name, status: '启用' }
+      ] })));
+      vi.stubGlobal('fetch', fetchMock);
+      const result = ensureOutboundWarehouse(localTarget.API_BASE_URL, 'local-test-token', storedFixture());
+      if (name === '普通仓库') await expect(result).rejects.toThrow(/Refusing/);
+      else await expect(result).resolves.toBe('WH-LOCAL-MCP-RUNJIA');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    }
+  });
+
   it('rejects unhealthy or non-development APIs even behind a loopback port forward', () => {
     expect(() => assertLocalMcpHealth(200, { data: { environment: 'development' } })).not.toThrow();
     for (const environment of ['production', 'staging', undefined]) {

@@ -23,6 +23,16 @@ const productSpecs = [
   { productCode: 'LOCAL-MCP-PRODUCT-001', productName: `${fixturePrefix} 产品一` },
   { productCode: 'LOCAL-MCP-PRODUCT-002', productName: `${fixturePrefix} 产品二` }
 ] as const;
+const goodsSpecs = [
+  { goodsCode: 'LOCAL-MCP-GOODS-001', goodsName: `${fixturePrefix} 货品一`, productCode: 'LOCAL-MCP-PRODUCT-001' },
+  { goodsCode: 'LOCAL-MCP-GOODS-002', goodsName: `${fixturePrefix} 货品二`, productCode: 'LOCAL-MCP-PRODUCT-002' }
+] as const;
+const inventoryDates = ['2026-09-01', '2026-09-04'] as const;
+const warehouseCode = 'LOCAL-MCP-RUNJIA';
+const warehouseName = `${fixturePrefix} 润佳仓`;
+const factoryCode = 'LOCAL-MCP-FACTORY';
+const factoryName = `${fixturePrefix} 工厂`;
+const mainReadScopes = ['products.read', 'sales.metrics.read', 'goods.read', 'inventory.read'];
 const salesMonth = '2026-09';
 
 type JsonRecord = Record<string, unknown>;
@@ -107,6 +117,11 @@ function rows(value: unknown): JsonRecord[] {
   const result: unknown[] = Array.isArray(data) ? data : Array.isArray(record(data).rows) ? record(data).rows as unknown[] : [];
   return result.filter((item): item is JsonRecord => Boolean(item) && typeof item === 'object' && !Array.isArray(item));
 }
+function rowList(value: unknown): JsonRecord[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is JsonRecord => Boolean(item) && typeof item === 'object' && !Array.isArray(item))
+    : [];
+}
 
 async function request(baseUrl: string, path: string, options: { method?: string; token?: string; apiKey?: string; contractVersion?: string; body?: unknown; allowError?: boolean } = {}) {
   const response = await fetch(`${baseUrl}${path}`, {
@@ -160,15 +175,33 @@ async function ensureProducts(baseUrl: string, token: string, stored: StoredFixt
   }
 }
 
-async function ensureOutboundWarehouse(baseUrl: string, token: string, stored: StoredFixture) {
+async function ensureGoods(baseUrl: string, token: string, stored: StoredFixture) {
+  const existing = rows((await request(baseUrl, '/api/goods', { token })).payload);
+  for (const goods of goodsSpecs) {
+    const found = existing.find((item) => item.goodsCode === goods.goodsCode);
+    const productId = stored.ids[goods.productCode];
+    if (!productId) throw new Error(`Product ${goods.productCode} must exist before its local fixture goods.`);
+    const created = found ?? unwrap((await request(baseUrl, '/api/goods', { method: 'POST', token, body: {
+      goodsCode: goods.goodsCode,
+      goodsName: goods.goodsName,
+      goodsComponents: [{ legacyProductId: productId, quantity: 1 }]
+    } })).payload);
+    const id = String(created.goodsId ?? created.salesUnitId ?? created.id ?? '');
+    if (!id) throw new Error(`Goods ${goods.goodsCode} did not return goodsId.`);
+    stored.ids[goods.goodsCode] = id;
+  }
+}
+
+export async function ensureOutboundWarehouse(baseUrl: string, token: string, stored: StoredFixture) {
   const warehouses = rows((await request(baseUrl, '/api/inventory/warehouses', { token })).payload);
-  const usable = warehouses.find((item) => {
-    const name = String(item.name ?? '');
-    const status = String(item.status ?? '');
-    return ['启用', 'active'].includes(status) && (name.includes('润佳') || name.includes('滁州'));
-  });
+  // Snapshot confirmation replaces the entire warehouse/date, so never borrow
+  // a foundation or operator-created warehouse for acceptance data.
+  const usable = warehouses.find((item) => item.code === warehouseCode || item.id === `WH-${warehouseCode}`);
+  if (usable && (usable.name !== warehouseName || !['启用', 'active'].includes(String(usable.status)))) {
+    throw new Error('Refusing to reuse a warehouse with an ambiguous local MCP fixture identity.');
+  }
   const warehouse = usable ?? unwrap((await request(baseUrl, '/api/inventory/warehouses', { method: 'POST', token, body: {
-    code: 'LOCAL-MCP-RUNJIA', name: '安徽滁州润佳仓', status: '启用', region: '安徽滁州', type: '履约仓库'
+    code: warehouseCode, name: warehouseName, status: '启用', region: '本地验收', type: '履约仓库'
   } })).payload);
   const id = String(warehouse.id ?? warehouse.warehouseId ?? '');
   if (!id) throw new Error('Local MCP warehouse did not return an id.');
@@ -176,7 +209,37 @@ async function ensureOutboundWarehouse(baseUrl: string, token: string, stored: S
   return id;
 }
 
-async function ensureSalesRows(baseUrl: string, token: string, warehouseId: string) {
+const inventoryTemplateFields = { goodsCode: '货品编号', goodsName: '货品名称', quantity: '库存数量' };
+const outboundTemplateFields = {
+  systemOrderNo: '系统单号', sourceDocumentNo: '出库单编号', sourceSubOrderNo: '子单号', shopName: '店铺',
+  skuCode: '货品编号', productName: '货品名称', quantity: '数量', orderNo: '订单号', expressNo: '包裹号',
+  paidAt: '付款时间', shippedAt: '发货时间', salesAmount: '订单支付金额', shippingAddress: '收货地区'
+};
+
+async function ensureWarehouseTemplates(baseUrl: string, token: string, warehouseId: string) {
+  const templates: Record<string, JsonRecord> = {};
+  for (const kind of ['outbound', 'inventory'] as const) {
+    let binding = unwrap((await request(baseUrl, `/api/inventory/warehouses/${encodeURIComponent(warehouseId)}/import-template-bindings/${kind}`, { token })).payload);
+    if (!binding.templateId) {
+      const fields = kind === 'outbound' ? outboundTemplateFields : inventoryTemplateFields;
+      binding = unwrap((await request(baseUrl, `/api/inventory/warehouses/${encodeURIComponent(warehouseId)}/import-templates/${kind}/current`, {
+        method: 'PUT', token, body: {
+          expectedBindingVersion: 0, name: `${fixturePrefix} ${kind} 模板`,
+          sourceFilename: `local-mcp-${kind}-template.xlsx`, sheetName: fixturePrefix, headerRow: 1,
+          columns: Object.values(fields), fields, ...(kind === 'outbound' ? { amountGranularity: 'package' } : {})
+        }
+      })).payload);
+    }
+    const template = record(binding.template);
+    templates[kind] = {
+      templateId: binding.templateId, templateVersion: template.version, templateBindingVersion: binding.bindingVersion,
+      sourceColumns: template.columns, fields: template.fields, override: false
+    };
+  }
+  return templates;
+}
+
+async function ensureSalesRows(baseUrl: string, token: string, warehouseId: string, importTemplate: JsonRecord) {
   const shopName = `${fixturePrefix} 店铺`;
   const shops = rows((await request(baseUrl, '/api/platform-shops', { token })).payload);
   if (!shops.some((shop) => shop.shop === shopName)) {
@@ -201,13 +264,76 @@ async function ensureSalesRows(baseUrl: string, token: string, warehouseId: stri
   }));
   const preview = unwrap((await request(baseUrl, '/api/outbound-import/preview', { method: 'POST', token, body: {
     sourceFilename: '润佳-local-mcp-acceptance.json', sourceType: 'manual_order', warehouseId, settlementMonth: salesMonth, writeMode: 'incremental', rows: rowsToImport,
-    mappingSnapshot: { sheetName: fixturePrefix, headerRow: 1, amountGranularity: 'package', fields: {
-      systemOrderNo: '系统单号', sourceDocumentNo: '出库单编号', sourceSubOrderNo: '子单号', shopName: '店铺', skuCode: '货品编号', productName: '货品名称', quantity: '数量', orderNo: '订单号', expressNo: '包裹号', paidAt: '付款时间', shippedAt: '发货时间', salesAmount: '订单支付金额', shippingAddress: '收货地区'
-    } }
+    mappingSnapshot: { ...importTemplate, sheetName: fixturePrefix, headerRow: 1, amountGranularity: 'package' }
   } })).payload);
   const batchId = String(preview.batchId ?? '');
   if (!batchId) throw new Error('Outbound fixture preview did not return batchId.');
   await request(baseUrl, '/api/outbound-import/confirm', { method: 'POST', token, body: { batchId, confirmedPendingGoodsCodes: Array.isArray(preview.autoCreatableSkuCodes) ? preview.autoCreatableSkuCodes : [] } });
+}
+
+async function ensureGoodsSnapshots(baseUrl: string, token: string, warehouseId: string, stored: StoredFixture, importTemplate: JsonRecord) {
+  const quantities = [[7, 4], [9, 5]] as const;
+  for (const [dateIndex, cutoffDate] of inventoryDates.entries()) {
+    const preview = unwrap((await request(baseUrl, '/api/inventory/goods-snapshots/preview', { method: 'POST', token, body: {
+      cutoffDate,
+      warehouseId,
+      importTemplate,
+      rows: goodsSpecs.map((goods, goodsIndex) => ({
+        goodsId: stored.ids[goods.goodsCode], goodsCode: goods.goodsCode, goodsName: goods.goodsName, quantity: quantities[dateIndex][goodsIndex]
+      }))
+    } })).payload);
+    const previewRows = Array.isArray(preview.rows) ? preview.rows : [];
+    if (previewRows.length !== goodsSpecs.length) throw new Error(`Goods inventory preview for ${cutoffDate} omitted local fixture goods.`);
+    const confirmed = rows((await request(baseUrl, '/api/inventory/goods-snapshots/confirm', { method: 'POST', token, body: {
+      cutoffDate, warehouseId, importTemplate, rows: previewRows
+    } })).payload);
+    for (const goods of goodsSpecs) {
+      const row = confirmed.find((item) => item.goodsId === stored.ids[goods.goodsCode]);
+      const id = String(row?.id ?? '');
+      if (!id) throw new Error(`Goods inventory confirmation for ${cutoffDate} omitted ${goods.goodsCode}.`);
+      stored.ids[`goodsSnapshot:${cutoffDate}:${goods.goodsCode}`] = id;
+    }
+  }
+}
+
+async function ensureFactory(baseUrl: string, token: string, stored: StoredFixture) {
+  const factories = rows((await request(baseUrl, '/api/inventory/factories', { token })).payload);
+  const found = factories.find((item) => item.id === factoryCode || item.code === factoryCode || item.name === factoryName);
+  const created = found ?? unwrap((await request(baseUrl, '/api/inventory/factories', { method: 'POST', token, body: {
+    code: factoryCode, name: factoryName, status: '启用', region: '本地验收', materialScope: '原料、包材'
+  } })).payload);
+  const id = String(created.id ?? '');
+  if (!id) throw new Error('Local MCP factory did not return an id.');
+  stored.ids.factoryId = id;
+  return id;
+}
+
+async function ensureFactorySnapshots(baseUrl: string, token: string, factoryId: string, stored: StoredFixture) {
+  const quantities = [[11, 3], [13, 5]] as const;
+  for (const [dateIndex, cutoffDate] of inventoryDates.entries()) {
+    const preview = unwrap((await request(baseUrl, '/api/inventory/factory-snapshots/preview', { method: 'POST', token, body: {
+      cutoffDate,
+      rows: goodsSpecs.map((goods, goodsIndex) => ({
+        factoryId,
+        productId: stored.ids[goods.productCode],
+        productName: productSpecs.find((product) => product.productCode === goods.productCode)?.productName,
+        materialType: goodsIndex === 0 ? '原料' : '包材',
+        quantity: quantities[dateIndex][goodsIndex],
+        unit: goodsIndex === 0 ? 'kg' : '箱',
+        batchNo: `LOCAL-MCP-${cutoffDate.replaceAll('-', '')}-${goodsIndex + 1}`
+      }))
+    } })).payload);
+    const previewRows = Array.isArray(preview.rows) ? preview.rows : [];
+    if (previewRows.length !== goodsSpecs.length) throw new Error(`Factory inventory preview for ${cutoffDate} omitted local fixture batches.`);
+    const confirmed = rows((await request(baseUrl, '/api/inventory/factory-snapshots/confirm', { method: 'POST', token, body: { cutoffDate, rows: previewRows } })).payload);
+    for (let goodsIndex = 0; goodsIndex < goodsSpecs.length; goodsIndex += 1) {
+      const batchNo = `LOCAL-MCP-${cutoffDate.replaceAll('-', '')}-${goodsIndex + 1}`;
+      const row = confirmed.find((item) => item.factoryId === factoryId && item.batchNo === batchNo);
+      const id = String(row?.id ?? '');
+      if (!id) throw new Error(`Factory inventory confirmation for ${batchNo} omitted its fixture snapshot.`);
+      stored.ids[`factorySnapshot:${cutoffDate}:${batchNo}`] = id;
+    }
+  }
 }
 
 async function ensureKey(baseUrl: string, token: string, stored: StoredFixture, kind: 'main' | 'restricted', name: string, scopes: string[]) {
@@ -215,7 +341,7 @@ async function ensureKey(baseUrl: string, token: string, stored: StoredFixture, 
   if (existing) {
     const prior = stored.keys[kind];
     if (!prior || prior.id !== existing.id) throw new Error(`API key ${name} already exists, but its secret is absent from the selected output file.`);
-    return prior;
+    return { ...prior, scopes: Array.isArray(existing.scopes) ? existing.scopes.map((scope) => String(scope)) : prior.scopes };
   }
   const created = unwrap((await request(baseUrl, '/api/integration/api-keys', { method: 'POST', token, body: { name, purpose: 'external_api', expiresInDays: 30, scopes } })).payload);
   const secret = String(created.secret ?? '');
@@ -224,6 +350,22 @@ async function ensureKey(baseUrl: string, token: string, stored: StoredFixture, 
   const key = { id, secret, scopes };
   stored.keys[kind] = key;
   return key;
+}
+
+async function ensureKeyScopes(baseUrl: string, token: string, stored: StoredFixture, key: StoredKey, scopes: readonly string[]) {
+  const required = Array.from(new Set([...key.scopes, ...scopes]));
+  if (required.every((scope) => key.scopes.includes(scope))) {
+    stored.keys.main = key;
+    return key;
+  }
+  const updated = unwrap((await request(baseUrl, `/api/integration/api-keys/${encodeURIComponent(key.id)}/scopes`, {
+    method: 'PATCH', token, body: { scopes: required }
+  })).payload);
+  const nextScopes = Array.isArray(updated.scopes) ? updated.scopes.map((scope) => String(scope)) : [];
+  if (!required.every((scope) => nextScopes.includes(scope))) throw new Error('Main API key scope update did not retain all requested read scopes.');
+  const next = { ...key, scopes: nextScopes };
+  stored.keys.main = next;
+  return next;
 }
 
 function structured(result: Record<string, unknown>) {
@@ -243,7 +385,7 @@ async function connectMcp(baseUrl: string, secret: string, contractVersion?: str
   return { client, transport };
 }
 
-async function verifyMcp(baseUrl: string, main: StoredKey, restricted: StoredKey, expectedProductId: string) {
+async function verifyMcp(baseUrl: string, main: StoredKey, restricted: StoredKey, expectedProductId: string, fixtureIds: Record<string, string>) {
   const first = await connectMcp(baseUrl, main.secret);
   let contractVersion: string;
   try {
@@ -258,7 +400,12 @@ async function verifyMcp(baseUrl: string, main: StoredKey, restricted: StoredKey
   const mainClient = await connectMcp(baseUrl, main.secret, contractVersion);
   try {
     const toolNames = (await mainClient.client.listTools()).tools.map((tool) => tool.name);
-    for (const required of ['cogentia_get_capabilities', 'cogentia_list_products', 'cogentia_get_sales_metrics']) {
+    for (const required of [
+      'cogentia_get_capabilities', 'cogentia_list_products', 'cogentia_get_sales_metrics', 'cogentia_get_inventory',
+      'cogentia_get_outbound_filters', 'cogentia_get_outbound_summary', 'cogentia_get_outbound_lines',
+      'cogentia_list_inventory_warehouses', 'cogentia_list_inventory_factories',
+      'cogentia_get_inventory_snapshot_history', 'cogentia_get_factory_inventory'
+    ]) {
       if (!toolNames.includes(required)) throw new Error(`MCP tools/list omitted ${required}.`);
     }
     const repeat = structured(await mainClient.client.callTool({ name: 'cogentia_get_capabilities', arguments: {} }));
@@ -275,8 +422,84 @@ async function verifyMcp(baseUrl: string, main: StoredKey, restricted: StoredKey
     const restMetrics = await request(baseUrl, `/api/external/v1/sales-metrics?dateFrom=${salesMonth}-01&dateTo=${salesMonth}-30&granularity=month`, { apiKey: main.secret, contractVersion });
     if (JSON.stringify(mcpMetrics.data) !== JSON.stringify(record(restMetrics.payload).data)) throw new Error('MCP and REST sales metrics payloads differ.');
     const salesSummary = record(record(restMetrics.payload).data).summary;
-    if (Number(record(salesSummary).outboundQuantity) <= 0 || Number(record(salesSummary).salesAmountCents) <= 0) {
-      throw new Error('Synthetic sales fixture did not produce positive quantity and amount metrics.');
+    if (Number(record(salesSummary).outboundQuantity) !== 3 || Number(record(salesSummary).salesAmountCents) !== 30_600) {
+      throw new Error('Synthetic sales fixture did not produce the expected September quantity=3 and amount=30600 cents.');
+    }
+    const dailyArguments = { dateFrom: `${salesMonth}-01`, dateTo: `${salesMonth}-30`, granularity: 'day' as const };
+    const mcpDailyMetrics = structured(await mainClient.client.callTool({ name: 'cogentia_get_sales_metrics', arguments: dailyArguments }));
+    const restDailyMetrics = await request(baseUrl, `/api/external/v1/sales-metrics?dateFrom=${salesMonth}-01&dateTo=${salesMonth}-30&granularity=day`, { apiKey: main.secret, contractVersion });
+    if (JSON.stringify(mcpDailyMetrics.data) !== JSON.stringify(record(restDailyMetrics.payload).data)) throw new Error('MCP and REST daily sales metrics payloads differ.');
+
+    const outboundFilters = structured(await mainClient.client.callTool({ name: 'cogentia_get_outbound_filters', arguments: { dimension: 'warehouse' } }));
+    const outboundWarehouseRows = rowList(record(outboundFilters.data).rows);
+    if (!outboundWarehouseRows.some((row) => row.id === fixtureIds.warehouseId)) throw new Error('Outbound warehouse directory omitted the fixture warehouse.');
+    for (const groupBy of ['goods', 'shop', 'platform', 'warehouse'] as const) {
+      const outboundSummary = structured(await mainClient.client.callTool({ name: 'cogentia_get_outbound_summary', arguments: {
+        dateFrom: `${salesMonth}-01`, dateTo: `${salesMonth}-30`, granularity: 'month', groupBy, page: 1, pageSize: 100
+      } }));
+      const data = record(outboundSummary.data);
+      const summary = record(data.summary);
+      if (Number(summary.quantity) !== 3 || Number(summary.importedAmountCents) !== 30_600 || Number(summary.knownAmountCents) !== 30_600) {
+        throw new Error(`Outbound ${groupBy} summary did not retain the exact synthetic aggregate.`);
+      }
+      const groups = rowList(record(data.groups).rows);
+      const groupQuantity = groups.reduce((total, group) => total + Number(group.quantity ?? 0), 0);
+      const groupAmount = groups.reduce((total, group) => total + Number(group.importedAmountCents ?? 0), 0);
+      if (groupQuantity !== 3 || groupAmount !== 30_600) throw new Error(`Outbound ${groupBy} groups did not retain the exact synthetic aggregate.`);
+    }
+    const outboundLines = structured(await mainClient.client.callTool({ name: 'cogentia_get_outbound_lines', arguments: {
+      dateFrom: `${salesMonth}-01`, dateTo: `${salesMonth}-30`, page: 1, pageSize: 100
+    } }));
+    const lineRows = rowList(record(outboundLines.data).rows);
+    if (lineRows.length < 2 || lineRows.filter((row) => String(record(row.warehouse).id) === fixtureIds.warehouseId).reduce((total, row) => total + Number(row.quantity ?? 0), 0) !== 3) {
+      throw new Error('Outbound lines did not include the exact synthetic warehouse quantity.');
+    }
+    if (/shippingAddress|北京市朝阳区本地验收虚构地址|expressNo/i.test(JSON.stringify({ outboundFilters, outboundLines }))) {
+      throw new Error('Outbound directory or lines exposed fixture PII fields.');
+    }
+
+    const exactInventoryArguments = { cutoffDate: '2026-09-04', warehouseId: fixtureIds.warehouseId, page: 1, pageSize: 100 };
+    const mcpInventory = structured(await mainClient.client.callTool({ name: 'cogentia_get_inventory', arguments: exactInventoryArguments }));
+    const restInventory = await request(baseUrl, `/api/external/v1/inventory?cutoffDate=2026-09-04&warehouseId=${encodeURIComponent(fixtureIds.warehouseId)}&page=1&pageSize=100`, { apiKey: main.secret, contractVersion });
+    if (JSON.stringify(mcpInventory.data) !== JSON.stringify(record(restInventory.payload).data)) throw new Error('MCP and REST exact warehouse inventory payloads differ.');
+    const inventoryRows = rowList(record(mcpInventory.data).rows);
+    for (const goods of goodsSpecs) {
+      const row = inventoryRows.find((item) => record(item.item).id === fixtureIds[goods.goodsCode]);
+      if (!row || record(row.costValue).amountCents !== null || record(row.salesPriceValue).amountCents !== null || record(row.costValue).status !== 'not_configured' || record(row.salesPriceValue).status !== 'not_configured') {
+        throw new Error(`Exact warehouse inventory did not retain missing valuations for ${goods.goodsCode}.`);
+      }
+    }
+    const warehouses = structured(await mainClient.client.callTool({ name: 'cogentia_list_inventory_warehouses', arguments: { page: 1, pageSize: 100 } }));
+    const warehouseRows = rowList(record(warehouses.data).rows);
+    const fixtureWarehouse = warehouseRows.find((row) => record(row.warehouse).id === fixtureIds.warehouseId);
+    if (!fixtureWarehouse || String(record(fixtureWarehouse.snapshotCoverage).authoritativeLatestDate ?? '') !== '2026-09-04') throw new Error('Inventory warehouse directory omitted the latest fixture snapshot date.');
+    const history = structured(await mainClient.client.callTool({ name: 'cogentia_get_inventory_snapshot_history', arguments: {
+      dateFrom: '2026-09-01', dateTo: '2026-09-04', warehouseId: fixtureIds.warehouseId, page: 1, pageSize: 100
+    } }));
+    const historyRows = rowList(record(history.data).rows);
+    for (const [date, quantities] of [['2026-09-01', [7, 4]], ['2026-09-04', [9, 5]] as const] as const) {
+      for (const [index, goods] of goodsSpecs.entries()) {
+        if (!historyRows.some((row) => row.cutoffDate === date && record(row.item).id === fixtureIds[goods.goodsCode] && Number(row.quantity) === quantities[index] && row.valuationBasis === 'not_evaluated_for_history')) {
+          throw new Error(`Inventory history omitted the exact ${date} ${goods.goodsCode} fixture quantity.`);
+        }
+      }
+    }
+    const factories = structured(await mainClient.client.callTool({ name: 'cogentia_list_inventory_factories', arguments: { q: fixturePrefix, page: 1, pageSize: 100 } }));
+    const factoryRows = rowList(record(factories.data).rows);
+    const fixtureFactory = factoryRows.find((row) => record(row.factory).id === fixtureIds.factoryId);
+    if (!fixtureFactory || String(record(fixtureFactory.snapshotCoverage).latestDate ?? '') !== '2026-09-04') throw new Error('Inventory factory directory omitted the latest fixture snapshot date.');
+    for (const [cutoffDate, quantities] of [['2026-09-01', [11, 3]], ['2026-09-04', [13, 5]] as const] as const) {
+      const factoryInventory = structured(await mainClient.client.callTool({ name: 'cogentia_get_factory_inventory', arguments: { cutoffDate, factoryId: fixtureIds.factoryId, page: 1, pageSize: 100 } }));
+      const factoryRowsForDate = rowList(record(factoryInventory.data).rows);
+      if (factoryRowsForDate.length !== 2 || goodsSpecs.some((goods, index) => !factoryRowsForDate.some((row) =>
+        record(row.item).id === fixtureIds[goods.productCode]
+          && row.quantity === quantities[index] && row.unit === (index === 0 ? 'kg' : '箱')
+      )) || record(record(factoryInventory.data).summary).totalQuantity !== null) {
+        throw new Error(`Factory inventory did not retain exact ${cutoffDate} batch quantities.`);
+      }
+      if (factoryRowsForDate.some((row) => record(row.costValue).amountCents !== null || record(row.salesPriceValue).amountCents !== null || record(row.costValue).status !== 'not_configured' || record(row.salesPriceValue).status !== 'not_configured')) {
+        throw new Error(`Factory inventory did not retain missing valuations for ${cutoffDate}.`);
+      }
     }
     const invalid = await mainClient.client.callTool({ name: 'cogentia_get_sales_metrics', arguments: { dateFrom: 'not-a-date' } });
     if (invalid.isError !== true) throw new Error('MCP invalid argument did not return isError.');
@@ -290,7 +513,13 @@ async function verifyMcp(baseUrl: string, main: StoredKey, restricted: StoredKey
   const restrictedClient = await connectMcp(baseUrl, restricted.secret, contractVersion);
   try {
     const tools = (await restrictedClient.client.listTools()).tools.map((tool) => tool.name);
-    if (!tools.includes('cogentia_get_content_sources') || tools.includes('cogentia_list_products') || tools.includes('cogentia_get_sales_metrics')) {
+    const forbiddenReadTools = [
+      'cogentia_list_products', 'cogentia_get_sales_metrics', 'cogentia_get_inventory',
+      'cogentia_get_outbound_filters', 'cogentia_get_outbound_summary', 'cogentia_get_outbound_lines',
+      'cogentia_list_inventory_warehouses', 'cogentia_list_inventory_factories',
+      'cogentia_get_inventory_snapshot_history', 'cogentia_get_factory_inventory'
+    ];
+    if (!tools.includes('cogentia_get_content_sources') || forbiddenReadTools.some((tool) => tools.includes(tool))) {
       throw new Error('Restricted content API key exposed an unexpected MCP tool set.');
     }
   } finally {
@@ -316,9 +545,15 @@ async function main() {
     await writeStored(path, stored); // persist an initial secret before network work
     const token = await loginReady(baseUrl, admin);
     await ensureProducts(baseUrl, token, stored);
+    await ensureGoods(baseUrl, token, stored);
     const warehouseId = await ensureOutboundWarehouse(baseUrl, token, stored);
-    await ensureSalesRows(baseUrl, token, warehouseId);
-    const mainKey = await ensureKey(baseUrl, token, stored, 'main', mainKeyName, ['products.read', 'sales.metrics.read']);
+    const templates = await ensureWarehouseTemplates(baseUrl, token, warehouseId);
+    await ensureSalesRows(baseUrl, token, warehouseId, templates.outbound!);
+    await ensureGoodsSnapshots(baseUrl, token, warehouseId, stored, templates.inventory!);
+    const factoryId = await ensureFactory(baseUrl, token, stored);
+    await ensureFactorySnapshots(baseUrl, token, factoryId, stored);
+    const createdMainKey = await ensureKey(baseUrl, token, stored, 'main', mainKeyName, [...mainReadScopes]);
+    const mainKey = await ensureKeyScopes(baseUrl, token, stored, createdMainKey, mainReadScopes);
     await writeStored(path, stored); // API secrets are intentionally handed off only in mode 0600
     const restrictedKey = await ensureKey(baseUrl, token, stored, 'restricted', restrictedKeyName, ['content.read']);
     await writeStored(path, stored); // persist this one-time secret before any later verification
@@ -326,7 +561,7 @@ async function main() {
     await writeStored(path, stored);
     const health = await request(baseUrl, '/health');
     if (health.status !== 200) throw new Error('API health check did not return 200.');
-    const contractVersion = await verifyMcp(baseUrl, mainKey, restrictedKey, stored.ids['LOCAL-MCP-PRODUCT-001']);
+    const contractVersion = await verifyMcp(baseUrl, mainKey, restrictedKey, stored.ids['LOCAL-MCP-PRODUCT-001'], stored.ids);
     console.info(`${fixturePrefix} 验收完成：health=200，MCP/REST products 与 sales-metrics 一致，contract=${contractVersion}。`);
     console.info(`示例产品：${productSpecs.map((product) => `${product.productCode}=${stored.ids[product.productCode]}`).join('；')}。密钥 ID：${mainKey.id}、${restrictedKey.id}。凭据文件已写入 0600 路径。`);
   } finally {
