@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AppShell, Button, Checkbox, ConfirmDialog, DataTable, DatePicker, DetailDrawer, ErrorState, FeedbackNotice, FormField, Input, LoadingState, PageHeader, PromptDialog, Select, StatusBadge, Textarea } from '@ds';
+import { AppShell, Button, Checkbox, ConfirmDialog, DataTable, DatePicker, DetailDrawer, ErrorState, FeedbackNotice, FormField, Input, LoadingState, MoneyText, PageHeader, PromptDialog, Select, StatusBadge, Textarea } from '@ds';
 import type { Column } from '@ds';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
 import { getApiErrorMessage } from '../../api/errorGuidance';
@@ -36,7 +36,7 @@ const statusLabels = {
 } as const;
 
 function money(cents?: number) {
-  return typeof cents === 'number' ? `¥${(cents / 100).toFixed(2)}` : '金额已隐藏';
+  return typeof cents === 'number' ? <MoneyText value={cents / 100} /> : '金额已隐藏';
 }
 
 function decimalToCents(value: string) {
@@ -357,8 +357,8 @@ export function RefundWorkbenchPage({ route, futureWriteApis = false }: { route?
         </section>
 
         {error ? <ErrorState description={error} onRetry={() => void load(filters)} title="退款工作台暂时不可用" /> : null}
-        {loading ? <LoadingState label="正在加载退款订单" skeleton={{ rows: 8, variant: 'table' }} /> : <DataTable columns={orderColumns} density="compact" emptyState={{ title: '当前筛选范围内没有已入账订单。', description: '调整筛选条件，或先在销售数据导入中心入账订单后再处理退款。' }} preferenceKey="sales-ops.refund-workbench.orders" rowKey="id" rows={pageRows} />}
-        {meta.total > meta.pageSize ? <nav aria-label="退款订单分页" className="refund-workbench-page__pagination"><Button disabled={meta.page <= 1} onClick={() => setFilters((current) => ({ ...current, page: Math.max(1, meta.page - 1) }))} variant="secondary">上一页</Button><span>第 {meta.page} 页</span><Button disabled={meta.page * meta.pageSize >= meta.total} onClick={() => setFilters((current) => ({ ...current, page: meta.page + 1 }))} variant="secondary">下一页</Button></nav> : null}
+        {loading ? <LoadingState label="正在加载退款订单" skeleton={{ rows: 8, variant: 'table' }} /> : <DataTable columns={orderColumns} density="compact" emptyState={{ title: '当前筛选范围内没有已入账订单。', description: '调整筛选条件，或先在销售数据导入中心入账订单后再处理退款。' }} manualFiltering="all" preferenceKey="sales-ops.refund-workbench.orders" rowKey="id" rows={pageRows} />}
+        {meta.total > meta.pageSize ? <nav aria-label="退款订单分页" className="refund-workbench-page__pagination" data-floating-action-avoidance><Button disabled={meta.page <= 1} onClick={() => setFilters((current) => ({ ...current, page: Math.max(1, meta.page - 1) }))} variant="secondary">上一页</Button><span>第 {meta.page} 页</span><Button disabled={meta.page * meta.pageSize >= meta.total} onClick={() => setFilters((current) => ({ ...current, page: meta.page + 1 }))} variant="secondary">下一页</Button></nav> : null}
 
         <DetailDrawer
           layout="workspace"

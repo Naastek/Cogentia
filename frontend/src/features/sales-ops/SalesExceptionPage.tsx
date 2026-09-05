@@ -17,6 +17,17 @@ import './SalesExceptionPage.css';
 
 const emptySummary = { total: 0, blocking: 0, warning: 0 };
 const emptyFilterOptions: SalesExceptionFilterOptions = { states: [], platforms: [], shops: [], salesUnits: [], warehouses: [] };
+const workspaceStates = new Set(['waiting_platform', 'waiting_outbound', 'amount_attribution_pending', 'price_missing', 'identity_conflict']);
+
+function workspaceFiltersFromUrl(): Pick<SalesExceptionFilters, 'state' | 'month'> {
+  const params = new URLSearchParams(window.location.search);
+  const state = params.get('state') ?? '';
+  const month = params.get('month') ?? '';
+  return {
+    ...(workspaceStates.has(state) ? { state } : {}),
+    ...(/^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? { month } : {})
+  };
+}
 
 function navigateTo(href: string) {
   window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href } }));
@@ -31,12 +42,13 @@ function sourceLabel(item: SalesExceptionItem) {
 }
 
 export function SalesExceptionPage({ route, futureWriteApis = false }: { route?: RouteDefinition; futureWriteApis?: boolean }) {
+  const initialWorkspaceFilters = useMemo(() => workspaceFiltersFromUrl(), []);
   const canRecalculate = usePermission('salesData.import');
   const [rows, setRows] = useState<SalesExceptionItem[]>([]);
   const [summary, setSummary] = useState(emptySummary);
   const [meta, setMeta] = useState({ total: 0, page: 1, pageSize: 20 });
-  const [filters, setFilters] = useState<SalesExceptionFilters>({ page: 1, pageSize: 20 });
-  const [draft, setDraft] = useState<SalesExceptionFilters>({});
+  const [filters, setFilters] = useState<SalesExceptionFilters>({ ...initialWorkspaceFilters, page: 1, pageSize: 20 });
+  const [draft, setDraft] = useState<SalesExceptionFilters>(initialWorkspaceFilters);
   const [loading, setLoading] = useState(true);
   const [filterOptions, setFilterOptions] = useState<SalesExceptionFilterOptions>(emptyFilterOptions);
   const [filterOptionsLoading, setFilterOptionsLoading] = useState(true);
@@ -71,6 +83,15 @@ export function SalesExceptionPage({ route, futureWriteApis = false }: { route?:
     // The server query is replaced atomically through applyFilters/page actions.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filters]);
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('state');
+    url.searchParams.delete('month');
+    if (filters.state && workspaceStates.has(filters.state)) url.searchParams.set('state', filters.state);
+    if (filters.month && /^\d{4}-(0[1-9]|1[0-2])$/.test(filters.month)) url.searchParams.set('month', filters.month);
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+  }, [filters.month, filters.state]);
 
   useEffect(() => {
     let active = true;
@@ -170,8 +191,8 @@ export function SalesExceptionPage({ route, futureWriteApis = false }: { route?:
         {error ? <ErrorState description={error} onRetry={() => void load(filters)} title="销售异常暂时不可用" /> : null}
         {loading ? <LoadingState label="正在加载销售异常" skeleton={{ rows: 6, variant: 'table' }} /> : (
           <>
-            <DataTable columns={columns} density="compact" emptyState={{ title: hasActiveFilters ? '当前筛选没有异常' : '暂无销售异常', description: hasActiveFilters ? '可以清空筛选查看全部记录。' : '出现需要处理的数据问题时，会显示在这里。' }} pagination={{ ...meta, mode: 'paged' }} preferenceKey="sales-ops.sales-exceptions" rowKey="id" rows={rows} />
-            {meta.total > meta.pageSize ? <nav aria-label="异常列表分页" className="sales-exception-page__pagination">
+            <DataTable columns={columns} density="compact" emptyState={{ title: hasActiveFilters ? '当前筛选没有异常' : '暂无销售异常', description: hasActiveFilters ? '可以清空筛选查看全部记录。' : '出现需要处理的数据问题时，会显示在这里。' }} manualFiltering="all" pagination={{ ...meta, mode: 'paged' }} preferenceKey="sales-ops.sales-exceptions" rowKey="id" rows={rows} />
+            {meta.total > meta.pageSize ? <nav aria-label="异常列表分页" className="sales-exception-page__pagination" data-floating-action-avoidance>
               <Button disabled={meta.page <= 1} onClick={() => setFilters((current) => ({ ...current, page: Math.max(1, meta.page - 1) }))} variant="secondary">上一页</Button>
               <span>第 {meta.page} 页</span>
               <Button disabled={meta.page * meta.pageSize >= meta.total} onClick={() => setFilters((current) => ({ ...current, page: meta.page + 1 }))} variant="secondary">下一页</Button>

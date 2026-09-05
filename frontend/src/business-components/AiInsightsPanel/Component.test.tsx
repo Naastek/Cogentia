@@ -158,7 +158,7 @@ describe('AiInsightsPanel', () => {
 
     const dialog = await screen.findByRole('dialog', { name: '向 AI 询问销售数据' });
     expect(dialog.closest('.ds-dialog-backdrop')?.parentElement).toBe(document.body);
-    expect(launcher).toHaveStyle({ zIndex: 'var(--z-dropdown)' });
+    expect(launcher).toHaveStyle({ zIndex: 'var(--z-raised)' });
     expect(readFileSync(`${process.cwd()}/src/design-system/overlays/GlobalFloatingAction.tsx`, 'utf8'))
       .toContain("<Portal>");
   });

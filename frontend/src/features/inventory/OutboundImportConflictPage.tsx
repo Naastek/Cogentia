@@ -408,11 +408,17 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
   }
 
   function importHref(batchIdValue = '') {
-    const search = new URLSearchParams({ import: '1' });
+    const returnPath = window.history.state?.__cogentiaReturnPath;
+    const source = typeof returnPath === 'string' ? new URL(returnPath, window.location.origin) : new URL(importRoot, window.location.origin);
+    const search = source.pathname.endsWith(importRoot) ? source.searchParams : new URLSearchParams();
+    search.set('import', '1');
     if (batchIdValue) {
       search.set('batchId', batchIdValue);
+    } else {
+      search.delete('batchId');
     }
-    return `${importRoot}?${search.toString()}`;
+    const query = search.toString();
+    return `${source.pathname.endsWith(importRoot) ? source.pathname : importRoot}${query ? `?${query}` : ''}${source.pathname.endsWith(importRoot) ? source.hash : ''}`;
   }
 
   async function runRecheck() {
@@ -618,7 +624,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
             已处理 {resolvedRows.size} 项 / 剩余 {Math.max(rows.length - resolvedRows.size, 0)} 项
           </span>
           <div className="outbound-conflict-page__taskbar-actions">
-            <Button onClick={() => navigateToImport(importHref())}>返回导入设置</Button>
+            <Button onClick={() => navigateToImport(importHref(batch?.batchId ?? batchId))}>返回导入设置</Button>
             {writable ? (
               <Button loading={rechecking} loadingLabel="正在检查" onClick={() => void runRecheck()} variant="primary">重新检查</Button>
             ) : null}

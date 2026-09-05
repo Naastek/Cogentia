@@ -140,6 +140,35 @@ function renderRangeTable(filterValue: DataTableFilterValue) {
   );
 }
 
+describe('DataTable server-owned filtering', () => {
+  it('never refilters a server page in all mode while preserving the legacy hybrid boolean mode', () => {
+    const serverColumns: Array<Column<Record<string, unknown>>> = [
+      { key: 'name', title: '名称' },
+      { key: 'status', title: '状态' }
+    ];
+    const serverRows = [
+      { id: 'visible', name: '服务端匹配行', status: 'active' },
+      { id: 'also-visible', name: '服务端同页其他行', status: 'inactive' }
+    ];
+    const { rerender } = render(<DataTable columns={serverColumns} filterValue={{ status: 'active' }} manualFiltering="all" rowKey="id" rows={serverRows} />);
+
+    expect(screen.getByText('服务端匹配行')).toBeInTheDocument();
+    expect(screen.getByText('服务端同页其他行')).toBeInTheDocument();
+
+    rerender(<DataTable columns={serverColumns} filterValue={{ status: 'active' }} manualFiltering rowKey="id" rows={serverRows} />);
+    expect(screen.getByText('服务端匹配行')).toBeInTheDocument();
+    expect(screen.queryByText('服务端同页其他行')).not.toBeInTheDocument();
+  });
+
+  it('does not expose generated column filters that a server-backed table cannot accept', () => {
+    const serverColumns: Array<Column<Record<string, unknown>>> = [{ key: 'status', title: '状态' }];
+    render(<DataTable columns={serverColumns} manualFiltering="all" rowKey="id" rows={[{ id: '1', status: 'active' }]} toolbar={{ columnToggle: true }} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '状态列表头更多操作' }));
+    expect(screen.queryByRole('menuitem', { name: '筛选…' })).not.toBeInTheDocument();
+  });
+});
+
 describe('DataTable dateRange filters', () => {
   it('matches rows when the row range intersects the selected range', () => {
     renderRangeTable({ effectiveDateRange: { from: '2026-07-01', to: '2026-07-31' } });

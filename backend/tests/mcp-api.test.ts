@@ -1,0 +1,176 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createApp } from '../src/app.js';
+import type { StagingDatabase } from '../src/db/connection.js';
+import { EXTERNAL_API_CONTRACT_VERSION, consumeIntegrationApiRateLimit } from '../src/workflows/integrations/apiKeys.js';
+import * as apiKeys from '../src/workflows/integrations/apiKeys.js';
+import { EXTERNAL_MCP_PATH, MCP_TOOL_NAMES } from '../src/workflows/integrations/mcpContract.js';
+import { testDatabaseUrl } from './helpers/postgresTestDatabase.js';
+import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
+import request from './helpers/request.js';
+
+describe('MCP read API and existing scheduled HTTP clients', () => {
+  const apps: Array<Awaited<ReturnType<typeof createApp>>> = [];
+  const dirs: string[] = [];
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    for (const app of apps.splice(0)) await app.locals.stagingDatabase?.close();
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+  async function setup(scopes = ['products.read', 'sales.metrics.read']) {
+    const dir = mkdtempSync(join(tmpdir(), 'cogentia-mcp-test-'));
+    dirs.push(dir);
+    const app = await createApp({ databaseUrl: await testDatabaseUrl(join(dir, 'mcp')) });
+    apps.push(app);
+    const db = app.locals.stagingDatabase as StagingDatabase;
+    await seedDefaultTestUsers(db);
+    const admin = (await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)).body.data.token as string;
+    const key = (await request(app).post('/api/integration/api-keys').set('Authorization', `Bearer ${admin}`)
+      .send({ name: '本地验收 MCP 与日报', purpose: 'external_api', expiresInDays: 30, scopes }).expect(201)).body.data as { id: string; secret: string };
+    return { app, db, admin, key };
+  }
+  function rpc(app: Awaited<ReturnType<typeof createApp>>, secret: string, method: string, params: unknown = {}) {
+    return request(app).post(EXTERNAL_MCP_PATH).set('X-API-Key', secret)
+      .set('Accept', 'application/json, text/event-stream')
+      .set('X-Cogentia-Contract-Version', EXTERNAL_API_CONTRACT_VERSION)
+      .send({ jsonrpc: '2.0', id: 1, method, params });
+  }
+  function call(app: Awaited<ReturnType<typeof createApp>>, secret: string, name: string, args = {}) {
+    return rpc(app, secret, 'tools/call', { name, arguments: args });
+  }
+
+  it('initializes without sessions, advertises strict scoped tools, and does not mark discovery as a business connection', async () => {
+    const { app, key, admin } = await setup();
+    const initialized = await rpc(app, key.secret, 'initialize', {
+      protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'daily-report-check', version: '1' }
+    }).expect(200);
+    expect(initialized.body.result.serverInfo.name).toBe('cogentia');
+    expect(initialized.headers['mcp-session-id']).toBeUndefined();
+    const tools = await rpc(app, key.secret, 'tools/list').expect(200);
+    expect(tools.body.result.tools.map((tool: { name: string }) => tool.name).sort()).toEqual([
+      'cogentia_get_capabilities', 'cogentia_get_sales_metrics', 'cogentia_list_products'
+    ]);
+    for (const tool of tools.body.result.tools) {
+      expect(tool.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
+      expect(tool.inputSchema.additionalProperties).toBe(false);
+    }
+    const keysBefore = await request(app).get('/api/integration/api-keys').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(keysBefore.body.data.find((item: { id: string }) => item.id === key.id).connectionStatus).toBe('unverified');
+    await call(app, key.secret, 'cogentia_get_capabilities').expect(200);
+    await call(app, key.secret, 'cogentia_list_products').expect(200);
+    const keysAfter = await request(app).get('/api/integration/api-keys').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(keysAfter.body.data.find((item: { id: string }) => item.id === key.id).connectionStatus).toBe('connected');
+    await rpc(app, key.secret, 'tools/list').expect(200);
+    const finalKeys = await request(app).get('/api/integration/api-keys').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(finalKeys.body.data.find((item: { id: string }) => item.id === key.id).connectionStatus).toBe('connected');
+  });
+
+  it('keeps existing key, HTTP envelope and paginated values identical and rejects mixed revisions', async () => {
+    const { app, db, key } = await setup();
+    await db.database.prepare(`INSERT INTO products (product_id, product_code, product_name, status, data_json)
+      VALUES ('P-MCP-A', 'MCP-A', '本地验收产品 A', '启用', '{}'), ('P-MCP-B', 'MCP-B', '本地验收产品 B', '启用', '{}')`).run();
+    const rest = await request(app).get('/api/external/v1/products?page=1&pageSize=1').set('X-API-Key', key.secret).expect(200);
+    const mcp = await call(app, key.secret, 'cogentia_list_products', { page: 1, pageSize: 1 }).expect(200);
+    const payload = mcp.body.result.structuredContent;
+    expect(payload.data).toEqual(rest.body.data);
+    expect(payload.meta.dataRevision).toBe(rest.body.meta.dataRevision);
+    expect(JSON.parse(mcp.body.result.content[0].text)).toEqual(payload);
+    expect(mcp.headers['cache-control']).toBe('no-store');
+    const next = await call(app, key.secret, 'cogentia_list_products', { page: 2, pageSize: 1, dataRevision: payload.meta.dataRevision }).expect(200);
+    expect(next.body.result.structuredContent.data.rows[0].id).toBe('P-MCP-B');
+    await db.database.prepare("UPDATE products SET product_name = '本地验收已更新' WHERE product_id = 'P-MCP-A'").run();
+    const stale = await call(app, key.secret, 'cogentia_list_products', { page: 2, pageSize: 1, dataRevision: payload.meta.dataRevision }).expect(200);
+    expect(stale.body.result).toMatchObject({ isError: true, structuredContent: { error: { statusCode: 409, code: 'EXTERNAL_DATA_REVISION_CHANGED' } } });
+    const query = { dateFrom: '2026-08-01', dateTo: '2026-08-31', granularity: 'day' };
+    const salesRest = await request(app).get('/api/external/v1/sales-metrics').query(query).set('Authorization', `Bearer ${key.secret}`).expect(200);
+    const salesMcp = await call(app, key.secret, 'cogentia_get_sales_metrics', query).expect(200);
+    expect(salesMcp.body.result.structuredContent.data).toEqual(salesRest.body.data);
+  });
+
+  it('rechecks current scopes and key revocation and isolates simultaneous keys with identical message IDs', async () => {
+    const { app, key, admin } = await setup(['products.read']);
+    const contentKey = (await request(app).post('/api/integration/api-keys').set('Authorization', `Bearer ${admin}`)
+      .send({ name: '本地验收内容权限', purpose: 'internal_ai', expiresInDays: 30, scopes: ['content.read'] }).expect(201)).body.data;
+    const [products, content] = await Promise.all([rpc(app, key.secret, 'tools/list'), rpc(app, contentKey.secret, 'tools/list')]);
+    expect(products.body.result.tools.map((tool: { name: string }) => tool.name)).toContain('cogentia_list_products');
+    expect(content.body.result.tools.map((tool: { name: string }) => tool.name)).not.toContain('cogentia_list_products');
+    const forbidden = await call(app, contentKey.secret, 'cogentia_list_products').expect(200);
+    expect(forbidden.body.result.structuredContent.error.statusCode).toBe(403);
+    await request(app).patch(`/api/integration/api-keys/${key.id}/scopes`).set('Authorization', `Bearer ${admin}`).send({ scopes: ['goods.read'] }).expect(200);
+    const staleTool = await call(app, key.secret, 'cogentia_list_products').expect(200);
+    expect(staleTool.body.result.structuredContent.error.code).toBe('API_KEY_SCOPE_FORBIDDEN');
+    await request(app).post(`/api/integration/api-keys/${key.id}/revoke`).set('Authorization', `Bearer ${admin}`).expect(200);
+    await call(app, key.secret, 'cogentia_list_goods').expect(401);
+    await request(app).get('/api/external/v1/goods').set('X-API-Key', key.secret).expect(401);
+  });
+
+  it('rejects invalid origins, malformed calls and batches without reflecting or auditing arbitrary secrets', async () => {
+    const { app, key, db } = await setup();
+    await call(app, '', 'cogentia_get_capabilities').expect(401);
+    for (const origin of ['https://evil.example', 'null', 'file://']) {
+      await rpc(app, key.secret, 'tools/list').set('Origin', origin).expect(403);
+    }
+    await rpc(app, key.secret, 'tools/list').set('Origin', 'http://127.0.0.1:5173').expect(200);
+    await request(app).get(EXTERNAL_MCP_PATH).set('X-API-Key', key.secret).expect(405);
+    await request(app).delete(EXTERNAL_MCP_PATH).set('X-API-Key', key.secret).expect(405);
+    await request(app).post(EXTERNAL_MCP_PATH).set('X-API-Key', key.secret).set('Accept', 'application/json, text/event-stream')
+      .send([{ jsonrpc: '2.0', id: 1, method: 'tools/list' }]).expect(400);
+    const invalid = await call(app, key.secret, 'cogentia_list_products', { page: 'one', password: key.secret }).expect(200);
+    expect(invalid.body.result).toMatchObject({ isError: true, structuredContent: { error: { statusCode: 422 } } });
+    const unknown = await call(app, key.secret, key.secret).expect(200);
+    expect(unknown.body.result.structuredContent.error.code).toBe('MCP_TOOL_NOT_FOUND');
+    expect(JSON.stringify([invalid.body, unknown.body])).not.toContain(key.secret);
+    const logs = await db.database.prepare('SELECT path, request_query_json, client_contract_version FROM integration_api_access_logs WHERE api_key_id = ?').all(key.id);
+    expect(JSON.stringify(logs)).not.toContain(key.secret);
+    expect(logs).toEqual(expect.arrayContaining([expect.objectContaining({ path: EXTERNAL_MCP_PATH, request_query_json: expect.stringContaining('cogentia_list_products') })]));
+  });
+
+  it('shares the existing per-key rate budget with HTTP clients', async () => {
+    const { app, key, db } = await setup();
+    for (let index = 0; index < 120; index += 1) {
+      await consumeIntegrationApiRateLimit(db, { identity: key.id, bucketKind: 'api_key', limit: 120 });
+    }
+    await rpc(app, key.secret, 'tools/list').expect(429).expect('Retry-After', /\d+/);
+    await request(app).get('/api/external/v1/products').set('X-API-Key', key.secret).expect(429);
+  });
+
+  it('fails closed with a fixed MCP error if audit storage fails on successful or rejected calls', async () => {
+    const { app, key } = await setup();
+    const privateError = 'PostgreSQL internal SECRET-DATABASE-DETAILS cost=123456';
+    vi.spyOn(apiKeys, 'recordIntegrationApiAccess').mockRejectedValue(new Error(privateError));
+    for (const [name, args] of [
+      ['cogentia_list_products', {}],
+      ['cogentia_get_content_sources', {}],
+      ['cogentia_list_products', { page: 'bad' }]
+    ] as const) {
+      const response = await call(app, key.secret, name, args).expect(200);
+      expect(response.body.result).toMatchObject({ isError: true, structuredContent: { error: { code: 'INTERNAL_ERROR', statusCode: 500 } } });
+      expect(response.body.result.structuredContent.data).toBeUndefined();
+      expect(JSON.stringify(response.body)).not.toContain(privateError);
+      expect(JSON.stringify(response.body)).not.toContain('SECRET-DATABASE-DETAILS');
+    }
+  });
+
+  it('does not mark SDK-level argument parsing failures as successful business reads', async () => {
+    const { app, key, admin, db } = await setup();
+    await call(app, key.secret, 'cogentia_get_capabilities').expect(200);
+    const invalid = await rpc(app, key.secret, 'tools/call', { name: 'cogentia_list_products', arguments: 'bad' }).expect(200);
+    expect(invalid.body.error.code).toBe(-32602);
+    const keys = await request(app).get('/api/integration/api-keys').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(keys.body.data.find((item: { id: string }) => item.id === key.id).connectionStatus).toBe('unverified');
+    const logs = await db.database.prepare('SELECT status_code FROM integration_api_access_logs WHERE api_key_id = ? ORDER BY sequence_no DESC LIMIT 1').get(key.id);
+    expect(logs).toMatchObject({ status_code: 422 });
+  });
+
+  it('never counts corrupt legacy audit JSON or protocol messages as verified business calls', async () => {
+    const { app, key, db, admin } = await setup();
+    await call(app, key.secret, 'cogentia_get_capabilities').expect(200);
+    await rpc(app, key.secret, 'tools/list').expect(200);
+    await db.database.prepare("UPDATE integration_api_access_logs SET request_query_json = 'legacy-invalid-json' WHERE api_key_id = ?").run(key.id);
+    const keys = await request(app).get('/api/integration/api-keys').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(keys.body.data.find((item: { id: string }) => item.id === key.id).connectionStatus).toBe('unverified');
+    expect(new Set(MCP_TOOL_NAMES).size).toBe(12);
+  });
+});

@@ -19,16 +19,11 @@ describe('ProfitDashboardPage', () => {
     setRuntimePermissions(['profit.view']);
     globalThis.fetch = (async (input) => {
       const url = String(input);
-      if (url.endsWith('/profit-dashboard/summary')) {
-        return jsonResponse({ data: {} });
-      }
-      if (
-        url.endsWith('/profit-dashboard/channel-contribution') ||
-        url.endsWith('/profit-dashboard/influencers') ||
-        url.endsWith('/profit-dashboard/sales-units') ||
-        url.endsWith('/profit-dashboard/expense-ledger')
-      ) {
-        return jsonResponse({ data: [], meta: { total: 0 } });
+      if (url.includes('/profit-dashboard/resource')) {
+        return jsonResponse({ data: {
+          summary: {}, channelContribution: [], influencers: [], salesUnits: [], expenseLedger: [],
+          context: { scopeKey: 'quote-trial:all', selectedMonth: null, months: [], dateBasis: 'settlementMonth', source: 'active_quotes_and_recorded_expenses', calculation: 'trial', completeness: 'no_data', generatedAt: '2026-09-05T00:00:00.000Z', missingInputs: [], monthClose: [] }
+        } });
       }
       throw new Error(`Unexpected ProfitDashboardPage fetch: ${url}`);
     }) as typeof fetch;
@@ -47,7 +42,9 @@ describe('ProfitDashboardPage', () => {
     expect(screen.getAllByText('¥••••').length).toBeGreaterThan(0);
     expect(screen.queryByText('¥0.00')).not.toBeInTheDocument();
     expect(screen.getByText('利润拆解暂不可用')).toBeInTheDocument();
-    expect(screen.getByText(/退款口径尚未完整纳入/)).toBeInTheDocument();
+    expect(screen.getByText(/退款口径尚未完整纳入，不能用于正式结算/)).toBeInTheDocument();
+    expect(screen.getByText('报价试算收入')).toBeInTheDocument();
+    expect(screen.queryByText('月结状态未接入')).not.toBeInTheDocument();
   });
 
   it('labels each loading surface instead of leaving skeletons unexplained', () => {

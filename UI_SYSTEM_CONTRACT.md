@@ -146,7 +146,11 @@ business-component CSS:
   One restrained blue family owns primary actions, links, focus and the primary chart series.
   Status colors remain semantic; categorical chart colors remain distinct when data requires them.
   Keep runtime JSON, CSS and `docs/design/tokens.json` synchronized and verify text/mark contrast.
-- Resting cards and selected navigation rows use borders or tonal surfaces without shadows.
+- Resting cards use a tonal surface and spacing without decorative borders or shadows. Nested
+  information groups use a quieter fill or whitespace instead of a second outlined card.
+  Selected navigation rows, tabs, options and table rows use tone and text emphasis without a
+  perimeter outline. Table row separators stay quiet; frozen cells share the row surface without a permanent
+  vertical divider or edge shadow. Their shared header indicator identifies the frozen state.
   Hover changes tone without glow or movement; floating menus/dialogs retain elevation and
   keyboard focus retains the visible shared ring. Global helper launchers use secondary emphasis.
 - Color-bearing properties (`color`, `background*`, `fill`, `stroke`, `border-*-color`,
@@ -202,13 +206,13 @@ Alignment is owned by the shared component:
 - Standalone button sets use `ActionGroup`. It hugs content, wraps without creating phantom empty
   columns, and owns start/end alignment; a feature grid must not make an action group fill a `1fr`
   track merely to position one button.
-- Buttons share the density-aware field height and an 8px icon-to-label gap. Secondary buttons gain a
-  brand-tinted border on hover, primary and danger buttons use their semantic active fills, and
+- Buttons share the density-aware field height and an 8px icon-to-label gap. Secondary buttons use a neutral fill and change tone
+  on hover, primary and danger buttons use their semantic active fills, and
   ghost buttons remain borderless instead of turning into nested cards. Pressed states change
   tone and inset shadow without shifting layout; focus-visible always uses the shared focus ring.
 - Action groups preserve DOM and visual order: supporting actions precede the single primary action,
   destructive actions remain semantically separate, and the primary action sits at the trailing edge.
-- Contained tabs communicate selection with their shared border, tonal background, foreground and
+- Contained tabs communicate selection with their shared tonal background, foreground and
   weight only. They must not stack a bottom underline or rail onto that contained selected state;
   one component uses one selection metaphor so the highlight does not visually compete with itself.
 - Titles carry the primary message. Loading states use one progress label without a second sentence

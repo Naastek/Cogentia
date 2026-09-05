@@ -23,6 +23,7 @@ export interface SettingsNavigationItem {
   key: string;
   label: string;
   current?: boolean;
+  onSelect?: () => void;
 }
 
 export interface PagePatternBaseProps {

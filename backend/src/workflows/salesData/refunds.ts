@@ -4,6 +4,24 @@ import type { StagingDatabase } from '../../db/connection.js';
 import { assertNonNegativeQuantity, moneyCents } from './domain.js';
 export type RefundStatus = 'draft' | 'pending' | 'confirmed' | 'reversed';
 export type RefundType = 'refund_only' | 'return_refund';
+export interface RefundWorkbenchFilteredOrder {
+    id: string;
+    platform: string;
+    shopId: string;
+    shopName: string;
+    orderNo: string;
+    settlementMonth: string;
+    orderDate: string;
+    postedAt: string;
+    refundStatus: 'none' | RefundStatus;
+    lineCount: number;
+    skuCodes: string[];
+    expressNos: string[];
+    draftCount: number;
+    pendingCount: number;
+    /** Internal workflow value. Never return this to a caller without a field-permission check. */
+    originalAmountCents: number;
+}
 interface StoredObject extends Record<string, unknown> {
     id?: string;
 }
@@ -242,7 +260,7 @@ async function refundRecordsByOrder(db: StagingDatabase, orderIds: string[]) {
     }
     return grouped;
 }
-function orderRefundStatus(records: StoredRefundRecord[]) {
+function orderRefundStatus(records: StoredRefundRecord[]): 'none' | RefundStatus {
     if (records.some((record) => record.status === 'pending'))
         return 'pending';
     if (records.some((record) => record.status === 'confirmed'))
@@ -282,12 +300,34 @@ async function confirmedByLine(db: StagingDatabase, orderId: string) {
     }
     return result;
 }
+export async function confirmedRefundAmountsByOrder(db: StagingDatabase, orderIds: string[]) {
+    const uniqueOrderIds = [...new Set(orderIds)];
+    const grouped = new Map<string, number>(uniqueOrderIds.map((orderId) => [orderId, 0]));
+    if (uniqueOrderIds.length === 0) return grouped;
+    const rows = await db.database.prepare(`SELECT refund_record.posted_order_id, refund_line.data_json
+       FROM sales_refund_lines AS refund_line
+       JOIN sales_refund_records AS refund_record ON refund_record.id = refund_line.refund_record_id
+      WHERE refund_record.status = 'confirmed' AND refund_line.status = 'active'
+        AND refund_record.posted_order_id IN (${uniqueOrderIds.map(() => '?').join(', ')})`).all(...uniqueOrderIds) as Array<{
+        posted_order_id: string;
+        data_json: string;
+    }>;
+    for (const row of rows) {
+        const line = parseObject(row.data_json) as StoredRefundLine;
+        // Match the existing per-line read: malformed historical values do not become money in a response.
+        const refundAmountCents = Number.isSafeInteger(line.refundAmountCents) ? line.refundAmountCents : 0;
+        const current = grouped.get(row.posted_order_id) ?? 0;
+        if (!Number.isSafeInteger(current + refundAmountCents)) {
+            throw new SalesRefundError('SALES_REFUND_AMOUNT_UNSAFE', 500, '已确认退款金额超出安全范围。');
+        }
+        grouped.set(row.posted_order_id, current + refundAmountCents);
+    }
+    return grouped;
+}
 function amountFields(canViewAmounts: boolean, fields: Record<string, number>) {
     return canViewAmounts ? fields : { amountMasked: true };
 }
-export async function listRefundWorkbenchOrders(db: StagingDatabase, query: Record<string, unknown>, canViewAmounts: boolean) {
-    const page = positiveInteger(query.page, 1, 100000);
-    const pageSize = positiveInteger(query.pageSize, 20, 100);
+export async function listRefundWorkbenchFilteredOrders(db: StagingDatabase, query: Record<string, unknown>): Promise<RefundWorkbenchFilteredOrder[]> {
     const keyword = (text(query.keyword) || text(query.q)).toLocaleLowerCase('zh-CN');
     const platform = text(query.platform);
     const shopId = text(query.shopId);
@@ -308,10 +348,10 @@ export async function listRefundWorkbenchOrders(db: StagingDatabase, query: Reco
         grouped.set(row.order.id, group);
     }
     const refundRecords = await refundRecordsByOrder(db, [...grouped.keys()]);
-    const rows = Array.from(grouped.values()).map(({ order, lines }) => {
+    return Array.from(grouped.values()).map(({ order, lines }) => {
         const records = refundRecords.get(order.id) ?? [];
         const status = orderRefundStatus(records);
-        const originalAmountCents = lines.reduce((sum, line) => sum + lineAmount(line), 0);
+        const originalAmountCents = checkedCentsSum(lines.map(lineAmount), '原销售金额');
         return {
             id: order.id,
             platform: order.platform,
@@ -327,7 +367,7 @@ export async function listRefundWorkbenchOrders(db: StagingDatabase, query: Reco
             expressNos: Array.from(new Set(lines.map((line) => text(line.expressNo)).filter(Boolean))).sort(),
             draftCount: records.filter((record) => record.status === 'draft').length,
             pendingCount: records.filter((record) => record.status === 'pending').length,
-            ...amountFields(canViewAmounts, { originalAmountCents })
+            originalAmountCents
         };
     }).filter((row) => {
         if (platform && row.platform !== platform)
@@ -356,8 +396,17 @@ export async function listRefundWorkbenchOrders(db: StagingDatabase, query: Reco
         }
         return true;
     });
-    const total = rows.length;
-    return { rows: rows.slice((page - 1) * pageSize, page * pageSize), total, page, pageSize };
+}
+export async function listRefundWorkbenchOrders(db: StagingDatabase, query: Record<string, unknown>, canViewAmounts: boolean) {
+    const page = positiveInteger(query.page, 1, 100000);
+    const pageSize = positiveInteger(query.pageSize, 20, 100);
+    const allRows = await listRefundWorkbenchFilteredOrders(db, query);
+    const total = allRows.length;
+    const rows = allRows.slice((page - 1) * pageSize, page * pageSize).map(({ originalAmountCents, ...row }) => ({
+        ...row,
+        ...amountFields(canViewAmounts, { originalAmountCents })
+    }));
+    return { rows, total, page, pageSize };
 }
 async function publicRefundRecord(db: StagingDatabase, record: StoredRefundRecord, canViewAmounts: boolean) {
     const lines = (await db.database.prepare("SELECT data_json FROM sales_refund_lines WHERE refund_record_id = ? AND status = 'active' ORDER BY created_at, id")

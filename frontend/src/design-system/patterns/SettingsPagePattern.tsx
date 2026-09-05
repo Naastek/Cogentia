@@ -1,4 +1,5 @@
 import { PatternMainAside, PatternPanel, PatternRoot } from './shared';
+import { Button } from '../primitives';
 import type { SettingsPagePatternProps } from './types';
 
 export function SettingsPagePattern({ aside, header, navigation, sections, summary }: SettingsPagePatternProps) {
@@ -11,21 +12,22 @@ export function SettingsPagePattern({ aside, header, navigation, sections, summa
             {summary ? <PatternPanel>{summary}</PatternPanel> : null}
             <PatternPanel>
               <nav aria-label="设置导航">
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                <div className="ds-page-pattern__navigation">
                   {navigation.map((item) => (
-                    <button
+                    <Button
                       aria-pressed={item.current ? 'true' : 'false'}
-                      className="ds-button"
                       key={item.key}
+                      onClick={item.onSelect}
                       type="button"
+                      variant={item.current ? 'primary' : 'secondary'}
                     >
                       {item.label}
-                    </button>
+                    </Button>
                   ))}
                 </div>
               </nav>
             </PatternPanel>
-            <div style={{ display: 'grid', gap: '16px' }}>
+            <div className="ds-page-pattern__stack">
               {sections.map((section) => (
                 <PatternPanel key={section.key} title={section.title}>
                   {section.content}

@@ -1,3 +1,4 @@
+import { tableTaskView } from '../../business-components/tableTaskViews';
 import { Fragment, type ComponentProps, type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Calculator, Check, FileDown, FileUp, Lock, Pin, PinOff, Plus, Settings, Unlock } from 'lucide-react';
 import readExcelFile from 'read-excel-file/browser';
@@ -12,6 +13,7 @@ import {
   Combobox,
   ConfirmDialog,
   DataTable,
+  standardDataTableTaskViewIds,
   DatePicker,
   DateText,
   Disclosure,
@@ -4188,7 +4190,7 @@ function formulaCellId(productId: string, key: string) {
     { key: 'margin', label: '毛利预览', meta: '自动计算', hint: '按标准售价 - 测算成本' }
   ];
   const productViewSections: Array<{ key: ProductEditSection; label: string; meta: string; hint: string }> = [
-    { key: 'profile', label: '基础资料', meta: selectedProductProfile.lifecycleStage || '只读', hint: '编码、名称、品牌、分类' },
+    { key: 'profile', label: '基础资料', meta: selectedProductProfile.productName && selectedProductProfile.productCode ? '已填写' : '待维护', hint: '编码、名称、品牌、分类' },
     { key: 'cost', label: '成本版本', meta: typeof selectedProductRow?.cost === 'number' ? '已配置' : '待维护', hint: '测算和明细成本' },
     { key: 'price', label: '价格体系', meta: selectedProductPriceSystem, hint: '标准售价、指导价、底价' },
     { key: 'margin', label: '毛利预览', meta: '自动计算', hint: '按标准售价 - 测算成本' }
@@ -5092,6 +5094,11 @@ function formulaCellId(productId: string, key: string) {
             onFilterChange={setProductFilters}
             onSortChange={setProductSort}
             preferenceKey="products.main"
+            savedViews={{ builtInViews: [
+              tableTaskView(columns, standardDataTableTaskViewIds.daily, '产品维护', ['productName', 'productCode', 'specification', 'brandName', 'lifecycleStage', 'productOwner']),
+              ...(canViewSensitive ? [tableTaskView(columns, standardDataTableTaskViewIds.amountReview, '成本与价格', ['productName', 'productCode', 'priceSystem', 'onlineCost', 'onlineMsrp', 'expectedDealPrice', 'offlineCost', 'supplyPrice'])] : []),
+              tableTaskView(columns, standardDataTableTaskViewIds.sourceTrace, '身份与负责人', ['productName', 'productCode', 'specification', 'unit', 'brandName', 'category', 'productOwner', 'createdAt'])
+            ] }}
             quickSearch
             rowActivationDescription={(row) => `按 Enter 或空格打开 ${String(row.productName)} 操作选单`}
             rowActivationHasPopup="menu"
@@ -5480,11 +5487,11 @@ function formulaCellId(productId: string, key: string) {
       <DetailDrawer
         footerActions={[
           { key: 'close', label: '关闭', onClick: () => setCreateDrawer(null) },
-          { key: 'sku', label: '查看关联货品', onClick: () => setCreateDrawer('product-sku-list') },
+          { key: 'sku', label: '关联货品', onClick: () => setCreateDrawer('product-sku-list') },
           { key: 'edit', label: '编辑产品资料', onClick: () => openEditProductDrawer(selectedProductProfile, productEditSection), variant: 'primary' },
           {
             key: 'delete',
-            label: '删除产品资料',
+            label: selectedProductProfile.status === '已归档' && selectedProductProfile.canHardDelete ? '彻底删除产品资料' : '归档产品资料',
             onClick: () => {
               setProductDeleteTarget(selectedProductProfile);
               setCreateDrawer(null);
@@ -5494,8 +5501,8 @@ function formulaCellId(productId: string, key: string) {
         ]}
         onClose={() => setCreateDrawer(null)}
         open={createDrawer === 'product-view'}
-        subtitle={selectedProductProfile.productCode}
-        title="产品资料详情"
+        subtitle={[selectedProductProfile.productCode, selectedProductProfile.specification, selectedProductProfile.lifecycleStage].filter(Boolean).join(' · ')}
+        title={selectedProductProfile.productName || '产品资料详情'}
         layout="workspace"
         width="xl"
       >
@@ -5522,7 +5529,6 @@ function formulaCellId(productId: string, key: string) {
                     <strong>基础资料</strong>
                     <span>产品编码创建后只读；目录字段来自参数管理，也保留录入值。</span>
                   </div>
-                  <StatusBadge status={selectedProductProfile.lifecycleStage} size="sm" />
                 </div>
                 <div className="product-detail__compact-grid">
                   <Field label="产品编码">{selectedProductProfile.productCode}</Field>
@@ -5531,9 +5537,6 @@ function formulaCellId(productId: string, key: string) {
                   <Field label="分类">{selectedProductProfile.category}</Field>
                   <Field label="规格">{selectedProductProfile.specification}</Field>
                   <Field label="维护负责人">{selectedProductProfile.productOwner}</Field>
-                  <Field label="生命周期">
-                    <StatusBadge status={selectedProductProfile.lifecycleStage} size="sm" />
-                  </Field>
                   <Field label="产品备注">{selectedProductProfile.productNote || '—'}</Field>
                 </div>
               </section>

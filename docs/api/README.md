@@ -8,6 +8,9 @@ This folder documents the maintained frontend-backend contract.
 - Authorization, masking, transaction and concurrency behavior is additionally specified by
   backend tests and workflow/repository interfaces.
 - Frontend services live under `frontend/src/api/services`.
+- [`mcp.md`](mcp.md) documents the additive stateless MCP endpoint and its client setup.
+  Existing HTTP API URLs, API keys, envelopes and scheduled daily-report clients remain supported.
+  MCP tools execute the same registered read operations and share their scopes, masking and data revisions.
 - All frontend service calls return the normalized envelope:
 
 ```ts

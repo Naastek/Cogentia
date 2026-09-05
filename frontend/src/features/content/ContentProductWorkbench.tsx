@@ -19,7 +19,7 @@ import {
 const ownershipLabel: Record<string, string> = { self_operated: '自营', selected_alliance: '精选联盟', douyin_miniprogram: '小程序推广' };
 
 function productOptions(products: ContentWorkbenchProduct[]) {
-  return products.map((item) => ({ value: item.productId, label: item.productName || item.productCode || item.productId }));
+  return products.map((item) => ({ value: item.productId, label: [item.productName, item.productCode || item.productId].filter(Boolean).join(' · ') }));
 }
 
 function objectLabel(row: ContentWorkbenchObjectRow) {
@@ -152,7 +152,7 @@ export function ContentProductWorkbench() {
 
   const panes = data?.panes;
   const queue = data?.queue;
-  const selectedLabel = data?.product?.productName ?? '未选择产品';
+  const selectedLabel = data?.product ? [data.product.productName, data.product.productCode || data.product.productId].filter(Boolean).join(' · ') : '未选择产品';
 
   return <div className="content-product-workbench">
     <SectionHeader title="产品工作台" description="按视频、素材和投放计划分别查看产品关联。" />

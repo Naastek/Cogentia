@@ -4,6 +4,8 @@ export interface FilterDef {
   type: 'select' | 'multiSelect' | 'dateRange' | 'month' | 'boolean' | 'search' | 'numberRange';
   options?: Array<{ label: string; value: string | number }>;
   placeholder?: string;
+  /** `grow` lets a text-oriented filter take remaining row space; `hug` keeps compact controls natural. */
+  width?: 'grow' | 'hug';
 }
 
 export interface SavedView {
@@ -14,6 +16,9 @@ export interface SavedView {
 
 export interface FilterBarProps {
   filters: FilterDef[];
+  /** Secondary filters remain available without competing with the primary task controls. */
+  advancedFilters?: FilterDef[];
+  advancedLabel?: string;
   value: Record<string, unknown>;
   onChange: (value: Record<string, unknown>) => void;
   mode?: 'instant' | 'apply';

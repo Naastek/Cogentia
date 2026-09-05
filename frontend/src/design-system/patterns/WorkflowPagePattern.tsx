@@ -7,11 +7,11 @@ export function WorkflowPagePattern({ content, header, sidebar, steps, summary }
       {summary ? <PatternPanel>{summary}</PatternPanel> : null}
       <div className={`ds-page-pattern__workflow${sidebar ? ' ds-page-pattern__workflow--with-aside' : ''}`}>
         <PatternPanel>
-          <ol aria-label="流程步骤" style={{ display: 'grid', gap: '12px', listStyle: 'none', margin: 0, padding: 0 }}>
+          <ol aria-label="流程步骤" className="ds-page-pattern__steps">
             {steps.map((step) => (
-              <li key={step.key} style={{ borderLeft: step.current ? '3px solid var(--color-brand-primary)' : '3px solid var(--color-border-muted)', paddingLeft: '12px' }}>
-                <div style={{ fontWeight: 600 }}>{step.title}</div>
-                {step.description ? <div style={{ color: 'var(--color-text-secondary)' }}>{step.description}</div> : null}
+              <li className={step.current ? 'ds-page-pattern__step ds-page-pattern__step--current' : 'ds-page-pattern__step'} key={step.key}>
+                <div className="ds-page-pattern__step-title">{step.title}</div>
+                {step.description ? <div className="ds-page-pattern__step-description">{step.description}</div> : null}
               </li>
             ))}
           </ol>

@@ -1,11 +1,17 @@
 .ds-kpi-group {
   display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.ds-kpi-group__primary {
+  display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
   gap: var(--space-4);
   min-width: 0;
 }
 
-.ds-kpi-group--flat > .ds-kpi-card:not(.ds-kpi-card--warning):not(.ds-kpi-card--danger) {
+.ds-kpi-group--flat .ds-kpi-group__primary > .ds-kpi-card:not(.ds-kpi-card--warning):not(.ds-kpi-card--danger) {
   min-height: 0;
   padding: 0;
   border: 0;
@@ -14,8 +20,79 @@
   box-shadow: none;
 }
 
+.ds-kpi-group--compact .ds-kpi-group__primary {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: var(--space-3);
+}
+
+.ds-kpi-group--compact .ds-kpi-group__primary > .ds-kpi-card:not(.ds-kpi-card--warning):not(.ds-kpi-card--danger) {
+  min-height: 0;
+  padding: var(--space-3);
+  gap: var(--space-2);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.ds-kpi-group--compact .ds-kpi-card__value {
+  font-size: var(--font-size-2xl);
+}
+
+.ds-kpi-group__secondary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-snug);
+}
+
 @media (max-width: 640px) {
-  .ds-kpi-group {
+  .ds-kpi-group__primary {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ds-kpi-group--compact .ds-kpi-group__primary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+
+  .ds-kpi-group--compact .ds-kpi-group__primary > .ds-kpi-card {
+    min-height: 0;
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .ds-kpi-group--compact .ds-kpi-card__value {
+    font-size: var(--font-size-xl);
+  }
+
+  /* A third metric remains visible, but becomes a scan-line supplement rather
+     than forcing the rest of the workbench below the first mobile viewport. */
+  .ds-kpi-group--compact .ds-kpi-group__primary > .ds-kpi-card:nth-child(n + 3) {
+    align-items: center;
+    display: grid;
+    gap: var(--space-1) var(--space-3);
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-block: var(--space-2);
+  }
+
+  .ds-kpi-group--compact .ds-kpi-group__primary > .ds-kpi-card:nth-child(n + 3) .ds-kpi-card__title {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .ds-kpi-group--compact .ds-kpi-group__primary > .ds-kpi-card:nth-child(n + 3) .ds-kpi-card__value {
+    grid-column: 2;
+    grid-row: 1;
+    text-align: right;
+  }
+
+  .ds-kpi-group--compact .ds-kpi-group__primary > .ds-kpi-card:nth-child(n + 3) .ds-kpi-card__meta,
+  .ds-kpi-group--compact .ds-kpi-group__primary > .ds-kpi-card:nth-child(n + 3) .ds-kpi-card__error {
+    grid-column: 1 / -1;
   }
 }

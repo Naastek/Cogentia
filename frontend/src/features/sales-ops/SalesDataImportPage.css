@@ -17,18 +17,18 @@
 }
 
 .sales-data-import-page__flow-card {
-  border: 1px solid var(--color-border-default);
+  border: 0;
   border-radius: var(--radius-lg);
   background: var(--color-surface-card);
-  box-shadow: var(--shadow-sm);
+  box-shadow: none;
   padding: var(--space-5);
 }
 
 .sales-data-import-page__history {
-  border: 1px solid var(--color-border-default);
+  border: 0;
   border-radius: var(--radius-md);
   background: var(--color-surface-card);
-  box-shadow: var(--shadow-sm);
+  box-shadow: none;
   padding: var(--space-5);
 }
 
@@ -109,7 +109,7 @@
   gap: var(--space-4);
   align-items: center;
   padding: var(--space-4);
-  border: 1px solid var(--color-border-default);
+  border: 0;
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--color-surface-selected) 58%, var(--color-surface-card));
 }

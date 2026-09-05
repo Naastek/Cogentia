@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApiClient } from '../../api/client';
-import { setRuntimePermissions } from '../../lib/permission';
+import { TablePreferenceProvider, type TablePreferenceAdapter } from '@ds';
+import { setRuntimePermissions, setRuntimeUser } from '../../lib/permission';
 import { SalesReconciliationPage } from './SalesReconciliationPage';
 
 const originalFetch = globalThis.fetch;
@@ -150,6 +151,7 @@ describe('SalesReconciliationPage', () => {
     URL.revokeObjectURL = originalRevokeObjectUrl;
     HTMLAnchorElement.prototype.click = originalAnchorClick;
     setRuntimePermissions([]);
+    setRuntimeUser(undefined);
   });
 
   it('filters monthly rows, configures a refund project, saves a positive refund amount, and exports the statement', async () => {
@@ -159,6 +161,13 @@ describe('SalesReconciliationPage', () => {
     expect(await screen.findByRole('heading', { name: '月度出库对账' })).toBeInTheDocument();
     expect(await screen.findByText('ORDER-1001')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /对账月份/ })).toBeInTheDocument();
+    expect(screen.getByText('实时草稿统计')).toBeInTheDocument();
+    const statisticsHelp = screen.getByRole('button', { name: '统计口径' });
+    fireEvent.mouseEnter(statisticsHelp);
+    expect(document.getElementById(statisticsHelp.getAttribute('aria-describedby') ?? '')).toHaveTextContent('本月未锁账，金额与订单统计会随每次对账操作实时更新。');
+    fireEvent.mouseLeave(statisticsHelp);
+    expect(container.querySelector('.ds-filter-bar__header')).toBeNull();
+    expect(screen.getByRole('button', { name: '对账项目设置' })).toBeInTheDocument();
     expect(container.querySelector('th[data-column-key="warehouseName"]')).toHaveAttribute('data-frozen', 'left');
     expect(container.querySelector('th[data-column-key="orderNo"]')).toHaveAttribute('data-frozen', 'left');
     expect(container.querySelector('th[data-column-key="remarkLabel"]')).toHaveAttribute('data-frozen', 'right');
@@ -254,6 +263,8 @@ describe('SalesReconciliationPage', () => {
     render(<SalesReconciliationPage />);
 
     expect(await screen.findByText('ORDER-1001')).toBeInTheDocument();
+    expect(screen.getByText('锁账统计')).toBeInTheDocument();
+    expect(screen.queryByText('实时草稿统计')).not.toBeInTheDocument();
     const help = screen.getAllByRole('button', { name: '对账金额计算说明' })[0]!;
     fireEvent.mouseEnter(help);
     expect(document.getElementById(help.getAttribute('aria-describedby') ?? '')).toHaveTextContent('使用导入金额：导入分配金额 198.00 元，对账金额 = 198.00 元。本月已锁账，显示的是锁账快照，不会按现行项目规则重算。');
@@ -271,10 +282,9 @@ describe('SalesReconciliationPage', () => {
     expect(document.getElementById(help.getAttribute('aria-describedby') ?? '')).toHaveTextContent('缺少导入金额：当前无法按“使用导入金额”计算，对账金额待确认。');
   });
 
-  it('keeps editable reconciliation rows at workstation density', () => {
+  it('keeps compact reconciliation tables within the shared desktop control contract', () => {
     const css = readFileSync(resolve(process.cwd(), 'src/features/sales-ops/SalesReconciliationPage.css'), 'utf8');
-    expect(css).toContain('@media (min-width: 1025px) and (pointer: fine)');
-    expect(css).toMatch(/\.sales-reconciliation-page \.ds-table-density-compact\s*\{[^}]*--control-height:\s*30px;[^}]*--table-cell-padding-y:\s*var\(--space-2\);/s);
+    expect(css).not.toMatch(/\.sales-reconciliation-page \.ds-table-density-compact\s*\{[^}]*--control-height:\s*30px;/s);
   });
 
   it('uses one-line ellipsis on hover-capable screens and restores wrapping without hover', () => {
@@ -401,5 +411,26 @@ describe('SalesReconciliationPage', () => {
     expect(screen.queryByRole('columnheader', { name: '原表 · 客服备注' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('搜索单号或货品')).toBeInTheDocument();
     expect(screen.queryByText('金额问题')).not.toBeInTheDocument();
+  });
+
+  it('applies an amount-review task view to the real server filters without overwriting the saved personal layout', async () => {
+    const calls = installFetch();
+    const save = vi.fn(async (_tableKey: string, value: unknown) => value as never);
+    const adapter: TablePreferenceAdapter = {
+      load: async () => ({ columnOrder: ['sourceFilename', 'orderNo'], hiddenColumnKeys: [], sorts: [] }),
+      reset: async () => null,
+      save,
+      listViews: async () => ({ views: [], preferredViewId: null, preferredSource: 'legacy' })
+    };
+    setRuntimeUser({ id: 'reconciliation-operator', name: '对账专员', label: '对账专员', roleId: 'operator', source: 'real', permissions: ['reconciliation.view', 'reconciliation.amount.field.view', 'reconciliation.source.field.view', 'reconciliation.edit'] });
+
+    render(<TablePreferenceProvider adapter={adapter}><SalesReconciliationPage /></TablePreferenceProvider>);
+
+    fireEvent.click(await screen.findByRole('combobox', { name: '选择表格视图' }));
+    fireEvent.click(screen.getByRole('option', { name: /金额待处理 · 内置/ }));
+    await waitFor(() => expect(calls.some((call) => call.url.includes('amountIssue=any'))).toBe(true));
+    expect(screen.getByRole('columnheader', { name: /金额状态/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '订单号筛选' })).not.toBeInTheDocument();
+    expect(save).not.toHaveBeenCalled();
   });
 });

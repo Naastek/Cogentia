@@ -375,7 +375,7 @@ describe('AppShell layout contract', () => {
     expect(drawer).toHaveAttribute('data-side', 'left');
     expect(within(drawer).getByRole('complementary')).toHaveAttribute('data-variant', 'mobile');
 
-    fireEvent.click(within(drawer).getByRole('link', { name: '仪表盘' }));
+    fireEvent.click(within(drawer).getByRole('link', { name: '经营工作台' }));
     expect(onNavigate).toHaveBeenCalledWith('/workbench');
     expect(screen.getByRole('dialog', { name: '主导航' })).toHaveAttribute('data-state', 'closing');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '主导航' })).not.toBeInTheDocument());

@@ -198,7 +198,9 @@ describe('SQLite staging persistence', () => {
                 'content_analysis_facts.dimensions_json',
                 'content_analysis_facts.metrics_json',
                 'content_analysis_facts.attributes_json',
-                'content_canonical_entities.fields_json'
+                'content_canonical_entities.fields_json',
+                'table_views.filters_json',
+                'table_views.layout_json'
             ]);
             for (const column of columns) {
                 const qualifiedName = `${column.table_name}.${column.column_name}`;
@@ -208,6 +210,8 @@ describe('SQLite staging persistence', () => {
                 expect.objectContaining({ table_name: 'roles', column_name: 'permissions_json', data_type: 'text' }),
                 expect.objectContaining({ table_name: 'sales_import_batches', column_name: 'validation_json', data_type: 'text' }),
                 expect.objectContaining({ table_name: 'table_preferences', column_name: 'value_json', data_type: 'text' }),
+                expect.objectContaining({ table_name: 'table_views', column_name: 'filters_json', data_type: 'jsonb' }),
+                expect.objectContaining({ table_name: 'table_views', column_name: 'layout_json', data_type: 'jsonb' }),
                 expect.objectContaining({ table_name: 'content_analysis_facts', column_name: 'dimensions_json', data_type: 'jsonb' }),
                 expect.objectContaining({ table_name: 'content_analysis_facts', column_name: 'metrics_json', data_type: 'jsonb' }),
                 expect.objectContaining({ table_name: 'content_analysis_facts', column_name: 'attributes_json', data_type: 'jsonb' }),

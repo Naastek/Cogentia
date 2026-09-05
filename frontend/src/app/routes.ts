@@ -44,7 +44,7 @@ export const cogentiaModules: CogentiaModule[] = [
     center: center('workbench'),
     permissions: ['dashboard.view', 'profit.view', 'performance.view'],
     pages: [
-      { id: 'workbench', path: '/workbench', title: zhCN.nav.workbench, centerId: 'workbench', pageId: 'workbench', type: 'analytics', permission: 'dashboard.view', releaseStatus: 'released' },
+      { id: 'workbench', path: '/workbench', title: zhCN.nav.dashboardOverview, centerId: 'workbench', pageId: 'workbench', type: 'analytics', permission: 'dashboard.view', releaseStatus: 'released' },
       { id: 'workbench-alerts', path: '/workbench/alerts', title: zhCN.nav.alertCenter, centerId: 'workbench', pageId: 'workbench-alerts', type: 'list', permission: 'dashboard.view', releaseStatus: 'reserved' },
       { id: 'profit-dashboard', path: '/profit', title: zhCN.nav.profit, centerId: 'workbench', pageId: 'profit-dashboard', type: 'analytics', permission: 'profit.view', releaseStatus: 'released' },
       { id: 'profit-expenses', path: '/profit/expenses', title: zhCN.nav.expenses, centerId: 'workbench', pageId: 'profit-expenses', type: 'list', permission: 'profit.view', releaseStatus: 'reserved' },
@@ -176,8 +176,12 @@ export const appNavCenters: NavCenter[] = cogentiaModules.map((module) => ({
   ...module.center,
   pages: module.center.pages?.map((page) => ({
     ...page,
+    groupLabel: module.center.id === 'sales' ? (['sales-volume', 'sales-monthly-stats'].includes(page.id) ? '分析' : ['sales-shops', 'sales-attribution', 'sales-quotes'].includes(page.id) ? '配置' : '处理') : undefined,
     href: page.href ? withAppBasePath(page.href) : undefined
-  }))
+  })).sort((left, right) => {
+    const groupOrder: Record<string, number> = { 分析: 0, 处理: 1, 配置: 2 };
+    return (groupOrder[left.groupLabel ?? ''] ?? 0) - (groupOrder[right.groupLabel ?? ''] ?? 0);
+  })
 })).sort((left, right) => {
   const order: Record<string, number> = { workbench: 1, product: 2, goods: 3, sales: 4, content: 5, inventory: 6, 'month-close': 7, integration: 8, system: 9 };
   return (order[left.id] ?? 99) - (order[right.id] ?? 99);

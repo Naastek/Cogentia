@@ -132,6 +132,7 @@ function chooseSelectOption(select: HTMLElement, optionName: string) {
 
 describe('app routing', () => {
   beforeEach(() => {
+    window.history.replaceState({}, '', '/');
     resetNotificationsForTests();
     clearApiAuthToken();
     setRuntimePermissions([]);
@@ -1227,16 +1228,20 @@ describe('app routing', () => {
 
     render(<App />);
 
-    expect(await screen.findByRole('heading', { name: '月结与校正' })).toBeInTheDocument();
-    expect(screen.getByText('当前仅支持查看，编辑功能尚未开放。')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '锁定月份' })).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: '月结与校正' })).toBeInTheDocument();
+      expect(screen.getByText('当前仅支持查看，编辑功能尚未开放。')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: '锁定月份' })).not.toBeInTheDocument();
+    });
 
     act(() => {
       window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href: '/performance' } }));
     });
 
-    expect(await screen.findByRole('heading', { name: '业绩与提成' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /新增|保存|结算/ })).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: '业绩与提成' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /新增|保存|结算/ })).not.toBeInTheDocument();
+    });
   });
 
   it('does not misreport a capabilities request failure as a disabled environment', async () => {
@@ -2655,7 +2660,7 @@ describe('app routing', () => {
     expect(row).toHaveTextContent('WH-GOODS-ALIAS');
     expect(row).toHaveTextContent('GOODS-001');
     expect(row).toHaveTextContent('仓库文件名称、仓库文件名称');
-    expect(screen.getByText('最后更新时间')).toBeInTheDocument();
+    expect(screen.getByText(/最近库存写入/)).toBeInTheDocument();
     expect(screen.getByText('2026-08-15 10:20')).toBeInTheDocument();
     expect(screen.queryByText('覆盖货品')).not.toBeInTheDocument();
     expect(screen.queryByText('散件 / 箱数')).not.toBeInTheDocument();
@@ -4800,7 +4805,7 @@ describe('app routing', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: '查看产品资料' }));
 
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('产品资料详情')).toBeInTheDocument();
+    expect(dialog).toHaveAccessibleName('鹰嘴豆奶');
     expect(within(dialog).getAllByText('BR-RTD-CP-BOX-001').length).toBeGreaterThan(0);
     expect(within(dialog).getByRole('button', { name: '基础资料' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(dialog).getByRole('button', { name: '成本版本' })).toBeInTheDocument();
@@ -5146,10 +5151,10 @@ describe('app routing', () => {
       if (url.endsWith('/capabilities')) {
         return jsonResponse({ data: { futureWriteApis: false } });
       }
-      if (url.endsWith('/profit-dashboard/summary')) {
+      if (url.endsWith('/profit-dashboard/resource')) {
         summaryCalls += 1;
         return jsonResponse({
-          data: {
+          data: { channelContribution: [], influencers: [], salesUnits: [], expenseLedger: [], summary: {
             salesAmount: summaryCalls * 1000,
             refunds: 0,
             netSales: summaryCalls * 1000,
@@ -5159,7 +5164,7 @@ describe('app routing', () => {
             contributionMargin: 30,
             expenseRatio: 10,
             refundRatio: 0
-          }
+          } }
         });
       }
       if (url.endsWith('/profit-dashboard/channel-contribution')) {
@@ -5180,7 +5185,7 @@ describe('app routing', () => {
     render(<App />);
 
     await waitFor(() => expect(screen.getByRole('heading', { name: '成本与利润' })).toBeInTheDocument());
-    expect(screen.getByText('当前仅支持查看，编辑功能尚未开放。')).toBeInTheDocument();
+    expect(screen.getByText(/当前仅支持查看，编辑功能尚未开放。/)).toBeInTheDocument();
     expect(screen.getByText(/退款口径尚未完整纳入/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '新增费用记录' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '刷新数据' }));

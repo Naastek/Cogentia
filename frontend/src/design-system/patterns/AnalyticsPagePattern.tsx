@@ -8,7 +8,7 @@ export function AnalyticsPagePattern({ aside, charts, filters, header, insights,
       <PatternMainAside
         aside={aside ? <PatternPanel>{aside}</PatternPanel> : undefined}
         main={
-          <div style={{ display: 'grid', gap: '16px' }}>
+          <div className="ds-page-pattern__stack">
             {summary ? <PatternPanel>{summary}</PatternPanel> : null}
             {filters ? <FilterBar {...filters} /> : null}
             {kpis ? <div className="ds-page-pattern__kpis">{kpis}</div> : null}

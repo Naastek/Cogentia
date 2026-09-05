@@ -4,6 +4,7 @@ export * from './ChangeDiffPanel';
 export * from './Combobox';
 export * from './ConfirmDialog';
 export * from './ContextNote';
+export * from './FilePicker';
 export * from './DataTable';
 export * from './DetailDrawer';
 export * from './Disclosure';

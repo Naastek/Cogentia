@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { configureApiClient } from '../client';
 import {
   COGENTIA_API_KEY_ENVIRONMENT_VARIABLE,
-  buildIntegrationAccessInstructions
+  buildIntegrationAccessInstructions,
+  buildIntegrationMcpAccessInstructions,
+  integrationMcpEndpoint
 } from './integrationApiKeys';
 
 describe('integration API key access instructions', () => {
@@ -69,5 +72,49 @@ describe('integration API key access instructions', () => {
     expect(prompt).toContain('不得猜测 reportType');
     expect(prompt).toContain('不要反问用户“直播还是视频”');
     expect(prompt).toContain('不等于实时直播间 GMV、观众数或平台直连');
+  });
+});
+
+describe('integration MCP access instructions', () => {
+  const endpoint = 'https://api.example.test/cogentia/api/external/v1/mcp';
+
+  it('preserves the configured API base path when forming the MCP endpoint', () => {
+    configureApiClient({ baseUrl: '/cogentia/api' });
+    try {
+      expect(integrationMcpEndpoint('https://example.test'))
+        .toBe('https://example.test/cogentia/api/external/v1/mcp');
+    } finally {
+      configureApiClient({ baseUrl: 'http://127.0.0.1:8787/api' });
+    }
+  });
+
+  it('gives a secret-free stateless Streamable HTTP setup path', () => {
+    const instructions = buildIntegrationMcpAccessInstructions({ endpoint });
+
+    expect(instructions).toContain(endpoint);
+    expect(instructions).toContain('Streamable HTTP');
+    expect(instructions).toContain('无状态');
+    expect(instructions).toContain('不使用 OAuth');
+    expect(instructions).toContain(`COGENTIA_API_KEY`);
+    expect(instructions).toContain('X-API-Key');
+    expect(instructions).toContain('Authorization: Bearer');
+    expect(instructions).toContain('GET 与 DELETE 返回 405');
+    expect(instructions).not.toMatch(/cog_sk_/i);
+    expect(instructions).not.toContain('真实 API 密钥');
+    expect(instructions).not.toMatch(/curl\b/i);
+  });
+
+  it('requires capabilities and tools discovery, then preserves the API data contract', () => {
+    const instructions = buildIntegrationMcpAccessInstructions({ endpoint });
+
+    expect(instructions).toContain('cogentia_get_capabilities');
+    expect(instructions).toContain('tools/list');
+    expect(instructions).toContain('answerRules');
+    expect(instructions).toContain('contentCatalog');
+    expect(instructions).toContain('dataRevision');
+    expect(instructions).toContain('pagination.hasMore=true');
+    expect(instructions).toContain('null 表示');
+    expect(instructions).toContain('isError=true');
+    expect(instructions).toContain('每日报告/定时任务客户端保持不变');
   });
 });

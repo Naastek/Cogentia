@@ -11,11 +11,13 @@ import {
   InfoTooltip,
   Input,
   KpiCard,
+  KpiGroup,
   ListPagePattern,
   MoneyText,
   OperationNotification,
   Select,
   StatusBadge,
+  standardDataTableTaskViewIds,
   type Column,
   type FilterBarProps
 } from '@ds';
@@ -764,9 +766,18 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
   ], [canEdit, canManageSettings, canViewAmounts, changeLineAmount, currentDraft, lineErrors, pendingLineIds, persistRemark, remarkOptions, selectLineProject, sourceColumns, summary.statisticsSource]);
 
   const filterDefinitions = useMemo<FilterBarProps['filters']>(() => [
-    { key: 'month', label: '对账月份', type: 'month', placeholder: '选择月份' },
-    { key: 'warehouseId', label: '仓库', type: 'select', placeholder: optionsLoading ? '加载中' : '全部仓库', options: filterOptions.warehouses.map((item) => ({ label: item.name, value: item.id })) },
-    { key: 'shopId', label: '店铺', type: 'select', placeholder: optionsLoading ? '加载中' : '全部店铺', options: filterOptions.shops.map((item) => ({ label: shopDisplayName(item.name, item.platform), value: item.id })) },
+    { key: 'month', label: '对账月份', type: 'month', placeholder: '选择月份', width: 'hug' },
+    { key: 'warehouseId', label: '仓库', type: 'select', placeholder: optionsLoading ? '加载中' : '全部仓库', options: filterOptions.warehouses.map((item) => ({ label: item.name, value: item.id })), width: 'hug' },
+    { key: 'shopId', label: '店铺', type: 'select', placeholder: optionsLoading ? '加载中' : '全部店铺', options: filterOptions.shops.map((item) => ({ label: shopDisplayName(item.name, item.platform), value: item.id })), width: 'hug' },
+    {
+      key: 'search',
+      label: canViewSource ? '搜索原表内容' : '搜索单号或货品',
+      type: 'search',
+      placeholder: canViewSource ? '输入单号、货品或原表内容' : '输入单号或货品'
+    }
+  ], [canViewSource, filterOptions, optionsLoading]);
+
+  const advancedFilterDefinitions = useMemo<FilterBarProps['filters']>(() => [
     { key: 'salesUnitId', label: '货品', type: 'select', placeholder: optionsLoading ? '加载中' : '全部货品', options: filterOptions.salesUnits.map((item) => ({ label: item.name, value: item.id })) },
     { key: 'remarkOptionId', label: '对账项目', type: 'select', options: [
       { label: '已设置项目', value: ANY_REMARK_FILTER },
@@ -778,13 +789,35 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
       { label: '缺少金额', value: 'missing' },
       { label: '金额冲突', value: 'conflict' }
     ] }] : []),
-    {
-      key: 'search',
-      label: canViewSource ? '搜索原表内容' : '搜索单号或货品',
-      type: 'search',
-      placeholder: canViewSource ? '输入单号、货品或原表内容' : '输入单号或货品'
-    }
-  ], [canViewAmounts, canViewSource, filterOptions, optionsLoading, remarkOptions]);
+  ], [canViewAmounts, filterOptions, optionsLoading, remarkOptions]);
+
+  const builtInViews = useMemo(() => {
+    const available = new Set(columns.map((column) => column.key));
+    const view = (viewId: string, name: string, requestedColumns: string[], nextFilters: ReconciliationFilterValue) => {
+      const columnOrder = requestedColumns.filter((key) => available.has(key));
+      const visible = new Set(columnOrder);
+      return {
+        viewId,
+        name,
+        filters: nextFilters,
+        layout: {
+          columnOrder,
+          hiddenColumnKeys: columns.map((column) => column.key).filter((key) => !visible.has(key)),
+          // The daily view keeps one short identifier frozen; legacy personal layouts are untouched.
+          frozenColumns: columnOrder.filter((key) => key === 'orderNo').map((key) => ({ key, side: 'left' as const })),
+          sorts: []
+        }
+      };
+    };
+    const dailyColumns = ['warehouseName', 'orderNo', 'outboundDate', 'shopName', 'salesUnitCode', 'quantity', 'remarkLabel', 'reconciledAmountCents', 'reconciliationDifferenceCents'];
+    const amountColumns = ['warehouseName', 'orderNo', 'outboundDate', 'shopName', 'salesUnitCode', 'importedAllocationCents', 'amountStatus', 'remarkLabel', 'reconciledAmountCents', 'reconciliationDifferenceCents'];
+    const traceColumns = ['systemOrderNo', 'sourceSubOrderNo', 'sourceDocumentNo', 'orderNo', 'expressNo', 'salesUnitCode', ...sourceColumns.map((column) => column.key), 'sourceFilename'];
+    return [
+      view(standardDataTableTaskViewIds.daily, '日常对账', dailyColumns, { month: validMonth(textFilter(filters.month)) }),
+      ...(canViewAmounts ? [view(standardDataTableTaskViewIds.amountReview, '金额待处理', amountColumns, { month: validMonth(textFilter(filters.month)), amountIssue: 'any' })] : []),
+      ...(canViewSource ? [view(standardDataTableTaskViewIds.sourceTrace, '来源追溯', traceColumns, { month: validMonth(textFilter(filters.month)) })] : [])
+    ];
+  }, [canViewAmounts, canViewSource, columns, filters.month, sourceColumns]);
 
   function applyFilters(nextValue: Record<string, unknown>) {
     const next = { ...nextValue, month: validMonth(textFilter(nextValue.month)) } as ReconciliationFilterValue;
@@ -824,19 +857,31 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
   const reconciliationSummary = (
     <div className="sales-reconciliation__summary-stack">
       {canView && canViewAmounts ? (
-        <section aria-label="月度对账金额汇总" className="sales-reconciliation__summary-grid">
-          <KpiCard format="money" loading={summaryLoading} title="导入分配金额" value={summary.importedAmountCents === null ? null : summary.importedAmountCents / 100} />
-          <KpiCard format="money" loading={summaryLoading} title="对账金额" value={summary.reconciledAmountCents === null ? null : summary.reconciledAmountCents / 100} />
-          <KpiCard format="money" loading={summaryLoading} status={summary.differenceCents ? 'warning' : 'normal'} title="金额差异" value={summary.differenceCents === null ? null : summary.differenceCents / 100} />
-          <KpiCard format="quantity" loading={summaryLoading} status={summary.unresolvedAmountRows > 0 ? 'warning' : 'normal'} title="金额待处理" unit="行" value={summary.unresolvedAmountRows} />
-          <KpiCard format="quantity" loading={summaryLoading} title="涉及订单" unit="单" value={summary.involvedOrderCount} />
-          <KpiCard format="quantity" loading={summaryLoading} status={summary.pendingOrderCount > 0 ? 'warning' : 'normal'} title="已完成对账订单" unit="单" value={summary.reconciledOrderCount} />
-          <KpiCard format="quantity" loading={summaryLoading} status={summary.pendingOrderCount > 0 ? 'warning' : 'normal'} title="待处理订单" unit="单" value={summary.pendingOrderCount} />
+        <section aria-label="月度对账金额汇总">
+          <KpiGroup
+            className="sales-reconciliation__summary-grid"
+            secondary={(
+              <>
+                <div className="sales-reconciliation__summary-meta">
+                  <span>已完成 {summary.reconciledOrderCount} / {summary.involvedOrderCount} 单 · 待处理 {summary.pendingOrderCount} 单</span>
+                  <InfoTooltip content="对账差额反映导入与最终对账金额的差异；退款、金额归零和人工实收可形成已解释差额，只有“金额待处理”需要继续处理。" label="对账差额说明" />
+                </div>
+                {summary.statisticsSource !== 'locked' ? <div className="sales-reconciliation__draft-status">
+                  <StatusBadge label="实时草稿统计" size="sm" status="pending" />
+                  <InfoTooltip content="本月未锁账，金额与订单统计会随每次对账操作实时更新。" label="统计口径" />
+                </div> : null}
+              </>
+            )}
+            variant="compact"
+          >
+            <KpiCard format="money" loading={summaryLoading} title="导入分配金额" value={summary.importedAmountCents === null ? null : summary.importedAmountCents / 100} />
+            <KpiCard format="money" loading={summaryLoading} title="对账金额" value={summary.reconciledAmountCents === null ? null : summary.reconciledAmountCents / 100} />
+            <KpiCard format="money" loading={summaryLoading} title="对账差额（含已解释）" value={summary.differenceCents === null ? null : summary.differenceCents / 100} />
+            <KpiCard format="quantity" loading={summaryLoading} status={summary.unresolvedAmountRows > 0 ? 'warning' : 'normal'} title="金额待处理" unit="行" value={summary.unresolvedAmountRows} />
+          </KpiGroup>
         </section>
       ) : null}
-      {canView && canViewAmounts ? <FeedbackNotice title={summary.statisticsSource === 'locked' ? '锁账统计' : '实时草稿统计'} tone="info">
-        {summary.statisticsSource === 'locked' ? '本月已锁账，金额与订单统计使用冻结口径。' : '本月未锁账，金额与订单统计会随每次对账操作实时更新。'}
-      </FeedbackNotice> : null}
+      {canView && canViewAmounts && summary.statisticsSource === 'locked' ? <FeedbackNotice title="锁账统计" tone="info">本月已锁账，金额与订单统计使用冻结口径。</FeedbackNotice> : null}
       <OperationNotification message={summaryError} title="金额汇总暂不可用" tone="warning" />
       <OperationNotification message={optionsError} title="筛选项暂不可用" tone="warning" />
       {canView && !canEdit ? <FeedbackNotice title="只读模式" tone="info">当前账号可以查看{canExport ? '和导出' : ''}对账明细，不能修改对账项目或对账金额。</FeedbackNotice> : null}
@@ -844,7 +889,7 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
   );
 
   const pagination = meta.total > meta.pageSize ? (
-    <nav aria-label="月度出库对账分页" className="sales-reconciliation__pagination">
+    <nav aria-label="月度出库对账分页" className="sales-reconciliation__pagination" data-floating-action-avoidance>
       <Button disabled={meta.page <= 1} onClick={() => changePage(Math.max(1, meta.page - 1))} variant="secondary">上一页</Button>
       <span>第 {meta.page} / {Math.ceil(meta.total / meta.pageSize)} 页，共 {meta.total} 行</span>
       <Button disabled={meta.page * meta.pageSize >= meta.total} onClick={() => changePage(meta.page + 1)} variant="secondary">下一页</Button>
@@ -856,13 +901,15 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
       <div className="sales-reconciliation-page">
         <ListPagePattern
           filters={{
-            actions: canManageSettings ? <Button leadingIcon={<Settings2 aria-hidden size={16} />} onClick={() => setSettingsOpen(true)} variant="secondary">对账项目设置</Button> : undefined,
             className: 'ds-filter-bar--reconciliation',
             deferredAction: { key: 'search', label: '搜索' },
             deferredKeys: ['search'],
+            advancedFilters: advancedFilterDefinitions,
+            advancedLabel: '更多筛选',
             filters: filterDefinitions,
             onChange: applyFilters,
             onReset: resetFilters,
+            summaryKeys: ['salesUnitId', 'remarkOptionId', 'amountIssue'],
             value: filters
           }}
           footer={pagination}
@@ -870,6 +917,7 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
             title: route?.title ?? '月度出库对账',
             description: '按出库明细选择对账项目并确认最终金额。',
             secondaryActions: [
+              ...(canManageSettings ? [{ key: 'project-settings', label: '对账项目设置', icon: <Settings2 aria-hidden size={16} />, onClick: () => setSettingsOpen(true), variant: 'secondary' as const }] : []),
               ...(error ? [{ key: 'retry', label: '重新加载', onClick: () => setReloadToken((value) => value + 1), variant: 'secondary' as const }] : [])
             ]
           }}
@@ -883,10 +931,14 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
             },
             error: error ? { message: error } : null,
             loading,
+            manualFiltering: 'all',
             pagination: { ...meta, mode: 'paged' },
             preferenceKey: 'sales-ops.monthly-outbound-reconciliation',
             rowKey: 'id',
             rows,
+            savedViews: { builtInViews },
+            filterValue: filters,
+            onFilterChange: applyFilters,
             toolbar: {
               columnToggle: true,
               densityToggle: true,

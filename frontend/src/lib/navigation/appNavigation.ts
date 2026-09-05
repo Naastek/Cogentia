@@ -158,7 +158,7 @@ export function installAppNavigation({ onNavigate, resolvePath, target = window 
       // remembered position before leaving so Back can still find this entry.
       target.history.replaceState(indexedState(target.history.state, currentIndex, currentScope), '');
       currentIndex += 1;
-      target.history.pushState(indexedState({}, currentIndex, currentScope), '', nextPath);
+      target.history.pushState(indexedState({ __cogentiaReturnPath: `${target.location.pathname}${target.location.search}${target.location.hash}` }, currentIndex, currentScope), '', nextPath);
       onNavigate();
     });
   }

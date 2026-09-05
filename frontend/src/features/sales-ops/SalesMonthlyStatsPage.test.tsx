@@ -298,4 +298,24 @@ describe('SalesMonthlyStatsImportPage', () => {
     expect(previewPosts).toHaveLength(1);
     expect(previewPosts[0]?.contentType).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   });
+
+  it('returns to the originating monthly overview query and keeps the selected month', async () => {
+    globalThis.fetch = (async (input) => {
+      if (String(input).endsWith('/sales-monthly-stats/salespeople')) {
+        return response([{ id: 'U-ECM-01', name: '陈君权', roleId: 'ecommerce_manager', roleLabel: '电商经理' }]);
+      }
+      throw new Error(`Unexpected request: ${String(input)}`);
+    }) as typeof fetch;
+    window.history.replaceState({ __cogentiaReturnPath: '/sales/monthly-stats?month=2026-06&scope=mine' }, '', '/sales/monthly-stats/import?month=2026-07');
+    let href = '';
+    const listener = (event: Event) => { href = String((event as CustomEvent<{ href: string }>).detail.href); };
+    window.addEventListener('rbos:navigate', listener);
+    render(<SalesMonthlyStatsImportPage />);
+
+    await act(async () => { await Promise.resolve(); });
+    fireEvent.click(screen.getByRole('button', { name: '返回总览' }));
+
+    expect(href).toBe('/sales/monthly-stats?month=2026-07&scope=mine');
+    window.removeEventListener('rbos:navigate', listener);
+  });
 });

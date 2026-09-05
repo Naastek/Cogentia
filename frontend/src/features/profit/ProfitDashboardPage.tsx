@@ -4,6 +4,7 @@ import { ProfitWaterfall } from '@bc';
 import { Input,
   AppShell,
   Button,
+  ContextNote,
   DataTable,
   DatePicker,
   DetailDrawer,
@@ -11,6 +12,7 @@ import { Input,
   ErrorState,
   FeedbackNotice,
   KpiCard,
+  KpiGroup,
   LoadingState,
   MoneyText,
   type NotificationHandle,
@@ -29,12 +31,8 @@ import {
   type ChannelContributionRow,
   emptyProfitSummary,
   type ExpenseLedgerRow,
-  getProfitDashboardSummary,
+  getProfitDashboardResource,
   type InfluencerProfitRow,
-  listChannelContribution,
-  listExpenseLedger,
-  listInfluencerProfitability,
-  listSalesUnitProfitability,
   type ProfitDashboardResource,
   type ProfitSummary,
   type SalesUnitProfitRow
@@ -105,16 +103,17 @@ function appendSheetTable<T extends Record<string, unknown>>(
 async function exportProfitDashboardWorkbook(resource: ProfitDashboardResource) {
   const rows: SheetCell[][] = [
     ['利润看板'],
-    ['月结月份', resource.monthClose?.month ?? '尚未接入'],
-    ['月结状态', resource.monthClose?.status ?? '尚未接入'],
+    ['数据来源', '有效报价、已录费用与最新成本版本；试算，不能用于正式结算'],
+    ['统计范围', resource.context?.selectedMonth ?? '全部期间'],
+    ['月结状态', resource.context?.monthClose.map(({ month, state }) => `${month} ${({ locked: '已锁账', unlocked: '未锁账', no_close_record: '尚无月结记录', unavailable_by_permission: '不可查看' })[state]}`).join('；') || '当前范围没有月结状态'],
     [],
     ['汇总指标', '值'],
-    ['销售总额', sheetCell(resource.summary.salesAmount)],
+    ['报价试算收入', sheetCell(resource.summary.salesAmount)],
     ['退款', sheetCell(resource.summary.refunds)],
-    ['净销售额', sheetCell(resource.summary.netSales)],
+    ['试算收入', sheetCell(resource.summary.netSales)],
     ['产品毛利', sheetCell(resource.summary.productGrossProfit)],
     ['履约后利润', sheetCell(resource.summary.fulfillmentProfit)],
-    ['店铺贡献利润', sheetCell(resource.summary.channelContributionProfit)],
+    ['平台贡献利润', sheetCell(resource.summary.channelContributionProfit)],
     ['贡献利润率', sheetCell(resource.summary.contributionMargin)],
     ['费用率', sheetCell(resource.summary.expenseRatio)],
     ['退款率', sheetCell(resource.summary.refundRatio)],
@@ -123,14 +122,13 @@ async function exportProfitDashboardWorkbook(resource: ProfitDashboardResource) 
 
   appendSheetTable(
     rows,
-    '店铺贡献利润明细',
+    '平台贡献利润明细',
     [
       { key: 'channel', label: '平台' },
-      { key: 'shop', label: '店铺 / 直播间' },
-      { key: 'netSales', label: '净销售额' },
+      { key: 'netSales', label: '报价试算收入' },
       { key: 'productGrossProfit', label: '产品毛利' },
       { key: 'fulfillmentProfit', label: '履约后利润' },
-      { key: 'channelContributionProfit', label: '店铺贡献利润' },
+      { key: 'channelContributionProfit', label: '平台贡献利润' },
       { key: 'contributionMargin', label: '贡献利润率' },
       { key: 'settlementMonth', label: '月份' },
       { key: 'status', label: '状态' }
@@ -144,8 +142,8 @@ async function exportProfitDashboardWorkbook(resource: ProfitDashboardResource) 
       { key: 'influencer', label: '达人 / 客户' },
       { key: 'channel', label: '平台' },
       { key: 'campaign', label: '活动' },
-      { key: 'netSales', label: '净销售额' },
-      { key: 'contributionProfit', label: '店铺贡献利润' },
+      { key: 'netSales', label: '报价试算收入' },
+      { key: 'contributionProfit', label: '平台贡献利润' },
       { key: 'contributionMargin', label: '贡献利润率' },
       { key: 'status', label: '状态' }
     ],
@@ -158,10 +156,10 @@ async function exportProfitDashboardWorkbook(resource: ProfitDashboardResource) 
       { key: 'salesUnitCode', label: '货品编号' },
       { key: 'salesUnitName', label: '货品名称' },
       { key: 'quantity', label: '销量' },
-      { key: 'netSales', label: '净销售额' },
+      { key: 'netSales', label: '报价试算收入' },
       { key: 'productGrossProfit', label: '产品毛利' },
       { key: 'fulfillmentProfit', label: '履约后利润' },
-      { key: 'contributionProfit', label: '店铺贡献利润' },
+      { key: 'contributionProfit', label: '平台贡献利润' },
       { key: 'contributionMargin', label: '贡献利润率' },
       { key: 'status', label: '状态' }
     ],
@@ -360,16 +358,16 @@ function ProfitDashboardStatePage({ state }: { state: string | null }) {
 function SummaryKpis({ canViewSensitive, summary }: { canViewSensitive: boolean; summary: ProfitSummary }) {
   const visibleValue = (value: number | null) => (canViewSensitive ? value : 0);
   return (
-    <div className="profit-dashboard__kpis">
-      <KpiCard format="money" sensitive={!canViewSensitive} title="销售总额" value={visibleValue(summary.salesAmount)} />
-      <KpiCard format="money" sensitive={!canViewSensitive} title="净销售额" value={visibleValue(summary.netSales)} />
-      <KpiCard format="money" sensitive={!canViewSensitive} title="产品毛利" value={visibleValue(summary.productGrossProfit)} />
-      <KpiCard format="money" sensitive={!canViewSensitive} title="履约后利润" value={visibleValue(summary.fulfillmentProfit)} />
-      <KpiCard format="money" sensitive={!canViewSensitive} title="店铺贡献利润" value={visibleValue(summary.channelContributionProfit)} />
-      <KpiCard format="percent" sensitive={!canViewSensitive} title="贡献利润率" value={visibleValue(summary.contributionMargin)} />
-      <KpiCard format="percent" sensitive={!canViewSensitive} title="费用率" value={visibleValue(summary.expenseRatio)} />
-      <KpiCard format="percent" sensitive={!canViewSensitive} title="退款率" value={visibleValue(summary.refundRatio)} />
-    </div>
+    <KpiGroup variant="compact" secondary={<>
+      <span>试算贡献率 <PercentText sensitive={!canViewSensitive} value={visibleValue(summary.contributionMargin)} /></span>
+      <span>已录费用占比 <PercentText sensitive={!canViewSensitive} value={visibleValue(summary.expenseRatio)} /></span>
+      <span>退款口径未完整纳入</span>
+    </>}>
+      <KpiCard format="money" sensitive={!canViewSensitive} title="报价试算收入" value={visibleValue(summary.salesAmount)} />
+      <KpiCard format="money" sensitive={!canViewSensitive} title="产品毛利试算" value={visibleValue(summary.productGrossProfit)} />
+      <KpiCard format="money" sensitive={!canViewSensitive} title="履约后利润试算" value={visibleValue(summary.fulfillmentProfit)} />
+      <KpiCard format="money" sensitive={!canViewSensitive} title="平台贡献试算" value={visibleValue(summary.channelContributionProfit)} />
+    </KpiGroup>
   );
 }
 
@@ -394,14 +392,13 @@ function ChannelContributionTable({
   const statusOptions = Array.from(new Set(allRows.map((row) => row.status).filter(Boolean))).map((status) => ({ label: status, value: status }));
   const columns: Column<ChannelContributionRow>[] = [
     { key: 'channelLabel', title: '平台', width: 112 },
-    { key: 'shop', title: '店铺 / 直播间', width: 160 },
-    { key: 'netSales', sensitive: !canViewSensitive, title: '净销售额', type: 'money', width: 124 },
+    { key: 'netSales', sensitive: !canViewSensitive, title: '报价试算收入', type: 'money', width: 124 },
     { key: 'productGrossProfit', sensitive: !canViewSensitive, title: '产品毛利', type: 'money', width: 132 },
     { key: 'fulfillmentProfit', sensitive: !canViewSensitive, title: '履约后利润', type: 'money', width: 148 },
     { key: 'platformCommission', sensitive: !canViewSensitive, title: '平台服务费', type: 'money', width: 160 },
     { key: 'influencerCommission', sensitive: !canViewSensitive, title: '达人合作费用', type: 'money', width: 168 },
     { key: 'adSpend', sensitive: !canViewSensitive, title: '投放费用', type: 'money', width: 116 },
-    { key: 'channelContributionProfit', sensitive: !canViewSensitive, title: '店铺贡献利润', type: 'money', width: 156 },
+    { key: 'channelContributionProfit', sensitive: !canViewSensitive, title: '平台贡献利润', type: 'money', width: 156 },
     { key: 'contributionMargin', sensitive: !canViewSensitive, title: '贡献利润率', type: 'percent', width: 104 },
     { key: 'settlementMonth', title: '月份', width: 104 },
     { key: 'status', title: '状态', type: 'status', width: 112 }
@@ -411,7 +408,7 @@ function ChannelContributionTable({
     <DataTable
       columns={columns}
       density="compact"
-      emptyState={{ title: '暂无店铺贡献利润', description: '调整筛选条件后可查看其他店铺。' }}
+      emptyState={{ title: '暂无平台贡献利润', description: '调整筛选条件后可查看其他平台。' }}
       filters={[
         {
           key: 'channel',
@@ -445,10 +442,10 @@ function InfluencerTable({ rows, canViewSensitive }: { rows: InfluencerProfitRow
     { key: 'influencer', title: '达人 / 客户', width: 160 },
     { key: 'channel', title: '平台', width: 96 },
     { key: 'campaign', title: '活动', width: 128 },
-    { key: 'netSales', sensitive: !canViewSensitive, title: '净销售额', type: 'money', width: 124 },
+    { key: 'netSales', sensitive: !canViewSensitive, title: '报价试算收入', type: 'money', width: 124 },
     { key: 'influencerCommission', sensitive: !canViewSensitive, title: '达人合作费用', type: 'money', width: 168 },
     { key: 'adSpend', sensitive: !canViewSensitive, title: '投放费用', type: 'money', width: 116 },
-    { key: 'contributionProfit', sensitive: !canViewSensitive, title: '店铺贡献利润', type: 'money', width: 156 },
+    { key: 'contributionProfit', sensitive: !canViewSensitive, title: '平台贡献利润', type: 'money', width: 156 },
     { key: 'contributionMargin', sensitive: !canViewSensitive, title: '贡献利润率', type: 'percent', width: 104 },
     { key: 'status', title: '状态', type: 'status', width: 112 }
   ];
@@ -461,10 +458,10 @@ function SalesUnitTable({ rows, canViewSensitive }: { rows: SalesUnitProfitRow[]
     { key: 'salesUnitCode', title: '货品编号', width: 112 },
     { key: 'salesUnitName', title: '货品名称', width: 220 },
     { key: 'quantity', title: '销量', type: 'quantity', width: 104 },
-    { key: 'netSales', sensitive: !canViewSensitive, title: '净销售额', type: 'money', width: 124 },
+    { key: 'netSales', sensitive: !canViewSensitive, title: '报价试算收入', type: 'money', width: 124 },
     { key: 'productGrossProfit', sensitive: !canViewSensitive, title: '产品毛利', type: 'money', width: 132 },
     { key: 'fulfillmentProfit', sensitive: !canViewSensitive, title: '履约后利润', type: 'money', width: 148 },
-    { key: 'contributionProfit', sensitive: !canViewSensitive, title: '店铺贡献利润', type: 'money', width: 156 },
+    { key: 'contributionProfit', sensitive: !canViewSensitive, title: '平台贡献利润', type: 'money', width: 156 },
     { key: 'contributionMargin', sensitive: !canViewSensitive, title: '贡献利润率', type: 'percent', width: 104 },
     { key: 'status', title: '状态', type: 'status', width: 112 }
   ];
@@ -498,7 +495,7 @@ function ChannelContributionDrawer({
   onClose: () => void;
 }) {
   return (
-    <DetailDrawer open={Boolean(row)} status={row?.status} subtitle={row?.shop} title="店铺贡献明细" width="lg" onClose={onClose}>
+    <DetailDrawer open={Boolean(row)} status={row?.status} subtitle={row?.shop} title="平台贡献明细" width="lg" onClose={onClose}>
       {row ? (
         <div className="profit-dashboard__drawer-grid">
           <div className="profit-dashboard__grid">
@@ -510,7 +507,7 @@ function ChannelContributionDrawer({
             </Field>
           </div>
           <div className="profit-dashboard__grid">
-            <Field label="净销售额">
+            <Field label="报价试算收入">
               <MoneyText sensitive={!canViewSensitive} value={row.netSales} />
             </Field>
             <Field label="产品毛利">
@@ -534,10 +531,10 @@ function ChannelContributionDrawer({
             <Field label="销售提成">
               <MoneyText sensitive={!canViewSensitive} value={row.salesCommission} />
             </Field>
-            <Field label="其他店铺费用">
+            <Field label="其他平台费用">
               <MoneyText sensitive={!canViewSensitive} value={row.otherChannelExpenses} />
             </Field>
-            <Field label="店铺贡献利润">
+            <Field label="平台贡献利润">
               <MoneyText colored sensitive={!canViewSensitive} value={row.channelContributionProfit} />
             </Field>
             <Field label="贡献利润率">
@@ -558,6 +555,10 @@ export function ProfitDashboardPage({ futureWriteApis = false }: { futureWriteAp
   const canEditExpense = usePermission('profit.expense.edit');
   const canExport = usePermission('export.excel');
   const [filters, setFilters] = useState<FilterValue>({});
+  const [reportingScope, setReportingScope] = useState(() => {
+    const month = new URLSearchParams(window.location.search).get('month') ?? '';
+    return /^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? month : '';
+  });
   const [selectedChannel, setSelectedChannel] = useState<ChannelContributionRow | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
   const refreshFeedbackRef = useRef<NotificationHandle | null>(null);
@@ -569,16 +570,17 @@ export function ProfitDashboardPage({ futureWriteApis = false }: { futureWriteAp
   const profitData = resource.data;
 
   useEffect(() => {
+    if (!canViewPage) return;
     let active = true;
     const requestFeedback = refreshFeedbackRef.current;
     setResource((value) => ({ ...value, loading: true, error: null }));
-    Promise.all([getProfitDashboardSummary(), listChannelContribution(), listInfluencerProfitability(), listSalesUnitProfitability(), listExpenseLedger()])
-      .then(([summaryResponse, channelResponse, influencerResponse, salesUnitResponse, expenseResponse]) => {
+    getProfitDashboardResource(reportingScope || undefined)
+      .then((response) => {
         if (!active) {
           return;
         }
         setResource({
-          data: buildProfitDashboardResource(summaryResponse.data, channelResponse.data, influencerResponse.data, salesUnitResponse.data, expenseResponse.data),
+          data: response.data,
           loading: false,
           error: null
         });
@@ -617,13 +619,23 @@ export function ProfitDashboardPage({ futureWriteApis = false }: { futureWriteAp
         refreshFeedbackRef.current = null;
       }
     };
-  }, [reloadToken]);
+  }, [reloadToken, reportingScope, canViewPage]);
 
   const filteredChannels = useMemo(
     () => profitData.channelContribution.filter((row) => matchesFilters(row, filters)),
     [filters, profitData.channelContribution]
   );
-  const reportingMonth = profitData.expenseLedger[0]?.settlementMonth ?? profitData.channelContribution[0]?.settlementMonth;
+  const reportingMonth = profitData.context?.selectedMonth ?? '全部期间';
+  const monthStateLabels = { locked: '已锁账', unlocked: '未锁账', no_close_record: '尚无月结记录', unavailable_by_permission: '月结状态不可查看' };
+  const missingInputLabels: Record<string, string> = { refunds: '退款', fee_coverage: '费用覆盖确认', product_cost: '产品成本', express_cost: '快递成本', settlement_month: '归属月份', quote_amount: '报价金额', expense_amount: '费用金额', attribution_amount: '归因金额' };
+
+  function changeReportingScope(month: string) {
+    setReportingScope(month);
+    const url = new URL(window.location.href);
+    if (month) url.searchParams.set('month', month);
+    else url.searchParams.delete('month');
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+  }
 
   function refreshProfitDashboard() {
     if (resource.loading || refreshFeedbackRef.current) {
@@ -685,28 +697,26 @@ export function ProfitDashboardPage({ futureWriteApis = false }: { futureWriteAp
           title="成本与利润"
         />
 
-        {profitData.monthClose ? (
-          <FeedbackNotice title={profitData.monthClose.status} tone={profitData.monthClose.locked ? 'warning' : 'info'}>
-            {profitData.monthClose.reason}
-          </FeedbackNotice>
-        ) : (
-          <FeedbackNotice title="月结状态未接入" tone="info">
-            当前还没有可显示的月结状态；系统会按实际月结状态决定是否允许写入。
-          </FeedbackNotice>
-        )}
+        <div className="profit-dashboard__inline">
+          <DatePicker ariaLabel="利润统计月份" mode="month" value={reportingScope} onValueChange={changeReportingScope} placeholder="全部期间" />
+          {reportingScope ? <Button variant="ghost" onClick={() => changeReportingScope('')}>全部期间</Button> : null}
+          <span className="profit-dashboard__subtle">按归属月份 · {reportingMonth}</span>
+        </div>
 
-        <FeedbackNotice title="试算口径" tone="warning">
-          当前为试算数据，退款口径尚未完整纳入，不能用于正式结算。
-        </FeedbackNotice>
-
-        {!futureWriteApis ? (
-          <FeedbackNotice title="当前只读" tone="info">{futureWritesReadOnlyMessage}</FeedbackNotice>
-        ) : null}
+        <ContextNote title="报价与费用试算" tone="caution">
+          有效报价、已录费用与读取时最新成本版本；按平台汇总，费用尚未分配到店铺。历史月份也使用读取时最新成本，退款口径尚未完整纳入，不能用于正式结算。
+          {profitData.context?.completeness === 'no_data' ? ' 当前范围暂无试算来源。' : null}
+          {profitData.context?.missingInputs.length ? ` 待补齐：${profitData.context.missingInputs.map((key) => missingInputLabels[key] ?? '数据依据').join('、')}。` : null}
+          {!futureWriteApis ? ` ${futureWritesReadOnlyMessage}` : null}
+        </ContextNote>
+        {profitData.context?.monthClose.length ? <div className="profit-dashboard__inline" aria-label="统计期间月结状态">
+          {profitData.context.monthClose.map(({ month, state: closeState }) => <span key={month}>{month} · {monthStateLabels[closeState]}</span>)}
+        </div> : null}
 
         <SummaryKpis canViewSensitive={canViewSensitive} summary={profitData.summary} />
 
         <section className="profit-dashboard__panel">
-          <SectionHeader description="销售总额 - 退款 - 产品 BOM 测算成本 - 快递成本 - 店铺费用 = 店铺贡献利润。" title="利润拆解" />
+          <SectionHeader description="完整的退款、成本和费用依据就绪后，才展示可核对的利润拆解。" title="利润拆解" />
           {profitData.waterfall.length > 0 ? (
             <ProfitWaterfall sensitive={!canViewSensitive} steps={profitData.waterfall} />
           ) : (
@@ -719,14 +729,14 @@ export function ProfitDashboardPage({ futureWriteApis = false }: { futureWriteAp
             action={
               reportingMonth ? <span className="ds-value ds-value--muted">数据月份：{reportingMonth}</span> : undefined
             }
-            description="店铺贡献利润不是法定净利润；费用来自费用台账和调整记录。"
-            title="店铺贡献利润明细"
+            description="平台贡献利润不是法定净利润；费用来自费用台账和调整记录。"
+            title="平台贡献利润明细"
           />
           <ChannelContributionTable allRows={profitData.channelContribution} canViewSensitive={canViewSensitive} filters={filters} rows={filteredChannels} onFilterChange={setFilters} onOpen={setSelectedChannel} />
         </section>
 
         <section className="profit-dashboard__panel">
-          <SectionHeader description="达人费用与投放费用按活动归因到店铺贡献利润。" title="达人投放贡献" />
+          <SectionHeader description="按费用占比对平台试算收入与投放费用作演示分摊；不是可核验的达人销售或实际归因。" title="达人投放贡献" />
           <InfluencerTable canViewSensitive={canViewSensitive} rows={profitData.influencers} />
         </section>
 

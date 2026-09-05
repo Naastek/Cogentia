@@ -66,7 +66,26 @@ import { tablePreferenceAdapter } from './app/tablePreferenceAdapter';
 import { AiInsightsAssistant, AiInsightsProvider, type AiInsightsPageContext } from './business-components';
 
 const appNavigationAdapter = {
-  resolveHref: (path: string) => withAppBasePath(path) ?? path
+  resolveHref: (path: string) => withAppBasePath(path) ?? path,
+  navigate: (href: string) => window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href } })),
+  breadcrumbs: () => {
+    const path = currentPath();
+    const parents: Array<[RegExp, string]> = [
+      [/^\/products\/[^/]+$/, '/products'], [/^\/sales-units\/[^/]+$/, '/goods'],
+      [/^\/content\/videos\/[^/]+$/, '/content/videos'],
+      [/^\/sales\/volume\/(mappings|import\/conflicts)$/, '/sales/volume'],
+      [/^\/sales\/monthly-stats\/import$/, '/sales/monthly-stats'],
+      [/^\/month-close\/[^/]+$/, '/month-close']
+    ];
+    const parentPath = parents.find(([pattern]) => pattern.test(path))?.[1];
+    if (!parentPath) return [];
+    const parent = routeDefinitions.find((route) => route.path === parentPath);
+    const current = matchRoute(path);
+    if (!parent || !current || isLegacyRedirect(current)) return [];
+    const returnPath: unknown = window.history.state?.__cogentiaReturnPath;
+    const href = typeof returnPath === 'string' && stripAppBasePath(returnPath.split('?')[0].split('#')[0]) === parentPath ? returnPath : parentPath;
+    return [{ label: parent.title, href }, { label: current.title }];
+  }
 };
 
 function currentPath() {

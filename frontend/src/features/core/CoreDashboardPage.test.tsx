@@ -138,6 +138,8 @@ describe('CoreDashboardPage', () => {
 
     render(<DashboardPage route={dashboardRoute} />);
     await screen.findByRole('group', { name: '销售趋势折线图，共 2 个日期点、1 条可见折线' });
+    expect(screen.queryByRole('button', { name: '添加折线' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '调整指标与对比' }));
     fireEvent.click(screen.getByRole('button', { name: '添加折线' }));
     const secondSeries = screen.getByRole('group', { name: '折线 2 配置' });
     const filterActions = within(secondSeries).getByLabelText('折线 2 筛选操作');
@@ -168,7 +170,7 @@ describe('CoreDashboardPage', () => {
     expect(screen.getByRole('group', { name: '销售趋势折线图，共 2 个日期点、1 条可见折线' })).toBeInTheDocument();
   });
 
-  it('keeps overview and trend periods independent and places add-line in the trend header', async () => {
+  it('keeps overview and trend periods independent and hides configuration until requested', async () => {
     if (!dashboardRoute) throw new Error('workbench route is missing');
     setRuntimeUser({ id: 'U-SA-01', roleId: 'sales_assistant', name: '销售助理', label: '销售助理', permissions: ['dashboard.view', 'sales.view', 'outbound.view'], source: 'real' });
     const summaryRequests: string[] = [];
@@ -193,7 +195,9 @@ describe('CoreDashboardPage', () => {
     await screen.findByRole('group', { name: '销售趋势折线图，共 1 个日期点、1 条可见折线' });
 
     const trendHeading = screen.getByRole('heading', { name: '销售趋势' });
-    expect(within(trendHeading.closest('.ds-section-header') as HTMLElement).getByRole('button', { name: '添加折线' })).toBeInTheDocument();
+    expect(within(trendHeading.closest('.ds-section-header') as HTMLElement).queryByRole('button', { name: '添加折线' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '调整指标与对比' }));
+    expect(screen.getByRole('button', { name: '添加折线' })).toBeInTheDocument();
 
     const initialTrendRequestCount = trendRequests.length;
     fireEvent.click(screen.getByLabelText('销售概况时间周期'));
@@ -294,7 +298,8 @@ describe('CoreDashboardPage', () => {
     expect(await screen.findByRole('heading', { name: '销售概况' })).toBeInTheDocument();
     expect(screen.queryByText('产品总数')).not.toBeInTheDocument();
     expect(screen.queryByText('资料待办')).not.toBeInTheDocument();
-    expect(fetchStub).not.toHaveBeenCalled();
+    expect(fetchStub).toHaveBeenCalledTimes(1);
+    expect(String(fetchStub.mock.calls[0]?.[0])).toContain('/workbench/tasks');
   });
 
   it('keeps sales overview values visible before formal sales data exists', async () => {

@@ -130,6 +130,7 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
     };
   }
   const [pending, setPending] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const requestGenerationRef = useRef(0);
   const preferenceContextRef = useRef<string | null>(null);
   const runtimeUserId = runtimeUser?.id;
@@ -232,6 +233,7 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
     const generation = requestGenerationRef.current + 1;
     requestGenerationRef.current = generation;
     setPending(false);
+    setLoaded(false);
     const codeDefaults = defaultsRef.current?.tableKey === tableKey ? defaultsRef.current.value : { columnOrder: [], columnWidths: {}, hiddenColumnKeys: [], frozenColumns: [], pinnedColumns: [], sorts: [] };
     resolvedPreferenceRef.current = codeDefaults;
     appliedPreferenceForKnownColumnsRef.current = null;
@@ -243,6 +245,7 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
       applyValue(codeDefaults);
     }
     if (!adapter || !enabled || !runtimeUserId) {
+      setLoaded(true);
       return undefined;
     }
     void adapter.load(tableKey)
@@ -251,6 +254,7 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
           const resolvedValue = value ?? codeDefaults;
           resolvedPreferenceRef.current = resolvedValue;
           applyValue(resolvedValue);
+          setLoaded(true);
         }
       })
       .catch(() => {
@@ -258,6 +262,7 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
           resolvedPreferenceRef.current = codeDefaults;
           applyValue(codeDefaults);
           notification.error('表格个性化设置加载失败，已使用当前默认设置。');
+          setLoaded(true);
         }
       });
     return () => {
@@ -358,7 +363,18 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
     }
   }
 
-  return { canSetSystem, canWrite, pending, restoreSystem, savePersonal, saveSystem, tableKey };
+  return {
+    applyLayout: applyValue,
+    canSetSystem,
+    canWrite,
+    loaded,
+    pending,
+    restoreSystem,
+    savePersonal,
+    saveSystem,
+    snapshotLayout: currentValue,
+    tableKey
+  };
 }
 
 function preferenceErrorMessage(error: unknown, fallback: string) {

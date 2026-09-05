@@ -1,7 +1,10 @@
 import type { ReactNode } from 'react';
 import { PageHeader } from '../layout/PageHeader';
+import { Panel } from '../primitives';
+import { SectionHeader } from '../components/SectionHeader';
 import type { PageHeaderProps } from '../layout/PageHeader';
 import type { PagePatternType } from './types';
+import './Pattern.css';
 
 export function PatternRoot({
   children,
@@ -22,11 +25,11 @@ export function PatternRoot({
 
 export function PatternPanel({ children, title, description }: { children: ReactNode; title?: string; description?: string }) {
   return (
-    <section className="ds-panel ds-page-pattern__panel">
-      {title ? <h2 style={{ margin: '0 0 8px' }}>{title}</h2> : null}
-      {description ? <p style={{ color: 'var(--color-text-secondary)', margin: title ? '0 0 12px' : '0 0 12px' }}>{description}</p> : null}
+    <Panel className="ds-page-pattern__panel">
+      {title ? <SectionHeader description={description} title={title} /> : null}
+      {!title && description ? <p className="ds-page-pattern__description">{description}</p> : null}
       {children}
-    </section>
+    </Panel>
   );
 }
 

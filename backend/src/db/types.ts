@@ -300,6 +300,7 @@ export interface WarehouseSalesRuleRepository {
     updateRule: (ruleId: string, input: Record<string, unknown>, operator: string) => Promise<WarehouseSalesRuleRecord | undefined>;
 }
 export interface ProfitRepository {
+    getResource: (settlementMonth?: string) => Promise<Record<string, unknown>>;
     getSummary: () => Promise<Record<string, unknown>>;
     listChannelContribution: () => Promise<Array<Record<string, unknown>>>;
     listInfluencers: () => Promise<Array<Record<string, unknown>>>;

@@ -52,6 +52,25 @@ describe('IntegrationCenterPage', () => {
     setRuntimeUser(undefined);
   });
 
+  it('offers secret-free MCP setup for existing keys without creating or migrating daily-report credentials', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'integration-external-api')!;
+    setRuntimeUser({ id: 'U-ADMIN', roleId: 'system_admin', name: '管理员', label: '系统管理员', permissions: ['api.view'], source: 'real' });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    render(<ApiKeysPage route={route} />);
+    expect(screen.getByLabelText('MCP 地址')).toHaveValue('http://127.0.0.1:8787/api/external/v1/mcp');
+    expect(screen.getByText(/现有 API 地址、密钥和定时日报任务继续有效/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '查看 MCP 接入说明' }));
+    const instructions = screen.getByRole('textbox', { name: '非秘密 MCP 接入说明' }) as HTMLTextAreaElement;
+    expect(instructions.value).toContain('COGENTIA_API_KEY');
+    expect(instructions.value).not.toContain('cog_sk_');
+    fireEvent.click(screen.getByRole('button', { name: '复制 MCP 接入说明' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(instructions.value));
+    expect(requestedUrls.every((url) => !url.includes('/revoke') && !url.includes('/scopes?'))).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'MCP 接入说明' })).not.toBeInTheDocument());
+  });
+
   it('lets a built-in system administrator start the guided internal AI setup even before legacy permissions are backfilled', async () => {
     const route = routeDefinitions.find((item) => item.id === 'integration-ai-analysis');
     if (!route) throw new Error('integration-ai-analysis route is missing');

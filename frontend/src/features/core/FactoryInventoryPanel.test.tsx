@@ -51,8 +51,8 @@ describe('FactoryInventoryPanel', () => {
 
     render(<FactoryInventoryPanel products={[{ productId: 'P-OAT', productCode: 'OAT-001', productName: '燕麦粉', brandName: '测试品牌', specification: '25kg', category: '原料', unit: 'kg', lifecycleStage: '在售', productOwner: '测试用户', productNote: '', isSellable: false, isStockManaged: true, status: '启用' }]} />);
 
-    expect(await screen.findByText('¥1020.00')).toBeInTheDocument();
-    expect(screen.getByText('¥1800.00')).toBeInTheDocument();
+    expect(await screen.findAllByText('¥1,020.00')).toHaveLength(2);
+    expect(screen.getAllByText('¥1,800.00')).toHaveLength(2);
     expect(screen.getByRole('columnheader', { name: /^成本货值/ })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: /^销售价货值/ })).toBeInTheDocument();
 
@@ -62,5 +62,24 @@ describe('FactoryInventoryPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: '确认导入' }));
     await waitFor(() => expect(requests.some((request) => request.method === 'POST' && request.url.endsWith('/inventory/factory-snapshots/confirm'))).toBe(true));
     expect(requests.find((request) => request.url.endsWith('/inventory/factory-snapshots/confirm'))?.body).toMatchObject({ cutoffDate: expect.any(String), rows: [expect.objectContaining({ factoryId: 'FA-CZ-01', productId: 'P-OAT', materialType: '原料', quantity: 50 })] });
+  });
+
+  it('keeps missing valuation separate from a real zero-valued snapshot', async () => {
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/inventory/factories') && (init?.method ?? 'GET') === 'GET') {
+        return response({ data: [{ id: 'FA-CZ-01', name: '滁州生产工厂', status: '启用', latestInventoryDate: '2026-08-10' }] });
+      }
+      if (url.includes('/inventory/factory-snapshots?')) {
+        return response({ data: [{ id: 'FINV-2', factoryId: 'FA-CZ-01', productId: 'P-OAT', productCode: 'OAT-001', productName: '燕麦粉', quantity: 0, unit: 'kg', batchNo: 'RM-UNKNOWN', status: '启用' }] });
+      }
+      return response({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<FactoryInventoryPanel products={[]} />);
+
+    expect(await screen.findAllByText('1 个批次无法估值')).toHaveLength(2);
+    expect(screen.getAllByText('¥0.00')).toHaveLength(2);
+    expect(screen.getByText(/快照 · 1 个批次/)).toBeInTheDocument();
   });
 });

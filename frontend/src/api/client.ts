@@ -17,6 +17,8 @@ export interface ApiClientConfig {
 export interface ApiGetOptions {
   cacheTtlMs?: number;
   cacheWarmDomain?: 'sales-dashboard' | 'inventory-dashboard';
+  /** Share only an identical request that is currently pending; never retain its settled result. */
+  dedupeInFlight?: boolean;
 }
 
 const defaultApiClientConfig: ApiClientConfig = {
@@ -28,6 +30,7 @@ let memoryAuthToken: string | undefined;
 let authCacheIdentity = 0;
 let lastSessionExtendedAt = 0;
 const apiGetCache = new Map<string, { expiresAt: number; request: Promise<ApiResponse<unknown>> }>();
+const apiGetInFlight = new Map<string, Promise<ApiResponse<unknown>>>();
 const apiGetWarmTargets = new Map<string, { cacheTtlMs: number; domain: NonNullable<ApiGetOptions['cacheWarmDomain']> }>();
 const MAX_API_GET_CACHE_ENTRIES = 200;
 const MAX_API_GET_WARM_TARGETS = 8;
@@ -82,11 +85,17 @@ export function getApiClientConfig() {
 
 export function clearApiGetCache() {
   apiGetCache.clear();
+  apiGetInFlight.clear();
   apiGetWarmTargets.clear();
 }
 
 function invalidateApiGetCache() {
   apiGetCache.clear();
+  apiGetInFlight.clear();
+}
+
+function apiGetIdentity(path: string) {
+  return `${apiClientConfig.baseUrl}\u001f${authCacheIdentity}\u001f${path}`;
 }
 
 function rememberApiGetWarmTarget(path: string, cacheTtlMs: number, domain: NonNullable<ApiGetOptions['cacheWarmDomain']>) {
@@ -293,10 +302,18 @@ async function requestApiGet<T>(path: string): Promise<ApiResponse<T>> {
 export function apiGet<T>(path: string, options: ApiGetOptions = {}): Promise<ApiResponse<T>> {
   const cacheTtlMs = Math.max(0, options.cacheTtlMs ?? 0);
   if (cacheTtlMs === 0) {
-    return requestApiGet(path);
+    if (!options.dedupeInFlight) return requestApiGet(path);
+    const requestKey = apiGetIdentity(path);
+    const pending = apiGetInFlight.get(requestKey);
+    if (pending) return pending as Promise<ApiResponse<T>>;
+    const request = requestApiGet<T>(path).finally(() => {
+      if (apiGetInFlight.get(requestKey) === request) apiGetInFlight.delete(requestKey);
+    });
+    apiGetInFlight.set(requestKey, request as Promise<ApiResponse<unknown>>);
+    return request;
   }
 
-  const cacheKey = `${apiClientConfig.baseUrl}\u001f${authCacheIdentity}\u001f${path}`;
+  const cacheKey = apiGetIdentity(path);
   const cached = apiGetCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     apiGetCache.delete(cacheKey);
@@ -482,4 +499,3 @@ export async function apiGetBlob(path: string): Promise<Blob> {
 
   return await response.blob();
 }
-

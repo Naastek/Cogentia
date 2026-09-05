@@ -1,28 +1,19 @@
 .sales-reconciliation-page {
   display: grid;
-  gap: var(--space-5);
+  gap: var(--space-3);
 }
 
 .sales-reconciliation__summary-stack {
   display: grid;
-  gap: var(--space-3);
+  gap: var(--space-2);
 }
 
 .sales-reconciliation__summary-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-3);
+  min-width: 0;
 }
 
 .sales-reconciliation-page .ds-table-wrap {
   max-height: min(64vh, 760px);
-}
-
-@media (min-width: 1025px) and (pointer: fine) {
-  .sales-reconciliation-page .ds-table-density-compact {
-    --control-height: 30px;
-    --table-cell-padding-y: var(--space-2);
-  }
 }
 
 .sales-reconciliation-page .ds-table td[data-column-key='remarkLabel'] .ds-select {
@@ -37,6 +28,60 @@
 
 .sales-reconciliation__secondary-text {
   color: var(--color-text-secondary);
+}
+
+.sales-reconciliation__summary-meta,
+.sales-reconciliation__difference-context {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-relaxed);
+}
+
+.sales-reconciliation__summary-meta,
+.sales-reconciliation__draft-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.sales-reconciliation__draft-status {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+/* ListPagePattern only wraps this page's summary in its panel. */
+.sales-reconciliation-page .ds-page-pattern__panel {
+  gap: var(--space-2);
+  padding: var(--space-3);
+}
+
+.sales-reconciliation-page .ds-page-pattern__stack {
+  gap: var(--space-3);
+}
+
+.sales-reconciliation-page .ds-filter-bar--reconciliation .ds-filter-bar__advanced {
+  margin-top: var(--space-1);
+}
+
+@media (min-width: 721px) {
+  .sales-reconciliation-page .ds-filter-bar--reconciliation .ds-filter-bar__controls {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(8rem, 9rem)) minmax(12rem, 1fr) auto;
+    align-items: end;
+    gap: var(--space-2);
+  }
+
+  .sales-reconciliation-page .ds-filter-bar--reconciliation .ds-filter-bar__field--hug,
+  .sales-reconciliation-page .ds-filter-bar--reconciliation .ds-filter-bar__field--grow,
+  .sales-reconciliation-page .ds-filter-bar--reconciliation .ds-filter-bar__actions {
+    min-width: 0;
+  }
+
+  .sales-reconciliation-page .ds-filter-bar--reconciliation .ds-filter-bar__actions {
+    margin-inline-start: 0;
+  }
 }
 
 .sales-reconciliation__amount-editor {
@@ -122,7 +167,6 @@
 }
 
 @media (max-width: 720px) {
-  .sales-reconciliation__summary-grid,
   .sales-reconciliation__settings-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -142,10 +186,4 @@
     justify-content: center;
   }
 
-}
-
-@media (min-width: 721px) and (max-width: 1100px) {
-  .sales-reconciliation__summary-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }

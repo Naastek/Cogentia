@@ -67,7 +67,12 @@ describe('内容管理 API', () => {
     expect(dashboard.body.data.summary).toMatchObject({ videos: 2, playCount: 2000, adSpendCents: 10000, attributedPaymentCents: 24000, paymentRoi: 2.4 });
     expect(dashboard.body.data).toMatchObject({
       freshness: { sources: 'video_daily_metric_snapshots' },
-      coverage: { note: expect.stringContaining('每日指标快照') }
+      coverage: { note: expect.stringContaining('日期连续性') },
+      metricContext: {
+        sourceKind: 'content_metric_daily', sourceKeys: ['manual'], reportTypes: [], reportTypeStatus: 'not_recorded', grains: ['daily'],
+        businessDateStart: '2026-08-20', businessDateEnd: '2026-08-21', latestObservationAt: '2026-08-21', latestSnapshotAt: '2026-08-21T12:00:00Z',
+        latestImportConfirmedAt: null, importConfirmationStatus: 'not_recorded', availabilityStatus: 'complete', continuityStatus: 'unknown'
+      }
     });
     expect(dashboard.body.data.trend.map((point: { date: string }) => point.date)).toEqual(['2026-08-20', '2026-08-21']);
     const options = await request(app).get('/api/content/filter-options').set('Authorization', `Bearer ${admin}`).expect(200);
@@ -100,6 +105,10 @@ describe('内容管理 API', () => {
     expect(masked.body.meta.fieldAccess).toEqual({ contentMetrics: false });
     expect(masked.body.data[0]).toMatchObject({ adSpendCents: null, attributedPaymentCents: null, paymentRoi: null });
     expect(masked.body.data.permissions).toEqual(undefined);
+    const maskedDashboard = await request(app).get('/api/content/dashboard').set('Authorization', `Bearer ${noMetrics}`).expect(200);
+    expect(maskedDashboard.body.data.summary).toMatchObject({ adSpendCents: null, attributedPaymentCents: null, paymentRoi: null });
+    expect(maskedDashboard.body.data.metricContext).toMatchObject({ sourceKeys: ['manual'], businessDateStart: '2026-08-20', latestImportConfirmedAt: null, continuityStatus: 'unknown' });
+    expect(JSON.stringify(maskedDashboard.body.data.metricContext)).not.toMatch(/adSpend|payment|orders/i);
     await request(app).get('/api/content/sync-runs').set('Authorization', `Bearer ${noMetrics}`).expect(404);
     await request(app).get('/api/content/sources').set('Authorization', `Bearer ${admin}`).expect(404);
   });

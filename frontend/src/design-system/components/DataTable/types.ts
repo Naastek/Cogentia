@@ -196,6 +196,15 @@ export interface SortState {
   direction: 'asc' | 'desc';
 }
 
+export interface DataTableLayout extends Record<string, unknown> {
+  columnOrder: string[];
+  columnWidths?: Record<string, number>;
+  hiddenColumnKeys?: string[];
+  frozenColumns?: FrozenColumnSelection[];
+  pinnedColumns?: string[];
+  sorts: SortState[];
+}
+
 export type DataTableFilterValue = Record<string, unknown>;
 
 export interface DataTableDateRange {
@@ -228,9 +237,28 @@ export interface DataTableExportPayload<T = Record<string, unknown>> {
 export type DataTableRowActivationEvent = MouseEvent<HTMLTableRowElement> | KeyboardEvent<HTMLTableRowElement>;
 export type DataTableRowPopup = boolean | 'menu' | 'listbox' | 'tree' | 'grid' | 'dialog';
 
+export interface DataTableBuiltInView {
+  /** Stable across releases; changing the label must not change this identifier. */
+  viewId: string;
+  name: string;
+  layout: DataTableLayout;
+  filters?: DataTableFilterValue;
+}
+
+export const standardDataTableTaskViewIds = {
+  daily: 'task.daily',
+  amountReview: 'task.amount-review',
+  sourceTrace: 'task.source-trace'
+} as const;
+
+export interface DataTableSavedViewsConfig {
+  builtInViews?: readonly DataTableBuiltInView[];
+}
+
 export interface DataTableProps<T = Record<string, unknown>> {
   columns: Column<T>[];
   preferenceKey?: string;
+  savedViews?: DataTableSavedViewsConfig;
   columnOrder?: string[];
   defaultColumnOrder?: string[];
   onColumnOrderChange?: (columnOrder: string[]) => void;
@@ -253,7 +281,8 @@ export interface DataTableProps<T = Record<string, unknown>> {
   filterValue?: DataTableFilterValue;
   defaultFilterValue?: DataTableFilterValue;
   filterMode?: 'instant' | 'apply';
-  manualFiltering?: boolean;
+  /** `true` keeps generated column filters local; `all` treats every filter as server-owned. */
+  manualFiltering?: boolean | 'all';
   quickSearch?: boolean;
   onFilterChange?: (value: DataTableFilterValue) => void;
   onFilteredRowsChange?: (rows: T[]) => void;

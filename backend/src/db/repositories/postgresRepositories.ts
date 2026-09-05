@@ -3221,40 +3221,66 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
         销售提成: 'salesCommission',
         其他费用: 'otherChannelExpenses'
     };
-    // 货品编号 -> 产品单位成本/履约成本（取最新生效成本版本快照；缺失则按 0 处理）
+    // Keep the existing latest-version trial calculation; effective-date policy is a separate business decision.
     async function unitCostForSalesUnit(salesUnitCode: string): Promise<{
         productCost: number;
         expressCost: number;
+        costMissing: boolean;
+        expressMissing: boolean;
     }> {
         if (!salesUnitCode) {
-            return { productCost: 0, expressCost: 0 };
+            return { productCost: 0, expressCost: 0, costMissing: true, expressMissing: true };
         }
         const unitRow = parseJson<Record<string, unknown>>(await db.database.prepare('SELECT data_json FROM sales_units WHERE sales_unit_code = ? ORDER BY id LIMIT 1').get(salesUnitCode) as JsonRow | undefined) ??
             parseJson<Record<string, unknown>>(await db.database.prepare('SELECT data_json FROM sales_units_optional WHERE sales_unit_code = ? ORDER BY id LIMIT 1').get(salesUnitCode) as JsonRow | undefined);
         if (!unitRow) {
-            return { productCost: 0, expressCost: 0 };
+            return { productCost: 0, expressCost: 0, costMissing: true, expressMissing: true };
         }
-        let totals = { productCost: 0, expressCost: 0 };
-        for (const component of await salesUnitComponentsForRecord(unitRow)) {
+        const components = await salesUnitComponentsForRecord(unitRow);
+        let totals = { productCost: 0, expressCost: 0, costMissing: components.length === 0, expressMissing: components.length === 0 };
+        for (const component of components) {
             const costVersion = await latestVersionRow(db, 'product_cost_versions', component.productId);
             const snapshot = (costVersion?.snapshot ?? {}) as Record<string, unknown>;
             const quantity = component.quantity > 0 ? component.quantity : 1;
             totals = {
                 productCost: totals.productCost + profitNumber(snapshot.onlineCost ?? snapshot.offlineCost ?? snapshot.factoryCost) * quantity,
-                expressCost: totals.expressCost + profitNumber(snapshot.expressCost) * quantity
+                expressCost: totals.expressCost + profitNumber(snapshot.expressCost) * quantity,
+                costMissing: totals.costMissing || optionalNumberValue(snapshot.onlineCost ?? snapshot.offlineCost ?? snapshot.factoryCost) === undefined,
+                expressMissing: totals.expressMissing || optionalNumberValue(snapshot.expressCost) === undefined
             };
         }
         return totals;
     }
     // 利润看板聚合：从真实写入（店铺报价 + 费用台账 + 成本版本）按需在读取时派生，
     // 不依赖任何 profit_dashboard 快照。脱敏由 app.ts 的 sanitizeProfitRecord 负责。
-    async function buildProfitDashboard() {
-        const quotes = listJson<Record<string, unknown>>(await db.database.prepare('SELECT data_json FROM channel_quotes').all() as JsonRow[]);
+    async function buildProfitDashboard(settlementMonth?: string) {
+        const monthWhere = settlementMonth ? " WHERE data_json->>'settlementMonth' = ?" : '';
+        const parameters = settlementMonth ? [settlementMonth] : [];
+        const quotes = listJson<Record<string, unknown>>(await db.database.prepare(`SELECT data_json FROM channel_quotes${monthWhere}`).all(...parameters) as JsonRow[]);
         const activeQuotes = quotes.filter((quote) => text(quote.quoteStatus, 'active') === 'active');
-        const expenses = listJson<Record<string, unknown>>(await db.database.prepare('SELECT data_json FROM profit_expense_ledger ORDER BY expense_date, id').all() as JsonRow[]);
-        const attributions = listJson<Record<string, unknown>>(await db.database.prepare('SELECT data_json FROM performance_attributions ORDER BY created_at, id').all() as JsonRow[]);
+        const expenses = listJson<Record<string, unknown>>(await db.database.prepare(`SELECT data_json FROM profit_expense_ledger${monthWhere} ORDER BY expense_date, id`).all(...parameters) as JsonRow[]);
+        const attributions = listJson<Record<string, unknown>>(await db.database.prepare(`SELECT data_json FROM performance_attributions${monthWhere} ORDER BY created_at, id`).all(...parameters) as JsonRow[]);
+        const costByUnit = new Map<string, Awaited<ReturnType<typeof unitCostForSalesUnit>>>();
+        const sourceRows = [...activeQuotes, ...expenses, ...attributions];
+        const months = [...new Set(sourceRows.map((row) => text(row.settlementMonth)).filter((month) => /^\d{4}-(0[1-9]|1[0-2])$/.test(month)))].sort();
+        const coverage = {
+            quoteCount: activeQuotes.length,
+            expenseCount: expenses.length,
+            attributionCount: attributions.length,
+            unscopedCount: sourceRows.filter((row) => !/^\d{4}-(0[1-9]|1[0-2])$/.test(text(row.settlementMonth))).length,
+            missingQuoteAmounts: activeQuotes.filter((row) => optionalNumberValue(row.quotePrice) === undefined).length,
+            missingExpenseAmounts: expenses.filter((row) => optionalNumberValue(row.amount) === undefined).length,
+            missingAttributionAmounts: attributions.filter((row) => optionalNumberValue(row.salesAmount) === undefined || optionalNumberValue(row.attributionAmount) === undefined).length,
+            missingCostQuotes: 0,
+            missingExpressQuotes: 0,
+            refundCoverage: 'not_integrated' as const,
+            feeCoverage: 'recorded_only' as const
+        };
         if (activeQuotes.length === 0 && expenses.length === 0 && attributions.length === 0) {
             return {
+                months,
+                coverage,
+                expenseLedger: expenses,
                 summary: {} as Record<string, unknown>,
                 channelContribution: [] as Array<Record<string, unknown>>,
                 influencers: [] as Array<Record<string, unknown>>,
@@ -3319,7 +3345,10 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             const agg = ensureChannel(channel, channelLabel);
             const netSales = profitNumber(quote.quotePrice);
             const salesUnitCode = text(quote.salesUnitCode);
-            const { productCost, expressCost } = await unitCostForSalesUnit(salesUnitCode);
+            if (!costByUnit.has(salesUnitCode)) costByUnit.set(salesUnitCode, await unitCostForSalesUnit(salesUnitCode));
+            const { productCost, expressCost, costMissing, expressMissing } = costByUnit.get(salesUnitCode)!;
+            if (costMissing) coverage.missingCostQuotes += 1;
+            if (expressMissing) coverage.missingExpressQuotes += 1;
             agg.netSales += netSales;
             agg.productCost += productCost;
             agg.expressCost += expressCost;
@@ -3360,8 +3389,6 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
         };
         const influencerAggs = new Map<string, InfluencerAgg>();
         let totalExpense = 0;
-        let expenseMonth = '';
-        let attributionMonth = '';
         for (const expense of expenses) {
             const amount = profitNumber(expense.amount);
             totalExpense += amount;
@@ -3373,9 +3400,6 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             if (!agg.settlementMonth) {
                 agg.settlementMonth = text(expense.settlementMonth);
             }
-            if (!expenseMonth) {
-                expenseMonth = text(expense.settlementMonth);
-            }
             if (category === '达人合作费用') {
                 const influencer = text(expense.source, '未命名达人');
                 const key = `${channel}__${influencer}`;
@@ -3385,11 +3409,6 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     influencerAggs.set(key, inf);
                 }
                 inf.influencerCommission += amount;
-            }
-        }
-        for (const attribution of attributions) {
-            if (!attributionMonth) {
-                attributionMonth = text(attribution.settlementMonth);
             }
         }
         const channelContribution = Array.from(channelAggs.values())
@@ -3491,9 +3510,9 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
         const channelContributionProfit = round2(fulfillmentProfit - totalExpense);
         const refunds = 0;
         const salesAmount = round2(totalNetSales + refunds);
-        const settlementMonth = Array.from(channelAggs.values()).find((agg) => agg.settlementMonth)?.settlementMonth || expenseMonth || attributionMonth || '';
+        const summaryMonth = settlementMonth ?? (months.length === 1 ? months[0] : '');
         const summary = {
-            settlementMonth,
+            settlementMonth: summaryMonth,
             salesAmount,
             refunds,
             netSales: totalNetSales,
@@ -3505,7 +3524,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             expenseRatio: profitRatio(totalExpense, totalNetSales),
             refundRatio: profitRatio(refunds, salesAmount)
         } as Record<string, unknown>;
-        return { summary, channelContribution, influencers, salesUnits };
+        return { summary, channelContribution, influencers, salesUnits, expenseLedger: expenses, months, coverage };
     }
     return {
         tablePreferences: {
@@ -5771,6 +5790,79 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             }
         },
         profit: {
+            async getResource(settlementMonth?: string) {
+                if (settlementMonth && !/^\d{4}-(0[1-9]|1[0-2])$/.test(settlementMonth)) throw new Error('INVALID_SETTLEMENT_MONTH');
+                return db.transaction(async (transaction) => {
+                    await transaction.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+                    const projection = await buildProfitDashboard(settlementMonth);
+                    const months = settlementMonth ? [settlementMonth] : projection.months;
+                    const lockedRows = await transaction.query<{ settlement_month: string; locked: number }>(
+                        `SELECT settlement_month, MAX(locked) AS locked FROM (
+                          SELECT settlement_month, locked FROM month_close_batches WHERE settlement_month = ANY($1::text[])
+                          UNION ALL
+                          SELECT settlement_month, locked FROM month_close_snapshots WHERE snapshot_type = 'month_close' AND settlement_month = ANY($1::text[])
+                        ) states GROUP BY settlement_month`, [months]
+                    );
+                    const knownStates = new Map(lockedRows.rows.map((row) => [row.settlement_month, Boolean(row.locked)]));
+                    const hasInput = projection.coverage.quoteCount + projection.coverage.expenseCount + projection.coverage.attributionCount > 0;
+                    const hasMissingQuoteAmount = projection.coverage.missingQuoteAmounts > 0;
+                    const hasMissingExpenseAmount = projection.coverage.missingExpenseAmounts > 0;
+                    const hasMissingAttributionAmount = projection.coverage.missingAttributionAmounts > 0;
+                    const hasMissingCost = projection.coverage.missingCostQuotes > 0;
+                    const hasMissingExpress = projection.coverage.missingExpressQuotes > 0;
+                    const summary: Record<string, unknown> = { ...projection.summary, refunds: null, refundRatio: null };
+                    if (!(profitNumber(summary.salesAmount) > 0)) {
+                        summary.expenseRatio = null;
+                        summary.contributionMargin = null;
+                    }
+                    if (hasMissingCost) {
+                        summary.productGrossProfit = null;
+                        summary.fulfillmentProfit = null;
+                        summary.channelContributionProfit = null;
+                        summary.contributionMargin = null;
+                    } else if (hasMissingExpress) {
+                        summary.fulfillmentProfit = null;
+                        summary.channelContributionProfit = null;
+                        summary.contributionMargin = null;
+                    }
+                    if (hasMissingQuoteAmount) {
+                        for (const key of ['salesAmount', 'netSales', 'productGrossProfit', 'fulfillmentProfit', 'channelContributionProfit', 'contributionMargin', 'expenseRatio']) summary[key] = null;
+                    }
+                    if (hasMissingExpenseAmount) {
+                        for (const key of ['expenseAmount', 'totalExpense', 'channelContributionProfit', 'contributionMargin', 'expenseRatio']) summary[key] = null;
+                    }
+                    const unknownDependentMetrics = (quote: boolean, expense: boolean, attribution = false) => {
+                        const result: Record<string, null> = {};
+                        if (quote || attribution) for (const key of ['netSales', 'salesAmount', 'productGrossProfit', 'fulfillmentProfit', 'contributionProfit', 'channelContributionProfit', 'contributionMargin', 'attributionAmount']) result[key] = null;
+                        if (expense) for (const key of ['platformCommission', 'influencerCommission', 'adSpend', 'salesCommission', 'otherChannelExpenses', 'contributionProfit', 'channelContributionProfit', 'contributionMargin']) result[key] = null;
+                        return result;
+                    };
+                    const generatedAt = new Date().toISOString();
+                    return {
+                        ...projection,
+                        summary,
+                        expenseLedger: projection.expenseLedger.map((row) => ({ ...row, amount: optionalNumberValue(row.amount) ?? null })),
+                        // Unknown inputs must not produce apparently calculated profit in details either.
+                        channelContribution: projection.channelContribution.map((row) => ({ ...row, shop: '平台汇总（不分配至店铺）', owner: '多来源汇总', ...unknownDependentMetrics(hasMissingQuoteAmount, hasMissingExpenseAmount), settlementMonth: settlementMonth ?? (projection.months.length === 1 && projection.coverage.unscopedCount === 0 ? projection.months[0] : '全部期间汇总'), status: '试算', ...(hasMissingCost ? { productGrossProfit: null } : {}), ...(hasMissingExpress ? { expressCost: null } : {}), ...(hasMissingCost || hasMissingExpress ? { fulfillmentProfit: null, channelContributionProfit: null, contributionMargin: null } : {}), ...(!(profitNumber(row.netSales) > 0) ? { contributionMargin: null } : {}) })),
+                        salesUnits: projection.salesUnits.map((row) => ({ ...row, ...unknownDependentMetrics(hasMissingQuoteAmount, false), status: '试算', ...(hasMissingCost ? { productGrossProfit: null } : {}), ...(hasMissingCost || hasMissingExpress ? { fulfillmentProfit: null, contributionProfit: null, contributionMargin: null } : {}) })),
+                        influencers: projection.influencers.map((row) => ({ ...row, ...unknownDependentMetrics(hasMissingQuoteAmount, hasMissingExpenseAmount, hasMissingAttributionAmount), status: '试算分摊' })),
+                        context: {
+                            scopeKey: `quote-trial:${settlementMonth ?? 'all'}`,
+                            selectedMonth: settlementMonth ?? null,
+                            months,
+                            dateBasis: 'settlementMonth',
+                            source: 'active_quotes_and_recorded_expenses',
+                            calculation: 'trial',
+                            aggregationGrain: 'channel',
+                            costBasis: 'latest_version_at_read_time',
+                            completeness: hasInput ? 'incomplete' : 'no_data',
+                            generatedAt,
+                            missingInputs: hasInput ? ['refunds', 'fee_coverage', ...(hasMissingCost ? ['product_cost'] : []), ...(hasMissingExpress ? ['express_cost'] : []), ...(projection.coverage.unscopedCount ? ['settlement_month'] : []), ...(hasMissingQuoteAmount ? ['quote_amount'] : []), ...(hasMissingExpenseAmount ? ['expense_amount'] : []), ...(hasMissingAttributionAmount ? ['attribution_amount'] : [])] : [],
+                            monthClose: months.map((month) => ({ month, state: knownStates.has(month) ? knownStates.get(month) ? 'locked' : 'unlocked' : 'no_close_record' }))
+                        }
+                    };
+                });
+            },
             async getSummary() {
                 return (await buildProfitDashboard()).summary;
             },

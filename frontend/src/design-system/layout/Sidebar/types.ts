@@ -10,6 +10,7 @@ export interface NavPermissionGate {
 export interface NavPage extends NavPermissionGate {
   id: string;
   label: string;
+  groupLabel?: string;
   href?: string;
   releaseStatus: ReleaseStatus;
 }

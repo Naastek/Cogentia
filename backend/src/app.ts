@@ -21,6 +21,11 @@ import { backendLogger, safeErrorMetadata } from './observability/logger.js';
 import { loggableRequestId, requestIdContext } from './observability/requestId.js';
 import { requestLogging } from './observability/requestLogging.js';
 import { sendData, sendError } from './types.js';
+import { createMcpHttpHandler } from './mcp/http.js';
+import { createTableViewService, TableViewError, type TableViewActor } from './workflows/tableViews.js';
+import { getWorkbenchTasks, WorkbenchTaskQueryError } from './workflows/workbenchTasks.js';
+import type { ExternalReadOperation } from './workflows/integrations/externalReadOperation.js';
+import { EXTERNAL_MCP_PATH } from './workflows/integrations/mcpContract.js';
 import { confirmSalesImport, createCorrection, createMonthCloseBatch, createPerformanceAttribution, getMonthCloseBatch, lockMonthClose, previewCommission, previewSalesImport, snapshotCommission, WorkflowError } from './workflows/trialWorkflows.js';
 import { createManualSalesOrders, createOwnerAssignmentRule, listOwnerAssignmentRules, listSalesDashboardSummary, listSalesOrders, listSalesRefunds, SalesOperationError, updateOwnerAssignmentRule } from './workflows/salesOperations.js';
 import { assignSalesAttributions, getSalesMonthClosePreflight, listSalesAttributions, listSalesAttributionUsers, previewSalesAttributions, SalesAttributionError } from './workflows/salesAttribution.js';
@@ -46,6 +51,7 @@ import { listSalesReconciliationHistory, listSalesReconciliationOrders, reaggreg
 import { getSalesException, listSalesExceptionFilterOptions, listSalesExceptions, recalculateSalesException, SalesExceptionError } from './workflows/salesData/exceptions.js';
 import { getNetSalesDataQuality, getNetSalesSummary, listNetSalesDimensions, listNetSalesFilterOptions, listNetSalesTrend } from './workflows/salesData/dashboard.js';
 import { confirmRefundRecord, correctRefundRecord, approveRefundAdjustment, createRefundDraft, getRefundWorkbenchOrder, listRefundWorkbenchOrders, reverseRefundRecord, SalesRefundError, submitRefundDraft, updateRefundDraft } from './workflows/salesData/refunds.js';
+import { getRefundWorkbenchSummary } from './workflows/salesData/refundSummary.js';
 import {
     createIntegrationConnector,
     getConnectorAuthorization,
@@ -1326,6 +1332,38 @@ export async function createApp(options: CreateAppOptions = {}) {
             integrationWrites: integrationWritesEnabled
         });
     });
+    const tableViews = initialized.database ? createTableViewService(initialized.database) : null;
+    function tableViewHandler(action: (request: Request, actor: TableViewActor, service: NonNullable<typeof tableViews>) => Promise<unknown>): RequestHandler {
+        return async (request, response) => {
+            const user = response.locals.user as AuthenticatedUser | undefined;
+            if (!user) { sendError(response, 401, 'UNAUTHENTICATED', '请先登录后再访问此接口。'); return; }
+            if (!tableViews) { sendError(response, 503, 'DATABASE_UNAVAILABLE', '数据库暂不可用，请稍后重试。'); return; }
+            if (['POST', 'PATCH', 'PUT'].includes(request.method) && (!request.body || typeof request.body !== 'object' || Array.isArray(request.body))) {
+                sendError(response, 400, 'INVALID_TABLE_VIEW_PAYLOAD', '视图请求格式无效。'); return;
+            }
+            const actor: TableViewActor = { userId: user.id, name: user.name, roleId: user.roleId, roleIds: [user.roleId], permissions: user.permissions };
+            try { sendData(response, await action(request, actor, tableViews)); }
+            catch (error) {
+                if (error instanceof TableViewError) { sendError(response, error.statusCode, error.code, error.publicMessage); return; }
+                throw error;
+            }
+        };
+    }
+    app.get('/api/table-views/:tableKey', tableViewHandler((request, actor, service) => service.available(request.params.tableKey, actor)));
+    app.post('/api/table-views/:tableKey', tableViewHandler((request, actor, service) => service.create(request.params.tableKey, request.body, actor)));
+    app.put('/api/table-views/:tableKey/preferred', tableViewHandler((request, actor, service) => service.setPreferred(request.params.tableKey, request.body.viewId, actor)));
+    app.patch('/api/table-views/:tableKey/:viewId', tableViewHandler((request, actor, service) => service.update(request.params.tableKey, String(request.params.viewId), request.body, actor)));
+    app.delete('/api/table-views/:tableKey/:viewId', tableViewHandler((request, actor, service) => service.remove(request.params.tableKey, String(request.params.viewId), request.query.version, actor)));
+    app.get('/api/workbench/tasks', requirePermission('dashboard.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        if (Object.keys(request.query).some((key) => key !== 'month')) { sendError(response, 400, 'INVALID_WORKBENCH_QUERY', '只支持 month 筛选。'); return; }
+        try { sendData(response, await getWorkbenchTasks(database, response.locals.user as AuthenticatedUser, { month: request.query.month })); }
+        catch (error) {
+            if (error instanceof WorkbenchTaskQueryError) { sendError(response, 400, 'INVALID_WORKBENCH_QUERY', error.message); return; }
+            throw error;
+        }
+    });
     app.get('/api/table-preferences/:tableKey', async (request, response) => {
         const user = response.locals.user as AuthenticatedUser | undefined;
         if (!user) {
@@ -1766,6 +1804,14 @@ export async function createApp(options: CreateAppOptions = {}) {
             throw error;
         }
     });
+    const externalReadOperations: ExternalReadOperation[] = [{
+        path: '/api/external/v1/sales-metrics',
+        scope: SALES_METRICS_READ_SCOPE,
+        scopeMessage: '该密钥没有读取销售指标的授权范围。',
+        loader: getExternalSalesMetrics,
+        isValidationError: (error): error is ExternalSalesMetricsError => error instanceof ExternalSalesMetricsError,
+        requireSettledOutbound: true
+    }];
     app.get('/api/external/v1/sales-metrics', async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) return;
@@ -1845,6 +1891,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         isValidationError: (error: unknown) => error is { code: string; publicMessage: string },
         requireSettledOutbound = false
     ) => {
+        externalReadOperations.push({ path, scope, scopeMessage, loader, isValidationError, requireSettledOutbound });
         app.get(path, async (request, response) => {
             const database = requireDatabase(initialized.database, response);
             if (!database) return;
@@ -2075,6 +2122,17 @@ export async function createApp(options: CreateAppOptions = {}) {
             return false;
         }
     );
+    const mcpHandler = createMcpHttpHandler({
+        database: () => initialized.database,
+        operations: externalReadOperations,
+        allowedOrigins: config.corsOrigin.split(',').map((origin) => origin.trim()).filter(Boolean),
+        secret: externalApiSecret,
+        sourceLimit: externalApiSourceRateLimitPerMinute,
+        keyLimit: externalApiRateLimitPerMinute
+    });
+    app.post(EXTERNAL_MCP_PATH, mcpHandler);
+    app.get(EXTERNAL_MCP_PATH, mcpHandler);
+    app.delete(EXTERNAL_MCP_PATH, mcpHandler);
     app.get('/api/ai/status', requireAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view', 'sales.view']), (_request, response) => {
         sendData(response, {
             enabled: Boolean(aiAnalysisConfig.apiKey),
@@ -2506,6 +2564,12 @@ export async function createApp(options: CreateAppOptions = {}) {
         GROUP BY exception_type, order_key
       )`)
         });
+    });
+    app.get('/api/refund-workbench/summary', requirePermission('salesData.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        const canViewAmounts = hasApiPermission(response, 'salesRefund.manage') || hasApiPermission(response, 'quote.field.view');
+        sendData(response, await getRefundWorkbenchSummary(database, request.query, canViewAmounts));
     });
     app.get('/api/refund-workbench/orders', requirePermission('salesData.view'), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
@@ -4211,6 +4275,18 @@ export async function createApp(options: CreateAppOptions = {}) {
     app.get('/api/channel-quotes/influencer-commissions', requirePermission('quote.view'), async (_request, response) => {
         const rows = sanitizeQuoteRows(await repositories.channelQuotes.listInfluencerCommissions(), hasApiPermission(response, 'quote.field.view'));
         sendData(response, rows, { total: rows.length });
+    });
+    app.get('/api/profit-dashboard/resource', requirePermission('profit.view'), async (request, response) => {
+        if (Object.keys(request.query).some((key) => key !== 'month') || (request.query.month !== undefined && (typeof request.query.month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(request.query.month)))) {
+            sendError(response, 400, 'INVALID_PROFIT_SCOPE', '请选择有效的统计月份。');
+            return;
+        }
+        const resource = await repositories.profit.getResource(request.query.month as string | undefined);
+        const context = resource.context as Record<string, unknown>;
+        if (!hasApiPermission(response, 'monthClose.view')) {
+            context.monthClose = (context.monthClose as Array<{ month: string }>).map(({ month }) => ({ month, state: 'unavailable_by_permission' }));
+        }
+        sendData(response, sanitizeProfitRecord(resource, hasApiPermission(response, 'profit.field.view')));
     });
     app.get('/api/profit-dashboard/summary', requirePermission('profit.view'), async (_request, response) => {
         sendData(response, sanitizeProfitRecord(await repositories.profit.getSummary(), hasApiPermission(response, 'profit.field.view')));

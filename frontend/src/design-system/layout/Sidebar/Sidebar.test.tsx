@@ -89,7 +89,7 @@ describe('Sidebar', () => {
 
     expect(container.querySelectorAll('.ds-nav__stage-title')).toHaveLength(0);
     expect(Array.from(container.querySelectorAll('.ds-nav__label')).map((element) => element.textContent?.trim())).toEqual([
-      '仪表盘',
+      '经营工作台',
       '产品中心',
       '货品中心',
       '销售运营中心',
@@ -337,8 +337,8 @@ describe('Sidebar', () => {
       />
     );
 
-    expect(screen.getByRole('link', { name: '仪表盘' })).toHaveAttribute('href', '/workbench');
-    fireEvent.click(screen.getByRole('button', { name: '展开仪表盘页面' }));
+    expect(screen.getByRole('link', { name: '经营工作台' })).toHaveAttribute('href', '/workbench');
+    fireEvent.click(screen.getByRole('button', { name: '展开经营工作台页面' }));
     expect(screen.queryByRole('link', { name: '预警中心' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: '成本与利润' })).toHaveAttribute('href', '/profit');
     expect(screen.getByRole('link', { name: '业绩与提成' })).toHaveAttribute('href', '/performance');
@@ -398,6 +398,18 @@ describe('Sidebar', () => {
     expect(expandInteractiveRule).toContain('color: var(--color-sidebar-fg)');
     expect(expandInteractiveRule).toContain('background: color-mix(in srgb, var(--color-sidebar-fg) 10%, transparent)');
     expect(expandFocusRule).toContain('box-shadow: var(--shadow-focus)');
+  });
+
+  it('keeps shortcuts and navigation groups packed at the top while the account stays outside the scroll area', () => {
+    const styles = readFileSync('src/design-system/styles.css', 'utf8');
+    const navRule = styles.match(/\.ds-nav\s*\{(?<body>[^}]+)\}/)?.groups?.body ?? '';
+    const sidebarRule = styles.match(/\.ds-sidebar\s*\{(?<body>[^}]+)\}/)?.groups?.body ?? '';
+
+    expect(navRule).toContain('grid-template-rows: none');
+    expect(navRule).toContain('grid-auto-rows: max-content');
+    expect(navRule).toContain('align-content: start');
+    expect(navRule).toContain('overflow-y: auto');
+    expect(sidebarRule).toContain('grid-template-rows: auto minmax(0, 1fr) auto');
   });
 
   it('keeps active multi-page centers expanded when their first page is active', () => {
@@ -484,7 +496,7 @@ describe('Sidebar', () => {
       />
     );
 
-    expect(screen.getByRole('link', { name: '仪表盘' })).toHaveAttribute('href', '/workbench');
+    expect(screen.getByRole('link', { name: '经营工作台' })).toHaveAttribute('href', '/workbench');
     expect(screen.queryByRole('link', { name: '预警中心' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: '产品中心' })).toHaveAttribute('href', '/products');
     expect(screen.getByRole('link', { name: '货品中心' })).toHaveAttribute('href', '/goods');
@@ -499,11 +511,55 @@ describe('Sidebar', () => {
       />
     );
 
-    expect(screen.getByRole('link', { name: '仪表盘' })).toHaveAttribute('href', '/workbench');
-    expect(screen.queryByRole('button', { name: '展开仪表盘页面' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '经营工作台' })).toHaveAttribute('href', '/workbench');
+    expect(screen.queryByRole('button', { name: '展开经营工作台页面' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '预警中心' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '货品中心' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '系统管理' })).not.toBeInTheDocument();
+  });
+
+  it('keeps 常用与最近 scoped to the current account and removes pages after permission changes', () => {
+    const { rerender } = render(
+      <Sidebar
+        activeCenter="workbench"
+        activePage="workbench"
+        centers={reservedCenters}
+        permissions={['dashboard.view']}
+        user={{ id: 'U-DASHBOARD', name: '经营用户', role: '经营用户', roleId: 'operator' }}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '加入常用页面' }));
+    fireEvent.click(screen.getByRole('button', { name: '常用与最近' }));
+    expect(screen.getByRole('link', { name: '公司总览' })).toHaveAttribute('href', '/workbench');
+    expect(sidebarPreferenceStorage.get('cogentia.navigation.v1:U-DASHBOARD')).toContain('workbench:workbench');
+
+    rerender(
+      <Sidebar
+        activeCenter="content"
+        activePage="content-overview"
+        centers={reservedCenters}
+        permissions={['content.view']}
+        user={{ id: 'U-CONTENT', name: '内容用户', role: '内容用户', roleId: 'operator' }}
+      />
+    );
+
+    expect(screen.getByRole('link', { name: '内容分析' })).toHaveAttribute('href', '/content');
+    expect(screen.queryByRole('link', { name: '公司总览' })).not.toBeInTheDocument();
+    expect(sidebarPreferenceStorage.get('cogentia.navigation.v1:U-CONTENT')).not.toContain('workbench:workbench');
+
+    rerender(
+      <Sidebar
+        activeCenter="content"
+        activePage="content-overview"
+        centers={reservedCenters}
+        permissions={['content.view']}
+        user={{ id: 'U-DASHBOARD', name: '经营用户', role: '经营用户', roleId: 'operator' }}
+      />
+    );
+
+    expect(screen.getByRole('link', { name: '内容分析' })).toHaveAttribute('href', '/content');
+    expect(screen.queryByRole('link', { name: '公司总览' })).not.toBeInTheDocument();
   });
 
   it('keeps the role management page visible for role managers', () => {

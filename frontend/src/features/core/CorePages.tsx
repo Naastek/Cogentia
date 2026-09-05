@@ -1,3 +1,4 @@
+import { tableTaskView } from '../../business-components/tableTaskViews';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { Ban, BrainCircuit, Braces, CheckCircle2, ChevronLeft, ChevronRight, CirclePlus, Copy, Eye, KeyRound, Laptop, Moon, MoreHorizontal, PencilLine, RefreshCw, ShieldCheck, Sun, Trash2, UserCircle, UsersRound } from 'lucide-react';
 import { Textarea,
@@ -7,8 +8,11 @@ import { Textarea,
   Checkbox,
   ConfirmDialog,
   DataTable,
+  standardDataTableTaskViewIds,
   DatePicker,
   DateText,
+  Disclosure,
+  ContextNote,
   DetailDrawer,
   DropdownMenu,
   EChart,
@@ -33,6 +37,7 @@ import { Textarea,
   Tabs,
   writePermissionDisabledReason
 } from '@ds';
+import { WorkbenchTasks } from '../../business-components/WorkbenchTasks/Component';
 import { PermissionMatrix, RegionMap, useProvideAiInsightsContext, type AccessProfile } from '@bc';
 import type { ChartTheme, Column, SortState } from '@ds';
 import { getRuntimeUser, hasAnyPermission, setRuntimeUser, usePermission, type RuntimeUser } from '@lib/permission';
@@ -65,9 +70,11 @@ import {
 import { getAuthenticatedUser } from '../../api/services/auth';
 import {
   buildIntegrationAccessInstructions,
+  buildIntegrationMcpAccessInstructions,
   createIntegrationApiKey,
   deleteIntegrationApiKey,
   integrationSalesMetricsEndpoint,
+  integrationMcpEndpoint,
   listIntegrationApiAccessLogs,
   listIntegrationApiKeyScopes,
   listIntegrationApiKeys,
@@ -1342,12 +1349,13 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
         description="展示当前周期净销售额、退款金额与已确认出库量。"
         title="销售概况"
       >
-        <KpiGroup>
+        <KpiGroup variant="compact" secondary={<span>销售额、退款：正式销售单；出库量：已确认出库记录。各自按所选周期统计。</span>}>
           <KpiCard error={operating.salesError ? { message: operating.salesError } : null} format="money" loading={operating.salesLoading} noPermission={!canViewSales} noData={canViewSales && !operating.summary} title="净销售额" value={operating.summary ? Number(operating.summary.netSalesCents ?? 0) / 100 : null} />
           <KpiCard error={operating.outboundError ? { message: operating.outboundError } : null} format="quantity" loading={operating.outboundLoading} noPermission={!canViewOutbound} noData={canViewOutbound && !outboundHasData} title="出库量" unit="件" value={outboundHasData ? Number(operating.outboundSummary?.totalQuantity ?? 0) : null} />
           <KpiCard error={operating.salesError ? { message: operating.salesError } : null} format="money" loading={operating.salesLoading} noPermission={!canViewSales} noData={canViewSales && !operating.summary} status={Number(operating.summary?.confirmedRefundCents ?? 0) > 0 ? 'warning' : 'normal'} title="退款金额" value={operating.summary ? Number(operating.summary.confirmedRefundCents ?? 0) / 100 : null} />
         </KpiGroup>
       </Section>
+      <WorkbenchTasks enabled={hasAnyPermission(['dashboard.view'])} onNavigate={(href) => window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href } }))} />
       {canViewSales || canViewOutbound ? (
         <Section
           action={<ActionGroup>
@@ -1363,11 +1371,12 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
               ]}
               value={trendPeriod}
             />
-            <Button disabled={trendSeries.length >= dashboardTrendColors.length} leadingIcon={<CirclePlus size={16} />} onClick={addTrendSeries} variant="secondary">添加折线</Button>
           </ActionGroup>}
           description="每条折线都可以独立选择指标和业务对象；图例可点击显示或隐藏。"
           title="销售趋势"
         >
+          <Disclosure title="调整指标与对比">
+            <Button disabled={trendSeries.length >= dashboardTrendColors.length} leadingIcon={<CirclePlus size={16} />} onClick={addTrendSeries} variant="secondary">添加折线</Button>
           <div aria-label="销售趋势折线配置" className="core-page__dashboard-trend-builder">
             {trendSeries.map((series, index) => {
               return <div aria-label={`折线 ${index + 1} 配置`} className="core-page__dashboard-trend-series-editor" key={series.id} role="group">
@@ -1393,6 +1402,7 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
             })}
             <span className="ds-value ds-value--muted">最多同时对比 {dashboardTrendColors.length} 条折线</span>
           </div>
+          </Disclosure>
           <OperationNotification message={trendOptionsError} title="部分筛选暂不可用" tone="warning" />
           {trendErrors.length > 0 ? <FeedbackNotice title="部分折线加载失败" tone="warning">{trendErrors.join('；')}</FeedbackNotice> : null}
           {trendLoading ? <LoadingState label="正在加载销售趋势" skeleton={{ rows: 4, variant: 'table' }} /> : null}
@@ -1459,9 +1469,12 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
   });
   const [skuSalesStatusDirty, setSkuSalesStatusDirty] = useState(false);
   const [skuProductRequest, setSkuProductRequest] = useState<GoodsProductRequestForm | null>(null);
-  const [skuWorkspace, setSkuWorkspace] = useState<GoodsWorkspace>('pending');
+  const [skuWorkspace, setSkuWorkspace] = useState<GoodsWorkspace>(() => {
+    const requested = new URLSearchParams(window.location.search).get('workspace');
+    return requested === 'active' || requested === 'archived' ? requested : 'pending';
+  });
   const [goodsCorrectionWorkspaceOpen, setGoodsCorrectionWorkspaceOpen] = useState(false);
-  const skuWorkspaceInitializedRef = useRef(false);
+  const skuWorkspaceInitializedRef = useRef(['pending', 'active', 'archived'].includes(new URLSearchParams(window.location.search).get('workspace') ?? ''));
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [sort, setSort] = useState<SortState>({ field: 'createdAt', direction: 'asc' });
   const [productRows, setProductRows] = useState<ProductListRecord[]>([]);
@@ -1562,6 +1575,11 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     }),
     sort
   );
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    url.searchParams.set('workspace', skuWorkspace);
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+  }, [skuWorkspace]);
   const skuSalesDisplayStatusOptions = Array.from(new Set(skuRows.map((row) => String(row.salesDisplayStatus ?? '')).filter(Boolean))).map((value) => ({ label: value, value }));
   useEffect(() => {
     if (!skuRowsLoaded || skuWorkspaceInitializedRef.current) {
@@ -2059,6 +2077,10 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
         ) : (
           <DataTable
             columns={skuColumns}
+            savedViews={{ builtInViews: [
+              tableTaskView(skuColumns, standardDataTableTaskViewIds.daily, '日常校正', ['salesUnitId', 'name', 'codeReviewLabel', 'owner', 'salesDisplayStatus']),
+              tableTaskView(skuColumns, standardDataTableTaskViewIds.sourceTrace, '身份与组成', ['salesUnitId', 'name', 'componentsSummary', 'owner', 'createdAt'])
+            ] }}
             density="standard"
             emptyState={{
               title: skuWorkspace === 'pending' ? '暂无待校正货品' : skuWorkspace === 'archived' ? '暂无已归档货品' : '暂无货品',
@@ -2377,7 +2399,8 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
   const canEditGoods = usePermission('salesUnit.edit');
   const canViewCostValue = hasAnyPermission(['product.field.view', 'cost.field.view']);
   const canViewSalesPriceValue = hasAnyPermission(['product.field.view', 'price.field.view']);
-  const [inventoryWorkspace, setInventoryWorkspace] = useState<'overview' | 'warehouses'>('overview');
+  const [inventoryWorkspace, setInventoryWorkspace] = useState<'overview' | 'warehouses'>(() => new URLSearchParams(window.location.search).get('workspace') === 'warehouses' ? 'warehouses' : 'overview');
+  const [missingSnapshotOnly, setMissingSnapshotOnly] = useState(() => new URLSearchParams(window.location.search).get('snapshot') === 'missing');
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [sort, setSort] = useState<SortState>({ field: 'productCode', direction: 'asc' });
   const [warehouseSort, setWarehouseSort] = useState<SortState>({ field: 'name', direction: 'asc' });
@@ -2400,7 +2423,28 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
   const [warehouseActionTarget, setWarehouseActionTarget] = useState<WarehouseRecord | null>(null);
   const [warehouseActionPoint, setWarehouseActionPoint] = useState<{ x: number; y: number }>();
   const warehouseActionAnchorRef = useRef<HTMLElement | null>(null);
-  const [cutoffDate, setCutoffDate] = useState(() => todayDateInputValue());
+  const [cutoffDate, setCutoffDate] = useState(() => {
+    const requested = new URLSearchParams(window.location.search).get('cutoffDate') ?? '';
+    return /^\d{4}-\d{2}-\d{2}$/.test(requested) && Number.isFinite(Date.parse(requested)) && new Date(requested).toISOString().slice(0, 10) === requested ? requested : todayDateInputValue();
+  });
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    url.searchParams.set('workspace', inventoryWorkspace);
+    if (missingSnapshotOnly) url.searchParams.set('snapshot', 'missing'); else url.searchParams.delete('snapshot');
+    url.searchParams.set('cutoffDate', cutoffDate);
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+  }, [inventoryWorkspace, missingSnapshotOnly, cutoffDate]);
+  useEffect(() => {
+    const restoreInventoryScope = () => {
+      const query = new URLSearchParams(window.location.search);
+      setInventoryWorkspace(query.get('workspace') === 'warehouses' ? 'warehouses' : 'overview');
+      setMissingSnapshotOnly(query.get('snapshot') === 'missing');
+      const date = query.get('cutoffDate') ?? '';
+      setCutoffDate(/^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date ? date : todayDateInputValue());
+    };
+    window.addEventListener('popstate', restoreInventoryScope);
+    return () => window.removeEventListener('popstate', restoreInventoryScope);
+  }, []);
   const [snapshotRows, setSnapshotRows] = useState<ProductTableRow[]>([]);
   const [goodsSnapshotRows, setGoodsSnapshotRows] = useState<ProductTableRow[]>([]);
   const [inventoryImportOpen, setInventoryImportOpen] = useState(false);
@@ -2464,10 +2508,13 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
     }),
     sort
   );
-  const visibleWarehouseRows = sortedRows(warehouses, warehouseSort);
+  const snapshotWarehouseIdsOnDate = new Set([...snapshotRows, ...goodsSnapshotRows].filter((row) => String(row.cutoffDate ?? '') === cutoffDate).map((row) => String(row.warehouseId ?? '')));
+  const visibleWarehouseRows = sortedRows(warehouses.filter((row) => !missingSnapshotOnly || (warehouseStatusLabel(row.status) === '启用' && !snapshotWarehouseIdsOnDate.has(row.id))), warehouseSort);
   const visibleWarehouseProducts = sortedRows(warehouseProducts, warehouseProductSort);
-  const totalCostValue = displayedSnapshotRows.reduce((sum, row) => sum + Number(row.costValue ?? row.remainingValue ?? 0), 0);
-  const totalSalesPriceValue = displayedSnapshotRows.reduce((sum, row) => sum + Number(row.salesPriceValue ?? 0), 0);
+  const totalCostValue = inventoryRows.reduce((sum, row) => sum + Number(row.costValue ?? row.remainingValue ?? 0), 0);
+  const totalSalesPriceValue = inventoryRows.reduce((sum, row) => sum + Number(row.salesPriceValue ?? 0), 0);
+  const hasCostValuation = inventoryRows.some((row) => typeof (row.costValue ?? row.remainingValue) === 'number' && Number.isFinite(row.costValue ?? row.remainingValue));
+  const hasSalesValuation = inventoryRows.some((row) => typeof row.salesPriceValue === 'number' && Number.isFinite(row.salesPriceValue));
   const unvaluedGoodsQuantity = goodsSnapshotRows.reduce((sum, row) => sum + Number(row.quantity ?? 0), 0);
   const lastUpdatedAt = inventoryRows
     .map((row) => String(row.updatedAt ?? ''))
@@ -2711,46 +2758,20 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
       />
       {inventoryWorkspace === 'overview' ? (
       <>
-      <Section title="库存状态总览">
-        <div className="core-page__import-summary">
-          <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">当前仓库</span>
-            <strong>{selectedWarehouseName}</strong>
-            <span className="ds-value ds-value--muted">{cutoffDate}</span>
-          </div>
-          <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">最后更新时间</span>
-            <strong>{lastUpdatedAt ? <DateText format="datetime" value={lastUpdatedAt} /> : '暂无库存更新'}</strong>
-            <span className="ds-value ds-value--muted">来自当前筛选范围内最近一次库存写入。</span>
-          </div>
-          <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">成本货值</span>
-            <strong>{canViewCostValue ? `¥${totalCostValue.toFixed(2)}` : '无权限'}</strong>
-            <span className="ds-value ds-value--muted">{canViewCostValue ? (unvaluedGoodsQuantity > 0 ? `不含 ${unvaluedGoodsQuantity} 件货品级库存。` : '按当前成本版本估算。') : '需要成本查看权限。'}</span>
-          </div>
-          <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">销售价货值</span>
-            <strong>{canViewSalesPriceValue ? `¥${totalSalesPriceValue.toFixed(2)}` : '无权限'}</strong>
-            <span className="ds-value ds-value--muted">{canViewSalesPriceValue ? (unvaluedGoodsQuantity > 0 ? `不含 ${unvaluedGoodsQuantity} 件货品级库存。` : '按当前标准售价估算。') : '需要价格查看权限。'}</span>
-          </div>
-        </div>
+      <Section title="库存状态总览" action={<ActionGroup>
+        <label className="core-page__inline-control"><span className="ds-value ds-value--muted">截止日期</span><DatePicker ariaLabel="截止日期" onValueChange={setCutoffDate} value={cutoffDate} /></label>
+        <Select ariaLabel="仓库" onValueChange={setWarehouseId} options={warehouseOptions} value={warehouseId} />
+        {canManageInventory ? <Button leadingIcon={<CirclePlus aria-hidden size={16} />} onClick={() => setInventoryImportOpen(true)} variant="primary">导入库存</Button> : null}
+      </ActionGroup>}>
+        <KpiGroup variant="compact" secondary={<span>{selectedWarehouseName} · 截至 {cutoffDate} 的各仓库最近快照；成本和售价按最新维护版本估算。{unvaluedGoodsQuantity > 0 ? `有 ${unvaluedGoodsQuantity} 件货品级库存尚未估值。` : ''}</span>}>
+          <KpiCard title="库存数量" format="quantity" unit="件" noData={inventoryRows.length === 0} error={inventoryLoadError ? { message: inventoryLoadError } : null} value={inventoryRows.length ? inventoryRows.reduce((sum, row) => sum + Number(row.pieceQuantity ?? 0), 0) : null} />
+          <KpiCard title="成本货值估算" format="money" noPermission={!canViewCostValue} noData={!hasCostValuation} error={inventoryLoadError ? { message: inventoryLoadError } : null} value={hasCostValuation ? totalCostValue : null} />
+          <KpiCard title="售价货值估算" format="money" noPermission={!canViewSalesPriceValue} noData={!hasSalesValuation} error={inventoryLoadError ? { message: inventoryLoadError } : null} value={hasSalesValuation ? totalSalesPriceValue : null} />
+        </KpiGroup>
+        <ContextNote>最近库存写入：{lastUpdatedAt ? <DateText format="datetime" value={lastUpdatedAt} /> : '暂无库存快照'}。{inventoryPersistentNotice}</ContextNote>
+        <OperationNotification message={inventoryLoadError} tone="error" />
       </Section>
       <Section
-        action={
-          <div className="core-page__inline">
-            {canManageInventory ? <Button leadingIcon={<CirclePlus aria-hidden size={16} />} onClick={() => setInventoryImportOpen(true)} variant="primary">导入库存</Button> : null}
-            <label className="core-page__inline-control">
-              <span className="ds-value ds-value--muted">截止日期</span>
-              <DatePicker ariaLabel="截止日期" onValueChange={setCutoffDate} value={cutoffDate} />
-            </label>
-            <label className="core-page__inline-control">
-              <span className="ds-value ds-value--muted">仓库</span>
-              <Select ariaLabel="仓库" onValueChange={setWarehouseId} options={warehouseOptions} value={warehouseId} />
-            </label>
-            {inventoryPersistentNotice ? <FeedbackNotice tone={feedbackToneForText(inventoryPersistentNotice)}>{inventoryPersistentNotice}</FeedbackNotice> : null}
-            <OperationNotification message={inventoryLoadError} tone="error" />
-          </div>
-        }
         title="库存明细"
       >
         <DataTable
@@ -2847,6 +2868,8 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
       <Section
         action={
           <div className="core-page__inline">
+            <label className="core-page__checkbox"><Checkbox checked={missingSnapshotOnly} onChange={(event) => setMissingSnapshotOnly(event.target.checked)} /><span>仅看 {cutoffDate} 缺少快照的启用仓库</span></label>
+            <DatePicker ariaLabel="仓库快照日期" onValueChange={setCutoffDate} value={cutoffDate} />
             <label className="core-page__checkbox">
               <Checkbox checked={showArchivedWarehouses} onChange={(event) => setShowArchivedWarehouses(event.target.checked)} />
               <span>显示已归档</span>
@@ -2856,10 +2879,12 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
         }
         title="仓库管理"
       >
+        {missingSnapshotOnly ? <ContextNote>按产品级与货品级库存快照共同核对 {cutoffDate}；没有该日快照表示尚未覆盖，不代表库存为零。</ContextNote> : null}
+        <OperationNotification message={warehouseLoadIssue ?? inventoryLoadError} tone="error" />
         <DataTable
           columns={warehouseColumns}
           density="compact"
-          emptyState={{ title: '暂无仓库' }}
+          emptyState={missingSnapshotOnly && inventoryLoadError ? { title: '无法核对缺失快照', description: '快照加载失败，请重试后再判断仓库覆盖。' } : { title: '暂无仓库' }}
           filters={[
             {
               key: 'status',
@@ -2886,7 +2911,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
           rowActivationHasPopup="menu"
           rowKey="id"
           rowStatus={warehouseRowStatus}
-          rows={visibleWarehouseRows}
+          rows={missingSnapshotOnly && inventoryLoadError ? [] : visibleWarehouseRows}
           sort={warehouseSort}
           toolbar={{ columnToggle: true, densityToggle: true }}
         />
@@ -3849,28 +3874,12 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
     <PageFrame description={canManageUsers ? undefined : '当前为只读；新增、编辑和停用账户需要管理权限。'} route={route}>
       <OperationNotification message={message} tone={feedbackToneForText(message ?? '')} />
       <Section title="账户管理总览">
-        <div className="core-page__import-summary">
-          <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">用户数</span>
-            <strong>{usersState.length}</strong>
-            <span className="ds-value ds-value--muted">可新增、停用和分配角色。</span>
-          </div>
-          <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">角色数</span>
-            <strong>{rolesState.length}</strong>
-            <span className="ds-value ds-value--muted">{rolesState.map((row) => displayRoleLabel(row.role)).join('、')}</span>
-          </div>
-          <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">启用账户</span>
-            <strong>{usersState.filter((row) => row.status === '启用').length}</strong>
-            <span className="ds-value ds-value--muted">停用账户不会出现在业务分配中。</span>
-          </div>
-          <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">角色权限</span>
-            <strong>{new Set(rolesState.flatMap((row) => permissionsForRole(row))).size}</strong>
-            <span className="ds-value ds-value--muted">通过角色管理维护功能权限。</span>
-          </div>
-        </div>
+        <KpiGroup variant="compact" secondary={<span>{rolesState.length} 个角色；账户启停与首次密码设置状态独立维护。</span>}>
+          <KpiCard title="用户数" value={usersState.length} loading={usersLoading} error={usersError ? { message: '用户数据加载失败' } : null} />
+          <KpiCard title="启用账户" value={usersState.filter((row) => row.status === '启用').length} loading={usersLoading} error={usersError ? { message: '用户数据加载失败' } : null} />
+          <KpiCard title="停用账户" value={usersState.filter((row) => row.status === '停用').length} loading={usersLoading} error={usersError ? { message: '用户数据加载失败' } : null} />
+          <KpiCard title="尚未设置密码" value={usersState.filter((row) => row.passwordSet === false).length} loading={usersLoading} error={usersError ? { message: '用户数据加载失败' } : null} />
+        </KpiGroup>
       </Section>
       <Section
         action={
@@ -5958,6 +5967,15 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
     });
   }
 
+  const [mcpSetupOpen, setMcpSetupOpen] = useState(false);
+  const mcpEndpoint = integrationMcpEndpoint();
+  const mcpInstructions = buildIntegrationMcpAccessInstructions({ endpoint: mcpEndpoint });
+
+  async function copyMcpInstructions() {
+    const copied = await writeClipboardText(mcpInstructions);
+    setMessage(copied ? 'MCP 接入说明已复制，不含密钥。' : '浏览器未允许复制，请手动选择 MCP 接入说明。');
+  }
+
   async function copyCreatedSecret() {
     if (!createdKey) return;
     const copied = await writeClipboardText(createdKey.secret);
@@ -6080,6 +6098,17 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
             <span><strong>{isInternalAi ? '内部 AI 用途凭证' : '服务端 API 密钥'}</strong><small>两个模块使用同一组只读经营接口；用途分类用于隔离管理与访问记录。</small></span>
           </div>
         </div>
+      </Section>
+      <Section
+        action={<Button onClick={() => setMcpSetupOpen(true)} variant="secondary">查看 MCP 接入说明</Button>}
+        description="OpenClaw 等智能体可通过 MCP 查询已授权数据。现有 API 地址、密钥和定时日报任务继续有效，无需迁移。"
+        title="MCP 接入"
+      >
+        <label className="core-page__write-field">
+          <span>MCP 地址</span>
+          <Input aria-label="MCP 地址" readOnly value={mcpEndpoint} />
+          <small>支持 Streamable HTTP；使用现有有效密钥，或为新的调用方单独创建凭证。连接与查询结果可在下方访问记录中检查。</small>
+        </label>
       </Section>
       <Section
         action={
@@ -6320,6 +6349,26 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
           <div className="core-page__modal-footer">
             <Button disabled={savingScopes} onClick={() => setScopeTarget(null)} variant="secondary">取消</Button>
             <Button disabled={selectedScopes.length === 0} loading={savingScopes} loadingLabel="正在保存" onClick={() => void saveScopeChanges()} variant="primary">保存权限</Button>
+          </div>
+        </div>
+      </Modal>
+      <Modal
+        description="说明不含密钥；现有 API 定时任务可继续运行。"
+        onOpenChange={setMcpSetupOpen}
+        open={mcpSetupOpen}
+        size="lg"
+        title="MCP 接入说明"
+      >
+        <div className="core-page__modal-shell core-page__integration-modal-shell">
+          <div className="core-page__modal-body ds-scrollarea">
+            <label className="core-page__write-field">
+              <span>非秘密 MCP 接入说明</span>
+              <Textarea aria-label="非秘密 MCP 接入说明" className="ds-scrollarea" readOnly rows={18} value={mcpInstructions} />
+            </label>
+          </div>
+          <div className="core-page__modal-footer">
+            <Button onClick={() => setMcpSetupOpen(false)} variant="secondary">关闭</Button>
+            <Button leadingIcon={<Copy aria-hidden size={16} />} onClick={() => void copyMcpInstructions()} variant="primary">复制 MCP 接入说明</Button>
           </div>
         </div>
       </Modal>

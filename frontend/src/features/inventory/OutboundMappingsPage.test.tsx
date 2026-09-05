@@ -183,4 +183,17 @@ describe('OutboundMappingsPage', () => {
     expect(screen.getByRole('button', { name: /修改/ })).toBeDisabled();
     expect(calls.some((call) => call.url.endsWith('/goods'))).toBe(false);
   });
+
+  it('returns to the filtered sales workspace that opened mappings', async () => {
+    window.history.replaceState({ __cogentiaReturnPath: '/sales/volume?view=details&warehouseId=WH-RJ' }, '', '/sales/volume/mappings');
+    let href = '';
+    const listener = (event: Event) => { href = String((event as CustomEvent<{ href: string }>).detail.href); };
+    window.addEventListener('rbos:navigate', listener);
+    render(<OutboundMappingsPage />);
+
+    fireEvent.click(await screen.findByRole('button', { name: '返回销售数据' }));
+
+    expect(href).toBe('/sales/volume?view=details&warehouseId=WH-RJ');
+    window.removeEventListener('rbos:navigate', listener);
+  });
 });

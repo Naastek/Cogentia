@@ -34,7 +34,13 @@ describe('content management API adapter', () => {
       ],
       groupRows: [{ key: 'product:P-1', value: '产品 A', videos: 2, playCount: 3000, likeCount: 12, commentCount: 3, shareCount: 2, adSpendCents: 10000, attributedPaymentCents: 25000, paymentRoi: 2.5 }],
       freshness: { latestAt: new Date().toISOString() },
-      coverage: { status: 'partial', note: '手动数据覆盖' }
+      coverage: { status: 'partial', note: '手动数据覆盖' },
+      metricContext: {
+        sourceKind: 'content_metric_daily', sourceKeys: ['manual'], reportTypes: [], reportTypeStatus: 'not_recorded', grains: ['daily'],
+        businessDateStart: '2026-08-27', businessDateEnd: '2026-08-29', latestObservationAt: '2026-08-29', latestSnapshotAt: '2026-08-29T12:00:00.000Z',
+        latestImportConfirmedAt: null, importConfirmationStatus: 'not_recorded', availabilityStatus: 'partial', continuityStatus: 'unknown',
+        missingReasons: { reportTypes: '日指标快照未记录报表类型。', continuity: '日期连续性未知。' }
+      }
     })) as typeof fetch;
 
     const result = await getContentDashboard();
@@ -45,6 +51,7 @@ describe('content management API adapter', () => {
     expect(result.data.freshness?.status).toBe('fresh');
     expect(result.data.coverage?.[0]?.value).toBe('手动数据覆盖');
     expect(result.data.coverage?.[0]?.status).toBe('部分覆盖');
+    expect(result.data.metricContext).toEqual(expect.objectContaining({ sourceKeys: ['manual'], reportTypes: [], businessDateStart: '2026-08-27', latestImportConfirmedAt: null, continuityStatus: 'unknown', missingReasons: { reportTypes: '日指标快照未记录报表类型。', continuity: '日期连续性未知。' } }));
   });
 
   it('normalizes the mapped import-fact catalog, rows and summary without converting missing values to zero', async () => {
@@ -129,6 +136,21 @@ describe('content management API adapter', () => {
 
     expect(result.data.coverage?.[0]).toMatchObject({ value: '数据覆盖完整', status: '完整覆盖' });
     expect(result.data.coverageCode).toBe('complete');
+  });
+
+  it('keeps unavailable dashboard counts distinct from a real zero', async () => {
+    globalThis.fetch = vi.fn(async () => jsonResponse({
+      summary: { videos: 0, playCount: null },
+      trend: [],
+      groupRows: [{ key: 'unknown', value: '待确认来源' }],
+      freshness: {},
+      coverage: { status: 'not_available' }
+    })) as typeof fetch;
+
+    const result = await getContentDashboard();
+
+    expect(result.data.summary).toMatchObject({ videoCount: 0, accountCount: null, views: null });
+    expect(result.data.groupRows[0]).toMatchObject({ videoCount: null, views: null });
   });
 
   it('uses server-declared field access and keeps unavailable metrics distinct from a real zero', async () => {

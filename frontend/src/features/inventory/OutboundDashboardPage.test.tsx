@@ -2,9 +2,9 @@ import { readFileSync } from 'node:fs';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApiClient } from '../../api/client';
-import { notification } from '../../design-system';
+import { notification, TablePreferenceProvider, type TablePreferenceAdapter } from '../../design-system';
 import type { ChartTheme, EChartProps } from '../../design-system/components/EChart/types';
-import { setRuntimePermissions } from '../../lib/permission';
+import { setRuntimePermissions, setRuntimeUser } from '../../lib/permission';
 import { OutboundDashboardPage } from './OutboundDashboardPage';
 import { SHOP_SERIES_COLOR_COUNT, assignShopSeriesColorIndices, initialMonthZoomStart, shouldShowShopPointLabels, softenChartSeriesColor } from './salesTrendPresentation';
 
@@ -276,6 +276,7 @@ describe('OutboundDashboardPage', () => {
     vi.restoreAllMocks();
     vi.useRealTimers();
     setRuntimePermissions([]);
+    setRuntimeUser(undefined);
     globalThis.fetch = originalFetch;
   });
 
@@ -295,10 +296,10 @@ describe('OutboundDashboardPage', () => {
     expect((await screen.findAllByText('1,286')).length).toBeGreaterThan(0);
     expect(await screen.findByLabelText('¥368,520.00')).toBeInTheDocument();
     const summary = screen.getByRole('region', { name: '销售数据汇总' });
-    expect(within(summary).getByText('本期销售金额').nextElementSibling).toHaveTextContent('¥368,52036万8千');
-    expect(within(summary).getByText('本期销售金额').nextElementSibling).toHaveAccessibleName('¥368,520.00');
-    expect(within(summary).getByText('日均销售额').nextElementSibling).toHaveTextContent('¥61,4206万1千');
-    expect(within(summary).getByText('日均销售额').nextElementSibling).toHaveAccessibleName('¥61,420.00');
+    expect(within(summary).getByText('本期出库金额').nextElementSibling).toHaveTextContent('¥368,520');
+    expect(within(summary).getByText('本期出库金额').nextElementSibling).toHaveAccessibleName('¥368,520.00');
+    expect(within(summary).getByText('日均出库金额').nextElementSibling).toHaveTextContent('¥61,420');
+    expect(within(summary).getByText('日均出库金额').nextElementSibling).toHaveAccessibleName('¥61,420.00');
     expect(within(summary).getByText('统计至 2026-07-06 · 6 个自然日')).toBeInTheDocument();
     expect(within(summary).queryByText('日均销量')).not.toBeInTheDocument();
     expect(within(summary).getByText('1,286').closest('strong')).toHaveTextContent('1,286件');
@@ -306,7 +307,7 @@ describe('OutboundDashboardPage', () => {
     expect(within(summary).queryByText('仓库数')).not.toBeInTheDocument();
     expect(within(summary).queryByText(/最近确认/)).not.toBeInTheDocument();
     expect(within(summary).queryByText('最近导入')).not.toBeInTheDocument();
-    expect(within(summary).getByText('数据更新').nextElementSibling).toHaveTextContent('2026-07-06');
+    expect(within(summary).getByText('数据截至').nextElementSibling).toHaveTextContent('2026-07-06');
     expect(within(summary).getByText('26/07/07 16:30 · 王钧宇')).toBeInTheDocument();
     expect(within(summary).queryByText(/已更新至|最后更新时间|更新人/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: '地域分析' }));
@@ -321,7 +322,7 @@ describe('OutboundDashboardPage', () => {
     render(<OutboundDashboardPage />);
 
     const summary = await screen.findByRole('region', { name: '销售数据汇总' });
-    expect(summary.textContent).toMatch(/本期销售金额.*¥368,520.*36万8千.*本期销量（出库量）.*1,286.*日均销售额.*¥61,420.*6万1千.*数据更新.*2026-07-06/s);
+    expect(summary.textContent).toMatch(/本期出库金额.*¥368,520.*本期销量（出库量）.*1,286.*日均出库金额.*¥61,420.*数据截至.*2026-07-06/s);
     expect(within(summary).queryByText('按已确认出库记录统计')).not.toBeInTheDocument();
     expect(within(summary).queryByText('动销货品')).not.toBeInTheDocument();
     expect(within(summary).queryByText('活跃店铺')).not.toBeInTheDocument();
@@ -340,8 +341,8 @@ describe('OutboundDashboardPage', () => {
     expect(screen.getByText('该货品的金额按包裹记录，无法可靠拆分；已切换到销量趋势。')).toBeInTheDocument();
     expect(screen.getByRole('img', { name: /SKU-EXTRA-01 · 补充货品 1的销量时间趋势图/ })).toBeInTheDocument();
     const filters = screen.getByRole('region', { name: '销售数据筛选' });
+    expect(filters.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(summary.compareDocumentPosition(executive) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(executive.compareDocumentPosition(filters) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('does not mistake the selected period end for an update date when no outbound data exists', async () => {
@@ -350,7 +351,7 @@ describe('OutboundDashboardPage', () => {
     render(<OutboundDashboardPage />);
 
     const summary = await screen.findByRole('region', { name: '销售数据汇总' });
-    expect(within(summary).getByText('数据更新').nextElementSibling).toHaveTextContent('暂无数据');
+    expect(within(summary).getByText('数据截至').nextElementSibling).toHaveTextContent('暂无数据');
     expect(within(summary).queryByText(/尚无更新|更新人/)).not.toBeInTheDocument();
   });
 
@@ -1182,6 +1183,29 @@ describe('OutboundDashboardPage', () => {
     expect(screen.queryByRole('button', { name: '确认重复并合并' })).not.toBeInTheDocument();
     expect(calls.some((call) => call.method === 'POST' && call.url.includes('/duplicate-issues/'))).toBe(false);
     expect(hasRequest(calls, '/outbound-dashboard/lines', { page: '1', pageSize: '50' })).toBe(true);
+  });
+
+  it('applies the registered amount-review line view to the server query without saving over the personal layout', async () => {
+    setRuntimePermissions(['inventory.view', 'sales.view']);
+    const calls = installOutboundDashboardFetch();
+    const save = vi.fn(async (_tableKey: string, value: unknown) => value as never);
+    const adapter: TablePreferenceAdapter = {
+      load: async () => ({ columnOrder: ['sourceFilename', 'orderNo'], hiddenColumnKeys: [], sorts: [] }),
+      reset: async () => null,
+      save,
+      listViews: async () => ({ views: [], preferredViewId: null, preferredSource: 'legacy' })
+    };
+    setRuntimeUser({ id: 'sales-volume-operator', name: '销售专员', label: '销售专员', roleId: 'operator', source: 'real', permissions: ['inventory.view', 'sales.view'] });
+    render(<TablePreferenceProvider adapter={adapter}><OutboundDashboardPage /></TablePreferenceProvider>);
+
+    await screen.findByRole('heading', { name: '销售数据' });
+    fireEvent.click(screen.getByRole('tab', { name: '逐行明细' }));
+    fireEvent.click(await screen.findByRole('combobox', { name: '选择表格视图' }));
+    fireEvent.click(screen.getByRole('option', { name: /金额待核对 · 内置/ }));
+    await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/lines', { amountIssue: 'missing' })).toBe(true));
+    expect(screen.getByRole('combobox', { name: '选择表格视图' })).toHaveValue('task.amount-review');
+    expect(screen.queryByRole('button', { name: '订单号筛选' })).not.toBeInTheDocument();
+    expect(save).not.toHaveBeenCalled();
   });
 
   it('keeps row search in sales details and moves reconciliation controls to the dedicated page', async () => {

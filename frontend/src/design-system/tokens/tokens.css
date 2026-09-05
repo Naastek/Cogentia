@@ -500,8 +500,8 @@
 }
 
 :root[data-density='compact'] {
-  --control-height: 30px;
-  --control-menu-item-height: 30px;
+  --control-height: 34px;
+  --control-menu-item-height: 34px;
   --table-density-standard-row-height: 32px;
   --table-density-standard-cell-padding-y: 6px;
 }

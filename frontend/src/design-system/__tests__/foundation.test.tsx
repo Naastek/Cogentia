@@ -221,9 +221,9 @@ describe('design-system foundation', () => {
     expect(container.querySelector('.ds-status-badge__dot')).not.toBeInTheDocument();
     expect(container.querySelector('.ds-status-badge__icon')).toBeInTheDocument();
     expect(cssRule('.ds-status-badge')).toContain('border-radius: var(--radius-pill)');
-    expect(cssRule('.ds-status-badge')).toContain('var(--status-badge-border) 42%');
+    expect(cssRule('.ds-status-badge')).toContain('border: 1px solid transparent');
     expect(cssRule('.ds-status-badge')).toContain('var(--motion-duration-base)');
-    expect(cssRule('button.ds-status-badge:hover:not(:disabled)')).toContain('var(--status-badge-border) 72%');
+    expect(cssRule('button.ds-status-badge:hover:not(:disabled)')).toContain('var(--status-badge-fg) 8%');
     expect(cssRule('button.ds-status-badge:focus-visible:not(:disabled)')).toContain('box-shadow: var(--shadow-focus)');
   });
 
@@ -279,7 +279,7 @@ describe('design-system foundation', () => {
     expect(baseRule).toContain('min-height: var(--control-height)');
     expect(baseRule).toContain('gap: var(--space-3)');
     expect(baseRule).toContain('background-color var(--motion-duration-base)');
-    expect(defaultHoverRule).toContain('border-color: var(--color-brand-primary-border)');
+    expect(defaultHoverRule).toContain('border-color: transparent');
     expect(defaultHoverRule).toContain('box-shadow: none');
     expect(defaultFocusRule).toContain('box-shadow: var(--shadow-focus)');
     expect(defaultActiveRule).toContain('background: var(--color-surface-selected)');
@@ -641,7 +641,7 @@ describe('design-system foundation', () => {
     expect(optionRule).toContain('background-color: transparent');
     expect(optionActiveRule).toContain('background-color: var(--color-option-hover-bg)');
     expect(optionSelectedRule).toContain('background-color: var(--color-option-current-bg)');
-    expect(optionSelectedRule).toContain('box-shadow: inset 0 0 0 1px var(--color-brand-primary-border)');
+    expect(optionSelectedRule).toContain('box-shadow: none');
     expect(readFileSync('src/design-system/components/Combobox/Component.tsx', 'utf8')).toContain(
       'data-selected={option.value === value || undefined}'
     );
@@ -653,6 +653,7 @@ describe('design-system foundation', () => {
     const lightTokenRule = cssRule(':root', 'src/design-system/tokens/tokens.css');
     const darkTokenRule = cssRule(":root[data-theme='dark']", 'src/design-system/tokens/tokens.css');
     const currentNavRule = cssRule(".ds-nav__item[aria-current='page'],\n.ds-nav__page[aria-current='page']");
+    const currentNavFocusRule = cssRule(".ds-nav__item[aria-current='page']:focus-visible,\n.ds-nav__page[aria-current='page']:focus-visible");
     const tabsRule = cssRule('.ds-tabs');
     const tabRule = cssRule('.ds-tab');
     const currentTabRule = cssRule(".ds-tab[aria-selected='true']");
@@ -679,6 +680,7 @@ describe('design-system foundation', () => {
     expect(cssRule('.ds-sidebar')).toContain('background: var(--color-sidebar-bg)');
     expect(currentNavRule).toContain('background: var(--color-nav-current-bg)');
     expect(currentNavRule).toContain('box-shadow: var(--shadow-nav-current, var(--shadow-sm))');
+    expect(currentNavFocusRule).toContain('box-shadow: var(--shadow-focus)');
     expect(tabsRule).toContain('min-width: 0');
     expect(tabsRule).toContain('max-width: 100%');
     expect(tabsRule).toContain('overflow-x: auto');
@@ -690,16 +692,22 @@ describe('design-system foundation', () => {
     expect(tabRule).toContain('flex: 0 0 auto');
     expect(designSystemStyles).not.toContain('.ds-tab::after');
     expect(designSystemStyles).not.toContain(".ds-tab[aria-selected='true']::after");
-    expect(currentTabRule).toContain('background: var(--color-tab-current-bg)');
-    expect(currentTabRule).toContain('border-color: var(--color-tab-indicator)');
+    expect(currentTabRule).toContain('background: var(--color-surface-selected)');
+    expect(currentTabRule).toContain('border-color: transparent');
     expect(currentTabRule).toContain('box-shadow: none');
     expect(segmentIndicatorRule).toContain('background: var(--color-segmented-current-bg)');
     expect(currentSegmentRule).toContain('color: var(--color-segmented-current-fg)');
     expect(activeOptionRule).toContain('background: var(--color-option-hover-bg)');
     expect(currentOptionRule).toContain('background: var(--color-option-current-bg)');
-    expect(currentOptionRule).toContain('box-shadow: inset 0 0 0 1px var(--color-brand-primary-border)');
+    expect(currentOptionRule).toContain('box-shadow: none');
     expect(currentRowRule).toContain('--table-row-bg: var(--color-row-selected-bg)');
-    expect(currentRowRule).toContain('box-shadow: inset 0 0 0 1px var(--color-brand-primary-border)');
+    expect(currentRowRule).not.toContain('box-shadow');
+    const selectedCellRule = cssRule(".ds-table tbody tr[data-clickable='true']:focus-visible td");
+    expect(cssRule(".ds-table tbody tr[data-clickable='true']:focus-visible")).toContain('outline: none');
+    expect(selectedCellRule).toContain('border-bottom-color: var(--table-row-outline-color)');
+    expect(selectedCellRule).toContain('inset 0 1px 0 var(--table-row-outline-color)');
+    expect(selectedCellRule).toContain('var(--table-cell-frozen-shadow, 0 0 transparent)');
+    expect(selectedCellRule).toContain('var(--table-cell-drag-shadow, 0 0 transparent)');
     expect(mobileRule).toContain('.ds-segmented-control');
     expect(mobileRule).toContain('display: inline-grid');
     expect(mobileRule).toContain('width: 100%');
@@ -832,7 +840,7 @@ describe('design-system foundation', () => {
     expect(sharedControlRule).toContain('min-height: var(--control-height)');
     expect(sharedControlRule).toContain('border-radius: var(--radius-md)');
     expect(rootDensityRule).toContain('--control-height: 34px');
-    expect(compactDensityRule).toContain('--control-height: 30px');
+    expect(compactDensityRule).toContain('--control-height: 34px');
     expect(comfortableDensityRule).toContain('--control-height: var(--space-9)');
     expect(datePickerLayoutRule).not.toContain('min-height:');
     expect(datePickerLayoutRule).not.toContain('border-radius:');
@@ -2050,7 +2058,7 @@ describe('design-system foundation', () => {
     );
 
     const noteHeader = container.querySelector('th[data-align="center"]');
-    expect(Number.parseInt((noteHeader as HTMLElement).style.minWidth, 10)).toBe(114);
+    expect(Number.parseInt((noteHeader as HTMLElement).style.minWidth, 10)).toBe(146);
     expect(noteHeader?.querySelector('.ds-table-header-menu-button')).toBeInTheDocument();
     expect(noteHeader?.querySelector('.ds-table-header-actions')).not.toBeInTheDocument();
     expect(cssRule('.ds-table-header-title-row')).toContain('position: relative');

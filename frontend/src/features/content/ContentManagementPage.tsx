@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BookmarkPlus, ChevronRight, RefreshCw, UploadCloud, Video } from 'lucide-react';
-import { acknowledgement, Button, ContextNote, DataTable, DatePicker, DateText, DetailDrawer, Disclosure, EChart, EmptyState, ErrorState, FeedbackNotice, FormField, Input, KpiCard, KpiGroup, LoadingState, Modal, MoneyText, MultiSelect, NoPermissionState, PageHeader, Panel, QuantityText, RatioText, SectionHeader, Select, StatusBadge } from '@ds';
-import type { Column, DateRangeValue, SortState } from '@ds';
+import { acknowledgement, Button, ContextNote, DataTable, DatePicker, DateText, DetailDrawer, Disclosure, EChart, EmptyState, ErrorState, FeedbackNotice, FilePicker, FormField, Input, KpiCard, KpiGroup, LoadingState, Modal, MoneyText, MultiSelect, NoPermissionState, PageHeader, Panel, QuantityText, RatioText, SectionHeader, Select, standardDataTableTaskViewIds, StatusBadge } from '@ds';
+import type { Column, DataTableBuiltInView, DateRangeValue, SortState } from '@ds';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import { ApiError } from '../../api/client';
-import { checkContentImportFile, confirmContentImport, createContentAccountGroup, createContentLabel, createContentSavedView, getContentAccountGroups, getContentAccounts, getContentDashboard, getContentEntities, getContentFactCatalog, getContentFacts, getContentFactSummary, getContentFilterOptions, getContentImportBatches, getContentImportSummary, getContentSavedViews, getContentVideo, getContentVideos, patchContentAccountGroup, patchContentObjectClassification, patchContentVideo, type ContentAccountGroup, type ContentDashboard, type ContentDirectoryRow, type ContentEntityPage, type ContentEntityRow, type ContentFactCatalog, type ContentFactMetricDefinition, type ContentFactPage, type ContentFactReportType, type ContentFactSummary, type ContentFilterOptions, type ContentFreshness, type ContentImportBatch, type ContentImportSummary, type ContentSavedView, type ContentVideoRow } from '../../api/services/contentManagement';
+import { checkContentImportFile, confirmContentImport, createContentAccountGroup, createContentLabel, createContentSavedView, getContentAccountGroups, getContentAccounts, getContentDashboard, getContentEntities, getContentFactCatalog, getContentFacts, getContentFactSummary, getContentFilterOptions, getContentImportBatches, getContentImportSummary, getContentSavedViews, getContentVideo, getContentVideos, patchContentAccountGroup, patchContentObjectClassification, patchContentVideo, type ContentAccountGroup, type ContentDashboard, type ContentDirectoryRow, type ContentEntityPage, type ContentEntityRow, type ContentFactCatalog, type ContentFactMetricDefinition, type ContentFactPage, type ContentFactReportType, type ContentFactSummary, type ContentFilterOptions, type ContentFreshness, type ContentImportBatch, type ContentImportSummary, type ContentMetricContext, type ContentSavedView, type ContentVideoRow } from '../../api/services/contentManagement';
 import type { RouteDefinition } from '../../app/routes';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
 import { hasPermission } from '../../lib/permission';
@@ -20,6 +20,21 @@ const today = new Date();
 const thirtyDaysAgo = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 29);
 const dateString = (value: Date) => `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
 const initialFilters = (): FilterState => ({ search: '', accountIds: [], accountGroupIds: [], creatorIds: [], ownerIds: [], productIds: [], scenes: [], labels: [], ownerships: [], reviewStatuses: [], promotionStatuses: [], sources: [], identityStatus: '', dateRange: { from: dateString(thirtyDaysAgo), to: dateString(today) }, groupBy: 'product' });
+const contentIdentityStatuses = new Set(['unmatched', 'pending', 'confirmed']);
+function contentIdentityStatusFromLocation() {
+  const value = new URLSearchParams(window.location.search).get('identityStatus') ?? '';
+  return contentIdentityStatuses.has(value) ? value : '';
+}
+function initialContentFilters() {
+  const identityStatus = contentIdentityStatusFromLocation();
+  return identityStatus ? { ...initialFilters(), identityStatus, dateRange: { from: '', to: '' } } : initialFilters();
+}
+function syncContentIdentityStatus(identityStatus: string) {
+  const url = new URL(window.location.href);
+  if (contentIdentityStatuses.has(identityStatus)) url.searchParams.set('identityStatus', identityStatus);
+  else url.searchParams.delete('identityStatus');
+  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+}
 const ownershipLabel: Record<string, string> = { self_operated: '自营', selected_alliance: '精选联盟', douyin_miniprogram: '小程序推广' };
 const sourceLabel: Record<string, string> = { douyin_open: '抖音开放平台', oceanengine: '巨量千川 / DOU+', douyin_shop: '抖店', selected_alliance: '精选联盟', douyin_miniprogram: '小程序推广', manual: '手动导入' };
 const reviewStatusLabel: Record<string, string> = { pending: '待复核', reviewed: '已复核', approved: '已复核' };
@@ -38,12 +53,12 @@ function buildQuery(filters: FilterState) {
   if (filters.identityStatus) query.set('identityStatus', filters.identityStatus);
   const text = query.toString(); return text ? `?${text}` : '';
 }
-function freshnessText(freshness?: ContentFreshness) { if (!freshness?.latestAt) return freshness?.missingReason ?? '暂无可用视频日指标快照'; return <><span>数据截至 </span><DateText format="datetime" value={freshness.latestAt} /></>; }
-function Freshness({ freshness }: { freshness?: ContentFreshness }) {
-  const label = freshnessText(freshness);
-  if (freshness?.status === 'fresh' && freshness.latestAt) return <span className="content-freshness">{label}</span>;
+function freshnessText(freshness?: ContentFreshness, label = '视频日指标快照截至') { if (!freshness?.latestAt) return freshness?.missingReason ?? '暂无可用视频日指标快照'; return <><span>{label} </span><DateText format="datetime" value={freshness.latestAt} /></>; }
+function Freshness({ freshness, label }: { freshness?: ContentFreshness; label?: string }) {
+  const value = freshnessText(freshness, label);
+  if (freshness?.status === 'fresh' && freshness.latestAt) return <span className="content-freshness">{value}</span>;
   const badge = freshness?.status === 'delayed' ? <StatusBadge label="延迟" status="warning" /> : freshness?.status === 'stale' ? <StatusBadge label="待更新" status="warning" /> : freshness?.status === 'unavailable' ? <StatusBadge label="暂无数据" status="disabled" /> : <StatusBadge label="待验证" status="pending" />;
-  return <span className="content-freshness">{badge} <span>{label}</span></span>;
+  return <span className="content-freshness">{badge} <span>{value}</span></span>;
 }
 function completeInteractionTotal(metrics?: ContentVideoRow['metrics']) {
   const values = [metrics?.likes, metrics?.comments, metrics?.shares];
@@ -83,14 +98,36 @@ function ContentFilters({ filters, onChange, options }: { filters: FilterState; 
 
 function KpiCards({ dashboard, metricAccess }: { dashboard?: ContentDashboard; metricAccess: boolean }) {
   const summary = dashboard?.summary;
+  const videosUnavailable = summary?.videoCount == null;
   const viewsUnavailable = summary?.views == null;
   const interactionsUnavailable = summary?.interactions == null;
-  return <div className="content-kpis">
-    <KpiCard title="已关联视频" value={summary?.videoCount ?? 0}><small className="content-kpi-note">当前筛选范围内的内容</small></KpiCard>
-    <KpiCard noData={viewsUnavailable} title="播放量" value={summary?.views ?? null}><small className="content-kpi-note">{viewsUnavailable ? '当前筛选结果缺少完整播放数据' : `${summary?.accountCount ?? 0} 个账号`}</small></KpiCard>
+  return <KpiGroup className="content-kpis" secondary={<span>统计仅覆盖当前筛选范围内已确认归属的视频；缺失值显示为“—”，不按零处理。</span>} variant="compact">
+    <KpiCard noData={videosUnavailable} title="已关联视频" value={summary?.videoCount ?? null}><small className="content-kpi-note">{videosUnavailable ? '当前筛选范围没有可核验的视频计数' : '当前筛选范围内的内容'}</small></KpiCard>
+    <KpiCard noData={viewsUnavailable} title="播放量" value={summary?.views ?? null}><small className="content-kpi-note">{viewsUnavailable ? '当前筛选结果缺少完整播放数据' : summary?.accountCount == null ? '账号计数暂不可用' : `${summary.accountCount} 个账号`}</small></KpiCard>
     <KpiCard noData={interactionsUnavailable} title="互动量" value={summary?.interactions ?? null}><small className="content-kpi-note">{interactionsUnavailable ? '点赞、评论或分享存在缺失' : '点赞、评论与分享之和'}</small></KpiCard>
     <KpiCard noData={summary?.paymentRoi == null} noPermission={!metricAccess} sensitive title="平台支付 ROI" value={summary?.paymentRoi == null ? null : `${summary.paymentRoi.toFixed(2)}×`}><small className="content-kpi-note">归因支付金额 ÷ 投流消耗</small></KpiCard>
-  </div>;
+  </KpiGroup>;
+}
+
+function DashboardMetricContext({ context }: { context?: ContentMetricContext }) {
+  if (!context) return null;
+  const sourceKeys = context.sourceKeys.map((source) => sourceLabel[source] ?? source).join('、') || '未记录';
+  const reports = context.reportTypes.join('、') || '未记录';
+  const grains = context.grains.map((grain) => grain === 'daily' ? '日级快照' : grain).join('、') || '未记录';
+  const availability = ({ complete: '当前筛选范围内字段齐全', partial: '当前筛选范围内部分字段缺失', not_available: '当前筛选范围暂无可用指标' } as Record<string, string>)[context.availabilityStatus] ?? '字段可用性待核验';
+  const continuity = context.continuityStatus === 'continuous' ? '已证明连续' : '未证明连续';
+  const latestImport = context.latestImportConfirmedAt ? <DateText format="datetime" value={context.latestImportConfirmedAt} /> : '未记录';
+  return <ContextNote className="content-dashboard-metric-context" title="指标数据口径" tone="caution">
+    <div className="content-dashboard-metric-context__facts">
+      <span><strong>来源</strong>{sourceKeys}</span><span><strong>报表类型</strong>{reports}</span><span><strong>粒度</strong>{grains}</span>
+      <span><strong>业务日期边界</strong>{importDateRange(context.businessDateStart, context.businessDateEnd)}</span><span><strong>最近观察日</strong>{context.latestObservationAt ?? '未记录'}</span><span><strong>最近指标快照</strong>{context.latestSnapshotAt ? <DateText format="datetime" value={context.latestSnapshotAt} /> : '未记录'}</span><span><strong>最近导入确认</strong>{latestImport}</span>
+    </div>
+    <p>字段可用性：{availability}。业务日期连续性：{continuity}。</p>
+    {context.missingReasons.reportTypes ? <p>{context.missingReasons.reportTypes}</p> : null}
+    {context.missingReasons.latestImportConfirmedAt ? <p>{context.missingReasons.latestImportConfirmedAt}</p> : null}
+    {context.missingReasons.continuity ? <p>{context.missingReasons.continuity}</p> : null}
+    <Button onClick={() => navigate('/content/imports')} variant="secondary">查看已确认导入与来源明细</Button>
+  </ContextNote>;
 }
 
 function useContentResource(filters: FilterState, videoPage: number, videoSort: SortState, enabled = true) {
@@ -307,7 +344,7 @@ function GroupChart({ dashboard, metricAccess }: { dashboard?: ContentDashboard;
 function VideosTable({ dashboard, rows, total, page, filters, setFilters, metricAccess, onOpen, onPageChange, sort, onSortChange }: { dashboard?: ContentDashboard; rows: ContentVideoRow[]; total: number; page: number; filters: FilterState; setFilters: (value: FilterState) => void; metricAccess: boolean; onOpen: (row: ContentVideoRow) => void; onPageChange: (page: number) => void; sort: SortState; onSortChange: (sort: SortState) => void }) {
   const [savedViews, setSavedViews] = useState<ContentSavedView[]>([]); const [saveName, setSaveName] = useState(''); const [saving, setSaving] = useState(false);
   useEffect(() => { void getContentSavedViews().then((result) => setSavedViews(result.data)).catch(() => undefined); }, []);
-  const createView = async () => { if (!saveName.trim()) { notifyApiError(new Error('请输入视图名称。'), '请输入视图名称。', { dedupeKey: 'content-save-view-validation' }); return; } setSaving(true); const operation = beginAppOperation('正在保存视图', { dedupeKey: 'content-save-view' }); try { const result = await createContentSavedView({ name: saveName.trim(), viewKind: 'videos', config: { filters, groupBy: filters.groupBy, sort } }); setSavedViews((current) => [...current, result.data]); setSaveName(''); operation.update({ message: '已保存多维表格视图。', tone: 'success' }); } catch (error) { operation.dismiss(); notifyApiError(error, getApiErrorMessage(error), { dedupeKey: 'content-save-view-failed' }); } finally { setSaving(false); } };
+  const createView = async () => { if (!saveName.trim()) { notifyApiError(new Error('请输入视图名称。'), '请输入视图名称。', { dedupeKey: 'content-save-view-validation' }); return; } setSaving(true); const operation = beginAppOperation('正在保存视图', { dedupeKey: 'content-save-view' }); try { const result = await createContentSavedView({ name: saveName.trim(), viewKind: 'videos', config: { filters, groupBy: filters.groupBy, sort } }); setSavedViews((current) => [...current, result.data]); setSaveName(''); operation.update({ message: '已保存内容明细视图。', tone: 'success' }); } catch (error) { operation.dismiss(); notifyApiError(error, getApiErrorMessage(error), { dedupeKey: 'content-save-view-failed' }); } finally { setSaving(false); } };
   const metric = (_row: ContentVideoRow, value: number | null | undefined) => quantityMetric(value);
   const columns: Array<Column<ContentVideoRow>> = [
     { key: 'title', title: '视频', minWidth: 270, frozen: 'left', render: (row) => <div className="content-video-title"><span className="content-video-cover">{row.coverUrl ? <img alt="" src={row.coverUrl} /> : <Video size={15} />}</span><strong>{row.title}</strong></div> },
@@ -332,12 +369,48 @@ function VideosTable({ dashboard, rows, total, page, filters, setFilters, metric
   ];
   const overlapping = ['promotionScene', 'label', 'accountGroup', 'source'].includes(filters.groupBy);
   const applyView = (viewId: string) => { const view = savedViews.find((item) => item.id === viewId); if (!view) return; setFilters({ ...initialFilters(), ...(view.config?.filters as Partial<FilterState>), groupBy: view.config?.groupBy ?? 'product' }); if (view.config.sort) onSortChange(view.config.sort); };
+  const builtInViews = useMemo<DataTableBuiltInView[]>(() => {
+    const dailyFilters = initialFilters();
+    const sourceTraceFilters: FilterState = { ...initialFilters(), dateRange: { from: '', to: '' }, groupBy: 'source' };
+    const hasFinancialMetrics = metricAccess && rows.some((row) => row.metrics.adSpendCents != null || row.metrics.paymentCents != null || row.metrics.paymentRoi != null);
+    const daily: DataTableBuiltInView = {
+      viewId: standardDataTableTaskViewIds.daily,
+      name: '日常内容运营',
+      layout: {
+        columnOrder: ['title', 'accountName', 'productName', 'promotionScenes', 'labels', 'reviewStatus', 'publishedAt', 'views', 'likes', 'identityStatus'],
+        hiddenColumnKeys: ['comments', 'shares', 'promotionStatus', 'adSpendCents', 'paymentCents', 'paymentRoi', 'sourceKinds', 'updatedAt'],
+        sorts: [{ field: 'publishedAt', direction: 'desc' }]
+      },
+      filters: dailyFilters
+    };
+    const amountReview: DataTableBuiltInView = {
+      viewId: standardDataTableTaskViewIds.amountReview,
+      name: '投流与支付核验',
+      layout: {
+        columnOrder: ['title', 'accountName', 'productName', 'publishedAt', 'views', 'adSpendCents', 'paymentCents', 'paymentRoi', 'sourceKinds', 'identityStatus'],
+        hiddenColumnKeys: ['promotionScenes', 'labels', 'ownerName', 'reviewStatus', 'promotionStatus', 'likes', 'comments', 'shares', 'updatedAt'],
+        sorts: [{ field: 'publishedAt', direction: 'desc' }]
+      },
+      filters: dailyFilters
+    };
+    const sourceTrace: DataTableBuiltInView = {
+      viewId: standardDataTableTaskViewIds.sourceTrace,
+      name: '来源追溯',
+      layout: {
+        columnOrder: ['title', 'accountName', 'productName', 'publishedAt', 'sourceKinds', 'identityStatus', 'updatedAt'],
+        hiddenColumnKeys: ['promotionScenes', 'labels', 'ownerName', 'reviewStatus', 'promotionStatus', 'views', 'likes', 'comments', 'shares', 'adSpendCents', 'paymentCents', 'paymentRoi'],
+        sorts: [{ field: 'publishedAt', direction: 'desc' }]
+      },
+      filters: sourceTraceFilters
+    };
+    return hasFinancialMetrics ? [daily, amountReview, sourceTrace] : [daily, sourceTrace];
+  }, [metricAccess, rows]);
   const pageCount = Math.max(1, Math.ceil(total / 50));
   const groupRows = (dashboard?.groupRows ?? []).slice(0, 6);
-  return <div className="content-video-table"><div className="content-table-head"><div><SectionHeader title="内容多维表格" description="一行代表一条已关联视频；列偏好、排序与视图不会改变事实数据。" /><div className="content-view-actions"><Select ariaLabel="已保存视图" onValueChange={applyView} options={[{ value: '', label: '选择已保存视图' }, ...savedViews.map((view) => ({ value: view.id, label: view.name }))]} value="" /><Input aria-label="保存视图名称" onChange={(event) => setSaveName(event.target.value)} placeholder="视图名称" value={saveName} /><Button disabled={saving} leadingIcon={<BookmarkPlus size={15} />} onClick={() => void createView()} variant="secondary">保存视图</Button></div></div><Select ariaLabel="对比维度" onValueChange={(groupBy) => setFilters({ ...filters, groupBy })} options={groupOptions} value={filters.groupBy} /></div>
-    {groupRows.length ? <section className="content-dimension-snapshot" aria-label="当前维度概览"><div><strong>当前维度概览</strong><span className="content-dimension-snapshot__hint">基于完整筛选结果，不限于当前页</span></div><div className="ds-scrollarea">{groupRows.map((row) => <article key={row.key}><strong>{row.label}</strong><span className="content-dimension-snapshot__meta">{row.videoCount} 条内容 · {row.views == null ? '播放不可用' : `${row.views.toLocaleString('zh-CN')} 播放`}</span></article>)}</div></section> : null}
+  return <div className="content-video-table"><div className="content-table-head"><div><SectionHeader title="内容明细" description="一行代表一条已关联视频；表格视图保存列、排序与支持的筛选，不会改变事实数据。" /><Disclosure title={`原内容视图${savedViews.length ? `（${savedViews.length}）` : ''}`}><p className="content-muted">原内容视图保留原有业务筛选和对比维度；表格视图用于保存列、排序和支持的筛选。</p><div className="content-view-actions"><Select ariaLabel="选择原内容视图" onValueChange={applyView} options={[{ value: '', label: '选择原内容视图' }, ...savedViews.map((view) => ({ value: view.id, label: view.name }))]} value="" />{hasPermission('content.manage') ? <><Input aria-label="保存原内容视图名称" onChange={(event) => setSaveName(event.target.value)} placeholder="原内容视图名称" value={saveName} /><Button disabled={saving} leadingIcon={<BookmarkPlus size={15} />} onClick={() => void createView()} variant="secondary">保存原内容视图</Button></> : null}</div></Disclosure></div><Select ariaLabel="对比维度" onValueChange={(groupBy) => setFilters({ ...filters, groupBy })} options={groupOptions} value={filters.groupBy} /></div>
+    {groupRows.length ? <section className="content-dimension-snapshot" aria-label="当前维度概览"><div><strong>当前维度概览</strong><span className="content-dimension-snapshot__hint">基于完整筛选结果，不限于当前页</span></div><div className="ds-scrollarea">{groupRows.map((row) => <article key={row.key}><strong>{row.label}</strong><span className="content-dimension-snapshot__meta">{row.videoCount == null ? '视频计数不可用' : `${row.videoCount} 条内容`} · {row.views == null ? '播放不可用' : `${row.views.toLocaleString('zh-CN')} 播放`}</span></article>)}</div></section> : null}
     {overlapping ? <FeedbackNotice tone="warning" title="当前对比维度存在重叠">已关联视频在表格中仍只出现一行；场景、标签、账号分组和来源的对比小计不可直接相加。</FeedbackNotice> : null}
-    <DataTable columns={columns} defaultHiddenColumnKeys={['comments', 'shares', 'promotionStatus', 'updatedAt']} density="compact" emptyState={{ title: '当前筛选条件下没有内容', description: '导入样表或调整筛选条件后，这里会显示已关联视频。' }} frozenLeft={1} loading={false} manualFiltering onRowClick={(row) => onOpen(row)} onSortChange={onSortChange} preferenceKey="content.videos.multidimensional" quickSearch={false} rowActivationDescription={(row) => `查看视频 ${row.title} 的详情`} rowKey="id" rows={rows} sort={sort} sortMode="single" toolbar={{ densityToggle: true, columnToggle: true, export: { scope: '当前页内容数据' } }} />
+    <DataTable columns={columns} defaultHiddenColumnKeys={['comments', 'shares', 'promotionStatus', 'updatedAt']} density="compact" emptyState={{ title: '当前筛选条件下没有内容', description: '导入样表或调整筛选条件后，这里会显示已关联视频。' }} filterValue={filters} frozenLeft={1} loading={false} manualFiltering="all" onFilterChange={(value) => setFilters(value as FilterState)} onRowClick={(row) => onOpen(row)} onSortChange={onSortChange} preferenceKey="content.videos.multidimensional" quickSearch={false} rowActivationDescription={(row) => `查看视频 ${row.title} 的详情`} rowKey="id" rows={rows} savedViews={{ builtInViews }} sort={sort} sortMode="single" toolbar={{ densityToggle: true, columnToggle: true, export: { scope: '当前页内容数据' } }} />
     <div className="content-pagination"><span>共 <QuantityText value={total} /> 条已关联视频；当前第 {page} / {pageCount} 页</span><div><Button disabled={page <= 1} onClick={() => onPageChange(page - 1)} variant="secondary">上一页</Button><Button disabled={page >= pageCount} onClick={() => onPageChange(page + 1)} variant="secondary">下一页</Button></div></div>
   </div>;
 }
@@ -389,6 +462,7 @@ function Overview({ dashboard, metricAccess, filters, options, setFilters, onOpe
     <ContentFilters filters={filters} onChange={setFilters} options={options} />
     <div className="content-analysis-controls"><div><strong>分析口径</strong><span className="content-analysis-controls__hint">图表与分组表共享内容筛选；日期当前按发布时间选择内容</span></div><Select ariaLabel="趋势指标" onValueChange={(value) => setAnalysisMetric(value as AnalysisMetric)} options={[{ value: 'views', label: '播放量趋势' }, { value: 'roi', label: '投流与支付 ROI' }]} value={analysisMetric} /><Select ariaLabel="对比维度" onValueChange={(groupBy) => setFilters({ ...filters, groupBy })} options={groupOptions} value={filters.groupBy} /></div>
     <KpiCards dashboard={dashboard} metricAccess={metricAccess} />
+    <DashboardMetricContext context={dashboard?.metricContext} />
     <div className="content-overview-grid"><TrendChart dashboard={dashboard} metricAccess={metricAccess} roi={analysisMetric === 'roi'} /><GroupChart dashboard={dashboard} metricAccess={metricAccess} /></div>
     {overlapping ? <FeedbackNotice tone="warning" title="当前对比维度不可相加">同一条已关联视频可能同时属于多个分组；对比可用，但各分组小计之和不能当作总计。</FeedbackNotice> : null}
     <div className="content-analysis-lower"><GroupTable dashboard={dashboard} groupBy={filters.groupBy} metricAccess={metricAccess} /><RankingTable dashboard={dashboard} metricAccess={metricAccess} onOpenVideos={onOpenVideos} /></div>
@@ -409,7 +483,7 @@ function AccountsPage() {
     { key: 'type', title: '类型', minWidth: 132, render: (row) => row.entityKind === 'creator' ? creatorTypeLabel[row.type] ?? row.type : row.type === 'douyin' ? '抖音账号' : row.type },
     { key: 'groups', title: '账号分组', minWidth: 180, render: (row) => row.entityKind === 'creator' ? '不适用' : row.groups.join('、') || '未分组' },
     { key: 'videoCount', title: '视频数', align: 'right', type: 'quantity', render: (row) => <QuantityText value={row.videoCount} /> },
-    { key: 'freshnessAt', title: '最近更新', minWidth: 184, render: (row) => freshnessText({ latestAt: row.freshnessAt }) },
+    { key: 'freshnessAt', title: '最近可核验更新', minWidth: 184, render: (row) => freshnessText({ latestAt: row.freshnessAt }, '最近可核验更新') },
     { key: 'status', title: '状态', minWidth: 92, render: (row) => <StatusBadge status={row.status === 'active' ? '启用' : row.status || '待确认'} /> }
   ];
   if (loading) return <LoadingState label="正在加载账号与达人" skeleton={{ rows: 6, variant: 'table' }} />;
@@ -437,18 +511,23 @@ function importStatusBadge(status: string) {
   return status === 'confirmed' ? '已确认' : status === 'failed' || status === 'rejected' ? '导入失败' : '待确认';
 }
 
+type ContentImportCoverageRow = ContentImportSummary['breakdown'][number] & Record<string, unknown> & { coverageKey: string };
+
 function ImportCoverageBreakdown({ summary }: { summary: ContentImportSummary }) {
   if (summary.breakdown.length === 0) return null;
+  const rows: ContentImportCoverageRow[] = summary.breakdown.map((item) => ({ ...item, coverageKey: `${item.originPlatform}:${item.reportType}:${item.reportLevel ?? ''}` }));
+  const columns: Array<Column<ContentImportCoverageRow>> = [
+    { key: 'originPlatformLabel', title: '来源', minWidth: 150, render: (row) => row.originPlatformLabel || row.originPlatform || '未标注来源' },
+    { key: 'reportTypeLabel', title: '报表 / 粒度', minWidth: 220, render: (row) => <div><strong>{row.reportTypeLabel || row.reportType || '未标注报表'}</strong><small>{row.reportLevelLabel || row.reportLevel || '未标注粒度'}</small></div> },
+    { key: 'coverageKey', title: '已确认日期边界', minWidth: 172, render: (row) => importDateRange(row.coverageStart, row.coverageEnd) },
+    { key: 'lastDataDate', title: '最晚观察日', minWidth: 130, render: (row) => row.lastDataDate || '暂无' },
+    { key: 'lastConfirmedAt', title: '最近确认', minWidth: 172, render: (row) => row.lastConfirmedAt ? <DateText format="datetime" value={row.lastConfirmedAt} /> : '暂无' },
+    { key: 'nextSuggestedDate', title: '下次建议导入', minWidth: 144, render: (row) => row.nextSuggestedDate ?? nextImportStart(row.lastDataDate) ?? '暂无' },
+    { key: 'confirmedRows', title: '记录 / 行数', align: 'right', minWidth: 128, render: (row) => `${row.confirmedBatches} / ${row.confirmedRows.toLocaleString('zh-CN')}` }
+  ];
   return <section className="content-import__breakdown" aria-labelledby="content-import-breakdown-title">
-    <SectionHeader title="已确认覆盖明细" description="按来源平台、报表类型和报表粒度查看；每项日期范围独立计算。" />
-    <div className="content-import__breakdown-grid ds-scrollarea">{summary.breakdown.map((item) => {
-      const nextDate = item.nextSuggestedDate ?? nextImportStart(item.lastDataDate);
-      return <article key={`${item.originPlatform}:${item.reportType}:${item.reportLevel ?? ''}`}>
-        <header><strong>{item.originPlatformLabel || item.originPlatform || '未标注来源'}</strong><span>{item.reportTypeLabel || item.reportType || '未标注报表'}{item.reportLevelLabel ? ` · ${item.reportLevelLabel}` : ''}</span></header>
-        <dl><div><dt>已确认范围</dt><dd>{importDateRange(item.coverageStart, item.coverageEnd)}</dd></div><div><dt>最晚数据日期</dt><dd>{item.lastDataDate ?? '暂无'}</dd></div><div><dt>最近确认</dt><dd>{item.lastConfirmedAt ? <DateText format="datetime" value={item.lastConfirmedAt} /> : '暂无'}</dd></div><div><dt>下次建议导入日期</dt><dd>{nextDate ?? '暂无'}</dd></div></dl>
-        <small>{item.confirmedBatches} 个已确认批次 · {item.confirmedRows.toLocaleString('zh-CN')} 行</small>
-      </article>;
-    })}</div>
+    <SectionHeader title="按来源与报表查看" description="每行是一个来源、报表和粒度组合。日期只表示已确认数据的最早和最晚边界，不表示之间每天连续覆盖。" />
+    <div className="ds-scrollarea"><DataTable<ContentImportCoverageRow> columns={columns} density="compact" emptyState={{ title: '暂无已确认来源报表' }} preferenceKey="content.import-coverage" rowKey="coverageKey" rows={rows} toolbar={{ densityToggle: true, columnToggle: true }} /></div>
   </section>;
 }
 
@@ -483,7 +562,6 @@ function ManualImportPanel() {
   const [summary, setSummary] = useState<ContentImportSummary | null>(null);
   const [batches, setBatches] = useState<ContentImportBatch[]>([]);
   const [queue, setQueue] = useState<QueuedContentImport[]>([]);
-  const [fileInputKey, setFileInputKey] = useState(0);
   const [attentionKey, setAttentionKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -575,7 +653,6 @@ function ManualImportPanel() {
     const next = Array.from(files).map((file): QueuedContentImport => ({ key: `content-import-${++importQueueSequence}`, file, status: 'queued', period: { from: '', to: '' }, rejectedRowsAction: 'import_accepted_rows' }));
     if (!next.length) return;
     setQueue((current) => [...current, ...next]);
-    setFileInputKey((current) => current + 1);
     void checkQueued(next);
   }, [canManage, checkQueued]);
   const retry = useCallback((item: QueuedContentImport) => { void checkQueued([{ ...item, batch: undefined, status: 'queued', error: undefined }]); }, [checkQueued]);
@@ -595,18 +672,18 @@ function ManualImportPanel() {
   return <section className="content-import" aria-labelledby="content-import-title">
     <header className="content-import__header"><div><div className="content-import__title"><UploadCloud aria-hidden size={22} /><h2 id="content-import-title">手工样表导入</h2></div><p>可一次拖放多个 Excel；系统逐文件识别模板和校验数据，明确无歧义的文件会自动继续导入。</p></div><Button disabled={loading} leadingIcon={<RefreshCw size={15} />} onClick={() => void reload()} variant="secondary">刷新记录</Button></header>
     {loading ? <LoadingState label="正在加载导入覆盖范围" skeleton={{ rows: 3, variant: 'table' }} /> : error && !summary ? <ErrorState description={error} title="导入记录无法加载" onRetry={() => void reload()} /> : <>
-      <section className="content-import__coverage" aria-labelledby="content-import-coverage-title"><div><h3 id="content-import-coverage-title">整体已导入范围</h3>{hasCoverage ? <p>{importDateRange(summary?.coverageStart ?? null, summary?.coverageEnd ?? null)}</p> : <p>暂无已确认数据；校验暂存不会改变覆盖范围。</p>}</div><div><span>最晚已入库数据日期</span><strong>{summary?.lastDataDate ?? '暂无'}</strong></div><div><span>最近导入完成时间</span><strong>{summary?.lastConfirmedAt ? <DateText format="datetime" value={summary.lastConfirmedAt} /> : '暂无'}</strong></div><div><span>已确认批次／行数</span><strong>{summary ? `${summary.confirmedBatches} / ${summary.confirmedRows.toLocaleString('zh-CN')}` : '—'}</strong></div>{summaryNextDate ? <div><span>下次建议导入日期</span><strong>{summaryNextDate}</strong></div> : null}</section>
+      <section className="content-import__coverage" aria-labelledby="content-import-coverage-title"><div><h3 id="content-import-coverage-title">已确认导入摘要</h3>{hasCoverage ? <p>{importDateRange(summary?.coverageStart ?? null, summary?.coverageEnd ?? null)}<small>最早和最晚日期边界，不代表连续覆盖。</small></p> : <p>暂无已确认数据；校验暂存不会改变覆盖范围。</p>}</div><div><span>最晚观察日</span><strong>{summary?.lastDataDate ?? '暂无'}</strong></div><div><span>最近确认时间</span><strong>{summary?.lastConfirmedAt ? <DateText format="datetime" value={summary.lastConfirmedAt} /> : '暂无'}</strong></div><div><span>已确认记录 / 行数</span><strong>{summary ? `${summary.confirmedBatches} / ${summary.confirmedRows.toLocaleString('zh-CN')}` : '—'}</strong></div>{summaryNextDate ? <div><span>下次建议导入日期</span><strong>{summaryNextDate}</strong></div> : null}</section>
       {summary ? <ImportCoverageBreakdown summary={summary} /> : null}
       {!canManage ? <FeedbackNotice tone="info" title="当前为只读权限">需要内容报表导入管理权限才能校验或确认导入；已确认范围和历史记录仍可查看。</FeedbackNotice> : null}
       <div className="content-import__file content-import__dropzone" onDragOver={(event) => { if (canManage) event.preventDefault(); }} onDrop={(event) => { event.preventDefault(); addFiles(event.dataTransfer.files); }}>
-        <FormField label="选择导入文件" hint="支持多个 .xlsx 文件；也可以直接拖放到此区域。系统会自动识别表头和报表类型。"><input accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-label="选择导入文件" className="content-import__file-input" disabled={!canManage} key={fileInputKey} multiple onChange={(event) => addFiles(event.target.files ?? [])} type="file" /></FormField>
+        <FilePicker accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" description="支持多个 .xlsx 文件。每个文件都会先识别表头、来源、报表与粒度，再按原有规则校验和确认。" disabled={!canManage} disabledReason={canManage ? undefined : '需要内容报表导入管理权限'} label="选择导入文件" multiple onFilesChange={addFiles} required resetLabel="继续选择文件" />
         <div className="content-import__file-actions"><Button disabled={!canManage || activeQueue || queue.length === 0} onClick={() => void checkQueued(queue.filter((item) => item.status === 'queued' || item.status === 'failed'))} variant="secondary">校验文件</Button><Button disabled={!canManage || !queue.some((item) => item.status === 'ready')} onClick={importReadyFiles} variant="primary">导入全部可确认文件</Button><span>{activeQueue ? '正在逐文件校验' : queue.length ? `已加入 ${queue.length} 个文件` : '可拖放多个文件'}</span></div>
       </div>
       {error ? <FeedbackNotice tone="error" title="导入操作未完成">{error}</FeedbackNotice> : null}
-      {queue.length ? <section className="content-import__queue" aria-labelledby="content-import-queue-title"><SectionHeader title="文件识别结果" description="每个文件独立校验与导入；不会因为一个文件失败而阻塞其他文件。" /><div className="content-import__queue-list ds-scrollarea">{queue.map((item) => { const batch = item.batch; const attention = queueNeedsAttention(item); const imported = item.status === 'imported'; return <article className="content-import__preview" key={item.key}><header><div><h3>{item.file.name}</h3><p>{importQueueStatusLabel[item.status]}</p></div><StatusBadge label={importQueueStatusLabel[item.status]} status={importQueueStatusTone(item.status)} /></header>{batch ? <dl><div><dt>来源平台</dt><dd>{batch.originPlatformLabel || batch.originPlatform || '未识别'}</dd></div><div><dt>报表类型</dt><dd>{batch.reportTypeLabel || batch.reportType || '未识别'}</dd></div><div><dt>报表粒度</dt><dd>{batch.reportLevelLabel || batch.reportLevel || '未识别'}</dd></div><div><dt>识别日期</dt><dd>{importDateRange(batch.detectedDateStart, batch.detectedDateEnd)}</dd></div><div><dt>读取／接受／拒绝</dt><dd>{batch.recordsRead} / {batch.recordsAccepted} / {batch.recordsRejected}</dd></div><div><dt>来源记录</dt><dd>{imported ? batch.projectedFacts : '确认后生成'}</dd></div></dl> : null}{batch?.warnings.length ? <FeedbackNotice tone="warning" title="需要留意">{batch.warnings.join('；')}</FeedbackNotice> : null}{item.error ? <FeedbackNotice tone="error" title={batch ? '当前文件暂不能确认' : '该文件未完成'}><span>{item.error}</span>{batch ? <span>未通过校验的记录不会影响已确认的数据，请根据提示修改文件后重新上传。</span> : null}</FeedbackNotice> : null}{imported ? <p className="content-import__success-detail">该文件已确认并生成 {batch?.projectedFacts ?? 0} 条来源记录；可识别视频标识的记录已进入内容多维表。</p> : null}<div className="content-import__confirm">{attention && item.status === 'needs_attention' ? <Button onClick={() => setAttentionKey(item.key)} variant="primary">处理</Button> : null}<Button disabled={item.status !== 'ready'} onClick={() => void confirmQueued(item)} variant="primary">{item.status === 'importing' ? '正在确认' : '确认此文件'}</Button>{item.status === 'failed' ? <Button onClick={() => retry(item)} variant="secondary">重试</Button> : null}{imported ? <><Button onClick={() => navigate('/content/videos')} variant="secondary">查看来源明细</Button><Button onClick={() => navigate('/content')} variant="secondary">查看分析</Button></> : null}<Button disabled={item.status === 'checking' || item.status === 'importing'} onClick={() => setQueue((current) => current.filter((candidate) => candidate.key !== item.key))} variant="ghost">移除</Button><span>{imported ? '导入完成后，导入摘要和历史记录已刷新。' : attention ? '需要先选择处理方案，系统不会自行猜测。' : item.status === 'ready' ? '已通过校验，可导入。' : '等待系统处理。'}</span></div></article>; })}</div></section> : null}
+      {queue.length ? <section className="content-import__queue" aria-labelledby="content-import-queue-title"><SectionHeader title="文件识别结果" description="每个文件独立校验与导入；不会因为一个文件失败而阻塞其他文件。" /><div className="content-import__queue-list ds-scrollarea">{queue.map((item) => { const batch = item.batch; const attention = queueNeedsAttention(item); const imported = item.status === 'imported'; return <article className="content-import__preview" key={item.key}><header><div><h3>{item.file.name}</h3><p>{importQueueStatusLabel[item.status]}</p></div><StatusBadge label={importQueueStatusLabel[item.status]} status={importQueueStatusTone(item.status)} /></header>{batch ? <dl><div><dt>来源平台</dt><dd>{batch.originPlatformLabel || batch.originPlatform || '未识别'}</dd></div><div><dt>报表类型</dt><dd>{batch.reportTypeLabel || batch.reportType || '未识别'}</dd></div><div><dt>报表粒度</dt><dd>{batch.reportLevelLabel || batch.reportLevel || '未识别'}</dd></div><div><dt>识别日期</dt><dd>{importDateRange(batch.detectedDateStart, batch.detectedDateEnd)}</dd></div><div><dt>读取／接受／拒绝</dt><dd>{batch.recordsRead} / {batch.recordsAccepted} / {batch.recordsRejected}</dd></div><div><dt>来源记录</dt><dd>{imported ? batch.projectedFacts : '确认后生成'}</dd></div></dl> : null}{batch?.warnings.length ? <FeedbackNotice tone="warning" title="需要留意">{batch.warnings.join('；')}</FeedbackNotice> : null}{item.error ? <FeedbackNotice tone="error" title={batch ? '当前文件暂不能确认' : '该文件未完成'}><span>{item.error}</span>{batch ? <span>未通过校验的记录不会影响已确认的数据，请根据提示修改文件后重新上传。</span> : null}</FeedbackNotice> : null}{imported ? <p className="content-import__success-detail">该文件已确认并生成 {batch?.projectedFacts ?? 0} 条来源记录；可识别视频标识的记录已进入内容明细。</p> : null}<div className="content-import__confirm">{attention && item.status === 'needs_attention' ? <Button onClick={() => setAttentionKey(item.key)} variant="primary">处理</Button> : null}<Button disabled={item.status !== 'ready'} onClick={() => void confirmQueued(item)} variant="primary">{item.status === 'importing' ? '正在确认' : '确认此文件'}</Button>{item.status === 'failed' ? <Button onClick={() => retry(item)} variant="secondary">重试</Button> : null}{imported ? <><Button onClick={() => navigate('/content/videos')} variant="secondary">查看来源明细</Button><Button onClick={() => navigate('/content')} variant="secondary">查看分析</Button></> : null}<Button disabled={item.status === 'checking' || item.status === 'importing'} onClick={() => setQueue((current) => current.filter((candidate) => candidate.key !== item.key))} variant="ghost">移除</Button><span>{imported ? '导入完成后，导入摘要和历史记录已刷新。' : attention ? '需要先选择处理方案，系统不会自行猜测。' : item.status === 'ready' ? '已通过校验，可导入。' : '等待系统处理。'}</span></div></article>; })}</div></section> : null}
       <section className="content-import__history" aria-labelledby="content-import-history-title"><SectionHeader title="导入记录" description="查看所有文件的校验与导入记录。" /><DataTable<ContentImportBatch> columns={previewColumns} emptyState={{ title: '暂无导入记录', description: '选择文件并完成校验后，记录会显示在这里。' }} preferenceKey="content.import-history" rowKey="id" rows={batches} toolbar={{ densityToggle: true, columnToggle: true }} /></section>
       <Modal description={attentionItem?.error ?? '请确认统计范围或未接受行的处理方式后再继续。'} onOpenChange={(open) => { if (!open) setAttentionKey(null); }} open={Boolean(attentionItem)} title={attentionItem ? queueAttentionTitle(attentionItem) : '处理导入文件'}>
-        {attentionItem ? <div className="content-import__decision"><p>{attentionItem.file.name}</p>{queueNeedsPeriod(attentionItem) ? <FormField label="确认统计日期范围" required hint="该文件未能由表头或数据可靠确定统计范围。"><DatePicker ariaLabel="确认统计日期范围" invalid={!attentionItem.period.from || !attentionItem.period.to} mode="range" onValueChange={(period) => updateQueueItem(attentionItem.key, { period })} value={attentionItem.period} /></FormField> : null}{queueRejectedRowCount(attentionItem) > 0 ? <div className="content-import__rejected-rows"><FormField label="未通过校验的行" hint={`${queueRejectedRowCount(attentionItem)} 行不会进入数据库，请选择处理方式。`}><Select ariaLabel="拒绝行处理策略" onValueChange={(rejectedRowsAction) => updateQueueItem(attentionItem.key, { rejectedRowsAction: rejectedRowsAction as RejectedRowsAction })} options={[{ value: 'import_accepted_rows', label: '仅导入已通过校验的行' }, { value: 'remove_and_fix', label: '移除文件并修改后重试' }]} value={attentionItem.rejectedRowsAction} /></FormField>{queueRejectedRowIssues(attentionItem).length ? <ul aria-label="拒绝行原因和修复建议" className="content-import__rejected-issues">{queueRejectedRowIssues(attentionItem).map((issue) => { const guidance = rejectedRowIssueText(issue.code); return <li key={issue.code}><strong>{guidance.label}</strong><span>（{issue.code}）</span><span>共 {issue.count} 行；样例第 {issue.sampleRowNumbers.join('、')} 行。</span><p>{guidance.suggestion}</p></li>; })}</ul> : <p className="content-import__rejected-fallback">该批次未返回逐类校验摘要；请修改文件后重新校验，以获取具体行号与修复提示。</p>}</div> : null}<footer className="content-import__decision-actions"><Button onClick={() => setAttentionKey(null)} variant="secondary">稍后处理</Button><Button disabled={queueNeedsPeriod(attentionItem) && (!attentionItem.period.from || !attentionItem.period.to)} onClick={() => { if (queueRejectedRowCount(attentionItem) > 0 && attentionItem.rejectedRowsAction === 'remove_and_fix') { setQueue((current) => current.filter((item) => item.key !== attentionItem.key)); setAttentionKey(null); return; } setAttentionKey(null); void confirmQueued(attentionItem, queueRejectedRowCount(attentionItem) > 0 ? 'import_accepted_rows' : undefined); }} variant="primary">确认并导入</Button></footer></div> : null}
+        {attentionItem ? <div className="content-import__decision"><p>{attentionItem.file.name}</p>{queueNeedsPeriod(attentionItem) ? <FormField label="确认统计日期范围" required hint="该文件未能由表头或数据可靠确定统计范围。"><DatePicker ariaLabel="确认统计日期范围" invalid={!attentionItem.period.from || !attentionItem.period.to} mode="range" onValueChange={(period) => updateQueueItem(attentionItem.key, { period })} value={attentionItem.period} /></FormField> : null}{queueRejectedRowCount(attentionItem) > 0 ? <div className="content-import__rejected-rows"><FormField label="未通过校验的行" hint={`${queueRejectedRowCount(attentionItem)} 行不会进入数据库，请选择处理方式。`}><Select ariaLabel="拒绝行处理策略" onValueChange={(rejectedRowsAction) => updateQueueItem(attentionItem.key, { rejectedRowsAction: rejectedRowsAction as RejectedRowsAction })} options={[{ value: 'import_accepted_rows', label: '仅导入已通过校验的行' }, { value: 'remove_and_fix', label: '移除文件并修改后重试' }]} value={attentionItem.rejectedRowsAction} /></FormField>{queueRejectedRowIssues(attentionItem).length ? <ul aria-label="拒绝行原因和修复建议" className="content-import__rejected-issues">{queueRejectedRowIssues(attentionItem).map((issue) => { const guidance = rejectedRowIssueText(issue.code); return <li key={issue.code}><strong>{guidance.label}</strong><span>（{issue.code}）</span><span>共 {issue.count} 行；样例第 {issue.sampleRowNumbers.join('、')} 行。</span><p>{guidance.suggestion}</p></li>; })}</ul> : <p className="content-import__rejected-fallback">该导入记录未返回逐类校验摘要；请修改文件后重新校验，以获取具体行号与修复提示。</p>}</div> : null}<footer className="content-import__decision-actions"><Button onClick={() => setAttentionKey(null)} variant="secondary">稍后处理</Button><Button disabled={queueNeedsPeriod(attentionItem) && (!attentionItem.period.from || !attentionItem.period.to)} onClick={() => { if (queueRejectedRowCount(attentionItem) > 0 && attentionItem.rejectedRowsAction === 'remove_and_fix') { setQueue((current) => current.filter((item) => item.key !== attentionItem.key)); setAttentionKey(null); return; } setAttentionKey(null); void confirmQueued(attentionItem, queueRejectedRowCount(attentionItem) > 0 ? 'import_accepted_rows' : undefined); }} variant="primary">确认并导入</Button></footer></div> : null}
       </Modal>
     </>}
   </section>;
@@ -616,12 +693,22 @@ function ImportsPage() {
   return <div className="content-import-page"><ManualImportPanel /></div>;
 }
 
-function FullDetail({ videoId, metricAccess }: { videoId: string; metricAccess: boolean }) { const [video, setVideo] = useState<ContentVideoRow | null>(null); const [error, setError] = useState<string | null>(null); useEffect(() => { void getContentVideo(videoId).then((result) => setVideo(result.data)).catch((cause) => setError(getApiErrorMessage(cause))); }, [videoId]); if (error) return <ErrorState description={error} title="视频分析无法加载" />; if (!video) return <LoadingState label="正在加载单视频分析" skeleton={{ rows: 5, variant: 'chart' }} />; const dashboard: ContentDashboard = { summary: { videoCount: 1, accountCount: video.accountId ? 1 : 0, views: video.metrics.views, interactions: completeInteractionTotal(video.metrics), paymentRoi: video.metrics.paymentRoi, adSpendCents: video.metrics.adSpendCents, paymentCents: video.metrics.paymentCents }, trend: video.trend ?? [], groupRows: [], rankings: [video], coverageCode: video.metrics.available ? 'partial' : 'not_available' }; const identities = video.identities ?? []; return <><div className="content-backlink"><Button onClick={() => navigate('/content/videos')} variant="ghost">返回多维表格</Button></div><KpiCards dashboard={dashboard} metricAccess={metricAccess} /><div className="content-full-detail"><section><SectionHeader title="视频概况" /><dl><dt>标题</dt><dd>{video.title}</dd><dt>账号</dt><dd>{video.accountName ?? '—'}</dd><dt>达人</dt><dd>{video.creatorName ?? '自营内容'}</dd><dt>产品</dt><dd>{video.productName ?? '待关联'}</dd><dt>推广场景</dt><dd>{(video.promotionScenes ?? []).join('、') || '—'}</dd><dt>数据标签</dt><dd>{(video.labels ?? []).join('、') || '—'}</dd></dl><Disclosure title="查看外部平台标识">{identities.length ? identities.map((identity) => <p key={`${identity.source}-${identity.externalId}`}>{sourceLabel[identity.source] ?? identity.source}：{identity.externalId}（{identityStatusLabel[identity.status ?? ''] ?? '待确认'}）</p>) : '待确认映射'}</Disclosure></section><section><TrendChart dashboard={dashboard} metricAccess={metricAccess} /><TrendChart dashboard={dashboard} metricAccess={metricAccess} roi /><Freshness freshness={video.freshness} /></section></div></>; }
+function FullDetail({ videoId, metricAccess }: { videoId: string; metricAccess: boolean }) { const [video, setVideo] = useState<ContentVideoRow | null>(null); const [error, setError] = useState<string | null>(null); useEffect(() => { void getContentVideo(videoId).then((result) => setVideo(result.data)).catch((cause) => setError(getApiErrorMessage(cause))); }, [videoId]); if (error) return <ErrorState description={error} title="视频分析无法加载" />; if (!video) return <LoadingState label="正在加载单视频分析" skeleton={{ rows: 5, variant: 'chart' }} />; const dashboard: ContentDashboard = { summary: { videoCount: 1, accountCount: video.accountId ? 1 : 0, views: video.metrics.views, interactions: completeInteractionTotal(video.metrics), paymentRoi: video.metrics.paymentRoi, adSpendCents: video.metrics.adSpendCents, paymentCents: video.metrics.paymentCents }, trend: video.trend ?? [], groupRows: [], rankings: [video], coverageCode: video.metrics.available ? 'partial' : 'not_available' }; const identities = video.identities ?? []; return <><div className="content-backlink"><Button onClick={() => navigate('/content/videos')} variant="ghost">返回内容明细</Button></div><KpiCards dashboard={dashboard} metricAccess={metricAccess} /><div className="content-full-detail"><section><SectionHeader title="视频概况" /><dl><dt>标题</dt><dd>{video.title}</dd><dt>账号</dt><dd>{video.accountName ?? '—'}</dd><dt>达人</dt><dd>{video.creatorName ?? '自营内容'}</dd><dt>产品</dt><dd>{video.productName ?? '待关联'}</dd><dt>推广场景</dt><dd>{(video.promotionScenes ?? []).join('、') || '—'}</dd><dt>数据标签</dt><dd>{(video.labels ?? []).join('、') || '—'}</dd></dl><Disclosure title="查看外部平台标识">{identities.length ? identities.map((identity) => <p key={`${identity.source}-${identity.externalId}`}>{sourceLabel[identity.source] ?? identity.source}：{identity.externalId}（{identityStatusLabel[identity.status ?? ''] ?? '待确认'}）</p>) : '待确认映射'}</Disclosure></section><section><TrendChart dashboard={dashboard} metricAccess={metricAccess} /><TrendChart dashboard={dashboard} metricAccess={metricAccess} roi /><Freshness freshness={video.freshness} /></section></div></>; }
 
 export function ContentManagementPage({ route }: { route: RouteDefinition }) {
   const mode: ContentPageMode = route.id === 'content-products' ? 'products' : route.id === 'content-videos' ? 'table' : route.id === 'content-accounts' ? 'accounts' : route.id === 'content-imports' ? 'imports' : route.id === 'content-video-detail' ? 'detail' : 'analytics';
-  const resourceEnabled = mode === 'analytics';
-  const [filters, setFilters] = useState(initialFilters); const [videoPage, setVideoPage] = useState(1); const [videoSort] = useState<SortState>({ field: 'publishedAt', direction: 'desc' }); const resource = useContentResource(filters, videoPage, videoSort, resourceEnabled); const metricAccess = resource.canViewMetrics || hasPermission('content.metrics.field.view'); const canView = hasPermission('content.view'); const updateFilters = useCallback((next: FilterState) => { setFilters(next); setVideoPage(1); }, []);
+  const [taskVideoList, setTaskVideoList] = useState(() => Boolean(contentIdentityStatusFromLocation()));
+  const resourceEnabled = mode === 'analytics' || (mode === 'table' && taskVideoList);
+  const [filters, setFilters] = useState(initialContentFilters); const [videoPage, setVideoPage] = useState(1); const [videoSort, setVideoSort] = useState<SortState>({ field: 'publishedAt', direction: 'desc' }); const [selectedVideoId, setSelectedVideoId] = useState<string | null>(null); const resource = useContentResource(filters, videoPage, videoSort, resourceEnabled); const metricAccess = resource.canViewMetrics || hasPermission('content.metrics.field.view'); const canView = hasPermission('content.view');
+  useEffect(() => {
+    if (mode !== 'table') { setTaskVideoList(false); return; }
+    const identityStatus = contentIdentityStatusFromLocation();
+    if (!identityStatus) { setTaskVideoList(false); return; }
+    setTaskVideoList(true);
+    setFilters({ ...initialFilters(), identityStatus, dateRange: { from: '', to: '' } });
+    setVideoPage(1);
+  }, [mode, route.path]);
+  const updateFilters = useCallback((next: FilterState) => { setFilters(next); setVideoPage(1); if (mode === 'table' && taskVideoList) syncContentIdentityStatus(next.identityStatus); }, [mode, taskVideoList]);
   if (!canView) return <NoPermissionState requiredPermission="content.view" />;
   const title = mode === 'analytics' ? '内容分析' : mode === 'products' ? '内容产品' : mode === 'table' ? '内容明细' : mode === 'accounts' ? '账号与达人' : mode === 'imports' ? '内容导入' : '单视频分析';
   const description = mode === 'analytics' ? '汇总分析各平台内容的播放、互动与投流转化效果。' : mode === 'products' ? '按产品中心产品分表查看视频、素材和计划，并处理待关联与店品映射。' : mode === 'table' ? '查看和检索各平台内容的综合表现与多维明细数据。' : mode === 'accounts' ? '管理运营账号、合作达人及业务分组。' : mode === 'imports' ? '上传、校验并确认平台官方内容报表。' : '查看单条视频的表现趋势与明细数据。';
@@ -629,7 +716,8 @@ export function ContentManagementPage({ route }: { route: RouteDefinition }) {
     {resource.loading && resourceEnabled ? <LoadingState label="正在汇总内容数据" skeleton={{ rows: 6, variant: 'chart' }} /> : null}{resource.error && resourceEnabled ? <ErrorState description={resource.error} title="内容数据无法加载" onRetry={() => void resource.reload()} /> : null}
     {!resource.loading && !resource.error && mode === 'analytics' ? <Overview dashboard={resource.dashboard} filters={filters} metricAccess={metricAccess} onOpenVideos={() => navigate('/content/videos')} options={resource.options} setFilters={updateFilters} /> : null}
     {mode === 'products' ? <ContentProductWorkbench /> : null}
-    {mode === 'table' ? <ContentEntityDatabase /> : null}
+    {mode === 'table' && taskVideoList ? <><ContextNote title="内容映射任务范围" tone="caution">当前列表按规范内容视频计数；映射状态与任务计数使用同一视频身份规则，未附加发布时间范围。</ContextNote><ContentFilters filters={filters} onChange={updateFilters} options={resource.options} /><VideosTable dashboard={resource.dashboard} filters={filters} metricAccess={metricAccess} onOpen={(row) => setSelectedVideoId(row.id)} onPageChange={setVideoPage} page={videoPage} rows={resource.videos} setFilters={updateFilters} sort={videoSort} onSortChange={setVideoSort} total={resource.videoTotal} /><VideoDrawer metricAccess={metricAccess} onClose={() => setSelectedVideoId(null)} onSaved={() => void resource.reload()} options={resource.options} selectedId={selectedVideoId} /></> : null}
+    {mode === 'table' && !taskVideoList ? <ContentEntityDatabase /> : null}
     {mode === 'accounts' ? <AccountsPage /> : null}{mode === 'imports' ? <ImportsPage /> : null}{mode === 'detail' ? <FullDetail metricAccess={metricAccess} videoId={decodeURIComponent(route.path.split('/').pop() ?? '')} /> : null}
   </main>;
 }

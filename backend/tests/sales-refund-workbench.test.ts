@@ -2,11 +2,12 @@ import { testDatabaseUrl } from "./helpers/postgresTestDatabase.js";
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { openStagingDatabase } from '../src/db/connection.js';
 import { resolveAuditActionPage } from '../src/auth/pagePermissionMap.js';
 import { updateRefundDraft } from '../src/workflows/salesData/refunds.js';
+import { getRefundWorkbenchSummary } from '../src/workflows/salesData/refundSummary.js';
 import type { StagingDatabase } from '../src/db/connection.js';
 import request from './helpers/request.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
@@ -114,6 +115,63 @@ describe('sales refund workbench', () => {
         expect(masked.body.data).toMatchObject({ amountMasked: true });
         expect(JSON.stringify(masked.body.data)).not.toContain('15870');
         expect(JSON.stringify(masked.body.data)).not.toContain('11880');
+    });
+    it('summarizes the complete filtered set regardless of table paging and omits amounts without the field permission', async () => {
+        const { app, db } = await setup();
+        const assistant = await activatedToken(app, 'wangjiaojiao', 'SummaryAssistant123!');
+        const headers = { Authorization: `Bearer ${assistant}` };
+        const confirmed = await request(app).post('/api/sales-refund-records').set(headers).send(draft).expect(200);
+        await request(app).post(`/api/sales-refund-records/${confirmed.body.data.id}/submit`).set(headers).send({}).expect(200);
+        await request(app).post(`/api/sales-refund-records/${confirmed.body.data.id}/confirm`).set(headers).send({ confirm: true }).expect(200);
+        const pending = await request(app).post('/api/sales-refund-records').set(headers).send({
+            postedOrderId: 'ORDER-POSTED-2', refundType: 'refund_only', handler: '王娇娇', notes: '待复核',
+            lines: [{ postedSalesLineId: 'LINE-C', refundAmountCents: 1000, returnQuantity: 0 }]
+        }).expect(200);
+        await request(app).post(`/api/sales-refund-records/${pending.body.data.id}/submit`).set(headers).send({}).expect(200);
+
+        const prepare = vi.spyOn(db.database, 'prepare');
+        const summary = await getRefundWorkbenchSummary(db, { page: 1, pageSize: 1 }, true);
+        expect(summary).toMatchObject({
+            totalOrders: 2, pendingOrders: 1, confirmedOrders: 1, originalAmountCents: 24870,
+            confirmedRefundAmountCents: 9930, remainingRefundAmountCents: 14940
+        });
+        expect(prepare.mock.calls.filter(([sql]) => typeof sql === 'string' && sql.includes('FROM sales_refund_lines AS refund_line'))).toHaveLength(1);
+        const masked = await getRefundWorkbenchSummary(db, { page: 1, pageSize: 1 }, false);
+        expect(masked).toMatchObject({ totalOrders: 2, pendingOrders: 1, confirmedOrders: 1, amountMasked: true });
+        expect(masked).not.toHaveProperty('originalAmountCents');
+        expect(masked).not.toHaveProperty('confirmedRefundAmountCents');
+        expect(masked).not.toHaveProperty('remainingRefundAmountCents');
+    });
+    it('caps remaining refund amount per order before aggregating it', async () => {
+        const { app, db } = await setup();
+        const assistant = await activatedToken(app, 'wangjiaojiao', 'PerOrderCapAssistant123!');
+        const headers = { Authorization: `Bearer ${assistant}` };
+        const created = await request(app).post('/api/sales-refund-records').set(headers).send(draft).expect(200);
+        await request(app).post(`/api/sales-refund-records/${created.body.data.id}/submit`).set(headers).send({}).expect(200);
+        await request(app).post(`/api/sales-refund-records/${created.body.data.id}/confirm`).set(headers).send({ confirm: true }).expect(200);
+        const refundLine = await db.database.prepare("SELECT id, data_json FROM sales_refund_lines WHERE refund_record_id = ? AND posted_sales_line_id = 'LINE-A'")
+            .get<{ id: string; data_json: string }>(created.body.data.id);
+        const data = JSON.parse(refundLine!.data_json) as Record<string, unknown>;
+        data.refundAmountCents = 20_000;
+        await db.database.prepare('UPDATE sales_refund_lines SET data_json = ? WHERE id = ?').run(JSON.stringify(data), refundLine!.id);
+
+        expect(await getRefundWorkbenchSummary(db, {}, true)).toMatchObject({
+            originalAmountCents: 24870, confirmedRefundAmountCents: 23990, remainingRefundAmountCents: 9000
+        });
+    });
+    it('excludes reversed records from confirmed refund totals', async () => {
+        const { app, db } = await setup();
+        const assistant = await activatedToken(app, 'wangjiaojiao', 'ReversalAssistant123!');
+        const headers = { Authorization: `Bearer ${assistant}` };
+        const created = await request(app).post('/api/sales-refund-records').set(headers).send(draft).expect(200);
+        await request(app).post(`/api/sales-refund-records/${created.body.data.id}/submit`).set(headers).send({}).expect(200);
+        await request(app).post(`/api/sales-refund-records/${created.body.data.id}/confirm`).set(headers).send({ confirm: true }).expect(200);
+        await request(app).post(`/api/sales-refund-records/${created.body.data.id}/reverse`).set(headers).send({ confirm: true, reason: '退款撤销' }).expect(200);
+
+        expect(await getRefundWorkbenchSummary(db, { month: '2026-07' }, true)).toMatchObject({
+            totalOrders: 1, reversedOrders: 1, confirmedOrders: 0,
+            originalAmountCents: 15870, confirmedRefundAmountCents: 0, remainingRefundAmountCents: 15870
+        });
     });
     it('creates multiple drafts by posted line, updates a draft append-only, then submits it pending', async () => {
         const { app, db } = await setup();

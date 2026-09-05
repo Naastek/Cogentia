@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Workspace appearance regression</title>
+    <style>
+      body { margin: 0; min-width: 0; }
+      #root { min-width: 0; }
+      .workspace-appearance { box-sizing: border-box; margin: 0 auto; max-width: 1180px; padding: 24px; }
+      .workspace-appearance__header { align-items: center; display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; margin-bottom: 20px; }
+      .workspace-appearance__title { margin: 0; }
+      .workspace-appearance__layout { display: grid; gap: 16px; grid-template-columns: minmax(0, 180px) minmax(0, 1fr); }
+      .workspace-appearance__main { display: grid; gap: 16px; min-width: 0; }
+      .workspace-appearance__table { min-width: 0; }
+      @media (max-width: 640px) {
+        .workspace-appearance { padding: 16px; }
+        .workspace-appearance__layout { grid-template-columns: minmax(0, 1fr); }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      import React from 'react';
+      import { createRoot } from 'react-dom/client';
+      import { Button, DataTable, FilterBar, Input, KpiCard, KpiGroup, Modal, Panel, SectionNav, SegmentedControl, Select, StatusBadge, Tabs } from '/src/design-system/index.ts';
+      import '/src/design-system/styles.css';
+
+      const navItems = [
+        { key: 'overview', label: '概览', meta: '12' },
+        { key: 'products', label: '产品', meta: '8' },
+        { key: 'alerts', label: '待处理', meta: '3' }
+      ];
+      const tabItems = [
+        { key: 'today', label: '今日', count: 12 },
+        { key: 'week', label: '本周', count: 48 },
+        { key: 'month', label: '本月', count: 126 }
+      ];
+      const columns = [
+        { key: 'name', title: '产品名称', width: 'auto' },
+        { key: 'status', title: '状态', width: 130 },
+        { key: 'owner', title: '负责人', width: 150 }
+      ];
+      const rows = [
+        { id: 'red', name: '红枣饮品', status: '待确认', owner: '陈晓' },
+        { id: 'ginger', name: '姜黄饮品', status: '处理中', owner: '林青' }
+      ];
+
+      function Fixture() {
+        const [activeNav, setActiveNav] = React.useState('overview');
+        const [activeTab, setActiveTab] = React.useState('today');
+        const [filters, setFilters] = React.useState({ status: 'pending' });
+        const [selectedKeys, setSelectedKeys] = React.useState(['red']);
+        const [dialogOpen, setDialogOpen] = React.useState(false);
+        const [scope, setScope] = React.useState('all');
+        const [density, setDensity] = React.useState('comfortable');
+        const [attentionStatus, setAttentionStatus] = React.useState('pending');
+
+        return React.createElement('main', { className: 'workspace-appearance' },
+          React.createElement('header', { className: 'workspace-appearance__header' },
+            React.createElement('div', null,
+              React.createElement('h1', { className: 'workspace-appearance__title' }, '经营工作台'),
+              React.createElement('p', { className: 'ds-value ds-value--muted' }, '用层级和留白区分信息')
+            ),
+            React.createElement(Button, { onClick: () => setDialogOpen(true), variant: 'primary' }, '新建任务')
+          ),
+          React.createElement('div', { className: 'workspace-appearance__layout' },
+            React.createElement(SectionNav, { active: activeNav, ariaLabel: '工作台分区', items: navItems, onChange: setActiveNav }),
+            React.createElement('div', { className: 'workspace-appearance__main' },
+              React.createElement(Tabs, { active: activeTab, items: tabItems, onChange: setActiveTab }),
+              React.createElement(KpiGroup, null,
+                React.createElement(KpiCard, { title: '待处理', value: 12, format: 'quantity', onClick: () => setActiveNav('alerts') }),
+                React.createElement(KpiCard, { title: '本周完成', value: 48, format: 'quantity', trend: { value: 12, direction: 'up', label: '较上周' } }),
+                React.createElement(KpiCard, { title: '需关注', value: 3, format: 'quantity', status: 'warning' })
+              ),
+              React.createElement(Panel, { title: '筛选范围', description: '已应用的条件会立即更新列表' },
+                React.createElement(FilterBar, {
+                  filters: [{ key: 'status', label: '状态', type: 'select', options: [{ label: '待确认', value: 'pending' }, { label: '处理中', value: 'active' }] }],
+                  value: filters, onChange: setFilters
+                }),
+                React.createElement('div', { className: 'ds-field' },
+                  React.createElement('span', null, '列表密度'),
+                  React.createElement(SegmentedControl, {
+                    ariaLabel: '列表密度', onValueChange: setDensity,
+                    options: [{ label: '舒适', value: 'comfortable' }, { label: '紧凑', value: 'compact' }], value: density
+                  })
+                ),
+                React.createElement(StatusBadge, {
+                  hint: '点击切换需关注状态', label: attentionStatus === 'pending' ? '待处理' : '需关注',
+                  onClick: () => setAttentionStatus(current => current === 'pending' ? 'warning' : 'pending'), status: attentionStatus
+                })
+              ),
+              React.createElement(Panel, { className: 'workspace-appearance__table', title: '待处理产品', description: '选中状态使用浅色填充保留上下文' },
+                React.createElement(DataTable, {
+                  columns, rows, rowKey: 'id', fit: 'content',
+                  selection: { selectedKeys, onChange: setSelectedKeys },
+                  onRowClick: row => setSelectedKeys([row.id])
+                })
+              ),
+              React.createElement(Panel, { title: '输入校验', description: '表单控件仍保留清晰边界与错误提示' },
+                React.createElement('label', { className: 'ds-field' },
+                  React.createElement('span', null, '任务名称'),
+                  React.createElement(Input, { 'aria-describedby': 'task-name-error', 'aria-invalid': 'true', defaultValue: '', placeholder: '填写任务名称' })
+                ),
+                React.createElement('p', { id: 'task-name-error', role: 'alert' }, '请填写任务名称'),
+                React.createElement(Select, { ariaLabel: '负责人', onValueChange: setScope, options: [{ label: '全部负责人', value: 'all' }, { label: '陈晓', value: 'chen' }], value: scope })
+              )
+            )
+          ),
+          React.createElement(Modal, { onOpenChange: setDialogOpen, open: dialogOpen, title: '新建任务', description: 'Esc 会关闭此对话框并返回触发按钮。' },
+            React.createElement('p', null, '为选中的产品建立一个跟进任务。'),
+            React.createElement(Button, { onClick: () => setDialogOpen(false) }, '取消')
+          )
+        );
+      }
+      createRoot(document.getElementById('root')).render(React.createElement(Fixture));
+    </script>
+  </body>
+</html>

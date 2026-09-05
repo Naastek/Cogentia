@@ -562,7 +562,7 @@ describe('ProductListPage price display modes', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: '查看产品资料' }));
 
     await waitFor(() => expect(detailRequests()).toHaveLength(1));
-    expect(await screen.findByRole('dialog', { name: '产品资料详情' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: '价格口径测试产品' })).toBeInTheDocument();
   });
 
   it('shows the product list without waiting for catalog or sales-unit options', async () => {
@@ -716,7 +716,7 @@ describe('ProductListPage price display modes', () => {
 
     fireEvent.click(screen.getByText('MANUAL-CODE-01'));
     fireEvent.click(screen.getByRole('menuitem', { name: '查看产品资料' }));
-    const detailDrawer = await screen.findByRole('dialog', { name: '产品资料详情' });
+    const detailDrawer = await screen.findByRole('dialog', { name: '手工编码新品' });
     expect(within(detailDrawer).getByText('新输入分类')).toBeInTheDocument();
     expect(within(detailDrawer).getByText('新输入规格')).toBeInTheDocument();
   });
@@ -1338,8 +1338,8 @@ describe('ProductListPage price display modes', () => {
     const productCell = await screen.findByText('价格口径测试产品');
     fireEvent.click(productCell.closest('tr') as HTMLElement);
     fireEvent.click(screen.getByRole('menuitem', { name: '查看产品资料' }));
-    const productDrawer = await screen.findByRole('dialog', { name: '产品资料详情' });
-    fireEvent.click(within(productDrawer).getByRole('button', { name: '查看关联货品' }));
+    const productDrawer = await screen.findByRole('dialog', { name: '价格口径测试产品' });
+    fireEvent.click(within(productDrawer).getByRole('button', { name: '关联货品' }));
 
     const skuListDrawer = await screen.findByRole('dialog', { name: '产品资料关联货品' });
     const disabledCell = await within(skuListDrawer).findByText('行内存量停用商品');
@@ -1393,8 +1393,8 @@ describe('ProductListPage price display modes', () => {
     const productCell = await screen.findByText('价格口径测试产品');
     fireEvent.click(productCell.closest('tr') as HTMLElement);
     fireEvent.click(screen.getByRole('menuitem', { name: '查看产品资料' }));
-    const productDrawer = await screen.findByRole('dialog', { name: '产品资料详情' });
-    fireEvent.click(within(productDrawer).getByRole('button', { name: '查看关联货品' }));
+    const productDrawer = await screen.findByRole('dialog', { name: '价格口径测试产品' });
+    fireEvent.click(within(productDrawer).getByRole('button', { name: '关联货品' }));
 
     const skuListDrawer = await screen.findByRole('dialog', { name: '产品资料关联货品' });
     const pendingCell = await within(skuListDrawer).findByText('待发布商品');

@@ -239,7 +239,7 @@ button:disabled {
   align-items: center;
   gap: var(--space-2);
   min-height: var(--space-7);
-  border: 1px solid color-mix(in srgb, var(--status-badge-border) 42%, transparent);
+  border: 1px solid transparent;
   border-radius: var(--radius-pill);
   background: var(--status-badge-bg);
   color: var(--status-badge-fg);
@@ -320,8 +320,8 @@ button.ds-status-badge {
 }
 
 button.ds-status-badge:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--status-badge-border) 72%, transparent);
-  box-shadow: var(--shadow-xs);
+  background: color-mix(in srgb, var(--status-badge-fg) 8%, var(--status-badge-bg));
+  box-shadow: none;
 }
 
 button.ds-status-badge:focus-visible:not(:disabled) {
@@ -341,9 +341,9 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   justify-content: center;
   gap: var(--space-3);
   min-height: var(--control-height);
-  border: 1px solid var(--color-border-default);
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
-  background: var(--color-surface-card);
+  background: var(--color-surface-subtle);
   color: var(--color-text-primary);
   font-weight: var(--font-weight-medium);
   padding: var(--space-2) var(--space-4);
@@ -357,7 +357,7 @@ button.ds-status-badge:focus-visible:not(:disabled) {
 }
 
 .ds-button:hover:not(:disabled) {
-  border-color: var(--color-brand-primary-border);
+  border-color: transparent;
   background: var(--color-surface-hover);
   box-shadow: none;
 }
@@ -369,7 +369,7 @@ button.ds-status-badge:focus-visible:not(:disabled) {
 }
 
 .ds-button:active:not(:disabled) {
-  border-color: var(--color-brand-primary);
+  border-color: transparent;
   background: var(--color-surface-selected);
   box-shadow: inset 0 1px 2px color-mix(in srgb, var(--color-text-primary) 14%, transparent);
 }
@@ -444,7 +444,7 @@ button.ds-status-badge:focus-visible:not(:disabled) {
 }
 
 .ds-button:disabled {
-  border-color: var(--color-border-subtle);
+  border-color: transparent;
   color: var(--color-text-disabled);
   background: var(--color-surface-sunken);
 }
@@ -488,10 +488,10 @@ button.ds-status-badge:focus-visible:not(:disabled) {
 .ds-panel {
   min-width: 0;
   max-width: 100%;
-  border: 1px solid var(--color-border-subtle);
+  border: 0;
   border-radius: var(--radius-lg);
   background: var(--color-surface-card);
-  box-shadow: var(--shadow-card);
+  box-shadow: none;
   overflow-wrap: anywhere;
 }
 
@@ -513,16 +513,21 @@ button.ds-status-badge:focus-visible:not(:disabled) {
 }
 
 .ds-kpi-card--clickable:hover {
-  border-color: var(--color-brand-primary-border);
+  background: var(--color-surface-hover);
   box-shadow: var(--shadow-card-hover);
 }
 
+.ds-kpi-card--clickable:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
 .ds-kpi-card--warning {
-  border-color: var(--color-status-warning-border);
+  background: var(--color-status-warning-bg);
 }
 
 .ds-kpi-card--danger {
-  border-color: var(--color-status-danger-border);
+  background: var(--color-status-danger-bg);
 }
 
 .ds-kpi-card__title {
@@ -692,10 +697,10 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   gap: var(--space-4);
   width: 100%;
   min-width: 0;
-  border: 1px solid var(--color-border-subtle);
+  border: 0;
   border-radius: var(--radius-lg);
   background: var(--color-surface-card);
-  box-shadow: var(--shadow-xs);
+  box-shadow: none;
   padding: var(--space-5);
 }
 
@@ -725,10 +730,10 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   width: 100%;
   max-width: 100%;
   min-width: 0;
-  border: 1px solid var(--color-border-subtle);
+  border: 0;
   border-radius: var(--radius-md);
   background: var(--color-surface-card);
-  box-shadow: var(--shadow-xs);
+  box-shadow: none;
   overflow: hidden;
 }
 
@@ -739,7 +744,7 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   gap: var(--space-3);
   min-width: 0;
   min-height: calc(var(--control-height) + var(--space-3));
-  border-bottom: 1px solid var(--color-border-subtle);
+  border-bottom: 0;
   padding: var(--space-2) var(--space-4);
 }
 
@@ -758,10 +763,10 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   gap: var(--space-3);
   min-width: 0;
   min-height: calc(var(--control-height) + var(--space-3));
-  border: 1px solid var(--color-border-subtle);
+  border: 0;
   border-radius: var(--radius-md);
-  background: var(--color-surface-card);
-  box-shadow: var(--shadow-xs);
+  background: transparent;
+  box-shadow: none;
   padding: var(--space-2) var(--space-3);
 }
 
@@ -815,7 +820,7 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   gap: var(--space-1);
   max-width: 100%;
   min-height: var(--space-7);
-  border: 1px solid var(--color-border-default);
+  border: 1px solid transparent;
   border-radius: var(--radius-pill);
   background: var(--color-surface-sunken);
   color: var(--color-text-secondary);
@@ -897,9 +902,9 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   justify-content: center;
   width: var(--space-8);
   height: var(--space-8);
-  border: 1px solid var(--color-border-default);
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
-  background: var(--color-surface-card);
+  background: var(--color-surface-subtle);
   color: var(--color-text-tertiary);
   cursor: pointer;
   padding: 0;
@@ -973,7 +978,7 @@ button.ds-status-badge:focus-visible:not(:disabled) {
 .ds-table th,
 .ds-table td {
   box-sizing: border-box;
-  border-bottom: 1px solid color-mix(in srgb, var(--table-part-border-color) 76%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--table-part-border-color) 42%, var(--table-row-bg, var(--table-part-header-bg)));
   padding: var(--table-cell-padding-y) var(--table-cell-padding-x);
   height: var(--table-row-height);
   font-size: var(--table-font-size);
@@ -1058,11 +1063,13 @@ button.ds-status-badge:focus-visible:not(:disabled) {
 }
 
 .ds-table .ds-table__cell--frozen-left {
-  box-shadow: 1px 0 0 var(--table-part-border-color);
+  --table-cell-frozen-shadow: 0 0 transparent;
+  box-shadow: var(--table-cell-frozen-shadow);
 }
 
 .ds-table .ds-table__cell--frozen-right {
-  box-shadow: -1px 0 0 var(--table-part-border-color);
+  --table-cell-frozen-shadow: 0 0 transparent;
+  box-shadow: var(--table-cell-frozen-shadow);
 }
 
 .ds-table-header-control {
@@ -1447,11 +1454,34 @@ button.ds-status-badge:focus-visible:not(:disabled) {
 
 .ds-table tbody tr[data-selected='true'] {
   --table-row-bg: var(--color-row-selected-bg);
-  box-shadow: inset 0 0 0 1px var(--color-brand-primary-border);
 }
 
 .ds-table tbody tr[data-selected='true'] td {
   color: var(--color-row-selected-fg, var(--color-brand-primary-active));
+}
+
+.ds-table tbody tr[data-clickable='true']:focus-visible {
+  --table-row-outline-color: var(--color-focus-ring);
+  outline: none;
+}
+
+.ds-table tbody tr[data-clickable='true']:focus-visible td {
+  border-bottom-color: var(--table-row-outline-color);
+  /* Paint above each cell's opaque background, including sticky frozen cells. */
+  box-shadow:
+    var(--table-cell-drag-shadow, 0 0 transparent),
+    var(--table-cell-frozen-shadow, 0 0 transparent),
+    inset 0 1px 0 var(--table-row-outline-color),
+    inset var(--table-cell-selected-start, 0px) 0 0 var(--table-row-outline-color),
+    inset var(--table-cell-selected-end, 0px) 0 0 var(--table-row-outline-color);
+}
+
+.ds-table tbody tr[data-clickable='true']:focus-visible td:first-child {
+  --table-cell-selected-start: 1px;
+}
+
+.ds-table tbody tr[data-clickable='true']:focus-visible td:last-child {
+  --table-cell-selected-end: -1px;
 }
 
 .ds-table-density-comfortable {
@@ -1490,10 +1520,10 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   display: grid;
   min-width: 0;
   gap: var(--space-3);
-  border: 1px solid var(--color-border-subtle);
+  border: 0;
   border-radius: var(--radius-md);
-  background: var(--color-surface-card);
-  box-shadow: var(--shadow-xs);
+  background: var(--color-surface-sunken);
+  box-shadow: none;
   padding: var(--space-4);
 }
 
@@ -1523,7 +1553,7 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   grid-template-columns: repeat(var(--ds-segmented-count, 1), minmax(0, 1fr));
   gap: 0;
   min-height: var(--control-height);
-  border: 1px solid var(--color-segmented-border);
+  border: 1px solid transparent;
   border-radius: var(--radius-pill);
   background: var(--color-segmented-bg);
   padding: var(--space-1);
@@ -1535,10 +1565,10 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   inset-block: var(--space-1);
   left: var(--space-1);
   width: calc((100% - (2 * var(--space-1))) / var(--ds-segmented-count, 1));
-  border: 1px solid var(--color-segmented-current-border);
+  border: 1px solid transparent;
   border-radius: var(--radius-pill);
   background: var(--color-segmented-current-bg);
-  box-shadow: var(--shadow-sm);
+  box-shadow: none;
   pointer-events: none;
   transform: translateX(calc(var(--ds-segmented-index, 0) * 100%));
   transition: transform var(--motion-duration-control) var(--motion-easing-standard);
@@ -1788,7 +1818,7 @@ button.ds-status-badge:focus-visible:not(:disabled) {
 
 .ds-select__option[aria-selected='true'] {
   background: var(--color-option-current-bg);
-  box-shadow: inset 0 0 0 1px var(--color-brand-primary-border);
+  box-shadow: none;
   color: var(--color-option-current-fg);
   font-weight: var(--font-weight-semibold);
 }
@@ -2235,7 +2265,7 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   align-items: center;
   gap: var(--space-2);
   min-height: var(--space-7);
-  border: 1px solid var(--color-border-default);
+  border: 1px solid transparent;
   border-radius: var(--radius-pill);
   background: var(--color-surface-sunken);
   color: var(--color-text-secondary);
@@ -2517,7 +2547,7 @@ button.ds-status-badge:focus-visible:not(:disabled) {
 
 .ds-combobox__option[data-selected='true'] {
   background-color: var(--color-option-current-bg);
-  box-shadow: inset 0 0 0 1px var(--color-brand-primary-border);
+  box-shadow: none;
   color: var(--color-option-current-fg);
   font-weight: var(--font-weight-semibold);
 }
@@ -2803,9 +2833,9 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   min-width: 0;
   max-width: 100%;
   gap: var(--space-1);
-  border: 1px solid var(--color-border-subtle);
+  border: 0;
   border-radius: var(--radius-md);
-  background: var(--color-surface-sunken);
+  background: transparent;
   overflow-x: auto;
   padding: var(--space-1);
 }
@@ -2836,10 +2866,10 @@ button.ds-status-badge:focus-visible:not(:disabled) {
 }
 
 .ds-tab[aria-selected='true'] {
-  border-color: var(--color-tab-indicator);
-  background: var(--color-tab-current-bg);
+  border-color: transparent;
+  background: var(--color-surface-selected);
   box-shadow: none;
-  color: var(--color-tab-current-fg);
+  color: var(--color-option-current-fg);
   font-weight: var(--font-weight-semibold);
 }
 
@@ -2864,9 +2894,9 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   column-gap: var(--space-2);
   min-width: 0;
   min-height: 48px;
-  border: 1px solid var(--color-border-default);
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
-  background: var(--color-surface-card);
+  background: transparent;
   color: var(--color-text-primary);
   cursor: pointer;
   padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
@@ -2879,20 +2909,25 @@ button.ds-status-badge:focus-visible:not(:disabled) {
 
 .ds-section-nav__item:hover:not(:disabled),
 .ds-section-nav__item:focus-visible {
-  border-color: var(--color-brand-primary-border);
+  border-color: transparent;
   background: var(--color-brand-primary-subtle);
-  box-shadow: var(--shadow-sm);
+  box-shadow: none;
   outline: none;
 }
 
 .ds-section-nav__item[data-selected='true'] {
-  border-color: var(--color-brand-primary-border);
+  border-color: transparent;
   background: var(--color-brand-primary-subtle);
-  box-shadow: inset 0 0 0 1px var(--color-brand-primary-border), var(--shadow-sm);
+  box-shadow: none;
+  color: var(--color-option-current-fg);
+}
+
+.ds-section-nav__item:focus-visible {
+  box-shadow: var(--shadow-focus);
 }
 
 .ds-section-nav__item:disabled {
-  border-color: var(--color-border-subtle);
+  border-color: transparent;
   background: var(--color-surface-sunken);
   color: var(--color-text-disabled);
   cursor: not-allowed;
@@ -3113,7 +3148,7 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   border: 0;
   border-radius: 0;
   background: var(--color-sidebar-bg);
-  border-right: 1px solid var(--color-sidebar-border);
+  border-right: 0;
   box-shadow: none;
   padding: var(--space-5) var(--space-4);
   transition: width var(--motion-duration-base) var(--motion-easing-standard), padding var(--motion-duration-base) var(--motion-easing-standard);
@@ -3201,7 +3236,10 @@ button.ds-status-badge:focus-visible:not(:disabled) {
 
 .ds-nav {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  /* Shortcuts, primary navigation, and deferred groups are all top-aligned. */
+  grid-template-rows: none;
+  grid-auto-rows: max-content;
+  align-content: start;
   min-height: 0;
   gap: var(--space-4);
   overflow-x: hidden;
@@ -3481,7 +3519,7 @@ button.ds-status-badge:focus-visible:not(:disabled) {
 
 .ds-nav__item[aria-current='page']:focus-visible,
 .ds-nav__page[aria-current='page']:focus-visible {
-  box-shadow: var(--shadow-nav-current, var(--shadow-sm)), var(--shadow-focus);
+  box-shadow: var(--shadow-focus);
 }
 
 .ds-nav__icon {
@@ -4093,6 +4131,25 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   pointer-events: none;
 }
 
+.ds-nav__shortcuts {
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--color-border-subtle);
+  margin-bottom: var(--space-2);
+}
+
+.ds-nav__shortcut-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+}
+
+.ds-nav__shortcut-empty {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  padding: var(--space-3);
+}
+
 .ds-toast {
   display: flex;
   align-items: flex-start;
@@ -4187,7 +4244,7 @@ button.ds-status-badge:focus-visible:not(:disabled) {
 
 .ds-toast__action {
   flex: none;
-  min-height: 28px;
+  min-height: var(--control-height);
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-sm);
   background: var(--color-surface-card);
@@ -4220,10 +4277,10 @@ button.ds-status-badge:focus-visible:not(:disabled) {
 
 .ds-toast__close {
   display: inline-grid;
-  flex: 0 0 24px;
+  flex: 0 0 var(--control-height);
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: var(--control-height);
+  height: var(--control-height);
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
@@ -4240,6 +4297,8 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   background: var(--color-bg-subtle);
   color: var(--color-text-primary);
 }
+
+
 
 .ds-acknowledgement {
   --acknowledgement-accent: var(--color-brand-primary);
@@ -4544,6 +4603,23 @@ button.ds-status-badge:focus-visible:not(:disabled) {
 }
 
 @media (max-width: 640px) {
+  .ds-toast-region {
+    left: var(--space-4);
+    right: var(--space-4);
+    width: auto;
+    justify-items: center;
+  }
+
+  .ds-toast__action {
+    min-height: var(--control-touch-height);
+  }
+
+  .ds-toast__close {
+    flex-basis: var(--control-touch-height);
+    width: var(--control-touch-height);
+    height: var(--control-touch-height);
+  }
+
   .ds-table-toolbar {
     align-items: stretch;
     flex-direction: column;
@@ -5031,3 +5107,5 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   .bc-permission-matrix__accordion-summary { gap: var(--space-2); }
   .bc-permission-matrix__accordion-summary span { white-space: nowrap; }
 }
+
+.ds-nav__page-group-label { padding: var(--space-2) var(--space-3) 0; color: var(--color-text-muted); font-size: var(--font-size-xs); font-weight: var(--font-weight-semibold); }

@@ -13,6 +13,8 @@ import { displayStatus } from '../../tokens/status-map';
 import { columnKeysForGroup, isColumnHideable, isColumnReorderable, normalizeColumnOrder, normalizeFrozenColumns, normalizeHiddenColumnKeys, normalizePinnedColumns, type Column, type DataTableFilterDef, type DataTableFilterValue, type DataTableProps, type FrozenColumnSelection, type FrozenColumnSide, type SortState } from './types';
 import { TruncatedText } from '../TruncatedText';
 import { useTablePreferences } from './useTablePreferences';
+import { useTableViews } from './useTableViews';
+import { SavedViewControls } from './SavedViewControls';
 import './DataTable.css';
 
 type ColumnSizing = {
@@ -51,6 +53,7 @@ const tableHeaderActionSize = 24;
 const tableHeaderActionGap = 4;
 const tableHeaderTitleActionGap = 8;
 const tableHeaderSortIndicatorWidth = 22;
+const tableHeaderStateWidth = 20;
 const tableColumnManualMinWidth = 48;
 const tableColumnManualMaxWidth = 1200;
 
@@ -515,27 +518,27 @@ function headerControlWidth<T extends Record<string, unknown>>(column: Column<T>
   return headerActionsWidth(actionCount) + (column.sortable ? tableHeaderSortIndicatorWidth : 0);
 }
 
-function estimatedColumnMinWidth<T extends Record<string, unknown>>(column: Column<T>, rows: T[], headerActionCount = 0, explicitAuto = false) {
+function estimatedColumnMinWidth<T extends Record<string, unknown>>(column: Column<T>, rows: T[], headerActionCount = 0, explicitAuto = false, headerExtraWidth = 0) {
   const sampleRows = rows.slice(0, 50);
   const maxUnits = Math.max(displayUnits(column.title), ...sampleRows.map((row) => displayUnits(widthSampleValue(column, row))));
   const profile = widthProfile(column, explicitAuto);
-  const estimatedWidth = Math.ceil(maxUnits * 7 + 32 + headerControlWidth(column, headerActionCount));
+  const estimatedWidth = Math.ceil(maxUnits * 7 + 32 + headerControlWidth(column, headerActionCount) + headerExtraWidth);
   const explicitMaxWidth = positiveWidth(column.maxWidth);
   return constrainWidth(estimatedWidth, profile.min, explicitMaxWidth ?? profile.max);
 }
 
-function estimatedColumnHeaderWidth<T extends Record<string, unknown>>(column: Column<T>, headerActionCount = 0, explicitAuto = false) {
+function estimatedColumnHeaderWidth<T extends Record<string, unknown>>(column: Column<T>, headerActionCount = 0, explicitAuto = false, headerExtraWidth = 0) {
   const profile = widthProfile(column, explicitAuto);
-  const estimatedWidth = Math.ceil(displayUnits(column.title) * 7 + 32 + headerControlWidth(column, headerActionCount));
+  const estimatedWidth = Math.ceil(displayUnits(column.title) * 7 + 32 + headerControlWidth(column, headerActionCount) + headerExtraWidth);
   const explicitMaxWidth = positiveWidth(column.maxWidth);
   return constrainWidth(estimatedWidth, profile.min, explicitMaxWidth ?? profile.max);
 }
 
-function columnSizing<T extends Record<string, unknown>>(column: Column<T>, rows: T[], headerActionCount = 0): ColumnSizing {
+function columnSizing<T extends Record<string, unknown>>(column: Column<T>, rows: T[], headerActionCount = 0, headerExtraWidth = 0): ColumnSizing {
   const align = columnAlignment(column, rows);
   const explicitAuto = column.width === 'auto';
-  const minContentWidth = estimatedColumnMinWidth(column, rows, headerActionCount, explicitAuto);
-  const minHeaderWidth = estimatedColumnHeaderWidth(column, headerActionCount, explicitAuto);
+  const minContentWidth = estimatedColumnMinWidth(column, rows, headerActionCount, explicitAuto, headerExtraWidth);
+  const minHeaderWidth = estimatedColumnHeaderWidth(column, headerActionCount, explicitAuto, headerExtraWidth);
   const explicitMinWidth = positiveWidth(column.minWidth);
   const explicitMaxWidth = positiveWidth(column.maxWidth);
   const maxWidth = explicitMaxWidth ? Math.max(explicitMaxWidth, explicitMinWidth ?? 0) : undefined;
@@ -1023,6 +1026,7 @@ function nextSorts(currentSorts: SortState[], columnKey: string, sortMode: NonNu
 export function DataTable<T extends Record<string, unknown>>({
   columns,
   preferenceKey,
+  savedViews,
   columnOrder,
   defaultColumnOrder,
   onColumnOrderChange,
@@ -1182,13 +1186,30 @@ export function DataTable<T extends Record<string, unknown>>({
     sortMode
   });
   const activeFilterValue = filterValue ?? internalFilterValue;
+  const tableViews = useTableViews({
+    applyLayout: tablePreferences.applyLayout,
+    baseLayoutLoaded: tablePreferences.loaded,
+    currentFilters: activeFilterValue,
+    onApplyFilters: (next) => {
+      if (filterMode === 'apply') setDraftFilterValue(next);
+      if (!filterValue) setInternalFilterValue(next);
+      onFilterChange?.(next);
+    },
+    savedViews,
+    snapshotLayout: tablePreferences.snapshotLayout,
+    tableKey: tablePreferences.tableKey
+  });
   const controlFilterValue = filterMode === 'apply' ? draftFilterValue : activeFilterValue;
   const hasQuickSearchValue = !isEmptyFilterValue(controlFilterValue.keyword);
-  const resolvedFilters = useMemo(() => resolveFilters(configurableColumns, rows, filters), [configurableColumns, filters, rows]);
+  const resolvedFilters = useMemo(() => {
+    const resolved = resolveFilters(configurableColumns, rows, filters);
+    return manualFiltering === 'all' ? resolved.filter((filter) => !filter.autoGenerated) : resolved;
+  }, [configurableColumns, filters, manualFiltering, rows]);
   const explicitFilterKeys = useMemo(() => new Set(filters.map((filter) => filter.key)), [filters]);
+  const serverOwnsAllFilters = manualFiltering === 'all';
   const filtersForInternalRows = useMemo(
-    () => orderByPriority(manualFiltering ? resolvedFilters.filter((filter) => !explicitFilterKeys.has(filter.key)) : resolvedFilters, filterPriority, (filter) => filter.key),
-    [explicitFilterKeys, filterPriority, manualFiltering, resolvedFilters]
+    () => orderByPriority(serverOwnsAllFilters ? [] : manualFiltering ? resolvedFilters.filter((filter) => !explicitFilterKeys.has(filter.key)) : resolvedFilters, filterPriority, (filter) => filter.key),
+    [explicitFilterKeys, filterPriority, manualFiltering, resolvedFilters, serverOwnsAllFilters]
   );
   // Tables that expose column settings offer the same freeze controls in
   // their headers. Other tables retain their existing compact header chrome.
@@ -1197,20 +1218,30 @@ export function DataTable<T extends Record<string, unknown>>({
   const reorderableColumnCount = reorderableColumnKeys.size;
   const columnReorderingEnabled = reorderableColumnCount > 1;
   const filteredRows = useMemo(
-    () => filterRows(rows, configurableColumns, filtersForInternalRows, activeFilterValue, manualFiltering ? undefined : filterPredicate),
-    [activeFilterValue, configurableColumns, filterPredicate, filtersForInternalRows, manualFiltering, rows]
+    () => serverOwnsAllFilters ? rows : filterRows(rows, configurableColumns, filtersForInternalRows, activeFilterValue, manualFiltering ? undefined : filterPredicate),
+    [activeFilterValue, configurableColumns, filterPredicate, filtersForInternalRows, manualFiltering, rows, serverOwnsAllFilters]
   );
   const visibleRows = useMemo(() => sortRows(filteredRows, activeSorts), [activeSorts, filteredRows]);
-  const columnSizings = useMemo(
-    () => displayColumns.map((column) => withManualColumnWidth(
-      columnSizing(column, visibleRows, columnSettingsEnabled ? 1 : headerActionCountForColumn(resolvedFilters, column, freezePinsEnabled)),
-      columnWidths[column.key]
-    )),
-    [columnWidths, displayColumns, freezePinsEnabled, columnSettingsEnabled, resolvedFilters, visibleRows]
-  );
   const activeFrozenColumnSides = useMemo(
     () => (freezePinsEnabled ? new Map<string, FrozenColumnSide>([...normalizedCustomFrozenColumns.map((selection) => [selection.key, selection.side] as const), ...normalizedPinnedColumns.map((key) => [key, 'left'] as const)]) : undefined),
     [freezePinsEnabled, normalizedCustomFrozenColumns, normalizedPinnedColumns]
+  );
+  const columnSizings = useMemo(
+    () => displayColumns.map((column) => {
+      const columnFilter = filterForColumn(resolvedFilters, column);
+      // Compact menus float over equal gutters; reserve the opposite gutter and
+      // inline state markers as well as the menu space already in the estimate.
+      const headerExtraWidth = columnSettingsEnabled
+        ? tableHeaderActionSize + tableHeaderTitleActionGap
+          + (activeFrozenColumnSides?.has(column.key) ? tableHeaderStateWidth : 0)
+          + (columnFilter && !isEmptyFilterValue(activeFilterValue[columnFilter.key]) ? tableHeaderStateWidth : 0)
+        : 0;
+      return withManualColumnWidth(
+        columnSizing(column, visibleRows, columnSettingsEnabled ? 1 : headerActionCountForColumn(resolvedFilters, column, freezePinsEnabled), headerExtraWidth),
+        columnWidths[column.key]
+      );
+    }),
+    [activeFilterValue, activeFrozenColumnSides, columnWidths, displayColumns, freezePinsEnabled, columnSettingsEnabled, resolvedFilters, visibleRows]
   );
   const frozenPlacements = useMemo(
     () => frozenCellPlacements(displayColumns, columnSizings, frozenLeft, frozenRight, activeFrozenColumnSides, renderedColumnWidths),
@@ -2249,10 +2280,11 @@ export function DataTable<T extends Record<string, unknown>>({
         </div>
       ) : null}
       <div className={`ds-table-shell ds-table-density-${density}`} ref={tableShellRef}>
-        {toolbar || tablePreferences.canWrite || quickSearch ? (
+        {toolbar || tablePreferences.canWrite || tableViews.enabled || quickSearch ? (
           <div className="ds-table-toolbar">
             <span className="ds-value ds-value--muted">{visibleRows.length} 条记录</span>
             <div className="ds-table-toolbar__actions">
+              {tableViews.enabled ? <SavedViewControls {...tableViews} /> : null}
               {quickSearchControl}
               {toolbar?.accessory}
               {toolbar?.columnToggle ? (
@@ -2365,6 +2397,7 @@ export function DataTable<T extends Record<string, unknown>>({
             <div
               aria-label="横向滚动表格"
               className="ds-table-horizontal-scroll ds-scrollarea"
+              data-floating-action-avoidance
               onKeyDown={handleHorizontalScrollKeyDown}
               onScroll={(event) => syncTableHorizontalScroll(event.currentTarget.scrollLeft)}
               ref={tableHorizontalScrollRef}

@@ -71,6 +71,12 @@
   font-variant-numeric: tabular-nums;
 }
 
+.factory-inventory__summary small {
+  color: var(--color-status-warning-fg);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-relaxed);
+}
+
 .factory-inventory__paste {
   width: 100%;
   min-height: calc(var(--space-10) * 3);

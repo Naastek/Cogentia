@@ -8,6 +8,8 @@ import {
   setApiAuthToken
 } from '../client';
 import { changePassword, login } from '../services/auth';
+import { getProfitDashboardResource } from '../services/profitDashboard';
+import { getWorkbenchTasks } from '../services/workbenchTasks';
 import {
   SESSION_IDLE_LIMIT_MS,
   SESSION_KEEPALIVE_AFTER_MS,
@@ -137,6 +139,119 @@ describe('API client session handling', () => {
     await apiGet('/cached-center', { cacheTtlMs: 10_000, cacheWarmDomain: 'sales-dashboard' });
 
     expect(calls).toHaveLength(3);
+  });
+
+  it('coalesces only simultaneous resource reads and starts a fresh request after success or failure', async () => {
+    const firstResponse = createDeferredResponse();
+    let requestCount = 0;
+    const calls = installFetch(() => {
+      requestCount += 1;
+      if (requestCount === 1) return firstResponse.promise;
+      if (requestCount === 2) return jsonResponse({ error: { code: 'RESOURCE_FAILED', message: '暂时失败' } }, 503);
+      return jsonResponse({ data: { month: '2026-08', tasks: [] } });
+    });
+
+    const first = getWorkbenchTasks({ month: '2026-08' });
+    const duplicate = getWorkbenchTasks({ month: '2026-08' });
+    expect(calls).toHaveLength(1);
+    firstResponse.resolve(jsonResponse({ data: { month: '2026-08', tasks: [] } }));
+    await Promise.all([first, duplicate]);
+
+    await expect(getWorkbenchTasks({ month: '2026-08' })).rejects.toMatchObject({ status: 503, code: 'RESOURCE_FAILED' });
+    await getWorkbenchTasks({ month: '2026-08' });
+    await getWorkbenchTasks({ month: '2026-08' });
+    expect(calls).toHaveLength(4);
+  });
+
+  it('opts the profit resource into in-flight coalescing without retaining the normalized result', async () => {
+    const pending = createDeferredResponse();
+    let requestCount = 0;
+    const payload = {
+      data: {
+        context: { monthClose: [] },
+        summary: {},
+        channelContribution: [],
+        influencers: [],
+        salesUnits: [],
+        expenseLedger: []
+      }
+    };
+    const calls = installFetch(() => {
+      requestCount += 1;
+      return requestCount === 1 ? pending.promise : jsonResponse(payload);
+    });
+
+    const first = getProfitDashboardResource('2026-08');
+    const duplicate = getProfitDashboardResource('2026-08');
+    expect(calls).toHaveLength(1);
+    pending.resolve(jsonResponse(payload));
+    await Promise.all([first, duplicate]);
+
+    await getProfitDashboardResource('2026-08');
+    expect(calls).toHaveLength(2);
+  });
+
+  it('isolates in-flight resources by query and authentication identity without stale cleanup races', async () => {
+    const oldAccountResponse = createDeferredResponse();
+    const differentMonthResponse = createDeferredResponse();
+    const newAccountResponse = createDeferredResponse();
+    const responses = [oldAccountResponse, differentMonthResponse, newAccountResponse];
+    const calls = installFetch(() => responses[calls.length - 1]!.promise);
+    setApiAuthToken('account-a');
+
+    const oldAccount = getWorkbenchTasks({ month: '2026-08' });
+    const differentMonth = getWorkbenchTasks({ month: '2026-09' });
+    expect(calls).toHaveLength(2);
+    setApiAuthToken('account-b');
+    const newAccount = getWorkbenchTasks({ month: '2026-08' });
+    expect(calls).toHaveLength(3);
+
+    oldAccountResponse.resolve(jsonResponse({ data: { month: '2026-08', tasks: [] } }));
+    await oldAccount;
+    const duplicateNewAccount = getWorkbenchTasks({ month: '2026-08' });
+    expect(calls).toHaveLength(3);
+    differentMonthResponse.resolve(jsonResponse({ data: { month: '2026-09', tasks: [] } }));
+    newAccountResponse.resolve(jsonResponse({ data: { month: '2026-08', tasks: [] } }));
+    await Promise.all([differentMonth, newAccount, duplicateNewAccount]);
+  });
+
+  it('invalidates in-flight coalescing on base URL changes and writes while late reads remain harmless', async () => {
+    const initialRead = createDeferredResponse();
+    const configuredRead = createDeferredResponse();
+    const readBeforeWriteResponse = createDeferredResponse();
+    const postResponse = createDeferredResponse();
+    const afterWriteRead = createDeferredResponse();
+    const getResponses = [initialRead, configuredRead, readBeforeWriteResponse, afterWriteRead];
+    let getIndex = 0;
+    const calls = installFetch((input, init) => {
+      if (init?.method === 'POST') return postResponse.promise;
+      void input;
+      const response = getResponses[getIndex];
+      getIndex += 1;
+      if (!response) throw new Error('Unexpected GET request');
+      return response.promise;
+    });
+
+    const beforeConfig = getWorkbenchTasks();
+    configureApiClient({ baseUrl: 'http://resource.test/api' });
+    const afterConfig = getWorkbenchTasks();
+    expect(calls).toHaveLength(2);
+    initialRead.resolve(jsonResponse({ data: { month: null, tasks: [] } }));
+    await beforeConfig;
+    expect(getWorkbenchTasks()).toBe(afterConfig);
+
+    configuredRead.resolve(jsonResponse({ data: { month: null, tasks: [] } }));
+    await afterConfig;
+    const readBeforeWrite = getWorkbenchTasks();
+    const write = apiPost('/resource/refresh', {});
+    postResponse.resolve(jsonResponse({ data: { ok: true } }));
+    await write;
+    const readAfterWrite = getWorkbenchTasks();
+    readBeforeWriteResponse.resolve(jsonResponse({ data: { month: null, tasks: [] } }));
+    await readBeforeWrite;
+    expect(getWorkbenchTasks()).toBe(readAfterWrite);
+    afterWriteRead.resolve(jsonResponse({ data: { month: null, tasks: [] } }));
+    await readAfterWrite;
   });
 
   it('does not replay protected warm targets with an old identity after token-replacing auth writes', async () => {

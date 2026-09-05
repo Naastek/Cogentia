@@ -1,6 +1,6 @@
 .profit-dashboard {
   display: grid;
-  gap: var(--space-6);
+  gap: var(--layout-page-gap);
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
 }
@@ -22,7 +22,6 @@
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-lg);
   background: var(--color-surface-card);
-  box-shadow: var(--shadow-sm);
   padding: var(--space-5);
 }
 

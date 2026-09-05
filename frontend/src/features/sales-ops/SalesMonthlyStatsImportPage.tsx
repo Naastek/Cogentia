@@ -27,6 +27,15 @@ function navigateTo(href: string) {
   window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href } }));
 }
 
+function monthlyStatsOverviewHref(month: string) {
+  const fallback = new URL('/sales/monthly-stats', window.location.origin);
+  const returnPath = window.history.state?.__cogentiaReturnPath;
+  const parent = typeof returnPath === 'string' ? new URL(returnPath, window.location.origin) : fallback;
+  const target = parent.pathname.endsWith('/sales/monthly-stats') ? parent : fallback;
+  target.searchParams.set('month', month);
+  return `${target.pathname}${target.search}${target.hash}`;
+}
+
 export function SalesMonthlyStatsImportPage() {
   const canManage = usePermission('salesMonthlyStats.manage');
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -105,7 +114,7 @@ export function SalesMonthlyStatsImportPage() {
     setSaving(true);
     try {
       await confirmSalesMonthlyStatsPreview(preview.id);
-      navigateTo(`/sales/monthly-stats?month=${month}`);
+      navigateTo(monthlyStatsOverviewHref(month));
     } catch (error) {
       notifyApiError(error, '确认纳入失败。');
     } finally {
@@ -119,7 +128,7 @@ export function SalesMonthlyStatsImportPage() {
         <PageHeader
           title="导入销量附件"
           description="选择附件后会自动核对应计入提成的各 Sheet 金额。确认纳入后会替换该人当月工作表金额，并保留已有费用。"
-          secondaryActions={[{ key: 'back', label: '返回总览', onClick: () => navigateTo(`/sales/monthly-stats?month=${month}`) }]}
+          secondaryActions={[{ key: 'back', label: '返回总览', onClick: () => navigateTo(monthlyStatsOverviewHref(month)) }]}
         />
         <section className="sales-monthly-stats__panel">
           {!canManage ? <FeedbackNotice tone="warning">当前账号没有导入权限。</FeedbackNotice> : null}

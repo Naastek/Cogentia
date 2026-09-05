@@ -1,0 +1,39 @@
+.ds-file-picker {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.ds-file-picker__input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.ds-file-picker__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ds-file-picker__description,
+.ds-file-picker__summary {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ds-file-picker__description {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-snug);
+}
+
+.ds-file-picker__summary {
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-snug);
+}

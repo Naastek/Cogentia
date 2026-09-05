@@ -1048,6 +1048,31 @@ const migrations = [
     PRIMARY KEY (scope, user_id, table_key),
     CHECK ((scope = 'personal' AND user_id <> '') OR (scope = 'system' AND user_id = ''))
   )`,
+  `CREATE TABLE IF NOT EXISTS table_views (
+    view_id TEXT PRIMARY KEY,
+    table_key TEXT NOT NULL,
+    scope TEXT NOT NULL CHECK (scope IN ('personal', 'role', 'system')),
+    owner_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    layout_json JSONB NOT NULL,
+    filters_json JSONB NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1 CHECK (version > 0),
+    is_default BOOLEAN NOT NULL DEFAULT FALSE,
+    created_by TEXT NOT NULL,
+    updated_by TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CHECK ((scope IN ('personal', 'role') AND owner_id <> '') OR (scope = 'system' AND owner_id = ''))
+  )`,
+  `CREATE TABLE IF NOT EXISTS table_view_personal_defaults (
+    user_id TEXT NOT NULL,
+    table_key TEXT NOT NULL,
+    view_id TEXT REFERENCES table_views(view_id) ON DELETE CASCADE,
+    code_view_id TEXT,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, table_key),
+    CHECK ((view_id IS NOT NULL AND code_view_id IS NULL) OR (view_id IS NULL AND code_view_id IS NOT NULL))
+  )`,
   'CREATE INDEX IF NOT EXISTS idx_product_cost_versions_product ON product_cost_versions(product_id)',
   `CREATE INDEX IF NOT EXISTS idx_product_cost_versions_latest_numeric ON product_cost_versions(product_id, effective_from DESC, (${productVersionNumericOrderSql}) DESC, version_no DESC)`,
   'CREATE INDEX IF NOT EXISTS idx_product_catalog_options_kind ON product_catalog_options(kind)',
@@ -1137,6 +1162,10 @@ const migrations = [
   'CREATE INDEX IF NOT EXISTS idx_sales_historical_source_adjustments_month_status ON sales_historical_source_adjustments(settlement_month, status)',
   'CREATE INDEX IF NOT EXISTS idx_table_preferences_resolution ON table_preferences(table_key, scope, user_id)',
   'CREATE INDEX IF NOT EXISTS idx_table_preferences_user ON table_preferences(user_id, table_key)',
+  'CREATE INDEX IF NOT EXISTS idx_table_views_resolution ON table_views(table_key, scope, owner_id, is_default)',
+  'CREATE UNIQUE INDEX IF NOT EXISTS idx_table_views_owner_name_unique ON table_views(table_key, scope, owner_id, lower(name))',
+  'CREATE UNIQUE INDEX IF NOT EXISTS idx_table_views_scope_default_unique ON table_views(table_key, scope, owner_id) WHERE is_default',
+  'CREATE INDEX IF NOT EXISTS idx_table_view_personal_defaults_view ON table_view_personal_defaults(view_id)',
   'CREATE UNIQUE INDEX IF NOT EXISTS idx_content_account_groups_name_unique ON content_account_groups(name)',
   'CREATE INDEX IF NOT EXISTS idx_content_videos_account_published ON content_videos(account_id, published_at DESC)',
   'CREATE INDEX IF NOT EXISTS idx_content_videos_product ON content_videos(product_id)',
@@ -1320,6 +1349,7 @@ export async function applyIntegrityConstraints(db: PostgresExecutor) {
 }
 
 async function ensureAdditiveSchema(db: PostgresExecutor) {
+  await db.query('ALTER TABLE table_view_personal_defaults ADD COLUMN IF NOT EXISTS code_view_id TEXT');
   await db.query('ALTER TABLE content_import_batches ADD COLUMN IF NOT EXISTS ignored_summary_rows INTEGER NOT NULL DEFAULT 0 CHECK (ignored_summary_rows >= 0)');
   await db.query('ALTER TABLE content_import_batches ADD COLUMN IF NOT EXISTS projected_facts INTEGER NOT NULL DEFAULT 0 CHECK (projected_facts >= 0)');
   await db.query('ALTER TABLE content_import_batches ADD COLUMN IF NOT EXISTS failure_code TEXT');

@@ -226,6 +226,22 @@ export async function updateContentVideo(database: StagingDatabase, id: string, 
 export async function getContentDashboard(database: StagingDatabase, input: Record<string, unknown>, permissions: ContentMetricsPermission) {
   const filters = normalizeContentFilters(input); const values: unknown[] = []; const clause = where(filters, values);
   const summary = await queryOne<Record<string, unknown>>(database, `SELECT COUNT(DISTINCT v.id)::int AS videos, COUNT(DISTINCT v.account_id)::int AS accounts, ${metricSql} ${joins} WHERE ${clause}`, values);
+  // `content_metric_daily` is a normalized video-day store.  It does not retain
+  // an import-batch or report-type foreign key, so this context deliberately
+  // exposes those fields as unavailable instead of borrowing them from the
+  // independent raw-fact warehouse.
+  const contextValues: unknown[] = []; const contextClause = where(filters, contextValues);
+  const metricContext = await queryOne<Record<string, unknown>>(database, `SELECT
+    MIN(m.metric_date) AS "businessDateStart", MAX(m.metric_date) AS "businessDateEnd",
+    MAX(m.metric_date) AS "latestObservationAt", MAX(m.source_fresh_at) AS "latestSnapshotAt",
+    CASE WHEN COUNT(m.metric_exists)=0 THEN 'not_available' WHEN BOOL_AND(m.coverage_status='complete') THEN 'complete' ELSE 'partial' END AS "availabilityStatus"
+    ${joins} WHERE ${contextClause}`, contextValues);
+  const sourceValues: unknown[] = []; const sourceClause = where(filters, sourceValues);
+  const sourceRows = await queryRows<{ source_key: string }>(database, `SELECT DISTINCT raw.source_key
+    FROM content_videos v JOIN content_accounts a ON a.id=v.account_id
+    LEFT JOIN content_creators c ON c.id=v.creator_id LEFT JOIN products p ON p.product_id=v.product_id
+    JOIN content_metric_daily raw ON raw.video_id=v.id
+    WHERE ${sourceClause} AND raw.source_key <> '' ORDER BY raw.source_key`, sourceValues);
   const trendValues: unknown[] = []; const trendClause = where(filters, trendValues);
   const trend = await queryRows<Record<string, unknown>>(database, `SELECT m.metric_date AS "date", ${completeMetricSumSql('play_count')} AS "playCount", ${completeMetricSumSql('ad_spend_cents')} AS "adSpendCents", ${completeMetricSumSql('attributed_payment_cents')} AS "attributedPaymentCents" ${joins} WHERE ${trendClause} AND m.metric_date IS NOT NULL GROUP BY m.metric_date ORDER BY m.metric_date`, trendValues);
   const groupRows = await getGroupAnalysis(database, { ...input, groupBy: stringValue(input.groupBy) || 'account' }, permissions);
@@ -236,7 +252,35 @@ export async function getContentDashboard(database: StagingDatabase, input: Reco
   const payment = base.attributed_payment_cents == null ? null : Number(base.attributed_payment_cents);
   const orders = base.orders_count == null ? null : Number(base.orders_count);
   const safeSummary = masked({ videos: Number(base.videos ?? 0), accounts: Number(base.accounts ?? 0), playCount: base.play_count == null ? null : Number(base.play_count), likeCount: base.like_count == null ? null : Number(base.like_count), commentCount: base.comment_count == null ? null : Number(base.comment_count), shareCount: base.share_count == null ? null : Number(base.share_count), adSpendCents: spend, attributedPaymentCents: payment, ordersCount: orders, paymentRoi: spend == null || payment == null ? null : contentPaymentRoi(spend, payment) }, permissions.canViewMetrics);
-  return { summary: safeSummary, trend: permissions.canViewMetrics ? trend : trend.map((item) => ({ ...item, adSpendCents: null, attributedPaymentCents: null })), groupRows: groupRows.rows, rankings: rankings.map(mapVideo).map((row) => masked(row, permissions.canViewMetrics)), freshness: { latestAt: base.fresh_at ?? null, status: contentFreshnessStatus(base.fresh_at), sources: 'video_daily_metric_snapshots' }, coverage: { status: base.coverage_status ?? 'not_available', note: '以规范视频关联的每日指标快照的最新时间与覆盖状态为准；与已确认手工导入事实分开统计。' }, permissions };
+  return {
+    summary: safeSummary,
+    trend: permissions.canViewMetrics ? trend : trend.map((item) => ({ ...item, adSpendCents: null, attributedPaymentCents: null })),
+    groupRows: groupRows.rows,
+    rankings: rankings.map(mapVideo).map((row) => masked(row, permissions.canViewMetrics)),
+    freshness: { latestAt: base.fresh_at ?? null, status: contentFreshnessStatus(base.fresh_at), sources: 'video_daily_metric_snapshots' },
+    coverage: { status: base.coverage_status ?? 'not_available', note: '覆盖状态表示当前筛选范围内指标字段是否齐全；日期连续性没有被该数据表证明。' },
+    metricContext: {
+      sourceKind: 'content_metric_daily',
+      sourceKeys: sourceRows.map((row) => row.source_key),
+      reportTypes: [],
+      reportTypeStatus: 'not_recorded',
+      grains: ['daily'],
+      businessDateStart: metricContext?.businessDateStart ?? null,
+      businessDateEnd: metricContext?.businessDateEnd ?? null,
+      latestObservationAt: metricContext?.latestObservationAt ?? null,
+      latestSnapshotAt: metricContext?.latestSnapshotAt ?? null,
+      latestImportConfirmedAt: null,
+      importConfirmationStatus: 'not_recorded',
+      availabilityStatus: metricContext?.availabilityStatus ?? 'not_available',
+      continuityStatus: 'unknown',
+      missingReasons: {
+        reportTypes: '规范视频每日指标快照未持久化报表类型。',
+        latestImportConfirmedAt: '规范视频每日指标快照未关联导入记录；已确认导入事实请在来源数据明细中按报表查看。',
+        continuity: '当前字段覆盖状态不能证明业务日期之间每天都有数据。'
+      }
+    },
+    permissions
+  };
 }
 
 export async function getGroupAnalysis(database: StagingDatabase, input: Record<string, unknown>, permissions: ContentMetricsPermission) {

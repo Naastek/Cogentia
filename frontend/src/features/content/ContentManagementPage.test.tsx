@@ -1,10 +1,10 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NotificationProvider, resetAcknowledgementsForTests, resetNotificationsForTests } from '@ds';
+import { NotificationProvider, TablePreferenceProvider, type TablePreferenceAdapter, resetAcknowledgementsForTests, resetNotificationsForTests } from '@ds';
 import { clearApiGetCache, configureApiClient } from '../../api/client';
 import { routeDefinitions } from '../../app/routes';
 import type { ChartTheme, EChartProps } from '../../design-system/components/EChart/types';
-import { setRuntimePermissions } from '../../lib/permission';
+import { setRuntimePermissions, setRuntimeUser } from '../../lib/permission';
 import { ContentManagementPage, defaultContentFactReportType } from './ContentManagementPage';
 
 const originalFetch = globalThis.fetch;
@@ -58,9 +58,9 @@ function installImportedFactTableFetch(canViewSensitiveMetrics: boolean) {
   }) as typeof fetch;
 }
 
-describe('导入事实多维表格', () => {
+describe('导入事实内容明细', () => {
   beforeEach(() => { clearApiGetCache(); configureApiClient({ baseUrl: 'http://content.test/api' }); setRuntimePermissions(['content.view']); });
-  afterEach(() => { globalThis.fetch = originalFetch; setRuntimePermissions([]); clearApiGetCache(); });
+  afterEach(() => { globalThis.fetch = originalFetch; setRuntimePermissions([]); setRuntimeUser(undefined); clearApiGetCache(); window.history.replaceState({}, '', '/'); });
 
   it('uses catalog dimension keys against fact dimensions while retaining the supplied labels', async () => {
     installImportedFactTableFetch(false);
@@ -194,7 +194,7 @@ describe('ContentManagementPage manual imports', () => {
     expect(screen.getByText('暂无已确认数据；校验暂存不会改变覆盖范围。')).toBeInTheDocument();
     expect(screen.queryByText('导入记录会保留')).not.toBeInTheDocument();
     expect(screen.getByText('查看所有文件的校验与导入记录。')).toBeInTheDocument();
-    expect(screen.getByText('最晚已入库数据日期')).toBeInTheDocument();
+    expect(screen.getByText('最晚观察日')).toBeInTheDocument();
     expect(screen.getAllByText('暂无').length).toBeGreaterThan(0);
   });
 
@@ -203,10 +203,11 @@ describe('ContentManagementPage manual imports', () => {
       coverageStart: '2026-08-01', coverageEnd: '2026-08-31', lastDataDate: '2026-08-31', nextSuggestedDate: '2026-09-01', confirmedBatches: 2, confirmedRows: 20,
       breakdown: [{ originPlatform: 'oceanengine', originPlatformLabel: '巨量引擎／千川', reportType: 'ad_daily', reportTypeLabel: '投放日数据', reportLevel: 'material', reportLevelLabel: '素材', coverageStart: '2026-08-10', coverageEnd: '2026-08-31', lastDataDate: '2026-08-31', nextSuggestedDate: '2026-09-01', confirmedBatches: 2, confirmedRows: 20, lastConfirmedAt: '2026-09-01T03:00:00.000Z' }]
     } }); setRuntimePermissions(['content.view', 'content.sync.manage']); renderImports();
-    expect(await screen.findByText('整体已导入范围')).toBeInTheDocument();
-    expect(screen.queryByText('整体范围不代表每类报表完整')).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '已确认覆盖明细' })).toBeInTheDocument();
-    expect(screen.getByText('投放日数据 · 素材')).toBeInTheDocument();
+    expect(await screen.findByText('已确认导入摘要')).toBeInTheDocument();
+    expect(screen.getByText('最早和最晚日期边界，不代表连续覆盖。')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '按来源与报表查看' })).toBeInTheDocument();
+    expect(screen.getByText('投放日数据')).toBeInTheDocument();
+    expect(screen.getByText('素材')).toBeInTheDocument();
     expect(screen.getByText('2026-08-10 至 2026-08-31')).toBeInTheDocument();
     expect(screen.getAllByText('2026-09-01').length).toBeGreaterThan(0);
   });
@@ -237,7 +238,7 @@ describe('ContentManagementPage manual imports', () => {
     fireEvent.click(await screen.findByRole('button', { name: '确认此文件' }));
     await waitFor(() => expect(screen.getAllByText('2026-08-31').length).toBeGreaterThan(0));
     expect(globalThis.fetch).toHaveBeenCalledWith('http://content.test/api/content/imports/IMPORT-1/confirm', expect.objectContaining({ method: 'POST' }));
-    expect(screen.getByText(/可识别视频标识的记录已进入内容多维表/)).toBeInTheDocument();
+    expect(screen.getByText(/可识别视频标识的记录已进入内容明细/)).toBeInTheDocument();
   });
 
   it('keeps the import workflow read-only without content.sync.manage', async () => {
@@ -255,7 +256,7 @@ describe('ContentManagementPage manual imports', () => {
     fireEvent.change(screen.getByLabelText('选择导入文件'), { target: { files: [new File(['x'], '内容日报.xlsx')] } });
     fireEvent.click(screen.getByRole('button', { name: '校验文件' }));
     expect(await screen.findByText(/该文件已确认并生成/)).toBeInTheDocument();
-    expect(screen.getByText(/可识别视频标识的记录已进入内容多维表/)).toBeInTheDocument();
+    expect(screen.getByText(/可识别视频标识的记录已进入内容明细/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '确认此文件' })).toBeDisabled();
   });
 
@@ -401,7 +402,13 @@ const workspaceDashboard = {
   groupRows: [{ key: 'PRODUCT-1', value: '产品甲', videos: 2, playCount: 2000, likeCount: 60, commentCount: 13, shareCount: 5, adSpendCents: 10000, attributedPaymentCents: 24000, paymentRoi: 2.4 }],
   rankings: workspaceVideos,
   freshness: { latestAt: new Date().toISOString() },
-  coverage: { status: 'partial', note: '手工样例仅覆盖部分指标' }
+  coverage: { status: 'partial', note: '手工样例仅覆盖部分指标' },
+  metricContext: {
+    sourceKind: 'content_metric_daily', sourceKeys: ['manual'], reportTypes: [], reportTypeStatus: 'not_recorded', grains: ['daily'],
+    businessDateStart: '2026-08-28', businessDateEnd: '2026-08-29', latestObservationAt: '2026-08-29', latestSnapshotAt: '2026-08-30T08:00:00.000Z',
+    latestImportConfirmedAt: null, importConfirmationStatus: 'not_recorded', availabilityStatus: 'partial', continuityStatus: 'unknown',
+    missingReasons: { reportTypes: '规范视频每日指标快照未持久化报表类型。', latestImportConfirmedAt: '规范视频每日指标快照未关联导入记录。', continuity: '当前字段覆盖状态不能证明业务日期之间每天都有数据。' }
+  }
 };
 
 function installWorkspaceFetch() {
@@ -425,7 +432,7 @@ function renderContentRoute(routeId: string) {
 
 describe('ContentManagementPage data workspace', () => {
   beforeEach(() => { clearApiGetCache(); configureApiClient({ baseUrl: 'http://content.test/api' }); installWorkspaceFetch(); setRuntimePermissions(['content.view', 'content.manage', 'content.metrics.field.view']); });
-  afterEach(() => { globalThis.fetch = originalFetch; setRuntimePermissions([]); clearApiGetCache(); });
+  afterEach(() => { globalThis.fetch = originalFetch; setRuntimePermissions([]); clearApiGetCache(); window.history.replaceState({}, '', '/'); });
 
   it('uses one shared analytics workspace with truthful empty trend and no platform connector surface', async () => {
     renderContentRoute('content-overview');
@@ -433,12 +440,52 @@ describe('ContentManagementPage data workspace', () => {
     expect(await screen.findByRole('heading', { name: '内容分析' })).toBeInTheDocument();
     expect(screen.queryByRole('tab')).not.toBeInTheDocument();
     expect(screen.getByPlaceholderText('搜索标题、视频标识或达人')).toBeInTheDocument();
-    expect(screen.getByText('数据截至')).toBeInTheDocument();
+    expect(screen.getByText('视频日指标快照截至')).toBeInTheDocument();
+    expect(screen.getByText('指标数据口径').closest('[role="note"]')).toHaveTextContent('业务日期边界');
+    expect(screen.getByText('指标数据口径').closest('[role="note"]')).toHaveTextContent('未证明连续');
+    expect(screen.getByRole('button', { name: '查看已确认导入与来源明细' })).toBeInTheDocument();
     expect(screen.queryByText('已更新')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '刷新数据' })).not.toHaveClass('ds-button--primary');
     expect(screen.getByText('导入包含日期的内容数据后，将在此展示变化趋势。')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '数据源状态' })).not.toBeInTheDocument();
     expect(screen.queryByText('平台授权')).not.toBeInTheDocument();
+  });
+
+  it('hydrates an identity-mapping task link into the canonical video list without a default date window', async () => {
+    const previousUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    window.history.replaceState({}, '', '/content/videos?identityStatus=unmatched');
+    const view = renderContentRoute('content-videos');
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('http://content.test/api/content/videos?groupBy=product&identityStatus=unmatched&page=1&pageSize=50&sortBy=publishedAt&sortDirection=desc', expect.anything()));
+    expect(screen.getByText('内容映射任务范围').closest('[role="note"]')).toHaveTextContent('同一视频身份规则');
+    expect(screen.getByText('新品成分讲解')).toBeInTheDocument();
+    expect(new URLSearchParams(window.location.search).get('identityStatus')).toBe('unmatched');
+    fireEvent.click(screen.getByRole('button', { name: /更多筛选/ }));
+    fireEvent.click(screen.getByRole('combobox', { name: '映射状态筛选' }));
+    fireEvent.click(await screen.findByRole('option', { name: '待确认' }));
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('identityStatus')).toBe('pending'));
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('http://content.test/api/content/videos?groupBy=product&identityStatus=pending&page=1&pageSize=50&sortBy=publishedAt&sortDirection=desc', expect.anything()));
+    view.unmount();
+    window.history.replaceState({}, '', previousUrl);
+  });
+
+  it('registers source-trace as a full server-filtered video-table view without removing legacy content views', async () => {
+    const adapter: TablePreferenceAdapter = {
+      load: async () => ({ columnOrder: [], sorts: [] }),
+      reset: async () => null,
+      save: async (_tableKey, value) => value,
+      listViews: async () => ({ views: [], preferredViewId: null, preferredSource: 'legacy' })
+    };
+    setRuntimeUser({ id: 'CONTENT-1', name: '内容运营', label: '内容运营', roleId: 'content', source: 'real', permissions: ['content.view'] });
+    window.history.replaceState({}, '', '/content/videos?identityStatus=unmatched');
+    const view = render(<TablePreferenceProvider adapter={adapter}><ContentManagementPage route={routeDefinitions.find((item) => item.id === 'content-videos')!} /></TablePreferenceProvider>);
+
+    expect(await screen.findByRole('combobox', { name: '选择表格视图' })).toBeInTheDocument();
+    expect(screen.getByText('原内容视图')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox', { name: '选择表格视图' }), { target: { value: 'task.source-trace' } });
+
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('http://content.test/api/content/videos?groupBy=source&page=1&pageSize=50&sortBy=publishedAt&sortDirection=desc', expect.anything()));
+    expect(screen.getByText('新品成分讲解')).toBeInTheDocument();
+    view.unmount();
   });
 
   it('keeps work snapshots as paginated observations even when their metric is marked as a sum', async () => {
@@ -580,7 +627,7 @@ describe('ContentManagementPage product workbench', () => {
     expect(await screen.findByRole('heading', { name: '产品工作台' })).toBeInTheDocument();
     expect(screen.getByText('视频、素材和投放计划不跨表汇总；店品映射需人工确认。')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('combobox', { name: '产品中心产品' }));
-    fireEvent.click(await screen.findByRole('option', { name: '山药米饮店品' }));
+    fireEvent.click(await screen.findByRole('option', { name: '山药米饮店品 · P-1' }));
     expect(await screen.findByRole('heading', { name: '视频（1）' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '素材（1）' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '计划（0）' })).toBeInTheDocument();
@@ -596,7 +643,7 @@ describe('ContentManagementPage product workbench', () => {
     renderContentRoute('content-products');
     expect(await screen.findByRole('combobox', { name: '店品 山药米饮店品 映射产品' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('combobox', { name: '店品 山药米饮店品 映射产品' }));
-    fireEvent.click(await screen.findByRole('option', { name: '山药米饮店品' }));
+    fireEvent.click(await screen.findByRole('option', { name: '山药米饮店品 · P-1' }));
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('http://content.test/api/content/shop-product-maps', expect.objectContaining({ method: 'PATCH' })));
     fireEvent.click(await screen.findByRole('button', { name: '应用建议 · 山药米饮店品' }));
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('http://content.test/api/content/videos/CV-UNLINKED', expect.objectContaining({ method: 'PATCH' })));

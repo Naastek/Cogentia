@@ -528,6 +528,20 @@ describe('OutboundImportConflictPage', () => {
     window.removeEventListener('rbos:navigate', listener);
   });
 
+  it('returns to the filtered sales workspace while restoring the import batch', async () => {
+    window.history.replaceState({ __cogentiaReturnPath: '/sales/volume?view=details&warehouseId=WH-AH-CZ&import=1' }, '', '/sales/volume/import/conflicts?batchId=OBI-123');
+    installFetch();
+    let href = '';
+    const listener = (event: Event) => { href = String((event as CustomEvent<{ href: string }>).detail.href); };
+    window.addEventListener('rbos:navigate', listener);
+    render(<OutboundImportConflictPage />);
+
+    fireEvent.click(await screen.findByRole('button', { name: '返回导入设置' }));
+
+    expect(href).toBe('/sales/volume?view=details&warehouseId=WH-AH-CZ&import=1&batchId=OBI-123');
+    window.removeEventListener('rbos:navigate', listener);
+  });
+
   it('polls an automatically queued large-batch recheck until its conflicts are refreshed', async () => {
     installFetch({
       batch: conflictBatch(),

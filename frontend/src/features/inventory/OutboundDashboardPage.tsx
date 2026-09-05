@@ -24,6 +24,7 @@ import {
   Select,
   Tabs,
   StatusBadge,
+  standardDataTableTaskViewIds,
   writePermissionDisabledReason
 } from '@ds';
 import type { ChartTheme, Column, DateRangePrecision, DateRangeValue } from '@ds';
@@ -286,29 +287,11 @@ function formatRoundedCurrency(valueCents: number) {
   return new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY', minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(valueCents / 100);
 }
 
-function formatChineseMagnitude(valueCents: number) {
-  const roundedYuan = Math.round(valueCents / 100);
-  const absoluteYuan = Math.abs(roundedYuan);
-  const parts = [
-    { divisor: 100_000_000, unit: '亿' },
-    { divisor: 10_000, unit: '万' },
-    { divisor: 1_000, unit: '千' }
-  ];
-  let remainder = absoluteYuan;
-  const text = parts.flatMap(({ divisor, unit }) => {
-    const amount = Math.floor(remainder / divisor);
-    remainder %= divisor;
-    return amount > 0 ? [`${amount}${unit}`] : [];
-  }).join('');
-  return `${roundedYuan < 0 ? '-' : ''}${text || '元'}`;
-}
-
 function DetailedCurrencyValue({ valueCents }: { valueCents: number }) {
   const precise = formatCurrency(valueCents);
   return (
     <strong aria-label={precise} title={precise}>
-      <span aria-hidden="true">{formatRoundedCurrency(valueCents)}</span>
-      <span aria-hidden="true" className="sales-volume__summary-unit">{formatChineseMagnitude(valueCents)}</span>
+      <MoneyText maximumFractionDigits={0} value={valueCents / 100} />
     </strong>
   );
 }
@@ -558,7 +541,7 @@ function SummaryBand({ summary, amounts, canViewAmounts, filters }: { summary: O
   return (
     <section className="sales-volume__summary" aria-label="销售数据汇总">
       <div className="sales-volume__summary-primary sales-volume__summary-primary--amount">
-        <span>本期销售金额</span>
+        <span>本期出库金额</span>
         <SummaryCurrencyValue canViewAmounts={canViewAmounts} valueCents={amounts ? salesAmountCents : null} />
         <small>{filters.dateFrom || '不限起始日'} 至 {filters.dateTo || '当前'}</small>
       </div>
@@ -567,12 +550,12 @@ function SummaryBand({ summary, amounts, canViewAmounts, filters }: { summary: O
         <strong>{formatQuantity(summary.totalQuantity)}<span className="sales-volume__summary-unit">件</span></strong>
       </div>
       <div className="sales-volume__summary-primary sales-volume__summary-primary--average">
-        <span>日均销售额</span>
+        <span>日均出库金额</span>
         <SummaryCurrencyValue canViewAmounts={canViewAmounts} valueCents={amounts ? salesAmountCents / days : null} />
         <small className="sales-volume__summary-caption">统计至 {averageTo || '当前'} · {days} 个自然日</small>
       </div>
       <div className="sales-volume__summary-primary sales-volume__summary-status">
-        <span>数据更新</span>
+        <span>数据截至</span>
         <strong>{updateThrough || '暂无数据'}</strong>
         {updateMeta.length > 0 ? <small className="sales-volume__summary-update-meta">{updateMeta.join(' · ')}</small> : null}
       </div>
@@ -1198,6 +1181,42 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
     syncQuery({ view: 'details', amountIssue: '' });
   }
 
+  function applyLineViewFilters(next: Record<string, unknown>) {
+    const value = (key: 'dateFrom' | 'dateTo' | 'warehouseId' | 'shopId' | 'salesUnitId' | 'q') => typeof next[key] === 'string' ? next[key].trim() : '';
+    const nextFilters = {
+      ...filtersRef.current,
+      dateFrom: value('dateFrom') || filtersRef.current.dateFrom,
+      dateTo: value('dateTo') || filtersRef.current.dateTo,
+      warehouseId: value('warehouseId'),
+      shopId: value('shopId'),
+      salesUnitId: value('salesUnitId')
+    };
+    const amountIssue = Object.prototype.hasOwnProperty.call(next, 'amountIssue')
+      ? next.amountIssue === 'missing' || next.amountIssue === 'conflict' ? next.amountIssue : ''
+      : lineIssueFilter;
+    const search = value('q');
+    filtersRef.current = nextFilters;
+    setFilters(nextFilters);
+    setLineIssueFilter(amountIssue);
+    setLineSearch(search);
+    setLineSearchDraft(search);
+    setLinePage(1);
+    setSelectedLine(null);
+    syncQuery({ view: 'details', filters: nextFilters, amountIssue });
+  }
+
+  function applyDimensionViewFilters(next: Record<string, unknown>) {
+    const value = (key: 'dateFrom' | 'dateTo' | 'warehouseId' | 'shopId' | 'salesUnitId') => typeof next[key] === 'string' ? next[key].trim() : '';
+    replaceFilters({
+      ...filtersRef.current,
+      dateFrom: value('dateFrom') || filtersRef.current.dateFrom,
+      dateTo: value('dateTo') || filtersRef.current.dateTo,
+      warehouseId: value('warehouseId'),
+      shopId: value('shopId'),
+      salesUnitId: value('salesUnitId')
+    });
+  }
+
   function changeAnalysisDimension(next: string) {
     if (!isAnalysisDimension(next) || next === analysisDimension) return;
     setAnalysisDimension(next);
@@ -1550,6 +1569,53 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   }, [analysisDimension, analysisShopIds.length, canViewAmounts, resource.detailRows, resource.dimensionAmounts?.dimensions, selectedShopSet]);
   const granularity = filters.granularity ?? 'week';
   const currentAnalysisKind = analysisKind(analysisDimension, analysisShopIds.length > 0);
+  const lineColumns = useMemo(() => columnsForOutboundLines(canViewAmounts), [canViewAmounts]);
+  const lineViewFilters = useMemo(() => ({
+    dateFrom: filters.dateFrom,
+    dateTo: filters.dateTo,
+    warehouseId: filters.warehouseId,
+    shopId: filters.shopId,
+    salesUnitId: filters.salesUnitId,
+    ...(lineIssueFilter === 'missing' || lineIssueFilter === 'conflict' ? { amountIssue: lineIssueFilter } : {}),
+    ...(lineSearch ? { q: lineSearch } : {})
+  }), [filters.dateFrom, filters.dateTo, filters.salesUnitId, filters.shopId, filters.warehouseId, lineIssueFilter, lineSearch]);
+  const lineBuiltInViews = useMemo(() => {
+    const available = new Set(lineColumns.map((column) => column.key));
+    const view = (viewId: string, name: string, requestedColumns: string[], nextFilters: Record<string, unknown>) => {
+      const columnOrder = requestedColumns.filter((key) => available.has(key));
+      const visible = new Set(columnOrder);
+      return {
+        viewId,
+        name,
+        filters: nextFilters,
+        layout: {
+          columnOrder,
+          hiddenColumnKeys: lineColumns.map((column) => column.key).filter((key) => !visible.has(key)),
+          frozenColumns: columnOrder.filter((key) => key === 'outboundDate' || key === 'orderNo' || key === 'sourceDocumentNo').slice(0, 2).map((key) => ({ key, side: 'left' as const })),
+          sorts: []
+        }
+      };
+    };
+    return [
+      view(standardDataTableTaskViewIds.daily, '日常逐行处理', ['outboundDate', 'orderNo', 'shopName', 'warehouseName', 'salesUnitCode', 'quantity', 'amountStatus'], lineViewFilters),
+      ...(canViewAmounts ? [view(standardDataTableTaskViewIds.amountReview, '金额待核对', ['outboundDate', 'orderNo', 'sourceDocumentNo', 'expressNo', 'salesUnitCode', 'quantity', 'amountStatus', 'amountCents'], { ...lineViewFilters, amountIssue: 'missing' })] : []),
+      view(standardDataTableTaskViewIds.sourceTrace, '来源追溯', ['outboundDate', 'sourceDocumentNo', 'sourceSubOrderNo', 'orderNo', 'expressNo', 'salesUnitCode', 'sourceFilename'], lineViewFilters)
+    ];
+  }, [canViewAmounts, lineColumns, lineViewFilters]);
+  const dimensionColumns = useMemo(() => columnsForKind(currentAnalysisKind, granularity, canViewAmounts), [canViewAmounts, currentAnalysisKind, granularity]);
+  const dimensionViewFilters = useMemo(() => ({ dateFrom: filters.dateFrom, dateTo: filters.dateTo, warehouseId: filters.warehouseId, shopId: filters.shopId, salesUnitId: filters.salesUnitId }), [filters.dateFrom, filters.dateTo, filters.salesUnitId, filters.shopId, filters.warehouseId]);
+  const dimensionBuiltInViews = useMemo(() => {
+    const available = new Set(dimensionColumns.map((column) => column.key));
+    const view = (viewId: string, name: string, requestedColumns: string[]) => {
+      const columnOrder = requestedColumns.filter((key) => available.has(key));
+      const visible = new Set(columnOrder);
+      return { viewId, name, filters: dimensionViewFilters, layout: { columnOrder, hiddenColumnKeys: dimensionColumns.map((column) => column.key).filter((key) => !visible.has(key)), frozenColumns: columnOrder.slice(0, 1).map((key) => ({ key, side: 'left' as const })), sorts: [] } };
+    };
+    return [
+      view(standardDataTableTaskViewIds.daily, '日常汇总', ['periodStart', 'shop', 'salesUnitCode', 'productCode', 'productName', 'quantity']),
+      ...(canViewAmounts && available.has('salesAmount') ? [view(standardDataTableTaskViewIds.amountReview, '金额汇总', ['periodStart', 'shop', 'salesUnitCode', 'salesUnitName', 'quantity', 'salesAmount'])] : [])
+    ];
+  }, [canViewAmounts, dimensionColumns, dimensionViewFilters]);
   const issueBatchTruncated = Boolean(lineIssueFilter && lineResource.total > lineResource.rows.length);
   const dashboardUpdating = resource.loaded && (resource.loading || resource.summaryLoading);
 
@@ -1582,23 +1648,6 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
           <>
             <OperationNotification message={optionsError} title="部分筛选暂不可用" tone="warning" />
             {!resource.loaded && resource.loading ? <LoadingState label="正在加载销售数据" skeleton={{ rows: 8, variant: 'table' }} /> : <>
-            {resource.summaryLoaded ? (
-              <>
-                <SummaryBand amounts={resource.amounts} canViewAmounts={canViewAmounts} filters={filters} summary={resource.summary} />
-                {view === 'overview' && resource.summary.totalQuantity > 0 ? <ExecutiveSnapshot amounts={resource.amounts} canViewAmounts={canViewAmounts} metric={displayedTrendMetric} ranking={rankingData} shops={allShopSeries} unattributedRankingCount={unattributedRankingCount} /> : null}
-              </>
-            ) : resource.summaryError ? null : <LoadingState label="正在更新销售汇总" skeleton={{ rows: 2, variant: 'kpi' }} />}
-            {resource.summaryError ? <FeedbackNotice tone="warning" title="销售汇总暂不可用">{resource.summaryError} 其他已返回的数据仍可继续查看。</FeedbackNotice> : null}
-            {canViewAmounts && resource.amounts && (resource.amounts.summary.amountMissingRows > 0 || resource.amounts.summary.amountIdentityConflict > 0) ? (
-              <FeedbackNotice action={{ label: '处理金额问题', onClick: showAmountIssues }} tone="warning" title="部分金额未计入">
-                {resource.amounts.summary.amountMissingRows > 0 ? `${resource.amounts.summary.amountMissingRows} 条缺少有效金额。` : ''}
-                {resource.amounts.summary.amountIdentityConflict > 0 ? `${resource.amounts.summary.amountIdentityConflict} 条记录需要核对销售金额或按包裹金额核对。` : ''}
-                {' '}出库数量均已保留。
-              </FeedbackNotice>
-            ) : null}
-            {resource.error ? <FeedbackNotice tone="warning" title="刷新未完成">{resource.error} 当前只展示本次已成功返回的数据。</FeedbackNotice> : null}
-            {resource.amountsLoading ? <div className="sales-volume__amount-status" role="status">销售金额计算中…</div> : null}
-            {resource.amountsError ? <FeedbackNotice tone="warning" title="销售金额暂不可用">{resource.amountsError}</FeedbackNotice> : null}
             {optionsLoading ? <LoadingState label="正在加载筛选条件" /> : (
               <FilterPanel
                 canViewAmounts={canViewAmounts}
@@ -1614,6 +1663,22 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
                 showAnalysisControls={view === 'overview'}
               />
             )}
+            {resource.summaryLoaded ? (
+              <>
+                <SummaryBand amounts={resource.amounts} canViewAmounts={canViewAmounts} filters={filters} summary={resource.summary} />
+              </>
+            ) : resource.summaryError ? null : <LoadingState label="正在更新销售汇总" skeleton={{ rows: 2, variant: 'kpi' }} />}
+            {resource.summaryError ? <FeedbackNotice tone="warning" title="销售汇总暂不可用">{resource.summaryError} 其他已返回的数据仍可继续查看。</FeedbackNotice> : null}
+            {canViewAmounts && resource.amounts && (resource.amounts.summary.amountMissingRows > 0 || resource.amounts.summary.amountIdentityConflict > 0) ? (
+              <FeedbackNotice action={{ label: '处理金额问题', onClick: showAmountIssues }} tone="warning" title="部分金额未计入">
+                {resource.amounts.summary.amountMissingRows > 0 ? `${resource.amounts.summary.amountMissingRows} 条缺少有效金额。` : ''}
+                {resource.amounts.summary.amountIdentityConflict > 0 ? `${resource.amounts.summary.amountIdentityConflict} 条记录需要核对销售金额或按包裹金额核对。` : ''}
+                {' '}出库数量均已保留。
+              </FeedbackNotice>
+            ) : null}
+            {resource.error ? <FeedbackNotice tone="warning" title="刷新未完成">{resource.error} 当前只展示本次已成功返回的数据。</FeedbackNotice> : null}
+            {resource.amountsLoading ? <div className="sales-volume__amount-status" role="status">销售金额计算中…</div> : null}
+            {resource.amountsError ? <FeedbackNotice tone="warning" title="销售金额暂不可用">{resource.amountsError}</FeedbackNotice> : null}
             {view === 'regions' ? <RegionAnalysisPanel canCorrect={canImport} canViewAmounts={canViewAmounts} filters={filters} reloadToken={reloadToken} /> : view === 'overview' ? (
               <>
                 {resource.summaryLoaded && resource.summary.totalQuantity === 0 ? <EmptyState title="暂无销售数据" /> : (
@@ -1641,6 +1706,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
                       </div>
                     </section>
                 )}
+                {resource.summaryLoaded && resource.summary.totalQuantity > 0 ? <ExecutiveSnapshot amounts={resource.amounts} canViewAmounts={canViewAmounts} metric={displayedTrendMetric} ranking={rankingData} shops={allShopSeries} unattributedRankingCount={unattributedRankingCount} /> : null}
               </>
             ) : view === 'dimensions' ? (
               <section className="sales-volume__panel sales-volume__details">
@@ -1648,7 +1714,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
                 <AnalysisCombinationControl dimension={analysisDimension} onDimension={changeAnalysisDimension} onShops={changeAnalysisShops} selectedShopIds={analysisShopIds} shops={options.shops} />
                 {resource.loading && resource.loaded ? <LoadingState label="正在更新销售明细" /> : null}
                 {analysisDimension === 'product' ? <FeedbackNotice tone="info" title="产品出库量口径">产品数量按货品组成拆解为实际出库量；产品与销售金额无法一一可靠归属，因此不展示产品金额。</FeedbackNotice> : null}
-                <DataTable columns={columnsForKind(currentAnalysisKind, granularity, canViewAmounts)} density="compact" emptyState={{ title: '暂无组合明细', description: '请调整日期、仓库、店铺、货品或分析组合。' }} loading={resource.loading} preferenceKey={`sales-volume.dimensions.${currentAnalysisKind}.${granularity}`} quickSearch rowKey="id" rows={detailRows} toolbar={{ densityToggle: true }} />
+                <DataTable columns={dimensionColumns} density="compact" emptyState={{ title: '暂无组合明细', description: '请调整日期、仓库、店铺、货品或分析组合。' }} filterValue={dimensionViewFilters} loading={resource.loading} manualFiltering="all" onFilterChange={applyDimensionViewFilters} preferenceKey={`sales-volume.dimensions.${currentAnalysisKind}.${granularity}`} rowKey="id" rows={detailRows} savedViews={{ builtInViews: dimensionBuiltInViews }} toolbar={{ densityToggle: true }} />
               </section>
             ) : (
               <section className="sales-volume__panel sales-volume__details">
@@ -1660,11 +1726,14 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
                 {lineIssueFilter ? <FeedbackNotice tone="info" title="金额异常清单">当前清单显示缺失金额，或同一订单与快递单下来源金额不一致的记录。</FeedbackNotice> : null}
                 {issueBatchTruncated ? <FeedbackNotice tone="info" title="待处理记录已分页加载">每页最多展示 100 条待处理记录；可使用页底分页查看后续记录，保存处理结果后会回到第一页。</FeedbackNotice> : null}
                 <DataTable
-                  columns={columnsForOutboundLines(canViewAmounts)}
+                  columns={lineColumns}
                   density="compact"
                   emptyState={{ title: lineIssueFilter ? '没有待处理金额记录' : '暂无逐行明细', description: lineIssueFilter ? '当前筛选范围内没有缺失金额或按包裹口径产生的金额不一致。' : '请调整日期、仓库、店铺或货品筛选。' }}
                   error={lineResource.error ? { message: lineResource.error } : null}
+                  filterValue={lineViewFilters}
                   loading={lineResource.loading}
+                  manualFiltering="all"
+                  onFilterChange={applyLineViewFilters}
                   onRowClick={selectDetailLine}
                   pagination={{ page: linePage, pageSize: lineResource.pageSize, total: lineResource.total, mode: 'paged' }}
                   preferenceKey="sales-volume.lines"
@@ -1672,9 +1741,10 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
                   rowActivationHasPopup="dialog"
                   rowKey="id"
                   rows={lineResource.rows}
+                  savedViews={{ builtInViews: lineBuiltInViews }}
                   toolbar={{ densityToggle: true, columnToggle: true, accessory: <form className="sales-volume__line-search" onSubmit={(event) => { event.preventDefault(); setLinePage(1); setLineSearch(lineSearchDraft.trim()); }}><label htmlFor="sales-volume-line-search">CK / 订单 / 子单 / 快递 / 货品编号</label><Input aria-label="搜索逐行明细" id="sales-volume-line-search" onChange={(event) => setLineSearchDraft(event.target.value)} placeholder="可输入一个或多个编号，空格分隔" value={lineSearchDraft} /><Button type="submit" variant="ghost">搜索</Button>{lineSearch ? <Button onClick={() => { setLineSearch(''); setLineSearchDraft(''); setLinePage(1); }} type="button" variant="ghost">清除</Button> : null}</form> }}
                 />
-                {lineResource.total > lineResource.pageSize ? <nav aria-label="逐行明细分页" className="sales-volume__pagination"><Button disabled={linePage <= 1} onClick={() => setLinePage((page) => Math.max(1, page - 1))} variant="ghost">上一页</Button><span>第 {linePage} / {Math.ceil(lineResource.total / lineResource.pageSize)} 页</span><Button disabled={linePage * lineResource.pageSize >= lineResource.total} onClick={() => setLinePage((page) => page + 1)} variant="ghost">下一页</Button></nav> : null}
+                {lineResource.total > lineResource.pageSize ? <nav aria-label="逐行明细分页" className="sales-volume__pagination" data-floating-action-avoidance><Button disabled={linePage <= 1} onClick={() => setLinePage((page) => Math.max(1, page - 1))} variant="ghost">上一页</Button><span>第 {linePage} / {Math.ceil(lineResource.total / lineResource.pageSize)} 页</span><Button disabled={linePage * lineResource.pageSize >= lineResource.total} onClick={() => setLinePage((page) => page + 1)} variant="ghost">下一页</Button></nav> : null}
               </section>
             )}
             </>}

@@ -11,7 +11,7 @@ export function ListPagePattern<T extends Record<string, unknown> = Record<strin
         main={
           <>
             {summary ? <PatternPanel>{summary}</PatternPanel> : null}
-            <div style={{ display: 'grid', gap: '16px' }}>
+            <div className="ds-page-pattern__stack">
               {filters ? <FilterBar {...filters} /> : null}
               <DataTable {...table} />
               {footer ?? null}

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head><meta charset="UTF-8" /><title>DataTable appearance regression</title></head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      import React from 'react';
+      import { createRoot } from 'react-dom/client';
+      import { DataTable } from '/src/design-system/index.ts';
+      import '/src/design-system/styles.css';
+
+      const columns = [
+        { key: 'brand', title: '品牌', width: 180 },
+        { key: 'name', title: '产品名称', frozen: 'left', sortable: true, width: 240 },
+        { key: 'category', title: '产品分类备注', width: 'auto' },
+        { key: 'description', title: '说明', width: 500 },
+        { key: 'status', title: '状态', frozen: 'right', width: 180 }
+      ];
+      const rows = ['红枣饮品', '姜黄饮品', '陈皮饮品'].map((name, index) => ({
+        id: String(index), brand: '本地验收品牌', name, category: '测试饮品',
+        description: '用于检查表格选中边框和冻结列', status: '启用'
+      }));
+
+      function Fixture() {
+        const [selectedKeys, setSelectedKeys] = React.useState(['1']);
+        return React.createElement('main', { style: { padding: 24 } },
+          React.createElement(DataTable, {
+            columns, rows, rowKey: 'id', density: 'standard', fit: 'content',
+            toolbar: { columnToggle: true },
+            selection: { selectedKeys, onChange: setSelectedKeys },
+            onRowClick: row => setSelectedKeys([row.id])
+          })
+        );
+      }
+      createRoot(document.getElementById('root')).render(React.createElement(Fixture));
+    </script>
+  </body>
+</html>

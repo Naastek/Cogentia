@@ -1,0 +1,46 @@
+.ds-page-pattern__panel {
+  display: grid;
+  gap: var(--layout-section-gap);
+}
+
+.ds-page-pattern__description {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-snug);
+}
+
+.ds-page-pattern__navigation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.ds-page-pattern__steps {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ds-page-pattern__step {
+  border-left: var(--space-1) solid var(--color-border-default);
+  padding-left: var(--space-3);
+}
+
+.ds-page-pattern__step--current {
+  border-left-color: var(--color-brand-primary);
+}
+
+.ds-page-pattern__step-title {
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-semibold);
+}
+
+.ds-page-pattern__step-description {
+  margin-top: var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-snug);
+}

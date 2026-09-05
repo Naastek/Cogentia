@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { DatePicker, MultiSelect, Select, type DateRangeValue } from '../../primitives';
+import { Button, DatePicker, Input, MultiSelect, Select, type DateRangeValue } from '../../primitives';
 import { displayStatus } from '../../tokens/status-map';
-import type { FilterBarProps } from './types';
+import type { FilterBarProps, FilterDef } from './types';
 import './FilterBar.css';
 
 function isDateRangeValue(value: unknown): value is DateRangeValue {
@@ -93,8 +93,61 @@ function hasSameValues(left: Record<string, unknown>, right: Record<string, unkn
   return keys.every((key) => Object.is(left[key], right[key]));
 }
 
+function FilterControl({
+  filter,
+  filters,
+  value,
+  onUpdate,
+  onSubmitDeferred,
+  deferredAction
+}: {
+  filter: FilterDef;
+  filters: FilterDef[];
+  value: Record<string, unknown>;
+  onUpdate: (key: string, next: unknown) => void;
+  onSubmitDeferred: () => void;
+  deferredAction?: FilterBarProps['deferredAction'];
+}) {
+  return (
+    <label className={`ds-filter-bar__field ds-field ds-filter-bar__field--${filter.width ?? 'grow'}`}>
+      <span>{filter.label}</span>
+      {filter.type === 'select' ? (
+        <Select ariaLabel={filter.label} onValueChange={(nextValue) => onUpdate(filter.key, nextValue)} options={selectFilterOptions(filter.options, isStatusFilter(filter.key, filters))} placeholder={filter.placeholder ?? '全部'} value={String(value[filter.key] ?? '')} />
+      ) : filter.type === 'multiSelect' ? (
+        <MultiSelect ariaLabel={filter.label} onValueChange={(nextValue) => onUpdate(filter.key, nextValue)} options={selectFilterOptions(filter.options, isStatusFilter(filter.key, filters))} placeholder="全部" value={selectedStringValues(value[filter.key])} />
+      ) : filter.type === 'boolean' ? (
+        <Select
+          ariaLabel={filter.label}
+          onValueChange={(nextValue) => onUpdate(filter.key, nextValue === '' ? '' : nextValue === 'true')}
+          options={[{ label: '是', value: 'true' }, { label: '否', value: 'false' }]}
+          placeholder="全部"
+          value={String(value[filter.key] ?? '')}
+        />
+      ) : filter.type === 'dateRange' ? (
+        <DatePicker ariaLabel={filter.label} mode="range" onValueChange={(nextValue) => onUpdate(filter.key, nextValue)} placeholder={filter.placeholder ?? '选择日期范围'} value={dateRangeValue(value[filter.key])} />
+      ) : filter.type === 'month' ? (
+        <DatePicker ariaLabel={filter.label} mode="month" onValueChange={(nextValue) => onUpdate(filter.key, nextValue)} placeholder={filter.placeholder ?? '选择月份'} value={String(value[filter.key] ?? '')} />
+      ) : (
+        <Input
+          onChange={(event) => onUpdate(filter.key, event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && deferredAction?.key === filter.key) {
+              event.preventDefault();
+              onSubmitDeferred();
+            }
+          }}
+          placeholder={filter.placeholder}
+          value={String(value[filter.key] ?? '')}
+        />
+      )}
+    </label>
+  );
+}
+
 export function FilterBar({
   actions,
+  advancedFilters = [],
+  advancedLabel = '高级筛选',
   className,
   deferredAction,
   deferredKeys = [],
@@ -120,6 +173,8 @@ export function FilterBar({
       .map((key) => [key, value[key]] as const),
     [summaryKeys, value]
   );
+  const activeAdvancedCount = advancedFilters.filter((filter) => hasFilterValue(value[filter.key])).length;
+  const allFilters = useMemo(() => [...filters, ...advancedFilters], [advancedFilters, filters]);
 
   useEffect(() => {
     if (mode === 'apply') {
@@ -163,85 +218,30 @@ export function FilterBar({
       {actions ? <div className="ds-filter-bar__header">{actions}</div> : null}
       <div className="ds-filter-bar__controls">
         {quickSearch ? (
-          <input className="ds-input" onChange={(event) => update('keyword', event.target.value)} placeholder="搜索" value={String(active.keyword ?? '')} />
+          <Input className="ds-filter-bar__quick-search" onChange={(event) => update('keyword', event.target.value)} placeholder="搜索" value={String(active.keyword ?? '')} />
         ) : null}
-        {filters.map((filter) => (
-          <label className="ds-field" key={filter.key}>
-            <span>{filter.label}</span>
-            {filter.type === 'select' ? (
-              <Select
-                ariaLabel={filter.label}
-                onValueChange={(nextValue) => update(filter.key, nextValue)}
-                options={selectFilterOptions(filter.options, isStatusFilter(filter.key, filters))}
-                placeholder={filter.placeholder ?? '全部'}
-                value={String(active[filter.key] ?? '')}
-              />
-            ) : filter.type === 'multiSelect' ? (
-              <MultiSelect ariaLabel={filter.label} onValueChange={(nextValue) => update(filter.key, nextValue)} options={selectFilterOptions(filter.options, isStatusFilter(filter.key, filters))} placeholder="全部" value={selectedStringValues(active[filter.key])} />
-            ) : filter.type === 'boolean' ? (
-              <Select
-                ariaLabel={filter.label}
-                onValueChange={(nextValue) => update(filter.key, nextValue === '' ? '' : nextValue === 'true')}
-                options={[
-                  { label: '是', value: 'true' },
-                  { label: '否', value: 'false' }
-                ]}
-                placeholder="全部"
-                value={String(active[filter.key] ?? '')}
-              />
-            ) : filter.type === 'dateRange' ? (
-              <DatePicker
-                ariaLabel={filter.label}
-                mode="range"
-                onValueChange={(nextValue) => update(filter.key, nextValue)}
-                placeholder={filter.placeholder ?? '选择日期范围'}
-                value={dateRangeValue(active[filter.key])}
-              />
-            ) : filter.type === 'month' ? (
-              <DatePicker
-                ariaLabel={filter.label}
-                mode="month"
-                onValueChange={(nextValue) => update(filter.key, nextValue)}
-                placeholder={filter.placeholder ?? '选择月份'}
-                value={String(active[filter.key] ?? '')}
-              />
-            ) : (
-              <input
-                className="ds-input"
-                onChange={(event) => update(filter.key, event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' && deferredAction?.key === filter.key) {
-                    event.preventDefault();
-                    submitDeferred();
-                  }
-                }}
-                placeholder={filter.placeholder}
-                value={String(active[filter.key] ?? '')}
-              />
-            )}
-          </label>
-        ))}
-        {mode === 'apply' ? (
-          <button className="ds-button ds-button--primary" onClick={() => onChange(draft)} type="button">
-            应用
-          </button>
-        ) : null}
-        {deferredAction ? (
-          <button className="ds-button ds-button--primary" onClick={submitDeferred} type="button">
-            {deferredAction.label}
-          </button>
-        ) : null}
-        <button className="ds-button" onClick={reset} type="button">
-          重置
-        </button>
+        {filters.map((filter) => <FilterControl deferredAction={deferredAction} filter={filter} filters={allFilters} key={filter.key} onSubmitDeferred={submitDeferred} onUpdate={update} value={active} />)}
+        <div className="ds-filter-bar__actions">
+          {mode === 'apply' ? <Button onClick={() => onChange(draft)} variant="primary">应用</Button> : null}
+          {deferredAction ? <Button onClick={submitDeferred} variant="primary">{deferredAction.label}</Button> : null}
+          <Button onClick={reset}>重置</Button>
+        </div>
         {savedViews.length > 0 ? <span className="ds-value ds-value--muted">{savedViews.length} 个保存视图</span> : null}
       </div>
+      {advancedFilters.length > 0 ? (
+        <details className="ds-filter-bar__advanced">
+          <summary>{advancedLabel}{activeAdvancedCount > 0 ? `（已生效 ${activeAdvancedCount} 项）` : ''}</summary>
+          <div className="ds-filter-bar__advanced-controls">
+            {advancedFilters.map((filter) => <FilterControl deferredAction={deferredAction} filter={filter} filters={allFilters} key={filter.key} onSubmitDeferred={submitDeferred} onUpdate={update} value={active} />)}
+          </div>
+        </details>
+      ) : null}
       {chips.length > 0 ? (
         <div className="ds-filter-bar__chips">
           {chips.map(([key, item]) => (
             <span className="ds-chip" key={key}>
-              {labelFor(key, filters)}: {printable(item, isStatusFilter(key, filters), filters.find((filter) => filter.key === key)?.options)}
-              {onSummaryKeyRemove ? <button aria-label={`清除${labelFor(key, filters)}筛选`} className="ds-filter-bar__chip-remove" onClick={() => onSummaryKeyRemove(key)} type="button">×</button> : null}
+              {labelFor(key, allFilters)}: {printable(item, isStatusFilter(key, allFilters), allFilters.find((filter) => filter.key === key)?.options)}
+              {onSummaryKeyRemove ? <Button aria-label={`清除${labelFor(key, allFilters)}筛选`} className="ds-filter-bar__chip-remove" onClick={() => onSummaryKeyRemove(key)} variant="ghost">×</Button> : null}
             </span>
           ))}
         </div>

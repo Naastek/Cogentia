@@ -39,6 +39,14 @@ function navigate(href: string) {
   window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href } }));
 }
 
+function parentSalesVolumeHref() {
+  const fallback = '/sales/volume';
+  const returnPath = window.history.state?.__cogentiaReturnPath;
+  if (typeof returnPath !== 'string') return fallback;
+  const parent = new URL(returnPath, window.location.origin);
+  return parent.pathname.endsWith(fallback) ? `${parent.pathname}${parent.search}${parent.hash}` : fallback;
+}
+
 function text(value: unknown) {
   return typeof value === 'string' ? value : '';
 }
@@ -243,7 +251,7 @@ export function OutboundMappingsPage({ route }: { route?: RouteDefinition }) {
       <PageHeader
         description="查看已导入货品编号当前匹配到哪个货品，并维护后续导入使用的匹配规则。"
         secondaryActions={[
-          { key: 'back', label: '返回销售数据', icon: <ArrowLeft aria-hidden size={16} />, onClick: () => navigate('/sales/volume') },
+          { key: 'back', label: '返回销售数据', icon: <ArrowLeft aria-hidden size={16} />, onClick: () => navigate(parentSalesVolumeHref()) },
           { key: 'refresh', label: '刷新', icon: <RefreshCw aria-hidden size={16} />, onClick: () => setReloadToken((value) => value + 1) }
         ]}
         title={route?.title ?? '货品匹配管理'}

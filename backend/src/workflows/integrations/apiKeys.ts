@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { StagingDatabase } from '../../db/connection.js';
+import { EXTERNAL_MCP_PATH, MCP_AUDIT_METHODS, MCP_DISCOVERY_TOOL, MCP_TOOL_NAMES } from './mcpContract.js';
 import {
   CONTENT_ANALYSIS_MAPPING_VERSION,
   contentAnalysisOriginPlatformForReportType,
@@ -294,6 +295,8 @@ export type IntegrationApiAccessLogPageInput = {
 };
 
 export type IntegrationApiAccessQuery = Partial<{
+  mcpMethod: typeof MCP_AUDIT_METHODS[number];
+  mcpTool: typeof MCP_TOOL_NAMES[number];
   dateFrom: string;
   dateTo: string;
   granularity: 'day' | 'month';
@@ -428,6 +431,10 @@ export function sanitizeIntegrationApiAccessQuery(value: unknown): IntegrationAp
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   const input = value as Record<string, unknown>;
   const output: IntegrationApiAccessQuery = {};
+  const mcpMethod = safeEnum(input.mcpMethod, MCP_AUDIT_METHODS);
+  const mcpTool = safeEnum(input.mcpTool, MCP_TOOL_NAMES);
+  if (mcpMethod) output.mcpMethod = mcpMethod;
+  if (mcpTool) output.mcpTool = mcpTool;
   const dateFrom = safeDate(input.dateFrom);
   const dateTo = safeDate(input.dateTo);
   const granularity = safeEnum(input.granularity, ['day', 'month'] as const);
@@ -586,7 +593,11 @@ export async function listIntegrationApiKeys(db: StagingDatabase, purposes?: Int
       FROM integration_api_access_logs
       WHERE api_key_id = integration_api_keys.id
         AND status_code BETWEEN 200 AND 399
-        AND path = '${EXTERNAL_API_DISCOVERY_PATH}'
+        AND (path = '${EXTERNAL_API_DISCOVERY_PATH}' OR (
+          path = '${EXTERNAL_MCP_PATH}'
+          AND (CASE WHEN request_query_json IS JSON OBJECT THEN request_query_json::jsonb ELSE '{}'::jsonb END) ->> 'mcpMethod' = 'tools/call'
+          AND (CASE WHEN request_query_json IS JSON OBJECT THEN request_query_json::jsonb ELSE '{}'::jsonb END) ->> 'mcpTool' = '${MCP_DISCOVERY_TOOL}'
+        ))
       ORDER BY sequence_no DESC
       LIMIT 1
     ) AS capability_summary ON TRUE
@@ -595,7 +606,11 @@ export async function listIntegrationApiKeys(db: StagingDatabase, purposes?: Int
       FROM integration_api_access_logs
       WHERE api_key_id = integration_api_keys.id
         AND status_code BETWEEN 200 AND 399
-        AND path <> '${EXTERNAL_API_DISCOVERY_PATH}'
+        AND (path NOT IN ('${EXTERNAL_API_DISCOVERY_PATH}', '${EXTERNAL_MCP_PATH}') OR (
+          path = '${EXTERNAL_MCP_PATH}'
+          AND (CASE WHEN request_query_json IS JSON OBJECT THEN request_query_json::jsonb ELSE '{}'::jsonb END) ->> 'mcpMethod' = 'tools/call'
+          AND (CASE WHEN request_query_json IS JSON OBJECT THEN request_query_json::jsonb ELSE '{}'::jsonb END) ->> 'mcpTool' IN (${MCP_TOOL_NAMES.filter((name) => name !== MCP_DISCOVERY_TOOL).map((name) => `'${name}'`).join(', ')})
+        ))
       ORDER BY sequence_no DESC
       LIMIT 1
     ) AS business_summary ON TRUE

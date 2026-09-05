@@ -8,6 +8,7 @@ import {
   DataTable,
   DatePicker,
   Input,
+  MoneyText,
   Modal,
   OperationNotification,
   Select,
@@ -122,10 +123,20 @@ export function FactoryInventoryPanel({ products }: { products: ProductListRecor
 
   const summary = useMemo(() => ({
     productCount: new Set(rows.map((row) => String(row.productId ?? '')).filter(Boolean)).size,
+    batchCount: rows.length,
     quantity: rows.reduce((sum, row) => sum + Number(row.quantity ?? row.pieceQuantity ?? 0), 0),
-    costValue: rows.reduce((sum, row) => sum + Number(row.costValue ?? row.remainingValue ?? 0), 0),
-    salesValue: rows.reduce((sum, row) => sum + Number(row.salesPriceValue ?? 0), 0)
+    costValue: rows.reduce((sum, row) => sum + (typeof (row.costValue ?? row.remainingValue) === 'number' ? Number(row.costValue ?? row.remainingValue) : 0), 0),
+    unknownCostValueRows: rows.filter((row) => typeof (row.costValue ?? row.remainingValue) !== 'number').length,
+    salesValue: rows.reduce((sum, row) => sum + (typeof row.salesPriceValue === 'number' ? row.salesPriceValue : 0), 0),
+    unknownSalesValueRows: rows.filter((row) => typeof row.salesPriceValue !== 'number').length
   }), [rows]);
+  const stockContext = !selectedFactory
+    ? '选择工厂仓库后查看指定日期的库存快照。'
+    : rows.length > 0
+      ? `${cutoffDate} 快照 · ${summary.batchCount} 个批次；成本与销售价均按当前有效产品版本计算。`
+      : selectedFactory.latestInventoryDate
+        ? `所选日期暂无快照；最近库存快照为 ${selectedFactory.latestInventoryDate}。`
+        : '该工厂尚无库存快照。';
 
   const factoryColumns: Column<FactoryRecord>[] = [
     { key: 'name', sortable: true, title: '工厂仓库名称' },
@@ -278,7 +289,7 @@ export function FactoryInventoryPanel({ products }: { products: ProductListRecor
         <div className="factory-inventory__section-head">
           <div>
             <h2 id="factory-stock-title">工厂仓库库存与货值</h2>
-            <p>同一截止日期下，成本货值与销售价货值使用产品中心当前有效版本计算。</p>
+            <p>{stockContext}</p>
           </div>
           <div className="factory-inventory__toolbar">
             <Select ariaLabel="工厂仓库" onValueChange={setSelectedFactoryId} options={factoryOptions} placeholder="选择工厂仓库" value={selectedFactoryId} />
@@ -288,8 +299,8 @@ export function FactoryInventoryPanel({ products }: { products: ProductListRecor
         <div className="factory-inventory__summary">
           <div><span>物料数</span><strong>{summary.productCount}</strong></div>
           <div><span>库存数量</span><strong>{summary.quantity}</strong></div>
-          <div><span>成本货值</span><strong>{canViewCost ? `¥${summary.costValue.toFixed(2)}` : '无权限'}</strong></div>
-          <div><span>销售价货值</span><strong>{canViewPrice ? `¥${summary.salesValue.toFixed(2)}` : '无权限'}</strong></div>
+          <div><span>成本货值</span><strong>{canViewCost ? <MoneyText value={summary.costValue} /> : '无权限'}</strong>{canViewCost && summary.unknownCostValueRows > 0 ? <small>{summary.unknownCostValueRows} 个批次无法估值</small> : null}</div>
+          <div><span>销售价货值</span><strong>{canViewPrice ? <MoneyText value={summary.salesValue} /> : '无权限'}</strong>{canViewPrice && summary.unknownSalesValueRows > 0 ? <small>{summary.unknownSalesValueRows} 个批次无法估值</small> : null}</div>
         </div>
         <DataTable columns={inventoryColumns} density="compact" emptyState={{ title: selectedFactory ? '暂无工厂仓库库存' : '请选择工厂仓库', description: selectedFactory ? '所选日期还没有库存快照，可在下方直接导入。' : '选择工厂仓库后查看库存与货值。' }} loading={loading} onSortChange={setInventorySort} preferenceKey="inventory.factory-snapshots" quickSearch rowKey="factoryRowKey" rows={rows} sort={inventorySort} toolbar={{ columnToggle: true, densityToggle: true }} />
       </section>

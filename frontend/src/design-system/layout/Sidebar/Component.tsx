@@ -1,5 +1,6 @@
-import { ArrowLeftRight, Boxes, ChevronRight, Laptop, LockKeyhole, LogOut, Moon, SidebarClose, SidebarOpen, Sun, X } from 'lucide-react';
+import { ArrowLeftRight, Boxes, ChevronRight, Laptop, LockKeyhole, LogOut, Moon, SidebarClose, SidebarOpen, Star, Sun, X } from 'lucide-react';
 import {
+  Fragment,
   type CSSProperties,
   type FocusEvent,
   type KeyboardEvent,
@@ -12,6 +13,8 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { displayRoleLabel } from '@lib/displayRoleLabel';
+import { loadNavigationPreferences, rememberNavigationPage, saveNavigationPreferences } from '@lib/navigationPreferences';
+import { Button } from '../../primitives/Button';
 import {
   applyUiPreferences,
   loadUiPreferences,
@@ -134,6 +137,21 @@ export function Sidebar({
   const sidebarStyle = width ? ({ '--sidebar-width': `${width}px` } as CSSProperties) : undefined;
   const [navScrolling, setNavScrolling] = useState(false);
   const preferenceUserId = user.id ?? 'anonymous';
+  const activeNavigationId = `${activeCenter}:${activePage ?? ''}`;
+  const accessiblePages = visible.flatMap((center) => releasedPages(center).filter((page) => pageAccess(center, page).allowed).map((page) => ({ ...page, navigationId: `${center.id}:${page.id}` })));
+  const activeNavigationAllowed = Boolean(user.id && accessiblePages.some((page) => page.navigationId === activeNavigationId));
+  const [navigationState, setNavigationState] = useState(() => ({ userId: preferenceUserId, value: loadNavigationPreferences(preferenceUserId) }));
+  const navigationPreferences = navigationState.userId === preferenceUserId ? navigationState.value : { recent: [], pinned: [] };
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  useEffect(() => {
+    setNavigationState({ userId: preferenceUserId, value: activeNavigationAllowed ? rememberNavigationPage(preferenceUserId, activeNavigationId) : loadNavigationPreferences(preferenceUserId) });
+  }, [preferenceUserId, activeNavigationId, activeNavigationAllowed]);
+  const activePinned = navigationPreferences.pinned.includes(activeNavigationId);
+  const shortcutIds = [...new Set([...navigationPreferences.pinned, ...navigationPreferences.recent.filter((id) => id !== activeNavigationId)])].slice(0, 6);
+  const shortcutPages = shortcutIds.flatMap((id) => {
+    const page = accessiblePages.find((candidate) => candidate.navigationId === id);
+    return page ? [page] : [];
+  });
   const [themePreference, setThemePreference] = useState<UiThemePreference>(() => loadUiPreferences(preferenceUserId).theme);
   const [activeTooltip, setActiveTooltip] = useState<{ id: string; style: CSSProperties; text: string } | null>(null);
   const sidebarRef = useRef<HTMLElement | null>(null);
@@ -578,7 +596,9 @@ export function Sidebar({
               inert={state === 'closing' ? true : undefined}
             >
               <div className="ds-nav__pages" id={pagesId}>
-                {pageStates.map(({ access, page }) => (
+                {pageStates.map(({ access, page }, index) => (
+                  <Fragment key={page.id}>
+                  {page.groupLabel && page.groupLabel !== pageStates[index - 1]?.page.groupLabel ? <span className="ds-nav__page-group-label">{page.groupLabel}</span> : null}
                   <a
                     aria-current={page.id === activePage ? 'page' : undefined}
                     aria-description={access.message}
@@ -592,6 +612,7 @@ export function Sidebar({
                     <span>{page.label}</span>
                     {!access.allowed ? <LockKeyhole aria-hidden className="ds-nav__page-lock" /> : null}
                   </a>
+                  </Fragment>
                 ))}
               </div>
             </div>
@@ -625,6 +646,21 @@ export function Sidebar({
           </button>
         </div>
         <nav aria-label="主导航" className={navScrolling ? 'ds-nav ds-scrollarea ds-nav--scrolling' : 'ds-nav ds-scrollarea'} onScroll={handleNavScroll}>
+          {!collapsed && user.id ? <div className="ds-nav__shortcuts">
+            <div className="ds-nav__shortcut-actions">
+              <Button aria-expanded={shortcutsOpen} aria-controls={`navigation-shortcuts-${variant}`} onClick={() => setShortcutsOpen((open) => !open)} variant="ghost">常用与最近</Button>
+              {activeNavigationAllowed ? <Button aria-label={activePinned ? '取消常用页面' : '加入常用页面'} aria-pressed={activePinned} leadingIcon={<Star size={16} fill={activePinned ? 'currentColor' : 'none'} />} onClick={() => {
+                const current = loadNavigationPreferences(preferenceUserId);
+                const pinned = current.pinned.includes(activeNavigationId) ? current.pinned.filter((id) => id !== activeNavigationId) : [activeNavigationId, ...current.pinned];
+                setNavigationState({ userId: preferenceUserId, value: saveNavigationPreferences(preferenceUserId, { ...current, pinned }) });
+              }} variant="ghost" /> : null}
+            </div>
+            {shortcutsOpen ? <div className="ds-nav__pages" id={`navigation-shortcuts-${variant}`}>
+              {shortcutPages.length ? shortcutPages.map((page) => <a className="ds-nav__page" key={page.navigationId} href={page.href} onClick={(event) => handleRouteClick(event, page.href)}>
+                <span>{page.label}</span>{navigationPreferences.pinned.includes(page.navigationId) ? <Star aria-hidden size={12} /> : null}
+              </a>) : <span className="ds-nav__shortcut-empty">访问页面后显示最近记录</span>}
+            </div> : null}
+          </div> : null}
           <div className="ds-nav__primary">{renderPrimaryNavigation()}</div>
           {deferredCenters.length > 0 ? <div className="ds-nav__deferred">{deferredCenters.map(renderCenter)}</div> : null}
         </nav>

@@ -20,6 +20,7 @@ describe('SalesExceptionPage', () => {
   afterEach(() => {
     globalThis.fetch = originalFetch;
     setRuntimePermissions([]);
+    window.history.replaceState({}, '', '/');
   });
 
   it('renders summary, server filters, warning/blocking rows, detail links, and refreshes after recalculation', async () => {
@@ -85,5 +86,25 @@ describe('SalesExceptionPage', () => {
     await waitFor(() => expect(screen.queryByText('ORDER-1')).not.toBeInTheDocument());
     expect(calls.filter((call) => call.includes('/sales-exceptions?')).length).toBeGreaterThan(1);
     expect(screen.queryByRole('button', { name: /标记已解决/ })).not.toBeInTheDocument();
+  });
+
+  it('uses validated workspace month and exact state links as the initial server filters', async () => {
+    window.history.replaceState({}, '', '/sales/exceptions?month=2026-07&state=price_missing&extra=keep');
+    const calls: string[] = [];
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.endsWith('/sales-exceptions/filter-options')) {
+        return new Response(JSON.stringify({ data: { states: [], platforms: [], shops: [], salesUnits: [], warehouses: [] } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({ data: [], meta: { total: 0, page: 1, pageSize: 20 }, summary: { total: 0, blocking: 0, warning: 0 } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }) as typeof fetch;
+
+    render(<SalesExceptionPage />);
+
+    await waitFor(() => expect(calls.some((call) => call.includes('/sales-exceptions?state=price_missing&month=2026-07'))).toBe(true));
+    expect(window.location.search).toBe('?extra=keep&state=price_missing&month=2026-07');
+    fireEvent.click(screen.getByRole('button', { name: '清空筛选' }));
+    await waitFor(() => expect(window.location.search).toBe('?extra=keep'));
   });
 });

@@ -2,7 +2,9 @@ import { Button, StatusBadge } from '../../primitives';
 import { InfoTooltip } from '../../components/InfoTooltip';
 import { getOperationButtonKind, OperationButton } from '../../components/OperationButton';
 import { Tabs } from '../../components/Tabs';
+import { useAppNavigationAdapter } from '../AppShell/AppNavigation';
 import type { HeaderAction, PageHeaderProps } from './types';
+import './PageHeader.css';
 
 function ActionButton({ action }: { action: HeaderAction }) {
   const kind = getOperationButtonKind(action.label);
@@ -10,6 +12,7 @@ function ActionButton({ action }: { action: HeaderAction }) {
     return (
       <OperationButton
         ariaLabel={action.label}
+        label={action.label}
         disabled={action.disabled}
         disabledReason={action.disabledReason}
         kind={kind}
@@ -36,6 +39,7 @@ function ActionButton({ action }: { action: HeaderAction }) {
 }
 
 export function PageHeader({
+  breadcrumbs,
   title,
   code,
   subtitle,
@@ -47,8 +51,28 @@ export function PageHeader({
   tabs,
   meta
 }: PageHeaderProps) {
+  const navigationAdapter = useAppNavigationAdapter();
+  const resolvedBreadcrumbs = breadcrumbs ?? navigationAdapter.breadcrumbs?.() ?? [];
+
   return (
     <section className="ds-page-header">
+      {resolvedBreadcrumbs.length > 0 ? (
+        <nav aria-label="面包屑">
+          <ol className="ds-page-header__crumbs">
+            {resolvedBreadcrumbs.map((crumb, index) => {
+              const current = index === resolvedBreadcrumbs.length - 1;
+              return (
+                <li key={`${crumb.label}-${index}`}>
+                  {index > 0 ? <span aria-hidden="true" className="ds-page-header__crumb-separator">/</span> : null}
+                  {crumb.href && !current ? <a href={navigationAdapter.resolveHref(crumb.href)} onClick={(event) => {
+                    if (navigationAdapter.navigate && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); navigationAdapter.navigate(crumb.href!); }
+                  }}>{crumb.label}</a> : <span aria-current={current ? 'page' : undefined}>{crumb.label}</span>}
+                </li>
+              );
+            })}
+          </ol>
+        </nav>
+      ) : null}
       <div className="ds-page-header__main">
         <div>
           <div className="ds-page-header__title">

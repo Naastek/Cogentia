@@ -1132,8 +1132,17 @@ describe('admin interaction shell', () => {
 
     render(<UserListPage route={route} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: '新增用户' }));
-    const dialog = screen.getByRole('dialog');
+    const createUserButton = await waitFor(() => {
+      const button = screen.getByRole('button', { name: '新增用户' });
+      expect(button).toBeEnabled();
+      return button;
+    });
+    fireEvent.click(createUserButton);
+    const dialog = await waitFor(() => {
+      const drawer = screen.getByRole('dialog', { name: '新增用户' });
+      expect(drawer).toBeVisible();
+      return drawer;
+    });
     fireEvent.change(within(dialog).getByLabelText('登录账号'), { target: { value: 'manual-copy-user' } });
     const generatedPassword = within(dialog).getByText(/^\d{16}$/).textContent ?? '';
     fireEvent.click(within(dialog).getByRole('button', { name: '新增并复制' }));
@@ -1510,7 +1519,6 @@ describe('admin interaction shell', () => {
 
     const roleList = screen.getByRole('navigation', { name: '选择角色' });
     const roleAChoice = await within(roleList).findByRole('button', { name: '同名角色 · RA' });
-    const roleBChoice = within(roleList).getByRole('button', { name: '同名角色 · RB' });
     fireEvent.click(roleAChoice);
     fireEvent.click(await screen.findByRole('button', { name: '打开 同名角色 操作选单' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: '查看角色' }));
@@ -1527,8 +1535,14 @@ describe('admin interaction shell', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: '保存角色' }));
 
     await within(roleList).findByRole('button', { name: '角色甲已改名' });
-    fireEvent.click(roleBChoice);
-    fireEvent.click(await screen.findByRole('button', { name: '打开 同名角色 操作选单' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '编辑角色' })).not.toBeInTheDocument());
+    const refreshedRoleBChoice = within(roleList).getByRole('button', { name: '同名角色' });
+    fireEvent.click(refreshedRoleBChoice);
+    await waitFor(() => expect(refreshedRoleBChoice).toHaveAttribute('aria-pressed', 'true'));
+    await screen.findByText('所有修改已保存');
+    const roleBActionTrigger = await screen.findByRole('button', { name: '打开 同名角色 操作选单' });
+    expect(roleBActionTrigger).toBeEnabled();
+    fireEvent.click(roleBActionTrigger);
     fireEvent.click(await screen.findByRole('menuitem', { name: '查看角色' }));
     dialog = await screen.findByRole('dialog', { name: '角色详情' });
     expect(within(dialog).getByText('角色乙用户')).toBeInTheDocument();

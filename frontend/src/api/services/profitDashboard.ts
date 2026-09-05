@@ -75,6 +75,17 @@ export interface ExpenseLedgerRow extends Record<string, unknown> {
 }
 
 export interface ProfitDashboardResource {
+  context?: ProfitMetricContext;
+  coverage?: {
+    quoteCount: number;
+    expenseCount: number;
+    attributionCount: number;
+    unscopedCount: number;
+    missingCostQuotes: number;
+    missingExpressQuotes: number;
+    refundCoverage: 'not_integrated';
+    feeCoverage: 'recorded_only';
+  };
   monthClose: {
     month: string;
     status: string;
@@ -87,6 +98,44 @@ export interface ProfitDashboardResource {
   influencers: InfluencerProfitRow[];
   salesUnits: SalesUnitProfitRow[];
   expenseLedger: ExpenseLedgerRow[];
+}
+
+export interface ProfitMetricContext {
+  scopeKey: string;
+  selectedMonth: string | null;
+  months: string[];
+  dateBasis: 'settlementMonth';
+  source: 'active_quotes_and_recorded_expenses';
+  calculation: 'trial';
+  completeness: 'incomplete' | 'no_data';
+  generatedAt: string;
+  missingInputs: string[];
+  monthClose: Array<{ month: string; state: 'locked' | 'unlocked' | 'no_close_record' | 'unavailable_by_permission' }>;
+}
+
+export async function getProfitDashboardResource(month?: string): Promise<ApiResponse<ProfitDashboardResource>> {
+  const response = await apiGet<Omit<ProfitDashboardResource, 'waterfall' | 'monthClose'>>(
+    `/profit-dashboard/resource${month ? `?month=${encodeURIComponent(month)}` : ''}`,
+    { dedupeInFlight: true }
+  );
+  const summary = normalizeProfitSummary(response.data.summary);
+  const states = response.data.context?.monthClose ?? [];
+  const onlyMonth = states.length === 1 ? states[0] : undefined;
+  const labels = { locked: '已锁账', unlocked: '未锁账', no_close_record: '尚无月结记录', unavailable_by_permission: '月结状态不可查看' };
+  return {
+    ...response,
+    data: {
+      ...response.data,
+      summary,
+      waterfall: profitWaterfallFromSummary(summary),
+      monthClose: onlyMonth ? {
+        month: onlyMonth.month,
+        status: labels[onlyMonth.state],
+        locked: onlyMonth.state === 'locked',
+        reason: `${onlyMonth.month} · ${labels[onlyMonth.state]}`
+      } : null
+    }
+  };
 }
 
 export const emptyProfitSummary: ProfitSummary = {
@@ -133,9 +182,9 @@ export function profitWaterfallFromSummary(summary: ProfitSummary): WaterfallSte
   }
   const [salesAmount, refunds, netSales, productGrossProfit, fulfillmentProfit, channelContributionProfit] = requiredValues;
   return [
-    { key: 'salesAmount', label: '销售总额', type: 'total', value: salesAmount },
+    { key: 'salesAmount', label: '报价试算收入', type: 'total', value: salesAmount },
     { key: 'refunds', label: '退款', type: 'decrease', value: -Math.abs(refunds) },
-    { key: 'netSales', label: '净销售额', type: 'subtotal', value: netSales },
+    { key: 'netSales', label: '报价试算净收入', type: 'subtotal', value: netSales },
     { key: 'productCost', label: '产品成本', type: 'decrease', value: productGrossProfit - netSales },
     { key: 'productGrossProfit', label: '产品毛利', type: 'subtotal', value: productGrossProfit },
     { key: 'fulfillmentCost', label: '履约成本', type: 'decrease', value: fulfillmentProfit - productGrossProfit },
@@ -146,7 +195,7 @@ export function profitWaterfallFromSummary(summary: ProfitSummary): WaterfallSte
       type: 'decrease',
       value: channelContributionProfit - fulfillmentProfit
     },
-    { key: 'channelContributionProfit', label: '店铺贡献利润', type: 'subtotal', value: channelContributionProfit }
+    { key: 'channelContributionProfit', label: '平台贡献利润', type: 'subtotal', value: channelContributionProfit }
   ];
 }
 

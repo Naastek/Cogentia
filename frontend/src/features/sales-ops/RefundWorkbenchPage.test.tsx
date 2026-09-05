@@ -75,7 +75,7 @@ describe('RefundWorkbenchPage', () => {
 
     const drawer = await openOrderDetail();
     expect(within(drawer).getByText('SKU-A')).toBeInTheDocument();
-    expect(within(drawer).getByText('剩余可退 ¥158.70')).toBeInTheDocument();
+    expect(drawer).toHaveTextContent('剩余可退 ¥158.70');
     expect(within(drawer).getAllByRole('checkbox')).toHaveLength(2);
   });
 
@@ -156,9 +156,9 @@ describe('RefundWorkbenchPage', () => {
     render(<RefundWorkbenchPage futureWriteApis />);
     const drawer = await openOrderDetail();
     const skuALine = within(drawer).getByText('SKU-A').closest('article')!;
-    expect(within(skuALine).getByText('原销售 ¥118.80')).toBeInTheDocument();
-    expect(within(skuALine).getByText('已确认 ¥0.00')).toBeInTheDocument();
-    expect(within(skuALine).getByText('剩余可退 ¥118.80')).toBeInTheDocument();
+    expect(skuALine).toHaveTextContent('原销售 ¥118.80');
+    expect(skuALine).toHaveTextContent('已确认 ¥0.00');
+    expect(skuALine).toHaveTextContent('剩余可退 ¥118.80');
 
     fireEvent.click(within(drawer).getByRole('button', { name: '确认退款' }));
     expect(requests.some((request) => request.url.endsWith('/confirm'))).toBe(false);

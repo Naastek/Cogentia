@@ -12,6 +12,8 @@
     "fixture:sales-monthly-stats:local": "tsx scripts/seed-local-sales-monthly-stats-fixture.ts",
     "fixture:content-object-classification:local": "tsx scripts/seed-local-content-object-classification-fixture.ts",
     "fixture:external-content-api:local": "tsx scripts/seed-local-external-content-api-fixture.ts",
+    "fixture:mcp:local": "tsx scripts/seed-local-mcp-fixture.ts",
+    "fixture:ui-rollout:local": "tsx scripts/seed-local-ui-rollout-fixture.ts",
     "db:backup": "bash ../scripts/backup-postgres.sh",
     "maintenance:apply-mvp-role-profiles": "node scripts/apply-mvp-role-profiles.mjs",
     "maintenance:grant-reconciliation-roles": "node scripts/grant-reconciliation-roles.mjs",
@@ -32,6 +34,7 @@
     "fixture:reconciliation:local": "tsx scripts/seed-local-reconciliation-fixture.ts"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "1.30.0",
     "cn-division": "^2026.0.0",
     "cors": "^2.8.5",
     "express": "^4.19.2",
@@ -39,7 +42,8 @@
     "fflate": "^0.8.3",
     "pg": "^8.22.0",
     "pino": "^10.3.1",
-    "write-excel-file": "^4.1.1"
+    "write-excel-file": "^4.1.1",
+    "zod": "4.5.4"
   },
   "overrides": {
     "esbuild": "^0.28.1",

@@ -1,0 +1,32 @@
+.ds-page-header__crumbs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ds-page-header__crumbs li {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--space-2);
+}
+
+.ds-page-header__crumbs a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.ds-page-header__crumbs a:hover {
+  color: var(--color-brand-primary);
+  text-decoration: underline;
+}
+
+.ds-page-header__crumbs a:focus-visible {
+  border-radius: var(--radius-xs);
+  box-shadow: var(--shadow-focus);
+  outline: none;
+}
+
+.ds-page-header__crumb-separator {
+  color: var(--color-text-tertiary);
+}

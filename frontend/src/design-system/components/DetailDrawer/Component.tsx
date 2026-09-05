@@ -41,7 +41,7 @@ export function DetailDrawer({
   function renderFooterAction(action: NonNullable<DetailDrawerProps['footerActions']>[number]) {
     const kind = getOperationButtonKind(action.label);
     if (kind && !action.loading) {
-      return <OperationButton ariaLabel={action.label} disabled={action.disabled} kind={kind} key={action.key} onClick={action.onClick} variant={action.variant} />;
+      return <OperationButton ariaLabel={action.label} label={action.label} disabled={action.disabled} kind={kind} key={action.key} onClick={action.onClick} variant={action.variant} />;
     }
     return (
       <Button
