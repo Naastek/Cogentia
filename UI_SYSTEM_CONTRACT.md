@@ -298,16 +298,17 @@ Alignment is owned by the shared component:
   values must never be reconstructed for tooltips. Keyboard users can inspect date, series and value
   through a focusable chart and a transient in-plot detail; arrow keys move date/series, Home/End
   move to date endpoints and Escape/blur dismiss. Never restore a persistent duplicate data panel.
-- Chart categorical palettes use clear blue, cyan, teal and violet anchors with balanced secondary
-  colours; avoid muddy ochre/olive/brown combinations. Keep stable series-to-colour assignments and
-  pair colour with names and values. Light/dark palettes remain defined in Design System tokens.
+- Chart categorical palettes use clear blue, cyan, teal, orange and neutral anchors with balanced secondary
+  colours; avoid muddy ochre/olive/brown combinations and purple/pink-heavy palettes. Keep stable series-to-colour assignments and
+  pair colour with line styles, point symbols, names and values. Light/dark palettes remain defined in Design System tokens.
 - Chart bars use solid fills with no outline in normal, emphasis or selection states. Distinguish
   active series by colour emphasis and dimming other series, never by adding a contrasting stroke.
   Stacked joins stay square; exposed ends use at most the compact inner radius.
 - Sales overview uses `SummaryPanel` above the shared filters, with the trend immediately below
   the filters. The tinted primary column highlights the period amount (quantity when amount access
   is unavailable), then compact supporting metrics. The right column groups contribution rows,
-  followed by a muted data-quality, cutoff and update band. Values appear once within the summary.
+  followed by a muted data-quality and update band. Show the data cutoff once beside a compact
+  calendar-day count; do not repeat it in the metadata band. Values appear once within the summary.
 - Read-only information panels that combine a primary identity or total with supporting facts use
   the same `SummaryPanel` hierarchy: primary information on the left, labelled `SummaryRow` details
   on the right, and `SummaryFact` provenance below. Goods summaries/details, product profiles and
@@ -317,6 +318,10 @@ Alignment is owned by the shared component:
   Use token-based tint, typography and light separators, without outlined or nested decorative cards.
   Missing data, valuation gaps, access limits and actionable warnings stay explicit. Navigation KPIs,
   tables and editing forms retain their own patterns; do not force them into a read-only summary.
+- Explanatory definitions and calculation/provenance rules belong in label/title tooltips
+  (`SummaryPanel`, `SummaryRow` and `SummaryFact` expose `tooltip`), available on hover, focus and tap.
+  Keep actionable issues, missing values, unavailable permissions and estimation states visible.
+  Do not repeat the same range/date or restate an already visible value in supporting prose.
 - Navigation containers only expand/collapse their children. Only a leaf page navigates; clicking
   a group must not choose its first page. Use consistent indentation and subtle tree guide lines
   to connect child pages to their group; guide lines do not replace labels or disclosure state.

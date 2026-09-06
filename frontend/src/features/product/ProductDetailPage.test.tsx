@@ -526,6 +526,41 @@ describe('ProductListPage price display modes', () => {
     expect(screen.getByText('76.5%')).toBeInTheDocument();
   });
 
+  it('summarizes the visible product range without turning maintenance rules into persistent copy', async () => {
+    const state = installProductFetch();
+    state.products = [
+      product,
+      {
+        ...product,
+        brandName: '',
+        category: '',
+        productCode: 'TB-MISSING-001',
+        productId: 'P-MISSING-001',
+        productName: '待补齐资料产品'
+      }
+    ];
+
+    render(<ProductListPage />);
+
+    const summary = await screen.findByRole('region', { name: '产品资料面板' });
+    expect(summary).toHaveClass('ds-summary-panel');
+    expect(within(summary).getByText('当前范围产品')).toBeInTheDocument();
+    expect(within(summary).getByText('2')).toBeInTheDocument();
+    expect(within(summary).getByText('品牌数')).toBeInTheDocument();
+    expect(within(summary).getByText('分类数')).toBeInTheDocument();
+    expect(within(summary).getByText('基础资料待补齐')).toBeInTheDocument();
+    expect(within(summary).getByText('1 个产品')).toBeInTheDocument();
+    expect(within(summary).queryByText('产品编码、产品名称、品牌、分类或规格未填写，或填写为“待补充”的产品会计入此处；成本和价格体系分别维护。')).not.toBeInTheDocument();
+
+    fireEvent.click(within(summary).getByRole('button', { name: '基础资料待补齐' }));
+    expect(await screen.findByText('产品编码、产品名称、品牌、分类或规格未填写，或填写为“待补充”的产品会计入此处；成本和价格体系分别维护。')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '打开表格搜索' }));
+    fireEvent.change(screen.getByRole('textbox', { name: '表格关键词搜索' }), { target: { value: '价格口径' } });
+    await waitFor(() => expect(within(summary).getByText('0 个产品')).toBeInTheDocument());
+    expect(within(summary).getByText('当前范围产品').parentElement).toHaveTextContent('当前范围产品1');
+  });
+
   it('opens a product row action menu and launches editing from its edit item', async () => {
     render(<ProductListPage />);
 

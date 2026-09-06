@@ -80,7 +80,7 @@ describe('FactoryInventoryPanel', () => {
 
     expect(await screen.findAllByText('1 个批次无法估值')).toHaveLength(2);
     expect(within(screen.getByRole('region', { name: '库存摘要' })).queryByText('¥0.00')).not.toBeInTheDocument();
-    expect(screen.getByText(/快照 · 1 个批次/)).toBeInTheDocument();
+    expect(screen.getByText('1 个批次')).toBeInTheDocument();
   });
   it('does not present an absent factory snapshot as a zero valuation', async () => {
     globalThis.fetch = (async (input) => {
@@ -100,7 +100,7 @@ describe('FactoryInventoryPanel', () => {
       return response({ data: [{ id: 'ZERO-ROW', productId: 'LOCAL-ZERO', productName: '本地验收产品', quantity: 0, costValue: 0, salesPriceValue: 0 }] });
     }) as typeof fetch;
     render(<FactoryInventoryPanel products={[]} />);
-    await screen.findByText(/快照 · 1 个批次/);
+    await screen.findByText('1 个批次');
     expect(within(screen.getByRole('region', { name: '库存摘要' })).getAllByText('¥0.00')).toHaveLength(2);
   });
 

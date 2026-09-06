@@ -80,3 +80,23 @@
   .ds-summary-row { flex-wrap: wrap; gap: var(--space-3); }
   .ds-summary-row__trailing { font-size: var(--font-size-lg); }
 }
+
+.ds-summary-panel__help {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.25em;
+  cursor: help;
+}
+.ds-summary-panel__help:focus-visible {
+  outline: 2px solid var(--color-brand-primary);
+  outline-offset: 3px;
+  border-radius: var(--radius-sm);
+}
+
+.ds-summary-panel__tooltip { max-width: 28em; font-size: var(--font-size-sm); line-height: var(--line-height-relaxed); overflow-wrap: anywhere; }

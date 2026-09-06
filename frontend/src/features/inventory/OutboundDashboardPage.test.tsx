@@ -41,7 +41,7 @@ function jsonResponse(payload: unknown, status = 200) {
   return new Response(JSON.stringify(payload), { headers: { 'Content-Type': 'application/json' }, status });
 }
 
-function installOutboundDashboardFetch(summaryOverride: Record<string, unknown> = {}, includeSecondTrendPeriod = false) {
+function installOutboundDashboardFetch(summaryOverride: Record<string, unknown> = {}, includeSecondTrendPeriod = false, extraGoodsCount = 9) {
   const calls: FetchCall[] = [];
   const amountSummary = { salesAmountCents: 36852000, amountMissingRows: 0, amountIdentityConflict: 0 };
   globalThis.fetch = (async (input, init) => {
@@ -189,7 +189,7 @@ function installOutboundDashboardFetch(summaryOverride: Record<string, unknown> 
         salesUnitId: 'SU-YM', salesUnitCode: 'SKU-YM-BOX', salesUnitName: '山药米饮箱装', quantity: 1286
       };
       const extraRankingRows = parsed.searchParams.get('granularity') === 'total' && !parsed.searchParams.has('salesUnitId')
-        ? Array.from({ length: 9 }, (_, index) => ({ salesUnitId: `SU-EXTRA-${index + 1}`, salesUnitCode: `SKU-EXTRA-${String(index + 1).padStart(2, '0')}`, salesUnitName: `补充货品 ${index + 1}`, quantity: 90 - index }))
+        ? Array.from({ length: extraGoodsCount }, (_, index) => ({ salesUnitId: `SU-EXTRA-${index + 1}`, salesUnitCode: `SKU-EXTRA-${String(index + 1).padStart(2, '0')}`, salesUnitName: `补充货品 ${index + 1}`, quantity: 90 - index }))
         : [];
       return jsonResponse({ data: [primary, ...extraRankingRows], meta: { total: 1 + extraRankingRows.length } });
     }
@@ -299,6 +299,29 @@ describe('OutboundDashboardPage', () => {
     globalThis.fetch = originalFetch;
   });
 
+
+  it('limits rankings to ten, preserves hidden selections and expands all remaining goods', async () => {
+    installOutboundDashboardFetch({}, false, 12);
+    setRuntimePermissions(['sales.view']);
+    render(<OutboundDashboardPage />);
+    const ranking = await screen.findByRole('group', { name: '货品销售金额排行，同时作为销售趋势多选筛选器' });
+    expect(within(ranking).getAllByRole('button')).toHaveLength(10);
+    const expand = screen.getByRole('button', { name: '展开其余 3 项' });
+    expect(expand).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(expand);
+    expect(within(ranking).getAllByRole('button')).toHaveLength(13);
+    const last = within(ranking).getByRole('button', { name: /SKU-EXTRA-12/ });
+    fireEvent.click(last);
+    expect(last).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: '收起至前 10 项' }));
+    expect(within(ranking).getAllByRole('button')).toHaveLength(10);
+    expect(new URLSearchParams(window.location.search).getAll('analysisEntityId')).toContain('SU-EXTRA-12');
+    fireEvent.click(screen.getByRole('button', { name: '展开其余 3 项（含 1 项已选）' }));
+    expect(within(ranking).getByRole('button', { name: /SKU-EXTRA-12/ })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: '清除已选（1）' }));
+    expect(within(ranking).getByRole('button', { name: /SKU-EXTRA-12/ })).toHaveAttribute('aria-pressed', 'false');
+  });
+
   it('gates the workspace without calling APIs', () => {
     const calls = installOutboundDashboardFetch();
     setRuntimePermissions([]);
@@ -319,14 +342,16 @@ describe('OutboundDashboardPage', () => {
     expect(within(summary).getByLabelText('¥368,520.00')).toBeInTheDocument();
     expect(within(summary).getByText('日均出库金额').nextElementSibling).toHaveTextContent('¥61,420');
     expect(within(summary).getByLabelText('¥61,420.00')).toBeInTheDocument();
-    expect(within(summary).getByText('统计至 2026-07-06 · 6 个自然日')).toBeInTheDocument();
+    expect(within(summary).getByText('数据至 2026-07-06')).toBeInTheDocument();
+    expect(within(summary).getByText('6 个自然日')).toHaveClass('sales-volume__day-count');
+    expect(within(summary).queryByText(/统计至/)).not.toBeInTheDocument();
     expect(within(summary).queryByText('日均销量')).not.toBeInTheDocument();
     expect(within(summary).getByText('1,286').closest('strong')).toHaveTextContent('1,286件');
     expect(within(summary).getByText('件')).toHaveClass('sales-volume__summary-unit');
     expect(within(summary).queryByText('仓库数')).not.toBeInTheDocument();
     expect(within(summary).queryByText(/最近确认/)).not.toBeInTheDocument();
     expect(within(summary).queryByText('最近导入')).not.toBeInTheDocument();
-    expect(within(summary).getByText('数据截至').nextElementSibling).toHaveTextContent('2026-07-06');
+    expect(within(summary).queryByText('数据截至')).not.toBeInTheDocument();
     expect(within(summary).getByText('26/07/07 16:30 · 王钧宇')).toBeInTheDocument();
     expect(within(summary).queryByText(/已更新至|最后更新时间|更新人/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: '地域分析' }));
@@ -341,7 +366,7 @@ describe('OutboundDashboardPage', () => {
     render(<OutboundDashboardPage />);
 
     const summary = await screen.findByRole('region', { name: '销售数据汇总' });
-    expect(summary.textContent).toMatch(/本期出库金额.*¥368,520.*本期销量（出库量）.*1,286.*日均出库金额.*¥61,420.*数据截至.*2026-07-06/s);
+    expect(summary.textContent).toMatch(/本期出库金额.*¥368,520.*本期销量（出库量）.*1,286.*日均出库金额.*¥61,420.*数据至 2026-07-06/s);
     expect(within(summary).queryByText('按已确认出库记录统计')).not.toBeInTheDocument();
     expect(within(summary).queryByText('动销货品')).not.toBeInTheDocument();
     expect(within(summary).queryByText('活跃店铺')).not.toBeInTheDocument();
@@ -355,9 +380,13 @@ describe('OutboundDashboardPage', () => {
     expect(within(executive).queryByText('按销售金额判断')).not.toBeInTheDocument();
     expect(executive.textContent).toMatch(/领先店铺.*馥植抖音店.*贡献 72\.9%/s);
     expect(executive.textContent).toMatch(/主力货品.*SKU-YM-BOX.*贡献 100\.0%/s);
-    expect(executive.textContent).toMatch(/数据完整性.*总额完整.*9 个货品含按包裹记录的金额/s);
+    expect(executive.textContent).toMatch(/数据完整性.*总额完整/s);
+    expect(within(executive).queryByText(/9 个货品的金额/)).not.toBeInTheDocument();
+    fireEvent.mouseEnter(within(executive).getByRole('button', { name: '数据完整性' }));
+    expect(screen.getByText('9 个货品的金额记录在包裹上，计入总额，但无法按货品拆分').closest('[role="tooltip"]')).toBeInTheDocument();
+    fireEvent.mouseLeave(within(executive).getByRole('button', { name: '数据完整性' }));
     expect(screen.getByRole('heading', { name: '货品销售金额排行' })).toBeInTheDocument();
-    expect(screen.getByText('点击货品可多选；销售趋势只显示已选货品，未选择时显示全部。')).toBeInTheDocument();
+    expect(screen.getByText(/^点击货品可多选；销售趋势只显示已选货品，未选择时显示全部。/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /SKU-EXTRA-01.*金额按包裹记录/ })).toBeInTheDocument();
     expect(within(screen.getByRole('group', { name: '货品销售金额排行，同时作为销售趋势多选筛选器' })).getAllByRole('button')).toHaveLength(10);
     fireEvent.click(screen.getByRole('button', { name: /SKU-EXTRA-01.*金额按包裹记录/ }));
@@ -373,7 +402,8 @@ describe('OutboundDashboardPage', () => {
     render(<OutboundDashboardPage />);
 
     const summary = await screen.findByRole('region', { name: '销售数据汇总' });
-    expect(within(summary).getByText('数据截至').nextElementSibling).toHaveTextContent('暂无数据');
+    expect(within(summary).getAllByText('暂无数据').length).toBeGreaterThan(0);
+    expect(within(summary).queryByText(/数据至|个自然日/)).not.toBeInTheDocument();
     expect(within(summary).queryByText(/尚无更新|更新人/)).not.toBeInTheDocument();
   });
 
@@ -881,7 +911,7 @@ describe('OutboundDashboardPage', () => {
     await screen.findByRole('heading', { name: '货品销量排行' });
     expect(screen.queryByRole('combobox', { name: '货品' })).not.toBeInTheDocument();
     const help = screen.getByRole('button', { name: '货品销量排行说明' });
-    const helpCopy = screen.getByText('点击货品可多选；销售趋势只显示已选货品，未选择时显示全部。');
+    const helpCopy = screen.getByText(/^点击货品可多选；销售趋势只显示已选货品，未选择时显示全部。/);
     expect(helpCopy).toHaveAttribute('role', 'tooltip');
     expect(helpCopy).not.toHaveClass('ds-info-tooltip__content--visible');
     fireEvent.mouseEnter(help);

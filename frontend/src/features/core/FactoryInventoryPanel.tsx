@@ -149,7 +149,7 @@ export function FactoryInventoryPanel({ products }: { products: ProductListRecor
   const stockContext = loading ? '正在读取库存快照…' : snapshotError ? snapshotError : !selectedFactory
     ? '选择工厂仓库后查看指定日期的库存快照。'
     : rows.length > 0
-      ? `${cutoffDate} 快照 · ${summary.batchCount} 个批次；成本与销售价均按当前有效产品版本计算。`
+      ? `${summary.batchCount} 个批次`
       : selectedFactory.latestInventoryDate
         ? `所选日期暂无快照；最近库存快照为 ${selectedFactory.latestInventoryDate}。`
         : '该工厂尚无库存快照。';
@@ -373,7 +373,7 @@ export function FactoryInventoryPanel({ products }: { products: ProductListRecor
           primaryValue={selectedFactory?.name ?? '请选择工厂仓库'}
           metrics={<><SummaryMetric label="物料数">{loading || snapshotError ? '—' : summary.productCount}</SummaryMetric><SummaryMetric label="库存数量">{!loading && !snapshotError && rows.length > 0 ? summary.quantity : '—'}</SummaryMetric></>}
           context={cutoffDate ? `截止日期：${cutoffDate}` : '最近库存快照'}
-          metadata={<SummaryFact label="统计范围">{snapshotError ? <span className="ds-value ds-value--negative" role="alert">{stockContext}</span> : stockContext}</SummaryFact>}
+          metadata={<SummaryFact label="统计范围" tooltip="按所选日期的库存快照统计；成本与销售价按当前有效产品版本计算。">{snapshotError ? <span className="ds-value ds-value--negative" role="alert">{stockContext}</span> : stockContext}</SummaryFact>}
         >
           <h3>库存货值</h3>
           <SummaryRow label="成本货值" description={!loading && !snapshotError && canViewCost && summary.unknownCostValueRows > 0 ? `${summary.unknownCostValueRows} 个批次无法估值` : undefined}>{canViewCost ? <MoneyText value={!loading && !snapshotError && summary.unknownCostValueRows < rows.length ? summary.costValue : null} /> : '无权限'}</SummaryRow>

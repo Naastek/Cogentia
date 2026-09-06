@@ -2985,6 +2985,23 @@ export function ProductListPage() {
       (!brandName || row.brandName === brandName)
     );
   });
+  const productListSummary = filteredRows.reduce(
+    (summary, row) => {
+      const brandName = String(row.brandName ?? '').trim();
+      const category = String(row.category ?? '').trim();
+      if (brandName && brandName !== '待补充') {
+        summary.brandNames.add(brandName);
+      }
+      if (category && category !== '待补充') {
+        summary.categories.add(category);
+      }
+      if (String(row.maintenanceIssues).includes('基础资料未维护')) {
+        summary.missingBasicProfileCount += 1;
+      }
+      return summary;
+    },
+    { brandNames: new Set<string>(), categories: new Set<string>(), missingBasicProfileCount: 0 }
+  );
   const costSheetRows: CostSheetRow[] = productProfileRows.map((profile, index) => {
     const detail = productDetailFor(profile.productId);
     const costVersion = detail?.costVersions[0];
@@ -5045,6 +5062,21 @@ function formulaCellId(productId: string, key: string) {
           </FeedbackNotice>
         ) : null}
         {canCreateProduct ? <ProductCreationRequestsPanel onResolved={() => void reloadProductList()} /> : null}
+        <SummaryPanel
+          primaryLabel="当前范围产品"
+          primaryValue={filteredRows.length}
+          metrics={<><SummaryMetric label="品牌数">{productListSummary.brandNames.size}</SummaryMetric><SummaryMetric label="分类数">{productListSummary.categories.size}</SummaryMetric></>}
+          title="产品资料面板"
+          tooltip="按当前已加载且符合筛选条件的产品统计，不用未加载或未筛选产品推断结果。"
+        >
+          <h3>资料维护状态</h3>
+          <SummaryRow
+            label="基础资料待补齐"
+            tooltip="产品编码、产品名称、品牌、分类或规格未填写，或填写为“待补充”的产品会计入此处；成本和价格体系分别维护。"
+          >
+            {productListSummary.missingBasicProfileCount} 个产品
+          </SummaryRow>
+        </SummaryPanel>
         <section className="product-detail__panel product-detail__panel--product-list">
           <PanelHeader
             action={
@@ -5528,10 +5560,9 @@ function formulaCellId(productId: string, key: string) {
 
             {productEditSection === 'profile' ? (
               <SummaryPanel
-                context="产品编码创建后只读；目录字段来自参数管理，也保留录入值。"
                 metadata={<><SummaryFact label="维护负责人">{selectedProductProfile.productOwner || '—'}</SummaryFact><SummaryFact label="产品备注">{selectedProductProfile.productNote || '—'}</SummaryFact></>}
                 metrics={<SummaryMetric label="生命周期">{selectedProductProfile.lifecycleStage || '—'}</SummaryMetric>}
-                primaryDescription={<SummaryFact label="产品编码">{selectedProductProfile.productCode}</SummaryFact>}
+                primaryDescription={<SummaryFact label="产品编码" tooltip="产品编码创建后只读；品牌、分类和规格来自参数管理，但会保留已录入的值。">{selectedProductProfile.productCode}</SummaryFact>}
                 primaryKind="identity"
                 primaryLabel="产品名称"
                 primaryValue={selectedProductProfile.productName || '—'}
@@ -6040,10 +6071,9 @@ function OverviewTab({
   return (
     <>
       <SummaryPanel
-        context="产品资料继续支持成本、库存和历史记录；店铺和仓库统一以货品编号识别货品。"
         metadata={<><SummaryFact label="维护负责人">{detail.product.productOwner || '—'}</SummaryFact><SummaryFact label="核算备注">{detail.product.productNote || '—'}</SummaryFact><SummaryFact label="是否可售">{boolStatus(detail.product.isSellable)}</SummaryFact><SummaryFact label="库存管理">{boolStatus(detail.product.isStockManaged)}</SummaryFact><SummaryFact label="成本必填">{boolStatus(detail.product.isCostRequired)}</SummaryFact></>}
         metrics={<><SummaryMetric label="生命周期"><StatusBadge status={detail.product.lifecycleStage} size="sm" /></SummaryMetric><SummaryMetric label="主状态"><StatusBadge status={detail.product.status} size="sm" /></SummaryMetric></>}
-        primaryDescription={<SummaryFact label="产品编码">{detail.product.productCode}</SummaryFact>}
+        primaryDescription={<SummaryFact label="产品编码" tooltip="店铺和仓库以货品编号识别货品；成本、库存和历史记录仍在产品资料中维护。">{detail.product.productCode}</SummaryFact>}
         primaryKind="identity"
         primaryLabel="产品名称"
         primaryValue={detail.product.productName}

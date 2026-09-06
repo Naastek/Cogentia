@@ -152,7 +152,8 @@ describe('InventoryFulfillmentPage scope deep links', () => {
         return query.get('warehouseId') === 'WH-PRODUCT' && query.get('cutoffDate') === '2026-08-31';
       })).toHaveLength(2);
     });
-    expect(await screen.findByText('所选范围内的产品级库存散件总数。')).toBeInTheDocument();
+    expect(await screen.findByText('5 件')).toBeInTheDocument();
+    expect(screen.queryByText('所选范围内的产品级库存散件总数。')).not.toBeInTheDocument();
     expect(screen.getByText('5 件')).toBeInTheDocument();
     expect(screen.queryByText('库存快照加载失败，当前筛选结果不可用。')).not.toBeInTheDocument();
   });

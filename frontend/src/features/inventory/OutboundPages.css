@@ -1501,3 +1501,6 @@
   flex-wrap: wrap;
   gap: var(--space-2);
 }
+
+.sales-volume__data-through { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
+.sales-volume__day-count { border: 1px solid var(--color-brand-primary-border); border-radius: var(--radius-sm); padding: var(--space-1) var(--space-2); color: var(--color-brand-primary); font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; }

@@ -770,7 +770,7 @@ function GoodsDetailSummary({ row, tab, message }: { row?: CoreRow; tab: GoodsDe
         primaryValue={goodsName}
         title="组成结构"
       >
-        <SummaryRow icon={<PackageCheck size={18} />} label="组成产品" description="用于成本测算和库存拆解。">
+        <SummaryRow icon={<PackageCheck size={18} />} label="组成产品" tooltip="用于成本测算和库存拆解。">
           {salesUnitComponentsDisplay(row)}
         </SummaryRow>
       </SummaryPanel>
@@ -787,10 +787,10 @@ function GoodsDetailSummary({ row, tab, message }: { row?: CoreRow; tab: GoodsDe
         primaryValue={goodsName}
         title="包装条码"
       >
-        <SummaryRow icon={<PackageCheck size={18} />} label="包装规格" description="包装、箱规、重量、体积在货品中心统一补充。">
+        <SummaryRow icon={<PackageCheck size={18} />} label="包装规格" tooltip="包装、箱规、重量、体积在货品中心统一补充。">
           {salesUnitComponentsDisplay(row)}
         </SummaryRow>
-        <SummaryRow label="条码" description="保留给供应链和仓库维护。">
+        <SummaryRow label="条码" tooltip="保留给供应链和仓库维护。">
           <StatusBadge label="还未配置" size="sm" status="warning" />
         </SummaryRow>
       </SummaryPanel>
@@ -800,7 +800,7 @@ function GoodsDetailSummary({ row, tab, message }: { row?: CoreRow; tab: GoodsDe
   if (tab === 'channel-listings') {
     return (
       <SummaryPanel
-        context="店铺发布以货品编号为唯一标识。"
+        tooltip="店铺发布以货品编号为唯一标识。"
         metadata={<SummaryFact label="维护负责人">{owner}</SummaryFact>}
         primaryDescription={`货品编号：${goodsCode}`}
         primaryKind="identity"
@@ -817,7 +817,7 @@ function GoodsDetailSummary({ row, tab, message }: { row?: CoreRow; tab: GoodsDe
   if (tab === 'audit-log') {
     return (
       <SummaryPanel
-        context="仅显示当前会话内已返回的货品变更提示。"
+        tooltip="仅显示当前会话内已返回的货品变更提示。"
         metadata={<><SummaryFact label="货品名称">{goodsName}</SummaryFact><SummaryFact label="货品编号">{goodsCode}</SummaryFact></>}
         primaryKind="identity"
         primaryLabel="记录范围"
@@ -831,7 +831,7 @@ function GoodsDetailSummary({ row, tab, message }: { row?: CoreRow; tab: GoodsDe
 
   return (
     <SummaryPanel
-      context={pendingReview ? '来源信息保留至货品校正完成，避免覆盖导入证据。' : '货品编号与组成产品已由人工确认。'}
+      tooltip={pendingReview ? '校正前保留导入时的货品编号与名称。' : '货品编号与组成产品已由人工确认。'}
       metadata={pendingReview ? <><SummaryFact label="来源货品编号">{sourceCode}</SummaryFact><SummaryFact label="来源货品名称">{sourceName}</SummaryFact></> : undefined}
       metrics={<><SummaryMetric label="销售状态"><StatusBadge status={status} size="sm" /></SummaryMetric><SummaryMetric label="校正状态">{reviewStatus}</SummaryMetric></>}
       primaryDescription={`货品编号：${goodsCode}`}
@@ -840,7 +840,7 @@ function GoodsDetailSummary({ row, tab, message }: { row?: CoreRow; tab: GoodsDe
       primaryValue={goodsName}
       title="货品概览"
     >
-      <SummaryRow icon={<PackageCheck size={18} />} label="组成产品" description="用于成本测算和库存拆解。">
+      <SummaryRow icon={<PackageCheck size={18} />} label="组成产品" tooltip="用于成本测算和库存拆解。">
         {salesUnitComponentsDisplay(row)}
       </SummaryRow>
       <SummaryRow label="维护负责人">{owner}</SummaryRow>
@@ -2583,7 +2583,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
     ? '库存快照正在加载，数量暂不可用。'
     : inventoryLoadError || !inventoryLoaded
       ? '库存快照加载失败，当前筛选结果不可用。'
-      : '所选范围内的产品级库存散件总数。';
+      : undefined;
   const inventoryValuationStatus = inventoryLoading
     ? '货品级库存正在加载，估值状态暂不可用。'
     : inventoryLoadError || !inventoryLoaded
@@ -2846,7 +2846,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
         {canManageInventory ? <Button leadingIcon={<CirclePlus aria-hidden size={16} />} onClick={() => setInventoryImportOpen(true)} variant="primary">导入库存</Button> : null}
       </ActionGroup>}>
         <SummaryPanel
-          context={`${selectedWarehouseName} · 截至 ${cutoffDate} 的各仓库最近快照；成本和售价按最新维护版本估算。`}
+          tooltip="数量为所选范围内的产品级库存散件总数，按截止日期前各仓库最近的快照汇总；成本和售价按最新维护版本估算。"
           metadata={<><SummaryFact label="最近库存写入">{lastUpdatedAt ? <DateText format="datetime" value={lastUpdatedAt} /> : '暂无库存快照'}</SummaryFact>{inventoryPersistentNotice ? <SummaryFact label="数据说明">{inventoryPersistentNotice}</SummaryFact> : null}</>}
           metrics={<><SummaryMetric label="成本货值估算"><SummaryMetricValue error={inventoryLoadError} format="money" noData={inventorySummaryUnavailable || !hasCostValuation} noPermission={!canViewCostValue} value={hasCostValuation ? totalCostValue : null} /></SummaryMetric><SummaryMetric label="售价货值估算"><SummaryMetricValue error={inventoryLoadError} format="money" noData={inventorySummaryUnavailable || !hasSalesValuation} noPermission={!canViewSalesPriceValue} value={hasSalesValuation ? totalSalesPriceValue : null} /></SummaryMetric></>}
           primaryDescription={inventorySummaryDescription}

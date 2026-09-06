@@ -591,7 +591,7 @@ function SummaryBand({ summary, amounts, canViewAmounts, filters, metric, rankin
   const conflicts = amounts?.summary.amountIdentityConflict ?? 0;
   const amountIssues = missingRows + conflicts;
   const amountState = !canViewAmounts ? '金额权限受限' : !amounts ? '金额暂不可用' : amountIssues > 0 ? `${formatQuantity(amountIssues)} 条待处理` : unattributedRankingCount > 0 ? '总额完整' : '金额完整';
-  const amountNote = !canViewAmounts ? '当前角色仅查看销量' : !amounts ? '等待金额数据返回后判断完整性' : amountIssues > 0 ? `${missingRows} 条缺少金额，${conflicts} 条身份冲突` : unattributedRankingCount > 0 ? `${unattributedRankingCount} 个货品含按包裹记录的金额，不虚构拆分结果` : '当前范围没有未计入金额或金额身份冲突';
+  const amountNote = !canViewAmounts ? '当前角色仅查看销量' : !amounts ? '等待金额数据返回后判断完整性' : amountIssues > 0 ? `${missingRows} 条缺少金额，${conflicts} 条身份冲突` : unattributedRankingCount > 0 ? `${unattributedRankingCount} 个货品的金额记录在包裹上，计入总额，但无法按货品拆分` : '当前范围没有未计入金额或金额身份冲突';
   return <section aria-label="销售数据汇总" className="sales-volume__summary">
     <SummaryPanel
       title="本期经营摘要"
@@ -601,18 +601,17 @@ function SummaryBand({ summary, amounts, canViewAmounts, filters, metric, rankin
         <SummaryMetric label="本期销量（出库量）"><strong>{formatQuantity(summary.totalQuantity)}<span className="sales-volume__summary-unit">件</span></strong></SummaryMetric>
         <SummaryMetric label="日均出库金额"><SummaryCurrencyValue canViewAmounts valueCents={amounts ? salesAmountCents / days : null} /></SummaryMetric>
       </> : undefined}
-      context={<>{filters.dateFrom || '不限起始日'} 至 {filters.dateTo || '当前'}{canViewAmounts ? <div>统计至 {averageTo || '当前'} · {days} 个自然日</div> : null}</>}
+      context={<><div>{filters.dateFrom || '不限起始日'} 至 {filters.dateTo || '当前'}</div><div className="sales-volume__data-through">{summary.latestOutboundDate ? <>数据至 {summary.latestOutboundDate}{filters.dateFrom && averageTo && summary.latestOutboundDate >= filters.dateFrom ? <span className="sales-volume__day-count">{days} 个自然日</span> : null}</> : '暂无数据'}</div></>}
       metadata={<>
-        <SummaryFact label="数据完整性" description={amountNote}><span className={canViewAmounts && amountIssues > 0 ? 'ds-value ds-value--warning' : undefined}>{amountState}</span></SummaryFact>
-        <SummaryFact label="数据截至">{summary.latestOutboundDate || '暂无数据'}</SummaryFact>
+        <SummaryFact label="数据完整性" tooltip={amountNote}><span className={canViewAmounts && amountIssues > 0 ? 'ds-value ds-value--warning' : undefined}>{amountState}</span></SummaryFact>
         {updateMeta.length > 0 ? <SummaryFact label="更新">{updateMeta.join(' · ')}</SummaryFact> : null}
       </>}
     >
       {showContributions ? <>
         <h3>经营贡献</h3>
         <SummaryRow label="领先店铺" icon={<Store size={19} />} trailing={leadingShop ? <span><span className="sales-volume__share-label">贡献 </span>{share(effectiveMetric === 'amount' ? leadingShop.amountCents : leadingShop.quantity, shopTotal)}</span> : undefined} description={leadingShop ? undefined : '当前范围没有可比较店铺'}>{leadingShop?.name ?? '暂无数据'}</SummaryRow>
-        <SummaryRow label="主力货品" icon={<Box size={19} />} trailing={leadingItem ? <span><span className="sales-volume__share-label">贡献 </span>{share(effectiveMetric === 'amount' ? leadingItem.amountCents ?? 0 : leadingItem.quantity, rankingTotal)}</span> : undefined} description={leadingItem ? undefined : effectiveMetric === 'amount' && unattributedRankingCount > 0 ? '包裹金额保留在总额和店铺趋势中，不强行分摊' : '当前范围没有可比较货品'}>{leadingItem ? [leadingItem.code, leadingItem.name].filter(Boolean).join(' · ') : effectiveMetric === 'amount' && unattributedRankingCount > 0 ? '金额不可按货品拆分' : '暂无数据'}</SummaryRow>
-      </> : <SummaryRow label="统计口径" description="筛选条件决定统计范围，数据截止时间反映已确认出库记录。">出库汇总</SummaryRow>}
+        <SummaryRow label="主力货品" icon={<Box size={19} />} trailing={leadingItem ? <span><span className="sales-volume__share-label">贡献 </span>{share(effectiveMetric === 'amount' ? leadingItem.amountCents ?? 0 : leadingItem.quantity, rankingTotal)}</span> : undefined} tooltip={effectiveMetric === 'amount' && unattributedRankingCount > 0 ? '包裹金额计入总额和店铺趋势，无法按货品拆分。' : undefined}>{leadingItem ? [leadingItem.code, leadingItem.name].filter(Boolean).join(' · ') : effectiveMetric === 'amount' && unattributedRankingCount > 0 ? '金额不可按货品拆分' : '暂无数据'}</SummaryRow>
+      </> : <SummaryRow label="统计口径" tooltip="筛选条件决定统计范围，数据截止时间反映已确认出库记录。">出库汇总</SummaryRow>}
     </SummaryPanel>
   </section>;
 }
@@ -783,12 +782,13 @@ function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, chartType, d
           data: shopValues(shop),
           emphasis: { focus: 'series', itemStyle: { borderWidth: 0, color: seriesColor } },
           itemStyle: { color: seriesColor },
-          label: { backgroundColor: theme.surface, borderColor: seriesColor, borderRadius: 3, borderWidth: 0.5, color: seriesColor, formatter: ({ value }: { value: number }) => formatValue(value), fontFamily: theme.numericFontFamily, fontSize: 10, padding: [1, 3], position: 'top', show: showShopPointLabels },
+          label: { backgroundColor: theme.surface, borderColor: seriesColor, borderRadius: 3, borderWidth: 0.5, color: theme.text, formatter: ({ value }: { value: number }) => formatValue(value), fontFamily: theme.numericFontFamily, fontSize: 10, padding: [1, 3], position: 'top', show: showShopPointLabels },
           labelLayout: { hideOverlap: false, moveOverlap: 'shiftY' },
-          lineStyle: { color: seriesColor, opacity: 0.92, width: 2.5 },
+          lineStyle: { color: seriesColor, opacity: 0.92, width: 2.5, type: (['solid', 'dashed', 'dotted'] as const)[Math.floor(shop.colorIndex / 4) % 3] },
           name: shop.name,
           showSymbol: true,
-          symbolSize: 6,
+          symbol: ['circle', 'rect', 'triangle', 'diamond'][shop.colorIndex % 4],
+          symbolSize: 7,
           type: 'line',
           z: 3
         };
@@ -848,8 +848,8 @@ function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, chartType, d
     ] : [{
       barMaxWidth: 30,
       data: totalValues,
-      emphasis: { focus: 'series', itemStyle: { borderWidth: 0, color: effectiveMetric === 'amount' ? theme.palette[6] : theme.brand } },
-      itemStyle: { borderRadius: [2, 2, 0, 0], borderWidth: 0, color: effectiveMetric === 'amount' ? theme.palette[6] : theme.brand },
+      emphasis: { focus: 'series', itemStyle: { borderWidth: 0, color: theme.brand } },
+      itemStyle: { borderRadius: [2, 2, 0, 0], borderWidth: 0, color: theme.brand },
       label: { backgroundColor: theme.surface, borderRadius: 3, color: theme.textMuted, formatter: ({ value }: { value: number }) => formatValue(value), fontFamily: theme.numericFontFamily, padding: [1, 3], position: 'top', rotate: labelLayout.valueLabelRotation, show: labelLayout.showValueLabels },
       labelLayout: { hideOverlap: false },
       name: metricLabel,
@@ -895,7 +895,7 @@ function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, chartType, d
         <div aria-describedby={`${tooltipOwner}-keyboard-instructions`} aria-label={`${scopeLabel}的${metricLabel}趋势键盘查看`} className="sales-volume__chart" data-amount-series={effectiveMetric === 'amount' ? (shopComparisonVisible && chartType === 'bar' ? 'stacked-shops' : chartType) : 'hidden'} data-chart-engine="echarts" data-chart-form={chartType} data-dimension={analysisKind(dimension, activeShopIds.length > 0)} data-granularity={granularity} data-periods={data.map((row) => row.periodLabel).join('|')} data-point-labels={chartType === 'line' && showShopPointLabels ? 'visible' : 'totals'} data-shop-series-count={shopComparisonVisible ? shopSeries.length : 0} data-total-series={chartType === 'line' ? 'visible' : 'labels'} onBlur={(event) => { const nextFocused = event.relatedTarget as Node | null; if (!nextFocused || !event.currentTarget.contains(nextFocused)) clearActiveSeries(); }} onKeyDown={handleChartKeyDown} onMouseMove={clearKeyboardInspection} ref={chartViewportRef} role="group" tabIndex={0}>
           <span className="ds-visually-hidden" id={`${tooltipOwner}-keyboard-instructions`}>按左右方向键切换日期，上下方向键切换店铺，Home 和 End 跳到首末日期，Escape 关闭读数。</span>
           {keyboardDetail ? <div aria-label="键盘查看详情" aria-live="polite" className="sales-volume__chart-keyboard-detail" role="status"><span>{keyboardDetail.periodLabel}</span><span>{keyboardDetail.seriesLabel}</span><strong>{keyboardDetail.value}</strong></div> : null}
-          <EChart ariaLabel={`${scopeLabel}的${metricLabel}时间趋势图，当前为${chartType === 'bar' ? '柱状图' : '折线图'}${shopComparisonVisible ? `，店铺分色为${shopSeries.map((shop) => shop.name).join('、')}` : ''}`} attributes={{ 'data-amount-series': effectiveMetric === 'amount' ? (shopComparisonVisible && chartType === 'bar' ? 'stacked-shops' : chartType) : 'hidden', 'data-chart-engine': 'echarts', 'data-chart-form': chartType, 'data-dimension': analysisKind(dimension, activeShopIds.length > 0), 'data-granularity': granularity, 'data-periods': data.map((row) => row.periodLabel).join('|'), 'data-point-labels': chartType === 'line' && showShopPointLabels ? 'visible' : 'totals', 'data-shop-series-count': shopComparisonVisible ? shopSeries.length : 0, 'data-total-series': chartType === 'line' ? 'visible' : 'labels' }} height={460} highlightedSeriesName={activeSeriesName} onGlobalOut={clearActiveSeries} onMouseOut={clearActiveSeries} onMouseOver={onChartMouseOver} option={option} zoomControls />
+          <EChart ariaLabel={`${scopeLabel}的${metricLabel}时间趋势图，当前为${chartType === 'bar' ? '柱状图' : '折线图'}${shopComparisonVisible ? `，店铺分色为${shopSeries.map((shop) => shop.name).join('、')}` : ''}`} attributes={{ 'data-amount-series': effectiveMetric === 'amount' ? (shopComparisonVisible && chartType === 'bar' ? 'stacked-shops' : chartType) : 'hidden', 'data-chart-engine': 'echarts', 'data-chart-form': chartType, 'data-dimension': analysisKind(dimension, activeShopIds.length > 0), 'data-granularity': granularity, 'data-periods': data.map((row) => row.periodLabel).join('|'), 'data-point-labels': chartType === 'line' && showShopPointLabels ? 'visible' : 'totals', 'data-shop-series-count': shopComparisonVisible ? shopSeries.length : 0, 'data-total-series': chartType === 'line' ? 'visible' : 'labels' }} height={540} highlightedSeriesName={activeSeriesName} onGlobalOut={clearActiveSeries} onMouseOut={clearActiveSeries} onMouseOver={onChartMouseOver} option={option} zoomControls />
         </div>
       </>}
     </div>
@@ -908,12 +908,15 @@ function ContributionRanking({ data, dimension, loading, metric, selectedIds, ca
   const metricLabel = effectiveMetric === 'amount' ? '销售金额' : '销量';
   const metricValue = (row: RankingRow) => effectiveMetric === 'amount' ? row.amountCents ?? 0 : row.quantity;
   const maxValue = Math.max(...data.map(metricValue), 1);
+  const [expanded, setExpanded] = useState(false);
+  const rankingListId = useId();
+  const visibleData = expanded ? data : data.slice(0, 10);
+  const hiddenSelectedCount = expanded ? 0 : data.slice(10).filter((row) => selectedIds.includes(row.id)).length;
   return (
     <section aria-busy={loading} className="sales-volume__ranking-panel">
-      <SectionHeader action={selectedIds.length > 0 ? <Button onClick={onClear} variant="ghost">清除已选（{selectedIds.length}）</Button> : null} description={`点击${dimensionLabel}可多选；销售趋势只显示已选${dimensionLabel}，未选择时显示全部。`} title={`${dimensionLabel}${metricLabel}排行`} />
-      {effectiveMetric === 'amount' && unattributedCount > 0 ? <p className="sales-volume__ranking-note">“金额按包裹记录”的 {unattributedCount} 个货品仍可筛选销量，但不参与金额名次。</p> : null}
-      {loading && data.length === 0 ? <LoadingState label={`正在加载${metricLabel}排行`} /> : <>{loading ? <div className="sales-volume__inline-loading" role="status">正在更新排行…</div> : null}<div className="sales-volume__ranking-list" role="group" aria-label={`${dimensionLabel}${metricLabel}排行，同时作为销售趋势多选筛选器`}>
-        {data.map((row, index) => {
+      <SectionHeader action={selectedIds.length > 0 ? <Button onClick={onClear} variant="ghost">清除已选（{selectedIds.length}）</Button> : null} description={`点击${dimensionLabel}可多选；销售趋势只显示已选${dimensionLabel}，未选择时显示全部。${effectiveMetric === 'amount' && unattributedCount > 0 ? `另有 ${unattributedCount} 个货品的金额按包裹记录，可筛选销量，但不参与金额名次。` : ''}`} title={`${dimensionLabel}${metricLabel}排行`} />
+      {loading && data.length === 0 ? <LoadingState label={`正在加载${metricLabel}排行`} /> : <>{loading ? <div className="sales-volume__inline-loading" role="status">正在更新排行…</div> : null}<div className="sales-volume__ranking-list" id={rankingListId} role="group" aria-label={`${dimensionLabel}${metricLabel}排行，同时作为销售趋势多选筛选器`}>
+        {visibleData.map((row, index) => {
           const primaryIdentity = dimension === 'product' ? row.name : row.code;
           const secondaryIdentity = dimension === 'product' ? (row.code || '产品中心未维护') : row.name;
           const accessibleIdentity = (dimension === 'product' ? [row.name, row.code] : [row.code, row.name]).filter(Boolean).join(' ');
@@ -929,7 +932,7 @@ function ContributionRanking({ data, dimension, loading, metric, selectedIds, ca
             <span className="sales-volume__ranking-values"><strong>{effectiveMetric === 'amount' ? amountAttributed ? formatRoundedCurrency(value) : '—' : `${formatQuantity(value)} 件`}</strong>{dimension === 'sku' && canViewAmounts ? <small>{effectiveMetric === 'amount' ? amountAttributed ? `${formatQuantity(row.quantity)} 件` : '金额按包裹记录' : row.amountCents !== undefined ? formatCurrency(row.amountCents) : '金额按包裹记录'}</small> : null}</span>
             </button>
         );})}
-      </div></>}
+      </div>{data.length > 10 ? <Button aria-controls={rankingListId} aria-expanded={expanded} onClick={() => setExpanded(!expanded)} variant="ghost">{expanded ? '收起至前 10 项' : `展开其余 ${data.length - 10} 项${hiddenSelectedCount > 0 ? `（含 ${hiddenSelectedCount} 项已选）` : ''}`}</Button> : null}</>}
     </section>
   );
 }
@@ -1844,7 +1847,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
               </>
             ) : view === 'dimensions' ? (
               <section className="sales-volume__panel sales-volume__details">
-                <SectionHeader meta="沿用销售趋势的自由组合，按当前时间粒度展开，不代表原始逐行记录。" title="组合明细" />
+                <SectionHeader description="沿用销售趋势的筛选条件，按当前时间粒度汇总。" title="组合明细" />
                 <AnalysisCombinationControl dimension={analysisDimension} onDimension={changeAnalysisDimension} onShops={changeAnalysisShops} selectedShopIds={analysisShopIds} shops={options.shops} />
                 {resource.loading && resource.loaded ? <LoadingState label="正在更新销售明细" /> : null}
                 {analysisDimension === 'product' ? <FeedbackNotice tone="info" title="产品出库量口径">产品数量按货品组成拆解为实际出库量；产品与销售金额无法一一可靠归属，因此不展示产品金额。</FeedbackNotice> : null}

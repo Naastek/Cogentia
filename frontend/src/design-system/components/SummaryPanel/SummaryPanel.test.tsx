@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { SummaryFact, SummaryMetric, SummaryPanel, SummaryRow } from './index';
 
@@ -13,6 +13,31 @@ describe('SummaryPanel', () => {
     expect(details.compareDocumentPosition(metadata) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(panel).getAllByText('0')).toHaveLength(3);
     expect(within(panel).getByText('尚未确认')).toBeInTheDocument();
+  });
+
+  it('shows explanatory copy on label hover, focus or tap while keeping issues visible', async () => {
+    render(<SummaryPanel title="产品资料" tooltip="当前筛选范围" primaryLabel="产品" primaryValue={2}>
+      <SummaryRow label="资料状态" tooltip="请补充品牌" description="1 项待补齐">待处理</SummaryRow>
+      <SummaryFact label="数据完整性" tooltip="包裹金额无法按货品拆分">总额完整</SummaryFact>
+    </SummaryPanel>);
+    await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
+    expect(screen.getByText('1 项待补齐')).toBeVisible();
+    const label = screen.getByRole('button', { name: '数据完整性' });
+    fireEvent.mouseEnter(label);
+    expect(screen.getByRole('tooltip')).toHaveTextContent('包裹金额无法按货品拆分');
+    expect(label).toHaveAttribute('aria-describedby', screen.getByRole('tooltip').id);
+    fireEvent.mouseLeave(label);
+    await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
+    fireEvent.focus(label);
+    expect(screen.getByRole('tooltip')).toBeVisible();
+    fireEvent.keyDown(label, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
+    fireEvent.click(label);
+    expect(screen.getByRole('tooltip')).toBeVisible();
+    fireEvent.blur(label);
+    await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
+    fireEvent.focus(screen.getByRole('button', { name: '产品资料' }));
+    expect(screen.getByRole('tooltip')).toHaveTextContent('当前筛选范围');
   });
 
   it('gives coexisting panels unique accessible names without adding controls', () => {
