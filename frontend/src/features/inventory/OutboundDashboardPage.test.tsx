@@ -267,9 +267,6 @@ describe('OutboundDashboardPage', () => {
     expect(css).not.toContain('grid-template-columns: repeat(6, minmax(max-content, 1fr));');
     expect(css).not.toMatch(/\.sales-volume__granularity-control\s*\{[^}]*overflow-x\s*:/);
     expect(css).toMatch(/\.sales-volume__trend-panel\s*\{[^}]*align-content:\s*start/);
-    expect(css).toMatch(/\.sales-volume__summary\s*\{[^}]*grid-template-columns:\s*repeat\(3, minmax\(180px, 1fr\)\) minmax\(240px, 0\.9fr\)/);
-    expect(css).toMatch(/@media \(max-width: 1280px\)[\s\S]*?\.sales-volume__summary\s*\{[^}]*grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\)/);
-    expect(css).toMatch(/\.sales-volume__executive-grid\s*\{[^}]*grid-template-columns:\s*repeat\(3/);
     expect(css).toMatch(/\.sales-volume__chart\s*\{[^}]*height:\s*auto/);
   });
 
@@ -319,9 +316,9 @@ describe('OutboundDashboardPage', () => {
     expect(await screen.findByLabelText('¥368,520.00')).toBeInTheDocument();
     const summary = screen.getByRole('region', { name: '销售数据汇总' });
     expect(within(summary).getByText('本期出库金额').nextElementSibling).toHaveTextContent('¥368,520');
-    expect(within(summary).getByText('本期出库金额').nextElementSibling).toHaveAccessibleName('¥368,520.00');
+    expect(within(summary).getByLabelText('¥368,520.00')).toBeInTheDocument();
     expect(within(summary).getByText('日均出库金额').nextElementSibling).toHaveTextContent('¥61,420');
-    expect(within(summary).getByText('日均出库金额').nextElementSibling).toHaveAccessibleName('¥61,420.00');
+    expect(within(summary).getByLabelText('¥61,420.00')).toBeInTheDocument();
     expect(within(summary).getByText('统计至 2026-07-06 · 6 个自然日')).toBeInTheDocument();
     expect(within(summary).queryByText('日均销量')).not.toBeInTheDocument();
     expect(within(summary).getByText('1,286').closest('strong')).toHaveTextContent('1,286件');
@@ -350,9 +347,10 @@ describe('OutboundDashboardPage', () => {
     expect(within(summary).queryByText('活跃店铺')).not.toBeInTheDocument();
     const executive = screen.getByRole('region', { name: '本期经营摘要' });
     const filters = screen.getByRole('region', { name: '销售数据筛选' });
-    expect(executive.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(summary).toContainElement(executive);
     expect(summary.compareDocumentPosition(filters) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(executive).not.toHaveTextContent('¥');
+    expect(within(executive).getAllByText('本期出库金额')).toHaveLength(1);
+    expect(within(executive).getByRole('heading', { name: '经营贡献' })).toBeInTheDocument();
     expect(within(executive).queryByText('把当前筛选范围内最值得管理层关注的贡献与风险集中呈现。')).not.toBeInTheDocument();
     expect(within(executive).queryByText('按销售金额判断')).not.toBeInTheDocument();
     expect(executive.textContent).toMatch(/领先店铺.*馥植抖音店.*贡献 72\.9%/s);

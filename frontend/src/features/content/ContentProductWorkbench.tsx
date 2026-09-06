@@ -155,7 +155,7 @@ export function ContentProductWorkbench() {
   const selectedLabel = data?.product ? [data.product.productName, data.product.productCode || data.product.productId].filter(Boolean).join(' · ') : '未选择产品';
 
   return <div className="content-product-workbench">
-    <SectionHeader title="产品工作台" description="按视频、素材和投放计划分别查看产品关联。" />
+    <SectionHeader title="产品工作台" />
     <div className="content-analysis-controls">
       <div><strong>当前产品</strong><span className="content-analysis-controls__hint">{selectedLabel}</span></div>
       <Select ariaLabel="产品中心产品" onValueChange={selectProduct} options={[{ value: '', label: '请选择产品中心产品' }, ...options]} value={productId} />
@@ -163,7 +163,7 @@ export function ContentProductWorkbench() {
     <FeedbackNotice tone="info" title="各区域独立计数">视频、素材和投放计划不跨表汇总；店品映射需人工确认。</FeedbackNotice>
     {productId ? <div className="content-product-panes">
       <section className="content-table-section" aria-labelledby="content-workbench-videos-title">
-        <SectionHeader title={`视频（${panes?.videos.total ?? 0}）`} description="只列出已绑定该产品的规范视频。" />
+        <SectionHeader title={`视频（${panes?.videos.total ?? 0}）`} />
         <div className="ds-scrollarea"><DataTable columns={videoColumns} density="compact" emptyState={{ title: '该产品还没有绑定视频' }} loading={loading} preferenceKey="content.product-workbench.videos" rowKey="id" rows={panes?.videos.rows ?? []} /></div>
       </section>
       <section className="content-table-section" aria-labelledby="content-workbench-materials-title">
@@ -171,7 +171,7 @@ export function ContentProductWorkbench() {
         <div className="ds-scrollarea"><DataTable columns={objectColumns} density="compact" emptyState={{ title: '该产品还没有标注素材' }} loading={loading} preferenceKey="content.product-workbench.materials" rowKey="objectKey" rows={panes?.materials.rows ?? []} /></div>
       </section>
       <section className="content-table-section" aria-labelledby="content-workbench-plans-title">
-        <SectionHeader title={`计划（${panes?.plans.total ?? 0}）`} description="只列出已标注该产品的投放计划。" />
+        <SectionHeader title={`计划（${panes?.plans.total ?? 0}）`} />
         <div className="ds-scrollarea"><DataTable columns={objectColumns} density="compact" emptyState={{ title: '该产品还没有标注计划' }} loading={loading} preferenceKey="content.product-workbench.plans" rowKey="objectKey" rows={panes?.plans.rows ?? []} /></div>
       </section>
     </div> : <EmptyState title="请选择产品中心产品" description="选定后将分表展示该产品下的视频、素材和计划，而不是合成一张宽表。" />}

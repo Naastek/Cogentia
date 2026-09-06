@@ -7,6 +7,7 @@ import { tablePreferenceAdapter } from '../../../app/tablePreferenceAdapter';
 import { setRuntimeUser, type RuntimeUser } from '../../../lib/permission';
 import { getNotifications, resetNotificationsForTests } from '../../overlays';
 import { DataTable } from './Component';
+import { registerScrollbarRail } from '../../scrollbars/scrollbarTarget';
 import { normalizeColumnOrder, normalizeHiddenColumnKeys, type Column, type DataTableFilterDef, type DataTableFilterValue } from './types';
 import { deriveTablePreferenceKey } from './useTablePreferences';
 import { TablePreferenceProvider } from './TablePreferenceProvider';
@@ -798,6 +799,43 @@ describe('DataTable column ordering', () => {
     const nameSetting = screen.getByRole('button', { name: '移动名称列设置顺序' }).closest('[data-column-settings-key="name"]') as HTMLDivElement;
     fireEvent.contextMenu(nameSetting, { clientX: 160, clientY: 80 });
     expect(screen.getByRole('menu', { name: '名称列操作' })).toBeInTheDocument();
+  });
+
+  it('keeps an open multi-select filter when its registered custom scrollbar rail is dragged', () => {
+    const options = Array.from({ length: 60 }, (_, index) => ({ label: `选项 ${index + 1}`, value: `option-${index + 1}` }));
+    render(
+      <DataTable
+        columns={columns}
+        filters={[{ field: 'status', key: 'status', label: '状态', options, type: 'multiSelect' }]}
+        rowKey="id"
+        rows={rows}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '状态筛选' }));
+    const filterLayer = screen.getByRole('group', { name: '状态筛选选单' });
+    const listbox = screen.getByRole('listbox', { name: '状态' });
+    expect(screen.getAllByRole('option')).toHaveLength(60);
+    listbox.dataset.dsScrollport = '';
+    const rail = document.createElement('div');
+    rail.dataset.dsScrollbar = '';
+    rail.dataset.scrollport = listbox.id;
+    document.body.append(rail);
+    registerScrollbarRail(rail, listbox);
+
+    fireEvent.pointerDown(rail, { button: 0 });
+    expect(filterLayer).toBeInTheDocument();
+    expect(listbox).toBeInTheDocument();
+
+    const fakeRail = document.createElement('div');
+    fakeRail.dataset.dsScrollbar = '';
+    fakeRail.dataset.scrollport = listbox.id;
+    document.body.append(fakeRail);
+    fireEvent.pointerDown(fakeRail, { button: 0 });
+
+    expect(screen.queryByRole('group', { name: '状态筛选选单' })).not.toBeInTheDocument();
+    rail.remove();
+    fakeRail.remove();
   });
 
   it('pins without rewriting base order, restores it when unpinned, and reorders only the pinned partition', () => {

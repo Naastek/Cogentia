@@ -517,14 +517,17 @@ describe('OutboundImportPage', () => {
   it('notifies an embedded host only after outbound confirmation succeeds', async () => {
     const calls = installOutboundImportFetch([confirmablePreview()]);
     const onConfirmed = vi.fn();
-    render(<OutboundImportWorkspace embedded onConfirmed={onConfirmed} />);
+    const onStateChange = vi.fn();
+    render(<OutboundImportWorkspace embedded onConfirmed={onConfirmed} onStateChange={onStateChange} />);
 
     await fillBatchContext();
     await selectFileAndInspect();
+    await waitFor(() => expect(onStateChange).toHaveBeenLastCalledWith(expect.objectContaining({ batchId: 'OBI-PREVIEW-01', pending: true, busy: false })));
     fireEvent.click(await screen.findByRole('button', { name: '确认导入' }));
 
     await waitFor(() => expect(calls.some((call) => call.url.endsWith('/outbound-import/confirm'))).toBe(true));
     await waitFor(() => expect(onConfirmed).toHaveBeenCalledWith(expect.objectContaining({ batchId: 'OBI-PREVIEW-01', status: 'confirmed' })));
+    await waitFor(() => expect(onStateChange).toHaveBeenLastCalledWith(expect.objectContaining({ pending: false, busy: false })));
   });
 
   it('polls automatic background preview and confirmation until the batch is fully confirmed', async () => {
@@ -782,6 +785,26 @@ describe('OutboundImportPage', () => {
     await expectFloatingNotification('导入恢复失败，请稍后重试。');
     expect(screen.queryByText('找不到这次导入。')).not.toBeInTheDocument();
     expect(calls.some((call) => call.url.endsWith('/outbound-import/confirm'))).toBe(false);
+  });
+
+  it.each([403, 404, 410])('clears an unavailable restored batch after HTTP %s so a new import is possible', async (status) => {
+    installOutboundImportFetch([], { restoredBatches: { 'OBI-GONE': { status } } });
+    window.history.replaceState({}, '', '/sales/volume/import?batchId=OBI-GONE&pendingImportBatchId=OBI-GONE');
+    const onStateChange = vi.fn();
+    render(<OutboundImportWorkspace restoreBatchId="OBI-GONE" onStateChange={onStateChange} />);
+    await waitFor(() => expect(onStateChange).toHaveBeenLastCalledWith(expect.objectContaining({ batchId: null, pending: false, busy: false })));
+    expect(new URLSearchParams(window.location.search).has('batchId')).toBe(false);
+    expect(new URLSearchParams(window.location.search).has('pendingImportBatchId')).toBe(false);
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it('keeps a temporarily unavailable restore recoverable after a server failure', async () => {
+    installOutboundImportFetch([], { restoredBatches: { 'OBI-RETRY': { status: 500 } } });
+    const onStateChange = vi.fn();
+    render(<OutboundImportWorkspace embedded restoreBatchId="OBI-RETRY" onStateChange={onStateChange} />);
+    await waitFor(() => expect(onStateChange).toHaveBeenLastCalledWith(expect.objectContaining({ batchId: 'OBI-RETRY', pending: true, busy: false })));
   });
 
   it('defaults to the current month and first active warehouse while keeping both editable', async () => {

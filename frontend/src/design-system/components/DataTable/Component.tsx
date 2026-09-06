@@ -15,6 +15,7 @@ import { TruncatedText } from '../TruncatedText';
 import { useTablePreferences } from './useTablePreferences';
 import { useTableViews } from './useTableViews';
 import { SavedViewControls } from './SavedViewControls';
+import { scrollbarViewportFromTarget } from '../../scrollbars/scrollbarTarget';
 import './DataTable.css';
 
 type ColumnSizing = {
@@ -922,12 +923,20 @@ function activeFilterEntries(value: DataTableFilterValue) {
   return Object.entries(value).filter(([, item]) => !isEmptyFilterValue(item));
 }
 
-function isSelectListboxTarget(target: Node | null) {
-  return target instanceof Element && Boolean(target.closest('[data-ds-select-listbox="true"]'));
+function isCurrentFilterPortalTarget(target: Node | null, filterLayer: HTMLElement | null) {
+  if (!(target instanceof Element) || !filterLayer) {
+    return false;
+  }
+  const listbox = target.closest<HTMLElement>('[data-ds-select-listbox="true"]');
+  const datePickerPanel = target.closest<HTMLElement>('.ds-datepicker__panel');
+  const portalId = datePickerPanel?.id || listbox?.querySelector<HTMLElement>('[role="listbox"]')?.id;
+  return Boolean(portalId && Array.from(filterLayer.querySelectorAll<HTMLElement>('[aria-controls]')).some((trigger) => trigger.getAttribute('aria-controls') === portalId));
 }
 
-function isDatePickerPanelTarget(target: Node | null) {
-  return target instanceof Element && Boolean(target.closest('.ds-datepicker__panel'));
+function isCurrentFilterScopeTarget(target: Node | null, filterLayer: HTMLElement | null) {
+  const viewport = scrollbarViewportFromTarget(target);
+  const scopeTarget = viewport ?? target;
+  return Boolean(filterLayer?.contains(scopeTarget) || isCurrentFilterPortalTarget(scopeTarget, filterLayer));
 }
 
 function filterValueWithUpdate(value: DataTableFilterValue, key: string, next: unknown) {
@@ -1530,7 +1539,7 @@ export function DataTable<T extends Record<string, unknown>>({
     const handlePointerDown = (event: PointerEvent) => {
       const target = event.target as Node;
       const openFilterButton = filterButtonRefs.current[openFilterKey];
-      if (filterLayerRef.current?.contains(target) || openFilterButton?.contains(target) || isSelectListboxTarget(target) || isDatePickerPanelTarget(target)) {
+      if (openFilterButton?.contains(target) || isCurrentFilterScopeTarget(target, filterLayerRef.current)) {
         return;
       }
       setOpenFilterKey(null);

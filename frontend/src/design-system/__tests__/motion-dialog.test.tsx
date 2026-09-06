@@ -11,6 +11,13 @@ afterEach(() => {
 });
 
 describe('motion and dialog primitives', () => {
+  it('labels the safe return action explicitly for pending import guards', () => {
+    const cancel = vi.fn();
+    render(<ConfirmDialog cancelText="继续核对" confirmText="保留并关闭" onCancel={cancel} onConfirm={() => undefined} open title="尚未导入" />);
+    fireEvent.click(screen.getByRole('button', { name: '继续核对' }));
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('button', { name: '取消' })).not.toBeInTheDocument();
+  });
   it('responds to both the account reduced-motion attribute and its removal', async () => {
     function Harness() {
       const reducedMotion = useReducedMotion();

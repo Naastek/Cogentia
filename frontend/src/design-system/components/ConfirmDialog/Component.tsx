@@ -10,6 +10,7 @@ export function ConfirmDialog({
   description,
   risk = 'normal',
   confirmText = '确认',
+  cancelText = '取消',
   requireTyping,
   loading = false,
   cancelDisabled = false,
@@ -92,7 +93,7 @@ export function ConfirmDialog({
           ) : null}
         </div>
         <footer className="ds-dialog__footer">
-          <Button disabled={cancelDisabled || loading} id={cancelId} onClick={onCancel}>取消</Button>
+          <Button disabled={cancelDisabled || loading} id={cancelId} onClick={onCancel}>{cancelText}</Button>
           <Button disabled={disabled} loading={loading} loadingLabel="处理中" onClick={onConfirm} variant={risk === 'danger' ? 'danger' : 'primary'}>
             {confirmText}
           </Button>

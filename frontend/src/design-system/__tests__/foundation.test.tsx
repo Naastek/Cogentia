@@ -2502,7 +2502,7 @@ describe('design-system foundation', () => {
     expect(collapsedAccountRule).toContain('justify-items: center');
     expect(collapsedCollapseRule).toContain('position: static');
     expect(collapsedNavRule).toContain('scrollbar-gutter: auto');
-    expect(collapsedNavRule).toContain('padding-right: 0');
+    expect(collapsedNavRule).toContain('padding-right: var(--space-3)');
     expect(collapsedNavRule).toContain('justify-items: center');
     expect(collapsedNavItemRule).toContain('width: var(--space-10)');
     expect(collapsedNavItemRule).toContain('place-items: center');

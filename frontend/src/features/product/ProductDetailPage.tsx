@@ -41,6 +41,10 @@ import {
   SegmentedControl,
   Select,
   StatusBadge,
+  SummaryFact,
+  SummaryMetric,
+  SummaryPanel,
+  SummaryRow,
   Textarea,
   VersionTimeline,
   writePermissionDisabledReason
@@ -5062,7 +5066,7 @@ function formulaCellId(productId: string, key: string) {
                 ) : null}
               </div>
             }
-            description="按品牌、产品名称、分类、规格、产品编码、单位、维护负责人、测算成本和标准售价呈现。"
+
             title="产品列表"
           />
           <DataTable
@@ -5523,23 +5527,21 @@ function formulaCellId(productId: string, key: string) {
             ) : null}
 
             {productEditSection === 'profile' ? (
-              <section aria-label="基础资料详情区" className="product-detail__maintenance-section">
-                <div className="product-detail__catalog-editor-header">
-                  <div>
-                    <strong>基础资料</strong>
-                    <span>产品编码创建后只读；目录字段来自参数管理，也保留录入值。</span>
-                  </div>
-                </div>
-                <div className="product-detail__compact-grid">
-                  <Field label="产品编码">{selectedProductProfile.productCode}</Field>
-                  <Field label="产品名称">{selectedProductProfile.productName}</Field>
-                  <Field label="品牌">{selectedProductProfile.brandName}</Field>
-                  <Field label="分类">{selectedProductProfile.category}</Field>
-                  <Field label="规格">{selectedProductProfile.specification}</Field>
-                  <Field label="维护负责人">{selectedProductProfile.productOwner}</Field>
-                  <Field label="产品备注">{selectedProductProfile.productNote || '—'}</Field>
-                </div>
-              </section>
+              <SummaryPanel
+                context="产品编码创建后只读；目录字段来自参数管理，也保留录入值。"
+                metadata={<><SummaryFact label="维护负责人">{selectedProductProfile.productOwner || '—'}</SummaryFact><SummaryFact label="产品备注">{selectedProductProfile.productNote || '—'}</SummaryFact></>}
+                metrics={<SummaryMetric label="生命周期">{selectedProductProfile.lifecycleStage || '—'}</SummaryMetric>}
+                primaryDescription={<SummaryFact label="产品编码">{selectedProductProfile.productCode}</SummaryFact>}
+                primaryKind="identity"
+                primaryLabel="产品名称"
+                primaryValue={selectedProductProfile.productName || '—'}
+                title="基础资料"
+              >
+                <h3>产品属性</h3>
+                <SummaryRow label="品牌">{selectedProductProfile.brandName || '—'}</SummaryRow>
+                <SummaryRow label="分类">{selectedProductProfile.category || '—'}</SummaryRow>
+                <SummaryRow label="规格">{selectedProductProfile.specification || '—'}</SummaryRow>
+              </SummaryPanel>
             ) : null}
 
             {productEditSection === 'cost' ? (
@@ -6036,30 +6038,25 @@ function OverviewTab({
   const relationOptions = allProducts.filter((product) => product.productId !== detail.product.productId && !relationDraftIds.includes(product.productId));
 
   return (
-    <div className="product-detail__panel">
-      <PanelHeader description="产品资料继续支持成本、库存和历史记录；店铺和仓库统一以货品编号识别货品。" title="产品资料" />
-      <div className="product-detail__grid">
-        <Field label="产品编码">{detail.product.productCode}</Field>
-        <Field label="品牌">{detail.product.brandName}</Field>
-        <Field label="规格">{detail.product.specification}</Field>
-        <Field label="分类">{detail.product.category}</Field>
-        <Field label="单位">{detail.product.unit}</Field>
-        <Field label="维护负责人">{detail.product.productOwner}</Field>
-        <Field label="生命周期">
-          <StatusBadge status={detail.product.lifecycleStage} size="sm" />
-        </Field>
-        <Field label="主状态">
-          <StatusBadge status={detail.product.status} size="sm" />
-        </Field>
-        <Field label="是否可售">{boolStatus(detail.product.isSellable)}</Field>
-        <Field label="库存管理">{boolStatus(detail.product.isStockManaged)}</Field>
-        <Field label="成本必填">{boolStatus(detail.product.isCostRequired)}</Field>
-        <Field label="核算备注">{detail.product.productNote || '—'}</Field>
-      </div>
-      <Disclosure title="追溯信息">
-        <Field label="产品 ID">{detail.product.productId}</Field>
-      </Disclosure>
-
+    <>
+      <SummaryPanel
+        context="产品资料继续支持成本、库存和历史记录；店铺和仓库统一以货品编号识别货品。"
+        metadata={<><SummaryFact label="维护负责人">{detail.product.productOwner || '—'}</SummaryFact><SummaryFact label="核算备注">{detail.product.productNote || '—'}</SummaryFact><SummaryFact label="是否可售">{boolStatus(detail.product.isSellable)}</SummaryFact><SummaryFact label="库存管理">{boolStatus(detail.product.isStockManaged)}</SummaryFact><SummaryFact label="成本必填">{boolStatus(detail.product.isCostRequired)}</SummaryFact></>}
+        metrics={<><SummaryMetric label="生命周期"><StatusBadge status={detail.product.lifecycleStage} size="sm" /></SummaryMetric><SummaryMetric label="主状态"><StatusBadge status={detail.product.status} size="sm" /></SummaryMetric></>}
+        primaryDescription={<SummaryFact label="产品编码">{detail.product.productCode}</SummaryFact>}
+        primaryKind="identity"
+        primaryLabel="产品名称"
+        primaryValue={detail.product.productName}
+        title="产品资料"
+      >
+        <h3>产品属性</h3>
+        <SummaryRow label="品牌">{detail.product.brandName || '—'}</SummaryRow>
+        <SummaryRow label="分类">{detail.product.category || '—'}</SummaryRow>
+        <SummaryRow label="规格" description={`单位：${detail.product.unit || '—'}`}>{detail.product.specification || '—'}</SummaryRow>
+        <Disclosure title="追溯信息">
+          <Field label="产品 ID">{detail.product.productId}</Field>
+        </Disclosure>
+      </SummaryPanel>
       <div className="product-detail__card">
         <h3>产品维护状态</h3>
         <div className="product-detail__lock-row">
@@ -6124,7 +6121,7 @@ function OverviewTab({
           </div>
         ) : null}
       </div>
-    </div>
+    </>
   );
 }
 
@@ -6673,7 +6670,7 @@ function AuditTab({ detail }: { detail: ProductDetail }) {
   }
   return (
     <div className="product-detail__panel">
-      <PanelHeader description="关键产品资料、成本、价格和导出操作会保留记录，便于追溯。" title="操作记录" />
+      <PanelHeader title="操作记录" />
       <AuditLogTimeline entries={detail.auditLog} />
     </div>
   );

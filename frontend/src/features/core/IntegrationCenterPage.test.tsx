@@ -59,16 +59,24 @@ describe('IntegrationCenterPage', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     render(<ApiKeysPage route={route} />);
     expect(screen.getByLabelText('MCP 地址')).toHaveValue('http://127.0.0.1:8787/api/external/v1/mcp');
-    expect(screen.getByText(/现有 API 地址、密钥和定时日报任务继续有效/)).toBeInTheDocument();
+    expect(screen.queryByText('只读数据边界')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '新建凭证' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '连接与验证' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '查看 MCP 接入说明' }));
     const instructions = screen.getByRole('textbox', { name: '非秘密 MCP 接入说明' }) as HTMLTextAreaElement;
     expect(instructions.value).toContain('COGENTIA_API_KEY');
+    expect(within(screen.getByRole('dialog', { name: 'MCP 接入说明' })).queryByText('核对访问记录')).not.toBeInTheDocument();
     expect(instructions.value).not.toContain('cog_sk_');
     fireEvent.click(within(screen.getByRole('dialog', { name: 'MCP 接入说明' })).getByRole('button', { name: '复制 MCP 接入说明' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(instructions.value));
     expect(requestedUrls.every((url) => !url.includes('/revoke') && !url.includes('/scopes?'))).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: '关闭' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'MCP 接入说明' })).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: '连接与验证' }));
+    expect(screen.getByRole('list', { name: '连接验证步骤' })).toHaveTextContent('核对访问记录');
+    const requestsBeforeRefresh = requestedUrls.length;
+    fireEvent.click(screen.getByRole('button', { name: '刷新验证与访问记录' }));
+    await waitFor(() => expect(requestedUrls.length).toBeGreaterThan(requestsBeforeRefresh));
   });
 
   it('lets a built-in system administrator start the guided internal AI setup even before legacy permissions are backfilled', async () => {
@@ -89,7 +97,7 @@ describe('IntegrationCenterPage', () => {
     expect(start).toBeEnabled();
     fireEvent.click(start);
     expect(screen.getByText('第 1 步，共 3 步 · 确认数据范围')).toBeInTheDocument();
-    expect(screen.getByText('始终排除')).toBeInTheDocument();
+    expect(screen.getByText('该接入固定为只读，不会创建、修改或删除 Cogentia 业务数据。')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
     expect(screen.getByRole('dialog')).toHaveTextContent('第 2 步，共 3 步 · 创建接入凭证');
     expect(await screen.findByLabelText('AI 工具名称')).toHaveValue('AI 经营数据读取');
@@ -168,10 +176,12 @@ describe('IntegrationCenterPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '开始配置' }));
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
 
-    expect(screen.getByLabelText('调用方')).toHaveValue('王钧宇');
+    expect(screen.queryByLabelText('调用方')).not.toBeInTheDocument();
     expect(screen.getByLabelText('凭证名称')).toHaveValue('王钧宇 的接入凭证');
     expect(screen.getByRole('combobox', { name: '密钥有效期' })).toHaveTextContent('365 天');
     expect(screen.getByRole('dialog')).toHaveTextContent('每个用户最多同时保留 3 个有效 API 密钥');
+    fireEvent.click(screen.getByRole('button', { name: '下一步' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('调用方王钧宇');
   });
 
   it('keeps the one-time credential separate from the shareable AI setup prompt', async () => {
@@ -320,7 +330,7 @@ describe('IntegrationCenterPage', () => {
 
     render(<ApiKeysPage route={route} />);
     expect(await screen.findByText('销售汇总、库存与货值、货品销售（只读）')).toBeInTheDocument();
-    expect(screen.getByText(/系统管理员全局视图/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '全部接入凭证' })).toBeInTheDocument();
     fireEvent.click(screen.getByText('已停用接入'));
     fireEvent.click(screen.getByRole('button', { name: '删除' }));
     expect(screen.getByRole('dialog')).toHaveTextContent('历史访问记录仍会保留用于审计');

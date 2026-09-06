@@ -2038,6 +2038,28 @@ describe('backend API foundation', () => {
             productCount: 1
         });
     });
+    it('rejects factory preview rows from a different date without replacing either snapshot scope', async () => {
+        const app = await appForTest();
+        const admin = await adminToken(app);
+        const product = await createSimpleProduct(app, admin, 'FACTORY-SCOPE', '本地验收工厂日期校验');
+        await request(app).post('/api/inventory/factories').set('Authorization', `Bearer ${admin}`).send({ name: '本地验收日期工厂', code: 'CZ-01' }).expect(201);
+        const preview = await request(app).post('/api/inventory/factory-snapshots/preview').set('Authorization', `Bearer ${admin}`).send({
+            cutoffDate: '2026-08-31',
+            rows: [{ factoryId: 'FA-CZ-01', productId: product.productId, materialType: '原料', quantity: 50, unit: 'kg', batchNo: 'SCOPE-TEST' }]
+        }).expect(200);
+        await request(app).post('/api/inventory/factory-snapshots/confirm').set('Authorization', `Bearer ${admin}`).send({
+            cutoffDate: '2026-09-01', rows: [{ ...preview.body.data.rows[0], cutoffDate: '2026-09-01', quantity: 99 }]
+        }).expect(201);
+        await request(app).post('/api/inventory/factory-snapshots/confirm').set('Authorization', `Bearer ${admin}`).send({
+            cutoffDate: '2026-09-01', rows: preview.body.data.rows
+        }).expect(409).expect((response) => {
+            expect(response.body.error.code).toBe('INVENTORY_SNAPSHOT_SCOPE_MISMATCH');
+        });
+        const current = await request(app).get('/api/inventory/factory-snapshots?cutoffDate=2026-09-01&factoryId=FA-CZ-01').set('Authorization', `Bearer ${admin}`).expect(200);
+        expect(current.body.data).toEqual([expect.objectContaining({ quantity: 99, cutoffDate: '2026-09-01' })]);
+        const original = await request(app).get('/api/inventory/factory-snapshots?cutoffDate=2026-08-31&factoryId=FA-CZ-01').set('Authorization', `Bearer ${admin}`).expect(200);
+        expect(original.body.data).toEqual([]);
+    });
     it('manages factory inventory imports and calculates cost and sales-price values independently', async () => {
         const app = await appForTest();
         const admin = await adminToken(app);

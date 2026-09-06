@@ -1,9 +1,15 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApiClient } from '../../api/client';
 import { routeDefinitions } from '../../app/routes';
 import { setRuntimePermissions } from '../../lib/permission';
 import { InventoryFulfillmentPage } from './CorePages';
+
+vi.mock('./WarehouseInventoryImportModal', () => ({
+  WarehouseInventoryImportModal: ({ onConfirmed }: { onConfirmed: (warehouseId: string, cutoffDate: string) => void | Promise<void> }) => (
+    <button onClick={() => void onConfirmed('WH-PRODUCT', '2026-08-31')} type="button">确认导入库存快照</button>
+  )
+}));
 
 const originalFetch = globalThis.fetch;
 const inventoryRoute = routeDefinitions.find((route) => route.id === 'inventory');
@@ -19,8 +25,9 @@ function response(payload: unknown, status = 200) {
 function installInventoryFetch({ snapshots = [], goodsSnapshots = [], snapshotStatus = 200 }: {
   snapshots?: Array<Record<string, unknown>>;
   goodsSnapshots?: Array<Record<string, unknown>>;
-  snapshotStatus?: number;
+  snapshotStatus?: number | (() => number);
 } = {}) {
+  const snapshotRequests: string[] = [];
   globalThis.fetch = (async (input, init) => {
     const url = String(input);
     if (url.endsWith('/inventory/warehouses') && (init?.method ?? 'GET') === 'GET') {
@@ -35,9 +42,14 @@ function installInventoryFetch({ snapshots = [], goodsSnapshots = [], snapshotSt
       });
     }
     if (url.includes('/inventory/goods-snapshots?')) return response({ data: goodsSnapshots });
-    if (url.includes('/inventory/snapshots?')) return response(snapshotStatus === 200 ? { data: snapshots } : { error: { code: 'SNAPSHOT_UNAVAILABLE' } }, snapshotStatus);
+    if (url.includes('/inventory/snapshots?')) {
+      snapshotRequests.push(url);
+      const status = typeof snapshotStatus === 'function' ? snapshotStatus() : snapshotStatus;
+      return response(status === 200 ? { data: snapshots } : { error: { code: 'SNAPSHOT_UNAVAILABLE' } }, status);
+    }
     return response({ error: { code: 'NOT_FOUND' } }, 404);
   }) as typeof fetch;
+  return { snapshotRequests };
 }
 
 describe('InventoryFulfillmentPage scope deep links', () => {
@@ -97,5 +109,51 @@ describe('InventoryFulfillmentPage scope deep links', () => {
     expect(await screen.findByText('无法核对缺失快照')).toBeInTheDocument();
     expect(screen.getByText('快照加载失败，请重试后再判断仓库覆盖。')).toBeInTheDocument();
     expect(screen.queryByText('暂无仓库')).not.toBeInTheDocument();
+  });
+
+  it('restores the selected warehouse summary when import confirmation refreshes an initially failed snapshot', async () => {
+    let snapshotsAvailable = false;
+    window.history.replaceState({}, '', '/inventory?cutoffDate=2026-08-31');
+    setRuntimePermissions(['inventory.view', 'inventory.manage', 'salesUnit.edit']);
+    const { snapshotRequests } = installInventoryFetch({
+      snapshots: [{
+        id: 'INV-PRODUCT',
+        warehouseId: 'WH-PRODUCT',
+        warehouseName: '产品快照仓',
+        cutoffDate: '2026-08-31',
+        productCode: 'PRODUCT-001',
+        productName: '导入后产品',
+        pieceQuantity: 5,
+        status: '有效'
+      }],
+      snapshotStatus: () => snapshotsAvailable ? 200 : 503
+    });
+
+    render(<InventoryFulfillmentPage route={inventoryRoute} />);
+
+    expect(await screen.findByText('库存快照加载失败，当前筛选结果不可用。')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('combobox', { name: '仓库' }));
+    fireEvent.click(await screen.findByRole('option', { name: '产品快照仓' }));
+    await waitFor(() => {
+      expect(snapshotRequests.some((request) => {
+        const query = new URL(request).searchParams;
+        return query.get('warehouseId') === 'WH-PRODUCT' && query.get('cutoffDate') === '2026-08-31';
+      })).toBe(true);
+    });
+    expect(screen.getByText('库存快照加载失败，当前筛选结果不可用。')).toBeInTheDocument();
+
+    snapshotsAvailable = true;
+    fireEvent.click(screen.getByRole('button', { name: '确认导入库存快照' }));
+
+    await waitFor(() => {
+      expect(snapshotRequests.filter((request) => {
+        const query = new URL(request).searchParams;
+        return query.get('warehouseId') === 'WH-PRODUCT' && query.get('cutoffDate') === '2026-08-31';
+      })).toHaveLength(2);
+    });
+    expect(await screen.findByText('所选范围内的产品级库存散件总数。')).toBeInTheDocument();
+    expect(screen.getByText('5 件')).toBeInTheDocument();
+    expect(screen.queryByText('库存快照加载失败，当前筛选结果不可用。')).not.toBeInTheDocument();
   });
 });

@@ -193,7 +193,7 @@ describe('ContentManagementPage manual imports', () => {
     expect(await screen.findByRole('heading', { name: '手工样表导入' })).toBeInTheDocument();
     expect(screen.getByText('暂无已确认数据；校验暂存不会改变覆盖范围。')).toBeInTheDocument();
     expect(screen.queryByText('导入记录会保留')).not.toBeInTheDocument();
-    expect(screen.getByText('查看所有文件的校验与导入记录。')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '导入记录' })).toBeInTheDocument();
     expect(screen.getByText('最晚观察日')).toBeInTheDocument();
     expect(screen.getAllByText('暂无').length).toBeGreaterThan(0);
   });
@@ -215,7 +215,7 @@ describe('ContentManagementPage manual imports', () => {
   it('prompts for a period only when the checked file requires confirmation', async () => {
     installImportFetch({ checked: importBatch({ requiresPeriodConfirmation: true, detectedDateStart: null, detectedDateEnd: null }) }); setRuntimePermissions(['content.view', 'content.sync.manage']); renderImports();
     await screen.findByRole('heading', { name: '手工样表导入' });
-    fireEvent.change(screen.getByLabelText('选择导入文件'), { target: { files: [new File(['x'], '内容日报.xlsx')] } });
+    fireEvent.change((await screen.findByLabelText('选择导入文件')), { target: { files: [new File(['x'], '内容日报.xlsx')] } });
     fireEvent.click(screen.getByRole('button', { name: '校验文件' }));
     expect(await screen.findByText(/确认统计日期范围/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '确认此文件' })).toBeDisabled();
@@ -224,7 +224,7 @@ describe('ContentManagementPage manual imports', () => {
   it('uses a detected daily range without displaying a manual date picker', async () => {
     installImportFetch({ checked: importBatch() }); setRuntimePermissions(['content.view', 'content.sync.manage']); renderImports();
     await screen.findByRole('heading', { name: '手工样表导入' });
-    fireEvent.change(screen.getByLabelText('选择导入文件'), { target: { files: [new File(['x'], '内容日报.xlsx')] } });
+    fireEvent.change((await screen.findByLabelText('选择导入文件')), { target: { files: [new File(['x'], '内容日报.xlsx')] } });
     fireEvent.click(screen.getByRole('button', { name: '校验文件' }));
     expect((await screen.findAllByText('2026-08-31')).length).toBeGreaterThan(0);
     expect(screen.queryByLabelText('确认统计日期范围')).not.toBeInTheDocument();
@@ -233,7 +233,7 @@ describe('ContentManagementPage manual imports', () => {
   it('refreshes the coverage and history only after a successful confirmation', async () => {
     installImportFetch({ summary: {}, afterConfirmSummary: { coverageStart: '2026-08-31', coverageEnd: '2026-08-31', lastDataDate: '2026-08-31', confirmedBatches: 1, confirmedRows: 10, lastConfirmedAt: '2026-09-01T03:00:00.000Z' } }); setRuntimePermissions(['content.view', 'content.sync.manage']); renderImports();
     await screen.findByRole('heading', { name: '手工样表导入' });
-    fireEvent.change(screen.getByLabelText('选择导入文件'), { target: { files: [new File(['x'], '内容日报.xlsx')] } });
+    fireEvent.change((await screen.findByLabelText('选择导入文件')), { target: { files: [new File(['x'], '内容日报.xlsx')] } });
     fireEvent.click(screen.getByRole('button', { name: '校验文件' }));
     fireEvent.click(await screen.findByRole('button', { name: '确认此文件' }));
     await waitFor(() => expect(screen.getAllByText('2026-08-31').length).toBeGreaterThan(0));
@@ -246,14 +246,14 @@ describe('ContentManagementPage manual imports', () => {
     await screen.findByRole('heading', { name: '手工样表导入' });
     expect(screen.getByText('当前为只读权限')).toBeInTheDocument();
     expect(screen.getByText(/内容报表导入管理权限/)).toBeInTheDocument();
-    expect(screen.getByLabelText('选择导入文件')).toBeDisabled();
+    expect((await screen.findByLabelText('选择导入文件'))).toBeDisabled();
   });
 
   it('explains an already confirmed duplicate without offering another confirmation', async () => {
     installImportFetch({ checked: importBatch({ status: 'confirmed', storageStage: 'raw_confirmed', canConfirm: false, confirmedAt: '2026-09-01T03:00:00.000Z' }) });
     setRuntimePermissions(['content.view', 'content.sync.manage']); renderImports();
     await screen.findByRole('heading', { name: '手工样表导入' });
-    fireEvent.change(screen.getByLabelText('选择导入文件'), { target: { files: [new File(['x'], '内容日报.xlsx')] } });
+    fireEvent.change((await screen.findByLabelText('选择导入文件')), { target: { files: [new File(['x'], '内容日报.xlsx')] } });
     fireEvent.click(screen.getByRole('button', { name: '校验文件' }));
     expect(await screen.findByText(/该文件已确认并生成/)).toBeInTheDocument();
     expect(screen.getByText(/可识别视频标识的记录已进入内容明细/)).toBeInTheDocument();
@@ -263,7 +263,7 @@ describe('ContentManagementPage manual imports', () => {
   it('keeps a failed check out of coverage and disables confirmation', async () => {
     installImportFetch({ checked: importBatch({ status: 'failed', canConfirm: false, warnings: ['缺少必填列'] }) }); setRuntimePermissions(['content.view', 'content.sync.manage']); renderImports();
     await screen.findByRole('heading', { name: '手工样表导入' });
-    fireEvent.change(screen.getByLabelText('选择导入文件'), { target: { files: [new File(['x'], '失败样表.xlsx')] } });
+    fireEvent.change((await screen.findByLabelText('选择导入文件')), { target: { files: [new File(['x'], '失败样表.xlsx')] } });
     fireEvent.click(screen.getByRole('button', { name: '校验文件' }));
     expect(await screen.findByText('当前文件暂不能确认')).toBeInTheDocument();
     expect(screen.getByText('未通过校验的记录不会影响已确认的数据，请根据提示修改文件后重新上传。')).toBeInTheDocument();
@@ -273,7 +273,7 @@ describe('ContentManagementPage manual imports', () => {
   it('checks every dropped xlsx independently and keeps the queue visible', async () => {
     installImportFetch(); setRuntimePermissions(['content.view', 'content.sync.manage']); renderImports();
     await screen.findByRole('heading', { name: '手工样表导入' });
-    fireEvent.change(screen.getByLabelText('选择导入文件'), { target: { files: [new File(['a'], '日报 A.xlsx'), new File(['b'], '日报 B.xlsx')] } });
+    fireEvent.change((await screen.findByLabelText('选择导入文件')), { target: { files: [new File(['a'], '日报 A.xlsx'), new File(['b'], '日报 B.xlsx')] } });
     expect(await screen.findByText('日报 A.xlsx')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText('日报 B.xlsx')).toBeInTheDocument());
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith(expect.stringContaining('/content/imports/check-file?sourceFilename='), expect.objectContaining({ method: 'POST' })));
@@ -283,7 +283,7 @@ describe('ContentManagementPage manual imports', () => {
   it('asks the operator how to handle rejected rows instead of auto-confirming', async () => {
     installImportFetch({ checked: importBatch({ recordsRead: 10, recordsAccepted: 9, recordsRejected: 1, warnings: ['1 行缺少日期'] }) }); setRuntimePermissions(['content.view', 'content.sync.manage']); renderImports();
     await screen.findByRole('heading', { name: '手工样表导入' });
-    fireEvent.change(screen.getByLabelText('选择导入文件'), { target: { files: [new File(['x'], '部分失败.xlsx')] } });
+    fireEvent.change((await screen.findByLabelText('选择导入文件')), { target: { files: [new File(['x'], '部分失败.xlsx')] } });
     const dialog = await screen.findByRole('dialog', { name: '处理未接受的行' });
     expect(within(dialog).getByLabelText('拒绝行处理策略')).toBeInTheDocument();
     expect(globalThis.fetch).not.toHaveBeenCalledWith(expect.stringContaining('/confirm'), expect.anything());
@@ -311,7 +311,7 @@ describe('ContentManagementPage manual imports', () => {
     }) });
     setRuntimePermissions(['content.view', 'content.sync.manage']); renderImports();
     await screen.findByRole('heading', { name: '手工样表导入' });
-    fireEvent.change(screen.getByLabelText('选择导入文件'), { target: { files: [new File(['x'], '周期与拒绝行.xlsx')] } });
+    fireEvent.change((await screen.findByLabelText('选择导入文件')), { target: { files: [new File(['x'], '周期与拒绝行.xlsx')] } });
     const dialog = await screen.findByRole('dialog', { name: '完善导入信息' });
     expect(within(dialog).getByRole('button', { name: /确认统计日期范围/ })).toBeInTheDocument();
     expect(within(dialog).getByLabelText('拒绝行处理策略')).toBeInTheDocument();
@@ -333,7 +333,7 @@ describe('ContentManagementPage manual imports', () => {
     }) });
     setRuntimePermissions(['content.view', 'content.sync.manage']); renderImports();
     await screen.findByRole('heading', { name: '手工样表导入' });
-    fireEvent.change(screen.getByLabelText('选择导入文件'), { target: { files: [new File(['x'], '含全部汇总行.xlsx')] } });
+    fireEvent.change((await screen.findByLabelText('选择导入文件')), { target: { files: [new File(['x'], '含全部汇总行.xlsx')] } });
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('http://content.test/api/content/imports/IMPORT-1/confirm', expect.objectContaining({ method: 'POST' })));
     expect(screen.queryByRole('dialog', { name: '处理未接受的行' })).not.toBeInTheDocument();
   });
@@ -362,7 +362,7 @@ describe('ContentManagementPage manual imports', () => {
     setRuntimePermissions(['content.view', 'content.sync.manage']);
     render(<NotificationProvider><ContentManagementPage route={routeDefinitions.find((item) => item.id === 'content-imports')!} /></NotificationProvider>);
     await screen.findByRole('heading', { name: '手工样表导入' });
-    fireEvent.change(screen.getByLabelText('选择导入文件'), { target: { files: [new File(['x'], '自营视频-6至10月.xlsx')] } });
+    fireEvent.change((await screen.findByLabelText('选择导入文件')), { target: { files: [new File(['x'], '自营视频-6至10月.xlsx')] } });
     expect(await screen.findByRole('alertdialog', { name: '周期窗口会重复计算' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '替换重叠窗口并导入' }));
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('http://content.test/api/content/imports/IMPORT-PERIOD/confirm', expect.objectContaining({
@@ -383,7 +383,7 @@ describe('ContentManagementPage manual imports', () => {
     }) as typeof fetch;
     setRuntimePermissions(['content.view', 'content.sync.manage']); renderImports();
     await screen.findByRole('heading', { name: '手工样表导入' });
-    fireEvent.change(screen.getByLabelText('选择导入文件'), { target: { files: [new File(['x'], '待识别.xlsx')] } });
+    fireEvent.change((await screen.findByLabelText('选择导入文件')), { target: { files: [new File(['x'], '待识别.xlsx')] } });
     expect(await screen.findByText('该文件未完成')).toBeInTheDocument();
     expect(screen.getByText('文件格式不在当前支持的内容报表范围内，请上传受支持平台导出的原始报表；请勿通过手动指定类型跳过格式核对。')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

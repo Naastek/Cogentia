@@ -26,7 +26,9 @@ import {
   restoreApiAuthToken,
   switchAuthenticatedUser
 } from './api/services/auth';
-import { clearApiAuthToken } from './api/client';
+import { LocalPreviewBar, LocalPreviewFrame } from './app/LocalPreviewBar';
+import { isLocalPreviewEnabled, isManualPreviewLogin, listLocalPreviewAccounts, loginLocalPreview, navigatePreviewLogin, type LocalPreviewAccount } from './app/localPreview';
+import { clearApiAuthToken, setApiAuthToken } from './api/client';
 import { getApiErrorMessage } from './api/errorGuidance';
 import { listAccountUsers, type AccountUserDto } from './api/services/users';
 import { futureWritesReadOnlyMessage, getCapabilities } from './api/services/capabilities';
@@ -472,8 +474,18 @@ function GuardedNoPermission({ access, route, user }: { access: AccessDecision; 
 }
 
 function AppContent() {
+  const localPreviewEnabled = isLocalPreviewEnabled();
+  // Keep login testing active for this document even when an authenticated
+  // redirect or normal navigation removes the query string.
+  const [manualPreviewLogin] = useState(isManualPreviewLogin);
+  const localAutoLogin = localPreviewEnabled && !manualPreviewLogin;
+  const [previewAccounts, setPreviewAccounts] = useState<LocalPreviewAccount[]>([]);
+  const [previewAccountId, setPreviewAccountId] = useState<string>();
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState<string>();
+  const [previewRetry, setPreviewRetry] = useState(0);
   const [session, setSession] = useState<SessionState>(() =>
-    getStoredAuthToken() || typeof SharedWorker !== 'undefined'
+    (localPreviewEnabled ? localAutoLogin : getStoredAuthToken() || typeof SharedWorker !== 'undefined')
       ? { status: 'loading' }
       : { status: 'unauthenticated' }
   );
@@ -538,6 +550,61 @@ function AppContent() {
   syncRuntimeUser(session);
 
   useEffect(() => {
+    if (!localPreviewEnabled) return;
+    const controller = new AbortController();
+    setPreviewError(undefined);
+    setPreviewLoading(true);
+    async function initializePreview() {
+      try {
+        const config = await listLocalPreviewAccounts(controller.signal);
+        if (controller.signal.aborted) return;
+        setPreviewAccounts(config.accounts);
+        if (localAutoLogin) {
+          const response = await loginLocalPreview(config.defaultAccountId, controller.signal);
+          if (controller.signal.aborted) return;
+          await setApiAuthToken(response.data.token);
+          if (controller.signal.aborted) return;
+          setPreviewAccountId(config.defaultAccountId);
+          redirectAfterAuthentication(response.data.user);
+          setSession({ status: 'authenticated', user: response.data.user });
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          setPreviewError('本地验收入口暂时不可用，请重试或测试登录页。');
+          if (localAutoLogin) setSession({ status: 'unauthenticated' });
+        }
+      } finally {
+        if (!controller.signal.aborted) setPreviewLoading(false);
+      }
+    }
+    void initializePreview();
+    return () => controller.abort();
+  }, [localAutoLogin, localPreviewEnabled, previewRetry, redirectAfterAuthentication]);
+
+  async function handlePreviewSwitch(accountId: string) {
+    if (previewLoading) return;
+    setPreviewLoading(true);
+    setPreviewError(undefined);
+    try {
+      const response = await loginLocalPreview(accountId);
+      await setApiAuthToken(response.data.token);
+      setPreviewAccountId(accountId);
+      redirectAfterAuthentication(response.data.user);
+      setSession({ status: 'authenticated', user: response.data.user });
+      setSwitchDialogOpen(false);
+    } catch {
+      setPreviewError('角色切换失败，仍保留当前角色，请重试。');
+    } finally {
+      setPreviewLoading(false);
+    }
+  }
+
+  async function openPreviewLoginPage() {
+    await logoutRequest().catch(() => undefined);
+    navigatePreviewLogin(true);
+  }
+
+  useEffect(() => {
     if (session.status !== 'authenticated' || !requiresFutureWriteCapability) {
       setCapabilities((current) => (
         current.status !== 'idle' || current.futureWriteApis || current.integrationWrites
@@ -588,6 +655,13 @@ function AppContent() {
   }), []);
 
   useEffect(() => {
+    if (localPreviewEnabled) {
+      if (!localAutoLogin) {
+        void clearApiAuthToken();
+        setSession({ status: 'unauthenticated' });
+      }
+      return;
+    }
     if (!getStoredAuthToken() && typeof SharedWorker === 'undefined') {
       return;
     }
@@ -630,13 +704,14 @@ function AppContent() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [localAutoLogin, localPreviewEnabled]);
 
   async function handleLogin(loginAccount: string, password: string) {
     setLoginLoading(true);
     setLoginError(undefined);
     try {
       const response = await loginRequest(loginAccount, password);
+      setPreviewAccountId(undefined);
       redirectAfterAuthentication(response.data.user);
       setSession({ status: 'authenticated', user: response.data.user });
     } catch (error) {
@@ -656,6 +731,7 @@ function AppContent() {
     setSwitchError(undefined);
     try {
       const response = await switchAuthenticatedUser(userId);
+      setPreviewAccountId(undefined);
       redirectAfterAuthentication(response.data.user);
       setSession({ status: 'authenticated', user: response.data.user });
       setSwitchDialogOpen(false);
@@ -668,6 +744,7 @@ function AppContent() {
 
   async function handleExitAccountSwitch() {
     const response = await exitAuthenticatedUserSwitch();
+    setPreviewAccountId(undefined);
     setSwitchDialogOpen(false);
     redirectAfterAuthentication(response.data.user);
     setSession({ status: 'authenticated', user: response.data.user });
@@ -680,6 +757,7 @@ function AppContent() {
       // Local session still clears if the logout request is already rejected.
     }
     setSession({ status: 'unauthenticated' });
+    if (localPreviewEnabled) navigatePreviewLogin(true);
   }
 
   useEffect(() => {
@@ -757,7 +835,12 @@ function AppContent() {
   }
 
   if (session.status !== 'authenticated') {
-    return <LoginPage error={loginError} loading={loginLoading} onLogin={handleLogin} />;
+    if (localAutoLogin) {
+      return <main><PageHeader title="本地验收" /><ErrorState description={previewError ?? '本地验收入口暂时不可用。'} onRetry={() => setPreviewRetry((value) => value + 1)} />
+        <Button onClick={() => void openPreviewLoginPage()}>测试登录页</Button></main>;
+    }
+    return <>{localPreviewEnabled ? <Button onClick={() => navigatePreviewLogin(false)}>返回管理员预览</Button> : null}
+      <LoginPage error={loginError} loading={loginLoading} onLogin={handleLogin} /></>;
   }
 
   function renderAuthenticatedPage(page: ReactNode) {
@@ -796,6 +879,8 @@ function AppContent() {
     return (
       <AiInsightsProvider baseContext={aiContext}>
         <AuthenticatedShell key={currentUser.id} dialogs={dialogs} onExitImpersonation={() => void handleExitAccountSwitch()} user={currentUser}>
+          <LocalPreviewFrame toolbar={localPreviewEnabled ? <LocalPreviewBar accounts={previewAccounts} currentAccountId={previewAccountId} currentRole={currentUser.roleLabel}
+            loading={previewLoading} error={previewError} onSwitch={(id) => void handlePreviewSwitch(id)} onLoginPage={() => void openPreviewLoginPage()} /> : null}>
           <AppShell
             activeCenter={route?.centerId ?? 'workbench'}
             activePage={route?.pageId ?? 'not-found'}
@@ -808,6 +893,7 @@ function AppContent() {
             </div>
             {canUseAiInsights ? <AiInsightsAssistant /> : null}
           </AppShell>
+          </LocalPreviewFrame>
         </AuthenticatedShell>
       </AiInsightsProvider>
     );

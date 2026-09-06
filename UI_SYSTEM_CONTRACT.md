@@ -304,9 +304,19 @@ Alignment is owned by the shared component:
 - Chart bars use solid fills with no outline in normal, emphasis or selection states. Distinguish
   active series by colour emphasis and dimming other series, never by adding a contrasting stroke.
   Stacked joins stay square; exposed ends use at most the compact inner radius.
-- Sales overview puts the executive summary and a compact KPI row above the shared filters, with
-  the trend immediately below the filters. Executive insights identify leaders, contribution and
-  actionable data issues; do not repeat monetary totals already shown by KPIs or the ranking.
+- Sales overview uses `SummaryPanel` above the shared filters, with the trend immediately below
+  the filters. The tinted primary column highlights the period amount (quantity when amount access
+  is unavailable), then compact supporting metrics. The right column groups contribution rows,
+  followed by a muted data-quality, cutoff and update band. Values appear once within the summary.
+- Read-only information panels that combine a primary identity or total with supporting facts use
+  the same `SummaryPanel` hierarchy: primary information on the left, labelled `SummaryRow` details
+  on the right, and `SummaryFact` provenance below. Goods summaries/details, product profiles and
+  inventory summaries share this pattern through the public `@ds` interface. Use `primaryKind="identity"`
+  for names/codes; never enlarge long identifiers as numeric KPIs. Keep maintenance actions working.
+  Narrow panels stack primary information before details; do not hide metadata to make them fit.
+  Use token-based tint, typography and light separators, without outlined or nested decorative cards.
+  Missing data, valuation gaps, access limits and actionable warnings stay explicit. Navigation KPIs,
+  tables and editing forms retain their own patterns; do not force them into a read-only summary.
 - Navigation containers only expand/collapse their children. Only a leaf page navigates; clicking
   a group must not choose its first page. Use consistent indentation and subtle tree guide lines
   to connect child pages to their group; guide lines do not replace labels or disclosure state.

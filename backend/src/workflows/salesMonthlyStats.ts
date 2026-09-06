@@ -103,6 +103,15 @@ export interface SalesMonthlyStatsOperator {
   name: string;
 }
 
+export interface SalesMonthlyStatsPendingPreview {
+  id: string;
+  settlementMonth: string;
+  salespersonUserId: string;
+  salespersonName: string;
+  sourceFilename: string;
+  createdAt: string;
+}
+
 export interface SalesMonthlyStatsSalesperson {
   id: string;
   name: string;
@@ -625,6 +634,76 @@ export async function previewSalesMonthlyStatsImport(
   });
 }
 
+export async function listPendingSalesMonthlyStatsPreviews(
+  db: StagingDatabase,
+  input: { settlementMonth: unknown; page?: unknown; pageSize?: unknown }
+) {
+  const settlementMonth = requireSettlementMonth(input.settlementMonth);
+  const page = Number(input.page ?? 1);
+  const pageSize = Number(input.pageSize ?? 20);
+  if (!Number.isSafeInteger(page) || page < 1 || !Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 100
+    || !Number.isSafeInteger((page - 1) * pageSize)) {
+    fail(400, 'SALES_MONTHLY_STATS_PAGINATION_INVALID', '待确认附件分页参数无效。');
+  }
+  const [countResult, result] = await Promise.all([
+    db.query<{ total: string }>(`SELECT COUNT(*)::text AS total FROM sales_monthly_stat_previews WHERE settlement_month = $1 AND status = 'previewed'`, [settlementMonth]),
+    db.query<{
+      id: string; settlement_month: string; salesperson_user_id: string; salesperson_name: string; source_filename: string; created_at: string;
+    }>(
+      `SELECT id, settlement_month, salesperson_user_id, salesperson_name, source_filename, created_at::text AS created_at
+       FROM sales_monthly_stat_previews
+       WHERE settlement_month = $1 AND status = 'previewed'
+       ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3`,
+      [settlementMonth, pageSize, (page - 1) * pageSize]
+    )
+  ]);
+  const total = Number(countResult.rows[0]?.total ?? 0);
+  const totalPages = Math.ceil(total / pageSize);
+  const rows: SalesMonthlyStatsPendingPreview[] = result.rows.map((row) => ({
+    id: row.id,
+    settlementMonth: row.settlement_month,
+    salespersonUserId: row.salesperson_user_id,
+    salespersonName: row.salesperson_name,
+    sourceFilename: row.source_filename,
+    createdAt: new Date(row.created_at).toISOString()
+  }));
+  return { rows, meta: { page, pageSize, total, totalPages, hasMore: page < totalPages, nextPage: page < totalPages ? page + 1 : null } };
+}
+
+export async function getPendingSalesMonthlyStatsPreview(db: StagingDatabase, previewIdInput: unknown): Promise<SalesMonthlyStatsPreview> {
+  const previewId = text(previewIdInput);
+  const preview = (await db.query<{
+    id: string; settlement_month: string; salesperson_user_id: string; salesperson_name: string; source_filename: string;
+    fingerprint: string; sheets_json: unknown; skipped_sheets_json: unknown; gross_amount: string; status: string;
+  }>(
+    `SELECT id, settlement_month, salesperson_user_id, salesperson_name, source_filename, fingerprint,
+            sheets_json, skipped_sheets_json, gross_amount::text AS gross_amount, status
+     FROM sales_monthly_stat_previews WHERE id = $1`,
+    [previewId]
+  )).rows[0];
+  if (!preview) fail(404, 'SALES_MONTHLY_STATS_PREVIEW_NOT_FOUND', '待确认附件不存在。');
+  if (preview.status !== 'previewed') fail(409, 'SALES_MONTHLY_STATS_PREVIEW_STALE', '该附件已确认或已被替换，请刷新待确认列表。');
+  const sheets = parseJson<SalesMonthlyStatsSheet[]>(preview.sheets_json, []);
+  const existing = (await db.query<{ id: string; source_filename: string; gross_amount: string }>(
+    `SELECT id, source_filename, gross_amount::text AS gross_amount FROM sales_monthly_stat_people
+     WHERE settlement_month = $1 AND salesperson_user_id = $2`,
+    [preview.settlement_month, preview.salesperson_user_id]
+  )).rows[0];
+  return {
+    id: preview.id,
+    settlementMonth: preview.settlement_month,
+    salespersonUserId: preview.salesperson_user_id,
+    salespersonName: preview.salesperson_name,
+    sourceFilename: preview.source_filename,
+    fingerprint: preview.fingerprint,
+    sheets,
+    skippedSheets: parseJson<SalesMonthlyStatsSkippedSheet[]>(preview.skipped_sheets_json, []),
+    totalQuantity: formatMicros(sheets.reduce((sum, sheet) => sum + requireAmount(sheet.quantity, '工作表数量', { allowNegative: true }), 0n)),
+    grossAmount: amountFromDb(preview.gross_amount),
+    existingPerson: existing ? { id: existing.id, sourceFilename: existing.source_filename, grossAmount: amountFromDb(existing.gross_amount) } : null
+  };
+}
+
 export async function confirmSalesMonthlyStatsPreview(
   db: StagingDatabase,
   previewIdInput: unknown,
@@ -855,4 +934,3 @@ export async function getSalesMonthlyStatsPersonSourceFile(
     buffer: row.raw_file
   };
 }
-

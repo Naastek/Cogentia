@@ -14,6 +14,7 @@ async function drag(page: Page, track: Locator, horizontal: boolean, distance: n
   const x = horizontal ? thumb.x + thumb.width / 2 : bounds.x + 2;
   const y = horizontal ? bounds.y + 2 : thumb.y + thumb.height / 2;
   await page.mouse.move(x, y);
+  await expect(track).toHaveCSS('pointer-events', 'auto');
   await page.mouse.down();
   await page.mouse.move(x + (horizontal ? distance : 0), y + (horizontal ? 0 : distance), { steps: 8 });
   await page.mouse.up();
@@ -58,6 +59,22 @@ for (const theme of ['light', 'dark']) {
     await expect.poll(() => viewport.evaluate(element => Math.abs(element.scrollHeight - element.clientHeight - element.scrollTop))).toBeLessThan(2);
   });
 }
+
+test('dragging a DataTable multi-select filter rail keeps its current filter layer open', async ({ page }) => {
+  await page.goto('/e2e/fixtures/scrollbars.html');
+  await page.getByRole('button', { name: '滚动筛选筛选' }).click();
+
+  const filterLayer = page.getByRole('group', { name: '滚动筛选筛选选单' });
+  const options = page.getByRole('listbox', { name: '滚动筛选' });
+  await expect(filterLayer).toBeVisible();
+  await expect(options.getByRole('option')).toHaveCount(60);
+
+  const optionsY = await rail(page, options, 'y');
+  await drag(page, optionsY, false, 35);
+  await expect.poll(() => options.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+  await expect(filterLayer).toBeVisible();
+  await expect(options).toBeVisible();
+});
 
 test('nested clips, shrinking content, textarea and portaled dialog retain scrolling and lifecycle', async ({ page }) => {
   await page.goto('/e2e/fixtures/scrollbars.html');

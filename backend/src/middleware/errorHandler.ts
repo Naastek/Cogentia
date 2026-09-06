@@ -31,6 +31,7 @@ const domainValidationErrors: Record<string, { status: number; message: string }
   DUPLICATE_SALES_UNIT_COMPONENT: { status: 400, message: '同一组合货品中不能重复添加同一个组成产品。' },
   INVALID_SALES_UNIT_COMPONENT_QUANTITY: { status: 400, message: '组成产品数量必须是正整数。' },
   INVALID_INVENTORY_DATE: { status: 400, message: '库存截止日期必须是有效日期。' },
+  INVENTORY_SNAPSHOT_SCOPE_MISMATCH: { status: 409, message: '检查结果与当前库存日期不一致，请重新检查后导入。' },
   INVALID_INVENTORY_WAREHOUSE: { status: 400, message: '库存仓库不存在。' },
   INVENTORY_ARCHIVED_WAREHOUSE: { status: 400, message: '仓库已归档，无法导入。' },
   INVALID_INVENTORY_PRODUCT: { status: 400, message: '库存产品不存在。' },

@@ -1,8 +1,9 @@
 import { type KeyboardEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Eye, FileUp, RefreshCw } from 'lucide-react';
+import { Box, ChevronDown, Eye, FileUp, RefreshCw, Store } from 'lucide-react';
 import {
   AppShell,
   Button,
+  ConfirmDialog,
   DataTable,
   DatePicker,
   DetailDrawer,
@@ -24,12 +25,19 @@ import {
   Select,
   Tabs,
   StatusBadge,
+  SummaryPanel,
+  SummaryMetric,
+  SummaryRow,
+  SummaryFact,
   standardDataTableTaskViewIds,
+  notification,
   writePermissionDisabledReason
 } from '@ds';
 import type { ChartTheme, Column, DateRangePrecision, DateRangeValue } from '@ds';
 import { GoodsCorrectionWorkspace, useProvideAiInsightsContext } from '@bc';
 import { getRuntimePermissions, hasAnyPermission } from '@lib/permission';
+import { useNavigationGuard, type PendingNavigation } from '@lib/navigation/useNavigationGuard';
+import { useUnsavedChangesWarning } from '@lib/navigation/useUnsavedChangesWarning';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
 import { clearApiGetCache } from '../../api/client';
@@ -54,7 +62,7 @@ import {
   type OutboundSkuRow,
   type SalesDataWorkspaceAmounts
 } from '../../api/services/outbound';
-import { OutboundImportWorkspace } from './OutboundImportPage';
+import { OutboundImportWorkspace, type OutboundImportState } from './OutboundImportPage';
 import { RegionAnalysisPanel } from './RegionAnalysisPanel';
 import { SHOP_SERIES_COLOR_COUNT, assignShopSeriesColorIndices, initialMonthZoomStart, shouldShowShopPointLabels, trendValueLabelLayout } from './salesTrendPresentation';
 import './OutboundPages.css';
@@ -556,45 +564,21 @@ function FilterPanel({
   );
 }
 
-function SummaryBand({ summary, amounts, canViewAmounts, filters }: { summary: OutboundDashboardSummary; amounts: SalesDataWorkspaceAmounts | null; canViewAmounts: boolean; filters: OutboundDashboardFilters }) {
-  const salesAmountCents = amounts?.summary.salesAmountCents ?? 0;
-  const averageTo = averagePeriodEnd(filters.dateFrom, filters.dateTo, summary.latestOutboundDate);
-  const days = inclusiveDayCount(filters.dateFrom, averageTo);
-  const updateThrough = summary.latestOutboundDate;
-  const updateMeta = [formatUpdateDate(summary.latestConfirmedAt), summary.latestConfirmedBy].filter((value) => value && value !== '尚无更新');
-  return (
-    <section className="sales-volume__summary" aria-label="销售数据汇总">
-      <div className="sales-volume__summary-primary sales-volume__summary-primary--amount">
-        <span>本期出库金额</span>
-        <SummaryCurrencyValue canViewAmounts={canViewAmounts} valueCents={amounts ? salesAmountCents : null} />
-        <small>{filters.dateFrom || '不限起始日'} 至 {filters.dateTo || '当前'}</small>
-      </div>
-      <div className="sales-volume__summary-primary">
-        <span>本期销量（出库量）</span>
-        <strong>{formatQuantity(summary.totalQuantity)}<span className="sales-volume__summary-unit">件</span></strong>
-      </div>
-      <div className="sales-volume__summary-primary sales-volume__summary-primary--average">
-        <span>日均出库金额</span>
-        <SummaryCurrencyValue canViewAmounts={canViewAmounts} valueCents={amounts ? salesAmountCents / days : null} />
-        <small className="sales-volume__summary-caption">统计至 {averageTo || '当前'} · {days} 个自然日</small>
-      </div>
-      <div className="sales-volume__summary-primary sales-volume__summary-status">
-        <span>数据截至</span>
-        <strong>{updateThrough || '暂无数据'}</strong>
-        {updateMeta.length > 0 ? <small className="sales-volume__summary-update-meta">{updateMeta.join(' · ')}</small> : null}
-      </div>
-    </section>
-  );
-}
-
-function ExecutiveSnapshot({ amounts, canViewAmounts, metric, ranking, shops, unattributedRankingCount }: {
+function SummaryBand({ summary, amounts, canViewAmounts, filters, metric, ranking, shops, unattributedRankingCount, showContributions }: {
+  summary: OutboundDashboardSummary;
   amounts: SalesDataWorkspaceAmounts | null;
   canViewAmounts: boolean;
+  filters: OutboundDashboardFilters;
   metric: TrendMetric;
   ranking: RankingRow[];
   shops: ShopSeries[];
   unattributedRankingCount: number;
+  showContributions: boolean;
 }) {
+  const salesAmountCents = amounts?.summary.salesAmountCents ?? 0;
+  const averageTo = averagePeriodEnd(filters.dateFrom, filters.dateTo, summary.latestOutboundDate);
+  const days = inclusiveDayCount(filters.dateFrom, averageTo);
+  const updateMeta = [formatUpdateDate(summary.latestConfirmedAt), summary.latestConfirmedBy].filter((value) => value && value !== '尚无更新');
   const effectiveMetric: TrendMetric = canViewAmounts && metric === 'amount' ? 'amount' : 'quantity';
   const shopTotal = shops.reduce((sum, shop) => sum + (effectiveMetric === 'amount' ? shop.amountCents : shop.quantity), 0);
   const leadingShop = [...shops].sort((left, right) => (
@@ -606,30 +590,31 @@ function ExecutiveSnapshot({ amounts, canViewAmounts, metric, ranking, shops, un
   const missingRows = amounts?.summary.amountMissingRows ?? 0;
   const conflicts = amounts?.summary.amountIdentityConflict ?? 0;
   const amountIssues = missingRows + conflicts;
-  return (
-    <section className="sales-volume__executive" aria-labelledby="sales-executive-title">
-      <div className="sales-volume__executive-heading">
-        <h2 id="sales-executive-title">本期经营摘要</h2>
-      </div>
-      <div className="sales-volume__executive-grid">
-        <article>
-          <span>领先店铺</span>
-          <strong>{leadingShop?.name ?? '暂无数据'}</strong>
-          <p>{leadingShop ? `贡献 ${share(effectiveMetric === 'amount' ? leadingShop.amountCents : leadingShop.quantity, shopTotal)}` : '当前范围没有可比较店铺'}</p>
-        </article>
-        <article>
-          <span>主力货品</span>
-          <strong>{leadingItem ? [leadingItem.code, leadingItem.name].filter(Boolean).join(' · ') : effectiveMetric === 'amount' && unattributedRankingCount > 0 ? '金额不可按货品拆分' : '暂无数据'}</strong>
-          <p>{leadingItem ? `贡献 ${share(effectiveMetric === 'amount' ? leadingItem.amountCents ?? 0 : leadingItem.quantity, rankingTotal)}` : effectiveMetric === 'amount' && unattributedRankingCount > 0 ? '包裹金额保留在总额和店铺趋势中，不强行分摊' : '当前范围没有可比较货品'}</p>
-        </article>
-        <article className={canViewAmounts && amountIssues > 0 ? 'sales-volume__executive-risk' : undefined}>
-          <span>数据完整性</span>
-          <strong>{!canViewAmounts ? '金额权限受限' : amountIssues > 0 ? `${formatQuantity(amountIssues)} 条待处理` : unattributedRankingCount > 0 ? '总额完整' : '金额完整'}</strong>
-          <p>{!canViewAmounts ? '当前角色仅查看销量' : amountIssues > 0 ? `${missingRows} 条缺少金额，${conflicts} 条身份冲突` : unattributedRankingCount > 0 ? `${unattributedRankingCount} 个货品含按包裹记录的金额，不虚构拆分结果` : '当前范围没有未计入金额或金额身份冲突'}</p>
-        </article>
-      </div>
-    </section>
-  );
+  const amountState = !canViewAmounts ? '金额权限受限' : !amounts ? '金额暂不可用' : amountIssues > 0 ? `${formatQuantity(amountIssues)} 条待处理` : unattributedRankingCount > 0 ? '总额完整' : '金额完整';
+  const amountNote = !canViewAmounts ? '当前角色仅查看销量' : !amounts ? '等待金额数据返回后判断完整性' : amountIssues > 0 ? `${missingRows} 条缺少金额，${conflicts} 条身份冲突` : unattributedRankingCount > 0 ? `${unattributedRankingCount} 个货品含按包裹记录的金额，不虚构拆分结果` : '当前范围没有未计入金额或金额身份冲突';
+  return <section aria-label="销售数据汇总" className="sales-volume__summary">
+    <SummaryPanel
+      title="本期经营摘要"
+      primaryLabel={canViewAmounts ? '本期出库金额' : '本期销量（出库量）'}
+      primaryValue={canViewAmounts ? <SummaryCurrencyValue canViewAmounts valueCents={amounts ? salesAmountCents : null} /> : <strong>{formatQuantity(summary.totalQuantity)}<span className="sales-volume__summary-unit">件</span></strong>}
+      metrics={canViewAmounts ? <>
+        <SummaryMetric label="本期销量（出库量）"><strong>{formatQuantity(summary.totalQuantity)}<span className="sales-volume__summary-unit">件</span></strong></SummaryMetric>
+        <SummaryMetric label="日均出库金额"><SummaryCurrencyValue canViewAmounts valueCents={amounts ? salesAmountCents / days : null} /></SummaryMetric>
+      </> : undefined}
+      context={<>{filters.dateFrom || '不限起始日'} 至 {filters.dateTo || '当前'}{canViewAmounts ? <div>统计至 {averageTo || '当前'} · {days} 个自然日</div> : null}</>}
+      metadata={<>
+        <SummaryFact label="数据完整性" description={amountNote}><span className={canViewAmounts && amountIssues > 0 ? 'ds-value ds-value--warning' : undefined}>{amountState}</span></SummaryFact>
+        <SummaryFact label="数据截至">{summary.latestOutboundDate || '暂无数据'}</SummaryFact>
+        {updateMeta.length > 0 ? <SummaryFact label="更新">{updateMeta.join(' · ')}</SummaryFact> : null}
+      </>}
+    >
+      {showContributions ? <>
+        <h3>经营贡献</h3>
+        <SummaryRow label="领先店铺" icon={<Store size={19} />} trailing={leadingShop ? <span><span className="sales-volume__share-label">贡献 </span>{share(effectiveMetric === 'amount' ? leadingShop.amountCents : leadingShop.quantity, shopTotal)}</span> : undefined} description={leadingShop ? undefined : '当前范围没有可比较店铺'}>{leadingShop?.name ?? '暂无数据'}</SummaryRow>
+        <SummaryRow label="主力货品" icon={<Box size={19} />} trailing={leadingItem ? <span><span className="sales-volume__share-label">贡献 </span>{share(effectiveMetric === 'amount' ? leadingItem.amountCents ?? 0 : leadingItem.quantity, rankingTotal)}</span> : undefined} description={leadingItem ? undefined : effectiveMetric === 'amount' && unattributedRankingCount > 0 ? '包裹金额保留在总额和店铺趋势中，不强行分摊' : '当前范围没有可比较货品'}>{leadingItem ? [leadingItem.code, leadingItem.name].filter(Boolean).join(' · ') : effectiveMetric === 'amount' && unattributedRankingCount > 0 ? '金额不可按货品拆分' : '暂无数据'}</SummaryRow>
+      </> : <SummaryRow label="统计口径" description="筛选条件决定统计范围，数据截止时间反映已确认出库记录。">出库汇总</SummaryRow>}
+    </SummaryPanel>
+  </section>;
 }
 
 function AnalysisCombinationControl({ dimension, onDimension, onShops, selectedShopIds, shops }: { dimension: AnalysisDimension; onDimension: (value: string) => void; onShops: (value: string[]) => void; selectedShopIds: string[]; shops: OutboundDashboardFilterOptions['shops'] }) {
@@ -997,6 +982,28 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   const [importBatchId, setImportBatchId] = useState(() => initialParams.get('batchId')?.trim() ?? '');
   const [importOpen, setImportOpen] = useState(() => initialParams.get('import') === '1' || Boolean(initialParams.get('batchId')));
   const [importSession, setImportSession] = useState(0);
+  const [importState, setImportState] = useState<OutboundImportState>(() => ({
+    batchId: initialParams.get('pendingImportBatchId') || initialParams.get('batchId') || null,
+    sourceFilename: '',
+    pending: Boolean(initialParams.get('pendingImportBatchId') || initialParams.get('batchId')),
+    busy: false
+  }));
+  const [importCloseConfirmation, setImportCloseConfirmation] = useState(false);
+  const [importNavigation, setImportNavigation] = useState<PendingNavigation | null>(null);
+  useUnsavedChangesWarning(importOpen && importState.pending, '本次出库导入尚未完成，请确认结果后再离开。');
+  useNavigationGuard(importOpen && importState.pending, (navigation) => setImportNavigation(navigation));
+  const handleImportStateChange = useCallback((state: OutboundImportState) => {
+    setImportState(state);
+    const url = new URL(window.location.href);
+    if (state.pending && state.batchId) {
+      url.searchParams.set('pendingImportBatchId', state.batchId);
+      if (url.searchParams.get('import') === '1') url.searchParams.set('batchId', state.batchId);
+    } else {
+      url.searchParams.delete('pendingImportBatchId');
+      url.searchParams.delete('batchId');
+    }
+    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+  }, []);
   const [lineIssueFilter, setLineIssueFilter] = useState<'' | 'any' | 'missing' | 'conflict'>(() => {
     const value = initialParams.get('amountIssue');
     return value === 'any' || value === 'missing' || value === 'conflict' ? value : '';
@@ -1467,24 +1474,40 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
     if (open) {
       url.searchParams.set('import', '1');
       if (batchId) url.searchParams.set('batchId', batchId);
+      else url.searchParams.delete('batchId');
     } else {
       url.searchParams.delete('import');
       url.searchParams.delete('batchId');
     }
+    if (batchId) url.searchParams.set('pendingImportBatchId', batchId);
+    else url.searchParams.delete('pendingImportBatchId');
     window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
   }
 
   function openImport() {
-    setImportBatchId('');
+    const pendingBatchId = importState.pending ? importState.batchId ?? '' : '';
+    setImportBatchId(pendingBatchId);
     setImportSession((value) => value + 1);
     setImportOpen(true);
-    setImportQuery(true);
+    setImportQuery(true, pendingBatchId);
+  }
+
+  function finishClosingImport(batchId = importState.pending ? importState.batchId ?? '' : '') {
+    setImportOpen(false);
+    setImportCloseConfirmation(false);
+    setImportQuery(false, batchId);
   }
 
   function closeImport() {
-    setImportOpen(false);
-    setImportBatchId('');
-    setImportQuery(false);
+    if (importState.busy) {
+      notification.info('本次导入正在处理，请等待结果后再关闭。', { dedupeKey: 'outbound-import-busy' });
+      return;
+    }
+    if (importState.pending) {
+      setImportCloseConfirmation(true);
+      return;
+    }
+    finishClosingImport();
   }
 
   function handleImportConfirmed(preview: OutboundImportPreview) {
@@ -1492,7 +1515,8 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
     const next = { ...current, dateFrom: preview.period.start ?? current.dateFrom, dateTo: preview.period.end ?? current.dateTo };
     replaceFilters(next);
     setReloadToken((value) => value + 1);
-    closeImport();
+    setImportState({ batchId: null, sourceFilename: '', pending: false, busy: false });
+    finishClosingImport('');
   }
 
   const selectedShopSet = useMemo(() => new Set(analysisShopIds), [analysisShopIds]);
@@ -1751,6 +1775,11 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
           title={route?.title ?? '销售数据'}
         />
         <Tabs active={view} items={canCorrectGoods ? workspaceTabs : workspaceTabs.filter((item) => item.key !== 'corrections')} onChange={changeView} />
+        {!importOpen && importState.pending && importState.batchId && canImport ? (
+          <FeedbackNotice tone="warning" title="仍有出库数据待确认" action={{ label: '继续导入', onClick: openImport }}>
+            {importState.sourceFilename || '上次保留的检查结果'}尚未完成导入，请继续核对批次状态。
+          </FeedbackNotice>
+        ) : null}
         {dashboardUpdating ? <div className="sales-volume__refresh-status" role="status">正在更新数据…</div> : null}
         {view === 'corrections' ? (
           canCorrectGoods ? <GoodsCorrectionWorkspace onOpenGoodsCenter={() => navigateOutboundPage('/goods')} surface="sales" /> : <NoPermissionState description="当前角色不能查看待校正货品" requiredPermission="salesUnit.view" />
@@ -1758,10 +1787,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
           <>
             <OperationNotification message={optionsError} title="部分筛选暂不可用" tone="warning" />
             {!resource.loaded && resource.loading ? <LoadingState label="正在加载销售数据" skeleton={{ rows: 8, variant: 'table' }} /> : <>
-            {resource.summaryLoaded ? <div className="sales-volume__overview-summary">
-              {view === 'overview' && resource.summary.totalQuantity > 0 ? <ExecutiveSnapshot amounts={resource.amounts} canViewAmounts={canViewAmounts} metric={displayedTrendMetric} ranking={rankingData} shops={allShopSeries} unattributedRankingCount={unattributedRankingCount} /> : null}
-              <SummaryBand amounts={resource.amounts} canViewAmounts={canViewAmounts} filters={filters} summary={resource.summary} />
-            </div> : resource.summaryError ? null : <LoadingState label="正在更新销售汇总" skeleton={{ rows: 2, variant: 'kpi' }} />}
+            {resource.summaryLoaded ? <SummaryBand amounts={resource.amounts} canViewAmounts={canViewAmounts} filters={filters} summary={resource.summary} metric={displayedTrendMetric} ranking={rankingData} shops={allShopSeries} unattributedRankingCount={unattributedRankingCount} showContributions={view === 'overview'} /> : resource.summaryError ? null : <LoadingState label="正在更新销售汇总" skeleton={{ rows: 2, variant: 'kpi' }} />}
             {optionsLoading ? <LoadingState label="正在加载筛选条件" /> : (
               <FilterPanel
                 canViewAmounts={canViewAmounts}
@@ -1933,8 +1959,24 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
           ) : null}
         </DetailDrawer>
         <DetailDrawer onClose={closeImport} open={importOpen} title="导入出库数据" width="xl">
-          <OutboundImportWorkspace embedded key={`${importBatchId || 'new'}-${importSession}`} onConfirmed={handleImportConfirmed} restoreBatchId={importBatchId} />
+          <OutboundImportWorkspace embedded key={`${importBatchId || 'new'}-${importSession}`} onConfirmed={handleImportConfirmed} onStateChange={handleImportStateChange} restoreBatchId={importBatchId} />
         </DetailDrawer>
+        <ConfirmDialog
+          cancelDisabled={importNavigation?.canCancel === false}
+          cancelText="继续确认"
+          confirmText={importNavigation ? (importState.batchId ? '保留并离开' : '离开') : (importState.batchId ? '保留并关闭' : '关闭')}
+          description={importState.batchId ? '检查结果已保留，但本次导入尚未完成。之后可从“继续导入”或导入记录恢复确认。' : '当前文件尚未导入，关闭或离开后需要重新选择文件。'}
+          loading={importState.busy}
+          onCancel={() => { importNavigation?.cancel(); setImportNavigation(null); setImportCloseConfirmation(false); }}
+          onConfirm={() => {
+            const navigation = importNavigation;
+            setImportNavigation(null);
+            finishClosingImport();
+            navigation?.proceed();
+          }}
+          open={importCloseConfirmation || Boolean(importNavigation)}
+          title="出库数据尚未导入"
+        />
       </div>
     </DashboardShell>
   );

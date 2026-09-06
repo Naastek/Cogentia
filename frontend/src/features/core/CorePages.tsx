@@ -1,6 +1,6 @@
 import { tableTaskView } from '../../business-components/tableTaskViews';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
-import { Ban, BrainCircuit, Braces, CheckCircle2, ChevronLeft, ChevronRight, CirclePlus, Copy, Eye, KeyRound, Laptop, Moon, MoreHorizontal, PencilLine, RefreshCw, ShieldCheck, Sun, Trash2, UserCircle, UsersRound } from 'lucide-react';
+import { Ban, BrainCircuit, Braces, CheckCircle2, ChevronLeft, ChevronRight, CirclePlus, Copy, Eye, KeyRound, Laptop, Moon, MoreHorizontal, PackageCheck, PencilLine, RefreshCw, ShieldCheck, Sun, Trash2, UserCircle, UsersRound } from 'lucide-react';
 import { Textarea,
   AppShell,
   ActionGroup,
@@ -24,6 +24,7 @@ import { Textarea,
   KpiGroup,
   LoadingState,
   Modal,
+  MoneyText,
   NoPermissionState,
   OperationNotification,
   PageHeader,
@@ -31,6 +32,11 @@ import { Textarea,
   Select,
   SectionHeader,
   SectionNav,
+  SummaryFact,
+  SummaryMetric,
+  SummaryPanel,
+  SummaryRow,
+  QuantityText,
   acknowledgement,
   notification,
   resolveAccessDecision,
@@ -742,6 +748,124 @@ function salesUnitDisplayStatus(row?: CoreRow) {
     return salesStatus.status;
   }
   return canonicalSalesUnitListingStatus(row.listingStatus, '');
+}
+
+function GoodsDetailSummary({ row, tab, message }: { row?: CoreRow; tab: GoodsDetailTab; message?: string | null }) {
+  const goodsName = String(row?.name ?? '');
+  const goodsCode = String(row?.salesUnitId ?? '');
+  const owner = String(row?.owner ?? '未分配');
+  const status = salesUnitDisplayStatus(row);
+  const reviewStatus = String(row?.codeReviewLabel ?? '已人工校正');
+  const sourceCode = String(row?.sourceWarehouseCode ?? goodsCode);
+  const sourceName = String(row?.sourceWarehouseName ?? goodsName);
+  const pendingReview = row?.codeReviewStatus === 'pending';
+
+  if (tab === 'components') {
+    return (
+      <SummaryPanel
+        metadata={<SummaryFact label="维护负责人">{owner}</SummaryFact>}
+        primaryDescription={`货品编号：${goodsCode}`}
+        primaryKind="identity"
+        primaryLabel="货品名称"
+        primaryValue={goodsName}
+        title="组成结构"
+      >
+        <SummaryRow icon={<PackageCheck size={18} />} label="组成产品" description="用于成本测算和库存拆解。">
+          {salesUnitComponentsDisplay(row)}
+        </SummaryRow>
+      </SummaryPanel>
+    );
+  }
+
+  if (tab === 'packaging') {
+    return (
+      <SummaryPanel
+        metadata={<SummaryFact label="维护负责人">{owner}</SummaryFact>}
+        primaryDescription={`货品编号：${goodsCode}`}
+        primaryKind="identity"
+        primaryLabel="货品名称"
+        primaryValue={goodsName}
+        title="包装条码"
+      >
+        <SummaryRow icon={<PackageCheck size={18} />} label="包装规格" description="包装、箱规、重量、体积在货品中心统一补充。">
+          {salesUnitComponentsDisplay(row)}
+        </SummaryRow>
+        <SummaryRow label="条码" description="保留给供应链和仓库维护。">
+          <StatusBadge label="还未配置" size="sm" status="warning" />
+        </SummaryRow>
+      </SummaryPanel>
+    );
+  }
+
+  if (tab === 'channel-listings') {
+    return (
+      <SummaryPanel
+        context="店铺发布以货品编号为唯一标识。"
+        metadata={<SummaryFact label="维护负责人">{owner}</SummaryFact>}
+        primaryDescription={`货品编号：${goodsCode}`}
+        primaryKind="identity"
+        primaryLabel="货品名称"
+        primaryValue={goodsName}
+        title="店铺发布"
+      >
+        <SummaryRow label="销售状态"><StatusBadge status={status} size="sm" /></SummaryRow>
+        <SummaryRow icon={<PackageCheck size={18} />} label="组成产品">{salesUnitComponentsDisplay(row)}</SummaryRow>
+      </SummaryPanel>
+    );
+  }
+
+  if (tab === 'audit-log') {
+    return (
+      <SummaryPanel
+        context="仅显示当前会话内已返回的货品变更提示。"
+        metadata={<><SummaryFact label="货品名称">{goodsName}</SummaryFact><SummaryFact label="货品编号">{goodsCode}</SummaryFact></>}
+        primaryKind="identity"
+        primaryLabel="记录范围"
+        primaryValue="当前会话"
+        title="操作记录"
+      >
+        <SummaryRow label="最近变更">{message ?? '暂无新的货品变更记录。'}</SummaryRow>
+      </SummaryPanel>
+    );
+  }
+
+  return (
+    <SummaryPanel
+      context={pendingReview ? '来源信息保留至货品校正完成，避免覆盖导入证据。' : '货品编号与组成产品已由人工确认。'}
+      metadata={pendingReview ? <><SummaryFact label="来源货品编号">{sourceCode}</SummaryFact><SummaryFact label="来源货品名称">{sourceName}</SummaryFact></> : undefined}
+      metrics={<><SummaryMetric label="销售状态"><StatusBadge status={status} size="sm" /></SummaryMetric><SummaryMetric label="校正状态">{reviewStatus}</SummaryMetric></>}
+      primaryDescription={`货品编号：${goodsCode}`}
+      primaryKind="identity"
+      primaryLabel="货品名称"
+      primaryValue={goodsName}
+      title="货品概览"
+    >
+      <SummaryRow icon={<PackageCheck size={18} />} label="组成产品" description="用于成本测算和库存拆解。">
+        {salesUnitComponentsDisplay(row)}
+      </SummaryRow>
+      <SummaryRow label="维护负责人">{owner}</SummaryRow>
+    </SummaryPanel>
+  );
+}
+
+function SummaryMetricValue({ error, format, noData, noPermission, unit, value }: {
+  error?: string | null;
+  format: 'money' | 'quantity';
+  noData?: boolean;
+  noPermission?: boolean;
+  unit?: string;
+  value: number | null;
+}) {
+  if (noPermission) {
+    return <span aria-label="无权限查看该指标" className="ds-value ds-value--muted" title="如需查看，请联系系统管理员调整角色权限。">••••</span>;
+  }
+  if (error) {
+    return <span className="ds-value ds-value--negative" role="alert">{error}</span>;
+  }
+  if (noData || value === null) {
+    return <span className="ds-value ds-value--empty">—</span>;
+  }
+  return format === 'money' ? <MoneyText value={value} /> : <QuantityText unit={unit} value={value} />;
 }
 
 function salesUnitApiRowToCoreRow(row: ProductTableRow): CoreRow {
@@ -1556,6 +1680,12 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
   const archivedSkuRows = skuRows.filter((row) => row.status === '已归档');
   const pendingSkuRows = activeSkuRows.filter((row) => row.codeReviewStatus === 'pending');
   const pendingSkuCount = pendingSkuRows.length;
+  const skuSummaryUnavailable = !skuRowsLoaded || Boolean(skuLoadError);
+  const skuSummaryDescription = !skuRowsLoaded
+    ? '货品列表正在加载，数量暂不可用。'
+    : skuLoadError
+      ? '货品列表加载失败，数量暂不可用。'
+      : '包含启用、停用及待校正货品，不含已归档记录。';
   const workspaceSkuRows = skuWorkspace === 'pending'
     ? pendingSkuRows
     : skuWorkspace === 'archived'
@@ -2014,25 +2144,21 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
   return (
     <PageFrame description="货品中心维护货品编号及其组成产品；出库导入自动建立的新货品进入待校正，由电商经理处理。" route={route}>
           <OperationNotification message={skuMessage} tone={feedbackToneForText(skuMessage ?? '')} />
-      <Section title="货品资料面板">
-        <div className="core-page__import-summary">
-          <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">全部货品</span>
-            <strong>{activeSkuRows.length}</strong>
-            <span className="ds-value ds-value--muted">包含启用、停用及待校正货品，不含已归档记录。</span>
-          </div>
-          <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">待校正货品</span>
-            <strong>{pendingSkuCount}</strong>
-            <span className="ds-value ds-value--muted">来自出库导入，或已有货品新增临时产品后等待补齐。</span>
-          </div>
-          <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">已人工确认</span>
-            <strong>{activeSkuRows.length - pendingSkuCount}</strong>
-            <span className="ds-value ds-value--muted">已确认货品编号与组成产品。</span>
-          </div>
-        </div>
-      </Section>
+      <SummaryPanel
+        metadata={<SummaryFact label="维护提示">待校正货品会保留来源信息，处理完成后才进入已人工确认范围。</SummaryFact>}
+        primaryDescription={skuSummaryDescription}
+        primaryLabel="全部货品"
+        primaryValue={skuSummaryUnavailable ? '—' : activeSkuRows.length}
+        title="货品资料面板"
+      >
+        <h3>资料维护状态</h3>
+        <SummaryRow icon={<PackageCheck size={18} />} label="待校正货品" trailing={skuSummaryUnavailable ? '—' : pendingSkuCount}>
+          来自出库导入，或已有货品新增临时产品后等待补齐。
+        </SummaryRow>
+        <SummaryRow icon={<CheckCircle2 size={18} />} label="已人工确认" trailing={skuSummaryUnavailable ? '—' : activeSkuRows.length - pendingSkuCount}>
+          已确认货品编号与组成产品。
+        </SummaryRow>
+      </SummaryPanel>
       <Section
         action={
           canEditSku && workspaceSkuRows.length > 0 ? (
@@ -2186,77 +2312,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
         width="lg"
       >
         <Tabs active={skuDetailTab} items={goodsDetailTabs} onChange={(key) => setSkuDetailTab(key as GoodsDetailTab)} />
-        {skuDetailTab === 'overview' ? (
-          <div className="core-page__detail-grid">
-            <div className="core-page__template-card">
-              <span className="ds-value ds-value--muted">货品名称</span>
-              <strong>{String(selectedSku?.name ?? '')}</strong>
-              <span className="ds-value ds-value--muted">货品编号：{String(selectedSku?.salesUnitId ?? '')}</span>
-              <span className="ds-value ds-value--muted">维护负责人：{String(selectedSku?.owner ?? '')}</span>
-              <span className="ds-value ds-value--muted">校正状态：{String(selectedSku?.codeReviewLabel ?? '已人工校正')}</span>
-              {selectedSku?.codeReviewStatus === 'pending' ? (
-                <>
-                  <span className="ds-value ds-value--muted">来源货品编号：{String(selectedSku?.sourceWarehouseCode ?? selectedSku?.salesUnitId ?? '')}</span>
-                  <span className="ds-value ds-value--muted">来源货品名称：{String(selectedSku?.sourceWarehouseName ?? selectedSku?.name ?? '')}</span>
-                </>
-              ) : null}
-            </div>
-            <div className="core-page__template-card">
-              <span className="ds-value ds-value--muted">组成产品</span>
-              <strong>{salesUnitComponentsDisplay(selectedSku)}</strong>
-              <span className="ds-value ds-value--muted">用于成本测算和库存拆解。</span>
-            </div>
-            <div className="core-page__template-card">
-              <span className="ds-value ds-value--muted">销售状态</span>
-              <strong><StatusBadge status={salesUnitDisplayStatus(selectedSku)} size="sm" /></strong>
-            </div>
-          </div>
-        ) : null}
-        {skuDetailTab === 'components' ? (
-          <div className="core-page__detail-grid">
-            <div className="core-page__template-card">
-              <span className="ds-value ds-value--muted">组成结构</span>
-              <strong>{salesUnitComponentsDisplay(selectedSku)}</strong>
-              <span className="ds-value ds-value--muted">用于成本测算和库存拆解。</span>
-            </div>
-          </div>
-        ) : null}
-        {skuDetailTab === 'packaging' ? (
-          <div className="core-page__detail-grid">
-            <div className="core-page__template-card">
-              <span className="ds-value ds-value--muted">包装规格</span>
-              <strong>{salesUnitComponentsDisplay(selectedSku)}</strong>
-              <span className="ds-value ds-value--muted">包装、箱规、重量、体积在货品中心统一补充。</span>
-            </div>
-            <div className="core-page__template-card">
-              <span className="ds-value ds-value--muted">条码</span>
-              <strong><StatusBadge label="还未配置" size="sm" status="warning" /></strong>
-              <span className="ds-value ds-value--muted">保留给供应链和仓库维护。</span>
-            </div>
-          </div>
-        ) : null}
-        {skuDetailTab === 'channel-listings' ? (
-          <div className="core-page__detail-grid">
-            <div className="core-page__template-card">
-              <span className="ds-value ds-value--muted">销售状态</span>
-              <strong><StatusBadge status={salesUnitDisplayStatus(selectedSku)} size="sm" /></strong>
-            </div>
-            <div className="core-page__template-card">
-              <span className="ds-value ds-value--muted">组成产品</span>
-              <strong>{salesUnitComponentsDisplay(selectedSku)}</strong>
-              <span className="ds-value ds-value--muted">店铺发布以货品编号为唯一标识。</span>
-            </div>
-          </div>
-        ) : null}
-        {skuDetailTab === 'audit-log' ? (
-          <div className="core-page__detail-grid">
-            <div className="core-page__template-card">
-              <span className="ds-value ds-value--muted">最近变更</span>
-              <strong>当前会话</strong>
-              <span className="ds-value ds-value--muted">{skuMessage ?? '暂无新的货品变更记录。'}</span>
-            </div>
-          </div>
-        ) : null}
+        <GoodsDetailSummary message={skuMessage} row={selectedSku} tab={skuDetailTab} />
       </DetailDrawer>
       <DetailDrawer
         footerActions={[
@@ -2456,6 +2512,8 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
   const [productLoadIssue, setProductLoadIssue] = useState<string | null>(null);
   const [goodsLoadIssue, setGoodsLoadIssue] = useState<string | null>(null);
   const [inventoryLoadError, setInventoryLoadError] = useState<string | null>(null);
+  const [inventoryLoading, setInventoryLoading] = useState(true);
+  const [inventoryLoaded, setInventoryLoaded] = useState(false);
   const [warehouseMessage, setWarehouseMessage] = useState<string | null>(null);
   const selectedWarehouseName = warehouseId === 'all' ? '全部仓库' : String(warehouses.find((warehouse) => warehouse.id === warehouseId)?.name ?? warehouseId);
   const inventoryPersistentNotice = [warehouseLoadIssue, productLoadIssue, goodsLoadIssue].filter(Boolean).join(' ') || null;
@@ -2515,11 +2573,25 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
   const snapshotWarehouseIdsOnDate = new Set([...snapshotRows, ...goodsSnapshotRows].filter((row) => String(row.cutoffDate ?? '') === cutoffDate).map((row) => String(row.warehouseId ?? '')));
   const visibleWarehouseRows = sortedRows(warehouses.filter((row) => !missingSnapshotOnly || (warehouseStatusLabel(row.status) === '启用' && !snapshotWarehouseIdsOnDate.has(row.id))), warehouseSort);
   const visibleWarehouseProducts = sortedRows(warehouseProducts, warehouseProductSort);
+  const totalInventoryQuantity = inventoryRows.length ? inventoryRows.reduce((sum, row) => sum + Number(row.pieceQuantity ?? 0), 0) : null;
   const totalCostValue = inventoryRows.reduce((sum, row) => sum + Number(row.costValue ?? row.remainingValue ?? 0), 0);
   const totalSalesPriceValue = inventoryRows.reduce((sum, row) => sum + Number(row.salesPriceValue ?? 0), 0);
   const hasCostValuation = inventoryRows.some((row) => typeof (row.costValue ?? row.remainingValue) === 'number' && Number.isFinite(row.costValue ?? row.remainingValue));
   const hasSalesValuation = inventoryRows.some((row) => typeof row.salesPriceValue === 'number' && Number.isFinite(row.salesPriceValue));
   const unvaluedGoodsQuantity = goodsSnapshotRows.reduce((sum, row) => sum + Number(row.quantity ?? 0), 0);
+  const inventorySummaryUnavailable = inventoryLoading || !inventoryLoaded || Boolean(inventoryLoadError);
+  const inventorySummaryDescription = inventoryLoading
+    ? '库存快照正在加载，数量暂不可用。'
+    : inventoryLoadError || !inventoryLoaded
+      ? '库存快照加载失败，当前筛选结果不可用。'
+      : '所选范围内的产品级库存散件总数。';
+  const inventoryValuationStatus = inventoryLoading
+    ? '货品级库存正在加载，估值状态暂不可用。'
+    : inventoryLoadError || !inventoryLoaded
+      ? '货品级库存加载失败，估值状态暂不可用。'
+      : unvaluedGoodsQuantity > 0
+        ? `${unvaluedGoodsQuantity} 件货品级库存尚未估值。`
+        : '当前范围内没有待估值的货品级库存。';
   const lastUpdatedAt = inventoryRows
     .map((row) => String(row.updatedAt ?? ''))
     .filter(Boolean)
@@ -2538,14 +2610,25 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
   }, [showArchivedWarehouses]);
 
   const reloadInventory = useCallback(async () => {
-    const filters = { cutoffDate, warehouseId: warehouseId === 'all' ? undefined : warehouseId };
-    const [productResponse, goodsResponse] = await Promise.all([
-      listInventorySnapshots(filters),
-      listGoodsInventorySnapshots(filters)
-    ]);
-    setSnapshotRows(productResponse.data);
-    setGoodsSnapshotRows(goodsResponse.data);
+    setInventoryLoading(true);
     setInventoryLoadError(null);
+    const filters = { cutoffDate, warehouseId: warehouseId === 'all' ? undefined : warehouseId };
+    try {
+      const [productResponse, goodsResponse] = await Promise.all([
+        listInventorySnapshots(filters),
+        listGoodsInventorySnapshots(filters)
+      ]);
+      setSnapshotRows(productResponse.data);
+      setGoodsSnapshotRows(goodsResponse.data);
+      setInventoryLoaded(true);
+    } catch {
+      setSnapshotRows([]);
+      setGoodsSnapshotRows([]);
+      setInventoryLoaded(false);
+      setInventoryLoadError('库存快照加载失败，当前筛选结果不可用，请检查权限或稍后重试。');
+    } finally {
+      setInventoryLoading(false);
+    }
   }, [cutoffDate, warehouseId]);
 
   useEffect(() => {
@@ -2582,11 +2665,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
   }, [canManageInventory]);
 
   useEffect(() => {
-    void reloadInventory().catch(() => {
-      setSnapshotRows([]);
-      setGoodsSnapshotRows([]);
-      setInventoryLoadError('库存快照加载失败，当前筛选结果不可用，请检查权限或稍后重试。');
-    });
+    void reloadInventory();
   }, [reloadInventory]);
 
   async function openWarehouseProducts(warehouse: WarehouseRecord) {
@@ -2767,12 +2846,22 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
         <Select ariaLabel="仓库" onValueChange={setWarehouseId} options={warehouseOptions} value={warehouseId} />
         {canManageInventory ? <Button leadingIcon={<CirclePlus aria-hidden size={16} />} onClick={() => setInventoryImportOpen(true)} variant="primary">导入库存</Button> : null}
       </ActionGroup>}>
-        <KpiGroup variant="compact" secondary={<span>{selectedWarehouseName} · 截至 {cutoffDate} 的各仓库最近快照；成本和售价按最新维护版本估算。{unvaluedGoodsQuantity > 0 ? `有 ${unvaluedGoodsQuantity} 件货品级库存尚未估值。` : ''}</span>}>
-          <KpiCard title="库存数量" format="quantity" unit="件" noData={inventoryRows.length === 0} error={inventoryLoadError ? { message: inventoryLoadError } : null} value={inventoryRows.length ? inventoryRows.reduce((sum, row) => sum + Number(row.pieceQuantity ?? 0), 0) : null} />
-          <KpiCard title="成本货值估算" format="money" noPermission={!canViewCostValue} noData={!hasCostValuation} error={inventoryLoadError ? { message: inventoryLoadError } : null} value={hasCostValuation ? totalCostValue : null} />
-          <KpiCard title="售价货值估算" format="money" noPermission={!canViewSalesPriceValue} noData={!hasSalesValuation} error={inventoryLoadError ? { message: inventoryLoadError } : null} value={hasSalesValuation ? totalSalesPriceValue : null} />
-        </KpiGroup>
-        <ContextNote>最近库存写入：{lastUpdatedAt ? <DateText format="datetime" value={lastUpdatedAt} /> : '暂无库存快照'}。{inventoryPersistentNotice}</ContextNote>
+        <SummaryPanel
+          context={`${selectedWarehouseName} · 截至 ${cutoffDate} 的各仓库最近快照；成本和售价按最新维护版本估算。`}
+          metadata={<><SummaryFact label="最近库存写入">{lastUpdatedAt ? <DateText format="datetime" value={lastUpdatedAt} /> : '暂无库存快照'}</SummaryFact>{inventoryPersistentNotice ? <SummaryFact label="数据说明">{inventoryPersistentNotice}</SummaryFact> : null}</>}
+          metrics={<><SummaryMetric label="成本货值估算"><SummaryMetricValue error={inventoryLoadError} format="money" noData={inventorySummaryUnavailable || !hasCostValuation} noPermission={!canViewCostValue} value={hasCostValuation ? totalCostValue : null} /></SummaryMetric><SummaryMetric label="售价货值估算"><SummaryMetricValue error={inventoryLoadError} format="money" noData={inventorySummaryUnavailable || !hasSalesValuation} noPermission={!canViewSalesPriceValue} value={hasSalesValuation ? totalSalesPriceValue : null} /></SummaryMetric></>}
+          primaryDescription={inventorySummaryDescription}
+          primaryLabel="库存数量"
+          primaryValue={<SummaryMetricValue error={inventoryLoadError} format="quantity" noData={inventorySummaryUnavailable || inventoryRows.length === 0} unit="件" value={totalInventoryQuantity} />}
+          title="当前库存摘要"
+        >
+          <SummaryRow icon={<PackageCheck size={18} />} label="库存范围" description="仓库与截止日期由上方筛选条件决定。">
+            {selectedWarehouseName} · 截至 {cutoffDate}
+          </SummaryRow>
+          <SummaryRow label="估值状态">
+            {inventoryValuationStatus}
+          </SummaryRow>
+        </SummaryPanel>
         <OperationNotification message={inventoryLoadError} tone="error" />
       </Section>
       <Section
@@ -2845,6 +2934,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
             ]);
             setSnapshotRows(productResponse.data);
             setGoodsSnapshotRows(goodsResponse.data);
+            setInventoryLoaded(true);
             setInventoryLoadError(null);
             acknowledgement.success('仓库库存已导入，可在库存明细中查看。', {
               dedupeKey: `warehouse-inventory-imported:${confirmedWarehouseId}:${confirmedCutoffDate}`,
@@ -2853,6 +2943,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
           } catch (error) {
             setSnapshotRows([]);
             setGoodsSnapshotRows([]);
+            setInventoryLoaded(false);
             setInventoryLoadError('库存已写入，但明细刷新失败。请勿重复导入，稍后重新加载页面。');
             throw error;
           }
@@ -3357,7 +3448,7 @@ export function MyAccountPage({
 
   return (
     <PageFrame route={route}>
-      <Section title="账号概览" description="这里只展示当前登录用户的基本身份，不开放他人账户的密码管理。">
+      <Section title="账号概览">
         <div className="core-page__account-summary">
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">姓名</span>
@@ -3395,7 +3486,7 @@ export function MyAccountPage({
           </div>
         ) : null}
       </Section>
-      <Section title="密码安全" description="修改密码会校验当前密码；管理员不能在用户编辑页直接改你的个人密码。">
+      <Section title="密码安全">
         <form className="core-page__account-form" onSubmit={(event) => void savePassword(event)}>
           <label className="core-page__write-field">
             <span>当前密码</span>
@@ -6112,9 +6203,6 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
 
   return (
     <PageFrame
-      description={isInternalAi
-        ? '为 AI 工具配置只读经营数据接入，管理授权范围、凭证与调用记录。'
-        : '通过 MCP 或 HTTP API 向外部系统开放已授权的只读数据。'}
       route={route}
     >
       <OperationNotification message={message} tone={feedbackToneForText(message ?? '')} />
@@ -6137,7 +6225,6 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
             开始配置
           </Button>
         )}
-        description="选择调用方式。已有有效凭证可直接使用接入说明；新的调用方可单独创建凭证。"
         title={setupTitle}
       >
         <SegmentedControl
@@ -6146,50 +6233,15 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
           options={[{ value: 'mcp', label: 'MCP 智能体接入' }, { value: 'http', label: 'HTTP API 系统接入' }]}
           value={accessMode}
         />
-        <p>{isMcp ? '适用于支持远程 MCP 的 AI 客户端。自动发现已授权工具，可查询出库日报、仓库与工厂库存、库存历史等数据。' : '适用于已有系统、脚本和定时任务。先读取能力目录，再调用已授权的 HTTP 数据接口。'}</p>
         <label className="core-page__write-field">
           <span>{isMcp ? 'MCP 地址' : 'HTTP API 能力发现地址'}</span>
           <Input aria-label={isMcp ? 'MCP 地址' : 'HTTP API 能力发现地址'} readOnly value={accessEndpoint} />
-          <small>{isMcp ? 'Streamable HTTP · 无状态 POST · API Key 认证' : 'HTTP GET · API Key 认证'}。密钥只放在调用端安全凭证配置中。</small>
         </label>
         <div className="core-page__row-actions">
           <Button onClick={() => setAccessSetupOpen(true)} variant="secondary">查看 {accessLabel} 接入说明</Button>
-          <Button leadingIcon={<Copy aria-hidden size={16} />} onClick={() => void copyAccessInstructions()} variant="ghost">复制 {accessLabel} 接入说明</Button>
-        </div>
-        <ol className="core-page__integration-steps" aria-label="配置步骤">
-          {setupSteps.map((step, index) => (
-            <li className="core-page__integration-step" key={step.title}>
-              <span className="core-page__integration-step-index" aria-hidden>{index + 1}</span>
-              <span><strong>{step.title}</strong><small>{step.description}</small></span>
-            </li>
-          ))}
-        </ol>
-        <div className="core-page__integration-boundary">
-          <div>
-            <ShieldCheck aria-hidden size={20} />
-            <span><strong>只读数据边界</strong><small>工具和字段按凭证权限返回；无权限或不可用的金额不视为零。出库日报使用已确认出库及导入金额，库存按实际快照日期读取。</small></span>
-          </div>
-          <div>
-            <KeyRound aria-hidden size={20} />
-            <span><strong>共用凭证与权限</strong><small>MCP 与 HTTP API 共用有效密钥及其只读授权。现有 API 地址、密钥和定时日报任务继续有效，无需迁移。</small></span>
-          </div>
         </div>
       </Section>
       <Section
-        action={
-          <Button
-            disabled={!canManageApiKeys || loading}
-            disabledReason={!canManageApiKeys ? '需要“外部 API 接入—管理”权限；系统管理员可直接配置。' : undefined}
-            leadingIcon={<KeyRound aria-hidden size={16} />}
-            onClick={openSetup}
-            variant="secondary"
-          >
-            新建凭证
-          </Button>
-        }
-        description={isGlobalAdminView
-          ? '系统管理员全局视图：显示内部 AI 与外部系统的全部凭证；每把密钥的可读取数据可以单独修改，并立即在服务器端生效。'
-          : '“可读取数据”表示这把密钥能调用哪些服务器数据模块，不等同于人员登录后的页面权限。'}
         title={isGlobalAdminView ? '全部接入凭证' : isInternalAi ? '内部 AI 凭证' : '外部系统凭证'}
       >
         {loadError ? (
@@ -6197,21 +6249,22 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
         ) : (
           <DataTable<CoreRow>
             columns={[
-              { key: 'name', title: '名称', sortable: true, width: 220 },
+              { key: 'name', title: '名称', sortable: true, width: 160 },
               ...(isGlobalAdminView ? [{ key: 'purpose', title: '用途', sortable: true, width: 110 } as Column<CoreRow>] : []),
               { key: 'keyPrefix', title: '密钥标识', width: 180 },
-              { key: 'scope', title: '可读取数据', width: 260 },
+              { key: 'scope', title: '可读取数据', width: 190 },
               { key: 'owner', title: '创建人', sortable: true, width: 120 },
-              { key: 'expiresAt', title: '到期时间', sortable: true, width: 180 },
+              { key: 'expiresAt', title: '到期时间', sortable: true, width: 150 },
               { key: 'connection', title: '凭证验证', sortable: true, width: 110 },
               { key: 'connectionAt', title: '最近验证', sortable: true, width: 180 },
-              { key: 'lastUsedAt', title: '最近调用', sortable: true, width: 180 },
+              { key: 'lastUsedAt', title: '最近调用', sortable: true, width: 150 },
               statusColumn,
               {
                 key: 'action',
+                frozen: 'right',
                 reorderable: false,
                 title: '操作',
-                width: 190,
+                width: 150,
                 render: (row) => {
                   const apiKey = displayedApiKeys.find((item) => item.id === row.id);
                   if (!apiKey) return <span className="ds-value ds-value--muted">—</span>;
@@ -6226,6 +6279,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
                 }
               }
             ]}
+            defaultHiddenColumnKeys={['keyPrefix', 'owner', 'connectionAt']}
             density="compact"
             emptyState={{ title: isInternalAi ? '暂无内部 AI 凭证' : '暂无外部系统凭证', description: canManageApiKeys ? '点击“开始配置”，按三步完成第一条只读接入。' : '当前还没有可查看的凭证。' }}
             loading={loading}
@@ -6233,27 +6287,29 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
             rowKey="id"
             rowStatus={(row) => row.status === '启用' ? 'active' : 'archived'}
             rows={keyRows}
-            toolbar={{ densityToggle: true }}
+            toolbar={{ densityToggle: true, columnToggle: true }}
           />
         )}
       </Section>
-      <Section title="连接与验证" description="保存配置不代表连接成功。凭证验证汇总 MCP 与 HTTP API 调用，不能证明每种接入方式都已成功。">
+      <Section
+        action={(
+          <div className="core-page__row-actions">
+            <Button disabled={loading} onClick={() => void reload()} variant="secondary">刷新验证与访问记录</Button>
+            {accessLogNextPage ? (
+              <Button loading={loadingMoreAccessLogs} loadingLabel="正在加载" onClick={() => void loadMoreAccessLogs()} variant="secondary">加载更多</Button>
+            ) : null}
+          </div>
+        )}
+        title="最近访问"
+      >
+        <Disclosure title="连接与验证">
+          <p>保存配置不代表连接成功。凭证验证汇总 MCP 与 HTTP API 调用，不能证明每种接入方式都已成功。</p>
         <ol className="core-page__integration-steps" aria-label="连接验证步骤">
           <li className="core-page__integration-step"><span className="core-page__integration-step-index" aria-hidden>1</span><span><strong>在调用端配置</strong><small>按接入说明填写地址，并从安全凭证库注入 API Key。</small></span></li>
           <li className="core-page__integration-step"><span className="core-page__integration-step-index" aria-hidden>2</span><span><strong>发现并查询</strong><small>{isMcp ? '刷新工具目录并读取能力说明，再完成一次已授权查询；检查工具结果，不能只看 HTTP 200。' : '先读取能力目录，回传契约版本，再完成一次已授权的数据查询。'}</small></span></li>
           <li className="core-page__integration-step"><span className="core-page__integration-step-index" aria-hidden>3</span><span><strong>核对访问记录</strong><small>检查下方调用方式、工具或接口及结果；待升级时刷新能力说明后重试。</small></span></li>
         </ol>
-        <Button disabled={loading} onClick={() => void reload()} variant="secondary">刷新验证与访问记录</Button>
-      </Section>
-      <Section
-        action={accessLogNextPage ? (
-          <Button loading={loadingMoreAccessLogs} loadingLabel="正在加载" onClick={() => void loadMoreAccessLogs()} variant="secondary">
-            加载更多
-          </Button>
-        ) : undefined}
-        title="最近访问"
-        description="记录密钥标识、请求路径、脱敏查询条件、客户端契约版本、结果和请求编号；不记录完整密钥或响应数据。"
-      >
+        </Disclosure>
         <DataTable<CoreRow>
           columns={[
             { key: 'at', title: '时间', sortable: true, width: 180 },
@@ -6267,6 +6323,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
             { key: 'requestId', title: '请求编号', width: 220 },
             { key: 'status', title: '状态', width: 112, render: (row) => <StatusBadge label={String(row.status)} status={row.status === '成功' ? 'success' : 'danger'} size="sm" /> }
           ]}
+          defaultHiddenColumnKeys={['keyPrefix', 'query', 'contractVersion', 'statusCode', 'requestId']}
           density="compact"
           emptyState={{ title: '暂无访问记录', description: '外部工具首次调用成功或被密钥权限拒绝后，会在这里留下记录。' }}
           loading={loading}
@@ -6274,7 +6331,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
           rowKey="id"
           rowStatus={(row) => row.status === '成功' ? 'active' : 'danger'}
           rows={accessLogRows}
-          toolbar={{ densityToggle: true }}
+          toolbar={{ densityToggle: true, columnToggle: true }}
         />
       </Section>
       <Modal
@@ -6311,28 +6368,10 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
                     />
                   ))}
                 </div>
-                <dl>
-                  <div><dt>授权方式</dt><dd>每个数据模块独立授权；管理员之后仍可修改，下一次请求立即使用新权限。</dd></div>
-                  <div><dt>始终排除</dt><dd>完整密钥、密码、登录令牌、订单号、客户资料、快递信息和利润明细。</dd></div>
-                  <div><dt>查询限制</dt><dd>单次最多 366 天；每个凭证每分钟最多 120 次</dd></div>
-                  <div><dt>接入方式</dt><dd>{accessLabel}</dd></div>
-                  <div><dt>数据发现</dt><dd>{isMcp ? '先 tools/list，再 cogentia_get_capabilities，按最新工具定义查询。出库日报与库存默认仅选择“销售汇总”和“库存与货值”；其他模块按需追加。' : '先由 capabilities 自动发现，再调用已授权的数据模块接口。'}</dd></div>
-                </dl>
               </div>
             ) : null}
             {setupStep === 2 ? (
               <div className="core-page__write-grid">
-                <label className="core-page__write-field" htmlFor="integration-key-caller">
-                  <span>调用方</span>
-                  <Input
-                    id="integration-key-caller"
-                    aria-label="调用方"
-
-                    readOnly
-                    value={callerName}
-                  />
-                  <small>调用方固定为当前登录用户，不能代其他用户创建。</small>
-                </label>
                 <label className="core-page__write-field" htmlFor="integration-key-name">
                   <span>{isInternalAi ? 'AI 工具名称' : '凭证名称'}</span>
                   <Input
@@ -6344,7 +6383,6 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
                     onChange={(event) => setKeyName(event.target.value)}
                     value={keyName}
                   />
-                  <small>用于密钥列表和访问记录识别，不会发送给接口调用方。</small>
                 </label>
                 <label className="core-page__write-field">
                   <span>有效期</span>
@@ -6441,6 +6479,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
               <span>非秘密 {accessLabel} 接入说明</span>
               <Textarea aria-label={`非秘密 ${accessLabel} 接入说明`} className="ds-scrollarea" readOnly rows={18} value={accessInstructions} />
             </label>
+
           </div>
           <div className="core-page__modal-footer">
             <Button onClick={() => setAccessSetupOpen(false)} variant="secondary">关闭</Button>

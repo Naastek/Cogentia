@@ -1,50 +1,46 @@
-# Column settings design QA — 2026-09-04
+# 方案 2：统一摘要与资料面板验收
+
+日期：2026-09-06
+
+## 比较依据
+- source visual truth: `/Users/junyu/.codex/generated_images/01a07247-9e16-7971-ba46-97eec34d7498/exec-bfab4c9c-95cd-478f-a155-d0e8394943b7.png`（用户选中的第 2 张）。
+- implementation screenshot: `output/panel-option-two/sales-light.png`。
+- 本地页面： http://127.0.0.1:15194/sales/volume 。
+- 源图 1822×863；浏览器截图 1280×720、CSS viewport 1280×720。源图为内容设计稿，没有应用侧栏；对比其摘要内容区域与实现的 1020px 内容区，不把外框、字号缩放及画布差异当作缺陷。按内容区域宽度归一观察；不声称整页像素一致。
+- 状态：已登录、销售概览、浅色、2026 年 9 月、无悬停；实现使用本地隔离数据库合成数据，金额与日期不复用设计稿示例值。
+- 已将源图和实际截图放在同一比较输入中检查完整构图；摘要区标签、数值、贡献行及底部信息均可读，另检查产品、货品与库存实际截图，无需额外放大截图。
+
+## Findings
+无剩余 P0/P1/P2 视觉问题。
+
+- 字体：沿用现有中文字体和设计系统；左侧主金额 44px，与较小的数量、日均值形成明确层级。资料型面板采用较小名称字号，避免长产品名挤压内容。
+- 布局：左侧约 36% 浅色主信息区，右侧贡献或资料分组，底部低强调信息带；消除同层小卡片嵌套。源图字号按现有应用密度适配，筛选和图表仍紧邻摘要。
+- 颜色：使用现有品牌蓝和语义 token，保留源图的浅蓝主区/白色明细关系；深色已实际检查。未知、失败及无权限数值不被强制染成正常金额。
+- 图像与图标：设计稿没有需生成的照片或插画。沿用项目现有图标库和品牌资源，店铺、货品图标对应语义，无图片占位。
+- 文案：使用真实 API 数据和权限投影。金额、编码及维护信息只出现于适当分区；未知金额显示 —，明确的零值保留零。资料追溯及维护操作保留。
+
+## 比较与修正记录
+- 初次适配后发现产品/货品编号及说明重复，已消除；后续 `product-profile.png`、`product-overview.png`、`goods-list.png` 验证分组和内容。
+- 独立代码复核发现加载/失败被呈现为零及空数据说明标签，已修正并增加回归测试；库存无快照与工厂无估值状态经实际浏览器复核。
+- 最终销售源图/实现比较未发现需要进一步修改的 P0/P1/P2 差异。
+
+## 交互与响应式
+- 销售浅色、深色，390px 窄屏；窄屏主区先于详情上下排列，无页面横向溢出。
+- 货品详情五个标签、产品只读资料抽屉、产品追溯信息展开/收起均可用。
+- 库存概览以及工厂仓库日期与仓库切换已实际检查；无快照、零库存但金额未知均未伪装成已知货值。
+- 证据目录：`output/panel-option-two/`。完整工程测试另记于该目录的 `acceptance.md`；本文件只给出视觉验收结论，不替代发布门禁。
+
+## Open Questions
+无阻断性设计问题。生成稿的示例业务值及更亮的蓝色有意替换为本地数据和现有品牌规范。
+
+## Implementation Checklist
+- [x] 共享 SummaryPanel 组件及公开接口
+- [x] 销售、货品、产品和库存同类只读面板复用
+- [x] 语义权限、未知数值和明确零值保持区分
+- [x] 桌面、窄屏、深浅色与核心阅读交互验证
+- [x] UI_SYSTEM_CONTRACT 同步
+
+## Follow-up Polish
+无必须继续的 P3 项。
 
 final result: passed
-
-## Selected target and scope
-
-The user selected the third displayed Product Design image: `exec-ee380406-c825-4aa1-839a-56c1f5f08f5c.png`.
-The target and the actual 1487 × 1058 local screenshot were opened together for comparison.
-This change applies its column workspace and menu design to the existing reconciliation page. Existing
-navigation, KPI cards, reconciliation filters, real field names and business data remain the product context.
-No new raster artwork is required; the existing Cogentia logo and Design System icons are reused.
-
-## Verified implementation
-
-- Searchable, fixed-size column settings with pinned and ordinary sections, quiet status labels,
-  drag handles, visibility controls, ellipsis menus and one footer save action.
-- Clean column-enabled headers with state indicators and one menu entry; matching header/row
-  context menus expose supported sort/filter, fixed modes, movement and visibility.
-- Pinning immediately moves a group to the left prefix. In-place freezing preserves base order.
-  Removing a pin restores base order; moving within either section preserves the fixed mode.
-- Reconciliation project and amount handling stay together for reorder, pin, freeze and visibility.
-- Older left/right freezes are preserved. Layout persistence was exercised against local PostgreSQL:
-  save, reload, sign in again, and recover the pinned order.
-- Escape closes the child menu, leaves settings open and returns focus to its trigger.
-- Real filter journey reduced the 35 synthetic rows to one, with a working clear-filter chip.
-- Horizontal scroll moved from 0 to 2512px: pinned positions remained at x=280/470/750, in-place
-  columns stopped at x=1002/1172, while the ordinary next column scrolled from x=1352 to x=-1160.
-- Scrolling settings to the final imported field changed list scrollTop from 0 to 583 while the panel
-  stayed at x=698.523, y=388, width=562, height=662. The child menu remained usable.
-- At 640 × 720 the panel fits inside the viewport and its own list scrolls (465px viewport, 1464px content).
-
-## Evidence
-
-- Desktop/menu screenshot: `/tmp/cogentia-column-final-desktop.png`
-- Narrow screenshot: `/tmp/cogentia-column-final-narrow.png`
-- Local journey: `http://127.0.0.1:15173/sales/reconciliation`
-- Data: September 2026, `本地验收·月度出库对账·合成店铺`, 35 synthetic lines.
-- Component, floating-layer, normalization, persistence and integration regressions cover the new behavior.
-
-## Review resolutions
-
-The independent review's grouped visibility, legacy controlled single-sort clear action, and duplicate
-save action findings are resolved. A legacy single-sort owner that cannot represent an empty sort
-omits clear-sort; ordinary multi-sort tables retain it. Nested Escape preserves the parent panel.
-
-## Remaining polish
-
-P3: the production page retains its existing expanded navigation/KPI area and its denser typography;
-the ideation image simplified those areas. No blocking layout, clipping or core interaction issue remains.
-This design QA result does not replace release test, audit or deployment gates.

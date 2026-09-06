@@ -14,6 +14,55 @@ import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
 type TestApp = Awaited<ReturnType<typeof createApp>>;
 const apps: TestApp[] = [];
 
+it('restores paginated pending monthly imports without uploading again or losing the saved workbook', async () => {
+  const app = await appForTest();
+  const admin = await token(app, 'junyu', 'Admin123321');
+  const previews = [];
+  for (const sourceFilename of ['本地验收-待确认-A.xlsx', '本地验收-待确认-B.xlsx']) {
+    const response = await request(app)
+      .post(`/api/sales-monthly-stats/previews?settlementMonth=2026-09&salespersonUserId=U-ECM-01&sourceFilename=${encodeURIComponent(sourceFilename)}`)
+      .set('Authorization', `Bearer ${admin}`)
+      .set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .send(salesWorkbook([{ name: '待确认示例', amount: '99.5', quantity: '3' }]))
+      .expect(201);
+    previews.push(response.body.data);
+  }
+  const firstPage = await request(app).get('/api/sales-monthly-stats/previews?settlementMonth=2026-09&page=1&pageSize=1').set('Authorization', `Bearer ${admin}`).expect(200);
+  expect(firstPage.body.data).toHaveLength(1);
+  expect(firstPage.body.meta).toMatchObject({ page: 1, pageSize: 1, total: 2, totalPages: 2, hasMore: true, nextPage: 2 });
+  expect(firstPage.body.data[0]).toMatchObject({ id: previews[1].id, sourceFilename: '本地验收-待确认-B.xlsx' });
+  expect(firstPage.body.data[0]).not.toHaveProperty('raw_file');
+  expect(firstPage.body.data[0]).not.toHaveProperty('sheets');
+  const secondPage = await request(app).get('/api/sales-monthly-stats/previews?settlementMonth=2026-09&page=2&pageSize=1').set('Authorization', `Bearer ${admin}`).expect(200);
+  expect(secondPage.body.data.map((row: { id: string }) => row.id)).toEqual([previews[0].id]);
+  expect(secondPage.body.meta).toMatchObject({ hasMore: false, nextPage: null });
+  const restored = await request(app).get(`/api/sales-monthly-stats/previews/${previews[1].id}`).set('Authorization', `Bearer ${admin}`).expect(200);
+  expect(restored.body.data).toEqual(previews[1]);
+  expect(restored.body.data).not.toHaveProperty('raw_file');
+  const beforeConfirm = await request(app).get('/api/sales-monthly-stats?settlementMonth=2026-09').set('Authorization', `Bearer ${admin}`).expect(200);
+  expect(beforeConfirm.body.data.people).toEqual([]);
+  await request(app).post(`/api/sales-monthly-stats/previews/${restored.body.data.id}/confirm`).set('Authorization', `Bearer ${admin}`).send({}).expect(200);
+  const pending = await request(app).get('/api/sales-monthly-stats/previews?settlementMonth=2026-09').set('Authorization', `Bearer ${admin}`).expect(200);
+  expect(pending.body.data).toEqual([]);
+  await request(app).get(`/api/sales-monthly-stats/previews/${previews[0].id}`).set('Authorization', `Bearer ${admin}`).expect(409);
+  await request(app).get(`/api/sales-monthly-stats/previews/${previews[1].id}`).set('Authorization', `Bearer ${admin}`).expect(409);
+  await request(app).get('/api/sales-monthly-stats/previews/does-not-exist').set('Authorization', `Bearer ${admin}`).expect(404);
+});
+
+it('keeps pending monthly preview recovery behind manage permission and validates its scope', async () => {
+  const app = await appForTest();
+  const admin = await token(app, 'junyu', 'Admin123321');
+  await insertLimitedUser(app.locals.stagingDatabase, 'monthly-preview-reader', ['salesMonthlyStats.view'], 'monthly-preview-reader', 'PreviewReadOnly123!');
+  const reader = await token(app, 'monthly-preview-reader', 'PreviewReadOnly123!');
+  for (const path of ['/api/sales-monthly-stats/previews?settlementMonth=2026-09', '/api/sales-monthly-stats/previews/any-preview']) {
+    await request(app).get(path).expect(401);
+    await request(app).get(path).set('Authorization', `Bearer ${reader}`).expect(403);
+  }
+  for (const query of ['settlementMonth=2026-13', 'settlementMonth=2026-09&page=0', 'settlementMonth=2026-09&pageSize=1000']) {
+    await request(app).get(`/api/sales-monthly-stats/previews?${query}`).set('Authorization', `Bearer ${admin}`).expect(400);
+  }
+});
+
 afterEach(async () => {
   await Promise.all(apps.splice(0).map(async (app) => app.locals.stagingDatabase?.close()));
 });

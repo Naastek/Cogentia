@@ -39,6 +39,9 @@ const child = spawn(process.execPath, [playwrightCli, 'test', ...process.argv.sl
   stdio: 'inherit',
   env: {
     ...process.env,
+    // Login canaries always exercise normal authentication, even when the
+    // developer's .env.local enables convenient acceptance-role sessions.
+    COGENTIA_LOCAL_PREVIEW_CONFIG: '',
     COGENTIA_E2E_API_PORT: String(apiPort),
     COGENTIA_E2E_FRONTEND_PORT: String(frontendPort),
     COGENTIA_E2E_FRONTEND_ORIGIN: `http://127.0.0.1:${frontendPort}`,

@@ -943,7 +943,6 @@
 }
 
 .core-page__integration-step > span:last-child,
-.core-page__integration-boundary span,
 .core-page__integration-progress li {
   display: grid;
   gap: var(--space-1);
@@ -951,27 +950,10 @@
 }
 
 .core-page__integration-step small,
-.core-page__integration-boundary small,
 .core-page__integration-progress small {
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-relaxed);
-}
-
-.core-page__integration-boundary {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-3);
-}
-
-.core-page__integration-boundary > div {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
-  gap: var(--space-3);
-  min-width: 0;
-  border-left: 3px solid var(--color-border-strong);
-  padding: var(--space-3) var(--space-4);
 }
 
 .core-page__integration-progress {
@@ -1855,8 +1837,7 @@ label.core-page__write-field > span,
     grid-template-columns: 1fr;
   }
 
-  .core-page__integration-steps,
-  .core-page__integration-boundary {
+  .core-page__integration-steps {
     grid-template-columns: 1fr;
   }
 

@@ -1540,6 +1540,13 @@ describe('ProductListPage price display modes', () => {
     render(<ProductDetailPage productId={product.productId} />);
 
     expect(await screen.findByRole('heading', { name: '价格口径测试产品' })).toBeInTheDocument();
+    const summary = screen.getByRole('region', { name: '产品资料' });
+    expect(summary).toHaveClass('ds-summary-panel');
+    expect(within(summary).getByText('产品名称')).toBeInTheDocument();
+    expect(within(summary).getByRole('heading', { name: '产品属性' })).toBeInTheDocument();
+    expect(within(summary).getByText('维护负责人')).toBeInTheDocument();
+    expect(within(summary).getByText('产品编码')).toBeInTheDocument();
+    expect(within(summary).getByText('是否可售')).toBeInTheDocument();
     expect(screen.queryByText(product.productId)).not.toBeInTheDocument();
     const traceability = screen.getByRole('button', { name: '追溯信息' });
     fireEvent.click(traceability);

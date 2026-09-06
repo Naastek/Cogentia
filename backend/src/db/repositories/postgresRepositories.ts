@@ -5218,7 +5218,10 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                 const normalizedRows = await Promise.all(rawRows.map(async (row) => {
                     const record = plainRecord(row);
                     const skip = record?.skip === true || record?.skip === 'true';
-                    return { skip, row: await normalizeFactoryInventoryInputRow(row, cutoffDate, { requireProduct: !skip, requireExplicitProductId: !skip }) };
+                    const normalized = await normalizeFactoryInventoryInputRow(row, cutoffDate, { requireProduct: !skip, requireExplicitProductId: !skip });
+                    // The month lock, replacement scope and inserted rows must refer to the same date.
+                    if (normalized.cutoffDate !== cutoffDate) throw new Error('INVENTORY_SNAPSHOT_SCOPE_MISMATCH');
+                    return { skip, row: normalized };
                 }));
                 const rows = normalizedRows.filter((entry) => !entry.skip).map((entry) => entry.row);
                 const scopes = Array.from(new Set(rows.map((row) => row.factoryId))).sort();

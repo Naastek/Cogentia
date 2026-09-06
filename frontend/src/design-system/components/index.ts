@@ -16,6 +16,7 @@ export * from './FilterBar';
 export * from './InfoTooltip';
 export * from './KpiCard';
 export * from './KpiGroup';
+export * from './SummaryPanel';
 export * from './LoadingSkeleton';
 export * from './LoadingState';
 export * from './NoPermissionState';

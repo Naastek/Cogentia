@@ -1,7 +1,8 @@
 import { FileUp } from 'lucide-react';
-import { type ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Button,
+  ConfirmDialog,
   FeedbackNotice,
   FormField,
   LoadingState,
@@ -12,13 +13,20 @@ import {
 import { notifyApiError } from '../../app/feedbackAdapter';
 import {
   confirmSalesMonthlyStatsPreview,
+  getSalesMonthlyStatsPendingPreview,
+  listSalesMonthlyStatsPendingPreviews,
   listSalesMonthlyStatsSalespeople,
   previewSalesMonthlyStatsWorkbook,
   type SalesMonthlyStatsOverview,
+  type SalesMonthlyStatsPendingPreview,
   type SalesMonthlyStatsPreview,
   type SalesMonthlyStatsSalesperson
 } from '../../api/services/salesMonthlyStats';
+import { type PendingNavigation, useNavigationGuard } from '../../lib/navigation/useNavigationGuard';
+import { useUnsavedChangesWarning } from '../../lib/navigation/useUnsavedChangesWarning';
 import { SalesMonthlyStatsSheetOrder } from './SalesMonthlyStatsSheets';
+
+const pendingPreviewPageSize = 20;
 
 export interface SalesMonthlyStatsImportModalProps {
   open: boolean;
@@ -39,19 +47,68 @@ export function SalesMonthlyStatsImportModal({
   const [userId, setUserId] = useState<string>('');
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<SalesMonthlyStatsPreview | null>(null);
+  const [pendingPreviews, setPendingPreviews] = useState<SalesMonthlyStatsPendingPreview[]>([]);
+  const [pendingPreviewPage, setPendingPreviewPage] = useState(1);
+  const [pendingPreviewMeta, setPendingPreviewMeta] = useState({
+    page: 1,
+    pageSize: pendingPreviewPageSize,
+    total: 0,
+    totalPages: 0,
+    hasMore: false,
+    nextPage: null as number | null
+  });
   const [loadingUsers, setLoadingUsers] = useState(false);
+  const [loadingPendingPreviews, setLoadingPendingPreviews] = useState(false);
   const [checking, setChecking] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [resumingPreviewId, setResumingPreviewId] = useState<string | null>(null);
+  const [closeConfirmationOpen, setCloseConfirmationOpen] = useState(false);
+  const [pendingNavigation, setPendingNavigation] = useState<PendingNavigation | null>(null);
+  const savingRef = useRef(false);
+  const openRef = useRef(open);
+  const hasPendingWorkRef = useRef(false);
+  const lifecycleScopeRef = useRef(`${open}:${month}`);
+  const lifecycleGenerationRef = useRef(0);
 
-  // 当弹窗打开时加载销售人员名单，并重置表单状态
+  const busy = checking || saving || Boolean(resumingPreviewId);
+  const hasPendingWork = Boolean(preview) || busy;
+  const lifecycleScope = `${open}:${month}`;
+  if (lifecycleScopeRef.current !== lifecycleScope) {
+    lifecycleScopeRef.current = lifecycleScope;
+    lifecycleGenerationRef.current += 1;
+  }
+  openRef.current = open;
+  hasPendingWorkRef.current = hasPendingWork;
+  useUnsavedChangesWarning(hasPendingWork, '销量附件仍在核对或尚未纳入统计。离开后可从待确认预览继续核对。');
+  useNavigationGuard(hasPendingWork, useCallback((navigation: PendingNavigation) => {
+    if (!openRef.current || !hasPendingWorkRef.current) {
+      navigation.proceed();
+      return;
+    }
+    setPendingNavigation(navigation);
+  }, []));
+
+  // Open/month changes define a fresh local form. The server preview remains recoverable.
   useEffect(() => {
     if (!open) {
+      savingRef.current = false;
       setFile(null);
       setPreview(null);
       setUserId('');
+      setPendingPreviews([]);
+      setPendingPreviewPage(1);
+      setResumingPreviewId(null);
+      setSaving(false);
+      setChecking(false);
+      setCloseConfirmationOpen(false);
+      setPendingNavigation(null);
       return;
     }
     let active = true;
+    setFile(null);
+    setPreview(null);
+    setUserId('');
+    setPendingPreviewPage(1);
     setLoadingUsers(true);
     listSalesMonthlyStatsSalespeople()
       .then((response) => {
@@ -67,7 +124,38 @@ export function SalesMonthlyStatsImportModal({
     return () => {
       active = false;
     };
-  }, [open]);
+  }, [month, open]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    let active = true;
+    setLoadingPendingPreviews(true);
+    listSalesMonthlyStatsPendingPreviews(month, pendingPreviewPage, pendingPreviewPageSize)
+      .then((response) => {
+        if (!active) return;
+        setPendingPreviews(response.data);
+        setPendingPreviewMeta({
+          page: response.meta?.page ?? pendingPreviewPage,
+          pageSize: response.meta?.pageSize ?? pendingPreviewPageSize,
+          total: response.meta?.total ?? response.data.length,
+          totalPages: response.meta?.totalPages ?? 1,
+          hasMore: response.meta?.hasMore ?? false,
+          nextPage: response.meta?.nextPage ?? null
+        });
+      })
+      .catch((error) => {
+        if (active) {
+          setPendingPreviews([]);
+          notifyApiError(error, '待确认销量附件加载失败。');
+        }
+      })
+      .finally(() => {
+        if (active) setLoadingPendingPreviews(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [month, open, pendingPreviewPage]);
 
   // 销售人员下拉项，首项必须是未选择/不选
   const userOptions = useMemo(() => [
@@ -78,7 +166,6 @@ export function SalesMonthlyStatsImportModal({
   // 当选择了销售人员和文件后，自动进行预检查解析
   useEffect(() => {
     if (!file || !userId || !open) {
-      setPreview(null);
       setChecking(false);
       return;
     }
@@ -103,30 +190,90 @@ export function SalesMonthlyStatsImportModal({
   }, [file, month, open, userId]);
 
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
+    if (resumingPreviewId || saving) return;
     const nextFile = event.target.files?.[0] ?? null;
     event.target.value = '';
+    lifecycleGenerationRef.current += 1;
     setFile(nextFile);
     setPreview(null);
   }
 
+  async function handleResume(previewId: string) {
+    if (resumingPreviewId || checking || saving) return;
+    const requestGeneration = lifecycleGenerationRef.current;
+    setResumingPreviewId(previewId);
+    try {
+      const response = await getSalesMonthlyStatsPendingPreview(previewId);
+      if (lifecycleGenerationRef.current !== requestGeneration || !openRef.current) return;
+      setFile(null);
+      setUserId(response.data.salespersonUserId);
+      setPreview(response.data);
+    } catch (error) {
+      if (lifecycleGenerationRef.current === requestGeneration && openRef.current) notifyApiError(error, '该待确认预览已不可恢复，请刷新列表后重试。');
+    } finally {
+      if (lifecycleGenerationRef.current === requestGeneration && openRef.current) setResumingPreviewId(null);
+    }
+  }
+
   async function handleConfirm() {
-    if (!preview || preview.sheets.length === 0) return;
+    if (!preview || preview.sheets.length === 0 || savingRef.current) return;
+    const requestGeneration = lifecycleGenerationRef.current;
+    savingRef.current = true;
     setSaving(true);
     try {
       const response = await confirmSalesMonthlyStatsPreview(preview.id);
+      if (lifecycleGenerationRef.current !== requestGeneration || !openRef.current) return;
+      setPreview(null);
+      setFile(null);
       notification.success(`已成功纳入【${preview.salespersonName}】${month} 销量统计。`);
       onSuccess(response.data);
       onOpenChange(false);
     } catch (error) {
-      notifyApiError(error, '确认纳入失败。');
+      if (lifecycleGenerationRef.current === requestGeneration && openRef.current) notifyApiError(error, '确认纳入失败。');
     } finally {
-      setSaving(false);
+      savingRef.current = false;
+      if (lifecycleGenerationRef.current === requestGeneration && openRef.current) setSaving(false);
     }
   }
 
+  const requestClose = useCallback(() => {
+    if (busy) {
+      notification.warning(resumingPreviewId
+        ? '正在读取待确认附件，请等待读取完成后再关闭。'
+        : checking ? '附件仍在核对中，请等待核对完成后再关闭。' : '正在纳入统计，请等待操作完成。');
+      return;
+    }
+    if (preview) {
+      setCloseConfirmationOpen(true);
+      return;
+    }
+    onOpenChange(false);
+  }, [busy, checking, onOpenChange, preview, resumingPreviewId]);
+
+  useEffect(() => {
+    if (!pendingNavigation || busy) return;
+    if (preview) return;
+    pendingNavigation.proceed();
+    setPendingNavigation(null);
+  }, [busy, pendingNavigation, preview]);
+
+  function preserveAndClose() {
+    const navigation = pendingNavigation;
+    setPendingNavigation(null);
+    setCloseConfirmationOpen(false);
+    onOpenChange(false);
+    navigation?.proceed();
+  }
+
+  const shouldConfirmClose = (closeConfirmationOpen || Boolean(pendingNavigation && preview)) && !busy;
+  const busyNavigationDialogOpen = Boolean(pendingNavigation) && busy;
+
   return (
     <Modal
-      onOpenChange={onOpenChange}
+      onOpenChange={(nextOpen) => {
+        if (nextOpen) onOpenChange(true);
+        else requestClose();
+      }}
       open={open}
       size="lg"
       title={`导入销量附件 (${month})`}
@@ -145,8 +292,10 @@ export function SalesMonthlyStatsImportModal({
         <div className="sales-monthly-stats__modal-form">
           <FormField label="1. 销售人员 (必选)">
             <Select
-              disabled={loadingUsers || saving}
+              disabled={loadingUsers || saving || Boolean(resumingPreviewId)}
               onValueChange={(val) => {
+                if (resumingPreviewId || saving) return;
+                lifecycleGenerationRef.current += 1;
                 setUserId(val);
                 setPreview(null);
               }}
@@ -159,7 +308,7 @@ export function SalesMonthlyStatsImportModal({
             <span className="ds-form-field__label">2. 销量附件 (.xlsx)</span>
             <div className="sales-monthly-stats__file-card">
               <Button
-                disabled={saving}
+                disabled={saving || Boolean(resumingPreviewId)}
                 onClick={() => fileInputRef.current?.click()}
                 variant="secondary"
               >
@@ -169,6 +318,7 @@ export function SalesMonthlyStatsImportModal({
                 accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                 aria-label="上传销量附件 xlsx 文件"
                 className="sales-monthly-stats__file-input"
+                disabled={saving || Boolean(resumingPreviewId)}
                 onChange={handleFileChange}
                 ref={fileInputRef}
                 type="file"
@@ -186,6 +336,42 @@ export function SalesMonthlyStatsImportModal({
             </div>
           </div>
         </div>
+
+        <section aria-label="待确认销量附件">
+          <div className="sales-monthly-stats__modal-title-row">
+            <h3>待确认销量附件</h3>
+            {pendingPreviewMeta.total > 0 ? <span className="ds-chip">共 {pendingPreviewMeta.total} 份</span> : null}
+          </div>
+          <p className="sales-monthly-stats__modal-desc">关闭或刷新页面后，可从这里继续核对已上传的附件。</p>
+          {loadingPendingPreviews ? <LoadingState label="正在加载待确认附件" skeleton={{ rows: 2, variant: 'detail' }} /> : null}
+          {!loadingPendingPreviews && pendingPreviews.length === 0 ? <FeedbackNotice tone="info">本页没有待确认的销量附件。</FeedbackNotice> : null}
+          {!loadingPendingPreviews && pendingPreviews.length > 0 ? (
+            <div className="ds-scrollarea">
+              {pendingPreviews.map((item) => (
+                <div key={item.id}>
+                  <strong>{item.salespersonName}</strong>
+                  <span> · {item.sourceFilename} · {item.createdAt}</span>
+                  <Button
+                    disabled={Boolean(resumingPreviewId) || checking || saving || Boolean(file) || Boolean(preview)}
+                    loading={resumingPreviewId === item.id}
+                    loadingLabel="正在读取"
+                    onClick={() => void handleResume(item.id)}
+                    variant="secondary"
+                  >
+                    继续核对
+                  </Button>
+                </div>
+              ))}
+            </div>
+          ) : null}
+          {pendingPreviewMeta.totalPages > 1 ? (
+            <div>
+              <Button disabled={pendingPreviewPage <= 1 || loadingPendingPreviews} onClick={() => setPendingPreviewPage((page) => Math.max(1, page - 1))} variant="ghost">上一页</Button>
+              <span>第 {pendingPreviewMeta.page} / {pendingPreviewMeta.totalPages} 页</span>
+              <Button disabled={!pendingPreviewMeta.hasMore || loadingPendingPreviews} onClick={() => setPendingPreviewPage((page) => pendingPreviewMeta.nextPage ?? page + 1)} variant="ghost">下一页</Button>
+            </div>
+          ) : null}
+        </section>
 
         {!userId && file ? (
           <FeedbackNotice tone="warning">
@@ -223,7 +409,7 @@ export function SalesMonthlyStatsImportModal({
         ) : null}
 
         <div className="sales-monthly-stats__modal-footer">
-          <Button disabled={saving} onClick={() => onOpenChange(false)} variant="ghost">
+          <Button disabled={saving} onClick={requestClose} variant="ghost">
             取消
           </Button>
           <Button
@@ -237,6 +423,35 @@ export function SalesMonthlyStatsImportModal({
           </Button>
         </div>
       </div>
+      <ConfirmDialog
+        cancelText="继续核对"
+        cancelDisabled={Boolean(pendingNavigation && !pendingNavigation.canCancel)}
+        confirmText="保留并关闭"
+        description={pendingNavigation
+          ? '当前核对结果尚未纳入统计。保留后可在待确认销量附件中继续核对，再离开当前页面。'
+          : '当前核对结果尚未纳入统计。保留后可在待确认销量附件中继续核对。'}
+        onCancel={() => {
+          setCloseConfirmationOpen(false);
+          pendingNavigation?.cancel();
+          setPendingNavigation(null);
+        }}
+        onConfirm={preserveAndClose}
+        open={shouldConfirmClose}
+        title="尚未纳入统计"
+      />
+      <ConfirmDialog
+        cancelDisabled={!pendingNavigation?.canCancel}
+        cancelText="继续等待"
+        confirmText="正在处理"
+        description={resumingPreviewId
+          ? '正在读取待确认附件，读取完成后会继续处理当前离开请求。'
+          : checking ? '正在核对附件，核对完成后会继续处理当前离开请求。' : '正在纳入统计，完成后会继续处理当前离开请求。'}
+        loading
+        onCancel={() => undefined}
+        onConfirm={() => undefined}
+        open={busyNavigationDialogOpen}
+        title={resumingPreviewId ? '正在读取待确认附件' : checking ? '正在核对附件' : '正在纳入统计'}
+      />
     </Modal>
   );
 }

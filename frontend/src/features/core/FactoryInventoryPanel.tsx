@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Building2, FileUp, PencilLine, Plus, Trash2 } from 'lucide-react';
 import {
   Button,
@@ -13,6 +13,10 @@ import {
   OperationNotification,
   Select,
   StatusBadge,
+  SummaryPanel,
+  SummaryMetric,
+  SummaryRow,
+  SummaryFact,
   Textarea,
   type Column,
   type SortState
@@ -36,6 +40,7 @@ import './FactoryInventoryPanel.css';
 
 type FactoryFormMode = 'create' | 'edit' | null;
 type FactorySnapshotRow = ProductTableRow & { factoryRowKey: string };
+type FactoryImportPreviewContext = { factoryId: string; cutoffDate: string; pasteText: string };
 
 const emptyFactory: FactoryInput = { name: '', code: '', status: '启用', region: '', materialScope: '原料、包材、成品' };
 
@@ -74,7 +79,12 @@ export function FactoryInventoryPanel({ products }: { products: ProductListRecor
   const [pasteText, setPasteText] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [snapshotError, setSnapshotError] = useState<string | null>(null);
+  const snapshotRequest = useRef(0);
   const [submitting, setSubmitting] = useState<'preview' | 'confirm' | null>(null);
+  const importPreviewRequest = useRef(0);
+  const importPreviewContext = useRef<FactoryImportPreviewContext | null>(null);
+  const confirmationInFlight = useRef(false);
   const [sort, setSort] = useState<SortState>({ field: 'name', direction: 'asc' });
   const [inventorySort, setInventorySort] = useState<SortState>({ field: 'productCode', direction: 'asc' });
   const [formMode, setFormMode] = useState<FactoryFormMode>(null);
@@ -97,19 +107,25 @@ export function FactoryInventoryPanel({ products }: { products: ProductListRecor
   }, [showArchived]);
 
   const reloadSnapshots = useCallback(async () => {
+    const requestId = ++snapshotRequest.current;
+    setSnapshotError(null);
     if (!selectedFactoryId) {
       setRows([]);
+      setLoading(false);
       return;
     }
     setLoading(true);
     try {
       const response = await listFactoryInventorySnapshots({ cutoffDate, factoryId: selectedFactoryId });
+      if (requestId !== snapshotRequest.current) return;
       setRows(response.data.map((row, index) => ({ ...row, factoryRowKey: String(row.id ?? `${selectedFactoryId}-${row.productId ?? index}`) })) as FactorySnapshotRow[]);
     } catch (error) {
+      if (requestId !== snapshotRequest.current) return;
+      setSnapshotError('库存快照加载失败，统计不可用');
       setRows([]);
       setMessage(`工厂库存加载失败：${getApiErrorMessage(error, '请检查权限后重试。')}`);
     } finally {
-      setLoading(false);
+      if (requestId === snapshotRequest.current) setLoading(false);
     }
   }, [cutoffDate, selectedFactoryId]);
 
@@ -130,7 +146,7 @@ export function FactoryInventoryPanel({ products }: { products: ProductListRecor
     salesValue: rows.reduce((sum, row) => sum + (typeof row.salesPriceValue === 'number' ? row.salesPriceValue : 0), 0),
     unknownSalesValueRows: rows.filter((row) => typeof row.salesPriceValue !== 'number').length
   }), [rows]);
-  const stockContext = !selectedFactory
+  const stockContext = loading ? '正在读取库存快照…' : snapshotError ? snapshotError : !selectedFactory
     ? '选择工厂仓库后查看指定日期的库存快照。'
     : rows.length > 0
       ? `${cutoffDate} 快照 · ${summary.batchCount} 个批次；成本与销售价均按当前有效产品版本计算。`
@@ -226,20 +242,62 @@ export function FactoryInventoryPanel({ products }: { products: ProductListRecor
     });
   }
 
+  function currentImportContext(): FactoryImportPreviewContext {
+    return { factoryId: selectedFactoryId, cutoffDate, pasteText };
+  }
+
+  function importContextMatches(context: FactoryImportPreviewContext) {
+    return context.factoryId === selectedFactoryId && context.cutoffDate === cutoffDate && context.pasteText === pasteText;
+  }
+
+  function invalidateImportPreview(reason = '导入内容、工厂或截止日期已变更，请重新检查数据。') {
+    importPreviewRequest.current += 1;
+    importPreviewContext.current = null;
+    setPreviewRows([]);
+    setSubmitting((current) => current === 'preview' ? null : current);
+    setMessage(reason);
+  }
+
+  function changeImportPasteText(value: string) {
+    if (value === pasteText) return;
+    invalidateImportPreview();
+    setPasteText(value);
+  }
+
+  function changeImportFactory(value: string) {
+    if (value === selectedFactoryId) return;
+    invalidateImportPreview();
+    setSelectedFactoryId(value);
+  }
+
+  function changeImportCutoffDate(value: string) {
+    if (value === cutoffDate) return;
+    invalidateImportPreview();
+    setCutoffDate(value);
+  }
+
   async function previewImport() {
     if (!selectedFactoryId) return setMessage('请先选择工厂仓库。');
     if (!pasteText.trim()) return setMessage('请先粘贴工厂仓库库存数据。');
+    if (submitting === 'confirm') return;
+    const context = currentImportContext();
+    const requestId = ++importPreviewRequest.current;
+    importPreviewContext.current = null;
+    setPreviewRows([]);
     setSubmitting('preview');
     try {
       const response = await previewFactoryInventorySnapshot({ cutoffDate, rows: parsedRows() });
+      if (requestId !== importPreviewRequest.current || !importContextMatches(context)) return;
       const nextRows = Array.isArray(response.data.rows) ? response.data.rows as ProductTableRow[] : [];
       setPreviewRows(nextRows.map((row, index) => ({ ...row, previewRowId: `${row.factoryId}-${row.reportProductName}-${index}`, inventoryProductInput: String(row.productCode ?? ''), skip: false })));
+      importPreviewContext.current = context;
       setMessage(`检查完成：共 ${nextRows.length} 行；未匹配产品需指定或跳过。`);
     } catch (error) {
+      if (requestId !== importPreviewRequest.current || !importContextMatches(context)) return;
       setPreviewRows([]);
       setMessage(`工厂仓库库存检查失败：${getApiErrorMessage(error, '请检查列格式。')}`);
     } finally {
-      setSubmitting(null);
+      if (requestId === importPreviewRequest.current) setSubmitting(null);
     }
   }
 
@@ -251,19 +309,33 @@ export function FactoryInventoryPanel({ products }: { products: ProductListRecor
   }
 
   async function confirmImport() {
-    const unresolved = previewRows.filter((row) => row.skip !== true && !String(row.productId ?? '').trim());
+    if (submitting !== null || confirmationInFlight.current) return;
+    const context = importPreviewContext.current;
+    if (!context || !importContextMatches(context)) {
+      invalidateImportPreview();
+      return;
+    }
+    const confirmedRows = previewRows;
+    const unresolved = confirmedRows.filter((row) => row.skip !== true && !String(row.productId ?? '').trim());
     if (unresolved.length) return setMessage(`还有 ${unresolved.length} 行未处理，请指定产品或跳过。`);
-    if (!previewRows.length) return setMessage('请先检查数据。');
+    if (!confirmedRows.length) return setMessage('请先检查数据。');
+    confirmationInFlight.current = true;
     setSubmitting('confirm');
     try {
-      await confirmFactoryInventorySnapshot({ cutoffDate, rows: previewRows });
+      await confirmFactoryInventorySnapshot({ cutoffDate: context.cutoffDate, rows: confirmedRows });
       setPreviewRows([]);
-      setPasteText('');
-      setMessage(`${cutoffDate} 工厂仓库库存已确认。`);
+      importPreviewContext.current = null;
+      if (importContextMatches(context)) {
+        setPasteText('');
+        setMessage(`${context.cutoffDate} 工厂仓库库存已确认。`);
+      } else {
+        setMessage(`${context.cutoffDate} 工厂仓库库存已确认；当前编辑内容未导入，请重新检查数据。`);
+      }
       await Promise.all([reloadSnapshots(), reloadFactories()]);
     } catch (error) {
       setMessage(`工厂仓库库存导入失败：${getApiErrorMessage(error, '请检查待导入行和权限。')}`);
     } finally {
+      confirmationInFlight.current = false;
       setSubmitting(null);
     }
   }
@@ -289,19 +361,25 @@ export function FactoryInventoryPanel({ products }: { products: ProductListRecor
         <div className="factory-inventory__section-head">
           <div>
             <h2 id="factory-stock-title">工厂仓库库存与货值</h2>
-            <p>{stockContext}</p>
           </div>
           <div className="factory-inventory__toolbar">
-            <Select ariaLabel="工厂仓库" onValueChange={setSelectedFactoryId} options={factoryOptions} placeholder="选择工厂仓库" value={selectedFactoryId} />
-            <DatePicker ariaLabel="工厂仓库库存截止日期" onValueChange={setCutoffDate} value={cutoffDate} />
+            <Select ariaLabel="工厂仓库" disabled={submitting === 'confirm'} onValueChange={changeImportFactory} options={factoryOptions} placeholder="选择工厂仓库" value={selectedFactoryId} />
+            <DatePicker ariaLabel="工厂仓库库存截止日期" disabled={submitting === 'confirm'} onValueChange={changeImportCutoffDate} value={cutoffDate} />
           </div>
         </div>
-        <div className="factory-inventory__summary">
-          <div><span>物料数</span><strong>{summary.productCount}</strong></div>
-          <div><span>库存数量</span><strong>{summary.quantity}</strong></div>
-          <div><span>成本货值</span><strong>{canViewCost ? <MoneyText value={summary.costValue} /> : '无权限'}</strong>{canViewCost && summary.unknownCostValueRows > 0 ? <small>{summary.unknownCostValueRows} 个批次无法估值</small> : null}</div>
-          <div><span>销售价货值</span><strong>{canViewPrice ? <MoneyText value={summary.salesValue} /> : '无权限'}</strong>{canViewPrice && summary.unknownSalesValueRows > 0 ? <small>{summary.unknownSalesValueRows} 个批次无法估值</small> : null}</div>
-        </div>
+        <SummaryPanel
+          title="库存摘要"
+          primaryKind="identity"
+          primaryLabel="工厂仓库"
+          primaryValue={selectedFactory?.name ?? '请选择工厂仓库'}
+          metrics={<><SummaryMetric label="物料数">{loading || snapshotError ? '—' : summary.productCount}</SummaryMetric><SummaryMetric label="库存数量">{!loading && !snapshotError && rows.length > 0 ? summary.quantity : '—'}</SummaryMetric></>}
+          context={cutoffDate ? `截止日期：${cutoffDate}` : '最近库存快照'}
+          metadata={<SummaryFact label="统计范围">{snapshotError ? <span className="ds-value ds-value--negative" role="alert">{stockContext}</span> : stockContext}</SummaryFact>}
+        >
+          <h3>库存货值</h3>
+          <SummaryRow label="成本货值" description={!loading && !snapshotError && canViewCost && summary.unknownCostValueRows > 0 ? `${summary.unknownCostValueRows} 个批次无法估值` : undefined}>{canViewCost ? <MoneyText value={!loading && !snapshotError && summary.unknownCostValueRows < rows.length ? summary.costValue : null} /> : '无权限'}</SummaryRow>
+          <SummaryRow label="销售价货值" description={!loading && !snapshotError && canViewPrice && summary.unknownSalesValueRows > 0 ? `${summary.unknownSalesValueRows} 个批次无法估值` : undefined}>{canViewPrice ? <MoneyText value={!loading && !snapshotError && summary.unknownSalesValueRows < rows.length ? summary.salesValue : null} /> : '无权限'}</SummaryRow>
+        </SummaryPanel>
         <DataTable columns={inventoryColumns} density="compact" emptyState={{ title: selectedFactory ? '暂无工厂仓库库存' : '请选择工厂仓库', description: selectedFactory ? '所选日期还没有库存快照，可在下方直接导入。' : '选择工厂仓库后查看库存与货值。' }} loading={loading} onSortChange={setInventorySort} preferenceKey="inventory.factory-snapshots" quickSearch rowKey="factoryRowKey" rows={rows} sort={inventorySort} toolbar={{ columnToggle: true, densityToggle: true }} />
       </section>
 
@@ -310,20 +388,20 @@ export function FactoryInventoryPanel({ products }: { products: ProductListRecor
           <div className="factory-inventory__section-head">
             <div><h2 id="factory-import-title"><FileUp aria-hidden size={18} /> 导入工厂仓库库存</h2><p>列顺序：产品/物料名称、物料类型、数量、单位、批次、有效期、备注。</p></div>
           </div>
-          <Textarea aria-label="工厂仓库库存导入内容" className="factory-inventory__paste" onChange={(event) => setPasteText(event.target.value)} placeholder="燕麦粉\t原料\t1200\tkg\tRM-2608\t2027-08-01\t待投产" rows={5} value={pasteText} />
+          <Textarea aria-label="工厂仓库库存导入内容" className="factory-inventory__paste" disabled={submitting === 'confirm'} onChange={(event) => changeImportPasteText(event.target.value)} placeholder="燕麦粉\t原料\t1200\tkg\tRM-2608\t2027-08-01\t待投产" rows={5} value={pasteText} />
           {previewRows.length ? (
             <DataTable columns={[
               { key: 'reportProductName', title: '导入名称' },
               { key: 'materialType', title: '类型' },
               { key: 'quantity', title: '数量', type: 'quantity' },
-              { key: 'inventoryProductInput', title: '匹配产品', render: (row) => <Combobox ariaLabel={`${String(row.reportProductName)} 匹配产品`} onChange={(value) => updatePreviewProduct(String(row.previewRowId), value)} options={productOptions} value={String(row.inventoryProductInput ?? '')} /> },
+              { key: 'inventoryProductInput', title: '匹配产品', render: (row) => <Combobox ariaLabel={`${String(row.reportProductName)} 匹配产品`} disabled={submitting === 'confirm'} onChange={(value) => updatePreviewProduct(String(row.previewRowId), value)} options={productOptions} value={String(row.inventoryProductInput ?? '')} /> },
               { key: 'matchStatus', title: '匹配状态', type: 'status' },
-              { key: 'skip', title: '处理', render: (row) => <Checkbox checked={row.skip === true} label="跳过" onChange={(event) => setPreviewRows((current) => current.map((item) => item.previewRowId === row.previewRowId ? { ...item, skip: event.target.checked } : item))} /> }
+              { key: 'skip', title: '处理', render: (row) => <Checkbox checked={row.skip === true} disabled={submitting === 'confirm'} label="跳过" onChange={(event) => setPreviewRows((current) => current.map((item) => item.previewRowId === row.previewRowId ? { ...item, skip: event.target.checked } : item))} /> }
             ]} density="compact" emptyState={{ title: '暂无检查结果' }} preferenceKey="inventory.factory-import-preview" rowKey="previewRowId" rows={previewRows} />
           ) : null}
           <div className="factory-inventory__import-actions">
-            <Button disabled={!selectedFactoryId || !pasteText.trim()} loading={submitting === 'preview'} onClick={() => void previewImport()} variant="secondary">检查数据</Button>
-            <Button disabled={!previewRows.length} loading={submitting === 'confirm'} onClick={() => void confirmImport()} variant="primary">确认导入</Button>
+            <Button disabled={!selectedFactoryId || !pasteText.trim() || submitting === 'confirm'} loading={submitting === 'preview'} onClick={() => void previewImport()} variant="secondary">检查数据</Button>
+            <Button disabled={submitting !== null || !previewRows.length || !importPreviewContext.current} loading={submitting === 'confirm'} onClick={() => void confirmImport()} variant="primary">确认导入</Button>
           </div>
         </section>
       ) : null}

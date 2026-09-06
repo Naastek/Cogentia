@@ -76,6 +76,15 @@ export interface SalesMonthlyStatsPreview {
   existingPerson: { id: string; sourceFilename: string; grossAmount: string } | null;
 }
 
+export interface SalesMonthlyStatsPendingPreview {
+  id: string;
+  settlementMonth: string;
+  salespersonUserId: string;
+  salespersonName: string;
+  sourceFilename: string;
+  createdAt: string;
+}
+
 export interface SalesMonthlyStatsFeeInput {
   label: string;
   amount: string;
@@ -109,6 +118,23 @@ export function previewSalesMonthlyStatsWorkbook(
   );
 }
 
+export function listSalesMonthlyStatsPendingPreviews(
+  settlementMonth: string,
+  page = 1,
+  pageSize = 20
+): Promise<ApiResponse<SalesMonthlyStatsPendingPreview[]>> {
+  const query = new URLSearchParams({
+    settlementMonth,
+    page: String(page),
+    pageSize: String(pageSize)
+  });
+  return apiGet(`/sales-monthly-stats/previews?${query.toString()}`);
+}
+
+export function getSalesMonthlyStatsPendingPreview(previewId: string): Promise<ApiResponse<SalesMonthlyStatsPreview>> {
+  return apiGet(`/sales-monthly-stats/previews/${encodeURIComponent(previewId)}`);
+}
+
 export function confirmSalesMonthlyStatsPreview(previewId: string): Promise<ApiResponse<SalesMonthlyStatsOverview>> {
   return apiPost(`/sales-monthly-stats/previews/${encodeURIComponent(previewId)}/confirm`, {});
 }
@@ -124,4 +150,3 @@ export function deleteSalesMonthlyStatsPerson(personId: string): Promise<ApiResp
 export function fetchSalesMonthlyStatsPersonSourceFile(personId: string): Promise<Blob> {
   return apiGetBlob(`/sales-monthly-stats/people/${encodeURIComponent(personId)}/source-file`);
 }
-

@@ -267,11 +267,17 @@ describe('app routing', () => {
     expect(screen.getByRole('heading', { level: 1, name: '货品列表' })).toBeInTheDocument();
     expect(screen.getByLabelText('货品列表加载中')).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    const loadingSummary = screen.getByRole('region', { name: '货品资料面板' });
+    expect(within(loadingSummary).getByText('货品列表正在加载，数量暂不可用。')).toBeInTheDocument();
+    expect(within(loadingSummary).getAllByText('—')).toHaveLength(3);
 
     await act(async () => {
       firstGoodsResponse.resolve(jsonResponse({ error: { code: 'GOODS_DOWN', message: 'goods down' } }, 500));
     });
     expect(await screen.findByText('货品列表加载失败')).toBeInTheDocument();
+    const failedSummary = screen.getByRole('region', { name: '货品资料面板' });
+    expect(within(failedSummary).getByText('货品列表加载失败，数量暂不可用。')).toBeInTheDocument();
+    expect(within(failedSummary).getAllByText('—')).toHaveLength(3);
     expect(screen.queryByText('GOODS_LIST_LOAD_FAILED')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '查看错误编号' }));
     expect(screen.getByText('GOODS_LIST_LOAD_FAILED')).toBeInTheDocument();
@@ -1608,6 +1614,11 @@ describe('app routing', () => {
     expect(await screen.findByRole('tab', { name: '待校正 (1)' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: '全部货品 (2)' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: '已归档 (1)' })).toBeInTheDocument();
+    const goodsSummary = screen.getByRole('region', { name: '货品资料面板' });
+    expect(goodsSummary).toHaveClass('ds-summary-panel');
+    expect(within(goodsSummary).getByText('全部货品')).toBeInTheDocument();
+    expect(within(goodsSummary).getByText('待校正货品')).toBeInTheDocument();
+    expect(within(goodsSummary).getByText('已人工确认')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: '待校正货品' })).toBeInTheDocument();
     expect(screen.queryByText('商品总数')).not.toBeInTheDocument();
     expect(screen.queryByText('仓库SKU编码')).not.toBeInTheDocument();
@@ -2090,6 +2101,11 @@ describe('app routing', () => {
     fireEvent.click(unconfiguredRow as HTMLElement);
     fireEvent.click(within(screen.getByRole('menu', { name: 'SU-ORPHAN-ROW 操作选单' })).getByRole('menuitem', { name: '查看货品' }));
     const detail = await screen.findByRole('dialog', { name: '货品详情' });
+    const goodsDetailSummary = within(detail).getByRole('region', { name: '货品概览' });
+    expect(goodsDetailSummary).toHaveClass('ds-summary-panel');
+    expect(within(goodsDetailSummary).getByText('货品名称')).toBeInTheDocument();
+    expect(within(goodsDetailSummary).getByText('组成产品')).toBeInTheDocument();
+    expect(within(goodsDetailSummary).getByText('销售状态')).toBeInTheDocument();
     expect(within(detail).getByText('还未配置')).toBeInTheDocument();
     expect(within(detail).queryByText('未配置组成产品')).not.toBeInTheDocument();
     fireEvent.click(within(detail).getByRole('tab', { name: '组成结构' }));
@@ -2729,6 +2745,40 @@ describe('app routing', () => {
     await waitFor(() => expect(requests.some((request) => request.url.endsWith('/inventory/snapshots?cutoffDate=2026-06-28'))).toBe(true));
     expect(requests.some((request) => request.url.endsWith('/products'))).toBe(false);
     expect(screen.queryByText('产品主数据加载失败，未匹配库存行暂不能手工指定产品。')).not.toBeInTheDocument();
+  });
+
+  it('keeps inventory valuation status unavailable until both snapshot sources succeed', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'inventory');
+    if (!route) throw new Error('inventory route is missing');
+    setRuntimePermissions(['inventory.view']);
+    const productSnapshotsResponse = deferred<Response>();
+    const goodsSnapshotsResponse = deferred<Response>();
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/inventory/warehouses')) {
+        return jsonResponse({ data: [{ id: 'WH-AH-CZ', name: '滁州润佳', status: '启用' }] });
+      }
+      if (url.includes('/inventory/goods-snapshots?')) return goodsSnapshotsResponse.promise;
+      if (url.includes('/inventory/snapshots?')) return productSnapshotsResponse.promise;
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<InventoryFulfillmentPage route={route} />);
+
+    const loadingSummary = screen.getByRole('region', { name: '当前库存摘要' });
+    expect(within(loadingSummary).getByText('库存快照正在加载，数量暂不可用。')).toBeInTheDocument();
+    expect(within(loadingSummary).getByText('货品级库存正在加载，估值状态暂不可用。')).toBeInTheDocument();
+    expect(within(loadingSummary).queryByText('当前范围内没有待估值的货品级库存。')).not.toBeInTheDocument();
+
+    await act(async () => {
+      productSnapshotsResponse.resolve(jsonResponse({ data: [] }));
+      goodsSnapshotsResponse.resolve(jsonResponse({ error: { code: 'SNAPSHOTS_DOWN' } }, 500));
+    });
+
+    const failedSummary = await screen.findByRole('region', { name: '当前库存摘要' });
+    expect(within(failedSummary).getByText('库存快照加载失败，当前筛选结果不可用。')).toBeInTheDocument();
+    expect(within(failedSummary).getByText('货品级库存加载失败，估值状态暂不可用。')).toBeInTheDocument();
+    expect(within(failedSummary).queryByText('当前范围内没有待估值的货品级库存。')).not.toBeInTheDocument();
   });
 
   it('manages warehouses and loads warehouse product lists from inventory APIs', async () => {
@@ -4807,6 +4857,11 @@ describe('app routing', () => {
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveAccessibleName('鹰嘴豆奶');
     expect(within(dialog).getAllByText('BR-RTD-CP-BOX-001').length).toBeGreaterThan(0);
+    const profileSummary = within(dialog).getByRole('region', { name: '基础资料' });
+    expect(profileSummary).toHaveClass('ds-summary-panel');
+    expect(within(profileSummary).getByText('产品名称')).toBeInTheDocument();
+    expect(within(profileSummary).getByText('产品属性')).toBeInTheDocument();
+    expect(within(profileSummary).getByText('维护负责人')).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: '基础资料' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(dialog).getByRole('button', { name: '成本版本' })).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: '价格体系' })).toBeInTheDocument();

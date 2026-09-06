@@ -3272,7 +3272,11 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   scrollbar-gutter: auto;
 }
 
-.ds-nav.ds-scrollarea { padding-right: var(--space-1); }
+.ds-nav.ds-scrollarea {
+  /* Extend the scrollport to the panel edge while preserving navigation insets. */
+  margin-right: calc(-1 * var(--space-4));
+  padding-right: calc(var(--space-4) + var(--space-1));
+}
 
 .ds-nav__primary,
 .ds-nav__deferred {
@@ -3746,7 +3750,9 @@ button.ds-status-badge:focus-visible:not(:disabled) {
 
 .ds-sidebar[data-collapsed='true'] .ds-nav {
   justify-items: center;
-  padding-right: 0;
+  width: calc(100% + var(--space-3));
+  margin-right: calc(-1 * var(--space-3));
+  padding-right: var(--space-3);
   scrollbar-gutter: auto;
 }
 

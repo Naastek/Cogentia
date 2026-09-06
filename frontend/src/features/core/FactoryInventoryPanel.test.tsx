@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { configureApiClient } from '../../api/client';
 import { getNotifications, resetNotificationsForTests } from '../../design-system';
@@ -64,7 +64,7 @@ describe('FactoryInventoryPanel', () => {
     expect(requests.find((request) => request.url.endsWith('/inventory/factory-snapshots/confirm'))?.body).toMatchObject({ cutoffDate: expect.any(String), rows: [expect.objectContaining({ factoryId: 'FA-CZ-01', productId: 'P-OAT', materialType: '原料', quantity: 50 })] });
   });
 
-  it('keeps missing valuation separate from a real zero-valued snapshot', async () => {
+  it('does not turn unvalued snapshot rows into zero money', async () => {
     globalThis.fetch = (async (input, init) => {
       const url = String(input);
       if (url.endsWith('/inventory/factories') && (init?.method ?? 'GET') === 'GET') {
@@ -79,7 +79,137 @@ describe('FactoryInventoryPanel', () => {
     render(<FactoryInventoryPanel products={[]} />);
 
     expect(await screen.findAllByText('1 个批次无法估值')).toHaveLength(2);
-    expect(screen.getAllByText('¥0.00')).toHaveLength(2);
+    expect(within(screen.getByRole('region', { name: '库存摘要' })).queryByText('¥0.00')).not.toBeInTheDocument();
     expect(screen.getByText(/快照 · 1 个批次/)).toBeInTheDocument();
   });
+  it('does not present an absent factory snapshot as a zero valuation', async () => {
+    globalThis.fetch = (async (input) => {
+      if (String(input).endsWith('/inventory/factories')) return response({ data: [{ id: 'FA-NO-SNAPSHOT', name: '本地验收无快照仓', status: '启用' }] });
+      return response({ data: [] });
+    }) as typeof fetch;
+    render(<FactoryInventoryPanel products={[]} />);
+    await screen.findByText('该工厂尚无库存快照。');
+    const summary = screen.getByRole('region', { name: '库存摘要' });
+    expect(within(summary).queryByText('¥0.00')).not.toBeInTheDocument();
+    expect(within(summary).getAllByText('—')).toHaveLength(3);
+  });
+
+  it('preserves explicitly valued zero money', async () => {
+    globalThis.fetch = (async (input) => {
+      if (String(input).endsWith('/inventory/factories')) return response({ data: [{ id: 'FA-ZERO', name: '本地验收零货值仓', status: '启用' }] });
+      return response({ data: [{ id: 'ZERO-ROW', productId: 'LOCAL-ZERO', productName: '本地验收产品', quantity: 0, costValue: 0, salesPriceValue: 0 }] });
+    }) as typeof fetch;
+    render(<FactoryInventoryPanel products={[]} />);
+    await screen.findByText(/快照 · 1 个批次/);
+    expect(within(screen.getByRole('region', { name: '库存摘要' })).getAllByText('¥0.00')).toHaveLength(2);
+  });
+
+  it('keeps a failed snapshot unknown instead of reporting no inventory', async () => {
+    globalThis.fetch = (async (input) => {
+      if (String(input).endsWith('/inventory/factories')) return response({ data: [{ id: 'FA-FAILED', name: '本地验收失败仓', status: '启用' }] });
+      return response({ error: { code: 'UNAVAILABLE' } }, 503);
+    }) as typeof fetch;
+    render(<FactoryInventoryPanel products={[]} />);
+    const error = await screen.findByRole('alert');
+    expect(error).toHaveTextContent('库存快照加载失败，统计不可用');
+    const summary = screen.getByRole('region', { name: '库存摘要' });
+    expect(within(summary).getAllByText('—')).toHaveLength(4);
+    expect(summary).not.toHaveTextContent('尚无库存快照');
+  });
+
+  it('invalidates checked rows when pasted source changes and ignores an older in-flight check', async () => {
+    let resolveFirstCheck: ((value: Response) => void) | undefined;
+    let previewCalls = 0;
+    globalThis.fetch = ((input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/inventory/factories') && method === 'GET') {
+        return Promise.resolve(response({ data: [{ id: 'FA-CZ-01', name: '滁州生产工厂', status: '启用' }] }));
+      }
+      if (url.includes('/inventory/factory-snapshots?') && method === 'GET') return Promise.resolve(response({ data: [] }));
+      if (url.endsWith('/inventory/factory-snapshots/preview') && method === 'POST') {
+        previewCalls += 1;
+        if (previewCalls === 1) return new Promise<Response>((resolve) => { resolveFirstCheck = resolve; });
+        return Promise.resolve(response({ data: { cutoffDate: '2026-09-06', rows: [] } }));
+      }
+      return Promise.resolve(response({ data: [] }, 201));
+    }) as typeof fetch;
+
+    render(<FactoryInventoryPanel products={[{ productId: 'P-OAT', productCode: 'OAT-001', productName: '燕麦粉', brandName: '', specification: '', category: '原料', unit: 'kg', lifecycleStage: '在售', productOwner: '', productNote: '', isSellable: false, isStockManaged: true, status: '启用' }]} />);
+    const source = await screen.findByLabelText('工厂仓库库存导入内容');
+    fireEvent.change(source, { target: { value: '燕麦粉\t原料\t50\tkg' } });
+    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
+    await waitFor(() => expect(previewCalls).toBe(1));
+
+    fireEvent.change(source, { target: { value: '燕麦粉\t原料\t99\tkg' } });
+    expect(screen.getByRole('button', { name: '确认导入' })).toBeDisabled();
+    resolveFirstCheck?.(response({ data: { cutoffDate: '2026-09-06', rows: [{ factoryId: 'FA-CZ-01', productId: 'P-OAT', productName: '燕麦粉', reportProductName: '旧数量', materialType: '原料', quantity: 50, unit: 'kg', matchStatus: 'matched', status: '启用' }] } }));
+    await waitFor(() => expect(screen.queryByText('旧数量')).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: '确认导入' })).toBeDisabled();
+  });
+
+  it('invalidates a checked import when its factory or cutoff date changes', async () => {
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/inventory/factories') && method === 'GET') {
+        return response({ data: [{ id: 'FA-A', name: '工厂 A', status: '启用' }, { id: 'FA-B', name: '工厂 B', status: '启用' }] });
+      }
+      if (url.includes('/inventory/factory-snapshots?') && method === 'GET') return response({ data: [] });
+      if (url.endsWith('/inventory/factory-snapshots/preview') && method === 'POST') {
+        return response({ data: { cutoffDate: '2026-09-06', rows: [{ factoryId: 'FA-A', productId: 'P-OAT', productCode: 'OAT-001', productName: '燕麦粉', reportProductName: '待失效预览', materialType: '原料', quantity: 50, unit: 'kg', matchStatus: 'matched', status: '启用' }] } });
+      }
+      return response({ data: [] });
+    }) as typeof fetch;
+
+    render(<FactoryInventoryPanel products={[{ productId: 'P-OAT', productCode: 'OAT-001', productName: '燕麦粉', brandName: '', specification: '', category: '原料', unit: 'kg', lifecycleStage: '在售', productOwner: '', productNote: '', isSellable: false, isStockManaged: true, status: '启用' }]} />);
+    fireEvent.change(await screen.findByLabelText('工厂仓库库存导入内容'), { target: { value: '燕麦粉\t原料\t50\tkg' } });
+    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
+    await screen.findByText('待失效预览');
+
+    fireEvent.click(screen.getByRole('combobox', { name: '工厂仓库' }));
+    fireEvent.click(screen.getByRole('option', { name: '工厂 B' }));
+    await waitFor(() => expect(screen.queryByText('待失效预览')).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: '确认导入' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: /工厂仓库库存截止日期/ }));
+    fireEvent.click(screen.getByRole('button', { name: '选择具体日期' }));
+    fireEvent.click(screen.getByRole('gridcell', { name: '2026年9月7日' }));
+    await screen.findByRole('button', { name: /工厂仓库库存截止日期.*2026-09-07/ });
+    expect(screen.getByRole('button', { name: '确认导入' })).toBeDisabled();
+  });
+
+  it('locks all import edits and allows only one confirmation while the request is in flight', async () => {
+    let resolveConfirm: ((value: Response) => void) | undefined;
+    let confirmCalls = 0;
+    globalThis.fetch = ((input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/inventory/factories') && method === 'GET') return Promise.resolve(response({ data: [{ id: 'FA-CZ-01', name: '滁州生产工厂', status: '启用' }] }));
+      if (url.includes('/inventory/factory-snapshots?') && method === 'GET') return Promise.resolve(response({ data: [] }));
+      if (url.endsWith('/inventory/factory-snapshots/preview') && method === 'POST') return Promise.resolve(response({ data: { cutoffDate: '2026-09-06', rows: [{ factoryId: 'FA-CZ-01', productId: 'P-OAT', productCode: 'OAT-001', productName: '燕麦粉', reportProductName: '燕麦粉', materialType: '原料', quantity: 50, unit: 'kg', matchStatus: 'matched', status: '启用' }] } }));
+      if (url.endsWith('/inventory/factory-snapshots/confirm') && method === 'POST') {
+        confirmCalls += 1;
+        return new Promise<Response>((resolve) => { resolveConfirm = resolve; });
+      }
+      return Promise.resolve(response({ data: [] }));
+    }) as typeof fetch;
+
+    render(<FactoryInventoryPanel products={[{ productId: 'P-OAT', productCode: 'OAT-001', productName: '燕麦粉', brandName: '', specification: '', category: '原料', unit: 'kg', lifecycleStage: '在售', productOwner: '', productNote: '', isSellable: false, isStockManaged: true, status: '启用' }]} />);
+    fireEvent.change(await screen.findByLabelText('工厂仓库库存导入内容'), { target: { value: '燕麦粉\t原料\t50\tkg' } });
+    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
+    await screen.findByText('燕麦粉');
+
+    const confirm = screen.getByRole('button', { name: '确认导入' });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(confirmCalls).toBe(1));
+    expect(screen.getByLabelText('工厂仓库库存导入内容')).toBeDisabled();
+    expect(screen.getByRole('combobox', { name: '工厂仓库' })).toBeDisabled();
+    expect(screen.getByRole('combobox', { name: '燕麦粉 匹配产品' })).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: '跳过' })).toBeDisabled();
+    resolveConfirm?.(response({ data: [] }, 201));
+    await waitFor(() => expect(screen.getByLabelText('工厂仓库库存导入内容')).toHaveValue(''));
+  });
+
 });

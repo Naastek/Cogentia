@@ -10,6 +10,7 @@ import { signAuthToken, verifyAuthToken } from './auth/token.js';
 import { updateAuditContext } from './audit/requestAuditContext.js';
 import { OUTBOUND_AMOUNT_GRANULARITY } from './data/salesAmountPolicy.js';
 import { loadConfig, type AiAnalysisConfig, type BackendConfig } from './config.js';
+import { registerLocalPreviewHealth } from './localPreview.js';
 import { openStagingDatabase, type StagingDatabase } from './db/connection.js';
 import { runMigrations } from './db/migrate.js';
 import { isUniqueViolation, SettlementMonthLockedError } from './db/postgresErrors.js';
@@ -36,8 +37,10 @@ import {
     confirmSalesMonthlyStatsPreview,
     deleteSalesMonthlyStatsPerson,
     getSalesMonthlyStatsOverview,
+    getPendingSalesMonthlyStatsPreview,
     getSalesMonthlyStatsPersonSourceFile,
     listSalesMonthlyStatsSalespeople,
+    listPendingSalesMonthlyStatsPreviews,
     previewSalesMonthlyStatsImport,
     replaceSalesMonthlyStatsFees
 } from './workflows/salesMonthlyStats.js';
@@ -1344,6 +1347,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             sendError(response, 503, 'DATABASE_UNAVAILABLE', '数据库暂不可用，请稍后重试。');
         }
     });
+    registerLocalPreviewHealth(app, config, initialized.database);
     app.get('/api/capabilities', (_request, response) => {
         sendData(response, {
             futureWriteApis: futureWriteApisEnabled,
@@ -5231,6 +5235,29 @@ export async function createApp(options: CreateAppOptions = {}) {
         if (!database) return;
         try {
             sendData(response, await getSalesMonthlyStatsOverview(database, queryText(request.query.settlementMonth) ?? request.query.month));
+        } catch (error) {
+            if (!sendWorkflowError(response, error)) throw error;
+        }
+    });
+    app.get('/api/sales-monthly-stats/previews', requirePermission('salesMonthlyStats.manage'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        try {
+            const result = await listPendingSalesMonthlyStatsPreviews(database, {
+                settlementMonth: queryText(request.query.settlementMonth),
+                page: queryText(request.query.page),
+                pageSize: queryText(request.query.pageSize)
+            });
+            sendData(response, result.rows, result.meta);
+        } catch (error) {
+            if (!sendWorkflowError(response, error)) throw error;
+        }
+    });
+    app.get('/api/sales-monthly-stats/previews/:previewId', requirePermission('salesMonthlyStats.manage'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        try {
+            sendData(response, await getPendingSalesMonthlyStatsPreview(database, request.params.previewId));
         } catch (error) {
             if (!sendWorkflowError(response, error)) throw error;
         }

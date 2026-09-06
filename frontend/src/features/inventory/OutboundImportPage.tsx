@@ -5,6 +5,8 @@ import { ActionGroup, AppShell, Button, Checkbox, ConfirmDialog, DataTable, Date
 import type { Column } from '@ds';
 import { getRuntimePermissions, hasAnyPermission } from '@lib/permission';
 import { businessDateInShanghai } from '@lib/businessDate';
+import { useUnsavedChangesWarning } from '@lib/navigation/useUnsavedChangesWarning';
+import { useNavigationGuard, type PendingNavigation } from '@lib/navigation/useNavigationGuard';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
 import { ApiError } from '../../api/client';
@@ -543,14 +545,22 @@ function MatchedMappingsDrawer({ open, onClose }: { open: boolean; onClose: () =
   );
 }
 
+export type OutboundImportState = {
+  batchId: string | null;
+  sourceFilename: string;
+  pending: boolean;
+  busy: boolean;
+};
+
 export type OutboundImportWorkspaceProps = {
   route?: RouteDefinition;
   restoreBatchId?: string;
   embedded?: boolean;
   onConfirmed?: (preview: OutboundImportPreview) => void;
+  onStateChange?: (state: OutboundImportState) => void;
 };
 
-export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded = false, onConfirmed }: OutboundImportWorkspaceProps) {
+export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded = false, onConfirmed, onStateChange }: OutboundImportWorkspaceProps) {
   const viewPermission = route?.permission ?? 'outbound.view';
   const importRoot = '/sales/volume/import';
   const canImport = hasAnyPermission(['outbound.import', 'inventory.manage', 'salesData.import']);
@@ -592,6 +602,29 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   const [templateSaving, setTemplateSaving] = useState(false);
   const [writeMode, setWriteMode] = useState<ImportWriteMode>('incremental');
   const [overwriteConfirmOpen, setOverwriteConfirmOpen] = useState(false);
+  const [pendingNavigation, setPendingNavigation] = useState<PendingNavigation | null>(null);
+  const [unavailableRestoreBatchId, setUnavailableRestoreBatchId] = useState<string | null>(null);
+  const recoverableBatchId = restoreBatchId !== unavailableRestoreBatchId ? restoreBatchId : '';
+  const importComplete = preview?.status === 'confirmed' || preview?.status === 'replaced';
+  const pendingImport = canImport && !importComplete && Boolean(preview || sourceFile || recoverableBatchId);
+  const importBusy = loading || confirming || templateLoading || templateSaving;
+  const currentBatchId = preview?.batchId ?? (sourceFile ? null : recoverableBatchId || null);
+  useUnsavedChangesWarning(!embedded && pendingImport, '本次出库导入尚未完成，请确认结果后再离开。');
+  useNavigationGuard(!embedded && pendingImport, (navigation) => setPendingNavigation(navigation));
+  useEffect(() => {
+    onStateChange?.({ batchId: currentBatchId, sourceFilename, pending: pendingImport, busy: importBusy });
+    if (!embedded && pendingImport && currentBatchId) {
+      const url = new URL(window.location.href);
+      url.searchParams.set('batchId', currentBatchId);
+      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    } else if (!embedded && unavailableRestoreBatchId) {
+      const url = new URL(window.location.href);
+      for (const key of ['batchId', 'pendingImportBatchId']) {
+        if (url.searchParams.get(key) === unavailableRestoreBatchId) url.searchParams.delete(key);
+      }
+      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    }
+  }, [currentBatchId, embedded, importBusy, onStateChange, pendingImport, sourceFilename, unavailableRestoreBatchId]);
   const warehouseOptions = useMemo(
     () =>
       warehouses
@@ -847,6 +880,11 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       })
       .catch((error) => {
         if (mounted) {
+          if (error instanceof ApiError && [403, 404, 410].includes(error.status)) {
+            setUnavailableRestoreBatchId(restoreBatchId);
+            setPreview(null);
+            setPreviewOpen(false);
+          }
           const errorMessage = getApiErrorMessage(error, '导入恢复失败，请稍后重试。');
           setMessage(errorMessage);
           notifyApiError(error, errorMessage, { dedupeKey: 'outbound-import-restore' });
@@ -1297,6 +1335,17 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       ) : null}
 
       {canImport ? <MatchedMappingsDrawer onClose={() => setMappingDrawerOpen(false)} open={mappingDrawerOpen} /> : null}
+      <ConfirmDialog
+        cancelDisabled={pendingNavigation?.canCancel === false}
+        cancelText="继续确认"
+        confirmText={currentBatchId ? '保留并离开' : '离开'}
+        description={currentBatchId ? '本次数据尚未完成导入。检查结果已保留，可从导入记录继续确认。' : '当前文件尚未导入，离开后需要重新选择文件。'}
+        loading={importBusy}
+        onCancel={() => { pendingNavigation?.cancel(); setPendingNavigation(null); }}
+        onConfirm={() => { const navigation = pendingNavigation; setPendingNavigation(null); navigation?.proceed(); }}
+        open={Boolean(pendingNavigation)}
+        title="出库数据尚未导入"
+      />
       <ConfirmDialog
         confirmText="确认解锁"
         description="解锁后可以修改本次工作簿的工作表、表头和字段对应关系。保存会为该仓库生成新的出库模板版本，并同步更新当前绑定；历史导入仍保留原版本。"

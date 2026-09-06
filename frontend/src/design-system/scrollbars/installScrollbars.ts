@@ -1,4 +1,5 @@
 import { SCROLLBAR_HIT_SIZE, SCROLLBAR_IDLE_MS, scrollbarGeometry, scrollbarKeyOffset } from './geometry';
+import { registerScrollbarRail, unregisterScrollbarRail } from './scrollbarTarget';
 
 const candidates = '.ds-scrollarea,textarea';
 const scrollable = /^(auto|scroll|overlay)$/;
@@ -22,6 +23,7 @@ function attachScrollbars(viewport: HTMLElement, schedule: () => void) {
     // Keyboard stays on the real viewport, inside any owning dialog's focus scope.
     track.setAttribute('aria-hidden', 'true');
     track.dataset.scrollport = viewport.id;
+    registerScrollbarRail(track, viewport);
     const thumb = doc.createElement('span');
     thumb.className = 'ds-scrollbar__thumb';
     track.append(thumb);
@@ -180,12 +182,12 @@ function attachScrollbars(viewport: HTMLElement, schedule: () => void) {
   viewport.addEventListener('pointermove', event => {
     if (event.pointerType === 'touch') return;
     const target = event.target instanceof Element ? event.target : null;
-    if (target !== viewport && target?.closest('button,a,input,textarea,select,[role="button"]')) return;
     const owner = target?.closest('[data-ds-scrollport]');
     if (owner && owner !== viewport) return;
     const atX = !bars[0].track.hidden && event.clientY >= clip.top + clip.height - SCROLLBAR_HIT_SIZE;
     const atY = !bars[1].track.hidden && event.clientX >= clip.left + clip.width - SCROLLBAR_HIT_SIZE;
-    if (atX || atY) show();
+    if (atX || atY) { show(); return; }
+    if (target !== viewport && target?.closest('button,a,input,textarea,select,[role="button"]')) return;
   }, options);
   viewport.addEventListener('focusin', show, options);
   viewport.addEventListener('keydown', event => {
@@ -215,7 +217,10 @@ function attachScrollbars(viewport: HTMLElement, schedule: () => void) {
       abort.abort();
       resize.disconnect();
       clearTimeout(idle);
-      for (const { track } of bars) track.remove();
+      for (const { track } of bars) {
+        unregisterScrollbarRail(track);
+        track.remove();
+      }
       delete viewport.dataset.dsScrollport;
       if (!previousId && viewport.id.startsWith('ds-scrollport-')) viewport.removeAttribute('id');
       if (ownsTabIndex && viewport.tabIndex === 0) viewport.removeAttribute('tabindex');

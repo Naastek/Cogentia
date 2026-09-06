@@ -418,7 +418,7 @@ export function SalesMonthlyStatsPage() {
                 </Button>
               ) : undefined
             }
-            description="每人卡片支持展开各 Sheet 数量/金额合计（可一键合并同类项），并可维护加减费用。"
+
             title={`${month} 销售明细`}
           />
 

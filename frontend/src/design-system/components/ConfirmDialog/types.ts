@@ -4,6 +4,7 @@ export interface ConfirmDialogProps {
   description?: string;
   risk?: 'normal' | 'danger';
   confirmText?: string;
+  cancelText?: string;
   requireTyping?: string;
   loading?: boolean;
   cancelDisabled?: boolean;
