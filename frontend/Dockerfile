@@ -12,7 +12,7 @@ ENV VITE_ASSET_BASE=$VITE_ASSET_BASE
 COPY package*.json ./
 RUN npm ci --no-audit
 
-COPY index.html tsconfig*.json vite.config.ts ./
+COPY index.html tsconfig*.json vite.config.ts local-preview-plugin.ts ./
 COPY scripts ./scripts
 COPY src ./src
 COPY public ./public
