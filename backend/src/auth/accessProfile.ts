@@ -245,10 +245,10 @@ export const accessCapabilities: AccessCapability[] = [
     id: 'integrations',
     group: '集成中心',
     label: 'AI 数据分析 / 外部 API 接入',
-    description: '两个页面共用 API 权限，统一设置。可操作允许创建和撤销只读密钥，同时授予销售金额、库存货值查看权。',
+    description: '两个页面共用 API 权限，统一设置。可操作允许创建和撤销只读密钥；销售金额、库存货值等数据范围须单独授权。',
     levels: ['none', 'read', 'manage'],
     readPermissions: ['api.view'],
-    managePermissions: ['api.manage', 'api.salesAmount.field.view', 'api.inventoryValue.field.view']
+    managePermissions: ['api.manage']
   },
   {
     id: 'contentManagement',
@@ -362,6 +362,12 @@ export function applyAccessProfile(existingPermissions: readonly string[], input
     if (level === 'manage') {
       capability.managePermissions.forEach((permission) => permissions.add(permission));
     }
+  }
+  // Revoking the API entry also revokes its dependent fields. Ordinary management
+  // changes preserve separately assigned fields and never grant them implicitly.
+  if (changed.some((capability) => capability.id === 'integrations') && profile.integrations === 'none') {
+    permissions.delete('api.salesAmount.field.view');
+    permissions.delete('api.inventoryValue.field.view');
   }
   return {
     profile,

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type KeyboardEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Eye, FileUp, RefreshCw } from 'lucide-react';
 import {
   AppShell,
@@ -56,7 +56,7 @@ import {
 } from '../../api/services/outbound';
 import { OutboundImportWorkspace } from './OutboundImportPage';
 import { RegionAnalysisPanel } from './RegionAnalysisPanel';
-import { SHOP_SERIES_COLOR_COUNT, assignShopSeriesColorIndices, initialMonthZoomStart, shouldShowShopPointLabels, softenChartSeriesColor, trendValueLabelLayout } from './salesTrendPresentation';
+import { SHOP_SERIES_COLOR_COUNT, assignShopSeriesColorIndices, initialMonthZoomStart, shouldShowShopPointLabels, trendValueLabelLayout } from './salesTrendPresentation';
 import './OutboundPages.css';
 
 type WorkspaceView = 'overview' | 'regions' | 'details' | 'dimensions' | 'corrections';
@@ -65,6 +65,7 @@ type AnalysisKind = AnalysisDimension | 'shop-sku' | 'shop-product';
 type TrendMetric = 'quantity' | 'amount';
 type TrendChartType = 'bar' | 'line';
 type TrendAnalysisView = 'sku-quantity' | 'sku-amount' | 'product-quantity';
+type KeyboardTrendCursor = { dateIndex: number; shopIndex: number };
 type DashboardRow = OutboundShopSkuRow | OutboundSkuRow | OutboundProductRow | OutboundShopProductRow;
 
 type WorkspaceResource = {
@@ -291,7 +292,7 @@ function escapeChartTooltipHtml(value: string) {
   return value.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character] ?? character);
 }
 
-function formatTrendTooltip(params: unknown, formatValue: (value: number) => string) {
+function formatTrendTooltip(params: unknown, formatValue: (value: number) => string, owner: string, activeSeries: string | null) {
   const entries = (Array.isArray(params) ? params : [params]).flatMap((entry) => {
     if (!entry || typeof entry !== 'object') return [];
     const item = entry as { axisValueLabel?: unknown; marker?: unknown; seriesName?: unknown; value?: unknown };
@@ -306,8 +307,8 @@ function formatTrendTooltip(params: unknown, formatValue: (value: number) => str
   });
   if (!entries.length) return '';
   const date = escapeChartTooltipHtml(entries[0].date);
-  const rows = entries.map((entry) => `<div class="sales-volume__chart-tooltip-row">${entry.marker}<span>${escapeChartTooltipHtml(entry.seriesName)}</span><strong>${escapeChartTooltipHtml(formatValue(entry.value))}</strong></div>`).join('');
-  return `<div class="sales-volume__chart-tooltip-content"><strong>${date}</strong>${rows}</div>`;
+  const rows = entries.map((entry) => `<div class="sales-volume__chart-tooltip-row" data-series-name="${escapeChartTooltipHtml(entry.seriesName)}" data-active="${entry.seriesName === activeSeries}" data-muted="${activeSeries !== null && entry.seriesName !== activeSeries}">${entry.marker}<span>${escapeChartTooltipHtml(entry.seriesName)}</span><strong>${escapeChartTooltipHtml(formatValue(entry.value))}</strong></div>`).join('');
+  return `<div class="sales-volume__chart-tooltip-content" data-tooltip-owner="${escapeChartTooltipHtml(owner)}"><strong>${date}</strong>${rows}</div>`;
 }
 
 function DetailedCurrencyValue({ valueCents }: { valueCents: number }) {
@@ -601,7 +602,6 @@ function ExecutiveSnapshot({ amounts, canViewAmounts, metric, ranking, shops, un
   ))[0];
   const rankingTotal = ranking.reduce((sum, row) => sum + (effectiveMetric === 'amount' ? row.amountCents ?? 0 : row.quantity), 0);
   const leadingItem = ranking[0];
-  const formatMetric = (value: number) => effectiveMetric === 'amount' ? formatRoundedCurrency(value) : `${formatQuantity(value)} 件`;
   const share = (value: number, total: number) => total > 0 ? `${(value / total * 100).toFixed(1)}%` : '—';
   const missingRows = amounts?.summary.amountMissingRows ?? 0;
   const conflicts = amounts?.summary.amountIdentityConflict ?? 0;
@@ -615,12 +615,12 @@ function ExecutiveSnapshot({ amounts, canViewAmounts, metric, ranking, shops, un
         <article>
           <span>领先店铺</span>
           <strong>{leadingShop?.name ?? '暂无数据'}</strong>
-          <p>{leadingShop ? `${formatMetric(effectiveMetric === 'amount' ? leadingShop.amountCents : leadingShop.quantity)} · 贡献 ${share(effectiveMetric === 'amount' ? leadingShop.amountCents : leadingShop.quantity, shopTotal)}` : '当前范围没有可比较店铺'}</p>
+          <p>{leadingShop ? `贡献 ${share(effectiveMetric === 'amount' ? leadingShop.amountCents : leadingShop.quantity, shopTotal)}` : '当前范围没有可比较店铺'}</p>
         </article>
         <article>
           <span>主力货品</span>
           <strong>{leadingItem ? [leadingItem.code, leadingItem.name].filter(Boolean).join(' · ') : effectiveMetric === 'amount' && unattributedRankingCount > 0 ? '金额不可按货品拆分' : '暂无数据'}</strong>
-          <p>{leadingItem ? `${formatMetric(effectiveMetric === 'amount' ? leadingItem.amountCents ?? 0 : leadingItem.quantity)} · 贡献 ${share(effectiveMetric === 'amount' ? leadingItem.amountCents ?? 0 : leadingItem.quantity, rankingTotal)}` : effectiveMetric === 'amount' && unattributedRankingCount > 0 ? '包裹金额保留在总额和店铺趋势中，不强行分摊' : '当前范围没有可比较货品'}</p>
+          <p>{leadingItem ? `贡献 ${share(effectiveMetric === 'amount' ? leadingItem.amountCents ?? 0 : leadingItem.quantity, rankingTotal)}` : effectiveMetric === 'amount' && unattributedRankingCount > 0 ? '包裹金额保留在总额和店铺趋势中，不强行分摊' : '当前范围没有可比较货品'}</p>
         </article>
         <article className={canViewAmounts && amountIssues > 0 ? 'sales-volume__executive-risk' : undefined}>
           <span>数据完整性</span>
@@ -684,10 +684,13 @@ function ShopLegendPopover({ activeSeriesName, activeShopIds, allShopSeries, met
 }
 
 function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, chartType, data, dimension, filterKey, granularity, loading, metric, notice, onChartTypeChange, onShopLegendOpenChange, onShopSelect, selections, shopLegendOpen, shopSeries }: { activeShopIds: string[]; allShopSeries: ShopSeries[]; canViewAmounts: boolean; chartType: TrendChartType; data: TrendRow[]; dimension: AnalysisDimension; filterKey: string; granularity: OutboundDashboardGranularity; loading: boolean; metric: TrendMetric; notice: string; onChartTypeChange: (value: string) => void; onShopLegendOpenChange: (open: boolean) => void; onShopSelect: (id: string) => void; selections: AnalysisSelection[]; shopLegendOpen: boolean; shopSeries: ShopSeries[] }) {
-  const chartReadoutId = useId();
-  const [activePeriodIndex, setActivePeriodIndex] = useState(() => Math.max(data.length - 1, 0));
+  const tooltipOwner = useId();
+  const activeSeriesRef = useRef<string | null>(null);
+  const keyboardActiveSeriesRef = useRef<string | null>(null);
+  const keyboardCursorRef = useRef<KeyboardTrendCursor | null>(null);
   const [activeSeriesName, setActiveSeriesName] = useState<string | null>(null);
   const [chartWidth, setChartWidth] = useState(0);
+  const [keyboardCursor, setKeyboardCursor] = useState<KeyboardTrendCursor | null>(null);
   const chartViewportRef = useRef<HTMLDivElement>(null);
   const dimensionLabel = dimension === 'product' ? '产品' : '货品';
   const amountAvailable = canViewAmounts && dimension === 'sku';
@@ -697,22 +700,40 @@ function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, chartType, d
   const selectionLabel = selections.length === 1 ? [selections[0].code, selections[0].name].filter(Boolean).join(' · ') : `已选 ${selections.length} 个${dimensionLabel}`;
   const scopeLabel = selections.length > 0 ? `${shopScope}${selectionLabel}` : `${shopScope}全部${dimensionLabel}`;
   const shopComparisonVisible = allShopSeries.length > 0 || activeShopIds.length > 0;
+  const keyboardShopSeries = useMemo(() => shopComparisonVisible ? shopSeries : [], [shopComparisonVisible, shopSeries]);
   const showShopPointLabels = shouldShowShopPointLabels(shopSeries.length, data.length);
   const formatValue = useCallback((value: number) => effectiveMetric === 'amount' ? formatRoundedCurrency(value) : `${formatQuantity(value)} 件`, [effectiveMetric]);
   const trendDataKey = data.map((row) => `${row.id}:${row.periodLabel}`).join('|');
   const trendSeriesKey = shopSeries.map((shop) => shop.id).join('|');
   const activeSeriesScopeKey = JSON.stringify([filterKey, dimension, granularity, effectiveMetric, selections.map((selection) => selection.id), activeShopIds, trendDataKey, trendSeriesKey]);
   const previousActiveSeriesScopeKey = useRef(activeSeriesScopeKey);
-  const activePeriod = data[activePeriodIndex] ?? data.at(-1);
-  const activePeriodValue = activePeriod ? effectiveMetric === 'amount' ? activePeriod.amountCents : activePeriod.quantity : 0;
-  useEffect(() => {
-    setActivePeriodIndex((current) => Math.min(Math.max(current, 0), Math.max(data.length - 1, 0)));
-  }, [data.length]);
+  const updateActiveSeries = useCallback((name: string | null) => {
+    activeSeriesRef.current = name;
+    setActiveSeriesName(name);
+    // ECharts may reuse axis tooltip HTML while the pointer moves between stacked segments.
+    for (const content of document.querySelectorAll<HTMLElement>('.sales-volume__chart-tooltip-content')) {
+      if (content.dataset.tooltipOwner !== tooltipOwner) continue;
+      for (const row of content.querySelectorAll<HTMLElement>('[data-series-name]')) {
+        row.dataset.active = String(row.dataset.seriesName === name);
+        row.dataset.muted = String(name !== null && row.dataset.seriesName !== name);
+      }
+    }
+  }, [tooltipOwner]);
+  const clearKeyboardInspection = useCallback(() => {
+    const keyboardCursor = keyboardCursorRef.current;
+    const keyboardSeriesName = keyboardActiveSeriesRef.current;
+    if (!keyboardCursor) return;
+    keyboardCursorRef.current = null;
+    keyboardActiveSeriesRef.current = null;
+    setKeyboardCursor(null);
+    if (activeSeriesRef.current === keyboardSeriesName) updateActiveSeries(null);
+  }, [updateActiveSeries]);
   useEffect(() => {
     if (previousActiveSeriesScopeKey.current === activeSeriesScopeKey) return;
     previousActiveSeriesScopeKey.current = activeSeriesScopeKey;
-    setActiveSeriesName(null);
-  }, [activeSeriesScopeKey]);
+    updateActiveSeries(null);
+    clearKeyboardInspection();
+  }, [activeSeriesScopeKey, clearKeyboardInspection, updateActiveSeries]);
   useEffect(() => {
     const node = chartViewportRef.current;
     if (!node) return;
@@ -723,36 +744,45 @@ function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, chartType, d
     observer.observe(node);
     return () => observer.disconnect();
   }, [loading, data.length]);
-  const selectPeriod = useCallback((index: number) => setActivePeriodIndex(Math.max(0, Math.min(index, data.length - 1))), [data.length]);
-  const movePeriod = useCallback((index: number) => {
-    const nextIndex = Math.max(0, Math.min(index, data.length - 1));
-    setActiveSeriesName(null);
-    selectPeriod(nextIndex);
-  }, [data.length, selectPeriod]);
-  const onAxisPointerUpdate = useCallback((event: { axesInfo?: Array<{ axisDim?: string; value?: number | string }>; dataIndex?: number }) => {
-    const axisValue = event.axesInfo?.find((axis) => axis.axisDim === 'x')?.value;
-    const index = typeof axisValue === 'number'
-      ? axisValue
-      : typeof event.dataIndex === 'number'
-        ? event.dataIndex
-        : typeof axisValue === 'string'
-          ? data.findIndex((row) => row.periodLabel === axisValue)
-          : -1;
-    if (Number.isInteger(index) && index >= 0 && index < data.length) selectPeriod(index);
-  }, [data, selectPeriod]);
-  const onChartMouseOver = useCallback((event: { componentType?: string; dataIndex?: number; name?: string; seriesName?: string }) => {
-    if (event.componentType !== 'series' || !event.seriesName) return;
-    setActiveSeriesName(event.seriesName);
-    const index = typeof event.dataIndex === 'number' ? event.dataIndex : data.findIndex((row) => row.periodLabel === event.name);
-    if (index >= 0 && index < data.length) selectPeriod(index);
-  }, [data, selectPeriod]);
-  const clearActiveSeries = useCallback(() => setActiveSeriesName(null), []);
-  const onReadoutKeyDown = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'ArrowLeft') { event.preventDefault(); movePeriod(activePeriodIndex - 1); }
-    if (event.key === 'ArrowRight') { event.preventDefault(); movePeriod(activePeriodIndex + 1); }
-    if (event.key === 'Home') { event.preventDefault(); movePeriod(0); }
-    if (event.key === 'End') { event.preventDefault(); movePeriod(data.length - 1); }
-  }, [activePeriodIndex, data.length, movePeriod]);
+  const onChartMouseOver = useCallback((event: { componentType?: string; seriesName?: string }) => {
+    clearKeyboardInspection();
+    if (event.componentType === 'series' && event.seriesName) updateActiveSeries(event.seriesName);
+  }, [clearKeyboardInspection, updateActiveSeries]);
+  const clearActiveSeries = useCallback(() => {
+    clearKeyboardInspection();
+    updateActiveSeries(null);
+  }, [clearKeyboardInspection, updateActiveSeries]);
+  const keyboardDetail = useMemo(() => {
+    if (!keyboardCursor || data.length === 0) return null;
+    const row = data[keyboardCursor.dateIndex];
+    if (!row) return null;
+    const shop = keyboardShopSeries[keyboardCursor.shopIndex];
+    const value = shop ? effectiveMetric === 'amount' ? row.shopAmounts[shop.id] ?? 0 : row.shopQuantities[shop.id] ?? 0 : effectiveMetric === 'amount' ? row.amountCents : row.quantity;
+    return { periodLabel: row.periodLabel, seriesLabel: shop?.name ?? `${metricLabel}合计`, value: formatValue(value) };
+  }, [data, effectiveMetric, formatValue, keyboardCursor, keyboardShopSeries, metricLabel]);
+  const handleChartKeyDown = useCallback((event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget) return;
+    if (event.key === 'Escape') {
+      if (keyboardCursorRef.current) {
+        event.preventDefault();
+        clearKeyboardInspection();
+      }
+      return;
+    }
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key) || data.length === 0) return;
+    event.preventDefault();
+    const current = keyboardCursorRef.current ?? { dateIndex: 0, shopIndex: 0 };
+    const next = event.key === 'ArrowLeft' ? { ...current, dateIndex: Math.max(0, current.dateIndex - 1) }
+      : event.key === 'ArrowRight' ? { ...current, dateIndex: Math.min(data.length - 1, current.dateIndex + 1) }
+        : event.key === 'Home' ? { ...current, dateIndex: 0 }
+          : event.key === 'End' ? { ...current, dateIndex: data.length - 1 }
+            : keyboardShopSeries.length === 0 ? current
+              : { ...current, shopIndex: event.key === 'ArrowUp' ? Math.max(0, current.shopIndex - 1) : Math.min(keyboardShopSeries.length - 1, current.shopIndex + 1) };
+    keyboardCursorRef.current = next;
+    keyboardActiveSeriesRef.current = keyboardShopSeries[next.shopIndex]?.name ?? null;
+    setKeyboardCursor(next);
+    updateActiveSeries(keyboardActiveSeriesRef.current);
+  }, [clearKeyboardInspection, data.length, keyboardShopSeries, updateActiveSeries]);
   const option = useMemo(() => (theme: ChartTheme) => {
     const category = data.map((row) => row.periodLabel);
     const totalValues = data.map((row) => effectiveMetric === 'amount' ? row.amountCents : row.quantity);
@@ -766,7 +796,7 @@ function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, chartType, d
         return {
           blur: { itemStyle: { opacity: 0.3 } },
           data: shopValues(shop),
-          emphasis: { focus: 'series', itemStyle: { borderWidth: 2, color: seriesColor } },
+          emphasis: { focus: 'series', itemStyle: { borderWidth: 0, color: seriesColor } },
           itemStyle: { color: seriesColor },
           label: { backgroundColor: theme.surface, borderColor: seriesColor, borderRadius: 3, borderWidth: 0.5, color: seriesColor, formatter: ({ value }: { value: number }) => formatValue(value), fontFamily: theme.numericFontFamily, fontSize: 10, padding: [1, 3], position: 'top', show: showShopPointLabels },
           labelLayout: { hideOverlap: false, moveOverlap: 'shiftY' },
@@ -810,8 +840,8 @@ function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, chartType, d
         barMaxWidth: 34,
         blur: { itemStyle: { opacity: 0.3 } },
         data: shopValues(shop),
-        emphasis: { focus: 'series', itemStyle: { borderWidth: 2, color: seriesColor } },
-        itemStyle: { borderColor: seriesColor, borderRadius: 0, borderWidth: 1, color: softenChartSeriesColor(seriesColor, theme.surface) },
+        emphasis: { focus: 'series', itemStyle: { borderWidth: 0, color: seriesColor } },
+        itemStyle: { borderRadius: 0, borderWidth: 0, color: seriesColor },
         name: shop.name,
         stack: 'shops',
         type: 'bar'
@@ -833,8 +863,8 @@ function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, chartType, d
     ] : [{
       barMaxWidth: 30,
       data: totalValues,
-      emphasis: { focus: 'series', itemStyle: { borderWidth: 2, color: effectiveMetric === 'amount' ? theme.palette[6] : theme.brand } },
-      itemStyle: { borderColor: effectiveMetric === 'amount' ? theme.palette[6] : theme.brand, borderRadius: [2, 2, 0, 0], borderWidth: 1, color: softenChartSeriesColor(effectiveMetric === 'amount' ? theme.palette[6] : theme.brand, theme.surface) },
+      emphasis: { focus: 'series', itemStyle: { borderWidth: 0, color: effectiveMetric === 'amount' ? theme.palette[6] : theme.brand } },
+      itemStyle: { borderRadius: [2, 2, 0, 0], borderWidth: 0, color: effectiveMetric === 'amount' ? theme.palette[6] : theme.brand },
       label: { backgroundColor: theme.surface, borderRadius: 3, color: theme.textMuted, formatter: ({ value }: { value: number }) => formatValue(value), fontFamily: theme.numericFontFamily, padding: [1, 3], position: 'top', rotate: labelLayout.valueLabelRotation, show: labelLayout.showValueLabels },
       labelLayout: { hideOverlap: false },
       name: metricLabel,
@@ -861,12 +891,12 @@ function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, chartType, d
         textStyle: { color: theme.tooltipText, fontFamily: theme.fontFamily },
         trigger: 'axis',
         triggerOn: 'mousemove|click',
-        formatter: (params: unknown) => formatTrendTooltip(params, formatValue)
+        formatter: (params: unknown) => formatTrendTooltip(params, formatValue, tooltipOwner, activeSeriesRef.current)
       },
       xAxis: { axisLabel: { color: theme.textMuted, hideOverlap: true, rotate: labelLayout.categoryLabelRotation }, axisLine: { lineStyle: { color: theme.axis } }, axisTick: { show: false }, data: category, type: 'category' },
       yAxis: { axisLabel: { color: theme.textMuted, formatter: (value: number) => effectiveMetric === 'amount' ? `¥${Math.round(value / 100).toLocaleString('zh-CN')}` : value.toLocaleString('zh-CN') }, axisLine: { show: false }, splitLine: { lineStyle: { color: theme.gridline } }, type: 'value' }
     };
-  }, [chartType, chartWidth, data, effectiveMetric, formatValue, granularity, metricLabel, scopeLabel, shopComparisonVisible, shopSeries, showShopPointLabels]);
+  }, [chartType, chartWidth, data, effectiveMetric, formatValue, granularity, metricLabel, scopeLabel, shopComparisonVisible, shopSeries, showShopPointLabels, tooltipOwner]);
   return (
     <div aria-busy={loading} className="sales-volume__trend-panel">
       <SectionHeader
@@ -877,9 +907,10 @@ function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, chartType, d
       {notice ? <p className="sales-volume__trend-notice" role="status">{notice}</p> : null}
       {loading && data.length === 0 ? <LoadingState label="正在加载销售趋势" /> : <>
         {loading ? <div className="sales-volume__inline-loading" role="status">正在更新图表…</div> : null}
-        <div className="sales-volume__chart" data-amount-series={effectiveMetric === 'amount' ? (shopComparisonVisible && chartType === 'bar' ? 'stacked-shops' : chartType) : 'hidden'} data-chart-engine="echarts" data-chart-form={chartType} data-dimension={analysisKind(dimension, activeShopIds.length > 0)} data-granularity={granularity} data-periods={data.map((row) => row.periodLabel).join('|')} data-point-labels={chartType === 'line' && showShopPointLabels ? 'visible' : 'totals'} data-shop-series-count={shopComparisonVisible ? shopSeries.length : 0} data-total-series={chartType === 'line' ? 'visible' : 'labels'} ref={chartViewportRef}>
-          {activePeriod ? <div aria-label="当前销售趋势数据" className="sales-volume__chart-readout" id={chartReadoutId} onKeyDown={onReadoutKeyDown}><span>当前数据</span><strong>{activePeriod.periodLabel}</strong><span>{scopeLabel} · {metricLabel}</span><b>{formatValue(activePeriodValue)}</b>{data.length > 1 ? <div aria-label="切换销售趋势时间点" className="sales-volume__chart-readout-actions" role="group"><Button aria-label="上一个周期" disabled={activePeriodIndex === 0} onClick={() => movePeriod(activePeriodIndex - 1)} variant="ghost">上一期</Button><Button aria-label="下一个周期" disabled={activePeriodIndex === data.length - 1} onClick={() => movePeriod(activePeriodIndex + 1)} variant="ghost">下一期</Button></div> : null}{shopComparisonVisible ? <div aria-label={`${activePeriod.periodLabel}店铺明细`} className="sales-volume__chart-readout-shops">{shopSeries.map((shop) => <button aria-label={`${shop.name}，${metricLabel} ${formatValue(effectiveMetric === 'amount' ? activePeriod.shopAmounts[shop.id] ?? 0 : activePeriod.shopQuantities[shop.id] ?? 0)}`} data-active={activeSeriesName === shop.name || undefined} key={shop.id} onBlur={clearActiveSeries} onFocus={() => setActiveSeriesName(shop.name)} onMouseEnter={() => setActiveSeriesName(shop.name)} onMouseLeave={clearActiveSeries} type="button"><i aria-hidden style={{ background: shop.color }} />{shop.name} {formatValue(effectiveMetric === 'amount' ? activePeriod.shopAmounts[shop.id] ?? 0 : activePeriod.shopQuantities[shop.id] ?? 0)}</button>)}</div> : null}</div> : null}
-          <EChart ariaLabel={`${scopeLabel}的${metricLabel}时间趋势图，当前为${chartType === 'bar' ? '柱状图' : '折线图'}${shopComparisonVisible ? `，店铺分色为${shopSeries.map((shop) => shop.name).join('、')}` : ''}`} attributes={{ 'aria-describedby': chartReadoutId, 'data-amount-series': effectiveMetric === 'amount' ? (shopComparisonVisible && chartType === 'bar' ? 'stacked-shops' : chartType) : 'hidden', 'data-chart-engine': 'echarts', 'data-chart-form': chartType, 'data-dimension': analysisKind(dimension, activeShopIds.length > 0), 'data-granularity': granularity, 'data-periods': data.map((row) => row.periodLabel).join('|'), 'data-point-labels': chartType === 'line' && showShopPointLabels ? 'visible' : 'totals', 'data-shop-series-count': shopComparisonVisible ? shopSeries.length : 0, 'data-total-series': chartType === 'line' ? 'visible' : 'labels' }} height={460} highlightedSeriesName={activeSeriesName} onAxisPointerUpdate={onAxisPointerUpdate} onGlobalOut={clearActiveSeries} onMouseOut={clearActiveSeries} onMouseOver={onChartMouseOver} option={option} zoomControls />
+        <div aria-describedby={`${tooltipOwner}-keyboard-instructions`} aria-label={`${scopeLabel}的${metricLabel}趋势键盘查看`} className="sales-volume__chart" data-amount-series={effectiveMetric === 'amount' ? (shopComparisonVisible && chartType === 'bar' ? 'stacked-shops' : chartType) : 'hidden'} data-chart-engine="echarts" data-chart-form={chartType} data-dimension={analysisKind(dimension, activeShopIds.length > 0)} data-granularity={granularity} data-periods={data.map((row) => row.periodLabel).join('|')} data-point-labels={chartType === 'line' && showShopPointLabels ? 'visible' : 'totals'} data-shop-series-count={shopComparisonVisible ? shopSeries.length : 0} data-total-series={chartType === 'line' ? 'visible' : 'labels'} onBlur={(event) => { const nextFocused = event.relatedTarget as Node | null; if (!nextFocused || !event.currentTarget.contains(nextFocused)) clearActiveSeries(); }} onKeyDown={handleChartKeyDown} onMouseMove={clearKeyboardInspection} ref={chartViewportRef} role="group" tabIndex={0}>
+          <span className="ds-visually-hidden" id={`${tooltipOwner}-keyboard-instructions`}>按左右方向键切换日期，上下方向键切换店铺，Home 和 End 跳到首末日期，Escape 关闭读数。</span>
+          {keyboardDetail ? <div aria-label="键盘查看详情" aria-live="polite" className="sales-volume__chart-keyboard-detail" role="status"><span>{keyboardDetail.periodLabel}</span><span>{keyboardDetail.seriesLabel}</span><strong>{keyboardDetail.value}</strong></div> : null}
+          <EChart ariaLabel={`${scopeLabel}的${metricLabel}时间趋势图，当前为${chartType === 'bar' ? '柱状图' : '折线图'}${shopComparisonVisible ? `，店铺分色为${shopSeries.map((shop) => shop.name).join('、')}` : ''}`} attributes={{ 'data-amount-series': effectiveMetric === 'amount' ? (shopComparisonVisible && chartType === 'bar' ? 'stacked-shops' : chartType) : 'hidden', 'data-chart-engine': 'echarts', 'data-chart-form': chartType, 'data-dimension': analysisKind(dimension, activeShopIds.length > 0), 'data-granularity': granularity, 'data-periods': data.map((row) => row.periodLabel).join('|'), 'data-point-labels': chartType === 'line' && showShopPointLabels ? 'visible' : 'totals', 'data-shop-series-count': shopComparisonVisible ? shopSeries.length : 0, 'data-total-series': chartType === 'line' ? 'visible' : 'labels' }} height={460} highlightedSeriesName={activeSeriesName} onGlobalOut={clearActiveSeries} onMouseOut={clearActiveSeries} onMouseOver={onChartMouseOver} option={option} zoomControls />
         </div>
       </>}
     </div>
@@ -1727,6 +1758,10 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
           <>
             <OperationNotification message={optionsError} title="部分筛选暂不可用" tone="warning" />
             {!resource.loaded && resource.loading ? <LoadingState label="正在加载销售数据" skeleton={{ rows: 8, variant: 'table' }} /> : <>
+            {resource.summaryLoaded ? <div className="sales-volume__overview-summary">
+              {view === 'overview' && resource.summary.totalQuantity > 0 ? <ExecutiveSnapshot amounts={resource.amounts} canViewAmounts={canViewAmounts} metric={displayedTrendMetric} ranking={rankingData} shops={allShopSeries} unattributedRankingCount={unattributedRankingCount} /> : null}
+              <SummaryBand amounts={resource.amounts} canViewAmounts={canViewAmounts} filters={filters} summary={resource.summary} />
+            </div> : resource.summaryError ? null : <LoadingState label="正在更新销售汇总" skeleton={{ rows: 2, variant: 'kpi' }} />}
             {optionsLoading ? <LoadingState label="正在加载筛选条件" /> : (
               <FilterPanel
                 canViewAmounts={canViewAmounts}
@@ -1742,11 +1777,6 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
                 showAnalysisControls={view === 'overview'}
               />
             )}
-            {resource.summaryLoaded ? (
-              <>
-                <SummaryBand amounts={resource.amounts} canViewAmounts={canViewAmounts} filters={filters} summary={resource.summary} />
-              </>
-            ) : resource.summaryError ? null : <LoadingState label="正在更新销售汇总" skeleton={{ rows: 2, variant: 'kpi' }} />}
             {resource.summaryError ? <FeedbackNotice tone="warning" title="销售汇总暂不可用">{resource.summaryError} 其他已返回的数据仍可继续查看。</FeedbackNotice> : null}
             {canViewAmounts && resource.amounts && (resource.amounts.summary.amountMissingRows > 0 || resource.amounts.summary.amountIdentityConflict > 0) ? (
               <FeedbackNotice action={{ label: '处理金额问题', onClick: showAmountIssues }} tone="warning" title="部分金额未计入">
@@ -1786,7 +1816,6 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
                       </div>
                     </section>
                 )}
-                {resource.summaryLoaded && resource.summary.totalQuantity > 0 ? <ExecutiveSnapshot amounts={resource.amounts} canViewAmounts={canViewAmounts} metric={displayedTrendMetric} ranking={rankingData} shops={allShopSeries} unattributedRankingCount={unattributedRankingCount} /> : null}
               </>
             ) : view === 'dimensions' ? (
               <section className="sales-volume__panel sales-volume__details">

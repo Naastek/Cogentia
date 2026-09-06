@@ -1,6 +1,5 @@
 import { ArrowLeftRight, Boxes, ChevronRight, Laptop, LockKeyhole, LogOut, Moon, SidebarClose, SidebarOpen, Sun, X } from 'lucide-react';
 import {
-  Fragment,
   type CSSProperties,
   type FocusEvent,
   type KeyboardEvent,
@@ -215,6 +214,7 @@ export function Sidebar({
   const [expandedCenterIds, setExpandedCenterIds] = useState<Set<string>>(
     () => new Set(orderedVisible.filter(shouldExpandForActivePage).map((center) => center.id))
   );
+  const [collapsedPageGroupIds, setCollapsedPageGroupIds] = useState<Set<string>>(() => new Set());
   const navScrollTimerRef = useRef<number | null>(null);
   const suppressedAutoExpandRef = useRef<string | null>(null);
   const autoExpandKey = useCallback((center: NavCenter) => `${center.id}:${activePage ?? ''}`, [activePage]);
@@ -522,6 +522,18 @@ export function Sidebar({
     }
   }
 
+  function togglePageGroup(groupId: string) {
+    setCollapsedPageGroupIds((current) => {
+      const next = new Set(current);
+      if (next.has(groupId)) {
+        next.delete(groupId);
+      } else {
+        next.add(groupId);
+      }
+      return next;
+    });
+  }
+
   function showCenterTooltip(target: HTMLElement, tooltipId: string, tooltipText?: string) {
     if (!tooltipText) {
       return;
@@ -550,11 +562,24 @@ export function Sidebar({
     const standaloneCenterAccess = resolveAccessDecision(center, { permissions, user });
     const centerAllowed = pages.length > 0 ? Boolean(firstAllowed) : standaloneCenterAccess.allowed;
     const centerReason = centerAllowed ? undefined : firstPage?.access.message ?? standaloneCenterAccess.message;
-    const canTogglePages = !collapsed && pageStates.length > 1;
+    const hasChildPages = pageStates.length > 1;
+    const canTogglePages = !collapsed && hasChildPages;
+    const canExpandCollapsedCenter = collapsed && hasChildPages;
     const pagesExpanded = canTogglePages && expandedCenterIds.has(center.id);
     const showPages = canTogglePages && pagesExpanded;
     const activePageVisible = pageStates.some(({ page }) => page.id === activePage);
-    const centerCurrent = center.id === activeCenter && (!activePage || !showPages || !activePageVisible);
+    const pageGroups = pageStates.reduce<Array<{ groupLabel?: string; pages: typeof pageStates }>>((groups, pageState) => {
+      const lastGroup = groups.at(-1);
+      if (pageState.page.groupLabel && lastGroup?.groupLabel === pageState.page.groupLabel) {
+        lastGroup.pages.push(pageState);
+      } else {
+        groups.push({ groupLabel: pageState.page.groupLabel, pages: [pageState] });
+      }
+      return groups;
+    }, []);
+    const activePageGroup = pageGroups.find((group) => group.pages.some(({ page }) => page.id === activePage));
+    const activePageGroupExpanded = !activePageGroup?.groupLabel || !collapsedPageGroupIds.has(`${center.id}:${activePageGroup.groupLabel}`);
+    const centerCurrent = center.id === activeCenter && (!activePage || !showPages || !activePageVisible || !activePageGroupExpanded);
     const CenterIcon = centerIcons[center.id as keyof typeof centerIcons] ?? Boxes;
     const tooltipId = `nav-tooltip-${center.id}`;
     const pagesId = `ds-nav-pages-${center.id}`;
@@ -565,7 +590,6 @@ export function Sidebar({
       'aria-disabled': !centerAllowed || undefined,
       'aria-describedby': tooltipText ? tooltipId : undefined,
       'aria-label': center.label,
-      ...pageContextProps(`${center.id}:${firstPage?.page.id ?? ''}`),
       className: 'ds-nav__item',
       onBlur: () => hideCenterTooltip(tooltipId),
       onFocus: (event: FocusEvent<HTMLElement>) => showCenterTooltip(event.currentTarget, tooltipId, tooltipText),
@@ -577,16 +601,46 @@ export function Sidebar({
     return (
       <div className="ds-nav__group" data-center={center.id} key={center.id}>
         <div className="ds-nav__module">
-          {firstHref ? (
+          {canTogglePages ? (
+            <button
+              {...commonItemProps}
+              aria-controls={pagesId}
+              aria-expanded={pagesExpanded}
+              disabled={!centerAllowed}
+              onClick={() => toggleCenterPages(center.id)}
+              type="button"
+            >
+              <CenterIcon aria-hidden className="ds-nav__icon" {...fallbackNavIconProps} />
+              <span className="ds-nav__copy">
+                <span className="ds-nav__label">{center.label}</span>
+              </span>
+              {!centerAllowed ? <LockKeyhole aria-hidden className="ds-nav__lock" /> : null}
+              {center.alerts?.danger ? <span className="ds-chip">{center.alerts.danger}</span> : null}
+            </button>
+          ) : canExpandCollapsedCenter ? (
+            <button
+              {...commonItemProps}
+              aria-controls={pagesId}
+              aria-expanded={false}
+              aria-disabled={!onToggleCollapsed || !centerAllowed || undefined}
+              disabled={!onToggleCollapsed || !centerAllowed}
+              onClick={() => {
+                if (!onToggleCollapsed || !centerAllowed) {
+                  return;
+                }
+                expandCenterPages(center.id);
+                onToggleCollapsed();
+              }}
+              type="button"
+            >
+              <CenterIcon aria-hidden className="ds-nav__icon" {...fallbackNavIconProps} />
+            </button>
+          ) : firstHref ? (
             <a
               {...commonItemProps}
+              {...pageContextProps(`${center.id}:${firstPage?.page.id ?? ''}`)}
               href={firstHref}
-              onClick={(event) => {
-                if (centerAllowed && canTogglePages) {
-                  expandCenterPages(center.id);
-                }
-                handleRouteClick(event, firstHref, centerAllowed);
-              }}
+              onClick={(event) => handleRouteClick(event, firstHref, centerAllowed)}
             >
               <CenterIcon aria-hidden className="ds-nav__icon" {...fallbackNavIconProps} />
               {!collapsed ? (
@@ -631,26 +685,65 @@ export function Sidebar({
               inert={state === 'closing' ? true : undefined}
             >
               <div className="ds-nav__pages" id={pagesId}>
-                {pageStates.map(({ access, page }, index) => (
-                  <Fragment key={page.id}>
-                  {page.groupLabel && page.groupLabel !== pageStates[index - 1]?.page.groupLabel ? <span className="ds-nav__page-group-label">{page.groupLabel}</span> : null}
-                  <a
-                    {...pageContextProps(`${center.id}:${page.id}`)}
-                    data-grouped={Boolean(page.groupLabel) || undefined}
-                    aria-current={center.id === activeCenter && page.id === activePage ? 'page' : undefined}
-                    aria-description={access.message}
-                    aria-disabled={!access.allowed || undefined}
-                    className="ds-nav__page"
-                    href={page.href}
-                    key={page.id}
-                    onClick={(event) => handleRouteClick(event, page.href, access.allowed)}
-                    title={access.message}
-                  >
-                    <span>{page.label}</span>
-                    {!access.allowed ? <LockKeyhole aria-hidden className="ds-nav__page-lock" /> : null}
-                  </a>
-                  </Fragment>
-                ))}
+                {pageGroups.map((group, groupIndex) => {
+                  if (!group.groupLabel) {
+                    return group.pages.map(({ access, page }) => (
+                      <a
+                        {...pageContextProps(`${center.id}:${page.id}`)}
+                        aria-current={center.id === activeCenter && page.id === activePage ? 'page' : undefined}
+                        aria-description={access.message}
+                        aria-disabled={!access.allowed || undefined}
+                        className="ds-nav__page"
+                        href={page.href}
+                        key={page.id}
+                        onClick={(event) => handleRouteClick(event, page.href, access.allowed)}
+                        title={access.message}
+                      >
+                        <span>{page.label}</span>
+                        {!access.allowed ? <LockKeyhole aria-hidden className="ds-nav__page-lock" /> : null}
+                      </a>
+                    ));
+                  }
+
+                  const pageGroupId = `${center.id}:${group.groupLabel}`;
+                  const pageGroupExpanded = !collapsedPageGroupIds.has(pageGroupId);
+                  const pageGroupContentId = `${pagesId}-group-${groupIndex}`;
+                  return (
+                    <div className="ds-nav__page-group" data-group-label={group.groupLabel} key={pageGroupId}>
+                      <button
+                        aria-controls={pageGroupContentId}
+                        aria-expanded={pageGroupExpanded}
+                        className="ds-nav__page-group-label"
+                        onClick={() => togglePageGroup(pageGroupId)}
+                        type="button"
+                      >
+                        <ChevronRight aria-hidden />
+                        {group.groupLabel}
+                      </button>
+                      {pageGroupExpanded ? (
+                        <div className="ds-nav__page-group-pages" id={pageGroupContentId}>
+                          {group.pages.map(({ access, page }) => (
+                            <a
+                              {...pageContextProps(`${center.id}:${page.id}`)}
+                              data-grouped
+                              aria-current={center.id === activeCenter && page.id === activePage ? 'page' : undefined}
+                              aria-description={access.message}
+                              aria-disabled={!access.allowed || undefined}
+                              className="ds-nav__page"
+                              href={page.href}
+                              key={page.id}
+                              onClick={(event) => handleRouteClick(event, page.href, access.allowed)}
+                              title={access.message}
+                            >
+                              <span>{page.label}</span>
+                              {!access.allowed ? <LockKeyhole aria-hidden className="ds-nav__page-lock" /> : null}
+                            </a>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}

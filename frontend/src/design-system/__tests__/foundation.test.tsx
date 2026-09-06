@@ -619,7 +619,6 @@ describe('design-system foundation', () => {
     const optionRule = cssRule('.ds-combobox__option');
     const optionActiveRule = cssRule(".ds-combobox__option:hover,\n.ds-combobox__option[data-active='true']");
     const optionSelectedRule = cssRule(".ds-combobox__option[data-selected='true']");
-    const scrollbarTrackRule = cssRule('.ds-combobox__scroll::-webkit-scrollbar-track');
     const normalizedScrollRule = scrollRule.replace(/\s+/g, ' ');
 
     expect(lightTokenRule).toContain('--color-scroll-edge-shadow: color-mix(in srgb, var(--color-text-primary) 16%, transparent)');
@@ -639,7 +638,7 @@ describe('design-system foundation', () => {
     expect(scrollRule).toContain('background-size: 100% 16px, 100% 16px');
     expect(scrollRule).toContain('background-attachment: local, local');
     expect(readFileSync('src/design-system/components/Combobox/Component.tsx', 'utf8')).toContain('className="ds-combobox__scroll ds-scrollarea"');
-    expect(sharedScrollRule).toContain('scrollbar-color: color-mix(in srgb, var(--color-text-secondary) 65%, transparent) var(--color-surface-hover)');
+    expect(sharedScrollRule).toContain('scrollbar-width: none');
     expect(optionRule).toContain('background-color: transparent');
     expect(optionActiveRule).toContain('background-color: var(--color-option-hover-bg)');
     expect(optionSelectedRule).toContain('background-color: var(--color-option-current-bg)');
@@ -647,7 +646,6 @@ describe('design-system foundation', () => {
     expect(readFileSync('src/design-system/components/Combobox/Component.tsx', 'utf8')).toContain(
       'data-selected={option.value === value || undefined}'
     );
-    expect(scrollbarTrackRule).toContain('background-color: var(--color-surface-overlay)');
   });
 
   it('uses the modern editorial-workstation hierarchy and soft selection states', () => {
@@ -2403,7 +2401,7 @@ describe('design-system foundation', () => {
     expect(cssRule('.ds-table-wrap')).toContain('overflow-y: auto');
     expect(cssRule('.ds-table-wrap')).toContain('overscroll-behavior: auto');
     expect(cssRule('.ds-table-wrap')).toContain('max-height: var(--ds-table-max-height, min(62vh, 640px))');
-    expect(cssRule('.ds-scrollarea')).toContain('scrollbar-gutter: stable');
+    expect(cssRule('.ds-scrollarea')).toContain('scrollbar-gutter: auto');
     expect(readFileSync('src/design-system/components/DataTable/Component.tsx', 'utf8')).toContain('className="ds-table-wrap ds-scrollarea"');
     expect(cssRule('.ds-table')).toContain('width: max(100%, var(--ds-table-min-width, 100%))');
     expect(cssRule('.ds-table')).toContain('table-layout: auto');
@@ -2490,12 +2488,12 @@ describe('design-system foundation', () => {
     expect(sidebarRule).toContain('margin: 0');
     expect(sidebarRule).toContain('border-radius: 0');
     expect(sidebarRule).toContain('box-shadow: none');
-    expect(scrollAreaRule).toContain('scrollbar-gutter: stable');
-    expect(scrollAreaRule).toContain('scrollbar-width: auto');
-    expect(scrollAreaScrollbarRule).toContain('width: 12px');
-    expect(scrollAreaScrollbarRule).toContain('height: 12px');
+    expect(scrollAreaRule).toContain('scrollbar-gutter: auto');
+    expect(scrollAreaRule).toContain('scrollbar-width: none');
+    expect(scrollAreaScrollbarRule).toContain('width: 0');
+    expect(scrollAreaScrollbarRule).toContain('height: 0');
     expect(navRule).toContain('padding-right: var(--space-3)');
-    expect(navRule).toContain('scrollbar-gutter: stable');
+    expect(navRule).toContain('scrollbar-gutter: auto');
     expect(navRule).toContain('overscroll-behavior: none');
     expect(collapsedSidebarRule).toContain('justify-items: center');
     expect(collapsedBrandRule).toContain('grid-template-rows: repeat(2, var(--space-8))');

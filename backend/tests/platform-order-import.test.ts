@@ -213,6 +213,8 @@ describe('platform order import', () => {
                 rowCount: 1,
                 issueCount: 0
             })]));
+        // Task-history reader fixture keeps sensitive import fields ungranted.
+        await app.locals.stagingDatabase.database.prepare("UPDATE roles SET permissions_json = (permissions_json::jsonb || '[\"salesData.view\"]'::jsonb)::text WHERE id = 'supervisor'").run();
         const viewer = await resetToken(app, 'liangpan', 'Supervisor456!');
         const viewerHistory = await request(app).get('/api/sales-data/tasks').set('Authorization', `Bearer ${viewer}`).expect(200);
         const platformTask = viewerHistory.body.data.find((task: {

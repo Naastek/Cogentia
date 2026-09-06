@@ -451,29 +451,32 @@ export interface SalesUnitWarehouseCodeRepository {
         skipped: number;
     }>;
 }
+export interface ManagementAuthorization {
+    actorId: string;
+}
 export interface UserRepository {
     getUserById: (userId: string) => Promise<AuthenticatedUser | undefined>;
     getUserByLoginAccount: (loginAccount: string) => Promise<UserWithPassword | undefined>;
     getUserByEmail: (email: string) => Promise<UserWithPassword | undefined>;
     listUsers: () => Promise<AuthenticatedUser[]>;
-    createUser: (input: Record<string, unknown>, operator: string) => Promise<Record<string, unknown>>;
-    updateUser: (userId: string, input: Record<string, unknown>, operator: string) => Promise<Record<string, unknown> | undefined>;
+    createUser: (input: Record<string, unknown>, operator: string, authorization?: ManagementAuthorization) => Promise<Record<string, unknown>>;
+    updateUser: (userId: string, input: Record<string, unknown>, operator: string, authorization?: ManagementAuthorization) => Promise<Record<string, unknown> | undefined>;
     changePassword: (userId: string, currentPassword: string, newPassword: string, operator: string) => Promise<{
         status: 'ok';
         user: AuthenticatedUser;
     } | {
         status: 'not_found' | 'invalid_current_password';
     }>;
-    deleteUser: (userId: string, operator: string) => Promise<Record<string, unknown> | undefined>;
+    deleteUser: (userId: string, operator: string, authorization?: ManagementAuthorization) => Promise<Record<string, unknown> | undefined>;
     listRoles: () => Promise<Array<RoleRecord & {
         role?: string;
         sensitiveProfit?: boolean;
         status?: string;
         visiblePages?: string[] | null;
     }>>;
-    createRole: (input: Record<string, unknown>, operator: string) => Promise<Record<string, unknown>>;
-    updateRole: (roleId: string, input: Record<string, unknown>, operator: string) => Promise<Record<string, unknown> | undefined>;
-    deleteRole: (roleId: string, operator: string) => Promise<Record<string, unknown> | undefined>;
+    createRole: (input: Record<string, unknown>, operator: string, authorization?: ManagementAuthorization) => Promise<Record<string, unknown>>;
+    updateRole: (roleId: string, input: Record<string, unknown>, operator: string, authorization?: ManagementAuthorization) => Promise<Record<string, unknown> | undefined>;
+    deleteRole: (roleId: string, operator: string, authorization?: ManagementAuthorization) => Promise<Record<string, unknown> | undefined>;
     listPermissions: () => Promise<string[]>;
 }
 export interface RepositoryBundle {

@@ -625,7 +625,7 @@ describe('DataTable column ordering', () => {
     expect(container.querySelector('th[data-column-key="name"]')).toHaveAttribute('data-frozen', 'left');
   });
 
-  it('shows a keyboard-accessible top scrollbar only for horizontal overflow and keeps both rails synchronized', () => {
+  it('keeps keyboard horizontal scrolling on the real viewport without a permanent mirror strip', () => {
     const clientWidthDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
     const scrollWidthDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollWidth');
     Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
@@ -641,17 +641,13 @@ describe('DataTable column ordering', () => {
       expect(screen.queryByRole('region', { name: '横向滚动表格' })).not.toBeInTheDocument();
       rerender(<DataTable columns={columns} rowKey="id" rows={rows} />);
       const tableWrap = container.querySelector('.ds-table-wrap') as HTMLDivElement;
-      const topScroll = screen.getByRole('region', { name: '横向滚动表格' });
+      const scrollRegion = screen.getByRole('region', { name: '横向滚动表格' });
+      expect(scrollRegion).toBe(tableWrap);
+      expect(container.querySelector('.ds-table-horizontal-scroll')).toBeNull();
 
-      tableWrap.scrollLeft = 140;
-      fireEvent.scroll(tableWrap);
-      expect(topScroll).toHaveProperty('scrollLeft', 140);
-
-      (topScroll as HTMLDivElement).scrollLeft = 260;
-      fireEvent.scroll(topScroll);
-      expect(tableWrap).toHaveProperty('scrollLeft', 260);
-
-      fireEvent.keyDown(topScroll, { key: 'End' });
+      fireEvent.keyDown(scrollRegion, { key: 'ArrowRight' });
+      expect(tableWrap).toHaveProperty('scrollLeft', 240);
+      fireEvent.keyDown(scrollRegion, { key: 'End' });
       expect(tableWrap).toHaveProperty('scrollLeft', 600);
     } finally {
       if (clientWidthDescriptor) Object.defineProperty(HTMLElement.prototype, 'clientWidth', clientWidthDescriptor);
@@ -661,10 +657,12 @@ describe('DataTable column ordering', () => {
     }
   });
 
-  it('does not render the top scrollbar when the table fits its viewport', () => {
-    render(<DataTable columns={columns} rowKey="id" rows={rows} />);
+  it('does not label a fitting table as horizontally scrollable', () => {
+    const { container } = render(<DataTable columns={columns} rowKey="id" rows={rows} />);
 
     expect(screen.queryByRole('region', { name: '横向滚动表格' })).not.toBeInTheDocument();
+    expect(container.querySelector('.ds-table-wrap')).not.toHaveAttribute('tabindex');
+    expect(fireEvent.keyDown(container.querySelector('.ds-table-wrap')!, { key: 'End' })).toBe(true);
   });
 
   it('measures horizontal overflow after a loading table with existing rows becomes visible', () => {

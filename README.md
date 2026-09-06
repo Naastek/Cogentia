@@ -79,6 +79,14 @@ npm run db:bootstrap-admin -- \
 
 该命令不会在应用启动、Docker 启动、migration 或 seed 中自动运行。新账号首次登录后必须修改初始密码。
 
+工作台和销售数据的 AI 分析默认使用 `gpt-6-astra`，仅在配置后端 `AI_API_KEY` 后启用。
+已有环境若显式设置了 `AI_MODEL`，仍使用该值；迁移时需将其改为 `gpt-6-astra`。
+宿主机后端也支持 `OPENAI_API_KEY`、`OPENAI_BASE_URL` 和 `OPENAI_MODEL` 别名，Compose 使用 `AI_*` 配置。
+当前分析仅发送按权限过滤的聚合数据，使用无工具调用的 Chat Completions JSON 输出，
+没有设置采样参数或覆盖推理强度。未来加入工具调用时必须切换到 Responses API。
+模型访问权限需用实际 API 账号验证，配置完成本身不代表模型调用成功。
+迁移兼容规则见 [OpenAI 官方模型指南](https://developers.openai.com/api/docs/guides/latest-model)。
+
 ## 数据初始化边界
 
 `backend/src/db/seed.ts` 采用事务与 `ON CONFLICT DO NOTHING`，幂等补齐：

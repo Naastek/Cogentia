@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApiClient } from '../../api/client';
 import { routeDefinitions } from '../../app/routes';
@@ -64,7 +64,7 @@ describe('IntegrationCenterPage', () => {
     const instructions = screen.getByRole('textbox', { name: '非秘密 MCP 接入说明' }) as HTMLTextAreaElement;
     expect(instructions.value).toContain('COGENTIA_API_KEY');
     expect(instructions.value).not.toContain('cog_sk_');
-    fireEvent.click(screen.getByRole('button', { name: '复制 MCP 接入说明' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'MCP 接入说明' })).getByRole('button', { name: '复制 MCP 接入说明' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(instructions.value));
     expect(requestedUrls.every((url) => !url.includes('/revoke') && !url.includes('/scopes?'))).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: '关闭' }));
@@ -83,7 +83,7 @@ describe('IntegrationCenterPage', () => {
       expect.stringContaining('/integration/api-access-logs?page=1&pageSize=100&purpose=internal_ai')
     ]));
 
-    expect(screen.getByRole('heading', { name: '配置内部 AI 数据分析' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '配置 MCP 接入' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'AI 集成' })).toBeInTheDocument();
     const start = screen.getByRole('button', { name: '开始配置' });
     expect(start).toBeEnabled();
@@ -91,8 +91,8 @@ describe('IntegrationCenterPage', () => {
     expect(screen.getByText('第 1 步，共 3 步 · 确认数据范围')).toBeInTheDocument();
     expect(screen.getByText('始终排除')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
-    expect(screen.getByRole('dialog')).toHaveTextContent('第 2 步，共 3 步 · 创建内部凭证');
-    expect(await screen.findByLabelText('AI 工具名称')).toHaveValue('Claw Config 数据读取');
+    expect(screen.getByRole('dialog')).toHaveTextContent('第 2 步，共 3 步 · 创建接入凭证');
+    expect(await screen.findByLabelText('AI 工具名称')).toHaveValue('AI 经营数据读取');
     expect(screen.getByRole('combobox', { name: '密钥有效期' })).toHaveTextContent('90 天');
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
     expect(screen.getByRole('dialog')).toHaveTextContent('第 3 步，共 3 步 · 复核并创建');
@@ -107,8 +107,8 @@ describe('IntegrationCenterPage', () => {
     expect(await screen.findByText('当前账号只有查看权限')).toBeInTheDocument();
     expect(screen.getByText(/需要“外部 API 接入—管理”权限/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '开始配置' })).toBeDisabled();
-    expect(screen.getByRole('heading', { name: '配置对外 API' })).toBeInTheDocument();
-    expect(screen.getByText('暂无对外 API 密钥')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '配置 MCP 接入' })).toBeInTheDocument();
+    expect(screen.getByText('暂无外部系统凭证')).toBeInTheDocument();
   });
 
   it('keeps the API scope chooser readable inside a bounded wide modal', async () => {
@@ -120,7 +120,7 @@ describe('IntegrationCenterPage', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '开始配置' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: '开始配置' }));
 
-    const dialog = screen.getByRole('dialog', { name: '配置对外 API' });
+    const dialog = screen.getByRole('dialog', { name: '配置 MCP 接入' });
     expect(dialog).toHaveClass('ds-overlay-surface--modal-lg');
 
     const styles = readFileSync(`${process.cwd()}/src/features/core/CorePages.css`, 'utf8');
@@ -169,7 +169,7 @@ describe('IntegrationCenterPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
 
     expect(screen.getByLabelText('调用方')).toHaveValue('王钧宇');
-    expect(screen.getByLabelText('凭证名称')).toHaveValue('王钧宇 的 API 密钥');
+    expect(screen.getByLabelText('凭证名称')).toHaveValue('王钧宇 的接入凭证');
     expect(screen.getByRole('combobox', { name: '密钥有效期' })).toHaveTextContent('365 天');
     expect(screen.getByRole('dialog')).toHaveTextContent('每个用户最多同时保留 3 个有效 API 密钥');
   });
@@ -211,6 +211,7 @@ describe('IntegrationCenterPage', () => {
 
     render(<ApiKeysPage route={route} />);
     await waitFor(() => expect(screen.queryByText('加载中')).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'HTTP API 系统接入' }));
     fireEvent.click(screen.getByRole('button', { name: '开始配置' }));
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
@@ -362,7 +363,7 @@ describe('IntegrationCenterPage', () => {
     }) as typeof fetch;
 
     render(<ApiKeysPage route={route} />);
-    expect(await screen.findByRole('heading', { name: '全部 API 密钥' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '全部接入凭证' })).toBeInTheDocument();
     const externalKey = await screen.findByText('外部仓库接入');
     expect(await screen.findByText('内部分析接入')).toBeInTheDocument();
     expect(requestedUrls.some((url) => url.includes('/integration/api-keys?purpose='))).toBe(false);
@@ -390,8 +391,8 @@ describe('IntegrationCenterPage', () => {
       expect.stringContaining('/integration/api-keys?purpose=external_api'),
       expect.stringContaining('/integration/api-access-logs?page=1&pageSize=100&purpose=external_api')
     ])));
-    expect(screen.getByRole('heading', { name: '对外 API 密钥' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: '全部 API 密钥' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '外部系统凭证' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '全部接入凭证' })).not.toBeInTheDocument();
   });
 
   it('shows service integration instructions instead of an AI prompt for an external API key', async () => {
@@ -426,6 +427,7 @@ describe('IntegrationCenterPage', () => {
 
     render(<ApiKeysPage route={route} />);
     await waitFor(() => expect(screen.queryByText('加载中')).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'HTTP API 系统接入' }));
     fireEvent.click(screen.getByRole('button', { name: '开始配置' }));
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
     fireEvent.change(screen.getByLabelText('凭证名称'), { target: { value: '订单系统接入' } });
@@ -438,4 +440,71 @@ describe('IntegrationCenterPage', () => {
     expect((instructions as HTMLTextAreaElement).value).not.toContain('回答经营数据问题');
     expect((instructions as HTMLTextAreaElement).value).not.toContain('cog_sk_external_EXAMPLE_SECRET');
   });
+  it.each(['integration-ai-analysis', 'integration-external-api'])('creates an MCP credential with minimal defaults and secret-free MCP handoff on %s', async (routeId) => {
+    setRuntimeUser({ id: 'U-ADMIN', roleId: 'system_admin', name: '管理员', label: '系统管理员', permissions: ['api.view'], source: 'real' });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const postBodies: Record<string, unknown>[] = [];
+    const before = globalThis.fetch;
+    globalThis.fetch = (async (input, init) => {
+      if (init?.method === 'POST') {
+        const body = JSON.parse(String(init.body));
+        postBodies.push(body);
+        return jsonResponse({ ...body, id: 'MCP-NEW', secret: 'cog_sk_MCP_TEST_ONLY', keyPrefix: 'cog_sk_test', status: 'active', createdByName: '管理员', createdAt: '2026-09-06T00:00:00Z', expiresAt: '2027-09-06T00:00:00Z', connectionStatus: 'unverified' }, 201);
+      }
+      return before(input, init);
+    }) as typeof fetch;
+    render(<ApiKeysPage route={routeDefinitions.find((item) => item.id === routeId)!} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: '开始配置' })).toBeEnabled());
+    expect(screen.getByRole('button', { name: 'MCP 智能体接入' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: '开始配置' }));
+    expect(screen.getByRole('checkbox', { name: /^销售汇总 / })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /^库存与货值 / })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /^货品销售 / })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /^货品档案 / })).not.toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: '下一步' }));
+    fireEvent.click(screen.getByRole('button', { name: '下一步' }));
+    fireEvent.click(screen.getByRole('button', { name: '创建凭证' }));
+    expect(await screen.findByLabelText('一次性 API 密钥')).toHaveValue('cog_sk_MCP_TEST_ONLY');
+    expect(postBodies).toEqual([expect.objectContaining({ purpose: routeId === 'integration-ai-analysis' ? 'internal_ai' : 'external_api', scopes: ['sales.metrics.read', 'inventory.read'] })]);
+    const instructions = screen.getByLabelText('非秘密 MCP 接入说明') as HTMLTextAreaElement;
+    expect(instructions.value).toContain('/api/external/v1/mcp');
+    expect(instructions.value).toContain('tools/list');
+    expect(instructions.value).toContain('cogentia_get_outbound_summary');
+    expect(instructions.value).not.toContain('cog_sk_MCP_TEST_ONLY');
+    fireEvent.click(screen.getByRole('button', { name: '复制非秘密接入说明' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(instructions.value));
+    fireEvent.click(screen.getByRole('button', { name: '我已安全保存密钥' }));
+    expect(await screen.findByText('待验证')).toBeInTheDocument();
+  });
+
+  it('switches existing-key instructions without writes and shows audited MCP tool errors distinctly from HTTP calls', async () => {
+    setRuntimeUser({ id: 'U-VIEW', roleId: 'marketing_manager', name: '查看员', label: '市场经理', permissions: ['api.view'], source: 'real' });
+    const before = globalThis.fetch;
+    const mutations: string[] = [];
+    globalThis.fetch = (async (input, init) => {
+      if (init?.method && init.method !== 'GET') mutations.push(init.method);
+      if (String(input).includes('/integration/api-access-logs')) return jsonResponse([
+        { id: 'LOG-MCP', at: '2026-09-06T00:00:00Z', keyName: 'MCP 示例', keyPrefix: 'prefix', method: 'POST', path: '/api/external/v1/mcp', requestQuery: { mcpMethod: 'tools/call', mcpTool: 'cogentia_get_outbound_summary' }, statusCode: 403 },
+        { id: 'LOG-HTTP', at: '2026-09-06T00:00:00Z', keyName: 'HTTP 示例', keyPrefix: 'prefix', method: 'GET', path: '/api/external/v1/capabilities', requestQuery: {}, statusCode: 200 }
+      ]);
+      return before(input, init);
+    }) as typeof fetch;
+    render(<ApiKeysPage route={routeDefinitions.find((item) => item.id === 'integration-external-api')!} />);
+    const tool = await screen.findByText('cogentia_get_outbound_summary');
+    expect(tool.closest('tr')).toHaveTextContent('MCP');
+    expect(tool.closest('tr')).toHaveTextContent('失败');
+    expect(screen.getByText('GET /api/external/v1/capabilities').closest('tr')).toHaveTextContent('HTTP API');
+    fireEvent.click(screen.getByRole('button', { name: 'HTTP API 系统接入' }));
+    expect(screen.queryByLabelText('MCP 地址')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('HTTP API 能力发现地址')).toHaveValue('http://127.0.0.1:8787/api/external/v1/capabilities');
+    fireEvent.click(screen.getByRole('button', { name: '查看 HTTP API 接入说明' }));
+    expect((screen.getByLabelText('非秘密 HTTP API 接入说明') as HTMLTextAreaElement).value).toContain('curl --get');
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'MCP 智能体接入' }));
+    expect(screen.getByRole('button', { name: '开始配置' })).toBeDisabled();
+    expect(mutations).toEqual([]);
+  });
+
 });

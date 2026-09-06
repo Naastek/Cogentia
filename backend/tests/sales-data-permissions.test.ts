@@ -67,8 +67,16 @@ describe('sales operations release permission matrix', () => {
             const assigned = JSON.parse((await app.locals.stagingDatabase.database.prepare('SELECT permissions_json FROM roles WHERE id = ?').get(role.id) as {
                 permissions_json: string;
             }).permissions_json) as string[];
-            if (role.id !== 'sales_assistant') {
-                expect(assigned).not.toEqual(expect.arrayContaining(['salesData.import', 'dealerPrice.manage', 'salesRefund.manage', 'salesRefund.approve']));
+            if (role.id === 'sales_assistant') {
+                expect(assigned).toEqual(expect.arrayContaining(['salesData.import', 'salesRefund.manage', 'salesException.manage']));
+                expect(assigned).not.toEqual(expect.arrayContaining(['dealerPrice.manage', 'salesRefund.approve', 'monthClose.lock']));
+            }
+            else if (role.id === 'finance') {
+                expect(assigned).toEqual(expect.arrayContaining(['salesRefund.manage', 'salesRefund.approve', 'monthClose.lock']));
+                expect(assigned).not.toEqual(expect.arrayContaining(['salesData.import', 'dealerPrice.manage']));
+            }
+            else {
+                expect(assigned).not.toEqual(expect.arrayContaining(['salesData.import', 'dealerPrice.manage', 'salesRefund.manage', 'salesRefund.approve', 'monthClose.lock']));
             }
         }
     });
@@ -83,30 +91,43 @@ describe('sales operations release permission matrix', () => {
             await request(app).get('/api/refund-workbench/orders').set('Authorization', `Bearer ${token}`).expect(200);
         }
     });
-    it('authorizes every representative sales write only for sales assistant and system admin', async () => {
+    it('routes each representative sales write to its default operating role', async () => {
         const app = await setup();
         const admin = await tokenFor(app, 'junyu', 'Admin123321');
         const viewer = await provisionViewer(app, admin);
         const assistant = await tokenFor(app, 'wangjiaojiao', 'Demo123!', 'SalesRelease123!');
+        const ecommerceManager = await tokenFor(app, 'chenjunquan', 'Demo123!', 'EcommerceRelease123!');
+        const finance = await tokenFor(app, 'tina', 'Demo123!', 'FinanceRelease123!');
         const inventoryManager = await tokenFor(app, 'liuxiaoyang', 'Demo123!', 'InventoryRelease123!');
+        const principals = {
+            viewer,
+            assistant,
+            ecommerceManager,
+            finance,
+            inventoryManager,
+            systemAdmin: admin
+        };
         const cases = [
             {
                 name: '店铺结算',
                 invoke: (token: string) => request(app).patch('/api/platform-shops/SHOP-NOT-FOUND/settlement-type')
                     .set('Authorization', `Bearer ${token}`).send({ shopType: 'dealer' }),
-                businessCode: 'NOT_FOUND'
+                businessCode: 'NOT_FOUND',
+                allowed: ['ecommerceManager', 'systemAdmin']
             },
             {
                 name: '平台订单导入确认',
                 invoke: (token: string) => request(app).post('/api/platform-order-import/BATCH-NOT-FOUND/confirm')
                     .set('Authorization', `Bearer ${token}`).send({}),
-                businessCode: 'PLATFORM_ORDER_BATCH_NOT_FOUND'
+                businessCode: 'PLATFORM_ORDER_BATCH_NOT_FOUND',
+                allowed: ['assistant', 'systemAdmin']
             },
             {
                 name: '经销商价格维护',
                 invoke: (token: string) => request(app).post('/api/platform-shops/SHOP-NOT-FOUND/dealer-prices')
                     .set('Authorization', `Bearer ${token}`).send({ salesUnitId: 'SU-NOT-FOUND', priceCents: 1200, effectiveFrom: '2026-07-01', reason: '去敏 UAT' }),
-                businessCode: 'DEALER_PRICE_SHOP_NOT_FOUND'
+                businessCode: 'DEALER_PRICE_SHOP_NOT_FOUND',
+                allowed: ['systemAdmin']
             },
             {
                 name: '退款创建',
@@ -114,37 +135,42 @@ describe('sales operations release permission matrix', () => {
                     postedOrderId: 'ORDER-NOT-FOUND', refundType: 'refund_only', handler: '去敏 UAT', notes: '权限边界',
                     lines: [{ postedSalesLineId: 'LINE-NOT-FOUND', refundAmountCents: 100, returnQuantity: 0 }]
                 }),
-                businessCode: 'SALES_REFUND_ORDER_NOT_FOUND'
+                businessCode: 'SALES_REFUND_ORDER_NOT_FOUND',
+                allowed: ['assistant', 'finance', 'systemAdmin']
             },
             {
                 name: '退款提交',
                 invoke: (token: string) => request(app).post('/api/sales-refund-records/REFUND-NOT-FOUND/submit')
                     .set('Authorization', `Bearer ${token}`).send({}),
-                businessCode: 'SALES_REFUND_RECORD_NOT_FOUND'
+                businessCode: 'SALES_REFUND_RECORD_NOT_FOUND',
+                allowed: ['assistant', 'finance', 'systemAdmin']
             },
             {
                 name: '退款确认',
                 invoke: (token: string) => request(app).post('/api/sales-refund-records/REFUND-NOT-FOUND/confirm')
                     .set('Authorization', `Bearer ${token}`).send({ confirm: true }),
-                businessCode: 'SALES_REFUND_RECORD_NOT_FOUND'
+                businessCode: 'SALES_REFUND_RECORD_NOT_FOUND',
+                allowed: ['assistant', 'finance', 'systemAdmin']
             },
             {
                 name: '历史调整审批',
                 invoke: (token: string) => request(app).post('/api/sales-refund-adjustments/ADJUSTMENT-NOT-FOUND/approve')
                     .set('Authorization', `Bearer ${token}`).send({ confirm: true, reason: '去敏 UAT 审批' }),
-                businessCode: 'SALES_REFUND_ADJUSTMENT_NOT_FOUND'
+                businessCode: 'SALES_REFUND_ADJUSTMENT_NOT_FOUND',
+                allowed: ['finance', 'systemAdmin']
             }
         ];
         for (const testCase of cases) {
-            for (const token of [assistant, admin]) {
+            for (const [principal, token] of Object.entries(principals)) {
                 const response = await testCase.invoke(token);
-                expect(response.status, `${testCase.name} should reach business validation`).toBe(404);
-                expect(response.body.error.code, testCase.name).toBe(testCase.businessCode);
-            }
-            for (const token of [viewer, inventoryManager]) {
-                const response = await testCase.invoke(token);
-                expect(response.status, `${testCase.name} should stop at RBAC`).toBe(403);
-                expect(response.body.error.code).toBe('FORBIDDEN');
+                if (testCase.allowed.includes(principal)) {
+                    expect(response.status, `${testCase.name}: ${principal} should reach business validation`).toBe(404);
+                    expect(response.body.error.code, testCase.name).toBe(testCase.businessCode);
+                }
+                else {
+                    expect(response.status, `${testCase.name}: ${principal} should stop at RBAC`).toBe(403);
+                    expect(response.body.error.code).toBe('FORBIDDEN');
+                }
             }
         }
     });

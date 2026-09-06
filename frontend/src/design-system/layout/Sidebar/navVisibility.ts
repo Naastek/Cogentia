@@ -38,12 +38,11 @@ function normalizeVisiblePageKey(page: string) {
   return page;
 }
 
-export function canUseVisiblePage(route: VisiblePageRoute, visiblePages: VisiblePages, permissions: string[] = []) {
+export function canUseVisiblePage(route: VisiblePageRoute, visiblePages: VisiblePages, _permissions: string[] = []) {
+  // Retain the public call signature; permissions never override an explicit page scope.
+  void _permissions;
   const effectivePageKey = route.visibilityPageKey ?? navPageKey(route.centerId, route.pageId);
   if (!route.visibilityPageKey && !isReservedNavPage(route.centerId, route.pageId)) {
-    return true;
-  }
-  if (permissions.includes('role.manage') && effectivePageKey === navPageKey(roleManagementPageKey.centerId, roleManagementPageKey.pageId)) {
     return true;
   }
   if (visiblePages == null) {

@@ -33,32 +33,59 @@ button:disabled {
   cursor: not-allowed;
 }
 
+/* Native rails are never the product UI, including document and textarea scrollports. */
+html,
+body,
+textarea,
+[data-ds-scrollport],
 .ds-scrollarea {
-  scrollbar-color: color-mix(in srgb, var(--color-text-secondary) 65%, transparent) var(--color-surface-hover);
-  scrollbar-gutter: stable;
-  scrollbar-width: auto;
+  scrollbar-width: none;
+  scrollbar-gutter: auto;
 }
 
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+textarea::-webkit-scrollbar,
+[data-ds-scrollport]::-webkit-scrollbar,
 .ds-scrollarea::-webkit-scrollbar {
-  width: 12px;
-  height: 12px;
+  display: none;
+  width: 0;
+  height: 0;
 }
 
-.ds-scrollarea::-webkit-scrollbar-track {
-  background: var(--color-surface-hover);
+.ds-scrollbar {
+  position: fixed;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  user-select: none;
+  touch-action: none;
+  cursor: default;
+  pointer-events: none;
 }
 
-.ds-scrollarea::-webkit-scrollbar-thumb {
-  border: 2px solid transparent;
+.ds-scrollbar[hidden] { display: none; }
+.ds-scrollbar[data-active='true'],
+.ds-scrollbar[data-dragging='true'] { pointer-events: auto; }
+.ds-scrollbar[data-axis='x'] { height: 16px; }
+.ds-scrollbar[data-axis='y'] { width: 16px; }
+
+.ds-scrollbar__thumb {
+  position: absolute;
+  display: block;
   border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--color-text-secondary) 65%, transparent);
-  background-clip: padding-box;
+  background: color-mix(in srgb, var(--color-text-secondary) 60%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-duration-fast) var(--motion-easing-standard);
 }
 
-.ds-scrollarea::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in srgb, var(--color-text-secondary) 85%, transparent);
-  background-clip: padding-box;
-}
+.ds-scrollbar[data-axis='x'] .ds-scrollbar__thumb { height: 4px; top: 6px; left: 0; }
+.ds-scrollbar[data-axis='y'] .ds-scrollbar__thumb { width: 4px; left: 6px; top: 0; }
+.ds-scrollbar[data-active='true'] .ds-scrollbar__thumb,
+.ds-scrollbar[data-dragging='true'] .ds-scrollbar__thumb { opacity: 1; }
+.ds-scrollbar:hover .ds-scrollbar__thumb { background: var(--color-text-secondary); }
 
 @keyframes ds-route-enter {
   from {
@@ -2524,10 +2551,6 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   list-style: none;
 }
 
-.ds-combobox__scroll::-webkit-scrollbar-track {
-  background-color: var(--color-surface-overlay);
-}
-
 .ds-combobox__option {
   display: flex;
   min-height: var(--control-menu-item-height);
@@ -3246,33 +3269,10 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   overflow-y: auto;
   overscroll-behavior: none;
   padding-right: var(--space-3);
-  scrollbar-gutter: stable;
+  scrollbar-gutter: auto;
 }
 
-/* The scroll gutter stays stable; only the thin thumb appears during interaction. */
-.ds-nav.ds-scrollarea {
-  --nav-scroll-thumb: transparent;
-  scrollbar-width: thin;
-  scrollbar-color: var(--nav-scroll-thumb) transparent;
-  padding-right: var(--space-1);
-}
-
-.ds-nav.ds-nav--scrolling,
-.ds-nav:focus-visible {
-  --nav-scroll-thumb: color-mix(in srgb, var(--color-text-secondary) 48%, transparent);
-}
-
-.ds-nav.ds-scrollarea::-webkit-scrollbar { width: 6px; }
-.ds-nav.ds-scrollarea::-webkit-scrollbar-track { background: transparent; }
-.ds-nav.ds-scrollarea::-webkit-scrollbar-thumb {
-  background: var(--nav-scroll-thumb);
-  background-clip: padding-box;
-  border-width: 1px;
-}
-.ds-nav.ds-scrollarea::-webkit-scrollbar-thumb:hover {
-  background: var(--color-text-secondary);
-  background-clip: padding-box;
-}
+.ds-nav.ds-scrollarea { padding-right: var(--space-1); }
 
 .ds-nav__primary,
 .ds-nav__deferred {
@@ -5134,15 +5134,68 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   .bc-permission-matrix__accordion-summary span { white-space: nowrap; }
 }
 
+.ds-nav__page-group {
+  display: grid;
+  gap: var(--space-1);
+}
+
 .ds-nav__page-group-label {
-  padding: var(--space-3) var(--space-3) var(--space-1);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: fit-content;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
   color: var(--color-text-tertiary);
+  cursor: pointer;
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-tight);
+  padding: var(--space-2) var(--space-3) var(--space-1);
+  text-align: left;
+}
+
+.ds-nav__page-group-label svg {
+  width: var(--space-3);
+  height: var(--space-3);
+  transition: transform var(--motion-duration-fast) var(--motion-easing-standard);
+}
+
+.ds-nav__page-group-label[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+
+.ds-nav__page-group-label:hover,
+.ds-nav__page-group-label:focus-visible {
+  background: var(--color-nav-hover-bg);
+  color: var(--color-nav-current-fg);
+}
+
+.ds-nav__page-group-label:focus-visible {
+  box-shadow: var(--shadow-focus);
+  outline: none;
+}
+
+.ds-nav__page-group-pages {
+  display: grid;
+  gap: var(--space-1);
+  margin-left: var(--space-4);
+  padding-left: var(--space-3);
+  position: relative;
+}
+
+.ds-nav__page-group-pages::before {
+  content: '';
+  position: absolute;
+  top: var(--space-1);
+  bottom: var(--space-1);
+  left: 0;
+  border-left: 1px solid color-mix(in srgb, var(--color-border-subtle) 72%, transparent);
 }
 
 .ds-nav__page[data-grouped='true'] {
-  margin-left: var(--space-4);
+  margin-left: 0;
 }
 
 .ds-nav__shortcut-chevron {
@@ -5151,4 +5204,17 @@ button.ds-status-badge:focus-visible:not(:disabled) {
 
 .ds-nav__shortcut-actions [aria-expanded='true'] .ds-nav__shortcut-chevron {
   transform: rotate(90deg);
+}
+
+/* Keep accessible descriptions out of visual layout without hiding them from assistive technology. */
+.ds-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }

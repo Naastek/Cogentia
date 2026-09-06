@@ -159,7 +159,7 @@ export function FeeAttachmentUploader({
         open={Boolean(previewItem)}
         title="查看费用凭证"
       >
-        <div className="fee-attachment-uploader__preview-content">
+        <div className="fee-attachment-uploader__preview-content ds-scrollarea">
           {previewItem ? (
             <img
               alt={previewItem.name}

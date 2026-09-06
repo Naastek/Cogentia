@@ -117,7 +117,7 @@ export function FloatingLayer({
           <div
             {...props}
             ref={setContentRef}
-            className={joinClassNames('ds-floating-layer', className)}
+            className={joinClassNames('ds-floating-layer', 'ds-scrollarea', className)}
             data-placement={dataPlacement}
             data-state={state}
             style={{ ...floatingStyle, ...props.style, visibility: isPositioned ? undefined : 'hidden' }}

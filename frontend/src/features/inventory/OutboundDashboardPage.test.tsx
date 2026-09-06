@@ -6,7 +6,7 @@ import { notification, TablePreferenceProvider, type TablePreferenceAdapter } fr
 import type { ChartTheme, EChartProps } from '../../design-system/components/EChart/types';
 import { setRuntimePermissions, setRuntimeUser } from '../../lib/permission';
 import { OutboundDashboardPage } from './OutboundDashboardPage';
-import { SHOP_SERIES_COLOR_COUNT, assignShopSeriesColorIndices, initialMonthZoomStart, shouldShowShopPointLabels, softenChartSeriesColor, trendValueLabelLayout } from './salesTrendPresentation';
+import { SHOP_SERIES_COLOR_COUNT, assignShopSeriesColorIndices, initialMonthZoomStart, shouldShowShopPointLabels, trendValueLabelLayout } from './salesTrendPresentation';
 
 type FetchCall = { body?: string; method: string; url: string };
 const originalFetch = globalThis.fetch;
@@ -349,6 +349,10 @@ describe('OutboundDashboardPage', () => {
     expect(within(summary).queryByText('动销货品')).not.toBeInTheDocument();
     expect(within(summary).queryByText('活跃店铺')).not.toBeInTheDocument();
     const executive = screen.getByRole('region', { name: '本期经营摘要' });
+    const filters = screen.getByRole('region', { name: '销售数据筛选' });
+    expect(executive.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(summary.compareDocumentPosition(filters) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(executive).not.toHaveTextContent('¥');
     expect(within(executive).queryByText('把当前筛选范围内最值得管理层关注的贡献与风险集中呈现。')).not.toBeInTheDocument();
     expect(within(executive).queryByText('按销售金额判断')).not.toBeInTheDocument();
     expect(executive.textContent).toMatch(/领先店铺.*馥植抖音店.*贡献 72\.9%/s);
@@ -362,9 +366,7 @@ describe('OutboundDashboardPage', () => {
     expect(screen.getByRole('button', { name: '货品销量' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText('该货品的金额按包裹记录，无法可靠拆分；已切换到销量趋势。')).toBeInTheDocument();
     expect(screen.getByRole('img', { name: /SKU-EXTRA-01 · 补充货品 1的销量时间趋势图/ })).toBeInTheDocument();
-    const filters = screen.getByRole('region', { name: '销售数据筛选' });
-    expect(filters.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(summary.compareDocumentPosition(executive) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
   });
 
   it('does not mistake the selected period end for an update date when no outbound data exists', async () => {
@@ -1033,7 +1035,7 @@ describe('OutboundDashboardPage', () => {
     expect(screen.getByRole('button', { name: /SKU-YM-BOX 山药米饮箱装，销量 300/ })).toBeInTheDocument();
   });
 
-  it('uses stacked-bar hover emphasis with a linked current-data readout and a labelled total line as an explicit alternative', async () => {
+  it('uses stacked-bar hover emphasis within the existing tooltip and a labelled total line as an explicit alternative', async () => {
     installOutboundDashboardFetch();
     setRuntimePermissions(['sales.view']);
     render(<OutboundDashboardPage />);
@@ -1071,14 +1073,9 @@ describe('OutboundDashboardPage', () => {
     expect(tooltip).toContain('2026-07-01');
     expect(tooltip).toContain('馥植抖音店 · 抖音');
     expect(tooltip).toContain('¥268,520');
-    const readout = screen.getByText('当前数据').closest<HTMLElement>('.sales-volume__chart-readout')!;
-    expect(readout).toHaveTextContent('全部货品 · 销售金额');
-    expect(trendChart).toHaveAttribute('aria-describedby', readout.id);
-    act(() => chartCapture.mouseOver?.({ componentType: 'series', dataIndex: 0, seriesName: '馥植抖音店 · 抖音' }));
-    const shopDetails = screen.getByLabelText(/店铺明细/);
-    expect(shopDetails.querySelector('button[data-active="true"]')).toHaveTextContent('馥植抖音店 · 抖音');
-    act(() => chartCapture.globalOut?.());
-    expect(screen.queryByLabelText(/店铺明细/)?.querySelector('[data-active="true"]')).toBeNull();
+    expect(screen.queryByText('当前数据')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('当前销售趋势数据')).not.toBeInTheDocument();
+    expect(trendChart).not.toHaveAttribute('aria-describedby');
     expect(barOption.dataZoom).toEqual([
       expect.objectContaining({ end: 100, start: 0, type: 'inside', zoomOnMouseWheel: false }),
       expect.objectContaining({ end: 100, show: true, start: 0, type: 'slider' })
@@ -1087,7 +1084,8 @@ describe('OutboundDashboardPage', () => {
     expect(barOption.series.slice(0, 2).map((series) => series.stack)).toEqual(['shops', 'shops']);
     const shopColorIndices = assignShopSeriesColorIndices(['SHOP-DY', 'SHOP-JD', '__unlinked__']);
     const expectedShopColors = ['SHOP-DY', 'SHOP-JD'].map((id) => chartTheme.categorical[(shopColorIndices.get(id) ?? 0) % chartTheme.categorical.length]);
-    expect(barOption.series.slice(0, 2).map((series) => series.itemStyle)).toEqual(expectedShopColors.map((color) => expect.objectContaining({ borderColor: color, color: softenChartSeriesColor(color, chartTheme.surface) })));
+    expect(barOption.series.slice(0, 2).map((series) => series.itemStyle)).toEqual(expectedShopColors.map((color) => expect.objectContaining({ borderWidth: 0, color })));
+    expect(barOption.series.slice(0, 2).every((series) => (series.emphasis as { itemStyle: { borderWidth: number } }).itemStyle.borderWidth === 0)).toBe(true);
     expect(barOption.series.at(-1)).toMatchObject({
       itemStyle: { color: 'transparent' },
       label: { backgroundColor: chartTheme.surface, show: true },
@@ -1130,32 +1128,84 @@ describe('OutboundDashboardPage', () => {
     expect(legendColorVariables).toEqual(['SHOP-DY', 'SHOP-JD'].map((id) => `background: var(--chart-categorical-${(shopColorIndices.get(id) ?? 0) + 1});`));
   });
 
-  it('keeps time navigation compact and lets keyboard users focus a specific series', async () => {
+  it('updates cached tooltip rows between stacked segments without rebuilding options or keeping stale emphasis', async () => {
+    installOutboundDashboardFetch({}, true);
+    setRuntimePermissions(['inventory.view']);
+    render(<OutboundDashboardPage />);
+    await screen.findByRole('img', { name: /全部货品的销量时间趋势图/ });
+    const initialOption = chartCapture.option;
+    const option = (initialOption as (theme: ChartTheme) => { tooltip: { formatter: (params: unknown) => string } })(chartTheme);
+    const params = [
+      { axisValueLabel: '2026-07-01', seriesName: '馥植抖音店 · 抖音', value: 100 },
+      { axisValueLabel: '2026-07-01', seriesName: '馥植京东店 · 京东', value: 0 }
+    ];
+    const tooltip = document.createElement('div');
+    tooltip.innerHTML = option.tooltip.formatter(params);
+    document.body.append(tooltip);
+    try {
+      const rows = tooltip.querySelectorAll<HTMLElement>('[data-series-name]');
+      act(() => chartCapture.mouseOver?.({ componentType: 'series', dataIndex: 0, seriesName: '馥植抖音店 · 抖音' }));
+      expect(rows[0]).toHaveAttribute('data-active', 'true');
+      expect(rows[1]).toHaveAttribute('data-muted', 'true');
+      expect(chartCapture.option).toBe(initialOption);
+      act(() => chartCapture.mouseOver?.({ componentType: 'series', dataIndex: 0, seriesName: '馥植京东店 · 京东' }));
+      expect(rows[0]).toHaveAttribute('data-muted', 'true');
+      expect(rows[1]).toHaveAttribute('data-active', 'true');
+      expect(rows[1]).toHaveTextContent('0 件');
+      expect(option.tooltip.formatter(params)).toContain('data-active="true"');
+      act(() => chartCapture.globalOut?.());
+      expect(tooltip.querySelector('[data-active="true"]')).toBeNull();
+      expect(tooltip.querySelector('[data-muted="true"]')).toBeNull();
+      act(() => chartCapture.mouseOver?.({ componentType: 'series', dataIndex: 0, seriesName: '馥植抖音店 · 抖音' }));
+      fireEvent.change(screen.getByRole('combobox', { name: '仓库' }), { target: { value: 'WH-AH-CZ' } });
+      expect(chartCapture.highlightedSeriesName).toBeNull();
+      expect(tooltip.querySelector('[data-active="true"]')).toBeNull();
+      expect(screen.queryByText('当前数据')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: '上一个周期' })).not.toBeInTheDocument();
+    } finally { tooltip.remove(); }
+  });
+
+  it('shows an in-plot detail only while keyboard-inspecting dates and shops', async () => {
     installOutboundDashboardFetch({}, true);
     setRuntimePermissions(['inventory.view']);
     render(<OutboundDashboardPage />);
 
-    const readout = (await screen.findByText('当前数据')).closest<HTMLElement>('.sales-volume__chart-readout')!;
-    expect(readout).not.toHaveAttribute('role', 'status');
-    expect(screen.queryByRole('tablist', { name: '销售趋势时间点' })).not.toBeInTheDocument();
-    expect(within(readout).getByRole('group', { name: '切换销售趋势时间点' })).toBeInTheDocument();
-    fireEvent.keyDown(readout, { key: 'End' });
-    expect(readout).toHaveTextContent('2026-07-02');
-    fireEvent.keyDown(readout, { key: 'Home' });
-    expect(readout).toHaveTextContent('2026-07-01');
-    const shopButton = within(screen.getByLabelText(/店铺明细/)).getByRole('button', { name: /馥植抖音店 · 抖音，销量/ });
-    fireEvent.focus(shopButton);
-    expect(shopButton).toHaveAttribute('data-active', 'true');
+    await screen.findByRole('img', { name: /全部货品的销量时间趋势图/ });
+    const initialOption = chartCapture.option;
+    const keyboardChart = screen.getByRole('group', { name: '全部货品的销量趋势键盘查看' });
+    expect(keyboardChart).toHaveAttribute('tabindex', '0');
+    expect(keyboardChart).toHaveAccessibleDescription('按左右方向键切换日期，上下方向键切换店铺，Home 和 End 跳到首末日期，Escape 关闭读数。');
+    expect(screen.queryByRole('status', { name: '键盘查看详情' })).not.toBeInTheDocument();
+
+    fireEvent.focus(keyboardChart);
+    expect(screen.queryByRole('status', { name: '键盘查看详情' })).not.toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole('button', { name: '放大时间范围' }), { key: 'ArrowRight' });
+    expect(screen.queryByRole('status', { name: '键盘查看详情' })).not.toBeInTheDocument();
+
+    fireEvent.keyDown(keyboardChart, { key: 'ArrowRight' });
+    expect(screen.getByRole('status', { name: '键盘查看详情' })).toHaveTextContent('2026-07-02馥植抖音店 · 抖音88 件');
     expect(chartCapture.highlightedSeriesName).toBe('馥植抖音店 · 抖音');
-    fireEvent.blur(shopButton);
-    expect(shopButton).not.toHaveAttribute('data-active');
+    expect(chartCapture.option).toBe(initialOption);
+
+    fireEvent.keyDown(keyboardChart, { key: 'ArrowDown' });
+    expect(screen.getByRole('status', { name: '键盘查看详情' })).toHaveTextContent('馥植京东店 · 京东0 件');
+    expect(chartCapture.highlightedSeriesName).toBe('馥植京东店 · 京东');
+    fireEvent.keyDown(keyboardChart, { key: 'Home' });
+    expect(screen.getByRole('status', { name: '键盘查看详情' })).toHaveTextContent('2026-07-01馥植京东店 · 京东300 件');
+
+    fireEvent.mouseMove(keyboardChart);
+    expect(screen.queryByRole('status', { name: '键盘查看详情' })).not.toBeInTheDocument();
     expect(chartCapture.highlightedSeriesName).toBeNull();
-    act(() => chartCapture.axisPointerUpdate?.({ axesInfo: [{ axisDim: 'x', value: '2026-07-02' }] }));
-    expect(readout).toHaveTextContent('2026-07-02');
-    fireEvent.focus(shopButton);
-    expect(chartCapture.highlightedSeriesName).toBe('馥植抖音店 · 抖音');
-    fireEvent.change(screen.getByRole('combobox', { name: '仓库' }), { target: { value: 'WH-AH-CZ' } });
+    fireEvent.keyDown(keyboardChart, { key: 'End' });
+    expect(screen.getByRole('status', { name: '键盘查看详情' })).toHaveTextContent('2026-07-02馥植抖音店 · 抖音88 件');
+    fireEvent.change(screen.getByRole('combobox', { name: '仓库' }), { target: { value: 'WH-RJ' } });
+    await waitFor(() => expect(screen.queryByRole('status', { name: '键盘查看详情' })).not.toBeInTheDocument());
     expect(chartCapture.highlightedSeriesName).toBeNull();
+
+    fireEvent.keyDown(keyboardChart, { key: 'ArrowRight' });
+    expect(screen.getByRole('status', { name: '键盘查看详情' })).toBeInTheDocument();
+    fireEvent.keyDown(keyboardChart, { key: 'Escape' });
+    expect(screen.queryByRole('status', { name: '键盘查看详情' })).not.toBeInTheDocument();
   });
 
   it('opens a line-chart deep link directly while keeping amount data permission-gated', async () => {

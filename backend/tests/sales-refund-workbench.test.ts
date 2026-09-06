@@ -207,6 +207,10 @@ describe('sales refund workbench', () => {
     });
     it('allows read access but limits gated writes to refund managers and leaves dashboard rows untouched', async () => {
         const enabled = await setup(true);
+        // Refund reader fixture: the default supervisor has no sales-data workbench grant.
+        await enabled.db.database.prepare(
+            "UPDATE roles SET permissions_json = (permissions_json::jsonb || '[\"salesData.view\"]'::jsonb)::text WHERE id = 'supervisor'"
+        ).run();
         const assistant = await activatedToken(enabled.app, 'wangjiaojiao', 'Assistant123!');
         const supervisor = await activatedToken(enabled.app, 'liangpan', 'Supervisor123!');
         const admin = await token(enabled.app, 'junyu', 'Admin123321');

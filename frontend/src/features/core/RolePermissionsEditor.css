@@ -1,0 +1,81 @@
+.role-permissions-editor {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.role-permissions-editor__permissions,
+.role-permissions-editor__pages {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.role-permissions-editor__toolbar,
+.role-permissions-editor__template,
+.role-permissions-editor__mode {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.role-permissions-editor__toolbar > .ds-input {
+  min-width: min(100%, 260px);
+  flex: 1 1 260px;
+}
+
+.role-permissions-editor__template {
+  flex: 1 1 360px;
+}
+
+.role-permissions-editor__template > .ds-select {
+  min-width: 200px;
+  flex: 1 1 220px;
+}
+
+.role-permissions-editor__list {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.role-permissions-editor__permission {
+  padding: var(--space-3);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-card);
+}
+
+.role-permissions-editor .ds-field:has(> input[type='checkbox']) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  column-gap: var(--space-2);
+  row-gap: var(--space-1);
+  min-width: 0;
+}
+
+.role-permissions-editor .ds-field > input[type='checkbox'] {
+  width: auto;
+  margin-top: var(--space-1);
+  grid-column: 1;
+  grid-row: 1 / span 2;
+}
+
+.role-permissions-editor .ds-field > input[type='checkbox'] ~ span {
+  grid-column: 2;
+}
+
+.role-permissions-editor__hint {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+@media (max-width: 680px) {
+  .role-permissions-editor__template,
+  .role-permissions-editor__template > .ds-select,
+  .role-permissions-editor__template > .ds-button {
+    width: 100%;
+  }
+
+}

@@ -1,50 +1,49 @@
-import { execFileSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { createPostgresTestHarness } from './helpers/postgresTestHarness.js';
 
 export default function setup() {
-  const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
-  const containerName = `cogentia-vitest-postgres-${suffix}`;
-  const password = `vitest-${suffix}`;
-  const dataDir = mkdtempSync(join(tmpdir(), 'cogentia-vitest-pg-'));
-  execFileSync('docker', [
-    'run', '-d', '--name', containerName,
-    '--shm-size', '256m',
-    '-e', `POSTGRES_PASSWORD=${password}`,
-    '-e', 'POSTGRES_USER=postgres',
-    '-e', 'POSTGRES_DB=postgres',
-    '-p', '127.0.0.1::5432',
-    '-v', `${dataDir}:/var/lib/postgresql/data`,
-    'postgres:17-alpine'
-  ], { stdio: 'ignore' });
-
+  const harness = createPostgresTestHarness();
+  function removeHooks() {
+    process.removeListener('exit', onExit);
+    process.removeListener('SIGINT', onInterrupt);
+    process.removeListener('SIGTERM', onTerminate);
+  }
   const removeHarness = () => {
-    execFileSync('docker', ['rm', '-f', '-v', containerName], { stdio: 'ignore' });
-    rmSync(dataDir, { recursive: true, force: true });
+    harness.cleanup();
+    removeHooks();
   };
-
-  try {
-    let ready = false;
-    for (let attempt = 0; attempt < 60; attempt += 1) {
-      try {
-        execFileSync('docker', ['exec', containerName, 'pg_isready', '-U', 'postgres', '-d', 'postgres'], { stdio: 'ignore' });
-        ready = true;
-        break;
-      } catch {
-        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
-      }
+  function onExit() {
+    try {
+      removeHarness();
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : 'Test PostgreSQL cleanup failed.');
+      process.exitCode = 1;
     }
-    if (!ready) throw new Error('Vitest PostgreSQL container did not become ready.');
-    const portOutput = execFileSync('docker', ['port', containerName, '5432/tcp'], { encoding: 'utf8' }).trim();
-    const port = portOutput.split(':').at(-1);
-    if (!port) throw new Error(`Could not resolve PostgreSQL port from: ${portOutput}`);
-    process.env.TEST_POSTGRES_ADMIN_URL = `postgresql://postgres:${password}@127.0.0.1:${port}/postgres`;
+  }
+  function onInterrupt() {
+    onExit();
+    if (process.listenerCount('SIGINT') === 0) process.exit(130);
+  }
+  function onTerminate() {
+    onExit();
+    if (process.listenerCount('SIGTERM') === 0) process.exit(143);
+  }
+  // Vitest installs exit/signal handlers before global setup and may exit from
+  // them immediately. Clean our resources first, then let its handlers continue.
+  process.prependOnceListener('exit', onExit);
+  process.prependOnceListener('SIGINT', onInterrupt);
+  process.prependOnceListener('SIGTERM', onTerminate);
+  try {
+    process.env.TEST_POSTGRES_ADMIN_URL = harness.start();
     process.env.DATABASE_URL = process.env.TEST_POSTGRES_ADMIN_URL;
     process.env.NODE_ENV = 'test';
   } catch (error) {
-    removeHarness();
+    try {
+      removeHarness();
+    } catch (cleanupError) {
+      // Keep the exit hook for a final retry and make any residual resources explicit.
+      throw new AggregateError([error, cleanupError], 'Test PostgreSQL setup failed and cleanup needs a retry.');
+    }
+    if (error instanceof AggregateError) throw new Error('Test PostgreSQL setup failed; cleanup succeeded on retry.', { cause: error });
     throw error;
   }
 

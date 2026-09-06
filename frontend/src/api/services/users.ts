@@ -23,6 +23,7 @@ export interface AccountRoleDto {
   code?: string;
   name?: string;
   permissions?: string[];
+  effectivePermissions?: string[];
   visiblePages?: string[] | null;
   sensitiveProfit: boolean;
   status: string;
@@ -51,6 +52,18 @@ export type AccessProfileDto = Record<string, AccessLevel>;
 export interface RoleAccessProfileDto {
   role: AccountRoleDto;
   profile: AccessProfileDto;
+}
+
+export interface RoleTemplateDto {
+  id: string;
+  label: string;
+  code: string;
+  description: string;
+  permissions: string[];
+}
+
+export function listRoleTemplates(): Promise<ApiResponse<RoleTemplateDto[]>> {
+  return apiGet('/role-templates');
 }
 
 const defaultRoleCodes: Record<string, string> = {

@@ -94,10 +94,16 @@ describe('business access profile API', () => {
       .expect(200);
     expect(integrationManager.body.data.role.permissions).toEqual(expect.arrayContaining([
       'api.view',
-      'api.manage',
-      'api.salesAmount.field.view',
-      'api.inventoryValue.field.view'
+      'api.manage'
     ]));
+    expect(integrationManager.body.data.role.permissions).not.toContain('api.salesAmount.field.view');
+    expect(integrationManager.body.data.role.permissions).not.toContain('api.inventoryValue.field.view');
+
+    await request(app).patch('/api/roles/product_manager').set(authorization)
+      .send({ permissions: ['api.view', 'api.manage', 'api.salesAmount.field.view', 'api.inventoryValue.field.view'] }).expect(200);
+    const revokedIntegration = await request(app).patch('/api/roles/product_manager/access-profile').set(authorization)
+      .send({ profile: { integrations: 'none' } }).expect(200);
+    expect(revokedIntegration.body.data.role.permissions).toEqual([]);
 
     await request(app)
       .patch('/api/roles/system_admin/access-profile')

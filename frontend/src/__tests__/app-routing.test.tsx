@@ -1371,7 +1371,7 @@ describe('app routing', () => {
     render(<App />);
 
     expect(await screen.findByRole('heading', { name: '业绩归属配置' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '销售运营中心' })).toHaveAttribute('href', '/sales/volume');
+    expect(screen.getByRole('button', { name: '销售运营中心' })).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByText('无权限查看')).not.toBeInTheDocument();
   });
 

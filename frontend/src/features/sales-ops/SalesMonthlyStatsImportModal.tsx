@@ -198,7 +198,7 @@ export function SalesMonthlyStatsImportModal({
         ) : null}
 
         {preview ? (
-          <div className="sales-monthly-stats__preview-section">
+          <div className="sales-monthly-stats__preview-section ds-scrollarea">
             {preview.existingPerson ? (
               <FeedbackNotice tone="warning">
                 该销售在 {preview.settlementMonth} 已有月度统计记录（总销售额 ¥{preview.existingPerson.grossAmount}）。确认纳入后将用本次附件替换工作表数据，已有加减费用将保留。

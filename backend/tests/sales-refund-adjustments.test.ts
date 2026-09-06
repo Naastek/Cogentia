@@ -64,6 +64,17 @@ describe('locked-month sales refund adjustments', () => {
             .set('Authorization', `Bearer ${token}`).send({}).expect(200);
         return created.body.data.id as string;
     }
+    async function grantAssistantApproval(db: StagingDatabase) {
+        const row = await db.database.prepare("SELECT permissions_json, data_json FROM roles WHERE id = 'sales_assistant'").get() as {
+            permissions_json: string;
+            data_json: string;
+        };
+        const permissions = Array.from(new Set([...(JSON.parse(row.permissions_json) as string[]), 'salesRefund.approve']));
+        const role = jsonRecord(row.data_json);
+        role.permissions = permissions;
+        await db.database.prepare("UPDATE roles SET permissions_json = ?, data_json = ? WHERE id = 'sales_assistant'")
+            .run(JSON.stringify(permissions), JSON.stringify(role));
+    }
     it('confirms a locked refund into an immutable derived pending adjustment without changing locked facts', async () => {
         const { app, db, snapshot } = await setup();
         const assistant = await activate(app, 'wangjiaojiao', 'Assistant123!');
@@ -96,6 +107,7 @@ describe('locked-month sales refund adjustments', () => {
     });
     it('lets the same sales-assistant approve once, rejects arbitrary effects, and appends a successor version', async () => {
         const { app, db, snapshot } = await setup();
+        await grantAssistantApproval(db);
         const assistant = await activate(app, 'wangjiaojiao', 'Assistant123!');
         const refundId = await createPendingRefund(app, assistant);
         await request(app).post(`/api/sales-refund-records/${refundId}/confirm`).set('Authorization', `Bearer ${assistant}`).send({ confirm: true }).expect(200);
@@ -121,6 +133,7 @@ describe('locked-month sales refund adjustments', () => {
         const { app, db } = await setup();
         await db.database.prepare("UPDATE roles SET permissions_json = ?, data_json = ? WHERE id = 'supervisor'")
             .run(JSON.stringify(['salesData.view', 'salesRefund.manage']), JSON.stringify({ id: 'supervisor', label: '主管', permissions: ['salesData.view', 'salesRefund.manage'] }));
+        await grantAssistantApproval(db);
         const assistant = await activate(app, 'wangjiaojiao', 'Assistant123!');
         const supervisor = await activate(app, 'liangpan', 'Supervisor123!');
         const refundId = await createPendingRefund(app, assistant);
@@ -156,6 +169,7 @@ describe('locked-month sales refund adjustments', () => {
     });
     it('atomically corrects an approved locked refund by reversing it and creating a linked draft exactly once', async () => {
         const { app, db } = await setup();
+        await grantAssistantApproval(db);
         const assistant = await activate(app, 'wangjiaojiao', 'Assistant123!');
         const refundId = await createPendingRefund(app, assistant);
         await request(app).post(`/api/sales-refund-records/${refundId}/confirm`).set('Authorization', `Bearer ${assistant}`).send({ confirm: true }).expect(200);
@@ -195,6 +209,7 @@ describe('locked-month sales refund adjustments', () => {
     });
     it('routes a reversal through pending approval when the month is locked after open-month confirmation', async () => {
         const { app, db, snapshot } = await setup();
+        await grantAssistantApproval(db);
         await db.database.prepare("DELETE FROM month_close_snapshots WHERE id = 'MC-SNAPSHOT-L'").run();
         const assistant = await activate(app, 'wangjiaojiao', 'Assistant123!');
         const refundId = await createPendingRefund(app, assistant);
@@ -220,6 +235,7 @@ describe('locked-month sales refund adjustments', () => {
     });
     it('routes a correction through approval when the month locks after confirmation', async () => {
         const { app, db, snapshot } = await setup();
+        await grantAssistantApproval(db);
         await db.database.prepare("DELETE FROM month_close_snapshots WHERE id = 'MC-SNAPSHOT-L'").run();
         const assistant = await activate(app, 'wangjiaojiao', 'Assistant123!');
         const refundId = await createPendingRefund(app, assistant);
@@ -247,6 +263,7 @@ describe('locked-month sales refund adjustments', () => {
     });
     it('waits for complete inverse successor chains across initially and subsequently locked months', async () => {
         const { app, db } = await setup();
+        await grantAssistantApproval(db);
         await db.database.prepare(`INSERT INTO posted_sales_lines (id, staged_order_id, sales_unit_id, settlement_month, version_no, status, data_json)
       VALUES ('LINE-M', 'ORDER-L', 'SU-M', '2026-05', 1, 'active', ?)`)
             .run(JSON.stringify({ id: 'LINE-M', stagedOrderId: 'ORDER-L', salesUnitId: 'SU-M', sourceSkuCode: 'SKU-M', quantity: 1, sourceAmountCents: 5000, settlementMonth: '2026-05', status: 'active' }));

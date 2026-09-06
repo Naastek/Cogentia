@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head><meta charset="UTF-8" /><link rel="icon" href="data:," /><title>本地验收·自定义滚动条</title></head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      import React from 'react';
+      import { createRoot } from 'react-dom/client';
+      import { Button, DataTable, Modal, ScrollbarsProvider, Textarea, Combobox } from '/src/design-system/index.ts';
+      const columns = [{ key: 'name', title: '验收名称', width: 260, frozen: 'left' }, ...Array.from({length: 8}, (_, i) => ({key: `c${i}`, title: `测试列 ${i + 1}`, width: 180}))];
+      const rows = Array.from({length: 60}, (_, i) => ({id: String(i), name: `本地验收·滚动条·${i+1}`, ...Object.fromEntries(Array.from({length: 8}, (_, j) => [`c${j}`, `示例 ${i+1}-${j+1}`]))}));
+      function Fixture() {
+        const [open, setOpen] = React.useState(false);
+        const [long, setLong] = React.useState(true);
+        return React.createElement(ScrollbarsProvider, null,
+          React.createElement('main', {style: {padding: 24}},
+            React.createElement('h1', null, '本地验收·自定义滚动条'),
+            React.createElement(Button, {onClick: () => setOpen(true)}, '打开滚动弹窗'),
+            React.createElement(Button, {onClick: () => setLong(value => !value)}, '切换内容长度'),
+            React.createElement(DataTable, {columns, rows, rowKey: 'id', fit: 'content'}),
+            React.createElement('div', {id: 'nested-outer', className: 'ds-scrollarea', style: {height: 180, width: 500, maxWidth: '100%', overflow: 'auto', marginTop: 24}},
+              React.createElement('div', {id: 'nested-inner', className: 'ds-scrollarea', style: {height: 140, width: 450, overflow: 'auto', marginTop: 80}},
+                React.createElement('div', {style: {width: long ? 900 : 100, height: long ? 600 : 40}}, '嵌套滚动示例'))),
+            React.createElement(Textarea, {'aria-label': '滚动文本框', defaultValue: Array.from({length: 40}, (_, i) => `本地验收文本 ${i+1}`).join('\n'), rows: 4}),
+            React.createElement(Modal, {open, onOpenChange: setOpen, title: '滚动弹窗'},
+              React.createElement('h2', null, '滚动弹窗'),
+              React.createElement(Combobox, {'aria-label': '选择示例', value: '', options: rows.map(row => ({value: row.id, label: row.name})), onChange: () => {}}),
+              React.createElement('div', {id: 'modal-scroll', className: 'ds-scrollarea', style: {height: 240, overflow: 'auto'}},
+                React.createElement('div', {style: {height: 1000, width: 900}}, '弹窗中的双向滚动示例')),
+              React.createElement(Button, {'data-autofocus': 'true', onClick: () => setOpen(false)}, '关闭滚动弹窗'))));
+      }
+      createRoot(document.getElementById('root')).render(React.createElement(React.StrictMode, null, React.createElement(Fixture)));
+    </script>
+  </body>
+</html>

@@ -107,7 +107,14 @@ describe('backend config safety', () => {
         process.env.NODE_ENV = 'test';
         delete process.env.AI_API_KEY;
         delete process.env.OPENAI_API_KEY;
+        delete process.env.AI_MODEL;
+        delete process.env.OPENAI_MODEL;
         expect(loadConfig().aiAnalysis.apiKey).toBe('');
+        expect(loadConfig().aiAnalysis.model).toBe('gpt-6-astra');
+        process.env.OPENAI_MODEL = 'explicit-alias-model';
+        expect(loadConfig().aiAnalysis.model).toBe('explicit-alias-model');
+        process.env.AI_MODEL = '   ';
+        expect(loadConfig().aiAnalysis.model).toBe('gpt-6-astra');
         process.env.AI_API_KEY = 'backend-only-ai-key';
         process.env.AI_API_BASE_URL = 'https://ai.example.test/v1/';
         process.env.AI_MODEL = 'analysis-model';

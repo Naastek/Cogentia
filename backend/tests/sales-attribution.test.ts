@@ -48,7 +48,7 @@ describe('sales attribution and month close', () => {
       .run('LINE-ATTR', 'BATCH-ATTR', 'WH-AH-CZ', shop.id, shop.shop, 2, '2026-06-18', orderNo, orderNo.toLocaleLowerCase(), '{}');
   }
 
-  it('assigns any active user, requires complete attribution, and locks the month for sales assistants', async () => {
+  it('assigns any active user, requires complete attribution, and lets finance close the month', async () => {
     const app = await appForTest();
     await seedMonthlyOrder(app, 'ORDER-1001');
     const assistant = await activatedToken(app, 'wangjiaojiao', 'Assistant123!');
@@ -74,15 +74,17 @@ describe('sales attribution and month close', () => {
     const ready = await request(app).get('/api/month-close/2026-06/preflight').set('Authorization', `Bearer ${assistant}`).expect(200);
     expect(ready.body.data).toMatchObject({ canClose: true, assignedOrders: 1, unassignedOrders: 0 });
 
-    await request(app).post('/api/month-close/2026-06/lock').set('Authorization', `Bearer ${assistant}`).send({}).expect(200);
+    await request(app).post('/api/month-close/2026-06/lock').set('Authorization', `Bearer ${assistant}`).send({}).expect(403);
+    const finance = await activatedToken(app, 'tina', 'Finance123!');
+    await request(app).post('/api/month-close/2026-06/lock').set('Authorization', `Bearer ${finance}`).send({}).expect(200);
     await request(app).post('/api/sales-attributions/assign').set('Authorization', `Bearer ${assistant}`)
       .send({ settlementMonth: '2026-06', userId: 'U-SA-01', orderNumbers: 'ORDER-1001', changeReason: '月结后改派' })
       .expect(409).expect((response) => expect(response.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED'));
   });
 
-  it('does not let finance lock a month even when it has month-close view access', async () => {
+  it('does not let sales assistants lock a month with view-only access', async () => {
     const app = await appForTest();
-    const finance = await activatedToken(app, 'tina', 'Finance123!');
-    await request(app).post('/api/month-close/2026-06/lock').set('Authorization', `Bearer ${finance}`).send({}).expect(403);
+    const assistant = await activatedToken(app, 'wangjiaojiao', 'Assistant123!');
+    await request(app).post('/api/month-close/2026-06/lock').set('Authorization', `Bearer ${assistant}`).send({}).expect(403);
   });
 });

@@ -42,6 +42,24 @@ test('rejects feature-owned section headers and heading-help replicas', async (t
   ]);
 });
 
+test('rejects native scrollbar UI and feature-owned scrollbar overrides', async (t) => {
+  const root = await fixture({
+    'frontend/src/design-system/styles.css': '.ds-scrollarea { scrollbar-width: thin; scrollbar-gutter: stable; }',
+    'frontend/src/features/orders/Page.css': '.orders { scrollbar-color: transparent transparent; } .orders::-webkit-scrollbar { width: 6px; }'
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const result = await scanUiContract({ root });
+  assert.equal(result.violations.filter(violation => violation.rule === 'native-scrollbar-ui').length, 4);
+});
+
+test('allows only shared native suppression for custom scrollbars', async (t) => {
+  const root = await fixture({
+    'frontend/src/design-system/styles.css': '.ds-scrollarea { scrollbar-width: none; scrollbar-gutter: auto; } .ds-scrollarea::-webkit-scrollbar { display: none; width: 0; height: 0; }'
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+  assert.deepEqual((await scanUiContract({ root })).violations, []);
+});
+
 test('rejects native controls styled as Design System primitives', async (t) => {
   const root = await fixture({
     'frontend/src/features/orders/Page.tsx':

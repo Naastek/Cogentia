@@ -49,7 +49,7 @@ npm run typecheck && npm test && npm run build && npm run lint && npm audit
 - 事务：多语句写入必须绑定同一 `pg` client；读改写按业务键使用 `FOR UPDATE`、事务 advisory lock 或 SERIALIZABLE 重试，禁止事务外 check-then-write。
 - 月结锁：`backend/src/workflows/trialWorkflows.ts` 的 `isSettlementMonthLocked` / `assertSettlementMonthOpen`，以及 `app.ts` 的 `rejectLockedSettlementMonth`。
 - 敏感字段脱敏：`app.ts` 中 `sanitizeQuoteRows` / `sanitizeProfitRecord` / `sanitizeProductDetail` / `sanitizeAuditPayload`，按查看者权限在响应（含写入响应、审计日志读取）层做。
-- 页面-权限抑制：`backend/src/auth/pagePermissionMap.ts` 是权威映射；每请求按角色 `visiblePages` 计算生效权限，`role.manage` 永不抑制，未映射权限不会被页面可见性收回。新增页面或权限时必须同步更新该映射。
+- 页面-权限抑制：`backend/src/auth/pagePermissionMap.ts` 是权威映射；每请求按角色 `visiblePages` 计算生效权限，角色管理与用户管理同样受页面范围限制。未映射权限及有效操作所需的查看依赖仍按映射规则保留。修改岗位默认值、角色授权或用户分配前，阅读 [角色与权限](docs/roles-and-permissions.md)。
 - 迁移与种子：`backend/src/db/migrate.ts` 只做加法式表/列/索引迁移；`backend/src/db/seed.ts` 幂等补齐角色、权限和两条基础仓库主数据，使用 `ON CONFLICT DO NOTHING` 保留已有业务值。
 - 产品与货品：产品是产品中心维护的实际产品，成本、价格、单位和库存绑定均关联到产品；货品是产品在仓库履约时对应的出库身份，由一个或多个产品及数量组成。两者分别使用各自的维护负责人。
 - 编号与导入：货品的正式标识是货品编号，不存在店铺专属 SKU。`/api/products` 与 `/api/goods` 分别维护产品和货品。出库导入遇到未知编号时，使用仓库提供的同一个货品编号建立待校正货品和持久化校正任务；销售侧可继续查看货品销量并维护组成。若缺少产品，销售侧只生成内部申请编号，产品经理必须在产品中心分配正式产品编码；申请编号不得写入产品、库存或成本事实。

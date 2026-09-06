@@ -1134,7 +1134,6 @@ export function DataTable<T extends Record<string, unknown>>({
   const tableShellRef = useRef<HTMLDivElement | null>(null);
   const tableWrapRef = useRef<HTMLDivElement | null>(null);
   const tableElementRef = useRef<HTMLTableElement | null>(null);
-  const tableHorizontalScrollRef = useRef<HTMLDivElement | null>(null);
   const columnSettingsMoveViewRef = useRef<HTMLDivElement | null>(null);
   const activeFilterAnchorRef = useRef<HTMLElement | null>(null);
   const columnMenuAnchorRef = useRef<HTMLElement | null>(null);
@@ -1292,30 +1291,30 @@ export function DataTable<T extends Record<string, unknown>>({
     onRowClick?.(row, event);
   }
 
-  function syncTableHorizontalScroll(scrollLeft: number) {
+  function scrollTableHorizontally(scrollLeft: number) {
     const nextScrollLeft = Math.max(0, scrollLeft);
     if (tableWrapRef.current) tableWrapRef.current.scrollLeft = nextScrollLeft;
-    if (tableHorizontalScrollRef.current) tableHorizontalScrollRef.current.scrollLeft = nextScrollLeft;
   }
 
   function handleHorizontalScrollKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (!hasTableHorizontalOverflow || event.defaultPrevented || event.target !== event.currentTarget) return;
     const viewportWidth = tableWrapRef.current?.clientWidth ?? 0;
-    const currentScrollLeft = tableHorizontalScrollRef.current?.scrollLeft ?? 0;
+    const currentScrollLeft = tableWrapRef.current?.scrollLeft ?? 0;
     const step = Math.max(48, Math.round(viewportWidth * 0.8));
     if (event.key === 'Home') {
       event.preventDefault();
-      syncTableHorizontalScroll(0);
+      scrollTableHorizontally(0);
       return;
     }
     if (event.key === 'End') {
       event.preventDefault();
-      syncTableHorizontalScroll(Math.max(0, tableHorizontalMetrics.scrollWidth - viewportWidth));
+      scrollTableHorizontally(Math.max(0, tableHorizontalMetrics.scrollWidth - viewportWidth));
       return;
     }
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'PageUp' || event.key === 'PageDown') {
       event.preventDefault();
       const direction = event.key === 'ArrowLeft' || event.key === 'PageUp' ? -1 : 1;
-      syncTableHorizontalScroll(currentScrollLeft + direction * step);
+      scrollTableHorizontally(currentScrollLeft + direction * step);
     }
   }
 
@@ -1396,11 +1395,7 @@ export function DataTable<T extends Record<string, unknown>>({
     return () => observer.disconnect();
   }, [displayColumns, error, loading, noPermission, requiredPermission, tableMinWidth, visibleRows.length]);
 
-  useLayoutEffect(() => {
-    const tableWrap = tableWrapRef.current;
-    const horizontalScroll = tableHorizontalScrollRef.current;
-    if (tableWrap && horizontalScroll) horizontalScroll.scrollLeft = tableWrap.scrollLeft;
-  }, [hasTableHorizontalOverflow, tableHorizontalMetrics.scrollWidth]);
+
 
 
   useEffect(() => {
@@ -2393,22 +2388,12 @@ export function DataTable<T extends Record<string, unknown>>({
           </div>
         ) : (
           <>
-          {hasTableHorizontalOverflow ? (
-            <div
-              aria-label="横向滚动表格"
-              className="ds-table-horizontal-scroll ds-scrollarea"
-              data-floating-action-avoidance
-              onKeyDown={handleHorizontalScrollKeyDown}
-              onScroll={(event) => syncTableHorizontalScroll(event.currentTarget.scrollLeft)}
-              ref={tableHorizontalScrollRef}
-              role="region"
-              tabIndex={0}
-            >
-              <div aria-hidden className="ds-table-horizontal-scroll__content" style={{ width: `${tableHorizontalMetrics.scrollWidth}px` }} />
-            </div>
-          ) : null}
           <div
             className="ds-table-wrap ds-scrollarea"
+            aria-label={hasTableHorizontalOverflow ? '横向滚动表格' : undefined}
+            role={hasTableHorizontalOverflow ? 'region' : undefined}
+            tabIndex={hasTableHorizontalOverflow ? 0 : undefined}
+            onKeyDown={handleHorizontalScrollKeyDown}
             onDragEnterCapture={(event) => {
               event.preventDefault();
               reorderColumnAtGap(event.clientX, event.clientY);
@@ -2431,7 +2416,6 @@ export function DataTable<T extends Record<string, unknown>>({
                 reorderColumnAtGap(event.clientX, event.clientY);
               }
             }}
-            onScroll={(event) => syncTableHorizontalScroll(event.currentTarget.scrollLeft)}
             ref={tableWrapRef}
           >
             <table

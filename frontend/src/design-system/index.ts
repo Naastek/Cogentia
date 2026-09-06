@@ -1,4 +1,5 @@
 import './styles.css';
+export { ScrollbarsProvider } from './scrollbars/ScrollbarsProvider';
 
 export * from './components';
 export * from './layout';

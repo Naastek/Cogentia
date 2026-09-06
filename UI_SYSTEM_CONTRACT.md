@@ -64,9 +64,10 @@ The authenticated application uses a thin shell plus declarative route and navig
   close on scroll, account/access changes and Escape; focus returns to the originating link.
 - Sidebar resize hit area and visible line are separate: an 8px transparent drag target with a
   1px line on hover, focus and drag. Do not add glow or a thick rail. Keep keyboard resizing.
-- Sidebar scrollbar uses a transparent track and thin thumb (6px WebKit gutter / native thin).
-  Show during scrolling and hide after 300ms idle, keeping the layout stable; keyboard scrolling
-  has the same feedback. Do not inherit the wider persistent data-table scrollbar.
+- Sidebar shares the project-owned scrollbar controller with tables and all other scrollports.
+  Both axes hide by default, show on scrolling or rail interaction, and fade after 700ms idle.
+  The thumb is 4px visually, with a 16px transparent drag target and a minimum 32px thumb length.
+  Do not use native scrollbar UI, persistent tracks, or layout-changing gutters.
 
 Current public shape (simplified; source of truth is `frontend/src/app/routes.ts`):
 
@@ -287,12 +288,28 @@ Alignment is owned by the shared component:
   manual resizing and viewport changes; consecutive frozen columns must never overlap or leave gaps.
 - At 720px and below, PageHeader actions stack to equal-width rows. At 640px and below, an odd
   final DataTable action spans the full row instead of leaving an unbalanced half row.
-- Hover and keyboard focus on a chart mark identify its date/category, series and formatted value
-  in a linked readout and emphasize the matching legend item as well as the mark. Colour alone or
-  a mark-only tooltip is insufficient. Leaving the mark or changing filters clears stale emphasis.
-  Hidden series remain hidden and masked values must never be reconstructed for tooltips.
-- Chart plot areas and bars use restrained geometry: square stacked joins, with at most the compact
-  inner radius on exposed ends. Avoid pill-shaped segments and nested rounded chart backgrounds.
+- Hovering a chart mark identifies its date/category, series and formatted value in the existing
+  tooltip. Emphasize the matching tooltip row with a visible background and font weight; mute other
+  rows while preserving their values. Moving between stacked segments at the same date must update
+  the row immediately. Do not add a persistent current-data block, duplicate shop list or period
+  navigation above the plot: scope belongs to the existing filters. Leaving the mark or changing
+  filters clears stale emphasis. Hover emphasis must not rebuild chart options or reset zoom.
+  Hidden series remain hidden and masked
+  values must never be reconstructed for tooltips. Keyboard users can inspect date, series and value
+  through a focusable chart and a transient in-plot detail; arrow keys move date/series, Home/End
+  move to date endpoints and Escape/blur dismiss. Never restore a persistent duplicate data panel.
+- Chart categorical palettes use clear blue, cyan, teal and violet anchors with balanced secondary
+  colours; avoid muddy ochre/olive/brown combinations. Keep stable series-to-colour assignments and
+  pair colour with names and values. Light/dark palettes remain defined in Design System tokens.
+- Chart bars use solid fills with no outline in normal, emphasis or selection states. Distinguish
+  active series by colour emphasis and dimming other series, never by adding a contrasting stroke.
+  Stacked joins stay square; exposed ends use at most the compact inner radius.
+- Sales overview puts the executive summary and a compact KPI row above the shared filters, with
+  the trend immediately below the filters. Executive insights identify leaders, contribution and
+  actionable data issues; do not repeat monetary totals already shown by KPIs or the ranking.
+- Navigation containers only expand/collapse their children. Only a leaf page navigates; clicking
+  a group must not choose its first page. Use consistent indentation and subtle tree guide lines
+  to connect child pages to their group; guide lines do not replace labels or disclosure state.
 - Scope/filter surfaces use one continuous background with complete outer corners. Child fills must
   respect that silhouette; do not repair clipped corners by adding borders or decorative shadows.
 - Workbench queues use the shared WorkbenchTasks list: task title, decision-relevant reason, actual
@@ -309,9 +326,15 @@ Alignment is owned by the shared component:
   fit, defer values to the tooltip instead of dropping labels silently.
 - Dialog and drawer chrome must wrap long titles and actions without clipping or horizontal page
   overflow.
-- Every scrollable Design System surface must use the shared `ds-scrollarea` treatment. Do not
-  expose an unstyled browser-native scrollbar; new scroll containers must adopt the shared
-  scrollbar contract before they are used by a feature.
+- Every scrollable surface must use `ds-scrollarea`; `ScrollbarsProvider` in the application root
+  owns custom horizontal and vertical rails, including portals, the document and textareas.
+  Native scrollbar UI is hidden. Rails overlay the viewport without taking up layout space:
+  4px painted thumb, 16px hit band, minimum 32px draggable length, idle-hide after 700ms.
+  Scrolling, approaching the rail and keyboard focus reveal feedback; wheel, touch scrolling,
+  track clicks, pointer dragging and viewport keyboard navigation must remain available.
+  Render rails outside React-owned scroll content so listboxes and textareas retain valid semantics.
+  No feature CSS may define native scrollbar selectors, colors, widths or reserved gutters.
+  Form controls use public Design System components, never unstyled browser-native controls.
 - Persistent page copy is reserved for business definitions, current state, consequences,
   validation, permission limits, recovery guidance, and information required to complete the
   task. Do not permanently occupy page or panel space with instructions that merely restate
@@ -643,8 +666,8 @@ A change is not done unless all applicable items are true:
 - Copy-bearing semantic and disabled states meet 4.5:1 contrast in light and dark themes.
 - Buttons, tabs, headers, dialog actions and narrow-viewport action groups are visibly centered,
   balanced and free of page-level horizontal overflow.
-- Scrollable popovers, menus, calendars, tables and overlays use `ds-scrollarea`; no unstyled
-  browser-native scrollbar is visible.
+- Scrollable popovers, menus, calendars, tables and overlays use `ds-scrollarea`; both axes use
+  the project-owned auto-hiding rails. No browser-native scrollbar UI or permanent gutter is visible.
 - Sidebar current pages use one row-level highlight without a competing dot or luminous marker.
 - Temporal values are selected through `DatePicker`; no production caller uses a browser-native
   date/month/week/time/datetime-local picker or imports below the public `@ds` interface.

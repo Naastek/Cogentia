@@ -989,7 +989,7 @@ describe('warehouse outbound import stage 1 backend', () => {
     it('preserves historical package allocations while retiring manual allocation HTTP writes', async () => {
         const app = await appForTest();
         // This regression exercises an operations-only assistant, independent from the new full default role.
-        await app.locals.stagingDatabase.database.prepare("UPDATE roles SET permissions_json = (permissions_json::jsonb - 'reconciliation.amount.field.view')::text WHERE id = 'sales_assistant'").run();
+        await app.locals.stagingDatabase.database.prepare("UPDATE roles SET permissions_json = ((permissions_json::jsonb - 'reconciliation.amount.field.view') || '[\"reconciliation.settings.manage\"]'::jsonb)::text WHERE id = 'sales_assistant'").run();
         const admin = await adminToken(app);
         const salesAssistant = await activatedTokenFor(app, 'wangjiaojiao', 'Reconciliation123!');
         const db = app.locals.stagingDatabase.database;
@@ -1281,7 +1281,7 @@ describe('warehouse outbound import stage 1 backend', () => {
     it.each(['replace_month', 'replace_scope'] as const)('protects manually maintained records against %s even with legacy deletion consent', async (writeMode) => {
         const app = await appForTest();
         // This regression exercises an operations-only assistant, independent from the new full default role.
-        await app.locals.stagingDatabase.database.prepare("UPDATE roles SET permissions_json = (permissions_json::jsonb - 'reconciliation.amount.field.view')::text WHERE id = 'sales_assistant'").run();
+        await app.locals.stagingDatabase.database.prepare("UPDATE roles SET permissions_json = ((permissions_json::jsonb - 'reconciliation.amount.field.view') || '[\"reconciliation.settings.manage\"]'::jsonb)::text WHERE id = 'sales_assistant'").run();
         const token = await adminToken(app);
         const salesAssistantToken = await activatedTokenFor(app, 'wangjiaojiao', 'ReplaceRemark123!');
         const db = app.locals.stagingDatabase.database;
@@ -1688,6 +1688,7 @@ describe('warehouse outbound import stage 1 backend', () => {
     });
     it('returns authoritative read-only task history without source rows, signatures, or sensitive row fields', async () => {
         const app = await appForTest();
+        await app.locals.stagingDatabase.database.prepare("UPDATE roles SET permissions_json = (permissions_json::jsonb || '[\"salesData.view\"]'::jsonb)::text WHERE id = 'supervisor'").run();
         const admin = await adminToken(app);
         const viewer = await activatedTokenFor(app, 'liangpan', 'SalesHistory123!');
         const supplyChain = await activatedTokenFor(app, 'liuxiaoyang', 'SupplyHistory123!');
@@ -4672,7 +4673,7 @@ describe('warehouse outbound import stage 1 backend', () => {
     it('protects a reviewed legacy package instead of adopting its line or inserting a new peer', async () => {
         const app = await appForTest();
         // This regression exercises an operations-only assistant, independent from the new full default role.
-        await app.locals.stagingDatabase.database.prepare("UPDATE roles SET permissions_json = (permissions_json::jsonb - 'reconciliation.amount.field.view')::text WHERE id = 'sales_assistant'").run();
+        await app.locals.stagingDatabase.database.prepare("UPDATE roles SET permissions_json = ((permissions_json::jsonb - 'reconciliation.amount.field.view') || '[\"reconciliation.settings.manage\"]'::jsonb)::text WHERE id = 'sales_assistant'").run();
         const token = await adminToken(app);
         const salesAssistantToken = await activatedTokenFor(app, 'wangjiaojiao', 'LegacyAdoption123!');
         const db = app.locals.stagingDatabase.database;
@@ -4741,7 +4742,7 @@ describe('warehouse outbound import stage 1 backend', () => {
     it('does not adopt a legacy line from another shop with otherwise identical fallback fields', async () => {
         const app = await appForTest();
         // This regression exercises an operations-only assistant, independent from the new full default role.
-        await app.locals.stagingDatabase.database.prepare("UPDATE roles SET permissions_json = (permissions_json::jsonb - 'reconciliation.amount.field.view')::text WHERE id = 'sales_assistant'").run();
+        await app.locals.stagingDatabase.database.prepare("UPDATE roles SET permissions_json = ((permissions_json::jsonb - 'reconciliation.amount.field.view') || '[\"reconciliation.settings.manage\"]'::jsonb)::text WHERE id = 'sales_assistant'").run();
         const token = await adminToken(app);
         const salesAssistantToken = await activatedTokenFor(app, 'wangjiaojiao', 'CrossShopAdoption123!');
         const db = app.locals.stagingDatabase.database;
@@ -4779,7 +4780,7 @@ describe('warehouse outbound import stage 1 backend', () => {
     it('incrementally updates present three-field identities while preserving absent lines and their remarks', async () => {
         const app = await appForTest();
         // This regression exercises an operations-only assistant, independent from the new full default role.
-        await app.locals.stagingDatabase.database.prepare("UPDATE roles SET permissions_json = (permissions_json::jsonb - 'reconciliation.amount.field.view')::text WHERE id = 'sales_assistant'").run();
+        await app.locals.stagingDatabase.database.prepare("UPDATE roles SET permissions_json = ((permissions_json::jsonb - 'reconciliation.amount.field.view') || '[\"reconciliation.settings.manage\"]'::jsonb)::text WHERE id = 'sales_assistant'").run();
         const token = await adminToken(app);
         const salesAssistantToken = await activatedTokenFor(app, 'wangjiaojiao', 'IncrementalRemark123!');
         const db = app.locals.stagingDatabase.database;

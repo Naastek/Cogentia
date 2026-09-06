@@ -9,6 +9,14 @@ import {
 } from '../src/auth/accessProfile.js';
 
 describe('business access profile', () => {
+  it('separates API management from fields and revokes fields with their entry', () => {
+    expect(applyAccessProfile([], { integrations: 'manage' }).permissions).toEqual(['api.manage', 'api.view']);
+    const permissions = ['api.view', 'api.manage', 'api.salesAmount.field.view', 'api.inventoryValue.field.view'];
+    expect(applyAccessProfile(permissions, { integrations: 'none' }).permissions).toEqual([]);
+    expect(applyAccessProfile(permissions, { integrations: 'read' }).permissions).toEqual([
+      'api.inventoryValue.field.view', 'api.salesAmount.field.view', 'api.view'
+    ]);
+  });
   it('does not project reconciliation grants into volume, quote, or import pages', () => {
     const permissions = ['outbound.view', 'outbound.import', 'quote.view', 'quote.field.view',
       'reconciliation.view', 'reconciliation.amount.field.view', 'reconciliation.edit'];

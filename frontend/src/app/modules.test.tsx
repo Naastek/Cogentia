@@ -164,7 +164,7 @@ describe('Cogentia module registry', () => {
       expect.objectContaining({ path: '/integration/ai-analysis', title: 'AI 集成', centerId: 'integration', permission: 'api.view', type: 'settings', releaseStatus: 'released' })
     );
     expect(routeDefinitions.find((route) => route.id === 'integration-external-api')).toEqual(
-      expect.objectContaining({ path: '/integration/external-api', title: 'API 集成', centerId: 'integration', permission: 'api.view', type: 'settings', releaseStatus: 'released' })
+      expect.objectContaining({ path: '/integration/external-api', title: 'MCP / API 集成', centerId: 'integration', permission: 'api.view', type: 'settings', releaseStatus: 'released' })
     );
     expect(routeDefinitions.find((route) => route.id === 'integration-import-templates')).toEqual(
       expect.objectContaining({ path: '/integration/import-templates', centerId: 'integration', permission: 'api.view', type: 'settings', releaseStatus: 'preview' })
@@ -313,7 +313,7 @@ describe('AppShell layout contract', () => {
       </AppShell>
     );
 
-    expect(screen.getByRole('link', { name: '销售运营中心' })).toHaveAttribute('href', '/sales/volume');
+    expect(screen.getByRole('button', { name: '销售运营中心' })).toHaveAttribute('aria-expanded', 'true');
     expect(screen.queryByRole('link', { name: '数据导入' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '负责人规则' })).not.toBeInTheDocument();
   });
@@ -365,7 +365,7 @@ describe('AppShell layout contract', () => {
   it('opens a labelled mobile navigation drawer and closes it after navigation', async () => {
     const onNavigate = vi.fn();
     render(
-      <AppShell activeCenter="workbench" activePage="workbench" navModel={appNavCenters} onNavigate={onNavigate} permissions={['dashboard.view']}>
+      <AppShell activeCenter="product" activePage="products" navModel={appNavCenters} onNavigate={onNavigate} permissions={['dashboard.view', 'profit.view']}>
         <div>content</div>
       </AppShell>
     );
@@ -375,7 +375,11 @@ describe('AppShell layout contract', () => {
     expect(drawer).toHaveAttribute('data-side', 'left');
     expect(within(drawer).getByRole('complementary')).toHaveAttribute('data-variant', 'mobile');
 
-    fireEvent.click(within(drawer).getByRole('link', { name: '经营工作台' }));
+    fireEvent.click(within(drawer).getByRole('button', { name: '经营工作台' }));
+    expect(onNavigate).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: '主导航' })).toBeInTheDocument();
+
+    fireEvent.click(within(drawer).getByRole('link', { name: '公司总览' }));
     expect(onNavigate).toHaveBeenCalledWith('/workbench');
     expect(screen.getByRole('dialog', { name: '主导航' })).toHaveAttribute('data-state', 'closing');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '主导航' })).not.toBeInTheDocument());

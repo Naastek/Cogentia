@@ -120,6 +120,10 @@ describe('sales settlement settings', () => {
             .prepare('UPDATE roles SET permissions_json = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
             .run(JSON.stringify(permissions), JSON.stringify({ ...role, permissions }), roleId);
     }
+    async function dealerPriceManagerToken(app: TestApp) {
+        await setRolePermissions(app, 'sales_assistant', ['salesData.view', 'salesUnit.view', 'dealerPrice.manage']);
+        return await tokenFor(app, 'wangjiaojiao', 'Demo123!', 'SalesSettlement123!');
+    }
     it('preserves legacy channel shops as unclassified while legacy self-operated shops remain self-operated', async () => {
         const app = await appForTest();
         await insertShop(app, { id: 'SHOP-LEGACY-CHANNEL', category: '渠道' });
@@ -140,7 +144,7 @@ describe('sales settlement settings', () => {
     it('allows only dealer price managers to explicitly confirm a shop settlement type', async () => {
         const app = await appForTest();
         await insertShop(app, { id: 'SHOP-SETTLEMENT', category: '渠道' });
-        const salesAssistant = await salesAssistantToken(app);
+        const salesAssistant = await dealerPriceManagerToken(app);
         const supplyChain = await tokenFor(app, 'liuxiaoyang', 'Demo123!', 'SupplySettlement123!');
         await request(app)
             .patch('/api/platform-shops/SHOP-SETTLEMENT/settlement-type')
@@ -282,7 +286,7 @@ describe('sales settlement settings', () => {
     it('rejects invalid shop types and keeps the existing type unchanged', async () => {
         const app = await appForTest();
         await insertShop(app, { id: 'SHOP-INVALID-TYPE', category: '自营' });
-        const token = await salesAssistantToken(app);
+        const token = await dealerPriceManagerToken(app);
         const response = await request(app)
             .patch('/api/platform-shops/SHOP-INVALID-TYPE/settlement-type')
             .set('Authorization', `Bearer ${token}`)
@@ -295,7 +299,7 @@ describe('sales settlement settings', () => {
     it('preserves an explicitly confirmed type when an unrelated shop profile field changes', async () => {
         const app = await appForTest();
         await insertShop(app, { id: 'SHOP-TYPE-SNAPSHOT', category: '渠道' });
-        const salesAssistant = await salesAssistantToken(app);
+        const salesAssistant = await dealerPriceManagerToken(app);
         const admin = await tokenFor(app, 'junyu', 'Admin123321');
         await request(app)
             .patch('/api/platform-shops/SHOP-TYPE-SNAPSHOT/settlement-type')
@@ -352,7 +356,7 @@ describe('sales settlement settings', () => {
     it('rejects a warehouse amount field outside the template allowlist', async () => {
         const app = await appForTest();
         await insertWarehouses(app);
-        const token = await salesAssistantToken(app);
+        const token = await dealerPriceManagerToken(app);
         const response = await request(app)
             .post('/api/warehouse-sales-rules')
             .set('Authorization', `Bearer ${token}`)
@@ -408,7 +412,7 @@ describe('sales settlement settings', () => {
     it('rejects invalid effective dates instead of normalizing them silently', async () => {
         const app = await appForTest();
         await insertWarehouses(app);
-        const token = await salesAssistantToken(app);
+        const token = await dealerPriceManagerToken(app);
         const response = await request(app)
             .post('/api/warehouse-sales-rules')
             .set('Authorization', `Bearer ${token}`)
@@ -428,7 +432,7 @@ describe('sales settlement settings', () => {
         vi.setSystemTime(new Date('2026-07-10T16:30:00.000Z'));
         const app = await appForTest();
         await insertWarehouses(app);
-        const token = await salesAssistantToken(app);
+        const token = await dealerPriceManagerToken(app);
         const response = await request(app)
             .post('/api/warehouse-sales-rules')
             .set('Authorization', `Bearer ${token}`)
@@ -461,7 +465,7 @@ describe('sales settlement settings', () => {
     it('creates versioned allowlisted warehouse rules and keeps earlier versions immutable', async () => {
         const app = await appForTest();
         await insertWarehouses(app);
-        const token = await salesAssistantToken(app);
+        const token = await dealerPriceManagerToken(app);
         const runjia = await request(app)
             .post('/api/warehouse-sales-rules')
             .set('Authorization', `Bearer ${token}`)
@@ -522,7 +526,7 @@ describe('sales settlement settings', () => {
     it('rejects the removed per-line amount policy and defaults omitted policy input to package', async () => {
         const app = await appForTest();
         await insertWarehouses(app);
-        const token = await salesAssistantToken(app);
+        const token = await dealerPriceManagerToken(app);
         const rejected = await request(app)
             .post('/api/warehouse-sales-rules')
             .set('Authorization', `Bearer ${token}`)
@@ -552,7 +556,7 @@ describe('sales settlement settings', () => {
             .expect(403);
         const disabled = await appForTest({ futureWriteApisEnabled: false });
         await insertWarehouses(disabled);
-        const salesAssistant = await salesAssistantToken(disabled);
+        const salesAssistant = await dealerPriceManagerToken(disabled);
         const response = await request(disabled)
             .post('/api/warehouse-sales-rules')
             .set('Authorization', `Bearer ${salesAssistant}`)

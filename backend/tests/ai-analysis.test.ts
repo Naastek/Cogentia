@@ -48,11 +48,13 @@ describe('AI business analysis API', () => {
     expect(JSON.stringify(analysis.body)).not.toContain('private-model');
   });
 
-  it('sends only aggregate context to the configured provider and returns validated analysis', async () => {
+  it.each(['analysis-model', 'gpt-6-astra'])('sends only aggregate context to %s and returns validated analysis', async (model) => {
     const aiFetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
       const headers = new Headers(init?.headers);
       expect(headers.get('authorization')).toBe('Bearer secret-ai-key');
       const requestBody = JSON.parse(String(init?.body)) as { messages: Array<{ role: string; content: string }> };
+      expect(_url).toBe('https://ai.example.test/v1/chat/completions');
+      expect(requestBody).toEqual({ model, messages: expect.any(Array), response_format: { type: 'json_object' } });
       expect(requestBody.messages.some((message) => message.content.includes('当前聚合数据'))).toBe(true);
       expect(JSON.stringify(requestBody)).not.toContain('secret-ai-key');
       return new Response(JSON.stringify({
@@ -64,7 +66,7 @@ describe('AI business analysis API', () => {
       }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     });
     const { app, token } = await setup({
-      aiAnalysisConfig: { apiKey: 'secret-ai-key', baseUrl: 'https://ai.example.test/v1', model: 'analysis-model', timeoutMs: 1_000 },
+      aiAnalysisConfig: { apiKey: 'secret-ai-key', baseUrl: 'https://ai.example.test/v1', model, timeoutMs: 1_000 },
       aiFetch: aiFetch as typeof fetch
     });
     const response = await request(app).post('/api/ai/analyze').set('Authorization', `Bearer ${token}`).send({
@@ -72,7 +74,7 @@ describe('AI business analysis API', () => {
     }).expect(200);
     expect(response.body.data).toMatchObject({
       summary: '当前周期暂无出库数据，建议先确认数据是否已导入。',
-      model: 'analysis-model',
+      model,
       period: { dateFrom: '2026-08-01', dateTo: '2026-08-12' }
     });
     expect(JSON.stringify(response.body)).not.toContain('secret-ai-key');

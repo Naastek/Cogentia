@@ -5,7 +5,7 @@ import { configureApiClient } from '../api/client';
 import { routeDefinitions } from '../app/routes';
 import { getNotifications, resetNotificationsForTests } from '../design-system';
 import { PlatformBrandPage, RoleManagementPage, UserListPage } from '../features/core/CorePages';
-import { setRuntimeUser } from '../lib/permission';
+import { getRuntimeUser, setRuntimeUser } from '../lib/permission';
 
 const originalFetch = globalThis.fetch;
 const originalClipboard = navigator.clipboard;
@@ -763,6 +763,76 @@ describe('admin interaction shell', () => {
     expect(within(screen.getByRole('dialog', { name: '用户详情' })).queryByRole('button', { name: '编辑用户' })).not.toBeInTheDocument();
   });
 
+  it('keeps self-service password, status, and deletion actions unavailable to the current administrator', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'system-users');
+    if (!route) throw new Error('system-users route is missing');
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/users')) {
+        return jsonResponse({ data: [{ id: 'U-ADMIN-01', name: '王钧宇', loginAccount: 'admin', role: '系统管理员', roleId: 'system_admin', passwordSet: true, passwordResetRequired: false, status: '启用' }] });
+      }
+      if (url.endsWith('/roles')) {
+        return jsonResponse({ data: [{ id: 'system_admin', role: '系统管理员', label: '系统管理员', code: 'ADMIN', permissions: ['system.view', 'user.manage'], status: '启用' }] });
+      }
+      if (url.endsWith('/permissions')) return jsonResponse({ data: [] });
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(<UserListPage route={route} />);
+
+    fireEvent.click(await screen.findByRole('row', { name: /王钧宇.*admin.*系统管理员/ }));
+    const menu = screen.getByRole('menu', { name: '王钧宇 操作选单' });
+    expect(within(menu).getByRole('menuitem', { name: '设置初始密码' })).toBeDisabled();
+    expect(within(menu).getByRole('menuitem', { name: '停用用户' })).toBeDisabled();
+    expect(within(menu).getByRole('menuitem', { name: '删除用户' })).toBeDisabled();
+    expect(within(menu).getByRole('menuitem', { name: '设置初始密码' })).toHaveAttribute('title', '个人密码请在我的账号修改');
+  });
+
+  it('refreshes the runtime identity after the current user changes their name or login account', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'system-users');
+    if (!route) throw new Error('system-users route is missing');
+    const requests: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
+    const identityUpdates: Array<{ name: string; loginAccount: string }> = [];
+    const onIdentityUpdate = (event: Event) => {
+      const user = (event as CustomEvent<{ name: string; loginAccount: string }>).detail;
+      identityUpdates.push({ name: user.name, loginAccount: user.loginAccount });
+    };
+    window.addEventListener('rbos:auth-user-updated', onIdentityUpdate);
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : undefined;
+      requests.push({ method, url, body });
+      if (url.endsWith('/users/U-ADMIN-01') && method === 'PATCH') {
+        return jsonResponse({ data: { id: 'U-ADMIN-01', name: body?.name, loginAccount: body?.loginAccount, role: '系统管理员', roleId: 'system_admin', passwordSet: true, passwordResetRequired: false, status: '启用' } });
+      }
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({ data: { id: 'U-ADMIN-01', name: '王钧宇（已更新）', loginAccount: 'admin-renamed', roleId: 'system_admin', roleLabel: '系统管理员', permissions: ['system.view', 'user.manage'], passwordSet: true, passwordResetRequired: false } });
+      }
+      if (url.endsWith('/users')) return jsonResponse({ data: [{ id: 'U-ADMIN-01', name: '王钧宇', loginAccount: 'admin', role: '系统管理员', roleId: 'system_admin', passwordSet: true, passwordResetRequired: false, status: '启用' }] });
+      if (url.endsWith('/roles')) return jsonResponse({ data: [{ id: 'system_admin', role: '系统管理员', label: '系统管理员', code: 'ADMIN', permissions: ['system.view', 'user.manage'], status: '启用' }] });
+      if (url.endsWith('/permissions')) return jsonResponse({ data: [] });
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    try {
+      render(<UserListPage route={route} />);
+      fireEvent.click(await screen.findByRole('row', { name: /王钧宇.*admin.*系统管理员/ }));
+      fireEvent.click(screen.getByRole('menuitem', { name: '编辑用户' }));
+      const dialog = screen.getByRole('dialog', { name: '编辑用户' });
+      fireEvent.change(within(dialog).getByLabelText('姓名'), { target: { value: '王钧宇（已更新）' } });
+      fireEvent.change(within(dialog).getByLabelText('登录账号'), { target: { value: 'admin-renamed' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: '保存用户' }));
+
+      await waitFor(() => expect(requests.some((request) => request.method === 'PATCH' && request.url.endsWith('/users/U-ADMIN-01'))).toBe(true));
+      await waitFor(() => expect(requests.some((request) => request.url.endsWith('/auth/me'))).toBe(true));
+      expect(getRuntimeUser()).toMatchObject({ id: 'U-ADMIN-01', name: '王钧宇（已更新）', label: '系统管理员' });
+      expect(identityUpdates).toEqual([{ name: '王钧宇（已更新）', loginAccount: 'admin-renamed' }]);
+    } finally {
+      window.removeEventListener('rbos:auth-user-updated', onIdentityUpdate);
+    }
+  });
+
   it('shows retryable role loading errors instead of an empty role state', async () => {
     const route = routeDefinitions.find((item) => item.id === 'system-roles');
     if (!route) {
@@ -865,6 +935,14 @@ describe('admin interaction shell', () => {
       }
       if (url.endsWith('/users')) {
         return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/roles/ops_manager/access-profile')) {
+        return jsonResponse({
+          data: {
+            role: { id: 'ops_manager', role: '运营主管', label: '运营主管', code: 'OPS', permissions: ['system.view', 'role.manage', 'cost.edit'], visiblePages: null, sensitiveProfit: false, status: '启用' },
+            profile: {}
+          }
+        });
       }
       if (url.endsWith('/roles')) {
         return jsonResponse({
@@ -1056,7 +1134,7 @@ describe('admin interaction shell', () => {
 
     const tinaRow = await screen.findByRole('row', { name: /田娜.*tina.*财务/ });
     const userListSection = screen
-      .getAllByRole('heading', { name: '用户列表' })
+      .getAllByRole('heading', { name: '用户管理' })
       .find((heading) => heading.tagName === 'H2')
       ?.closest('section');
     if (!userListSection) {
@@ -1399,7 +1477,7 @@ describe('admin interaction shell', () => {
 
     render(<UserListPage route={usersRoute} />);
 
-    expect(await screen.findByRole('heading', { level: 2, name: '用户列表' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 2, name: '用户管理' })).toBeInTheDocument();
     expect(await screen.findByRole('row', { name: /田娜.*tina.*财务/ })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 2, name: '角色列表' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '新增角色' })).not.toBeInTheDocument();
@@ -1441,6 +1519,14 @@ describe('admin interaction shell', () => {
           ]
         });
       }
+      if (url.endsWith('/roles/ops_manager/access-profile')) {
+        return jsonResponse({
+          data: {
+            role: { id: 'ops_manager', role: '运营主管', label: '运营主管', code: 'OPS', permissions: ['system.view', 'profit.field.view'], sensitiveProfit: true, status: '启用' },
+            profile: {}
+          }
+        });
+      }
       if (url.endsWith('/permissions')) {
         return jsonResponse({
           data: [
@@ -1459,6 +1545,7 @@ describe('admin interaction shell', () => {
           }
         });
       }
+      if (url.endsWith('/role-templates')) return jsonResponse({ data: [] });
       return jsonResponse({ data: [] });
     }) as typeof fetch;
 
@@ -1466,12 +1553,12 @@ describe('admin interaction shell', () => {
 
     expect(await screen.findByRole('heading', { level: 2, name: '角色管理' })).toBeInTheDocument();
     expect(await within(screen.getByRole('navigation', { name: '选择角色' })).findByRole('button', { name: '运营主管' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { level: 2, name: '用户列表' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2, name: '用户管理' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '新增角色' })).toBeDisabled();
     expect(screen.queryByRole('dialog', { name: '业务权限矩阵' })).not.toBeInTheDocument();
     await waitFor(() => expect(requests.some((url) => url.endsWith('/roles'))).toBe(true));
-    await waitFor(() => expect(requests.some((url) => url.endsWith('/access-capabilities'))).toBe(true));
-    expect(requests.some((url) => url.endsWith('/permissions'))).toBe(false);
+    await waitFor(() => expect(requests.some((url) => url.endsWith('/permissions'))).toBe(true));
+    await waitFor(() => expect(requests.some((url) => url.endsWith('/role-templates'))).toBe(true));
   });
 
   it('uses role ids for duplicate-name user counts, details, and rename updates', async () => {
@@ -1505,6 +1592,10 @@ describe('admin interaction shell', () => {
         const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
         roles[0] = { ...roles[0], ...body, role: String(body.role), label: String(body.label) };
         return jsonResponse({ data: roles[0] });
+      }
+      const accessRoleId = url.match(/\/roles\/(duplicate_role_[ab])\/access-profile$/)?.[1];
+      if (accessRoleId) {
+        return jsonResponse({ data: { role: roles.find((role) => role.id === accessRoleId), profile: {} } });
       }
       if (url.endsWith('/roles')) {
         return jsonResponse({ data: roles });
@@ -1645,15 +1736,13 @@ describe('admin interaction shell', () => {
     actionMenu = await screen.findByRole('menu', { name: '运营主管 操作选单' });
     fireEvent.click(within(actionMenu).getByRole('menuitem', { name: '权限配置' }));
     expect(screen.queryByRole('dialog', { name: '业务权限矩阵' })).not.toBeInTheDocument();
-    fireEvent.click(await screen.findByRole('tab', { name: '产品中心' }));
-    fireEvent.click(screen.getByRole('button', { name: /产品测算成本/ }));
-    expect(screen.getByRole('switch', { name: '查看内容' })).toHaveAttribute('aria-checked', 'false');
-    fireEvent.click(screen.getByRole('tab', { name: '系统管理' }));
-    fireEvent.click(screen.getByRole('button', { name: /用户管理/ }));
-    expect(screen.getByRole('switch', { name: '页面访问' })).toHaveAttribute('aria-checked', 'true');
+    expect(await screen.findByRole('tab', { name: /业务权限/ })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /系统信息查看/ })).toBeChecked();
+    fireEvent.click(screen.getByRole('tab', { name: /敏感字段/ }));
+    expect(screen.getByRole('checkbox', { name: /利润敏感字段查看/ })).toBeInTheDocument();
   });
 
-  it('saves the editable business access matrix as one normalized profile', async () => {
+  it('saves editable atomic permissions in one role patch', async () => {
     window.history.pushState({}, '', '/system/roles');
     setApiAuthToken('role-manager-token');
     const patches: Array<Record<string, unknown>> = [];
@@ -1678,24 +1767,11 @@ describe('admin interaction shell', () => {
       if (url.endsWith('/users')) {
         return jsonResponse({ data: [] });
       }
-      if (url.endsWith('/roles/admin_backup/access-profile') && method === 'PATCH') {
-        const payload = JSON.parse(String(init?.body ?? '{}')) as { profile?: Record<string, unknown> };
-        patches.push(payload.profile ?? {});
-        rolePermissions = ['system.view', 'role.manage', 'product.view', 'cost.field.view', 'cost.edit'];
-        return jsonResponse({
-          data: {
-            role: {
-              id: 'admin_backup',
-              role: '备用管理员',
-              label: '备用管理员',
-              code: 'ADMIN2',
-              permissions: rolePermissions,
-              sensitiveProfit: false,
-              status: '启用'
-            },
-            profile: payload.profile
-          }
-        });
+      if (url.endsWith('/roles/admin_backup') && method === 'PATCH') {
+        const payload = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        patches.push(payload);
+        rolePermissions = payload.permissions as string[];
+        return jsonResponse({ data: { id: 'admin_backup', role: '备用管理员', label: '备用管理员', code: 'ADMIN2', permissions: rolePermissions, visiblePages: payload.visiblePages ?? null, sensitiveProfit: false, status: '启用' } });
       }
       if (url.endsWith('/roles/admin_backup/access-profile')) {
         return jsonResponse({
@@ -1748,19 +1824,14 @@ describe('admin interaction shell', () => {
 
     const roleChoice = await within(await screen.findByRole('navigation', { name: '选择角色' })).findByRole('button', { name: '备用管理员' });
     fireEvent.click(roleChoice);
-    fireEvent.click(await screen.findByRole('tab', { name: '产品中心' }));
-    fireEvent.click(screen.getByRole('button', { name: /产品测算成本/ }));
-    const costManage = screen.getByRole('switch', { name: '允许管理' });
-    expect(costManage).toHaveAttribute('aria-checked', 'false');
-    fireEvent.click(costManage);
-    expect(costManage).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(await screen.findByRole('checkbox', { name: /成本版本编辑/ }));
     fireEvent.click(screen.getByRole('button', { name: '保存权限' }));
 
     await waitFor(() => expect(patches).toHaveLength(1));
-    expect(patches[0]).toMatchObject({ productBase: 'read', productCost: 'manage', systemRoles: 'manage' });
+    expect(patches[0]).toEqual({ permissions: ['system.view', 'role.manage', 'product.view', 'cost.edit'], visiblePages: null });
   });
 
-  it('shows delegated role managers the same business-level vocabulary', async () => {
+  it('keeps delegated role grants within the runtime permission ceiling', async () => {
     const route = routeDefinitions.find((item) => item.id === 'system-roles');
     if (!route) {
       throw new Error('system-roles route is missing');
@@ -1809,10 +1880,8 @@ describe('admin interaction shell', () => {
     render(<RoleManagementPage route={route} />);
 
     fireEvent.click(await within(screen.getByRole('navigation', { name: '选择角色' })).findByRole('button', { name: '目录查看员' }));
-    fireEvent.click(await screen.findByRole('tab', { name: '产品中心' }));
-    fireEvent.click(screen.getByRole('button', { name: /产品基本资料/ }));
-    expect(screen.getByRole('switch', { name: '页面访问' })).toBeEnabled();
-    expect(screen.getByRole('switch', { name: '允许管理' })).toBeEnabled();
+    expect(await screen.findByRole('checkbox', { name: /产品查看/ })).toBeEnabled();
+    expect(screen.getByRole('checkbox', { name: /用户管理/ })).toBeDisabled();
     expect(screen.queryByRole('dialog', { name: '业务权限矩阵' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '保存权限' })).toBeDisabled();
   });
@@ -1847,6 +1916,14 @@ describe('admin interaction shell', () => {
         rolePatchCalls += 1;
         return jsonResponse({
           data: { id: 'system_admin', role: '系统管理员', label: '系统管理员', code: 'ADMIN', permissions: ['system.view', 'role.manage'], sensitiveProfit: false, status: '启用' }
+        });
+      }
+      if (url.endsWith('/roles/system_admin/access-profile')) {
+        return jsonResponse({
+          data: {
+            role: { id: 'system_admin', role: '系统管理员', label: '系统管理员', code: 'ADMIN', permissions: ['system.view', 'role.manage'], sensitiveProfit: false, status: '启用' },
+            profile: {}
+          }
         });
       }
       if (url.endsWith('/roles')) {

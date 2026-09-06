@@ -607,6 +607,10 @@ describe('platform integration connectors', () => {
 
   it('allows managers to record manual steps but reserves credential writes for credential administrators', async () => {
     const app = await appForTest();
+    // Integration setup manager fixture excludes integration.credentials.manage.
+    await app.locals.stagingDatabase.database.prepare(
+      "UPDATE roles SET permissions_json = (permissions_json::jsonb || '[\"integration.view\",\"integration.manage\"]'::jsonb)::text WHERE id = 'ecommerce_manager'"
+    ).run();
     const admin = await adminToken(app);
     const created = await request(app)
       .post('/api/integration/connectors')

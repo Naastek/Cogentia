@@ -3450,6 +3450,10 @@ describe('backend API foundation', () => {
             .run('INFLUENCER-SENSITIVE-01', 'rate', '启用', JSON.stringify({ id: 'INFLUENCER-SENSITIVE-01', influencer: '测试达人', platform: '抖音', rate: 0.18, status: '启用' }));
         const supplyChainToken = await activatedTokenFor(app, 'liuxiaoyang', 'SupplyChain123!');
         const salesToken = await activatedTokenFor(app, 'chenbinghong', 'SalesUser123!');
+        // Field redaction fixture: grant page access explicitly without profit.field.view.
+        await app.locals.stagingDatabase.database.prepare(
+            "UPDATE roles SET permissions_json = (permissions_json::jsonb || '[\"profit.view\"]'::jsonb)::text WHERE id = 'ecommerce_manager'"
+        ).run();
         const ecommerceToken = await activatedTokenFor(app, 'chenjunquan', 'Ecommerce123!');
         const salesAssistantToken = await activatedTokenFor(app, 'wangjiaojiao', 'Assistant123!');
         const supplyProduct = await request(app).get(`/api/products/${fixture.productId}`).set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
@@ -3496,6 +3500,10 @@ describe('backend API foundation', () => {
     it('recursively redacts profit values through nested arrays while preserving authorized values', async () => {
         const app = await appForTest();
         const admin = await adminToken(app);
+        // Field redaction fixture: grant page access explicitly without profit.field.view.
+        await app.locals.stagingDatabase.database.prepare(
+            "UPDATE roles SET permissions_json = (permissions_json::jsonb || '[\"profit.view\"]'::jsonb)::text WHERE id = 'ecommerce_manager'"
+        ).run();
         const ecommerceToken = await activatedTokenFor(app, 'chenjunquan', 'EcommerceStringRedaction123!');
         const expense = {
             id: 'EXP-STRING-REDACTION',
@@ -4279,7 +4287,7 @@ describe('backend API foundation', () => {
         const me = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${user.token}`).expect(200);
         expect(me.body.data.permissions).toEqual(['product.view', 'product.field.view']);
     });
-    it('never suppresses role.manage even when visiblePages is empty', async () => {
+    it('suppresses role.manage when its page scope is empty', async () => {
         const app = await appForTest();
         const admin = await adminToken(app);
         const targetRole = await request(app)
@@ -4299,7 +4307,7 @@ describe('backend API foundation', () => {
             .set('Authorization', `Bearer ${manager.token}`)
             .send({ role: '被编辑角色已更新', code: 'VPTGT', permissions: ['dashboard.view'], status: '启用' })
             .expect(403);
-        expect(blocked.body.error.code).toBe('ROLE_PERMISSION_ESCALATION');
+        expect(blocked.body.error.code).toBe('FORBIDDEN');
         const emptyTarget = await request(app)
             .post('/api/roles')
             .set('Authorization', `Bearer ${admin}`)
@@ -4309,8 +4317,8 @@ describe('backend API foundation', () => {
             .patch(`/api/roles/${emptyTarget.body.data.id}`)
             .set('Authorization', `Bearer ${manager.token}`)
             .send({ role: '无页面权限角色已更新', code: 'EMPTY', permissions: [], status: '启用' })
-            .expect(200);
-        expect(updated.body.data.role).toBe('无页面权限角色已更新');
+            .expect(403);
+        expect(updated.body.error.code).toBe('FORBIDDEN');
     });
     it('does not let a visible audit page assignment bypass the system administrator role gate', async () => {
         const app = await appForTest('rbos-api-');
@@ -4581,6 +4589,10 @@ describe('backend API foundation', () => {
         expect(salesUnitRow).toBeTruthy();
         expect(salesUnitRow.netSales).toBe(120);
         expect(salesUnitRow.quantity).toBe(1);
+        // Field redaction fixture: grant page access explicitly without profit.field.view.
+        await app.locals.stagingDatabase.database.prepare(
+            "UPDATE roles SET permissions_json = (permissions_json::jsonb || '[\"profit.view\"]'::jsonb)::text WHERE id = 'ecommerce_manager'"
+        ).run();
         const ecommerceToken = await activatedTokenFor(app, 'chenjunquan', 'EcommerceProfit123!');
         const financeToken = await activatedTokenFor(app, 'tina', 'FinanceProfit123!');
         const redactedSummary = await request(app).get('/api/profit-dashboard/summary').set('Authorization', `Bearer ${ecommerceToken}`).expect(200);

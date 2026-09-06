@@ -78,13 +78,14 @@ for (const theme of ['light', 'dark']) {
     for (const placement of ['before', 'after']) {
       await selectedName.evaluate((element, value) => { element.setAttribute('data-column-drop-indicator', value); }, placement);
       const shadow = await selectedName.evaluate(element => getComputedStyle(element).boxShadow);
-      expect(shadow).toContain(`${placement === 'before' ? '' : '-'}3px 0px 0px`);
+      expect(shadow).toContain(`${placement === 'before' ? '' : '-'}1px 0px 0px`);
     }
     await selectedName.evaluate(element => {
       element.removeAttribute('data-column-drop-indicator');
       element.setAttribute('data-column-dragging', 'true');
     });
-    expect(await selectedName.evaluate(element => getComputedStyle(element).boxShadow)).toContain('2px 0px 0px');
+    expect(await selectedName.evaluate(element => getComputedStyle(element).getPropertyValue('--table-cell-drag-shadow').trim())).toBe('0 0 transparent');
+    await expect(selectedName).toHaveCSS('opacity', '1');
     await selectedName.evaluate(element => element.removeAttribute('data-column-dragging'));
     await page.locator('.ds-table-wrap').evaluate(element => { element.scrollLeft = 280; });
     await expectContinuousSelection(page);

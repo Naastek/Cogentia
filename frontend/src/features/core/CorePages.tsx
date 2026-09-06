@@ -33,18 +33,22 @@ import { Textarea,
   SectionNav,
   acknowledgement,
   notification,
+  resolveAccessDecision,
   StatusBadge,
   Tabs,
   writePermissionDisabledReason
 } from '@ds';
 import { WorkbenchTasks } from '../../business-components/WorkbenchTasks/Component';
-import { PermissionMatrix, RegionMap, useProvideAiInsightsContext, type AccessProfile } from '@bc';
+import { RegionMap, useProvideAiInsightsContext } from '@bc';
 import type { ChartTheme, Column, SortState } from '@ds';
+import { RolePermissionsEditor, type RolePermissionDraft } from './RolePermissionsEditor';
+import { RoleAccessSummary } from './RoleAccessSummary';
+import type { PermissionDto } from '../../api/types';
 import { getRuntimeUser, hasAnyPermission, setRuntimeUser, usePermission, type RuntimeUser } from '@lib/permission';
 import { useMonthCloseLock } from '@lib/month-close';
 import { useUnsavedChangesWarning } from '../../lib/navigation/useUnsavedChangesWarning';
 import { useNavigationGuard, type PendingNavigation } from '../../lib/navigation/useNavigationGuard';
-import { appNavCenters, routeDefinitions, type RouteDefinition } from '../../app/routes';
+import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
 import { createPerformanceAttribution, getMonthClosePreflight, lockMonthClose, type MonthClosePreflight } from '../../api/services/trialWorkflows';
 import {
@@ -56,13 +60,12 @@ import {
   normalizeRoleCode,
   listAccountRoles,
   listAccountUsers,
-  listAccessCapabilities,
+  listPermissions,
+  listRoleTemplates,
   getRoleAccessProfile,
   updateAccountRole,
-  updateRoleAccessProfile,
   updateAccountUser,
-  type AccessCapabilityDto,
-  type AccessLevel,
+  type RoleTemplateDto,
   type AccountUserDto,
   type AccountRoleDto,
   type OwnerOption
@@ -461,6 +464,7 @@ function accountRolesToRows(roles: AccountRoleDto[]): CoreRow[] {
     code: normalizeRoleCode(role.code, defaultRoleCode(role.role, role.id)),
     name: role.name ?? role.role,
     permissions: (role.permissions ?? []).join(','),
+    effectivePermissions: role.effectivePermissions ?? null,
     visiblePages: role.visiblePages ?? null,
     users: 0,
     sensitiveProfit: role.sensitiveProfit,
@@ -3465,6 +3469,22 @@ export function MyAccountPage({
   );
 }
 
+async function refreshRuntimeSessionUser() {
+    const response = await getAuthenticatedUser();
+    setRuntimeUser({
+      id: response.data.id,
+      roleId: response.data.roleId,
+      name: response.data.name,
+      label: response.data.roleLabel,
+      permissions: response.data.permissions,
+      visiblePages: response.data.visiblePages ?? null,
+      canSwitchAccount: response.data.canSwitchAccount,
+      impersonation: response.data.impersonation,
+      source: 'real'
+    });
+    window.dispatchEvent(new CustomEvent<CurrentUserDto>('rbos:auth-user-updated', { detail: response.data }));
+}
+
 export function UserListPage({ route }: { route: RouteDefinition }) {
   const canManageUsers = usePermission('user.manage');
   const [message, setMessage] = useState<string | null>(null);
@@ -3472,6 +3492,8 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
   const [userSort, setUserSort] = useState<SortState>({ field: 'name', direction: 'asc' });
   const [usersState, setUsersState] = useState<CoreRow[]>([]);
   const [rolesState, setRolesState] = useState<CoreRow[]>([]);
+  const [userPermissionCatalog, setUserPermissionCatalog] = useState<PermissionDto[]>([]);
+  const [userSaving, setUserSaving] = useState(false);
   const [usersLoading, setUsersLoading] = useState(true);
   const [usersError, setUsersError] = useState<LoadErrorState>(null);
   const [createUserDrawerOpen, setCreateUserDrawerOpen] = useState(false);
@@ -3491,18 +3513,25 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
   );
   const filteredUsers = sortedRows(
     usersState.filter((row) => {
-      const keyword = String(filters.keyword ?? '').trim();
-      const role = String(filters.role ?? '');
+      const keyword = String(filters.keyword ?? '').trim().toLocaleLowerCase();
+      const roleId = String(filters.role ?? '');
       const status = String(filters.status ?? '');
       return (
-        (!keyword || String(row.name).includes(keyword) || String(row.loginAccount).includes(keyword)) &&
-        (!role || row.role === role) &&
+        (!keyword || String(row.name).toLocaleLowerCase().includes(keyword) || String(row.loginAccount).toLocaleLowerCase().includes(keyword)) &&
+        (!roleId || row.roleId === roleId) &&
         (!status || row.status === status)
       );
     }),
     userSort
   );
   const selectedUser = usersState.find((row) => String(row.id) === selectedUserId) ?? usersState[0];
+  const selectedUserRole = rolesState.find((role) => String(role.id) === String(selectedUser?.roleId ?? ''));
+  const roleSummary = (role: CoreRow | undefined) => role ? <RoleAccessSummary roleId={String(role.id)} status={String(role.status)} permissions={permissionsForRole(role)}
+    effectivePermissions={Array.isArray(role.effectivePermissions) ? role.effectivePermissions as string[] : undefined}
+    visiblePages={Array.isArray(role.visiblePages) ? role.visiblePages as string[] : null} catalog={userPermissionCatalog}
+    onOpenRole={resolveAccessDecision({ permission: 'system.view' }, { permissions: runtimeUser?.permissions ?? [], user: runtimeUser,
+      page: { centerId: 'system', pageId: 'system-roles' } }).allowed
+      ? () => window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href: `/system/roles?roleId=${encodeURIComponent(String(role.id))}` } })) : undefined} /> : null;
   const userActionMenuRow = userActionMenu ? usersState.find((row) => String(row.id) === userActionMenu.userId) : undefined;
   const userActionMenuRole = rolesState.find((role) => String(role.id) === String(userActionMenuRow?.roleId ?? ''));
   const canManageUserActionRow = canManageUsers && roleWithinRuntimeUserCeiling(userActionMenuRole, runtimeUser);
@@ -3644,7 +3673,16 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
     void reloadAccountUsersAndRoles();
   }, [reloadAccountUsersAndRoles]);
 
+  useEffect(() => {
+    let active = true;
+    void listPermissions().then(({ data }) => {
+      if (active) setUserPermissionCatalog(data.filter((permission): permission is PermissionDto => typeof permission !== 'string'));
+    }).catch(() => { if (active) setUserPermissionCatalog([]); });
+    return () => { active = false; };
+  }, []);
+
   async function addUser() {
+    if (userSaving) return;
     if (!canManageUsers) {
       setMessage('当前账号只有用户查看权限，不能新增用户。');
       return;
@@ -3666,36 +3704,37 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
       status: '启用'
     };
     const pendingCopy = initialPassword ? prearmClipboardWrite() : null;
-    let nextUser: CoreRow | undefined;
+    setUserSaving(true);
     try {
-      nextUser = accountUsersToRows([(await createAccountUser(input)).data])[0];
-    } catch {
+      const nextUser = accountUsersToRows([(await createAccountUser(input)).data])[0];
+      if (!nextUser) {
+        pendingCopy?.cancel();
+        return;
+      }
+      setUsersState((rows) => [nextUser, ...rows]);
+      setSelectedUserId(String(nextUser.id));
+      rememberInitialPassword(nextUser, initialPassword);
+      setNewUserForm((form) => ({ ...form, name: '新成员', loginAccount: '', initialPassword: generateNumericInitialPassword() }));
+      setCreateUserDrawerOpen(false);
+      if (initialPassword) {
+        await copyInitialPasswordCredential(
+          nextUser,
+          { loginAccount: String(nextUser.loginAccount ?? ''), initialPassword, copied: false },
+          {
+            copied: `${newUserForm.name} 已新增，初始密码已保存并复制`,
+            failed: `${newUserForm.name} 已新增，初始密码已保存；无法自动复制，请手动复制。`
+          },
+          pendingCopy
+        );
+      } else {
+        setMessage(`${newUserForm.name} 已新增，并分配到 ${displayRoleLabel(selectedRoleForUser.role)}`);
+      }
+    } catch (error) {
       pendingCopy?.cancel();
-      setMessage(`${newUserForm.name} 新增失败，请检查后重试。`);
-      return;
+      setMessage(getApiErrorMessage(error, `${newUserForm.name} 新增失败，请检查后重试。`));
+    } finally {
+      setUserSaving(false);
     }
-    if (!nextUser) {
-      pendingCopy?.cancel();
-      return;
-    }
-    setUsersState((rows) => [nextUser, ...rows]);
-    setSelectedUserId(String(nextUser.id));
-    rememberInitialPassword(nextUser, initialPassword);
-    setNewUserForm((form) => ({ ...form, name: '新成员', loginAccount: '', initialPassword: generateNumericInitialPassword() }));
-    setCreateUserDrawerOpen(false);
-    if (initialPassword) {
-      await copyInitialPasswordCredential(
-        nextUser,
-        { loginAccount: String(nextUser.loginAccount ?? ''), initialPassword, copied: false },
-        {
-          copied: `${newUserForm.name} 已新增，初始密码已保存并复制`,
-          failed: `${newUserForm.name} 已新增，初始密码已保存；无法自动复制，请手动复制。`
-        },
-        pendingCopy
-      );
-      return;
-    }
-    setMessage(`${newUserForm.name} 已新增，并分配到 ${displayRoleLabel(selectedRoleForUser.role)}`);
   }
 
   function openViewUser(row: CoreRow) {
@@ -3720,6 +3759,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
   }
 
   async function saveUser() {
+    if (userSaving) return;
     if (!canManageUsers) {
       setMessage('当前账号只有用户查看权限，不能编辑用户。');
       return;
@@ -3736,6 +3776,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
       roleId: String(selectedRoleForUser.id),
       status: userForm.status
     };
+    setUserSaving(true);
     try {
       const updatedUser = accountUsersToRows([(await updateAccountUser(selectedUserId, payload)).data])[0];
       if (updatedUser && !updatedUser.passwordResetRequired) {
@@ -3752,9 +3793,19 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
         )
       );
       setUserDrawerMode(null);
+      if (selectedUserId === getRuntimeUser()?.id) {
+        try {
+          await refreshRuntimeSessionUser();
+        } catch {
+          setMessage('用户资料已保存，当前账号信息刷新失败，请刷新页面。');
+          return;
+        }
+      }
       setMessage(`${userForm.name} 的用户资料已保存`);
-    } catch {
-      setMessage(`${userForm.name} 的用户资料保存失败，请检查后重试。`);
+    } catch (error) {
+      setMessage(getApiErrorMessage(error, `${userForm.name} 的用户资料保存失败，请检查后重试。`));
+    } finally {
+      setUserSaving(false);
     }
   }
 
@@ -3769,6 +3820,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
   }
 
   async function saveInitialPassword() {
+    if (userSaving) return;
     if (!canManageUsers) {
       setMessage('当前账号只有用户查看权限，不能设置初始密码。');
       return;
@@ -3782,6 +3834,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
       return;
     }
     const pendingCopy = prearmClipboardWrite();
+    setUserSaving(true);
     try {
       const updatedUser = accountUsersToRows([
         (await updateAccountUser(String(initialPasswordTarget.id), { initialPassword })).data
@@ -3804,18 +3857,22 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
         },
         pendingCopy
       );
-    } catch {
+    } catch (error) {
       pendingCopy?.cancel();
-      setMessage(`${String(initialPasswordTarget.name)} 的初始密码设置失败，请检查后重试。`);
+      setMessage(getApiErrorMessage(error, `${String(initialPasswordTarget.name)} 的初始密码设置失败，请检查后重试。`));
+    } finally {
+      setUserSaving(false);
     }
   }
 
   async function deleteUser(row: CoreRow) {
+    if (userSaving) return;
     if (!canManageUsers) {
       setMessage('当前账号只有用户查看权限，不能删除用户。');
       return;
     }
     const userId = String(row.id);
+    setUserSaving(true);
     try {
       await deleteAccountUser(userId);
       setUsersState((rows) => rows.filter((user) => String(user.id) !== userId));
@@ -3829,17 +3886,21 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
       setUserDeleteTarget(null);
       setUserDrawerMode(null);
       setMessage(`${String(row.name)} 已删除`);
-    } catch {
-      setMessage(`${String(row.name)} 删除失败，请检查后重试。`);
+    } catch (error) {
+      setMessage(getApiErrorMessage(error, `${String(row.name)} 删除失败，请检查后重试。`));
+    } finally {
+      setUserSaving(false);
     }
   }
 
   async function toggleUserStatus(row: CoreRow) {
+    if (userSaving) return;
     if (!canManageUsers) {
       setMessage('当前账号只有用户查看权限，不能变更用户状态。');
       return;
     }
     const nextStatus = row.status === '启用' ? '停用' : '启用';
+    setUserSaving(true);
     try {
       const response = await updateAccountUser(String(row.id), { status: nextStatus });
       const updatedUser = accountUsersToRows([response.data])[0] ?? { ...row, status: nextStatus };
@@ -3848,8 +3909,10 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
       }
       setUsersState((rows) => rows.map((user) => (user.id === row.id ? updatedUser : user)));
       setMessage(`${String(row.name)} 已${nextStatus}`);
-    } catch {
-      setMessage(`${String(row.name)} 状态更新失败，请检查后重试。`);
+    } catch (error) {
+      setMessage(getApiErrorMessage(error, `${String(row.name)} 状态更新失败，请检查后重试。`));
+    } finally {
+      setUserSaving(false);
     }
   }
 
@@ -3892,7 +3955,8 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
             新增用户
           </Button>
         }
-        title="用户列表"
+        title="用户管理"
+        description="用户负责登录身份，角色统一决定授权。人员离职或暂停使用时，优先停用账号。"
       >
         {usersError ? (
           <ErrorState description="用户列表暂时无法加载，请稍后重试。" errorCode={usersError.code} onRetry={() => void reloadAccountUsersAndRoles()} />
@@ -3922,7 +3986,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
               {
                 key: 'role',
                 label: '角色',
-                options: rolesState.map((row) => ({ label: displayRoleLabel(row.role), value: String(row.role) })),
+                options: rolesState.map((row) => ({ label: displayRoleLabel(row.role), value: String(row.id) })),
                 type: 'select'
               },
               {
@@ -3977,15 +4041,15 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
                     <PencilLine aria-hidden="true" size={15} />
                     编辑用户
                   </button>
-                  <button role="menuitem" type="button" onClick={() => runUserMenuAction(() => openInitialPasswordReset(userActionMenuRow))}>
+                  <button role="menuitem" type="button" disabled={userSaving || String(userActionMenuRow.id) === runtimeUser?.id} title={String(userActionMenuRow.id) === runtimeUser?.id ? '个人密码请在我的账号修改' : undefined} onClick={() => runUserMenuAction(() => openInitialPasswordReset(userActionMenuRow))}>
                     <KeyRound aria-hidden="true" size={15} />
                     设置初始密码
                   </button>
-                  <button role="menuitem" type="button" onClick={() => runUserMenuAction(() => toggleUserStatus(userActionMenuRow))}>
+                  <button role="menuitem" type="button" disabled={userSaving || String(userActionMenuRow.id) === runtimeUser?.id} onClick={() => runUserMenuAction(() => toggleUserStatus(userActionMenuRow))}>
                     {userActionMenuRow.status === '启用' ? <Ban aria-hidden="true" size={15} /> : <CheckCircle2 aria-hidden="true" size={15} />}
                     {userActionMenuRow.status === '启用' ? '停用用户' : '启用用户'}
                   </button>
-                  <button className="core-page__row-action-menu-danger" role="menuitem" type="button" onClick={() => runUserMenuAction(() => setUserDeleteTarget(userActionMenuRow))}>
+                  <button className="core-page__row-action-menu-danger" role="menuitem" type="button" disabled={userSaving || String(userActionMenuRow.id) === runtimeUser?.id} onClick={() => runUserMenuAction(() => setUserDeleteTarget(userActionMenuRow))}>
                     <Trash2 aria-hidden="true" size={15} />
                     删除用户
                   </button>
@@ -3996,9 +4060,9 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
       <DetailDrawer
         footerActions={[
           { key: 'cancel', label: '取消', onClick: () => setCreateUserDrawerOpen(false) },
-          { key: 'create', label: '新增并复制', onClick: () => void addUser(), variant: 'primary' }
+          { key: 'create', label: '新增并复制', disabled: userSaving, loading: userSaving, onClick: () => void addUser(), variant: 'primary' }
         ]}
-        onClose={() => setCreateUserDrawerOpen(false)}
+        onClose={() => { if (!userSaving) setCreateUserDrawerOpen(false); }}
         open={canManageUsers && createUserDrawerOpen}
         subtitle="选择角色后，该用户会立即出现在用户列表"
         title="新增用户"
@@ -4036,6 +4100,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
               value={newUserForm.roleId}
             />
           </label>
+          <div className="core-page__write-field--wide">{roleSummary(rolesState.find((role) => String(role.id) === newUserForm.roleId))}</div>
         </div>
       </DetailDrawer>
       <DetailDrawer
@@ -4045,7 +4110,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
             ? [{ key: 'edit', label: '编辑用户', onClick: () => selectedUser && openEditUser(selectedUser), variant: 'primary' as const }]
             : [])
         ]}
-        onClose={() => setUserDrawerMode(null)}
+        onClose={() => { if (!userSaving) setUserDrawerMode(null); }}
         open={userDrawerMode === 'view' && Boolean(selectedUser)}
         status={String(selectedUser?.status ?? '')}
         subtitle={String(selectedUser?.id ?? '')}
@@ -4082,6 +4147,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
             <span className="ds-value ds-value--muted">角色</span>
             <strong>{displayRoleLabel(selectedUser?.role)}</strong>
             <span className="ds-value ds-value--muted">角色决定页面、字段和导出权限。</span>
+            {roleSummary(selectedUserRole)}
           </div>
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">状态</span>
@@ -4093,9 +4159,9 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
       <DetailDrawer
         footerActions={[
           { key: 'cancel', label: '取消', onClick: () => setUserDrawerMode(null) },
-          { key: 'save', label: '保存用户', onClick: () => void saveUser(), variant: 'primary' }
+          { key: 'save', label: '保存用户', disabled: userSaving, loading: userSaving, onClick: () => void saveUser(), variant: 'primary' }
         ]}
-        onClose={() => setUserDrawerMode(null)}
+        onClose={() => { if (!userSaving) setUserDrawerMode(null); }}
         open={canManageUsers && userDrawerMode === 'edit'}
         subtitle={String(selectedUser?.id ?? '')}
         title="编辑用户"
@@ -4124,9 +4190,11 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
                 label: `${displayRoleLabel(row.role)} / ${normalizeRoleCode(row.code, String(row.id))}`,
                 value: String(row.id)
               }))}
+              disabled={userSaving || selectedUserId === runtimeUser?.id}
               value={userForm.roleId}
             />
           </label>
+          <div className="core-page__write-field--wide">{roleSummary(rolesState.find((role) => String(role.id) === userForm.roleId))}</div>
           <label className="core-page__write-field">
             <span>状态</span>
             <Select
@@ -4136,6 +4204,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
                 { label: '启用', value: '启用' },
                 { label: '停用', value: '停用' }
               ]}
+              disabled={userSaving || selectedUserId === runtimeUser?.id}
               value={userForm.status}
             />
           </label>
@@ -4144,7 +4213,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
       <DetailDrawer
         footerActions={[
           { key: 'cancel', label: '取消', onClick: closeInitialPasswordReset },
-          { key: 'save', label: '保存并复制', onClick: () => void saveInitialPassword(), variant: 'primary' }
+          { key: 'save', label: '保存并复制', disabled: userSaving, loading: userSaving, onClick: () => void saveInitialPassword(), variant: 'primary' }
         ]}
         onClose={closeInitialPasswordReset}
         open={canManageUsers && Boolean(initialPasswordTarget)}
@@ -4187,7 +4256,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
   const canManageRoles = usePermission('role.manage');
   const [message, setMessage] = useState<string | null>(null);
   const [roleSearch, setRoleSearch] = useState('');
-  const [savedRoleAccessProfile, setSavedRoleAccessProfile] = useState<AccessProfile>({});
+  const [savedRoleAccess, setSavedRoleAccess] = useState<RolePermissionDraft>({ permissions: [], visiblePages: null });
   const [loadedRoleId, setLoadedRoleId] = useState('');
   const [roleAccessError, setRoleAccessError] = useState<string | null>(null);
   const [profileReload, setProfileReload] = useState(0);
@@ -4197,11 +4266,12 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
   const [rolesState, setRolesState] = useState<CoreRow[]>([]);
   const [rolesLoading, setRolesLoading] = useState(true);
   const [rolesError, setRolesError] = useState<LoadErrorState>(null);
-  const [accessCapabilities, setAccessCapabilities] = useState<AccessCapabilityDto[]>([]);
-  const [roleAccessProfile, setRoleAccessProfile] = useState<AccessProfile>({});
+  const [permissionCatalog, setPermissionCatalog] = useState<PermissionDto[]>([]);
+  const [roleTemplates, setRoleTemplates] = useState<RoleTemplateDto[]>([]);
+  const [roleAccess, setRoleAccess] = useState<RolePermissionDraft>({ permissions: [], visiblePages: null });
   const [roleAccessLoading, setRoleAccessLoading] = useState(false);
   const [roleAccessSaving, setRoleAccessSaving] = useState(false);
-  const [selectedRoleId, setSelectedRoleId] = useState('sales_assistant');
+  const [selectedRoleId, setSelectedRoleId] = useState(() => new URLSearchParams(window.location.search).get('roleId') || 'sales_assistant');
   const [createRoleDrawerOpen, setCreateRoleDrawerOpen] = useState(false);
   const [roleDrawerMode, setRoleDrawerMode] = useState<'view' | 'edit' | null>(null);
   const [roleDeleteTarget, setRoleDeleteTarget] = useState<CoreRow | null>(null);
@@ -4240,8 +4310,10 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
       ? `${label} · ${String(row.code || row.id)}` : label;
   };
   const roleAccessReady = loadedRoleId === selectedRoleId && !roleAccessLoading && !roleAccessError;
-  const roleAccessDirty = roleAccessReady && accessCapabilities.some(({ id }) =>
-    (roleAccessProfile[id] ?? 'none') !== (savedRoleAccessProfile[id] ?? 'none')
+  const roleAccessDirty = roleAccessReady && (
+    serializePermissions(roleAccess.permissions) !== serializePermissions(savedRoleAccess.permissions) ||
+    JSON.stringify(roleAccess.visiblePages === null ? null : [...roleAccess.visiblePages].sort()) !==
+      JSON.stringify(savedRoleAccess.visiblePages === null ? null : [...savedRoleAccess.visiblePages].sort())
   );
   const roleAccessReadonly = !canManageSelectedRole || isEditingOwnRole;
   const roleAccessReadonlyReason = isImmutableSystemRole ? '内置系统管理员权限固定，仅可查看。'
@@ -4261,19 +4333,23 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
     setRolesLoading(true);
     setRolesError(null);
     try {
-      const [usersResponse, rolesResponse, capabilitiesResponse] = await Promise.all([
+      const [usersResponse, rolesResponse, permissionsResponse, templatesResponse] = await Promise.all([
         listAccountUsers(),
         listAccountRoles(),
-        listAccessCapabilities()
+        listPermissions(),
+        listRoleTemplates()
       ]);
       setUsersState(accountUsersToRows(usersResponse.data));
       setRolesState(accountRolesToRows(rolesResponse.data));
-      setAccessCapabilities(capabilitiesResponse.data);
+      setPermissionCatalog(permissionsResponse.data.map((permission) => typeof permission === 'string'
+        ? { id: permission, label: permission, description: '', pages: [], dependencies: [] } : permission));
+      setRoleTemplates(templatesResponse.data);
       setSelectedRoleId((current) => rolesResponse.data.some((role) => role.id === current) ? current : (rolesResponse.data[0]?.id ?? ''));
     } catch {
       setUsersState([]);
       setRolesState([]);
-      setAccessCapabilities([]);
+      setPermissionCatalog([]);
+      setRoleTemplates([]);
       setRolesError({ message: '角色列表暂时无法加载，请稍后重试。', code: 'ACCOUNT_ROLES_LOAD_FAILED' });
     } finally {
       setRolesLoading(false);
@@ -4292,8 +4368,9 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
     setLoadedRoleId('');
     void getRoleAccessProfile(selectedRoleId).then((response) => {
       if (cancelled) return;
-      setRoleAccessProfile(response.data.profile);
-      setSavedRoleAccessProfile(response.data.profile);
+      const access = { permissions: response.data.role.permissions ?? [], visiblePages: response.data.role.visiblePages ?? null };
+      setRoleAccess(access);
+      setSavedRoleAccess(access);
       setLoadedRoleId(selectedRoleId);
     }).catch((error: unknown) => {
       if (!cancelled) setRoleAccessError(getApiErrorMessage(error, '权限加载失败，请重试。'));
@@ -4401,19 +4478,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
     if (runtimeUser?.roleId !== roleId) {
       return;
     }
-    const response = await getAuthenticatedUser();
-    setRuntimeUser({
-      id: response.data.id,
-      roleId: response.data.roleId,
-      name: response.data.name,
-      label: response.data.roleLabel,
-      permissions: response.data.permissions,
-      visiblePages: response.data.visiblePages ?? null,
-      canSwitchAccount: response.data.canSwitchAccount,
-      impersonation: response.data.impersonation,
-      source: 'real'
-    });
-    window.dispatchEvent(new CustomEvent<CurrentUserDto>('rbos:auth-user-updated', { detail: response.data }));
+    await refreshRuntimeSessionUser();
   }
 
   async function saveRole() {
@@ -4453,18 +4518,6 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
     }
   }
 
-  function setRoleAccessLevel(capabilityId: string, level: AccessLevel) {
-    if (!canManageSelectedRole || isEditingOwnRole || !roleAccessReady || roleAccessSaving) {
-      return;
-    }
-    setRoleAccessProfile((current) => {
-      if (capabilityId === 'reconciliation' && level === 'none') {
-        return { ...current, reconciliation: 'none', reconciliationSource: 'none', reconciliationAmounts: 'none', reconciliationEdit: 'none', reconciliationSettings: 'none', reconciliationExport: 'none' };
-      }
-      return { ...current, [capabilityId]: level, ...(capabilityId.startsWith('reconciliation') && level !== 'none' ? { reconciliation: 'read' as const } : {}) };
-    });
-  }
-
   async function saveRolePermissions() {
     if (!canManageSelectedRole || isEditingOwnRole) {
       setMessage(isEditingOwnRole ? '不能修改当前操作者自身角色的权限。' : canManageRoles ? '该角色超出当前账号授权上限。' : '当前账号没有角色维护权限。');
@@ -4476,17 +4529,18 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
     if (roleAccessSaving || !roleAccessReady || !roleAccessDirty) return;
     setRoleAccessSaving(true);
     try {
-      const response = await updateRoleAccessProfile(selectedRoleId, roleAccessProfile);
-      const updatedRole = accountRolesToRows([response.data.role])[0];
+      const response = await updateAccountRole(selectedRoleId, { permissions: roleAccess.permissions, visiblePages: roleAccess.visiblePages });
+      const updatedRole = accountRolesToRows([response.data])[0];
       if (updatedRole) {
         setRolesState((rows) => rows.map((row) => (String(row.id) === selectedRoleId ? { ...row, ...updatedRole } : row)));
       }
       await refreshCurrentUserAfterRoleWrite(selectedRoleId);
-      setRoleAccessProfile(response.data.profile);
-      setSavedRoleAccessProfile(response.data.profile);
+      const access = { permissions: response.data.permissions ?? [], visiblePages: response.data.visiblePages ?? null };
+      setRoleAccess(access);
+      setSavedRoleAccess(access);
       setMessage(`${selectedRoleName} 的权限已保存`);
-    } catch {
-      setMessage(`${selectedRoleName} 的权限保存失败，请检查登录状态和权限。`);
+    } catch (error) {
+      setMessage(getApiErrorMessage(error, `${selectedRoleName} 的权限保存失败，请检查登录状态和权限。`));
     } finally {
       setRoleAccessSaving(false);
     }
@@ -4571,16 +4625,17 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
                 : roleAccessError ? <ErrorState description={roleAccessError} onRetry={() => setProfileReload((value) => value + 1)} />
                   : selectedRole ? <>
                     {roleAccessReadonlyReason && <FeedbackNotice tone="info" title="仅可查看">{roleAccessReadonlyReason}</FeedbackNotice>}
-                    {Array.isArray(selectedRole.visiblePages) && <FeedbackNotice tone="warning" title="此角色设有页面可见范围"
-                      >{`范围外的页面即使授予能力也不会开放。当前范围：${(selectedRole.visiblePages as string[]).map((key) => routeDefinitions.find((item) => (item.visibilityPageKey ?? `${item.centerId}.${item.pageId}`) === key)?.title ?? key).join('、') || '未开放页面'}。`}</FeedbackNotice>}
-                    <PermissionMatrix key={selectedRoleId} capabilities={accessCapabilities} loading={roleAccessSaving}
-                      readonly={roleAccessReadonly} onChange={setRoleAccessLevel} profile={roleAccessProfile} />
+                    <p>授权项、敏感字段和页面范围分别设置，保存后应用于此角色的 {selectedRoleUsers.length} 个用户。</p>
+                    <RolePermissionsEditor key={selectedRoleId} permissions={permissionCatalog} templates={roleTemplates}
+                      roleId={selectedRoleId} value={roleAccess} loading={roleAccessSaving} readonly={roleAccessReadonly}
+                      canGrant={(permission) => canRuntimeUserGrantPermission(roleRuntimeUser, permission)}
+                      onChange={setRoleAccess} />
                   </> : <EmptyState title="选择一个角色查看权限" />}
             </div>
             <footer className="core-page__role-editor-footer">
               <span role="status">{roleAccessSaving ? '正在保存权限…' : !roleAccessReady ? '权限尚未加载' : roleAccessDirty ? '有未保存的修改' : roleAccessReadonly ? '仅查看' : '所有修改已保存'}</span>
               <ActionGroup>
-                <Button disabled={!roleAccessDirty || roleAccessSaving} onClick={() => setRoleAccessProfile(savedRoleAccessProfile)}>取消</Button>
+                <Button disabled={!roleAccessDirty || roleAccessSaving} onClick={() => setRoleAccess(savedRoleAccess)}>取消</Button>
                 <Button variant="primary" loading={roleAccessSaving} loadingLabel="正在保存"
                   disabled={roleAccessReadonly || !roleAccessReady || !roleAccessDirty || roleAccessSaving}
                   onClick={() => void saveRolePermissions()}>保存权限</Button>
@@ -5753,7 +5808,11 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
     runtimeVisiblePages.includes('integration.ai-data-analysis') && runtimeVisiblePages.includes('integration.external-api')
   );
   const isGlobalAdminView = !isInternalAi && runtimeUser?.roleId === 'system_admin' && canSeeBothIntegrationPurposes;
-  const defaultKeyName = isInternalAi ? 'Claw Config 数据读取' : `${callerName} 的 API 密钥`;
+  const defaultKeyName = isInternalAi ? 'AI 经营数据读取' : `${callerName} 的接入凭证`;
+  const [accessMode, setAccessMode] = useState<'mcp' | 'http'>('mcp');
+  const isMcp = accessMode === 'mcp';
+  const accessLabel = isMcp ? 'MCP' : 'HTTP API';
+  const setupTitle = `配置 ${accessLabel} 接入`;
   const canManageApiKeys = usePermission('api.manage') || runtimeUser?.roleId === 'system_admin';
   const canManageRoles = usePermission('role.manage') || runtimeUser?.roleId === 'system_admin';
   const [apiKeys, setApiKeys] = useState<IntegrationApiKeyRecord[]>([]);
@@ -5859,7 +5918,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
   const keyRows = useMemo<CoreRow[]>(() => displayedApiKeys.map((apiKey) => ({
     id: apiKey.id,
     name: apiKey.name,
-    purpose: apiKey.purpose === 'internal_ai' ? '内部 AI' : '对外 API',
+    purpose: apiKey.purpose === 'internal_ai' ? '内部 AI' : '外部系统',
     keyPrefix: `${apiKey.keyPrefix}…`,
     scope: displayApiKeyScopes(apiKey.scopes),
     owner: apiKey.createdByName,
@@ -5876,7 +5935,10 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
     at: formatIntegrationDate(log.at, '—'),
     keyName: log.keyName,
     keyPrefix: `${log.keyPrefix}…`,
-    endpoint: `${log.method} ${log.path}`,
+    transport: log.path.endsWith('/external/v1/mcp') ? 'MCP' : 'HTTP API',
+    endpoint: log.path.endsWith('/external/v1/mcp')
+      ? String(log.requestQuery.mcpTool ?? log.requestQuery.mcpMethod ?? 'MCP 请求')
+      : `${log.method} ${log.path}`,
     query: Object.keys(log.requestQuery).length > 0 ? JSON.stringify(log.requestQuery) : '—',
     contractVersion: log.clientContractVersion ?? '未声明',
     statusCode: log.statusCode,
@@ -5961,19 +6023,23 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
 
   function createdAccessPrompt() {
     if (!createdKey) return '';
+    if (isMcp) return mcpInstructions;
     return buildIntegrationAccessInstructions({
       endpoint: integrationSalesMetricsEndpoint(),
       purpose
     });
   }
 
-  const [mcpSetupOpen, setMcpSetupOpen] = useState(false);
+  const [accessSetupOpen, setAccessSetupOpen] = useState(false);
   const mcpEndpoint = integrationMcpEndpoint();
   const mcpInstructions = buildIntegrationMcpAccessInstructions({ endpoint: mcpEndpoint });
+  const httpInstructions = buildIntegrationAccessInstructions({ endpoint: integrationSalesMetricsEndpoint(), purpose });
+  const accessInstructions = isMcp ? mcpInstructions : httpInstructions;
+  const accessEndpoint = isMcp ? mcpEndpoint : integrationSalesMetricsEndpoint().replace(/sales-metrics$/, 'capabilities');
 
-  async function copyMcpInstructions() {
-    const copied = await writeClipboardText(mcpInstructions);
-    setMessage(copied ? 'MCP 接入说明已复制，不含密钥。' : '浏览器未允许复制，请手动选择 MCP 接入说明。');
+  async function copyAccessInstructions() {
+    const copied = await writeClipboardText(accessInstructions);
+    setMessage(copied ? `${accessLabel} 接入说明已复制，不含密钥。` : `浏览器未允许复制，请手动选择 ${accessLabel} 接入说明。`);
   }
 
   async function copyCreatedSecret() {
@@ -5997,7 +6063,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
     setSetupStep(1);
     setKeyName(defaultKeyName);
     setExpiresInDays(isInternalAi ? '90' : '365');
-    setSelectedScopes(['goods.read', 'sales.metrics.read', 'inventory.read', 'goods.sales.read'].filter((scope) => scopeOptions.some((option) => option.id === scope && option.grantable)));
+    setSelectedScopes((isMcp ? ['sales.metrics.read', 'inventory.read'] : ['goods.read', 'sales.metrics.read', 'inventory.read', 'goods.sales.read']).filter((scope) => scopeOptions.some((option) => option.id === scope && option.grantable)));
     setCreateOpen(true);
   }
 
@@ -6038,23 +6104,17 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
     window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href: '/system/roles' } }));
   }
 
-  const setupSteps = isInternalAi
-    ? [
-        { title: '确认数据范围', description: '开放库存货值、货品销售及销售趋势。' },
-        { title: '创建内部凭证', description: '设置凭证名称与到期时间。' },
-        { title: '复核并创建', description: '确认用途、有效期与只读范围后创建。' }
-      ]
-    : [
-        { title: '确认接口范围', description: '确认对外字段、调用方式与限制。' },
-        { title: '创建 API 密钥', description: '确认当前用户并设置凭证名称与到期时间。' },
-        { title: '复核并创建', description: '确认调用方、有效期与只读范围后创建。' }
-      ];
+  const setupSteps = [
+    { title: '确认数据范围', description: isMcp ? '按需授权出库日报、库存或其他数据。' : '选择调用方需要的只读数据。' },
+    { title: '创建接入凭证', description: '设置名称与有效期，密钥仅显示一次。' },
+    { title: '复核并创建', description: `生成 ${accessLabel} 说明，在调用端连接后验证。` }
+  ];
 
   return (
     <PageFrame
       description={isInternalAi
-        ? '让 Claw Config 等内部 AI 工具在最小权限范围内读取库存与销售经营数据，配置、管理和停用都在这里完成。'
-        : '为外部系统提供稳定、可撤销、可追踪的只读库存与销售接口。'}
+        ? '为 AI 工具配置只读经营数据接入，管理授权范围、凭证与调用记录。'
+        : '通过 MCP 或 HTTP API 向外部系统开放已授权的只读数据。'}
       route={route}
     >
       <OperationNotification message={message} tone={feedbackToneForText(message ?? '')} />
@@ -6077,9 +6137,25 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
             开始配置
           </Button>
         )}
-        description="按顺序完成三步。每一步都会说明数据边界，完成后凭证会进入下方列表。"
-        title={isInternalAi ? '配置内部 AI 数据分析' : '配置对外 API'}
+        description="选择调用方式。已有有效凭证可直接使用接入说明；新的调用方可单独创建凭证。"
+        title={setupTitle}
       >
+        <SegmentedControl
+          ariaLabel="接入方式"
+          onValueChange={(value) => setAccessMode(value as 'mcp' | 'http')}
+          options={[{ value: 'mcp', label: 'MCP 智能体接入' }, { value: 'http', label: 'HTTP API 系统接入' }]}
+          value={accessMode}
+        />
+        <p>{isMcp ? '适用于支持远程 MCP 的 AI 客户端。自动发现已授权工具，可查询出库日报、仓库与工厂库存、库存历史等数据。' : '适用于已有系统、脚本和定时任务。先读取能力目录，再调用已授权的 HTTP 数据接口。'}</p>
+        <label className="core-page__write-field">
+          <span>{isMcp ? 'MCP 地址' : 'HTTP API 能力发现地址'}</span>
+          <Input aria-label={isMcp ? 'MCP 地址' : 'HTTP API 能力发现地址'} readOnly value={accessEndpoint} />
+          <small>{isMcp ? 'Streamable HTTP · 无状态 POST · API Key 认证' : 'HTTP GET · API Key 认证'}。密钥只放在调用端安全凭证配置中。</small>
+        </label>
+        <div className="core-page__row-actions">
+          <Button onClick={() => setAccessSetupOpen(true)} variant="secondary">查看 {accessLabel} 接入说明</Button>
+          <Button leadingIcon={<Copy aria-hidden size={16} />} onClick={() => void copyAccessInstructions()} variant="ghost">复制 {accessLabel} 接入说明</Button>
+        </div>
         <ol className="core-page__integration-steps" aria-label="配置步骤">
           {setupSteps.map((step, index) => (
             <li className="core-page__integration-step" key={step.title}>
@@ -6091,24 +6167,13 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
         <div className="core-page__integration-boundary">
           <div>
             <ShieldCheck aria-hidden size={20} />
-            <span><strong>只读数据边界</strong><small>返回仓库库存、汇总货值、货品销量与销售金额；不返回订单号、客户、快递、单价或利润。</small></span>
+            <span><strong>只读数据边界</strong><small>工具和字段按凭证权限返回；无权限或不可用的金额不视为零。出库日报使用已确认出库及导入金额，库存按实际快照日期读取。</small></span>
           </div>
           <div>
             <KeyRound aria-hidden size={20} />
-            <span><strong>{isInternalAi ? '内部 AI 用途凭证' : '服务端 API 密钥'}</strong><small>两个模块使用同一组只读经营接口；用途分类用于隔离管理与访问记录。</small></span>
+            <span><strong>共用凭证与权限</strong><small>MCP 与 HTTP API 共用有效密钥及其只读授权。现有 API 地址、密钥和定时日报任务继续有效，无需迁移。</small></span>
           </div>
         </div>
-      </Section>
-      <Section
-        action={<Button onClick={() => setMcpSetupOpen(true)} variant="secondary">查看 MCP 接入说明</Button>}
-        description="OpenClaw 等智能体可通过 MCP 查询已授权数据。现有 API 地址、密钥和定时日报任务继续有效，无需迁移。"
-        title="MCP 接入"
-      >
-        <label className="core-page__write-field">
-          <span>MCP 地址</span>
-          <Input aria-label="MCP 地址" readOnly value={mcpEndpoint} />
-          <small>支持 Streamable HTTP；使用现有有效密钥，或为新的调用方单独创建凭证。连接与查询结果可在下方访问记录中检查。</small>
-        </label>
       </Section>
       <Section
         action={
@@ -6123,9 +6188,9 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
           </Button>
         }
         description={isGlobalAdminView
-          ? '系统管理员全局视图：显示内部 AI 与对外 API 的全部密钥；每把密钥的可读取数据可以单独修改，并立即在服务器端生效。'
+          ? '系统管理员全局视图：显示内部 AI 与外部系统的全部凭证；每把密钥的可读取数据可以单独修改，并立即在服务器端生效。'
           : '“可读取数据”表示这把密钥能调用哪些服务器数据模块，不等同于人员登录后的页面权限。'}
-        title={isGlobalAdminView ? '全部 API 密钥' : isInternalAi ? '内部 AI 凭证' : '对外 API 密钥'}
+        title={isGlobalAdminView ? '全部接入凭证' : isInternalAi ? '内部 AI 凭证' : '外部系统凭证'}
       >
         {loadError ? (
           <ErrorState description={loadError} errorCode="INTEGRATION_API_KEYS_LOAD_FAILED" onRetry={() => void reload()} />
@@ -6138,7 +6203,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
               { key: 'scope', title: '可读取数据', width: 260 },
               { key: 'owner', title: '创建人', sortable: true, width: 120 },
               { key: 'expiresAt', title: '到期时间', sortable: true, width: 180 },
-              { key: 'connection', title: '接入验证', sortable: true, width: 110 },
+              { key: 'connection', title: '凭证验证', sortable: true, width: 110 },
               { key: 'connectionAt', title: '最近验证', sortable: true, width: 180 },
               { key: 'lastUsedAt', title: '最近调用', sortable: true, width: 180 },
               statusColumn,
@@ -6162,7 +6227,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
               }
             ]}
             density="compact"
-            emptyState={{ title: isInternalAi ? '暂无内部 AI 凭证' : '暂无对外 API 密钥', description: canManageApiKeys ? '点击“开始配置”，按三步完成第一条只读接入。' : '当前还没有可查看的凭证。' }}
+            emptyState={{ title: isInternalAi ? '暂无内部 AI 凭证' : '暂无外部系统凭证', description: canManageApiKeys ? '点击“开始配置”，按三步完成第一条只读接入。' : '当前还没有可查看的凭证。' }}
             loading={loading}
             preferenceKey={`integration.api-keys.${isGlobalAdminView ? 'all' : purpose}`}
             rowKey="id"
@@ -6171,6 +6236,14 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
             toolbar={{ densityToggle: true }}
           />
         )}
+      </Section>
+      <Section title="连接与验证" description="保存配置不代表连接成功。凭证验证汇总 MCP 与 HTTP API 调用，不能证明每种接入方式都已成功。">
+        <ol className="core-page__integration-steps" aria-label="连接验证步骤">
+          <li className="core-page__integration-step"><span className="core-page__integration-step-index" aria-hidden>1</span><span><strong>在调用端配置</strong><small>按接入说明填写地址，并从安全凭证库注入 API Key。</small></span></li>
+          <li className="core-page__integration-step"><span className="core-page__integration-step-index" aria-hidden>2</span><span><strong>发现并查询</strong><small>{isMcp ? '刷新工具目录并读取能力说明，再完成一次已授权查询；检查工具结果，不能只看 HTTP 200。' : '先读取能力目录，回传契约版本，再完成一次已授权的数据查询。'}</small></span></li>
+          <li className="core-page__integration-step"><span className="core-page__integration-step-index" aria-hidden>3</span><span><strong>核对访问记录</strong><small>检查下方调用方式、工具或接口及结果；待升级时刷新能力说明后重试。</small></span></li>
+        </ol>
+        <Button disabled={loading} onClick={() => void reload()} variant="secondary">刷新验证与访问记录</Button>
       </Section>
       <Section
         action={accessLogNextPage ? (
@@ -6186,12 +6259,13 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
             { key: 'at', title: '时间', sortable: true, width: 180 },
             { key: 'keyName', title: '密钥', sortable: true, width: 200 },
             { key: 'keyPrefix', title: '标识', width: 170 },
-            { key: 'endpoint', title: '接口', width: 280 },
+            { key: 'transport', title: '调用方式', width: 110 },
+            { key: 'endpoint', title: '工具 / 接口', width: 280 },
             { key: 'query', title: '脱敏查询', width: 260 },
             { key: 'contractVersion', title: '客户端契约', width: 160 },
-            { key: 'statusCode', title: 'HTTP', type: 'quantity', width: 90 },
+            { key: 'statusCode', title: '结果码', type: 'quantity', width: 90 },
             { key: 'requestId', title: '请求编号', width: 220 },
-            statusColumn
+            { key: 'status', title: '状态', width: 112, render: (row) => <StatusBadge label={String(row.status)} status={row.status === '成功' ? 'success' : 'danger'} size="sm" /> }
           ]}
           density="compact"
           emptyState={{ title: '暂无访问记录', description: '外部工具首次调用成功或被密钥权限拒绝后，会在这里留下记录。' }}
@@ -6210,7 +6284,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
         onOpenChange={(open) => !creating && setCreateOpen(open)}
         open={createOpen}
         size="lg"
-        title={isInternalAi ? '配置内部 AI 数据分析' : '配置对外 API'}
+        title={setupTitle}
       >
         <div className="core-page__modal-shell core-page__integration-modal-shell">
           <div className="core-page__modal-body ds-scrollarea">
@@ -6241,7 +6315,8 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
                   <div><dt>授权方式</dt><dd>每个数据模块独立授权；管理员之后仍可修改，下一次请求立即使用新权限。</dd></div>
                   <div><dt>始终排除</dt><dd>完整密钥、密码、登录令牌、订单号、客户资料、快递信息和利润明细。</dd></div>
                   <div><dt>查询限制</dt><dd>单次最多 366 天；每个凭证每分钟最多 120 次</dd></div>
-                  <div><dt>调用接口</dt><dd>先由 capabilities 自动发现，再调用已授权的数据模块接口。</dd></div>
+                  <div><dt>接入方式</dt><dd>{accessLabel}</dd></div>
+                  <div><dt>数据发现</dt><dd>{isMcp ? '先 tools/list，再 cogentia_get_capabilities，按最新工具定义查询。出库日报与库存默认仅选择“销售汇总”和“库存与货值”；其他模块按需追加。' : '先由 capabilities 自动发现，再调用已授权的数据模块接口。'}</dd></div>
                 </dl>
               </div>
             ) : null}
@@ -6292,7 +6367,8 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
               <div className="core-page__integration-review">
                 <FeedbackNotice tone="warning">创建后完整密钥只显示一次，请准备好立即保存到安全凭证配置。</FeedbackNotice>
                 <dl>
-                  <div><dt>用途</dt><dd>{isInternalAi ? 'AI 数据分析（内部）' : '对外 API'}</dd></div>
+                  <div><dt>用途</dt><dd>{isInternalAi ? 'AI 数据分析（内部）' : '外部系统'}</dd></div>
+                  <div><dt>接入方式</dt><dd>{accessLabel}</dd></div>
                   <div><dt>调用方</dt><dd>{callerName}</dd></div>
                   <div><dt>名称</dt><dd>{keyName.trim()}</dd></div>
                   <div><dt>有效期</dt><dd>{expiresInDays} 天</dd></div>
@@ -6353,22 +6429,22 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
         </div>
       </Modal>
       <Modal
-        description="说明不含密钥；现有 API 定时任务可继续运行。"
-        onOpenChange={setMcpSetupOpen}
-        open={mcpSetupOpen}
+        description="说明不含密钥。已有凭证无需重新创建；请按所选方式在调用端配置。"
+        onOpenChange={setAccessSetupOpen}
+        open={accessSetupOpen}
         size="lg"
-        title="MCP 接入说明"
+        title={`${accessLabel} 接入说明`}
       >
         <div className="core-page__modal-shell core-page__integration-modal-shell">
           <div className="core-page__modal-body ds-scrollarea">
             <label className="core-page__write-field">
-              <span>非秘密 MCP 接入说明</span>
-              <Textarea aria-label="非秘密 MCP 接入说明" className="ds-scrollarea" readOnly rows={18} value={mcpInstructions} />
+              <span>非秘密 {accessLabel} 接入说明</span>
+              <Textarea aria-label={`非秘密 ${accessLabel} 接入说明`} className="ds-scrollarea" readOnly rows={18} value={accessInstructions} />
             </label>
           </div>
           <div className="core-page__modal-footer">
-            <Button onClick={() => setMcpSetupOpen(false)} variant="secondary">关闭</Button>
-            <Button leadingIcon={<Copy aria-hidden size={16} />} onClick={() => void copyMcpInstructions()} variant="primary">复制 MCP 接入说明</Button>
+            <Button onClick={() => setAccessSetupOpen(false)} variant="secondary">关闭</Button>
+            <Button leadingIcon={<Copy aria-hidden size={16} />} onClick={() => void copyAccessInstructions()} variant="primary">复制 {accessLabel} 接入说明</Button>
           </div>
         </div>
       </Modal>
@@ -6394,7 +6470,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
             </div>
             <FeedbackNotice tone="info">下面的说明不含密钥，可发送给已授权的{isInternalAi ? '内部 AI 工具配置负责人' : '调用系统负责人'}。密钥请通过上方独立步骤配置。</FeedbackNotice>
             <label className="core-page__write-field">
-              <span>{isInternalAi ? '非秘密接入 Prompt' : '非秘密 API 接入说明'}</span>
+              <span>{isMcp ? '非秘密 MCP 接入说明' : isInternalAi ? '非秘密接入 Prompt' : '非秘密 API 接入说明'}</span>
               <Textarea className="ds-scrollarea" readOnly rows={18} value={createdAccessPrompt()} />
             </label>
           </div>

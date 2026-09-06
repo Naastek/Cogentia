@@ -1,14 +1,16 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { insertAuditLog } from '../../audit/requestAuditContext.js';
+import { deriveAccessProfile } from '../../auth/accessProfile.js';
 import { hashPassword, verifyPassword } from '../../auth/password.js';
-import { auditActionDisplayLabel, resolveAuditActionPage } from '../../auth/pagePermissionMap.js';
+import { auditActionDisplayLabel, effectivePermissionsForPages, resolveAuditActionPage } from '../../auth/pagePermissionMap.js';
+import { canonicalPermissions } from '../../auth/permissionCatalog.js';
 import { OUTBOUND_AMOUNT_GRANULARITY } from '../../data/salesAmountPolicy.js';
 import type { ProductRecord, RoleRecord, VersionRecord } from '../../data/seed.js';
 import { normalizeLookupValue } from '../../workflows/outboundImport.js';
 import { businessDateInShanghai } from '../../workflows/salesData/businessDate.js';
 import { acquireAdvisoryTransactionLocks, type StagingDatabase } from '../connection.js';
 import { isUniqueViolation, SettlementMonthLockedError } from '../postgresErrors.js';
-import type { AuthenticatedUser, AuditListOptions, AuditLogRecord, AuditPageSummary, CreatePlatformShopAliasResult, CreateWarehouseShopMappingResult, LoginRecord, PlatformShopAliasRecord, PlatformShopListRecord, PlatformShopRecord, PlatformShopType, ProductCatalogKind, ProductCatalogOption, ProductListProjection, ProductListRecord, RepositoryBundle, SalesUnitWarehouseCodeMapping, SalesUnitWarehouseCodePreview, SalesUnitWarehouseCodePreviewRow, WarehouseSalesAmountGranularity, WarehouseSalesRuleRecord, WarehouseSalesRuleStatus, WarehouseShopFieldValueRecord, WarehouseShopMappingRecord, TablePreferenceValue, UserWithPassword } from '../types.js';
+import type { AuthenticatedUser, AuditListOptions, AuditLogRecord, AuditPageSummary, CreatePlatformShopAliasResult, CreateWarehouseShopMappingResult, LoginRecord, ManagementAuthorization, PlatformShopAliasRecord, PlatformShopListRecord, PlatformShopRecord, PlatformShopType, ProductCatalogKind, ProductCatalogOption, ProductListProjection, ProductListRecord, RepositoryBundle, SalesUnitWarehouseCodeMapping, SalesUnitWarehouseCodePreview, SalesUnitWarehouseCodePreviewRow, WarehouseSalesAmountGranularity, WarehouseSalesRuleRecord, WarehouseSalesRuleStatus, WarehouseShopFieldValueRecord, WarehouseShopMappingRecord, TablePreferenceValue, UserWithPassword } from '../types.js';
 type JsonRow = {
     data_json: unknown;
 };
@@ -42,6 +44,7 @@ type TablePreferenceRow = {
     value_json: string;
 };
 const processLocalPreviewSignatureSecret = randomUUID();
+const systemAdminMembershipLockKey = 'system-admin-membership';
 const productVersionNumericOrderSql = "CASE WHEN version_no ~ '^[Vv][0-9]+$' THEN CAST(SUBSTR(version_no, 2) AS NUMERIC) ELSE -1 END";
 function jsonValue<T>(value: unknown): T {
     return (typeof value === 'string' ? JSON.parse(value) : value) as T;
@@ -1525,12 +1528,145 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             name: text(input.name, previous?.name ?? label),
             permissions,
             visiblePages: normalizeVisiblePages(input, previous),
-            accessProfile: input.accessProfile && typeof input.accessProfile === 'object' && !Array.isArray(input.accessProfile)
-                ? input.accessProfile
-                : previous?.accessProfile,
+            accessProfile: deriveAccessProfile(permissions),
             sensitiveProfit: permissions.includes('profit.field.view'),
             status: managedRecordStatus(input, previous?.status, 'INVALID_ROLE_STATUS')
         };
+    }
+    async function lockSystemAdminMembership() {
+        await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [systemAdminMembershipLockKey]);
+    }
+    async function assertActiveSystemAdminRemains(previous: { roleId?: unknown; status?: unknown }, next?: { roleId?: unknown; status?: unknown }) {
+        const wasActiveSystemAdmin = previous.roleId === 'system_admin' && previous.status === '启用';
+        const remainsActiveSystemAdmin = next?.roleId === 'system_admin' && next.status === '启用';
+        if (!wasActiveSystemAdmin || remainsActiveSystemAdmin) return;
+        const activeSystemAdmins = await db.database
+            .prepare("SELECT id FROM users WHERE role_id = 'system_admin' AND status = '启用' ORDER BY id FOR UPDATE")
+            .all() as Array<{ id: string }>;
+        if (activeSystemAdmins.length <= 1) throw new Error('LAST_ACTIVE_ADMIN');
+    }
+    type ManagementRoleState = {
+        id: string;
+        status: string;
+        permissions: string[];
+        visiblePages: string[] | null;
+    };
+    type ManagementActorState = ManagementRoleState & {
+        actorId: string;
+        roleId: string;
+        effectivePermissions: string[];
+    };
+    const reservedRolePermissions = new Set(['user.manage', 'role.manage', 'audit.view']);
+    const canonicalRolePermissions = new Set(canonicalPermissions);
+    function isReservedRolePermission(permission: string) {
+        return reservedRolePermissions.has(permission) || permission.endsWith('.field.view');
+    }
+    function managementRoleState(id: string, permissionsValue: unknown, dataValue: unknown): ManagementRoleState {
+        const data = jsonValue<Record<string, unknown>>(dataValue);
+        const permissions = jsonValue<unknown>(permissionsValue);
+        return {
+            id,
+            status: text(data.status, '启用'),
+            permissions: Array.isArray(permissions) ? permissions.filter((permission): permission is string => typeof permission === 'string') : [],
+            visiblePages: Array.isArray(data.visiblePages) ? data.visiblePages.filter((page): page is string => typeof page === 'string') : null
+        };
+    }
+    async function loadManagementRole(roleId: string, forUpdate = false) {
+        const row = await db.database.prepare(`SELECT id, permissions_json, data_json FROM roles WHERE id = ?${forUpdate ? ' FOR UPDATE' : ''}`).get(roleId) as {
+            id: string;
+            permissions_json: unknown;
+            data_json: unknown;
+        } | undefined;
+        return row ? managementRoleState(row.id, row.permissions_json, row.data_json) : undefined;
+    }
+    async function requireManagementActor(authorization: ManagementAuthorization | undefined, permission: 'user.manage' | 'role.manage', forbiddenCode: string) {
+        if (!authorization) return undefined;
+        const actorId = text(authorization.actorId);
+        const row = actorId ? await db.database.prepare(`SELECT users.id, users.role_id, users.status AS user_status,
+              roles.permissions_json, roles.data_json AS role_data_json
+            FROM users
+            JOIN roles ON roles.id = users.role_id
+            WHERE users.id = ?
+            FOR UPDATE OF users, roles`).get(actorId) as {
+            id: string;
+            role_id: string;
+            user_status: string;
+            permissions_json: unknown;
+            role_data_json: unknown;
+        } | undefined : undefined;
+        if (!row || row.user_status !== '启用') throw new Error(forbiddenCode);
+        const role = managementRoleState(row.role_id, row.permissions_json, row.role_data_json);
+        if (role.status !== '启用') throw new Error(forbiddenCode);
+        const effectivePermissions = effectivePermissionsForPages(role.permissions, role.visiblePages);
+        if (!effectivePermissions.includes(permission)) throw new Error(forbiddenCode);
+        return { ...role, actorId: row.id, roleId: row.role_id, effectivePermissions } satisfies ManagementActorState;
+    }
+    function permissionsWithinActorCeiling(actor: ManagementActorState, permissions: readonly string[]) {
+        if (actor.roleId === 'system_admin') return true;
+        const actorPermissions = new Set(actor.effectivePermissions);
+        return !permissions.some(isReservedRolePermission) && permissions.every((permission) => actorPermissions.has(permission));
+    }
+    function roleWithinActorCeiling(actor: ManagementActorState, role: ManagementRoleState | undefined) {
+        return Boolean(role && (actor.roleId === 'system_admin' || (role.id !== 'system_admin' && permissionsWithinActorCeiling(actor, role.permissions))));
+    }
+    function assertKnownRolePermissions(previous: ManagementRoleState | undefined, permissions: readonly string[]) {
+        const allowed = new Set([...canonicalRolePermissions, ...(previous?.permissions ?? [])]);
+        if (permissions.some((permission) => !allowed.has(permission))) throw new Error('UNKNOWN_ROLE_PERMISSION');
+    }
+    async function authorizeUserCreate(authorization: ManagementAuthorization | undefined, user: { roleId: string }) {
+        const actor = await requireManagementActor(authorization, 'user.manage', 'USER_MANAGEMENT_FORBIDDEN');
+        if (!actor) return;
+        const requestedRole = await loadManagementRole(user.roleId, true);
+        if (!requestedRole || requestedRole.status !== '启用' || !roleWithinActorCeiling(actor, requestedRole)) {
+            throw new Error('USER_ROLE_ASSIGNMENT_FORBIDDEN');
+        }
+    }
+    async function authorizeUserUpdate(authorization: ManagementAuthorization | undefined, userId: string, input: Record<string, unknown>, previous: { roleId: string; status: string }, next: { roleId: string; status: string }) {
+        const actor = await requireManagementActor(authorization, 'user.manage', 'USER_MANAGEMENT_FORBIDDEN');
+        if (!actor) return;
+        if (actor.actorId === userId && (previous.roleId !== next.roleId || previous.status !== next.status || Object.prototype.hasOwnProperty.call(input, 'initialPassword'))) {
+            throw new Error('SELF_USER_SECURITY_UPDATE_FORBIDDEN');
+        }
+        const currentRole = await loadManagementRole(previous.roleId, true);
+        if (!roleWithinActorCeiling(actor, currentRole)) throw new Error('USER_ROLE_ASSIGNMENT_FORBIDDEN');
+        if (previous.roleId !== next.roleId) {
+            const requestedRole = await loadManagementRole(next.roleId, true);
+            if (!requestedRole || requestedRole.status !== '启用' || !roleWithinActorCeiling(actor, requestedRole)) {
+                throw new Error('USER_ROLE_ASSIGNMENT_FORBIDDEN');
+            }
+        }
+    }
+    async function authorizeUserDelete(authorization: ManagementAuthorization | undefined, userId: string, roleId: string) {
+        const actor = await requireManagementActor(authorization, 'user.manage', 'USER_MANAGEMENT_FORBIDDEN');
+        if (!actor) return;
+        if (actor.actorId === userId) throw new Error('SELF_USER_DELETE_FORBIDDEN');
+        if (!roleWithinActorCeiling(actor, await loadManagementRole(roleId, true))) throw new Error('USER_ROLE_ASSIGNMENT_FORBIDDEN');
+    }
+    async function requireRoleManagementActor(authorization: ManagementAuthorization | undefined) {
+        return requireManagementActor(authorization, 'role.manage', 'ROLE_PERMISSION_ESCALATION');
+    }
+    function authorizeRoleCreate(actor: ManagementActorState | undefined, role: ManagementRoleState) {
+        if (!actor) return;
+        if (role.id === 'system_admin') throw new Error('SYSTEM_ROLE_IMMUTABLE');
+        assertKnownRolePermissions(undefined, role.permissions);
+        if (!permissionsWithinActorCeiling(actor, role.permissions)) throw new Error('ROLE_PERMISSION_ESCALATION');
+    }
+    function authorizeRoleUpdate(actor: ManagementActorState | undefined, input: Record<string, unknown>, previous: ManagementRoleState, next: ManagementRoleState) {
+        if (!actor) return;
+        if (previous.id === 'system_admin') throw new Error('SYSTEM_ROLE_IMMUTABLE');
+        if (actor.roleId === previous.id) {
+            if (Object.prototype.hasOwnProperty.call(input, 'permissions')) throw new Error('SELF_ROLE_PERMISSION_UPDATE_FORBIDDEN');
+            if (Object.prototype.hasOwnProperty.call(input, 'visiblePages')) throw new Error('SELF_ROLE_VISIBILITY_UPDATE_FORBIDDEN');
+            if (Object.prototype.hasOwnProperty.call(input, 'status') && previous.status !== next.status) throw new Error('SELF_ROLE_STATUS_UPDATE_FORBIDDEN');
+        }
+        if (!roleWithinActorCeiling(actor, previous)) throw new Error('ROLE_PERMISSION_ESCALATION');
+        assertKnownRolePermissions(previous, next.permissions);
+        if (!permissionsWithinActorCeiling(actor, next.permissions)) throw new Error('ROLE_PERMISSION_ESCALATION');
+    }
+    function authorizeRoleDelete(actor: ManagementActorState | undefined, role: ManagementRoleState) {
+        if (!actor) return;
+        if (role.id === 'system_admin') throw new Error('SYSTEM_ROLE_IMMUTABLE');
+        if (!roleWithinActorCeiling(actor, role)) throw new Error('ROLE_PERMISSION_ESCALATION');
     }
     async function nextUserIdForRole(role?: RoleRecord & {
         code?: string;
@@ -5942,14 +6078,16 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     .filter((user): user is NonNullable<typeof user> => Boolean(user))
                     .map((user) => ({ ...user, role: user.roleLabel }));
             },
-            async createUser(input: Record<string, unknown>, operator: string) {
+            async createUser(input: Record<string, unknown>, operator: string, authorization?: ManagementAuthorization) {
                 const requestedRole = await roleForUserInput(input);
                 const requestedLogin = text(input.loginAccount ?? input.email).toLocaleLowerCase();
                 try {
                 return await withTransaction(async () => {
+                    await lockSystemAdminMembership();
                     // Stable multi-lock ordering preserves prefix allocation and normalized-login uniqueness without cross-request cycles.
                     await acquireAdvisoryTransactionLocks(db, [`user-id-role:${requestedRole.id}`, `user-login:${requestedLogin}`]);
                     const user = await userPayload(input);
+                    await authorizeUserCreate(authorization, user);
                     if (await loginAccountExists(user.loginAccount)) throw new Error('DUPLICATE_LOGIN_ACCOUNT');
                     const password = text(input.initialPassword);
                     const passwordHash = password ? hashPassword(password) : null;
@@ -5966,18 +6104,23 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     throw error;
                 }
             },
-            async updateUser(userId: string, input: Record<string, unknown>, operator: string) {
+            async updateUser(userId: string, input: Record<string, unknown>, operator: string, authorization?: ManagementAuthorization) {
                 const existingRow = await db.database.prepare('SELECT data_json, password_hash FROM users WHERE id = ?').get(userId) as (JsonRow & {
                     password_hash: string | null;
                 }) | undefined;
                 if (!parseJson<Record<string, unknown>>(existingRow)) return undefined;
                 try {
                 return await withTransaction(async () => {
+                    // Serialize administrator membership changes before reading the latest target row.
+                    await lockSystemAdminMembership();
                     // User PATCH and password change share one row-lock discipline so neither hash nor tokenVersion can move backward.
-                    const lockedRow = await db.database.prepare('SELECT data_json, password_hash FROM users WHERE id = ? FOR UPDATE').get(userId) as (JsonRow & { password_hash: string | null }) | undefined;
-                    const existing = parseJson<Record<string, unknown>>(lockedRow);
-                    if (!existing) return undefined;
+                    const lockedRow = await db.database.prepare('SELECT role_id, status, data_json, password_hash FROM users WHERE id = ? FOR UPDATE').get(userId) as (JsonRow & { role_id: string; status: string; password_hash: string | null }) | undefined;
+                    const storedExisting = parseJson<Record<string, unknown>>(lockedRow);
+                    if (!storedExisting || !lockedRow) return undefined;
+                    const existing = { ...storedExisting, roleId: lockedRow.role_id, status: lockedRow.status };
                     const user = await userPayload(input, existing);
+                    await authorizeUserUpdate(authorization, userId, input, existing, user);
+                    await assertActiveSystemAdminRemains(existing, user);
                     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`user-login:${user.loginAccount.toLocaleLowerCase()}`]);
                     if (await loginAccountExists(user.loginAccount, userId)) throw new Error('DUPLICATE_LOGIN_ACCOUNT');
                     const password = text(input.initialPassword);
@@ -6027,28 +6170,36 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     return { status: 'ok' as const, user: withoutPassword(toUser(updated)) as AuthenticatedUser };
                 });
             },
-            async deleteUser(userId: string, operator: string) {
+            async deleteUser(userId: string, operator: string, authorization?: ManagementAuthorization) {
                 const existing = parseJson<Record<string, unknown>>(await db.database.prepare('SELECT data_json FROM users WHERE id = ?').get(userId) as JsonRow | undefined);
                 if (!existing) {
                     return undefined;
                 }
                 return withTransaction(async () => {
-                    const lockedExisting = parseJson<Record<string, unknown>>(await db.database.prepare('SELECT data_json FROM users WHERE id = ? FOR UPDATE').get(userId) as JsonRow | undefined);
-                    if (!lockedExisting) return undefined;
+                    await lockSystemAdminMembership();
+                    const lockedRow = await db.database.prepare('SELECT role_id, status, data_json FROM users WHERE id = ? FOR UPDATE').get(userId) as (JsonRow & { role_id: string; status: string }) | undefined;
+                    const storedExisting = parseJson<Record<string, unknown>>(lockedRow);
+                    if (!storedExisting || !lockedRow) return undefined;
+                    const lockedExisting = { ...storedExisting, roleId: lockedRow.role_id, status: lockedRow.status };
+                    await authorizeUserDelete(authorization, userId, lockedRow.role_id);
+                    await assertActiveSystemAdminRemains(lockedExisting);
                     await db.database.prepare('DELETE FROM users WHERE id = ?').run(userId);
-                    await audit(db, operator, '删除用户', `用户 ${String(lockedExisting.name ?? userId)}`, { user: lockedExisting });
+                    await audit(db, operator, '删除用户', `用户 ${String(storedExisting.name ?? userId)}`, { user: lockedExisting });
                     return lockedExisting;
                 });
             },
             async listRoles() {
                 return await listRoleRows();
             },
-            async createRole(input: Record<string, unknown>, operator: string) {
+            async createRole(input: Record<string, unknown>, operator: string, authorization?: ManagementAuthorization) {
                 const role = rolePayload(input);
                 if (await roleIdExists(role.id)) {
                     throw new Error('DUPLICATE_ROLE_ID');
                 }
                 await withTransaction(async () => {
+                    await lockSystemAdminMembership();
+                    const actor = await requireRoleManagementActor(authorization);
+                    authorizeRoleCreate(actor, role);
                     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`role-id:${role.id}`]);
                     if (await roleIdExists(role.id)) throw new Error('DUPLICATE_ROLE_ID');
                     await db.database
@@ -6062,7 +6213,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                 });
                 return role;
             },
-            async updateRole(roleId: string, input: Record<string, unknown>, operator: string) {
+            async updateRole(roleId: string, input: Record<string, unknown>, operator: string, authorization?: ManagementAuthorization) {
                 const existing = parseJson<RoleRecord & {
                     role?: string;
                     sensitiveProfit?: boolean;
@@ -6073,10 +6224,22 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     return undefined;
                 }
                 return withTransaction(async () => {
+                    await lockSystemAdminMembership();
+                    const actor = await requireRoleManagementActor(authorization);
                     // Authorization PATCH is merged only from the row-locked latest permissions and visible-page configuration.
-                    const lockedExisting = parseJson<RoleRecord & { role?: string; sensitiveProfit?: boolean; status?: string; visiblePages?: string[] | null }>(await db.database.prepare('SELECT data_json FROM roles WHERE id = ? FOR UPDATE').get(roleId) as JsonRow | undefined);
-                    if (!lockedExisting) return undefined;
+                    const lockedRow = await db.database.prepare('SELECT permissions_json, data_json FROM roles WHERE id = ? FOR UPDATE').get(roleId) as (JsonRow & { permissions_json: unknown }) | undefined;
+                    const storedExisting = parseJson<RoleRecord & { role?: string; sensitiveProfit?: boolean; status?: string; visiblePages?: string[] | null }>(lockedRow);
+                    if (!storedExisting || !lockedRow) return undefined;
+                    const previousAuthorizationRole = managementRoleState(roleId, lockedRow.permissions_json, lockedRow.data_json);
+                    const lockedExisting = { ...storedExisting, permissions: previousAuthorizationRole.permissions };
                     const role = rolePayload(input, lockedExisting);
+                    authorizeRoleUpdate(actor, input, previousAuthorizationRole, {
+                        id: role.id,
+                        status: role.status,
+                        permissions: role.permissions,
+                        visiblePages: role.visiblePages
+                    });
+                    if (roleId === 'system_admin' && role.status !== '启用') throw new Error('LAST_ACTIVE_ADMIN');
                     await db.database
                         .prepare(`UPDATE roles
                SET label = ?, name = ?, permissions_json = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP
@@ -6094,7 +6257,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     return role;
                 });
             },
-            async deleteRole(roleId: string, operator: string) {
+            async deleteRole(roleId: string, operator: string, authorization?: ManagementAuthorization) {
                 const existing = parseJson<RoleRecord & {
                     role?: string;
                     sensitiveProfit?: boolean;
@@ -6105,8 +6268,14 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     return undefined;
                 }
                 return withTransaction(async () => {
-                    const lockedExisting = parseJson<RoleRecord & { role?: string; sensitiveProfit?: boolean; status?: string; visiblePages?: string[] | null }>(await db.database.prepare('SELECT data_json FROM roles WHERE id = ? FOR UPDATE').get(roleId) as JsonRow | undefined);
-                    if (!lockedExisting) return undefined;
+                    await lockSystemAdminMembership();
+                    const actor = await requireRoleManagementActor(authorization);
+                    const lockedRow = await db.database.prepare('SELECT permissions_json, data_json FROM roles WHERE id = ? FOR UPDATE').get(roleId) as (JsonRow & { permissions_json: unknown }) | undefined;
+                    const storedExisting = parseJson<RoleRecord & { role?: string; sensitiveProfit?: boolean; status?: string; visiblePages?: string[] | null }>(lockedRow);
+                    if (!storedExisting || !lockedRow) return undefined;
+                    const authorizationRole = managementRoleState(roleId, lockedRow.permissions_json, lockedRow.data_json);
+                    authorizeRoleDelete(actor, authorizationRole);
+                    const lockedExisting = { ...storedExisting, permissions: authorizationRole.permissions };
                     const assignedUsers = Number((await db.database.prepare('SELECT COUNT(*) AS count FROM users WHERE role_id = ?').get(roleId) as { count: number }).count);
                     if (assignedUsers > 0) {
                         await audit(db, operator, '拒绝删除角色', `角色 ${lockedExisting.label}`, { roleId, assignedUsers });

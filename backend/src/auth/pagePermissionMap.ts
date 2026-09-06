@@ -265,7 +265,7 @@ export const permissionMetadata = {
   },
   'salesRefund.approve': {
     label: '销售退款审批',
-    description: '确认退款并审批锁账月份的后续调整版本。'
+    description: '审批锁账月份的退款后续调整版本；未锁账退款确认由退款管理权限控制。'
   },
   'salesException.manage': {
     label: '销售异常管理',
@@ -395,7 +395,9 @@ export const permissionDependencies = {
   'content.sync.manage': ['content.view'],
   'user.manage': ['system.view'],
   'role.manage': ['system.view'],
-  'api.manage': ['api.view', 'api.salesAmount.field.view', 'api.inventoryValue.field.view'],
+  'api.manage': ['api.view'],
+  'api.salesAmount.field.view': ['api.view'],
+  'api.inventoryValue.field.view': ['api.view'],
   'integration.manage': ['integration.view'],
   'integration.credentials.manage': ['integration.view', 'integration.manage']
 } as const satisfies Record<string, readonly string[]>;
@@ -562,7 +564,7 @@ export function effectivePermissionsForPages(permissions: string[], visiblePages
       : new Set(visiblePages.map(normalizeVisiblePageKey));
   const effective = new Set(
     permissions.filter((permission) => {
-      if (visiblePageSet === null || permission === 'role.manage') {
+      if (visiblePageSet === null) {
         return true;
       }
       const mappedPages: readonly string[] = mappedPagesForPermission(permission);

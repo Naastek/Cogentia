@@ -101,6 +101,8 @@ describe('profit resource scope and evidence', () => {
   });
   it('does not grant monthly-close or financial field access through profit page access', async () => {
     const { app, database } = await setup();
+    // Profit viewer fixture excludes financial fields and month-close permissions.
+    await database.database.prepare("UPDATE roles SET permissions_json = (permissions_json::jsonb || '[\"profit.view\"]'::jsonb)::text WHERE id = 'marketing_manager'").run();
     await quote(database, 'LOCAL-QUOTE-PRIVATE', '2026-08', 1234.56);
     const login = await request(app).post('/api/auth/login').send({ loginAccount: 'huangshimin', password: 'Demo123!' }).expect(200);
     await request(app).post('/api/auth/password').set('Authorization', `Bearer ${login.body.data.token}`).send({ currentPassword: 'Demo123!', newPassword: 'Local-UI-Profit-2026!' }).expect(200);

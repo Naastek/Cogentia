@@ -145,6 +145,18 @@ function containsHardCodedRadius(value) {
 
 function scanStylesheet({ relativePath, source, customProperties, designSystemRootClasses, violations }) {
   const css = stripCssComments(source);
+  const sharedScrollbarStyles = relativePath === 'frontend/src/design-system/styles.css';
+  for (const match of matches(css, /::-(?:webkit|ms)-scrollbar[\w-]*|\bscrollbar-(?:width|color|gutter)\s*:\s*[^;{}]+/g)) {
+    const allowed = sharedScrollbarStyles
+      ? /^(?:::-(?:webkit|ms)-scrollbar|scrollbar-width\s*:\s*none|scrollbar-gutter\s*:\s*auto)\s*$/.test(match[0])
+      : relativePath.startsWith('frontend/src/design-system/') && /^scrollbar-gutter\s*:\s*auto\s*$/.test(match[0]);
+    if (!allowed) violations.push({
+      file: relativePath,
+      line: lineNumber(css, match.index ?? 0),
+      rule: 'native-scrollbar-ui',
+      message: 'Use ds-scrollarea and the shared custom scrollbar controller; native scrollbar UI and feature-owned scrollbar styling are forbidden.'
+    });
+  }
   for (const match of matches(css, /var\(\s*(--[A-Za-z0-9_-]+)\s*(,)?/g)) {
     const [, name, fallback] = match;
     if (customProperties.has(name) || fallback === ',') {

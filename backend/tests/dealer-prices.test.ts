@@ -69,6 +69,16 @@ describe('dealer SKU price versions', () => {
             .expect(200);
         return (await request(app).post('/api/auth/login').send({ loginAccount, password: nextPassword }).expect(200)).body.data.token as string;
     }
+    async function setRolePermissions(app: TestApp, roleId: string, permissions: string[]) {
+        const row = await app.locals.stagingDatabase.database.prepare('SELECT data_json FROM roles WHERE id = ?').get(roleId) as { data_json: string };
+        const role = JSON.parse(row.data_json) as Record<string, unknown>;
+        await app.locals.stagingDatabase.database.prepare('UPDATE roles SET permissions_json = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+            .run(JSON.stringify(permissions), JSON.stringify({ ...role, permissions }), roleId);
+    }
+    async function dealerPriceManagerToken(app: TestApp, nextPassword: string) {
+        await setRolePermissions(app, 'sales_assistant', ['salesData.view', 'salesUnit.view', 'dealerPrice.manage']);
+        return await tokenFor(app, 'wangjiaojiao', 'Demo123!', nextPassword);
+    }
     it('rejects overlapping active ranges and resolves left-closed right-open intervals exactly', async () => {
         const app = await appForTest();
         const { shopId, salesUnitId } = await seedCatalog(app);
@@ -125,9 +135,10 @@ describe('dealer SKU price versions', () => {
     it('lets sales assistant and system admin write, rejects unauthorized roles, masks prices without sensitive access, and honors the future-write gate', async () => {
         const app = await appForTest();
         const { shopId, salesUnitId } = await seedCatalog(app);
-        const salesAssistant = await tokenFor(app, 'wangjiaojiao', 'Demo123!', 'DealerPrice123!');
+        const salesAssistant = await dealerPriceManagerToken(app, 'DealerPrice123!');
         const admin = await tokenFor(app, 'junyu', 'Admin123321');
         const supplyChain = await tokenFor(app, 'liuxiaoyang', 'Demo123!', 'DealerSupply123!');
+        await setRolePermissions(app, 'supervisor', ['salesData.view', 'quote.view', 'quote.field.view']);
         const supervisor = await tokenFor(app, 'liangpan', 'Demo123!', 'DealerSupervisor123!');
         await request(app)
             .post(`/api/platform-shops/${shopId}/dealer-prices`)

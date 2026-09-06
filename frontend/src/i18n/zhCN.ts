@@ -55,7 +55,7 @@ export const zhCN = {
     dataIntegration: '集成中心',
     apiKeys: 'API 密钥',
     aiDataAnalysis: 'AI 集成',
-    externalApi: 'API 集成',
+    externalApi: 'MCP / API 集成',
     importTemplates: '数据导入设置',
     connectors: '平台连接中心',
     exportLogs: '导出记录',

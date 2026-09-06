@@ -14,10 +14,10 @@ describe('page permission suppression map', () => {
             }
         }
     });
-    it('never adds permissions and preserves unmapped permissions plus role.manage', () => {
+    it('never adds permissions and preserves only unmapped permissions and their required reads', () => {
         const assignedPermissions = ['role.manage', 'system.view', 'sales.import', 'sales.view', 'product.view', 'product.field.view'];
         const effective = effectivePermissionsForPages(assignedPermissions, []);
-        expect(effective).toEqual(['role.manage', 'system.view', 'sales.import', 'sales.view']);
+        expect(effective).toEqual(['sales.import', 'sales.view']);
         expect(effective.every((permission) => assignedPermissions.includes(permission))).toBe(true);
         expect(effectivePermissionsForPages(assignedPermissions, null)).toEqual(assignedPermissions);
         expect(effectivePermissionsForPages(['commission.preview'], null)).toEqual([]);
@@ -161,7 +161,7 @@ describe('page permission suppression map', () => {
             'quote.field.view': ['quote.view'],
             'profit.expense.edit': ['profit.view'],
             'profit.field.view': ['profit.view'],
-            'api.manage': ['api.view', 'api.salesAmount.field.view', 'api.inventoryValue.field.view'],
+            'api.manage': ['api.view'],
             'user.manage': ['system.view'],
             'role.manage': ['system.view']
         });

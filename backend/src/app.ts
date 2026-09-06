@@ -2,6 +2,8 @@ import cors, { type CorsOptions } from 'cors';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import express from 'express';
 import { accessCapabilities, applyAccessProfile, deriveAccessProfile, type AccessProfile } from './auth/accessProfile.js';
+import { canonicalPermissions } from './auth/permissionCatalog.js';
+import { defaultRoleTemplates } from './auth/defaultRoleTemplates.js';
 import { verifyPassword } from './auth/password.js';
 import { effectivePermissionsForPages, mappedPagesForPermission, metadataForPermission, missingPermissionDependencies, permissionDependencies, resolveAuditActionPage, withEffectivePermissions } from './auth/pagePermissionMap.js';
 import { signAuthToken, verifyAuthToken } from './auth/token.js';
@@ -377,6 +379,21 @@ function hasExplicitUserRole(input: Record<string, unknown>) {
 }
 function permissionsFromRoleInput(input: Record<string, unknown>, previous?: ManageableRole) {
     return Array.isArray(input.permissions) ? Array.from(new Set(input.permissions.map(String))) : [...(previous?.permissions ?? ['dashboard.view'])];
+}
+function validateRolePermissionInput(response: Response, input: Record<string, unknown>, previous?: ManageableRole) {
+    if (!Object.prototype.hasOwnProperty.call(input, 'permissions')) return true;
+    if (!Array.isArray(input.permissions) || input.permissions.length > 200 ||
+        input.permissions.some((permission) => typeof permission !== 'string' || !permission.trim())) {
+        sendError(response, 400, 'INVALID_ROLE_PERMISSIONS', '权限必须是有效的权限列表。');
+        return false;
+    }
+    // Existing legacy grants can be preserved or removed, but never newly assigned.
+    const allowed = new Set([...canonicalPermissions, ...(previous?.permissions ?? [])]);
+    if (input.permissions.some((permission) => !allowed.has(permission as string))) {
+        sendError(response, 400, 'UNKNOWN_ROLE_PERMISSION', '包含系统未定义的权限，请刷新权限目录后重试。');
+        return false;
+    }
+    return true;
 }
 function assignedPermissionsForActor(_roles: ManageableRole[], actor: AuthenticatedUser) {
     return actor.permissions;
@@ -5125,7 +5142,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         response.status(201);
         sendData(response, row);
     });
-    app.post('/api/month-close', requirePermission('monthClose.lock'), requireRoleIds(['sales_assistant', 'system_admin']), async (request, response) => {
+    app.post('/api/month-close', requirePermission('monthClose.lock'), async (request, response) => {
         if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
             return;
         }
@@ -5158,7 +5175,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             if (!sendWorkflowError(response, error)) throw error;
         }
     });
-    app.post('/api/month-close/:settlementMonth/lock', requirePermission('monthClose.lock'), requireRoleIds(['sales_assistant', 'system_admin']), async (request, response) => {
+    app.post('/api/month-close/:settlementMonth/lock', requirePermission('monthClose.lock'), async (request, response) => {
         if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
             return;
         }
@@ -5409,7 +5426,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             sendError(response, 403, 'USER_ROLE_ASSIGNMENT_FORBIDDEN', '不能分配超出当前操作者授权上限的角色。');
             return;
         }
-        const user = await repositories.users.createUser(input, operatorName(response));
+        const user = await repositories.users.createUser(input, operatorName(response), { actorId: operator?.id ?? '' });
         response.status(201);
         sendData(response, user);
     });
@@ -5451,7 +5468,15 @@ export async function createApp(options: CreateAppOptions = {}) {
             sendError(response, 400, 'INVALID_USER_ROLE', '用户角色不存在，请选择有效角色。');
             return;
         }
-        const user = await repositories.users.updateUser(request.params.userId, input, operatorName(response));
+        if (operator?.id === existingUser.id && (
+            (Object.prototype.hasOwnProperty.call(input, 'status') && input.status !== existingUser.status) ||
+            (hasExplicitUserRole(input) && roleFromUserInput(roles, input)?.id !== existingUser.roleId) ||
+            Object.prototype.hasOwnProperty.call(input, 'initialPassword')
+        )) {
+            sendError(response, 409, 'SELF_USER_SECURITY_UPDATE_FORBIDDEN', '不能修改自己的角色、启停状态或初始密码；个人密码请在我的账号修改，授权调整请交由其他管理员处理。');
+            return;
+        }
+        const user = await repositories.users.updateUser(request.params.userId, input, operatorName(response), { actorId: operator?.id ?? '' });
         if (!user) {
             sendError(response, 404, 'NOT_FOUND', '用户不存在。');
             return;
@@ -5460,6 +5485,10 @@ export async function createApp(options: CreateAppOptions = {}) {
     });
     app.delete('/api/users/:userId', requirePermission('user.manage'), async (request, response) => {
         const operator = switchOperator(response);
+        if (operator?.id === request.params.userId) {
+            sendError(response, 409, 'SELF_USER_DELETE_FORBIDDEN', '不能删除当前登录账号。');
+            return;
+        }
         const roles = await repositories.users.listRoles();
         const existingUser = await (await repositories.users.listUsers()).find((user) => user.id === request.params.userId);
         const currentRole = existingUser ? findManageableRoleById(roles, existingUser.roleId) : undefined;
@@ -5467,7 +5496,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             sendError(response, 403, 'USER_ROLE_ASSIGNMENT_FORBIDDEN', '不能管理超出当前操作者授权上限的用户。');
             return;
         }
-        const user = await repositories.users.deleteUser(request.params.userId, operatorName(response));
+        const user = await repositories.users.deleteUser(request.params.userId, operatorName(response), { actorId: operator?.id ?? '' });
         if (!user) {
             sendError(response, 404, 'NOT_FOUND', '用户不存在。');
             return;
@@ -5476,7 +5505,12 @@ export async function createApp(options: CreateAppOptions = {}) {
     });
     app.get('/api/roles', requirePermission('system.view'), async (_request, response) => {
         const roles = await repositories.users.listRoles();
-        sendData(response, roles, { total: roles.length });
+        sendData(response, roles.map((role) => ({ ...role,
+            effectivePermissions: role.status === '启用' ? effectivePermissionsForPages(role.permissions, role.visiblePages) : []
+        })), { total: roles.length });
+    });
+    app.get('/api/role-templates', requirePermission('system.view'), (_request, response) => {
+        sendData(response, defaultRoleTemplates);
     });
     app.get('/api/access-capabilities', requirePermission('system.view'), async (_request, response) => {
         sendData(response, accessCapabilities.map(({ id, group, label, description, levels }) => ({
@@ -5525,6 +5559,11 @@ export async function createApp(options: CreateAppOptions = {}) {
             sendError(response, 400, 'INVALID_ACCESS_PROFILE', '请通过业务权限矩阵提交有效的权限档位。');
             return;
         }
+        if (Object.entries(input.profile).some(([id, level]) =>
+            !accessCapabilities.some((capability) => capability.id === id && capability.levels.includes(level)))) {
+            sendError(response, 400, 'INVALID_ACCESS_PROFILE', '权限档位或业务能力不存在，请刷新后重试。');
+            return;
+        }
         const next = applyAccessProfile(existingRole.permissions, input.profile as AccessProfile, existingRole.visiblePages ?? null);
         if (sendRoleDependencyError(response, next.permissions)) {
             return;
@@ -5537,7 +5576,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             permissions: next.permissions,
             visiblePages: next.visiblePages,
             accessProfile: next.profile
-        }, operatorName(response));
+        }, operatorName(response), { actorId: operator?.id ?? '' });
         if (!role) {
             sendError(response, 404, 'NOT_FOUND', '角色不存在。');
             return;
@@ -5549,6 +5588,7 @@ export async function createApp(options: CreateAppOptions = {}) {
     });
     app.post('/api/roles', requirePermission('role.manage'), async (request, response) => {
         const input = request.body as Record<string, unknown>;
+        if (!validateRolePermissionInput(response, input)) return;
         const permissions = permissionsFromRoleInput(input);
         if (sendRoleDependencyError(response, permissions)) {
             return;
@@ -5559,7 +5599,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             sendError(response, 403, 'ROLE_PERMISSION_ESCALATION', '不能授予当前操作者未拥有或无权维护的权限。');
             return;
         }
-        const role = await repositories.users.createRole(input, operatorName(response));
+        const role = await repositories.users.createRole(input, operatorName(response), { actorId: operator?.id ?? '' });
         response.status(201);
         sendData(response, role);
     });
@@ -5595,6 +5635,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             sendError(response, 403, 'ROLE_PERMISSION_ESCALATION', '不能维护超出当前操作者授权上限的角色。');
             return;
         }
+        if (!validateRolePermissionInput(response, input, existingRole)) return;
         const permissions = permissionsFromRoleInput(input, existingRole);
         if (sendRoleDependencyError(response, permissions)) {
             return;
@@ -5603,7 +5644,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             sendError(response, 403, 'ROLE_PERMISSION_ESCALATION', '不能授予当前操作者未拥有或无权维护的权限。');
             return;
         }
-        const role = await repositories.users.updateRole(request.params.roleId, input, operatorName(response));
+        const role = await repositories.users.updateRole(request.params.roleId, input, operatorName(response), { actorId: operator?.id ?? '' });
         if (!role) {
             sendError(response, 404, 'NOT_FOUND', '角色不存在。');
             return;
@@ -5622,7 +5663,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             sendError(response, 403, 'ROLE_PERMISSION_ESCALATION', '不能管理超出当前操作者授权上限的角色。');
             return;
         }
-        const role = await repositories.users.deleteRole(request.params.roleId, operatorName(response));
+        const role = await repositories.users.deleteRole(request.params.roleId, operatorName(response), { actorId: operator?.id ?? '' });
         if (!role) {
             sendError(response, 404, 'NOT_FOUND', '角色不存在。');
             return;
@@ -5634,7 +5675,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         sendData(response, role);
     });
     app.get('/api/permissions', requirePermission('system.view'), async (_request, response) => {
-        const permissions = await repositories.users.listPermissions();
+        const permissions = canonicalPermissions;
         const permissionPageMap = Object.fromEntries(permissions.map((permission) => [permission, [...mappedPagesForPermission(permission)]]));
         const dependencies = Object.fromEntries(permissions.map((permission) => [permission, [...(permissionDependencies[permission as keyof typeof permissionDependencies] ?? [])]]));
         sendData(response, permissions.map((permission) => ({

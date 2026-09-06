@@ -174,7 +174,7 @@ function resolveAiAnalysisConfig(environment: string): AiAnalysisConfig {
   return {
     apiKey,
     baseUrl: baseUrl.toString().replace(/\/$/, ''),
-    model: (process.env.AI_MODEL ?? process.env.OPENAI_MODEL ?? 'gpt-5-mini').trim() || 'gpt-5-mini',
+    model: (process.env.AI_MODEL ?? process.env.OPENAI_MODEL ?? 'gpt-6-astra').trim() || 'gpt-6-astra',
     timeoutMs: positiveIntEnv(process.env.AI_TIMEOUT_MS, 30_000)
   };
 }

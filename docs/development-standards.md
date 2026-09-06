@@ -70,6 +70,8 @@ docker compose -f docker-compose.staging.yml config --quiet
 
 首次运行或 Playwright 升级后，先在 `frontend` 执行一次 `npm run e2e:install`。`check-all.sh` 不在门禁中下载浏览器；浏览器缺失会让 E2E 明确失败，避免 CDN 不可用时把其他检查无限挂起。随后脚本会运行使用动态空闲端口的隔离前端金丝雀；它验证登录、首次改密校验和权限边界的浏览器交互，但其 API fixture 不代表真实 PostgreSQL，也不证明后端 RBAC 或改密成功。CI 的浏览器安装有 10 分钟上限，失败时 trace/screenshot 统一上传自 `output/playwright`。数据库就绪和完整用户旅程仍必须按下一节使用 `cogentia-local` 的真实 backend/frontend/PostgreSQL 验收。
 
+后端自动化测试由 `backend/tests/globalSetup.ts` 管理专属 PostgreSQL 容器和 Docker 临时卷，使用随机名称与 `com.cogentia.test-owner` 标签核验归属。测试结束、启动失败、正常进程退出及 SIGINT/SIGTERM 中断时，按容器、临时卷的顺序清理并回读确认无残留；测试容器日志限制为两份 10MB 文件。Colima 中不得把 macOS 临时目录直接当作数据库 bind mount：删除宿主临时目录不等于删除虚拟机内的同名目录。SIGKILL、断电或 Docker 不可用可能阻止退出清理；恢复后先核验标签、所属任务与挂载引用，再逐项处理残留，保留其他任务和本地业务验收数据。
+
 ### 3.4 本地运行验收与示例数据
 
 每次可运行的代码、配置或业务行为改动在整库门禁通过后，还必须完成本地运行验收：

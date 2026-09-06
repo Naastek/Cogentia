@@ -103,6 +103,14 @@ describe('dealer price workbook check and confirm', () => {
             .send({ currentPassword: password, newPassword: nextPassword }).expect(200);
         return (await request(app).post('/api/auth/login').send({ loginAccount, password: nextPassword }).expect(200)).body.data.token as string;
     }
+    async function dealerPriceManagerToken(app: TestApp, nextPassword: string) {
+        const row = await app.locals.stagingDatabase.database.prepare('SELECT data_json FROM roles WHERE id = ?').get('sales_assistant') as { data_json: string };
+        const role = JSON.parse(row.data_json) as Record<string, unknown>;
+        const permissions = ['salesData.view', 'salesUnit.view', 'dealerPrice.manage'];
+        await app.locals.stagingDatabase.database.prepare('UPDATE roles SET permissions_json = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+            .run(JSON.stringify(permissions), JSON.stringify({ ...role, permissions }), 'sales_assistant');
+        return await tokenFor(app, 'wangjiaojiao', 'Demo123!', nextPassword);
+    }
     const actor = { id: 'U-SA-01', name: '王娇娇' };
     it('previews additions, future changes, overlaps, invalid prices, and duplicate SKU dates without writing prices', async () => {
         const app = await appForTest();
@@ -308,7 +316,7 @@ describe('dealer price workbook check and confirm', () => {
     it('accepts only the five workbook columns and enforces RBAC, capability, and safe confirmation responses', async () => {
         const app = await appForTest();
         await seedCatalog(app, ['SKU-NEW']);
-        const salesAssistant = await tokenFor(app, 'wangjiaojiao', 'Demo123!', 'DealerImport123!');
+        const salesAssistant = await dealerPriceManagerToken(app, 'DealerImport123!');
         const supplyChain = await tokenFor(app, 'liuxiaoyang', 'Demo123!', 'DealerImportSupply123!');
         const file = workbookBuffer([
             ['货品编号', '经销商单价', '生效日期', '失效日期', '修改原因'],
@@ -351,7 +359,7 @@ describe('dealer price workbook check and confirm', () => {
     it('normalizes standard numeric Excel date cells, including time fractions, to business dates', async () => {
         const app = await appForTest();
         await seedCatalog(app, ['SKU-DATE']);
-        const token = await tokenFor(app, 'wangjiaojiao', 'Demo123!', 'DealerDate123!');
+        const token = await dealerPriceManagerToken(app, 'DealerDate123!');
         const file = workbookBuffer([
             ['货品编号', '经销商单价', '生效日期', '失效日期', '修改原因'],
             ['SKU-DATE', '42.40', { numeric: 46204.75 }, '', '日期格式化']
