@@ -363,7 +363,7 @@ describe('design-system foundation', () => {
     expect(rootTokens).toContain('--motion-duration-fast: 120ms');
     expect(rootTokens).toContain('--motion-duration-base: 160ms');
     expect(rootTokens).toContain('--motion-duration-control: 90ms');
-    expect(rootTokens).toContain('--motion-duration-route: 120ms');
+    expect(rootTokens).toContain('--motion-duration-route: 240ms');
     expect(rootTokens).toContain('--motion-duration-floating-enter: 140ms');
     expect(rootTokens).toContain('--motion-duration-floating-exit: 100ms');
     expect(rootTokens).toContain('--motion-duration-overlay-enter: 160ms');

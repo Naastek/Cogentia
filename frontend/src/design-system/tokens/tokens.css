@@ -291,7 +291,7 @@
   --motion-duration-control: 90ms;
   --motion-duration-fast: 120ms;
   --motion-duration-base: 160ms;
-  --motion-duration-route: 120ms;
+  --motion-duration-route: 240ms;
   --motion-duration-floating-enter: 140ms;
   --motion-duration-floating-exit: 100ms;
   --motion-duration-overlay-enter: 160ms;

@@ -28,6 +28,23 @@ describe('AiInsightsPanel', () => {
     analysisMock.mockReset();
   });
 
+  it('explains the launcher on hover and focus without requesting analysis', async () => {
+    statusMock.mockResolvedValue({ data: { enabled: false, model: null } });
+    render(<AiInsightsPanel filters={{}} surface="workbench" />);
+    const trigger = screen.getByRole('button', { name: '打开AI 销售洞察' });
+    fireEvent.mouseEnter(trigger);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('根据当前页面和筛选条件查看 AI 分析');
+    expect(analysisMock).not.toHaveBeenCalled();
+    fireEvent.mouseLeave(trigger);
+    await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
+    fireEvent.focus(trigger);
+    expect(await screen.findByRole('tooltip')).toBeInTheDocument();
+    expect(trigger).toHaveAttribute('aria-describedby', screen.getByRole('tooltip').id);
+    fireEvent.click(trigger);
+    await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
+    expect(screen.getByRole('dialog', { name: 'AI 销售洞察' })).toBeInTheDocument();
+  });
+
   it('loads a clearly labelled AI overview and exposes suggested questions', async () => {
     statusMock.mockResolvedValue({ data: { enabled: true, model: 'analysis-model' } });
     analysisMock.mockResolvedValue({ data: overview });
@@ -130,10 +147,10 @@ describe('AiInsightsPanel', () => {
     await waitFor(() => expect(analysisMock).toHaveBeenCalledTimes(2));
   });
 
-  it('uses a restrained secondary launcher without a decorative gradient', () => {
+  it('uses a visible brand launcher without a decorative gradient', () => {
     const css = readFileSync(`${process.cwd()}/src/business-components/AiInsightsPanel/styles.css`, 'utf8');
     const trigger = css.match(/\.ai-insights-fab__trigger\s*\{([^}]+)\}/)?.[1] ?? '';
-    expect(trigger).toContain('background: var(--color-surface-card)');
+    expect(trigger).toContain('background: var(--color-brand-primary)');
     expect(trigger).toContain('min-height: var(--control-touch-height)');
     expect(trigger).toContain('border-radius: var(--radius-md)');
     expect(css).not.toContain('linear-gradient');

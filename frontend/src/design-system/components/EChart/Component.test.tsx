@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EChart } from './Component';
 
@@ -22,9 +22,66 @@ vi.mock('echarts/renderers', () => ({ SVGRenderer: {} }));
 
 describe('EChart theme lifecycle', () => {
   afterEach(() => {
+    cleanup();
     document.documentElement.removeAttribute('data-theme');
     vi.clearAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it('preserves page wheel scrolling on initial render, updates and theme changes', async () => {
+    vi.stubGlobal('navigator', { userAgent: 'browser-test' });
+    vi.stubGlobal('ResizeObserver', class { disconnect() {} observe() {} });
+    vi.stubGlobal('getComputedStyle', () => ({ getPropertyValue: () => '' }));
+    const option = { dataZoom: [{ type: 'inside', start: 20, end: 80 }, { type: 'slider' }], series: [] };
+    const { rerender } = render(<EChart ariaLabel="销售趋势" option={option} />);
+    const expected = expect.objectContaining({ dataZoom: [expect.objectContaining({ type: 'inside', zoomOnMouseWheel: false, moveOnMouseWheel: false }), { type: 'slider' }] });
+    expect(chartMock.setOption).toHaveBeenLastCalledWith(expected, { notMerge: true });
+    rerender(<EChart ariaLabel="销售趋势" option={{ ...option }} />);
+    expect(chartMock.setOption).toHaveBeenLastCalledWith(expected, { notMerge: true });
+    document.documentElement.dataset.theme = 'dark';
+    await waitFor(() => expect(chartMock.setTheme).toHaveBeenCalled());
+    expect(chartMock.setOption).toHaveBeenLastCalledWith(expected, { notMerge: true });
+    expect(option.dataZoom[0]).not.toHaveProperty('zoomOnMouseWheel');
+  });
+
+  it('keeps the native wheel default while shielding the renderer and cleans up on unmount', () => {
+    vi.stubGlobal('navigator', { userAgent: 'browser-test' });
+    vi.stubGlobal('ResizeObserver', class { disconnect() {} observe() {} });
+    vi.stubGlobal('getComputedStyle', () => ({ getPropertyValue: () => '' }));
+    const { unmount } = render(<EChart ariaLabel="滚动趋势" option={{ dataZoom: [{ type: 'inside' }] }} />);
+    const node = screen.getByRole('img', { name: '滚动趋势' });
+    const renderer = document.createElement('div');
+    node.append(renderer);
+    const rendererWheel = vi.fn((event: Event) => event.preventDefault());
+    renderer.addEventListener('wheel', rendererWheel);
+    const wheel = new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 100 });
+    renderer.dispatchEvent(wheel);
+    expect(rendererWheel).not.toHaveBeenCalled();
+    expect(wheel.defaultPrevented).toBe(false);
+    unmount();
+    renderer.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true }));
+    expect(rendererWheel).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves map wheel interactions and follows resolved inside-zoom option changes', () => {
+    vi.stubGlobal('navigator', { userAgent: 'browser-test' });
+    vi.stubGlobal('ResizeObserver', class { disconnect() {} observe() {} });
+    vi.stubGlobal('getComputedStyle', () => ({ getPropertyValue: () => '' }));
+    const mapOption = { series: [{ type: 'map', roam: true }] };
+    const { rerender } = render(<EChart ariaLabel="地图" option={mapOption} />);
+    const renderer = document.createElement('div');
+    screen.getByRole('img', { name: '地图' }).append(renderer);
+    const rendererWheel = vi.fn();
+    renderer.addEventListener('wheel', rendererWheel);
+    const wheel = () => renderer.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true }));
+    wheel();
+    expect(rendererWheel).toHaveBeenCalledTimes(1);
+    rerender(<EChart ariaLabel="地图" option={() => ({ dataZoom: [{ type: 'inside' }] })} />);
+    wheel();
+    expect(rendererWheel).toHaveBeenCalledTimes(1);
+    rerender(<EChart ariaLabel="地图" option={() => mapOption} />);
+    wheel();
+    expect(rendererWheel).toHaveBeenCalledTimes(2);
   });
 
   it('updates the theme in place and preserves interaction state', async () => {

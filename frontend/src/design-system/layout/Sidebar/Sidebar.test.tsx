@@ -568,12 +568,14 @@ describe('Sidebar', () => {
     const onNavigate = vi.fn();
     render(<Sidebar activeCenter="sales" activePage="sales-data" centers={reservedCenters} permissions={adminPermissions} user={{ id: 'U-FAVORITES', name: '验收用户', role: '系统管理员', roleId: 'system_admin' }} onNavigate={onNavigate} />);
     fireEvent.click(screen.getByRole('button', { name: '常用' }));
-    expect(screen.getByText(/右键点击页面即可收藏/)).toBeInTheDocument();
+    expect(screen.getByText('右键点击下方列表里的页面即可收藏入常用')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '加入常用页面' })).not.toBeInTheDocument();
     const page = screen.getByRole('link', { name: '货品中心' });
     fireEvent.contextMenu(page, { clientX: 100, clientY: 200 });
     const menu = await screen.findByRole('menu');
     expect(menu).toHaveAccessibleName(/页面操作/);
+    expect(within(menu).getByRole('menuitem', { name: '收藏' })).toHaveClass('ds-button');
+    expect(within(menu).getByRole('menuitem', { name: '收藏' }).querySelector('svg')).toHaveClass('lucide-star');
     fireEvent.click(within(menu).getByRole('menuitem', { name: '收藏' }));
     expect(onNavigate).not.toHaveBeenCalled();
     expect(JSON.parse(sidebarPreferenceStorage.get('cogentia.navigation.v1:U-FAVORITES') ?? '{}').pinned).toEqual(['goods:sales-units']);

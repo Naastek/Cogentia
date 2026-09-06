@@ -8,7 +8,8 @@ import {
   LoadingState,
   Modal,
   notification,
-  Select
+  Select,
+  SectionHeader
 } from '@ds';
 import { notifyApiError } from '../../app/feedbackAdapter';
 import {
@@ -339,10 +340,9 @@ export function SalesMonthlyStatsImportModal({
 
         <section aria-label="待确认销量附件">
           <div className="sales-monthly-stats__modal-title-row">
-            <h3>待确认销量附件</h3>
+            <SectionHeader headingLevel={3} title="待确认销量附件" description="关闭或刷新页面后，可从这里继续核对已上传的附件。" />
             {pendingPreviewMeta.total > 0 ? <span className="ds-chip">共 {pendingPreviewMeta.total} 份</span> : null}
           </div>
-          <p className="sales-monthly-stats__modal-desc">关闭或刷新页面后，可从这里继续核对已上传的附件。</p>
           {loadingPendingPreviews ? <LoadingState label="正在加载待确认附件" skeleton={{ rows: 2, variant: 'detail' }} /> : null}
           {!loadingPendingPreviews && pendingPreviews.length === 0 ? <FeedbackNotice tone="info">本页没有待确认的销量附件。</FeedbackNotice> : null}
           {!loadingPendingPreviews && pendingPreviews.length > 0 ? (

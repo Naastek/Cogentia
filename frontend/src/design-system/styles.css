@@ -4176,7 +4176,24 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   gap: var(--space-1);
 }
 
+.ds-nav__shortcut-toggle {
+  width: 100%;
+  justify-content: flex-start;
+}
+
+.ds-nav__shortcut-toggle > span:nth-child(2) {
+  flex: 1;
+  text-align: left;
+}
+
+.ds-nav__favorite-menu .ds-button {
+  width: 100%;
+  justify-content: flex-start;
+}
+
 .ds-nav__shortcut-empty {
+  display: block;
+  line-height: var(--line-height-relaxed);
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
   padding: var(--space-3);

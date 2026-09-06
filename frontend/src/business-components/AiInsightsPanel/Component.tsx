@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { MessageCircle, RefreshCw, Sparkles, X } from 'lucide-react';
-import { Button, FeedbackNotice, GlobalFloatingAction, LoadingState, Popover, PromptDialog } from '@ds';
+import { Button, FeedbackNotice, GlobalFloatingAction, LoadingState, Popover, PromptDialog, Tooltip } from '@ds';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import {
   analyzeBusinessData,
@@ -70,6 +70,8 @@ export function AiInsightsPanel({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
+  const [hintOpen, setHintOpen] = useState(false);
+  const hintId = useId();
   const [questionOpen, setQuestionOpen] = useState(false);
   const [question, setQuestion] = useState('');
   const [questionError, setQuestionError] = useState<string | undefined>();
@@ -164,6 +166,7 @@ export function AiInsightsPanel({
   return (
     <>
       <GlobalFloatingAction className="ai-insights-fab">
+        <Tooltip id={hintId} open={hintOpen && !panelOpen} onOpenChange={setHintOpen} placement="top-end" trigger={<span className="ai-insights-fab__anchor">
           <Popover
             ariaLabel={title}
             className="ai-insights-popover"
@@ -171,7 +174,7 @@ export function AiInsightsPanel({
             open={panelOpen}
             placement="top-end"
             trigger={(
-              <button aria-label={`打开${title}`} className="ai-insights-fab__trigger" type="button">
+              <button aria-describedby={hintOpen && !panelOpen ? hintId : undefined} aria-label={`打开${title}`} className="ai-insights-fab__trigger" type="button">
                 <Sparkles aria-hidden size={20} />
                 <span>AI 洞察</span>
               </button>
@@ -237,6 +240,7 @@ export function AiInsightsPanel({
           </footer>
           </section>
           </Popover>
+        </span>}>根据当前页面和筛选条件查看 AI 分析</Tooltip>
       </GlobalFloatingAction>
 
       <PromptDialog

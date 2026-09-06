@@ -910,8 +910,7 @@ function ContributionRanking({ data, dimension, loading, metric, selectedIds, ca
   const maxValue = Math.max(...data.map(metricValue), 1);
   return (
     <section aria-busy={loading} className="sales-volume__ranking-panel">
-      <SectionHeader action={selectedIds.length > 0 ? <Button onClick={onClear} variant="ghost">清除已选（{selectedIds.length}）</Button> : null} title={`${dimensionLabel}${metricLabel}排行`} />
-      <p className="sales-volume__ranking-hint">点击{dimensionLabel}可多选；销售趋势只显示已选{dimensionLabel}，未选择时显示全部。</p>
+      <SectionHeader action={selectedIds.length > 0 ? <Button onClick={onClear} variant="ghost">清除已选（{selectedIds.length}）</Button> : null} description={`点击${dimensionLabel}可多选；销售趋势只显示已选${dimensionLabel}，未选择时显示全部。`} title={`${dimensionLabel}${metricLabel}排行`} />
       {effectiveMetric === 'amount' && unattributedCount > 0 ? <p className="sales-volume__ranking-note">“金额按包裹记录”的 {unattributedCount} 个货品仍可筛选销量，但不参与金额名次。</p> : null}
       {loading && data.length === 0 ? <LoadingState label={`正在加载${metricLabel}排行`} /> : <>{loading ? <div className="sales-volume__inline-loading" role="status">正在更新排行…</div> : null}<div className="sales-volume__ranking-list" role="group" aria-label={`${dimensionLabel}${metricLabel}排行，同时作为销售趋势多选筛选器`}>
         {data.map((row, index) => {
@@ -1855,7 +1854,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
               <section className="sales-volume__panel sales-volume__details">
                 <SectionHeader
                   action={lineIssueFilter ? <Button onClick={clearAmountIssueFilter} variant="ghost">查看全部记录</Button> : null}
-                  meta="按出库行查看来源数据与金额处理状态；月度核对和对账项目请前往“月度出库对账”。"
+                  description="按出库行查看来源数据与金额处理状态；月度核对和对账项目请前往“月度出库对账”。"
                   title="逐行明细"
                 />
                 {lineIssueFilter ? <FeedbackNotice tone="info" title="金额异常清单">当前清单显示缺失金额，或同一订单与快递单下来源金额不一致的记录。</FeedbackNotice> : null}

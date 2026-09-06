@@ -880,7 +880,18 @@ describe('OutboundDashboardPage', () => {
 
     await screen.findByRole('heading', { name: '货品销量排行' });
     expect(screen.queryByRole('combobox', { name: '货品' })).not.toBeInTheDocument();
-    expect(screen.getByText('点击货品可多选；销售趋势只显示已选货品，未选择时显示全部。')).toBeInTheDocument();
+    const help = screen.getByRole('button', { name: '货品销量排行说明' });
+    const helpCopy = screen.getByText('点击货品可多选；销售趋势只显示已选货品，未选择时显示全部。');
+    expect(helpCopy).toHaveAttribute('role', 'tooltip');
+    expect(helpCopy).not.toHaveClass('ds-info-tooltip__content--visible');
+    fireEvent.mouseEnter(help);
+    expect(helpCopy).toHaveClass('ds-info-tooltip__content--visible');
+    fireEvent.mouseLeave(help);
+    expect(helpCopy).not.toHaveClass('ds-info-tooltip__content--visible');
+    fireEvent.focus(help);
+    expect(helpCopy).toHaveClass('ds-info-tooltip__content--visible');
+    fireEvent.blur(help);
+    expect(helpCopy).not.toHaveClass('ds-info-tooltip__content--visible');
     const primary = screen.getByRole('button', { name: /SKU-YM-BOX 山药米饮箱装，销量 1,286/ });
     const extra = screen.getByRole('button', { name: /SKU-EXTRA-01 补充货品 1，销量 90/ });
     fireEvent.click(primary);

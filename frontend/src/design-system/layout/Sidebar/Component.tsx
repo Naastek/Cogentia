@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Boxes, ChevronRight, Laptop, LockKeyhole, LogOut, Moon, SidebarClose, SidebarOpen, Sun, X } from 'lucide-react';
+import { ArrowLeftRight, Boxes, ChevronRight, Laptop, LockKeyhole, LogOut, Moon, SidebarClose, SidebarOpen, Star, Sun, X } from 'lucide-react';
 import {
   type CSSProperties,
   type FocusEvent,
@@ -778,12 +778,12 @@ export function Sidebar({
         <nav aria-label="主导航" className={navScrolling ? 'ds-nav ds-scrollarea ds-nav--scrolling' : 'ds-nav ds-scrollarea'} onScroll={handleNavScroll}>
           {!collapsed && user.id ? <div className="ds-nav__shortcuts">
             <div className="ds-nav__shortcut-actions">
-              <Button aria-expanded={shortcutsOpen} aria-controls={`navigation-shortcuts-${variant}`} onClick={() => setShortcutsOpen((open) => !open)} variant="ghost"><ChevronRight aria-hidden size={14} className="ds-nav__shortcut-chevron" />常用</Button>
+              <Button className="ds-nav__shortcut-toggle" leadingIcon={<Star aria-hidden size={16} />} trailingIcon={<ChevronRight aria-hidden size={14} className="ds-nav__shortcut-chevron" />} aria-expanded={shortcutsOpen} aria-controls={`navigation-shortcuts-${variant}`} onClick={() => setShortcutsOpen((open) => !open)} variant="ghost">常用</Button>
             </div>
             {shortcutsOpen ? <div className="ds-nav__pages" id={`navigation-shortcuts-${variant}`}>
               {shortcutPages.length ? shortcutPages.map((page) => <a {...pageContextProps(page.navigationId)} aria-current={page.navigationId === activeNavigationId ? 'page' : undefined} className="ds-nav__page" key={page.navigationId} href={page.href} onClick={(event) => handleRouteClick(event, page.href)}>
                 <span>{page.label}</span>
-              </a>) : <span className="ds-nav__shortcut-empty">右键点击页面即可收藏（最多 6 个），键盘可用 Shift+F10</span>}
+              </a>) : <span className="ds-nav__shortcut-empty">右键点击下方列表里的页面即可收藏入常用</span>}
             </div> : null}
           </div> : null}
           <div className="ds-nav__primary">{renderPrimaryNavigation()}</div>
@@ -845,10 +845,11 @@ export function Sidebar({
         anchorPoint={contextTarget?.point}
         ariaLabel={contextPage ? `${contextPage.label}页面操作` : '页面操作'}
         closeOnViewportChange
+        contentClassName="ds-nav__favorite-menu"
         onOpenChange={(open) => { if (!open) setContextTarget(null); }}
         open={Boolean(contextPage)}
       >
-        <button disabled={!contextPage} onClick={toggleContextFavorite} role="menuitem" type="button">{contextPinned ? '取消收藏' : '收藏'}</button>
+        <Button disabled={!contextPage} leadingIcon={<Star aria-hidden size={16} fill={contextPinned ? 'currentColor' : 'none'} />} onClick={toggleContextFavorite} role="menuitem" variant="ghost">{contextPinned ? '取消收藏' : '收藏'}</Button>
       </DropdownMenu>
       {activeTooltip && typeof document !== 'undefined'
         ? createPortal(

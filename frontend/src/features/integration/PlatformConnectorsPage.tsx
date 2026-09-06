@@ -22,6 +22,7 @@ import { Input,
   ErrorState,
   FeedbackNotice,
   ContextNote,
+  InfoTooltip,
   FormField,
   LoadingState,
   PageHeader,
@@ -1094,7 +1095,7 @@ export function PlatformConnectorsPage({
           }}
           title={route.title}
         />
-        <p className="platform-connectors__description">平台文档声明的能力、用户已完成的后台操作、Cogentia 已真实验读的数据会分开显示，避免把“已保存密钥”误认为“已接入数据”。</p>
+        <p className="platform-connectors__description">保存密钥不代表已接入；数据读取验证通过后才会更新同步状态。</p>
 
         <section aria-label="平台接入步骤" className="platform-connectors__setup">
           <div className="platform-connectors__setup-heading">
@@ -1256,7 +1257,7 @@ export function PlatformConnectorsPage({
             />
           </FormField>
           <FeedbackNotice tone="info">
-            保存后进入该平台专属配置引导。应用凭证通过独立加密接口提交；店铺访问令牌由未来适配器回调交换，不提供手工粘贴入口。
+            保存后按平台引导配置应用凭证与店铺授权。
           </FeedbackNotice>
         </div>
       </DetailDrawer>
@@ -1442,7 +1443,7 @@ export function PlatformConnectorsPage({
                   <div className="platform-connectors__section-heading">
                     <div>
                       <h3 id="authorization-progress-title">逐步配置与验收</h3>
-                      <p>操作进度会自动保存；返回后可从上次步骤继续。</p>
+                      <InfoTooltip label="配置进度说明" content="操作进度会自动保存；返回后可从上次步骤继续。" />
                     </div>
                     <span>{authorization.steps.filter((step) => step.status === 'completed').length} / {authorization.steps.length}</span>
                   </div>

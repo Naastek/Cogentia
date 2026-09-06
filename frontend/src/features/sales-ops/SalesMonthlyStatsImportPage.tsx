@@ -136,7 +136,7 @@ export function SalesMonthlyStatsImportPage() {
             <div className="sales-monthly-stats__import-grid">
               <FormField label="结算月份"><DatePicker ariaLabel="结算月份" mode="month" onValueChange={(value) => { setMonth(value); setPreview(null); }} value={month} /></FormField>
               <FormField label="销售"><Select ariaLabel="销售" onValueChange={(value) => { setUserId(value); setPreview(null); }} options={userOptions} value={userId} /></FormField>
-              <FormField className="sales-monthly-stats__file-field" hint="支持 .xlsx。选好文件后会立即开始核对，不必再点核对。" label="销量附件">
+              <FormField className="sales-monthly-stats__file-field" hint="支持 .xlsx，选择后自动核对。" label="销量附件">
                 <div className="sales-monthly-stats__file">
                   <input
                     accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"

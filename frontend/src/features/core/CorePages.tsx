@@ -2145,18 +2145,17 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     <PageFrame description="货品中心维护货品编号及其组成产品；出库导入自动建立的新货品进入待校正，由电商经理处理。" route={route}>
           <OperationNotification message={skuMessage} tone={feedbackToneForText(skuMessage ?? '')} />
       <SummaryPanel
-        metadata={<SummaryFact label="维护提示">待校正货品会保留来源信息，处理完成后才进入已人工确认范围。</SummaryFact>}
         primaryDescription={skuSummaryDescription}
         primaryLabel="全部货品"
         primaryValue={skuSummaryUnavailable ? '—' : activeSkuRows.length}
         title="货品资料面板"
       >
-        <h3>资料维护状态</h3>
-        <SummaryRow icon={<PackageCheck size={18} />} label="待校正货品" trailing={skuSummaryUnavailable ? '—' : pendingSkuCount}>
-          来自出库导入，或已有货品新增临时产品后等待补齐。
+        <SectionHeader headingLevel={3} title="资料维护状态" description="待校正货品需补齐货品编号和组成产品；确认后计入已人工确认，来源信息仍保留。" />
+        <SummaryRow icon={<PackageCheck size={18} />} label="待校正货品">
+          {skuSummaryUnavailable ? '—' : pendingSkuCount}
         </SummaryRow>
-        <SummaryRow icon={<CheckCircle2 size={18} />} label="已人工确认" trailing={skuSummaryUnavailable ? '—' : activeSkuRows.length - pendingSkuCount}>
-          已确认货品编号与组成产品。
+        <SummaryRow icon={<CheckCircle2 size={18} />} label="已人工确认">
+          {skuSummaryUnavailable ? '—' : activeSkuRows.length - pendingSkuCount}
         </SummaryRow>
       </SummaryPanel>
       <Section
@@ -2855,7 +2854,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
           primaryValue={<SummaryMetricValue error={inventoryLoadError} format="quantity" noData={inventorySummaryUnavailable || inventoryRows.length === 0} unit="件" value={totalInventoryQuantity} />}
           title="当前库存摘要"
         >
-          <SummaryRow icon={<PackageCheck size={18} />} label="库存范围" description="仓库与截止日期由上方筛选条件决定。">
+          <SummaryRow icon={<PackageCheck size={18} />} label="库存范围">
             {selectedWarehouseName} · 截至 {cutoffDate}
           </SummaryRow>
           <SummaryRow label="估值状态">
@@ -3617,7 +3616,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
   );
   const selectedUser = usersState.find((row) => String(row.id) === selectedUserId) ?? usersState[0];
   const selectedUserRole = rolesState.find((role) => String(role.id) === String(selectedUser?.roleId ?? ''));
-  const roleSummary = (role: CoreRow | undefined) => role ? <RoleAccessSummary roleId={String(role.id)} status={String(role.status)} permissions={permissionsForRole(role)}
+  const roleSummary = (role: CoreRow | undefined, defaultOpen = true) => role ? <RoleAccessSummary defaultOpen={defaultOpen} roleId={String(role.id)} status={String(role.status)} permissions={permissionsForRole(role)}
     effectivePermissions={Array.isArray(role.effectivePermissions) ? role.effectivePermissions as string[] : undefined}
     visiblePages={Array.isArray(role.visiblePages) ? role.visiblePages as string[] : null} catalog={userPermissionCatalog}
     onOpenRole={resolveAccessDecision({ permission: 'system.view' }, { permissions: runtimeUser?.permissions ?? [], user: runtimeUser,
@@ -4212,17 +4211,14 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">姓名</span>
             <strong>{String(selectedUser?.name ?? '')}</strong>
-            <span className="ds-value ds-value--muted">账户姓名。</span>
           </div>
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">用户编码</span>
             <strong>{String(selectedUser?.id ?? '')}</strong>
-            <span className="ds-value ds-value--muted">用于业务负责人、权限和审计关联。</span>
           </div>
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">登录账号</span>
             <strong>{String(selectedUser?.loginAccount ?? '') || '未设置'}</strong>
-            <span className="ds-value ds-value--muted">用于系统登录和账号管理。</span>
           </div>
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">密码</span>
@@ -4237,8 +4233,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">角色</span>
             <strong>{displayRoleLabel(selectedUser?.role)}</strong>
-            <span className="ds-value ds-value--muted">角色决定页面、字段和导出权限。</span>
-            {roleSummary(selectedUserRole)}
+            {roleSummary(selectedUserRole, false)}
           </div>
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">状态</span>
@@ -4704,7 +4699,6 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
             <header className="core-page__role-editor-heading">
               <div>
                 <h1>{selectedRoleDisplayName || '角色权限'}</h1>
-                <p>设置这个角色可查看的内容与可执行的操作。</p>
               </div>
               {selectedRole && <Button aria-label={`打开 ${selectedRoleDisplayName} 操作选单`} leadingIcon={<MoreHorizontal size={18} />}
                 disabled={roleAccessSaving || roleAccessDirty || roleAccessLoading}
@@ -4871,7 +4865,6 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">角色</span>
             <strong>{selectedRoleDisplayName}</strong>
-            <span className="ds-value ds-value--muted">角色用于控制页面、字段、导出和系统管理权限。</span>
           </div>
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">角色编码</span>
@@ -4886,7 +4879,6 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">业务权限</span>
             <strong>按页面配置</strong>
-            <span className="ds-value ds-value--muted">按业务模块展开页面，分别查看内容与操作授权。</span>
           </div>
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">敏感字段</span>

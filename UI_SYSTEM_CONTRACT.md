@@ -475,7 +475,7 @@ Motion roles:
 | dialog and confirmation | 180ms | 140ms | backdrop fade + panel scale 0.985 to 1; must trap focus |
 | drawer | 200ms | 160ms | horizontal slide preserves list context |
 | feedback and toast | 160ms | 120ms | feedback never delays the completed action |
-| page | 160ms | none | subtle fade only; route changes do not wait for exit motion |
+| page | 240ms | none | subtle fade only; route changes do not wait for exit motion |
 | loading | 800ms spinner / 1200ms skeleton | none | the only allowed loop animations; all become static under reduced motion |
 
 Entering uses the deceleration token and exiting uses the faster acceleration token. Callers choose

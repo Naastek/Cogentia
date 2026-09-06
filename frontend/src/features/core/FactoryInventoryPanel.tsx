@@ -347,7 +347,6 @@ export function FactoryInventoryPanel({ products }: { products: ProductListRecor
         <div className="factory-inventory__section-head">
           <div>
             <h2 id="factory-settings-title"><Building2 aria-hidden size={18} /> 工厂仓库</h2>
-            <p>工厂作为仓库类型统一管理，这里保留原料、包材和成品库存能力。</p>
           </div>
           <div className="factory-inventory__toolbar">
             <Checkbox checked={showArchived} label="显示已归档" onChange={(event) => setShowArchived(event.target.checked)} />

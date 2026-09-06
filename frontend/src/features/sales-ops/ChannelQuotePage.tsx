@@ -1043,7 +1043,7 @@ function QuoteDrawerContent({
       {canViewSensitive && quote.belowFloor ? (
         <div className="channel-quotes__warning" role="note">
           <StatusBadge status="低于底价" size="sm" />
-          <span>报价低于当前产品最低允许价，仅做预警；报价单 / OA 审批深度流程暂不实现。</span>
+          <span>报价低于产品最低允许价；当前仅提醒，报价单 / OA 审批尚未开放。</span>
         </div>
       ) : null}
 

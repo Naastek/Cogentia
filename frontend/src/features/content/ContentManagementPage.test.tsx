@@ -456,7 +456,7 @@ describe('ContentManagementPage data workspace', () => {
     window.history.replaceState({}, '', '/content/videos?identityStatus=unmatched');
     const view = renderContentRoute('content-videos');
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('http://content.test/api/content/videos?groupBy=product&identityStatus=unmatched&page=1&pageSize=50&sortBy=publishedAt&sortDirection=desc', expect.anything()));
-    expect(screen.getByText('内容映射任务范围').closest('[role="note"]')).toHaveTextContent('同一视频身份规则');
+    expect(screen.getByText('内容映射任务范围').closest('[role="note"]')).toHaveTextContent('视频条数与映射状态按同一口径计数；当前任务不限定发布时间。');
     expect(screen.getByText('新品成分讲解')).toBeInTheDocument();
     expect(new URLSearchParams(window.location.search).get('identityStatus')).toBe('unmatched');
     fireEvent.click(screen.getByRole('button', { name: /更多筛选/ }));

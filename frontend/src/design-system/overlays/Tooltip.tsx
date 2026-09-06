@@ -23,6 +23,7 @@ type TriggerProps = {
 };
 
 export type TooltipProps = {
+  id?: string;
   anchorRef?: RefObject<HTMLElement | null>;
   children: ReactNode;
   className?: string;
@@ -47,6 +48,7 @@ function mergeRefs<T>(...refs: Array<Ref<T> | undefined>) {
 }
 
 export function Tooltip({
+  id,
   anchorRef: externalAnchorRef,
   children,
   className,
@@ -57,7 +59,8 @@ export function Tooltip({
   placement = 'top',
   trigger
 }: TooltipProps) {
-  const tooltipId = useId();
+  const generatedId = useId();
+  const tooltipId = id ?? generatedId;
   const internalAnchorRef = useRef<HTMLElement>(null);
   const anchorRef = externalAnchorRef ?? internalAnchorRef;
   const enhancedTrigger = isValidElement<TriggerProps>(trigger)

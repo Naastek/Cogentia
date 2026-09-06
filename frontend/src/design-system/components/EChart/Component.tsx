@@ -11,6 +11,21 @@ import { createColdWhiteTechTheme, preserveChartInteractionState, resolveChartTh
 
 echarts.use([AriaComponent, BarChart, DataZoomComponent, GridComponent, LabelLayout, LegendComponent, LineChart, MapChart, SVGRenderer, TooltipComponent, VisualMapComponent]);
 
+// Embedded charts leave the ordinary wheel to the page. Range sliders,
+// pointer dragging and explicit zoom controls remain available.
+function withPageScroll(option: Record<string, unknown>): Record<string, unknown> {
+  if (!option.dataZoom) return option;
+  const normalize = (zoom: unknown) => zoom && typeof zoom === 'object' && 'type' in zoom && zoom.type === 'inside'
+    ? { ...zoom, zoomOnMouseWheel: false, moveOnMouseWheel: false }
+    : zoom;
+  return { ...option, dataZoom: Array.isArray(option.dataZoom) ? option.dataZoom.map(normalize) : normalize(option.dataZoom) };
+}
+
+function hasInsideZoom(option: Record<string, unknown>) {
+  const entries = Array.isArray(option.dataZoom) ? option.dataZoom : [option.dataZoom];
+  return entries.some((zoom) => zoom && typeof zoom === 'object' && zoom.type === 'inside');
+}
+
 function dataZoomRange(option: Record<string, unknown>) {
   const dataZoom = Array.isArray(option.dataZoom) ? option.dataZoom[0] : option.dataZoom;
   if (!dataZoom || typeof dataZoom !== 'object') return { end: 100, start: 0 };
@@ -24,6 +39,7 @@ function dataZoomRange(option: Record<string, unknown>) {
 export function EChart({ ariaLabel, attributes, className = '', height = 320, highlightedSeriesName = null, onAxisPointerUpdate, onClick, onGlobalOut, onMouseOut, onMouseOver, option, zoomControls = false }: EChartProps) {
   const nodeRef = useRef<HTMLDivElement>(null);
   const optionRef = useRef(option);
+  const insideZoomRef = useRef(false);
   const axisPointerUpdateRef = useRef(onAxisPointerUpdate);
   const clickRef = useRef(onClick);
   const globalOutRef = useRef(onGlobalOut);
@@ -39,12 +55,20 @@ export function EChart({ ariaLabel, attributes, className = '', height = 320, hi
   useEffect(() => {
     const node = nodeRef.current;
     if (!node || navigator.userAgent.toLowerCase().includes('jsdom')) return;
+    // ECharts' shared inside-zoom controller consumes wheel events even when
+    // zoomOnMouseWheel is false. Stop delivery before its nested renderer sees
+    // the event; a passive listener preserves native scrolling and browser zoom.
+    const preservePageWheel = (event: WheelEvent) => {
+      if (insideZoomRef.current) event.stopPropagation();
+    };
+    node.addEventListener('wheel', preservePageWheel, { capture: true, passive: true });
     const chart = echarts.init(node, createColdWhiteTechTheme(resolveChartTheme(node)), { height: Math.max(node.clientHeight, height), renderer: 'svg', width: Math.max(node.clientWidth, 320) });
     const render = (currentOption?: Record<string, unknown>) => {
       const current = optionRef.current;
       const resolved = typeof current === 'function' ? current(resolveChartTheme(node)) : current;
       const next = { animationDuration: 240, aria: { enabled: true }, backgroundColor: 'transparent', ...resolved } as Record<string, unknown>;
-      chart.setOption(currentOption ? preserveChartInteractionState(next, currentOption) : next, { notMerge: true });
+      insideZoomRef.current = hasInsideZoom(next);
+      chart.setOption(withPageScroll(currentOption ? preserveChartInteractionState(next, currentOption) : next), { notMerge: true });
     };
     const handleClick = (event: ChartClickEvent) => clickRef.current?.(event);
     const handleAxisPointerUpdate = (event: unknown) => axisPointerUpdateRef.current?.(event as ChartAxisPointerEvent);
@@ -75,6 +99,7 @@ export function EChart({ ariaLabel, attributes, className = '', height = 320, hi
       chart.off('globalout', handleGlobalOut);
       chart.off('mouseout', handleMouseOut);
       chart.off('mouseover', handleMouseOver);
+      node.removeEventListener('wheel', preservePageWheel, { capture: true });
       chart.dispose();
     };
   }, [height]);
@@ -84,7 +109,8 @@ export function EChart({ ariaLabel, attributes, className = '', height = 320, hi
     const chart = node ? echarts.getInstanceByDom(node) : undefined;
     if (!node || !chart) return;
     const resolved = typeof option === 'function' ? option(resolveChartTheme(node)) : option;
-    chart.setOption({ animationDuration: 240, aria: { enabled: true }, backgroundColor: 'transparent', ...resolved }, { notMerge: true });
+    insideZoomRef.current = hasInsideZoom(resolved);
+    chart.setOption(withPageScroll({ animationDuration: 240, aria: { enabled: true }, backgroundColor: 'transparent', ...resolved }), { notMerge: true });
   }, [option]);
 
   useEffect(() => {

@@ -276,7 +276,7 @@ export function DealerPricePanel({ shopId, shopType, futureWriteApis = false }: 
       <div className="dealer-price-panel__header">
         <div>
           <h2>经销商货品价格</h2>
-          <p className="ds-value ds-value--muted">价格按左闭右开生效区间匹配；历史版本只归档、不删除。</p>
+          <p className="ds-value ds-value--muted">价格自生效日起适用，失效当日不再适用；历史版本只归档、不删除。</p>
         </div>
         {canManage && futureWriteApis ? (
           <div className="dealer-price-panel__header-actions">
@@ -297,7 +297,7 @@ export function DealerPricePanel({ shopId, shopType, futureWriteApis = false }: 
 
       {canManage && !futureWriteApis ? (
         <FeedbackNotice title="经销商价格写入尚未开放" tone="warning">
-          当前仅可查看；通过上线验收并开启未来写能力后才能新增或归档。
+          当前仅可查看，暂不支持新增或归档价格版本。
         </FeedbackNotice>
       ) : null}
 
