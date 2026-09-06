@@ -59,7 +59,12 @@ describe('WorkbenchTasks', () => {
     expect(screen.getByText('部分待办来源不可用')).toBeInTheDocument();
     expect(screen.getByText(/库存快照来源暂时不可用/)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '待办' }).closest('.bc-workbench-tasks')).not.toHaveAttribute('data-expanded');
-    fireEvent.click(screen.getByRole('link', { name: /处理 待补平台订单/ }));
+    expect(screen.queryByText('销售处理')).not.toBeInTheDocument();
+    expect(screen.queryByText('结算月 2026-08')).not.toBeInTheDocument();
+    expect(screen.queryByText('待处理')).not.toBeInTheDocument();
+    const primaryTaskLink = screen.getByRole('link', { name: /去处理 待补平台订单/ });
+    expect(primaryTaskLink.closest('.bc-workbench-tasks__item-actions')).toHaveTextContent('2单');
+    fireEvent.click(primaryTaskLink);
     expect(onNavigate).toHaveBeenCalledWith('/sales/exceptions?month=2026-08&state=waiting_platform');
     fireEvent.click(screen.getByRole('button', { name: '展开全部 4 个待办队列' }));
     expect(screen.getByText('待校正货品')).toBeInTheDocument();
@@ -67,6 +72,24 @@ describe('WorkbenchTasks', () => {
     expect(screen.getByText('部分待办来源不可用')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '待办' }).closest('.bc-workbench-tasks')).toHaveAttribute('data-expanded', 'true');
     expect(screen.getByRole('button', { name: '收起待办队列' })).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it.each([false, true])('never claims zero work when a source is unknown (with empty queue: %s)', async (includeEmpty) => {
+    globalThis.fetch = vi.fn(async () => jsonResponse({ month: null, tasks: [
+      task({ count: null, status: 'error', reason: '订单来源暂时不可用。' }),
+      ...(includeEmpty ? [task({ kind: 'goods_correction_pending', count: 0, status: 'empty' })] : [])
+    ] })) as typeof fetch;
+    render(<WorkbenchTasks />);
+    expect(await screen.findByText('待办尚未全部确认')).toBeInTheDocument();
+    expect(screen.queryByText('当前没有待办')).not.toBeInTheDocument();
+    expect(screen.getByText('部分待办来源不可用')).toBeInTheDocument();
+  });
+
+  it('shows all-month sales coverage once without repeating per-row metadata', async () => {
+    globalThis.fetch = vi.fn(async () => jsonResponse({ month: null, tasks: [task({ scope: { dateBasis: 'settlement_month', period: null, allowedFilters: ['state'], filters: { state: 'waiting_platform' } } })] })) as typeof fetch;
+    render(<WorkbenchTasks />);
+    expect(await screen.findByText(/销售待办：全部结算月/)).toBeInTheDocument();
+    expect(screen.getAllByText(/销售待办：全部结算月/)).toHaveLength(1);
   });
 
   it('provides an expand control for two mobile-visible queues without changing the desktop default rows', async () => {

@@ -55,6 +55,19 @@ The authenticated application uses a thin shell plus declarative route and navig
   Expanded navigation labels need no explanatory hover tooltip; collapsed icons keep their label
   tooltip, and unavailable actions keep the actual access reason.
 
+- Sidebar hierarchy has distinct horizontal levels: center, noninteractive group heading, then
+  grouped page with an additional `--space-4` inset. All centers use the same rule; group headings
+  must not look like selectable pages. Do not flatten grouped pages onto the heading's text edge.
+- “常用” contains only explicitly saved pages, filtered by the current account's effective access.
+  Right-click a page (or Shift+F10 / ContextMenu on its focused link) to 收藏 / 取消收藏 using the
+  shared DropdownMenu. Do not show an unlabelled global star whose target is ambiguous. Menus
+  close on scroll, account/access changes and Escape; focus returns to the originating link.
+- Sidebar resize hit area and visible line are separate: an 8px transparent drag target with a
+  1px line on hover, focus and drag. Do not add glow or a thick rail. Keep keyboard resizing.
+- Sidebar scrollbar uses a transparent track and thin thumb (6px WebKit gutter / native thin).
+  Show during scrolling and hide after 300ms idle, keeping the layout stable; keyboard scrolling
+  has the same feedback. Do not inherit the wider persistent data-table scrollbar.
+
 Current public shape (simplified; source of truth is `frontend/src/app/routes.ts`):
 
 ```ts
@@ -207,7 +220,7 @@ Alignment is owned by the shared component:
   columns, and owns start/end alignment; a feature grid must not make an action group fill a `1fr`
   track merely to position one button.
 - Buttons share the density-aware field height and an 8px icon-to-label gap. Secondary buttons use a neutral fill and change tone
-  on hover, primary and danger buttons use their semantic active fills, and
+  on hover (the hover fill must differ from the default fill in both themes), primary and danger buttons use their semantic active fills, and
   ghost buttons remain borderless instead of turning into nested cards. Pressed states change
   tone and inset shadow without shifting layout; focus-visible always uses the shared focus ring.
 - Action groups preserve DOM and visual order: supporting actions precede the single primary action,
@@ -274,6 +287,21 @@ Alignment is owned by the shared component:
   manual resizing and viewport changes; consecutive frozen columns must never overlap or leave gaps.
 - At 720px and below, PageHeader actions stack to equal-width rows. At 640px and below, an odd
   final DataTable action spans the full row instead of leaving an unbalanced half row.
+- Hover and keyboard focus on a chart mark identify its date/category, series and formatted value
+  in a linked readout and emphasize the matching legend item as well as the mark. Colour alone or
+  a mark-only tooltip is insufficient. Leaving the mark or changing filters clears stale emphasis.
+  Hidden series remain hidden and masked values must never be reconstructed for tooltips.
+- Chart plot areas and bars use restrained geometry: square stacked joins, with at most the compact
+  inner radius on exposed ends. Avoid pill-shaped segments and nested rounded chart backgrounds.
+- Scope/filter surfaces use one continuous background with complete outer corners. Child fills must
+  respect that silhouette; do not repair clipped corners by adding borders or decorative shadows.
+- Workbench queues use the shared WorkbenchTasks list: task title, decision-relevant reason, actual
+  count/unit and adjacent action. Do not repeat module labels, status badges or per-row scope when
+  they add no decision value. Zero queues do not fill the page with empty cards; unknown/failed
+  sources must stay visibly uncertain and never be described as verified zero work.
+- When updating a legacy overview or queue, inspect other consumers and repeated markup of the same
+  pattern; migrate at the shared component seam. Preserve actionable exceptions, permission limits
+  and recovery paths while removing stale help panels, placeholder copy and duplicated metadata.
 - Chart value labels must never collide and must never cover axes or neighbouring bars. Every
   category keeps its label: when slots are narrower than the label text, labels rotate upright
   (-90°) and the chart top margin grows to fit the longest sample (see `trendTotalLabelStep`

@@ -15,36 +15,39 @@
 }
 
 .bc-workbench-tasks__heading p,
-.bc-workbench-tasks__item p,
-.bc-workbench-tasks__item-copy > span {
+.bc-workbench-tasks__item p {
   color: var(--color-text-muted);
   margin: var(--space-1) 0 0;
 }
 
 .bc-workbench-tasks__list {
+  background: var(--color-surface-raised);
+  border-radius: var(--radius-lg);
   display: grid;
-  gap: var(--space-2);
-  grid-template-columns: repeat(3, minmax(0, 1fr));
   list-style: none;
   margin: 0;
+  overflow: hidden;
   padding: 0;
 }
 
 .bc-workbench-tasks__item {
   align-items: center;
-  background: var(--color-surface-raised);
-  border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-md);
-  display: flex;
-  gap: var(--space-3);
-  justify-content: space-between;
+  border-bottom: 1px solid var(--color-border-subtle);
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: minmax(0, 1fr) auto;
   min-height: 44px;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  transition: background var(--motion-duration-control) var(--motion-easing-standard);
 }
 
-.bc-workbench-tasks__item--error,
-.bc-workbench-tasks__item--unavailable {
-  background: var(--color-surface-muted);
+.bc-workbench-tasks__item:last-child {
+  border-bottom: 0;
+}
+
+.bc-workbench-tasks__item:hover,
+.bc-workbench-tasks__item:focus-within {
+  background: var(--color-surface-hover);
 }
 
 .bc-workbench-tasks__item-copy {
@@ -52,10 +55,8 @@
 }
 
 .bc-workbench-tasks__item-title {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
+  color: var(--color-text-primary);
+  display: block;
 }
 
 .bc-workbench-tasks__item p {
@@ -63,33 +64,22 @@
   line-height: 1.35;
 }
 
-.bc-workbench-tasks__item-copy > span {
-  display: block;
-  font-size: var(--font-size-xs);
-}
-
-.bc-workbench-tasks__item-copy > .bc-workbench-tasks__item-group {
-  color: var(--color-text-tertiary);
-  font-size: var(--font-size-xs);
-  margin: 0 0 var(--space-1);
-}
-
-.bc-workbench-tasks__item-action {
-  align-items: end;
-  display: grid;
+.bc-workbench-tasks__item-actions {
+  align-items: center;
+  display: flex;
   flex: 0 0 auto;
-  gap: var(--space-1);
-  justify-items: end;
+  gap: var(--space-4);
 }
 
-.bc-workbench-tasks__item-action > strong {
+.bc-workbench-tasks__item-actions > strong {
   color: var(--color-text-primary);
   font-family: var(--font-family-numeric);
   font-size: var(--font-size-xl);
   line-height: 1;
+  white-space: nowrap;
 }
 
-.bc-workbench-tasks__item-action small {
+.bc-workbench-tasks__item-actions small {
   color: var(--color-text-muted);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-xs);
@@ -97,16 +87,22 @@
   margin-left: var(--space-1);
 }
 
-.bc-workbench-tasks__item-action a {
+.bc-workbench-tasks__item-action {
   align-items: center;
   color: var(--color-text-link);
   display: inline-flex;
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-semibold);
   min-height: 44px;
+  text-decoration: none;
+  white-space: nowrap;
 }
 
-.bc-workbench-tasks__item-action a:focus-visible {
+.bc-workbench-tasks__item-action:hover {
+  text-decoration: underline;
+}
+
+.bc-workbench-tasks__item-action:focus-visible {
   border-radius: var(--radius-sm);
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
@@ -115,12 +111,6 @@
 .bc-workbench-tasks__unknown {
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
-}
-
-@media (max-width: 960px) {
-  .bc-workbench-tasks__list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 @media (max-width: 640px) {
@@ -132,27 +122,17 @@
     display: none;
   }
 
-  .bc-workbench-tasks__list {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .bc-workbench-tasks__item {
-    align-items: stretch;
-    flex-direction: row;
     gap: var(--space-2);
   }
 
-  .bc-workbench-tasks__item-copy {
-    flex: 1 1 auto;
+  .bc-workbench-tasks__item-actions {
+    align-items: end;
+    flex-direction: column;
+    gap: 0;
   }
 
   .bc-workbench-tasks__item-action {
-    align-items: end;
-    align-self: center;
-    justify-items: end;
-  }
-
-  .bc-workbench-tasks__item-action a {
     justify-content: flex-end;
     min-width: 44px;
   }

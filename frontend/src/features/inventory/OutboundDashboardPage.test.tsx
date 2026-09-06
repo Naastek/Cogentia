@@ -6,18 +6,25 @@ import { notification, TablePreferenceProvider, type TablePreferenceAdapter } fr
 import type { ChartTheme, EChartProps } from '../../design-system/components/EChart/types';
 import { setRuntimePermissions, setRuntimeUser } from '../../lib/permission';
 import { OutboundDashboardPage } from './OutboundDashboardPage';
-import { SHOP_SERIES_COLOR_COUNT, assignShopSeriesColorIndices, initialMonthZoomStart, shouldShowShopPointLabels, softenChartSeriesColor } from './salesTrendPresentation';
+import { SHOP_SERIES_COLOR_COUNT, assignShopSeriesColorIndices, initialMonthZoomStart, shouldShowShopPointLabels, softenChartSeriesColor, trendValueLabelLayout } from './salesTrendPresentation';
 
 type FetchCall = { body?: string; method: string; url: string };
 const originalFetch = globalThis.fetch;
-const chartCapture = vi.hoisted(() => ({ option: undefined as EChartProps['option'] | undefined }));
+const chartCapture = vi.hoisted(() => ({ axisPointerUpdate: undefined as EChartProps['onAxisPointerUpdate'] | undefined, globalOut: undefined as EChartProps['onGlobalOut'] | undefined, highlightedSeriesName: undefined as EChartProps['highlightedSeriesName'] | undefined, mouseOut: undefined as EChartProps['onMouseOut'] | undefined, mouseOver: undefined as EChartProps['onMouseOver'] | undefined, option: undefined as EChartProps['option'] | undefined }));
 
 vi.mock('@ds', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../design-system')>();
   return {
     ...actual,
     EChart: (props: EChartProps) => {
+      if (props.ariaLabel.includes('时间趋势图')) {
+      chartCapture.axisPointerUpdate = props.onAxisPointerUpdate;
+      chartCapture.globalOut = props.onGlobalOut;
+      chartCapture.highlightedSeriesName = props.highlightedSeriesName;
+      chartCapture.mouseOut = props.onMouseOut;
+      chartCapture.mouseOver = props.onMouseOver;
       chartCapture.option = props.option;
+      }
       const OriginalEChart = actual.EChart;
       return <OriginalEChart {...props} />;
     }
@@ -34,7 +41,7 @@ function jsonResponse(payload: unknown, status = 200) {
   return new Response(JSON.stringify(payload), { headers: { 'Content-Type': 'application/json' }, status });
 }
 
-function installOutboundDashboardFetch(summaryOverride: Record<string, unknown> = {}) {
+function installOutboundDashboardFetch(summaryOverride: Record<string, unknown> = {}, includeSecondTrendPeriod = false) {
   const calls: FetchCall[] = [];
   const amountSummary = { salesAmountCents: 36852000, amountMissingRows: 0, amountIdentityConflict: 0 };
   globalThis.fetch = (async (input, init) => {
@@ -157,7 +164,10 @@ function installOutboundDashboardFetch(summaryOverride: Record<string, unknown> 
       }, ...(granularity === 'total' ? [] : [{
         periodStart: period.start, periodEnd: period.end, shopId: 'SHOP-DY', shop: '馥植抖音店', platform: '抖音',
         salesUnitId: 'SU-EXTRA-1', salesUnitCode: 'SKU-EXTRA-01', salesUnitName: '补充货品 1', quantity: 90
-      }])];
+      }, ...(includeSecondTrendPeriod ? [{
+        periodStart: '2026-07-02', periodEnd: '2026-07-02', shopId: 'SHOP-DY', shop: '馥植抖音店', platform: '抖音',
+        salesUnitId: 'SU-YM', salesUnitCode: 'SKU-YM-BOX', salesUnitName: '山药米饮箱装', quantity: 88
+      }] : [])])];
       return jsonResponse({ data: rows, meta: { total: rows.length } });
     }
     if (parsed.pathname.endsWith('/outbound-dashboard/shop-product')) {
@@ -241,6 +251,13 @@ describe('OutboundDashboardPage', () => {
     expect(initialMonthZoomStart('month', 12)).toBeCloseTo(91.67, 1);
   });
 
+  it('uses measured slots to rotate or consistently defer long trend value labels', () => {
+    expect(trendValueLabelLayout(320, 12, 0, 9)).toMatchObject({ categoryLabelRotation: 45, gridBottom: 92, gridTop: 93, showValueLabels: true, valueLabelRotation: -90 });
+    expect(trendValueLabelLayout(375, 12, 0, 9)).toMatchObject({ categoryLabelRotation: 45, gridBottom: 92, gridTop: 93, showValueLabels: true, valueLabelRotation: -90 });
+    expect(trendValueLabelLayout(320, 31, 0, 9)).toMatchObject({ showValueLabels: false, valueLabelRotation: 0 });
+    expect(trendValueLabelLayout(1200, 12, 0, 9)).toMatchObject({ categoryLabelRotation: 0, gridBottom: 68, gridTop: 30, showValueLabels: true, valueLabelRotation: 0 });
+  });
+
   it('keeps the merged analysis controls readable across panel widths without native scrolling', () => {
     const css = readFileSync('src/features/inventory/OutboundPages.css', 'utf8');
 
@@ -270,6 +287,11 @@ describe('OutboundDashboardPage', () => {
     configureApiClient({ baseUrl: 'http://127.0.0.1:8787/api' });
     setRuntimePermissions(['inventory.view']);
     chartCapture.option = undefined;
+    chartCapture.axisPointerUpdate = undefined;
+    chartCapture.globalOut = undefined;
+    chartCapture.highlightedSeriesName = undefined;
+    chartCapture.mouseOut = undefined;
+    chartCapture.mouseOver = undefined;
   });
 
   afterEach(() => {
@@ -1011,7 +1033,7 @@ describe('OutboundDashboardPage', () => {
     expect(screen.getByRole('button', { name: /SKU-YM-BOX 山药米饮箱装，销量 300/ })).toBeInTheDocument();
   });
 
-  it('restores stacked bars by default and keeps a labelled total line as an explicit alternative', async () => {
+  it('uses stacked-bar hover emphasis with a linked current-data readout and a labelled total line as an explicit alternative', async () => {
     installOutboundDashboardFetch();
     setRuntimePermissions(['sales.view']);
     render(<OutboundDashboardPage />);
@@ -1030,7 +1052,7 @@ describe('OutboundDashboardPage', () => {
     expect(trendChart).toHaveAttribute('data-total-series', 'labels');
     expect(trendChart).toHaveAttribute('data-shop-series-count', '2');
     expect(chartCapture.option).toBeTypeOf('function');
-    const barOption = (chartCapture.option as (theme: ChartTheme) => { dataZoom: Array<Record<string, unknown>>; grid: Record<string, unknown>; series: Array<Record<string, unknown>>; tooltip: Record<string, unknown> })(chartTheme);
+    const barOption = (chartCapture.option as (theme: ChartTheme) => { dataZoom: Array<Record<string, unknown>>; grid: Record<string, unknown>; series: Array<Record<string, unknown>>; tooltip: Record<string, unknown>; xAxis: Record<string, unknown> })(chartTheme);
     expect(barOption.tooltip).toMatchObject({
       alwaysShowContent: false,
       appendTo: 'body',
@@ -1040,6 +1062,23 @@ describe('OutboundDashboardPage', () => {
       trigger: 'axis',
       triggerOn: 'mousemove|click'
     });
+    expect(barOption.tooltip.axisPointer).toEqual({ type: 'shadow' });
+    expect(barOption.xAxis).toMatchObject({ axisLabel: { hideOverlap: true } });
+    const tooltip = (barOption.tooltip.formatter as (params: unknown) => string)([
+      { axisValueLabel: '2026-07-01', marker: '<i></i>', seriesName: '馥植抖音店 · 抖音', value: 26852000 },
+      { axisValueLabel: '2026-07-01', marker: '<i></i>', seriesName: '馥植京东店 · 京东', value: 10000000 }
+    ]);
+    expect(tooltip).toContain('2026-07-01');
+    expect(tooltip).toContain('馥植抖音店 · 抖音');
+    expect(tooltip).toContain('¥268,520');
+    const readout = screen.getByText('当前数据').closest<HTMLElement>('.sales-volume__chart-readout')!;
+    expect(readout).toHaveTextContent('全部货品 · 销售金额');
+    expect(trendChart).toHaveAttribute('aria-describedby', readout.id);
+    act(() => chartCapture.mouseOver?.({ componentType: 'series', dataIndex: 0, seriesName: '馥植抖音店 · 抖音' }));
+    const shopDetails = screen.getByLabelText(/店铺明细/);
+    expect(shopDetails.querySelector('button[data-active="true"]')).toHaveTextContent('馥植抖音店 · 抖音');
+    act(() => chartCapture.globalOut?.());
+    expect(screen.queryByLabelText(/店铺明细/)?.querySelector('[data-active="true"]')).toBeNull();
     expect(barOption.dataZoom).toEqual([
       expect.objectContaining({ end: 100, start: 0, type: 'inside', zoomOnMouseWheel: false }),
       expect.objectContaining({ end: 100, show: true, start: 0, type: 'slider' })
@@ -1089,6 +1128,34 @@ describe('OutboundDashboardPage', () => {
     expect(shopLegend).toHaveTextContent('¥100,000.00');
     const legendColorVariables = Array.from(shopLegend.querySelectorAll('button i')).map((swatch) => swatch.getAttribute('style'));
     expect(legendColorVariables).toEqual(['SHOP-DY', 'SHOP-JD'].map((id) => `background: var(--chart-categorical-${(shopColorIndices.get(id) ?? 0) + 1});`));
+  });
+
+  it('keeps time navigation compact and lets keyboard users focus a specific series', async () => {
+    installOutboundDashboardFetch({}, true);
+    setRuntimePermissions(['inventory.view']);
+    render(<OutboundDashboardPage />);
+
+    const readout = (await screen.findByText('当前数据')).closest<HTMLElement>('.sales-volume__chart-readout')!;
+    expect(readout).not.toHaveAttribute('role', 'status');
+    expect(screen.queryByRole('tablist', { name: '销售趋势时间点' })).not.toBeInTheDocument();
+    expect(within(readout).getByRole('group', { name: '切换销售趋势时间点' })).toBeInTheDocument();
+    fireEvent.keyDown(readout, { key: 'End' });
+    expect(readout).toHaveTextContent('2026-07-02');
+    fireEvent.keyDown(readout, { key: 'Home' });
+    expect(readout).toHaveTextContent('2026-07-01');
+    const shopButton = within(screen.getByLabelText(/店铺明细/)).getByRole('button', { name: /馥植抖音店 · 抖音，销量/ });
+    fireEvent.focus(shopButton);
+    expect(shopButton).toHaveAttribute('data-active', 'true');
+    expect(chartCapture.highlightedSeriesName).toBe('馥植抖音店 · 抖音');
+    fireEvent.blur(shopButton);
+    expect(shopButton).not.toHaveAttribute('data-active');
+    expect(chartCapture.highlightedSeriesName).toBeNull();
+    act(() => chartCapture.axisPointerUpdate?.({ axesInfo: [{ axisDim: 'x', value: '2026-07-02' }] }));
+    expect(readout).toHaveTextContent('2026-07-02');
+    fireEvent.focus(shopButton);
+    expect(chartCapture.highlightedSeriesName).toBe('馥植抖音店 · 抖音');
+    fireEvent.change(screen.getByRole('combobox', { name: '仓库' }), { target: { value: 'WH-AH-CZ' } });
+    expect(chartCapture.highlightedSeriesName).toBeNull();
   });
 
   it('opens a line-chart deep link directly while keeping amount data permission-gated', async () => {

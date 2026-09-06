@@ -278,7 +278,9 @@ describe('design-system foundation', () => {
 
     expect(baseRule).toContain('min-height: var(--control-height)');
     expect(baseRule).toContain('gap: var(--space-3)');
-    expect(baseRule).toContain('background-color var(--motion-duration-base)');
+    expect(baseRule).toContain('background-color var(--motion-duration-fast)');
+    expect(defaultHoverRule).toContain('var(--color-text-primary) 10%');
+    expect(ghostHoverRule).toContain('var(--color-text-primary) 10%');
     expect(defaultHoverRule).toContain('border-color: transparent');
     expect(defaultHoverRule).toContain('box-shadow: none');
     expect(defaultFocusRule).toContain('box-shadow: var(--shadow-focus)');

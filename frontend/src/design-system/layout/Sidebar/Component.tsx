@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Boxes, ChevronRight, Laptop, LockKeyhole, LogOut, Moon, SidebarClose, SidebarOpen, Star, Sun, X } from 'lucide-react';
+import { ArrowLeftRight, Boxes, ChevronRight, Laptop, LockKeyhole, LogOut, Moon, SidebarClose, SidebarOpen, Sun, X } from 'lucide-react';
 import {
   Fragment,
   type CSSProperties,
@@ -25,6 +25,7 @@ import {
   type UiThemePreference
 } from '@lib/uiPreferences';
 import cogentiaLogo from '../../../assets/cogentia-logo.png';
+import { DropdownMenu } from '../../overlays/DropdownMenu';
 import { Presence } from '../../overlays/Presence';
 import { resolveAccessDecision } from './accessPolicy';
 import { reservedCenters } from './reservedCenters';
@@ -63,7 +64,7 @@ const centerIcons = {
 const deferredCenterIds = new Set<string>();
 const fallbackNavIconProps = { size: 24, strokeWidth: 1.8 } as const;
 const resizeStep = 12;
-const scrollIndicatorDuration = 700;
+const scrollIndicatorDuration = 300;
 const themeLabels: Record<UiThemePreference, string> = {
   light: '浅色',
   dark: '深色',
@@ -146,12 +147,44 @@ export function Sidebar({
   useEffect(() => {
     setNavigationState({ userId: preferenceUserId, value: activeNavigationAllowed ? rememberNavigationPage(preferenceUserId, activeNavigationId) : loadNavigationPreferences(preferenceUserId) });
   }, [preferenceUserId, activeNavigationId, activeNavigationAllowed]);
-  const activePinned = navigationPreferences.pinned.includes(activeNavigationId);
-  const shortcutIds = [...new Set([...navigationPreferences.pinned, ...navigationPreferences.recent.filter((id) => id !== activeNavigationId)])].slice(0, 6);
+  const shortcutIds = navigationPreferences.pinned;
   const shortcutPages = shortcutIds.flatMap((id) => {
     const page = accessiblePages.find((candidate) => candidate.navigationId === id);
     return page ? [page] : [];
   });
+  const contextAnchorRef = useRef<HTMLElement | null>(null);
+  const [contextTarget, setContextTarget] = useState<{ navigationId: string; userId: string; point?: { x: number; y: number } } | null>(null);
+  const contextPage = contextTarget?.userId === preferenceUserId ? accessiblePages.find((page) => page.navigationId === contextTarget.navigationId) : undefined;
+  const contextPinned = Boolean(contextPage && navigationPreferences.pinned.includes(contextPage.navigationId));
+
+  function pageContextProps(navigationId: string) {
+    const allowed = Boolean(user.id && accessiblePages.some((page) => page.navigationId === navigationId));
+    return {
+      'aria-keyshortcuts': allowed ? 'Shift+F10' : undefined,
+      onContextMenu: (event: MouseEvent<HTMLElement>) => {
+        if (!allowed) return;
+        event.preventDefault();
+        contextAnchorRef.current = event.currentTarget;
+        setContextTarget({ navigationId, userId: preferenceUserId, point: { x: event.clientX, y: event.clientY } });
+      },
+      onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+        if (!allowed || !(event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) return;
+        event.preventDefault();
+        contextAnchorRef.current = event.currentTarget;
+        setContextTarget({ navigationId, userId: preferenceUserId });
+      }
+    };
+  }
+
+  function toggleContextFavorite() {
+    if (!contextPage || !user.id) return;
+    const current = loadNavigationPreferences(preferenceUserId);
+    const pinned = current.pinned.includes(contextPage.navigationId)
+      ? current.pinned.filter((id) => id !== contextPage.navigationId)
+      : [contextPage.navigationId, ...current.pinned];
+    setNavigationState({ userId: preferenceUserId, value: saveNavigationPreferences(preferenceUserId, { ...current, pinned }) });
+    setContextTarget(null);
+  }
   const [themePreference, setThemePreference] = useState<UiThemePreference>(() => loadUiPreferences(preferenceUserId).theme);
   const [activeTooltip, setActiveTooltip] = useState<{ id: string; style: CSSProperties; text: string } | null>(null);
   const sidebarRef = useRef<HTMLElement | null>(null);
@@ -220,6 +253,7 @@ export function Sidebar({
   const handleNavScroll = useCallback(() => {
     setNavScrolling(true);
     setActiveTooltip(null);
+    setContextTarget(null);
 
     if (navScrollTimerRef.current) {
       window.clearTimeout(navScrollTimerRef.current);
@@ -531,6 +565,7 @@ export function Sidebar({
       'aria-disabled': !centerAllowed || undefined,
       'aria-describedby': tooltipText ? tooltipId : undefined,
       'aria-label': center.label,
+      ...pageContextProps(`${center.id}:${firstPage?.page.id ?? ''}`),
       className: 'ds-nav__item',
       onBlur: () => hideCenterTooltip(tooltipId),
       onFocus: (event: FocusEvent<HTMLElement>) => showCenterTooltip(event.currentTarget, tooltipId, tooltipText),
@@ -600,7 +635,9 @@ export function Sidebar({
                   <Fragment key={page.id}>
                   {page.groupLabel && page.groupLabel !== pageStates[index - 1]?.page.groupLabel ? <span className="ds-nav__page-group-label">{page.groupLabel}</span> : null}
                   <a
-                    aria-current={page.id === activePage ? 'page' : undefined}
+                    {...pageContextProps(`${center.id}:${page.id}`)}
+                    data-grouped={Boolean(page.groupLabel) || undefined}
+                    aria-current={center.id === activeCenter && page.id === activePage ? 'page' : undefined}
                     aria-description={access.message}
                     aria-disabled={!access.allowed || undefined}
                     className="ds-nav__page"
@@ -648,17 +685,12 @@ export function Sidebar({
         <nav aria-label="主导航" className={navScrolling ? 'ds-nav ds-scrollarea ds-nav--scrolling' : 'ds-nav ds-scrollarea'} onScroll={handleNavScroll}>
           {!collapsed && user.id ? <div className="ds-nav__shortcuts">
             <div className="ds-nav__shortcut-actions">
-              <Button aria-expanded={shortcutsOpen} aria-controls={`navigation-shortcuts-${variant}`} onClick={() => setShortcutsOpen((open) => !open)} variant="ghost">常用与最近</Button>
-              {activeNavigationAllowed ? <Button aria-label={activePinned ? '取消常用页面' : '加入常用页面'} aria-pressed={activePinned} leadingIcon={<Star size={16} fill={activePinned ? 'currentColor' : 'none'} />} onClick={() => {
-                const current = loadNavigationPreferences(preferenceUserId);
-                const pinned = current.pinned.includes(activeNavigationId) ? current.pinned.filter((id) => id !== activeNavigationId) : [activeNavigationId, ...current.pinned];
-                setNavigationState({ userId: preferenceUserId, value: saveNavigationPreferences(preferenceUserId, { ...current, pinned }) });
-              }} variant="ghost" /> : null}
+              <Button aria-expanded={shortcutsOpen} aria-controls={`navigation-shortcuts-${variant}`} onClick={() => setShortcutsOpen((open) => !open)} variant="ghost"><ChevronRight aria-hidden size={14} className="ds-nav__shortcut-chevron" />常用</Button>
             </div>
             {shortcutsOpen ? <div className="ds-nav__pages" id={`navigation-shortcuts-${variant}`}>
-              {shortcutPages.length ? shortcutPages.map((page) => <a className="ds-nav__page" key={page.navigationId} href={page.href} onClick={(event) => handleRouteClick(event, page.href)}>
-                <span>{page.label}</span>{navigationPreferences.pinned.includes(page.navigationId) ? <Star aria-hidden size={12} /> : null}
-              </a>) : <span className="ds-nav__shortcut-empty">访问页面后显示最近记录</span>}
+              {shortcutPages.length ? shortcutPages.map((page) => <a {...pageContextProps(page.navigationId)} aria-current={page.navigationId === activeNavigationId ? 'page' : undefined} className="ds-nav__page" key={page.navigationId} href={page.href} onClick={(event) => handleRouteClick(event, page.href)}>
+                <span>{page.label}</span>
+              </a>) : <span className="ds-nav__shortcut-empty">右键点击页面即可收藏（最多 6 个），键盘可用 Shift+F10</span>}
             </div> : null}
           </div> : null}
           <div className="ds-nav__primary">{renderPrimaryNavigation()}</div>
@@ -715,6 +747,16 @@ export function Sidebar({
           />
         ) : null}
       </aside>
+      <DropdownMenu
+        anchorRef={contextAnchorRef}
+        anchorPoint={contextTarget?.point}
+        ariaLabel={contextPage ? `${contextPage.label}页面操作` : '页面操作'}
+        closeOnViewportChange
+        onOpenChange={(open) => { if (!open) setContextTarget(null); }}
+        open={Boolean(contextPage)}
+      >
+        <button disabled={!contextPage} onClick={toggleContextFavorite} role="menuitem" type="button">{contextPinned ? '取消收藏' : '收藏'}</button>
+      </DropdownMenu>
       {activeTooltip && typeof document !== 'undefined'
         ? createPortal(
             <span className="ds-nav__tooltip ds-nav__tooltip--visible" id={activeTooltip.id} role="tooltip" style={activeTooltip.style}>

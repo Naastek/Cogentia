@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react';
-import { Button, ContextNote, ErrorState, LoadingState, StatusBadge } from '@ds';
+import { Button, ContextNote, ErrorState, LoadingState } from '@ds';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import { getWorkbenchTasks, type WorkbenchTask, type WorkbenchTasksResult } from '../../api/services/workbenchTasks';
 import './styles.css';
@@ -21,20 +21,6 @@ const groupMetadata = {
 
 function unitLabel(unit: WorkbenchTask['unit']) {
   return ({ orders: '单', goods: '个货品', videos: '条视频', warehouses: '个仓库' } as const)[unit];
-}
-
-function sourcePeriod(task: WorkbenchTask) {
-  if (task.scope.dateBasis === 'settlement_month') return task.scope.period ? `结算月 ${task.scope.period}` : '全部结算月';
-  if (task.scope.dateBasis === 'content_identity_status') return '全部未归档内容视频';
-  if (task.scope.dateBasis === 'goods_correction_status') return '全部未归档货品 · 当前校正状态';
-  return task.scope.period ? `快照截止 ${task.scope.period}` : '尚无可用快照截止日';
-}
-
-function taskStatus(task: WorkbenchTask) {
-  if (task.status === 'error') return { label: '来源错误', status: 'danger' as const };
-  if (task.status === 'unavailable') return { label: '暂不可用', status: 'disabled' as const };
-  if (task.status === 'empty') return { label: '当前无待办', status: 'disabled' as const };
-  return { label: '待处理', status: 'warning' as const };
 }
 
 function isPrimaryTask(task: WorkbenchTask) {
@@ -92,6 +78,9 @@ export function WorkbenchTasks({ month, enabled = true, onNavigate, className }:
   const actionable = tasks.filter(isPrimaryTask);
   const unknown = tasks.filter(isUnknownTask);
   const empty = tasks.filter((task) => task.status === 'empty');
+  const salesPeriods = [...new Set(actionable.filter((task) => task.scope.dateBasis === 'settlement_month').map((task) => task.scope.period))];
+  const otherScopes = actionable.some((task) => task.scope.dateBasis !== 'settlement_month');
+  const scopeSummary = salesPeriods.length ? `销售待办：${salesPeriods.some((period) => !period) ? '全部结算月' : salesPeriods.join('、')}${otherScopes ? '；其他待办按当前状态' : ''}。` : '';
   const shown = expanded ? actionable : actionable.slice(0, 3);
   const canExpandOnMobile = actionable.length > 1;
 
@@ -104,9 +93,9 @@ export function WorkbenchTasks({ month, enabled = true, onNavigate, className }:
   if (shown.length === 0) {
     return (
       <section aria-labelledby={headingId} className={['bc-workbench-tasks', className].filter(Boolean).join(' ')}>
-        <div className="bc-workbench-tasks__heading"><div><h2 id={headingId}>待办</h2><p>当前已检查 {empty.length} 个可访问队列。</p></div></div>
+        <div className="bc-workbench-tasks__heading"><div><h2 id={headingId}>待办</h2></div></div>
         {unknown.length ? <ContextNote title="部分待办来源不可用" tone="caution">{unknown.map((task) => `${taskGroup(task)}：${task.reason}`).join('；')}</ContextNote> : null}
-        <ContextNote>当前授权范围内没有需要处理的记录；{empty.length} 个队列当前无待办。</ContextNote>
+        <ContextNote title={unknown.length ? '待办尚未全部确认' : '当前没有待办'}>{empty.length ? `已确认的 ${empty.length} 个队列当前无待办。` : '可访问来源暂未返回可确认结果。'}</ContextNote>
       </section>
     );
   }
@@ -116,7 +105,7 @@ export function WorkbenchTasks({ month, enabled = true, onNavigate, className }:
       <div className="bc-workbench-tasks__heading">
         <div>
           <h2 id={headingId}>待办</h2>
-          <p>{actionable.length ? `${actionable.length} 个队列需要处理` : '没有可立即处理的队列'}{empty.length ? `；${empty.length} 个队列当前无待办` : ''}。</p>
+          <p>{actionable.length} 个队列需要处理。{scopeSummary}</p>
         </div>
         {canExpandOnMobile ? <Button aria-controls={`${headingId}-list`} aria-expanded={expanded} className={actionable.length > 3 ? undefined : 'bc-workbench-tasks__expand-mobile'} onClick={() => setExpanded((value) => !value)} variant="ghost">{expanded ? '收起待办队列' : `展开全部 ${actionable.length} 个待办队列`}</Button> : null}
       </div>
@@ -125,14 +114,12 @@ export function WorkbenchTasks({ month, enabled = true, onNavigate, className }:
         {shown.map((task) => (
           <li className={`bc-workbench-tasks__item bc-workbench-tasks__item--${task.status}`} data-workbench-task-item key={task.kind}>
             <div className="bc-workbench-tasks__item-copy">
-              <span className="bc-workbench-tasks__item-group">{taskGroup(task)}</span>
-              <div className="bc-workbench-tasks__item-title"><strong>{task.title}</strong><StatusBadge {...taskStatus(task)} size="sm" /></div>
+              <strong className="bc-workbench-tasks__item-title">{task.title}</strong>
               <p>{task.reason}</p>
-              <span>{sourcePeriod(task)}</span>
             </div>
-            <div className="bc-workbench-tasks__item-action">
+            <div className="bc-workbench-tasks__item-actions">
               <strong>{task.count}<small>{unitLabel(task.unit)}</small></strong>
-              <a aria-label={`处理 ${task.title}，${task.count} ${unitLabel(task.unit)}`} href={task.deepLink} onClick={(event) => navigate(event, task.deepLink)}>处理</a>
+              <a aria-label={`去处理 ${task.title}，${task.count} ${unitLabel(task.unit)}`} className="bc-workbench-tasks__item-action" href={task.deepLink} onClick={(event) => navigate(event, task.deepLink)}>去处理</a>
             </div>
           </li>
         ))}

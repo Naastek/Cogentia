@@ -28,6 +28,23 @@ export function initialMonthZoomStart(granularity: string, pointCount: number) {
   return Math.max(0, (pointCount - visiblePoints) / pointCount * 100);
 }
 
+export function trendValueLabelLayout(chartWidth: number, pointCount: number, zoomStart: number, maxValueLabelLength: number) {
+  if (chartWidth <= 0 || pointCount <= 0) return { categoryLabelRotation: 0, gridBottom: 68, gridTop: 30, showValueLabels: true, valueLabelRotation: 0 };
+  const visiblePointCount = Math.max(1, Math.ceil(pointCount * (100 - zoomStart) / 100));
+  const usableWidth = Math.max(0, chartWidth - 48);
+  const slotWidth = usableWidth / visiblePointCount;
+  const showValueLabels = slotWidth >= 16;
+  const valueLabelRotation = showValueLabels && slotWidth < maxValueLabelLength * 6 + 8 ? -90 : 0;
+  const categoryLabelRotation = slotWidth < 64 ? 45 : 0;
+  return {
+    categoryLabelRotation,
+    gridBottom: categoryLabelRotation ? 92 : 68,
+    gridTop: valueLabelRotation ? Math.max(64, 30 + maxValueLabelLength * 7) : 30,
+    showValueLabels,
+    valueLabelRotation
+  };
+}
+
 function preferredShopSeriesColorIndex(shopId: string) {
   let hash = 2166136261;
   for (let index = 0; index < shopId.length; index += 1) {

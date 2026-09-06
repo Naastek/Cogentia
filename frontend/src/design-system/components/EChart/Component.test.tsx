@@ -59,4 +59,29 @@ describe('EChart theme lifecycle', () => {
     fireEvent.click(screen.getByRole('button', { name: '缩小时间范围' }));
     expect(chartMock.dispatchAction).toHaveBeenCalledWith(expect.objectContaining({ dataZoomIndex: 0, end: 86, start: 14, type: 'dataZoom' }));
   });
+
+  it('forwards chart pointer events to consumers', () => {
+    vi.stubGlobal('navigator', { userAgent: 'browser-test' });
+    vi.stubGlobal('ResizeObserver', class { disconnect() {} observe() {} });
+    vi.stubGlobal('getComputedStyle', () => ({ getPropertyValue: () => '' }));
+    const onAxisPointerUpdate = vi.fn();
+    const onGlobalOut = vi.fn();
+    const onMouseOut = vi.fn();
+    const onMouseOver = vi.fn();
+    render(<EChart ariaLabel="销量趋势" highlightedSeriesName="销量" onAxisPointerUpdate={onAxisPointerUpdate} onGlobalOut={onGlobalOut} onMouseOut={onMouseOut} onMouseOver={onMouseOver} option={{ series: [] }} />);
+
+    expect(chartMock.dispatchAction).toHaveBeenCalledWith({ type: 'downplay' });
+    expect(chartMock.dispatchAction).toHaveBeenCalledWith({ seriesName: '销量', type: 'highlight' });
+
+    const listener = (event: string) => chartMock.on.mock.calls.find(([name]) => name === event)?.[1];
+    expect(listener('updateAxisPointer')).toBeTypeOf('function');
+    listener('updateAxisPointer')?.({ axesInfo: [{ axisDim: 'x', value: 3 }] });
+    expect(onAxisPointerUpdate).toHaveBeenCalledWith({ axesInfo: [{ axisDim: 'x', value: 3 }] });
+    listener('mouseover')?.({ componentType: 'series', dataIndex: 2, seriesName: '销量' });
+    expect(onMouseOver).toHaveBeenCalledWith({ componentType: 'series', dataIndex: 2, seriesName: '销量' });
+    listener('mouseout')?.({ componentType: 'series', dataIndex: 2, seriesName: '销量' });
+    expect(onMouseOut).toHaveBeenCalledWith({ componentType: 'series', dataIndex: 2, seriesName: '销量' });
+    listener('globalout')?.();
+    expect(onGlobalOut).toHaveBeenCalledTimes(1);
+  });
 });

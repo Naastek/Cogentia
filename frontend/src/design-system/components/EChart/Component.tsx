@@ -5,7 +5,7 @@ import { BarChart, LineChart, MapChart } from 'echarts/charts';
 import { AriaComponent, DataZoomComponent, GridComponent, LegendComponent, TooltipComponent, VisualMapComponent } from 'echarts/components';
 import { LabelLayout } from 'echarts/features';
 import { SVGRenderer } from 'echarts/renderers';
-import type { ChartClickEvent, EChartProps } from './types';
+import type { ChartAxisPointerEvent, ChartClickEvent, ChartMouseEvent, EChartProps } from './types';
 import { Button } from '../../primitives';
 import { createColdWhiteTechTheme, preserveChartInteractionState, resolveChartTheme } from './theme';
 
@@ -21,12 +21,20 @@ function dataZoomRange(option: Record<string, unknown>) {
   };
 }
 
-export function EChart({ ariaLabel, attributes, className = '', height = 320, onClick, option, zoomControls = false }: EChartProps) {
+export function EChart({ ariaLabel, attributes, className = '', height = 320, highlightedSeriesName = null, onAxisPointerUpdate, onClick, onGlobalOut, onMouseOut, onMouseOver, option, zoomControls = false }: EChartProps) {
   const nodeRef = useRef<HTMLDivElement>(null);
   const optionRef = useRef(option);
+  const axisPointerUpdateRef = useRef(onAxisPointerUpdate);
   const clickRef = useRef(onClick);
+  const globalOutRef = useRef(onGlobalOut);
+  const mouseOutRef = useRef(onMouseOut);
+  const mouseOverRef = useRef(onMouseOver);
   optionRef.current = option;
+  axisPointerUpdateRef.current = onAxisPointerUpdate;
   clickRef.current = onClick;
+  globalOutRef.current = onGlobalOut;
+  mouseOutRef.current = onMouseOut;
+  mouseOverRef.current = onMouseOver;
 
   useEffect(() => {
     const node = nodeRef.current;
@@ -39,12 +47,20 @@ export function EChart({ ariaLabel, attributes, className = '', height = 320, on
       chart.setOption(currentOption ? preserveChartInteractionState(next, currentOption) : next, { notMerge: true });
     };
     const handleClick = (event: ChartClickEvent) => clickRef.current?.(event);
+    const handleAxisPointerUpdate = (event: unknown) => axisPointerUpdateRef.current?.(event as ChartAxisPointerEvent);
+    const handleGlobalOut = () => globalOutRef.current?.();
+    const handleMouseOut = (event: unknown) => mouseOutRef.current?.(event as ChartMouseEvent);
+    const handleMouseOver = (event: unknown) => mouseOverRef.current?.(event as ChartMouseEvent);
     const updateTheme = () => {
       const currentOption = chart.getOption() as Record<string, unknown>;
       chart.setTheme(createColdWhiteTechTheme(resolveChartTheme(node)), { silent: true });
       render(currentOption);
     };
     chart.on('click', handleClick);
+    chart.on('updateAxisPointer', handleAxisPointerUpdate);
+    chart.on('globalout', handleGlobalOut);
+    chart.on('mouseout', handleMouseOut);
+    chart.on('mouseover', handleMouseOver);
     render();
 
     const resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => chart.resize({ height: Math.max(node.clientHeight, height), width: Math.max(node.clientWidth, 320) }));
@@ -55,6 +71,10 @@ export function EChart({ ariaLabel, attributes, className = '', height = 320, on
       themeObserver?.disconnect();
       resizeObserver?.disconnect();
       chart.off('click', handleClick);
+      chart.off('updateAxisPointer', handleAxisPointerUpdate);
+      chart.off('globalout', handleGlobalOut);
+      chart.off('mouseout', handleMouseOut);
+      chart.off('mouseover', handleMouseOver);
       chart.dispose();
     };
   }, [height]);
@@ -66,6 +86,14 @@ export function EChart({ ariaLabel, attributes, className = '', height = 320, on
     const resolved = typeof option === 'function' ? option(resolveChartTheme(node)) : option;
     chart.setOption({ animationDuration: 240, aria: { enabled: true }, backgroundColor: 'transparent', ...resolved }, { notMerge: true });
   }, [option]);
+
+  useEffect(() => {
+    const node = nodeRef.current;
+    const chart = node ? echarts.getInstanceByDom(node) : undefined;
+    if (!chart) return;
+    chart.dispatchAction({ type: 'downplay' });
+    if (highlightedSeriesName) chart.dispatchAction({ seriesName: highlightedSeriesName, type: 'highlight' });
+  }, [highlightedSeriesName]);
 
   function adjustZoom(direction: 'in' | 'out') {
     const node = nodeRef.current;

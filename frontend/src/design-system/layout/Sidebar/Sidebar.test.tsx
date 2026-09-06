@@ -518,7 +518,7 @@ describe('Sidebar', () => {
     expect(screen.queryByRole('link', { name: '系统管理' })).not.toBeInTheDocument();
   });
 
-  it('keeps 常用与最近 scoped to the current account and removes pages after permission changes', () => {
+  it('keeps favorites scoped to the current account and removes pages after permission changes', () => {
     const { rerender } = render(
       <Sidebar
         activeCenter="workbench"
@@ -529,8 +529,9 @@ describe('Sidebar', () => {
       />
     );
 
-    fireEvent.click(screen.getByRole('button', { name: '加入常用页面' }));
-    fireEvent.click(screen.getByRole('button', { name: '常用与最近' }));
+    fireEvent.contextMenu(screen.getByRole('link', { name: '经营工作台' }), { clientX: 80, clientY: 140 });
+    fireEvent.click(screen.getByRole('menuitem', { name: '收藏' }));
+    fireEvent.click(screen.getByRole('button', { name: '常用' }));
     expect(screen.getByRole('link', { name: '公司总览' })).toHaveAttribute('href', '/workbench');
     expect(sidebarPreferenceStorage.get('cogentia.navigation.v1:U-DASHBOARD')).toContain('workbench:workbench');
 
@@ -560,6 +561,35 @@ describe('Sidebar', () => {
 
     expect(screen.getByRole('link', { name: '内容分析' })).toHaveAttribute('href', '/content');
     expect(screen.queryByRole('link', { name: '公司总览' })).not.toBeInTheDocument();
+  });
+
+  it('offers favorites on the targeted page by right click and keyboard without navigating', async () => {
+    const onNavigate = vi.fn();
+    render(<Sidebar activeCenter="sales" activePage="sales-data" centers={reservedCenters} permissions={adminPermissions} user={{ id: 'U-FAVORITES', name: '验收用户', role: '系统管理员', roleId: 'system_admin' }} onNavigate={onNavigate} />);
+    fireEvent.click(screen.getByRole('button', { name: '常用' }));
+    expect(screen.getByText(/右键点击页面即可收藏/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '加入常用页面' })).not.toBeInTheDocument();
+    const page = screen.getByRole('link', { name: '货品中心' });
+    fireEvent.contextMenu(page, { clientX: 100, clientY: 200 });
+    const menu = await screen.findByRole('menu');
+    expect(menu).toHaveAccessibleName(/页面操作/);
+    fireEvent.click(within(menu).getByRole('menuitem', { name: '收藏' }));
+    expect(onNavigate).not.toHaveBeenCalled();
+    expect(JSON.parse(sidebarPreferenceStorage.get('cogentia.navigation.v1:U-FAVORITES') ?? '{}').pinned).toEqual(['goods:sales-units']);
+    fireEvent.keyDown(page, { key: 'F10', shiftKey: true });
+    fireEvent.click(screen.getByRole('menuitem', { name: '取消收藏' }));
+    expect(JSON.parse(sidebarPreferenceStorage.get('cogentia.navigation.v1:U-FAVORITES') ?? '{}').pinned).toEqual([]);
+  });
+
+  it('closes the contextual favorite action when account access changes', async () => {
+    const props = { centers: reservedCenters, permissions: ['dashboard.view'], user: { id: 'U-FIRST', name: '甲', role: '经营用户', roleId: 'operator' } };
+    const { rerender } = render(<Sidebar {...props} />);
+    fireEvent.contextMenu(screen.getByRole('link', { name: '经营工作台' }));
+    expect(screen.getByRole('menuitem', { name: '收藏' })).toBeInTheDocument();
+    rerender(<Sidebar {...props} permissions={['content.view']} user={{ ...props.user, id: 'U-SECOND' }} />);
+    expect(screen.getByRole('menuitem', { name: '收藏' })).toBeDisabled();
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
 
   it('keeps the role management page visible for role managers', () => {
@@ -1086,7 +1116,7 @@ describe('Sidebar', () => {
     expect(nav).toHaveClass('ds-nav--scrolling');
 
     act(() => {
-      vi.advanceTimersByTime(700);
+      vi.advanceTimersByTime(300);
     });
     expect(nav).not.toHaveClass('ds-nav--scrolling');
     vi.useRealTimers();
