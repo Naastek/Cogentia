@@ -245,7 +245,7 @@ describe('ContentManagementPage manual imports', () => {
     installImportFetch(); setRuntimePermissions(['content.view']); renderImports();
     await screen.findByRole('heading', { name: '手工样表导入' });
     expect(screen.getByText('当前为只读权限')).toBeInTheDocument();
-    expect(screen.getByText(/内容报表导入管理权限/)).toBeInTheDocument();
+    expect(screen.getByText(/需导入管理权限方可校验或确认/)).toBeInTheDocument();
     expect((await screen.findByLabelText('选择导入文件'))).toBeDisabled();
   });
 

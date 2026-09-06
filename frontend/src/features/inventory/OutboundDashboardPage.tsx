@@ -1,5 +1,5 @@
 import { type KeyboardEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Box, ChevronDown, Eye, FileUp, RefreshCw, Store } from 'lucide-react';
+import { Icons } from '@ds';
 import {
   AppShell,
   Button,
@@ -609,8 +609,8 @@ function SummaryBand({ summary, amounts, canViewAmounts, filters, metric, rankin
     >
       {showContributions ? <>
         <h3>经营贡献</h3>
-        <SummaryRow label="领先店铺" icon={<Store size={19} />} trailing={leadingShop ? <span><span className="sales-volume__share-label">贡献 </span>{share(effectiveMetric === 'amount' ? leadingShop.amountCents : leadingShop.quantity, shopTotal)}</span> : undefined} description={leadingShop ? undefined : '当前范围没有可比较店铺'}>{leadingShop?.name ?? '暂无数据'}</SummaryRow>
-        <SummaryRow label="主力货品" icon={<Box size={19} />} trailing={leadingItem ? <span><span className="sales-volume__share-label">贡献 </span>{share(effectiveMetric === 'amount' ? leadingItem.amountCents ?? 0 : leadingItem.quantity, rankingTotal)}</span> : undefined} tooltip={effectiveMetric === 'amount' && unattributedRankingCount > 0 ? '包裹金额计入总额和店铺趋势，无法按货品拆分。' : undefined}>{leadingItem ? [leadingItem.code, leadingItem.name].filter(Boolean).join(' · ') : effectiveMetric === 'amount' && unattributedRankingCount > 0 ? '金额不可按货品拆分' : '暂无数据'}</SummaryRow>
+        <SummaryRow label="领先店铺" icon={<Icons.Store size={19} />} trailing={leadingShop ? <span><span className="sales-volume__share-label">贡献 </span>{share(effectiveMetric === 'amount' ? leadingShop.amountCents : leadingShop.quantity, shopTotal)}</span> : undefined} description={leadingShop ? undefined : '当前范围没有可比较店铺'}>{leadingShop?.name ?? '暂无数据'}</SummaryRow>
+        <SummaryRow label="主力货品" icon={<Icons.Box size={19} />} trailing={leadingItem ? <span><span className="sales-volume__share-label">贡献 </span>{share(effectiveMetric === 'amount' ? leadingItem.amountCents ?? 0 : leadingItem.quantity, rankingTotal)}</span> : undefined} tooltip={effectiveMetric === 'amount' && unattributedRankingCount > 0 ? '包裹金额计入总额和店铺趋势，无法按货品拆分。' : undefined}>{leadingItem ? [leadingItem.code, leadingItem.name].filter(Boolean).join(' · ') : effectiveMetric === 'amount' && unattributedRankingCount > 0 ? '金额不可按货品拆分' : '暂无数据'}</SummaryRow>
       </> : <SummaryRow label="统计口径" tooltip="筛选条件决定统计范围，数据截止时间反映已确认出库记录。">出库汇总</SummaryRow>}
     </SummaryPanel>
   </section>;
@@ -651,7 +651,7 @@ function ShopLegendPopover({ activeSeriesName, activeShopIds, allShopSeries, met
         onOpenChange={onOpenChange}
         open={open}
         placement="bottom-end"
-        trigger={<Button trailingIcon={<ChevronDown size={16} />} variant="secondary">店铺对比（{selectionLabel}）</Button>}
+        trigger={<Button trailingIcon={<Icons.ChevronDown size={16} />} variant="secondary">店铺对比（{selectionLabel}）</Button>}
       >
         <div className="sales-volume__shop-legend-intro">选择重点店铺进行图表对比；未选择时展示全部店铺。</div>
         <div className="sales-volume__shop-legend" aria-label={`店铺${metricLabel}对比列表`}>{allShopSeries.map((shop) => {
@@ -1769,10 +1769,10 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
         role="region"
       >
         <PageHeader
-          primaryAction={{ key: 'import', label: '导入出库数据', icon: <FileUp aria-hidden size={16} />, disabled: !canImport, disabledReason: !canImport ? writePermissionDisabledReason : undefined, onClick: openImport }}
+          primaryAction={{ key: 'import', label: '导入出库数据', icon: <Icons.FileUp aria-hidden size={16} />, disabled: !canImport, disabledReason: !canImport ? writePermissionDisabledReason : undefined, onClick: openImport }}
           secondaryActions={[
-            { key: 'mappings', label: '货品匹配', icon: <Eye aria-hidden size={16} />, onClick: () => navigateOutboundPage('/sales/volume/mappings') },
-            ...(view === 'corrections' ? [] : [{ key: 'refresh', label: '刷新', icon: <RefreshCw aria-hidden size={16} />, onClick: refreshDashboard }])
+            { key: 'mappings', label: '货品匹配', icon: <Icons.Eye aria-hidden size={16} />, onClick: () => navigateOutboundPage('/sales/volume/mappings') },
+            ...(view === 'corrections' ? [] : [{ key: 'refresh', label: '刷新', icon: <Icons.RefreshCw aria-hidden size={16} />, onClick: refreshDashboard }])
           ]}
           title={route?.title ?? '销售数据'}
         />
@@ -1850,18 +1850,18 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
                 <SectionHeader description="沿用销售趋势的筛选条件，按当前时间粒度汇总。" title="组合明细" />
                 <AnalysisCombinationControl dimension={analysisDimension} onDimension={changeAnalysisDimension} onShops={changeAnalysisShops} selectedShopIds={analysisShopIds} shops={options.shops} />
                 {resource.loading && resource.loaded ? <LoadingState label="正在更新销售明细" /> : null}
-                {analysisDimension === 'product' ? <FeedbackNotice tone="info" title="产品出库量口径">产品数量按货品组成拆解为实际出库量；产品与销售金额无法一一可靠归属，因此不展示产品金额。</FeedbackNotice> : null}
+                {analysisDimension === 'product' ? <FeedbackNotice tone="info" title="产品出库量口径">出库量按货品组成拆解；因金额无法可靠归属至产品，此处不展示产品金额。</FeedbackNotice> : null}
                 <DataTable columns={dimensionColumns} density="compact" emptyState={{ title: '暂无组合明细', description: '请调整日期、仓库、店铺、货品或分析组合。' }} filterValue={dimensionViewFilters} loading={resource.loading} manualFiltering="all" onFilterChange={applyDimensionViewFilters} preferenceKey={`sales-volume.dimensions.${currentAnalysisKind}.${granularity}`} rowKey="id" rows={detailRows} savedViews={{ builtInViews: dimensionBuiltInViews }} toolbar={{ densityToggle: true }} />
               </section>
             ) : (
               <section className="sales-volume__panel sales-volume__details">
                 <SectionHeader
                   action={lineIssueFilter ? <Button onClick={clearAmountIssueFilter} variant="ghost">查看全部记录</Button> : null}
-                  description="按出库行查看来源数据与金额处理状态；月度核对和对账项目请前往“月度出库对账”。"
+                  description="查看出库行来源数据与金额状态；月度核对请前往“月度出库对账”。"
                   title="逐行明细"
                 />
                 {lineIssueFilter ? <FeedbackNotice tone="info" title="金额异常清单">当前清单显示缺失金额，或同一订单与快递单下来源金额不一致的记录。</FeedbackNotice> : null}
-                {issueBatchTruncated ? <FeedbackNotice tone="info" title="待处理记录已分页加载">每页最多展示 100 条待处理记录；可使用页底分页查看后续记录，保存处理结果后会回到第一页。</FeedbackNotice> : null}
+                {issueBatchTruncated ? <FeedbackNotice tone="info" title="待处理记录已分页加载">每页最多展示 100 条待处理记录；保存处理结果后将自动返回第一页。</FeedbackNotice> : null}
                 <DataTable
                   columns={lineColumns}
                   density="compact"
@@ -1967,7 +1967,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
           cancelDisabled={importNavigation?.canCancel === false}
           cancelText="继续确认"
           confirmText={importNavigation ? (importState.batchId ? '保留并离开' : '离开') : (importState.batchId ? '保留并关闭' : '关闭')}
-          description={importState.batchId ? '检查结果已保留，但本次导入尚未完成。之后可从“继续导入”或导入记录恢复确认。' : '当前文件尚未导入，关闭或离开后需要重新选择文件。'}
+          description={importState.batchId ? '检查结果已保留，导入尚未完成；后续可从“继续导入”或导入记录恢复。' : '当前文件尚未导入，关闭或离开后需要重新选择文件。'}
           loading={importState.busy}
           onCancel={() => { importNavigation?.cancel(); setImportNavigation(null); setImportCloseConfirmation(false); }}
           onConfirm={() => {

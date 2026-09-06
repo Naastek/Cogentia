@@ -1,4 +1,4 @@
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, X } from 'lucide-react';
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, X } from '../../icons';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { CSSProperties, KeyboardEvent } from 'react';
@@ -954,7 +954,7 @@ export function DatePicker(props: DatePickerProps) {
         value={mode === 'range' ? `${(props.value as DateRangeValue).from} ${(props.value as DateRangeValue).to}`.trim() : String(props.value)}
       >
         <span className="ds-datepicker__value">{displayValue}</span>
-        <CalendarDays aria-hidden className="ds-datepicker__icon" size={16} strokeWidth={1.8} />
+        <CalendarDays aria-hidden className="ds-datepicker__icon" size={16} />
       </button>
       <HiddenInput disabled={disabled} mode={mode} name={name} value={props.value} />
       {panel && canUseDom ? createPortal(panel, document.body) : panel}

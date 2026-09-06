@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
-import { ChevronDown, Search } from 'lucide-react';
+import { Icons } from '@ds';
 import { Button, Input, SegmentedControl, Switch, Tabs } from '@ds';
 import type { AccessCapability, AccessLevel, PermissionMatrixProps } from './types';
 
@@ -35,7 +35,7 @@ function Accordion({ children, defaultExpanded = false, description, label, name
     <article className="bc-permission-matrix__accordion">
       <button aria-controls={panelId} aria-expanded={expanded} className="bc-permission-matrix__accordion-trigger" onClick={() => setExpanded((current) => !current)} type="button">
         <span className="bc-permission-matrix__accordion-summary"><strong>{label}</strong><span className="bc-permission-matrix__accordion-status">{summary}</span></span>
-        <ChevronDown aria-hidden="true" className="bc-permission-matrix__accordion-icon" size={18} />
+        <Icons.ChevronDown aria-hidden="true" className="bc-permission-matrix__accordion-icon" size={18} />
       </button>
       <div aria-label={`${name}权限详情`} className="bc-permission-matrix__accordion-panel" hidden={!expanded} id={panelId}>
         {description ? <p className="bc-permission-matrix__capability-description">{description}</p> : null}
@@ -157,7 +157,7 @@ export function PermissionMatrix({ capabilities, profile, readonly = false, load
   return (
     <div className="bc-permission-matrix">
       <div className="bc-permission-matrix__toolbar">
-        <Input aria-label="搜索业务权限" leadingAdornment={<Search size={16} />} onChange={(event) => setQuery(event.target.value)}
+        <Input aria-label="搜索业务权限" leadingAdornment={<Icons.Search size={16} />} onChange={(event) => setQuery(event.target.value)}
           placeholder="搜索页面、能力或权限说明" type="search" value={query} />
       </div>
       {filteredGroups.length ? <>

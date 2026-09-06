@@ -1,4 +1,4 @@
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown } from '../../icons';
 import { useLayoutEffect, useMemo, useRef, useState, useId } from 'react';
 import { createPortal } from 'react-dom';
 import type { CSSProperties, FocusEvent, KeyboardEvent } from 'react';
@@ -258,7 +258,7 @@ export function Combobox({ ariaLabel, className, disabled, name, onChange, optio
         }}
         type="button"
       >
-        <ChevronDown aria-hidden="true" className="ds-combobox__chevron" size={16} strokeWidth={1.8} />
+        <ChevronDown aria-hidden="true" className="ds-combobox__chevron" size={16} />
       </button>
       {optionList && canUseDom ? createPortal(optionList, document.body) : optionList}
     </div>

@@ -16,6 +16,20 @@ async function fixture(files) {
   return root;
 }
 
+test('keeps third-party icons inside the shared catalog across imports, re-exports and dynamic imports', async (t) => {
+  const root = await fixture({
+    'frontend/src/design-system/icons/icons.tsx': "import { GearIcon } from '@phosphor-icons/react/dist/csr/Gear';",
+    'frontend/src/design-system/primitives/StatusBadge/Component.tsx': "import { Gear } from '../../icons';",
+    'frontend/src/features/orders/Page.tsx': "import { Icons } from '@ds'; export const Page = () => <Icons.Settings />;"
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+  assert.deepEqual((await scanUiContract({ root })).violations, []);
+  await writeFile(path.join(root, 'frontend/src/features/orders/Page.tsx'), "import { X } from 'lucide-react'; export { Gear } from '@phosphor-icons/react'; const icon = import('@phosphor-icons/react/dist/csr/Gear');");
+  await writeFile(path.join(root, 'frontend/src/design-system/primitives/StatusBadge/Component.tsx'), "const icons = require('@phosphor-icons/react');");
+  const violations = (await scanUiContract({ root })).violations;
+  assert.equal(violations.filter((v) => v.rule === 'private-icon-catalog').length, 4);
+});
+
 test('accepts feedback and overlay use through the public Design System seam', async (t) => {
   const root = await fixture({
     'frontend/src/design-system/overlays/Portal.tsx': "createPortal(children, document.body);\n",

@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { BookmarkPlus, Ellipsis } from 'lucide-react';
+import { BookmarkPlus, Ellipsis } from '../../icons';
 import { Button, Checkbox, Input, Select } from '../../primitives';
 import { DropdownMenu, Popover } from '../../overlays';
 import { ConfirmDialog } from '../ConfirmDialog';

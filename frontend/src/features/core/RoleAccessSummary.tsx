@@ -25,7 +25,7 @@ export function RoleAccessSummary({ roleId, status, permissions, effectivePermis
       <p><strong>已发布页面：</strong>{pages.map((page) => page.title).join('、') || '暂无可访问页面'}</p>
       <p><strong>已生效敏感字段：</strong>{catalog.length ? effectiveFields.map((field) => field.label).join('、') || '未授权' : '权限说明暂未加载'}</p>
       {inactiveFields.length > 0 && <p><strong>已配置但未生效：</strong>{inactiveFields.map((field) => field.label).join('、')}。请检查角色状态和页面范围。</p>}
-      <p className="ds-value ds-value--muted">{visiblePages === null ? '页面按权限开放。' : '此角色另外设置了页面范围，范围外的功能不会开放。'}敏感字段还需通过对应页面和接口校验。</p>
+      <p className="ds-value ds-value--muted">{visiblePages === null ? '页面按权限开放。' : '已设置页面访问范围，范围外的功能不予开放。'}敏感字段还需通过对应页面和接口校验。</p>
       {onOpenRole && <Button variant="ghost" onClick={onOpenRole}>查看角色权限</Button>}
     </div>
   </Disclosure>;

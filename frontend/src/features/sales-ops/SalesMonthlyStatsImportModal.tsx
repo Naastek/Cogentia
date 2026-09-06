@@ -1,4 +1,4 @@
-import { FileUp } from 'lucide-react';
+import { Icons } from '@ds';
 import { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Button,
@@ -147,7 +147,7 @@ export function SalesMonthlyStatsImportModal({
       .catch((error) => {
         if (active) {
           setPendingPreviews([]);
-          notifyApiError(error, '待确认销量附件加载失败。');
+          notifyApiError(error, '待确认销量附件加载失败，请重试。');
         }
       })
       .finally(() => {
@@ -160,7 +160,7 @@ export function SalesMonthlyStatsImportModal({
 
   // 销售人员下拉项，首项必须是未选择/不选
   const userOptions = useMemo(() => [
-    { value: '', label: '未选择 / 请选择销售人员' },
+    { value: '', label: '请选择销售人员' },
     ...users.map((u) => ({ value: u.id, label: `${u.name} · ${u.roleLabel}` }))
   ], [users]);
 
@@ -313,7 +313,7 @@ export function SalesMonthlyStatsImportModal({
                 onClick={() => fileInputRef.current?.click()}
                 variant="secondary"
               >
-                <FileUp size={16} /> {file ? '重新选择附件' : '选择销量附件 xlsx'}
+                <Icons.FileUp size={16} /> {file ? '重新选择附件' : '选择销量附件 xlsx'}
               </Button>
               <input
                 accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -344,7 +344,7 @@ export function SalesMonthlyStatsImportModal({
             {pendingPreviewMeta.total > 0 ? <span className="ds-chip">共 {pendingPreviewMeta.total} 份</span> : null}
           </div>
           {loadingPendingPreviews ? <LoadingState label="正在加载待确认附件" skeleton={{ rows: 2, variant: 'detail' }} /> : null}
-          {!loadingPendingPreviews && pendingPreviews.length === 0 ? <FeedbackNotice tone="info">本页没有待确认的销量附件。</FeedbackNotice> : null}
+          {!loadingPendingPreviews && pendingPreviews.length === 0 ? <FeedbackNotice tone="info">暂无待确认的销量附件。</FeedbackNotice> : null}
           {!loadingPendingPreviews && pendingPreviews.length > 0 ? (
             <div className="ds-scrollarea">
               {pendingPreviews.map((item) => (
@@ -375,7 +375,7 @@ export function SalesMonthlyStatsImportModal({
 
         {!userId && file ? (
           <FeedbackNotice tone="warning">
-            已选择文件，请在上方的下拉菜单中选择对应销售人员以开始核对。
+            已选择文件，请选择销售人员以开始核对。
           </FeedbackNotice>
         ) : null}
 

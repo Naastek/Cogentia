@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FileUp } from 'lucide-react';
+import { Icons } from '@ds';
 import { Input, acknowledgement, Button, FeedbackNotice, Modal, notification, SegmentedControl, Select } from '@ds';
 import { appApiErrorMessage } from '../../app/feedbackAdapter';
 import {
@@ -343,7 +343,7 @@ export function WarehouseTemplateSettingsModal({
             {creating ? <section className="core-page__template-section">
               <div className="core-page__template-section-header"><h3>{binding ? '编辑当前模板' : '设置当前模板'}</h3>{binding ? <span>保存后生成 V{binding.template.version + 1}，当前版本保留</span> : null}</div>
               <input accept={kind === 'inventory' ? '.csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'} aria-label={`上传${titleForKind(kind)}空模板`} className="core-page__file-input" onChange={(event) => { const file = event.target.files?.[0]; if (file) void inspectFile(file); event.target.value = ''; }} ref={fileRef} type="file" />
-              <Button leadingIcon={<FileUp aria-hidden size={16} />} loading={saving && !inspection} loadingLabel="正在读取" onClick={() => fileRef.current?.click()} variant="secondary">{binding ? '更换空模板' : '选择空模板'}</Button>
+              <Button leadingIcon={<Icons.FileUp aria-hidden size={16} />} loading={saving && !inspection} loadingLabel="正在读取" onClick={() => fileRef.current?.click()} variant="secondary">{binding ? '更换空模板' : '选择空模板'}</Button>
               {inspection && selectedHeader ? <div className="core-page__template-meta-grid">
                 <label className="core-page__write-field"><span>模板名称</span><Input aria-label="模板名称"  onChange={(event) => setTemplateName(event.target.value)} value={templateName} /></label>
                 <label className="core-page__write-field"><span>工作表</span><Select ariaLabel="模板工作表" onValueChange={(value) => { const candidate = inspection.sheets.find((sheet) => sheet.name === value)?.headerCandidates[0]; if (candidate) applyCandidate(inspection, value, candidate.rowNo); }} options={inspection.sheets.filter((sheet) => sheet.headerCandidates.length > 0).map((sheet) => ({ label: sheet.name, value: sheet.name }))} value={sheetName} /></label>

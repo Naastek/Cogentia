@@ -1,5 +1,5 @@
 import { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Eye, FileUp, RefreshCw } from 'lucide-react';
+import { Icons } from '@ds';
 import { useProvideAiInsightsContext } from '@bc';
 import { ActionGroup, AppShell, Button, Checkbox, ConfirmDialog, DataTable, DatePicker, DetailDrawer, EmptyState, ErrorState, FeedbackNotice, Input, LoadingState, NoPermissionState, OperationNotification, PageHeader, SectionHeader, Select, SegmentedControl, StatusBadge, notification } from '@ds';
 import type { Column } from '@ds';
@@ -98,19 +98,19 @@ const mappingTabOptions = [
 const importFieldDefinitions: Array<{ key: OutboundImportFieldKey; label: string; description: string; required?: boolean }> = [
   { key: 'systemOrderNo', label: '系统单号', description: '与明细子单号、货品编号共同定位唯一明细', required: true },
   { key: 'sourceSubOrderNo', label: '明细子单号', description: '与系统单号、货品编号共同定位唯一明细', required: true },
-  { key: 'sourceDocumentNo', label: 'CK 单号', description: '仅用于出库单分组与人工核对，不参与明细身份' },
+  { key: 'sourceDocumentNo', label: 'CK 单号', description: '仅用于出库单分组与人工核对，不作为明细唯一标识' },
   { key: 'shopName', label: '店铺', description: '用于识别系统店铺；缺失不阻断导入' },
   { key: 'skuCode', label: '货品编号', description: '用于匹配货品主数据', required: true },
   { key: 'quantity', label: '出库数量', description: '进入销量统计', required: true },
-  { key: 'orderNo', label: '订单号', description: '原表核对字段，不参与唯一身份' },
+  { key: 'orderNo', label: '订单号', description: '原表核对字段，不作为唯一标识' },
   { key: 'shippedAt', label: '出库日期', description: '决定数据月份与锁账范围', required: true },
   { key: 'productName', label: '货品名称', description: '辅助核对，可不匹配' },
   { key: 'expressNo', label: '快递单号', description: '原表核对字段；缺失时留空并继续导入' },
   { key: 'paidAt', label: '付款日期', description: '用于销售时间核对，可不匹配' },
   { key: 'salesAmount', label: '销售金额', description: '选填；未识别时原表仍完整保留，金额留空' },
-  { key: 'shippingAddress', label: '合并地域', description: '一个字段包含省市区时使用，由服务器拆分和标准化' },
-  { key: 'shippingProvince', label: '收货省份', description: '结构化省份列，由服务器标准化' },
-  { key: 'shippingCity', label: '收货城市', description: '结构化城市列，由服务器结合省份识别' },
+  { key: 'shippingAddress', label: '合并地域', description: '包含省市区的合并地址列，系统将自动解析并标准化' },
+  { key: 'shippingProvince', label: '收货省份', description: '独立省份列，系统将自动标准化识别' },
+  { key: 'shippingCity', label: '收货城市', description: '独立城市列，系统将结合省份自动识别' },
   { key: 'shippingDistrict', label: '收货区县', description: '结构化区县列，用于精确到区县' }
 ];
 
@@ -207,7 +207,7 @@ function outboundConflictHref(importRoot: string, batchId: string) {
 
 function amountReceipt(preview: OutboundImportPreview) {
   if (preview.mapping?.quantityOnly) {
-    return { title: preview.status === 'confirmed' ? '数量已导入，金额未导入' : '本次只会导入数量', tone: 'warning' as const, body: '这是本次明确选择的结果；销售数据看板不会出现该批次金额。' };
+    return { title: preview.status === 'confirmed' ? '数量已导入，金额未导入' : '本次只会导入数量', tone: 'warning' as const, body: '本次未导入金额，销售看板将不包含该批次金额。' };
   }
   if (preview.mapping?.amount.mapped) {
     const amount = preview.mapping.amount;
@@ -341,7 +341,7 @@ function ImportPreviewWindow({
       ) : null}
       {pendingGoodsRequireConfirmation ? (
         <FeedbackNotice tone="warning" title={`将创建 ${autoCreatableSkuCount} 个待校正货品`}>
-          每个编码都需要由你手动确认；未全部确认时不会创建货品，也不会写入本次销售数据。
+          需确认全部编码；未全部确认前不会创建货品，也不写入销售数据。
         </FeedbackNotice>
       ) : null}
       {pendingGoodsRequireConfirmation ? (
@@ -377,9 +377,9 @@ function ImportPreviewWindow({
       ) : null}
       <ActionGroup align="start">
         {canWrite && preview.status === 'previewed' && !preview.confirmable ? <Button onClick={() => navigateOutboundImport(outboundConflictHref('/sales/volume/import', preview.batchId))}>处理导入问题</Button> : null}
-        {canWrite && canRepreview ? <Button leadingIcon={<RefreshCw aria-hidden size={16} />} loading={repreviewing} loadingLabel="正在重新检查" onClick={onRepreview}>重新检查</Button> : null}
+        {canWrite && canRepreview ? <Button leadingIcon={<Icons.RefreshCw aria-hidden size={16} />} loading={repreviewing} loadingLabel="正在重新检查" onClick={onRepreview}>重新检查</Button> : null}
         {canWrite && preview.status !== 'replaced' ? (
-          <Button disabled={repreviewing || preview.status === 'confirmed' || preview.status === 'replaced' || !preview.confirmable || !allPendingGoodsConfirmed || (preview.writeMode !== 'incremental' && !scopeOverwriteConfirmed)} leadingIcon={<CheckCircle2 aria-hidden size={16} />} loading={confirming} loadingLabel="正在确认" onClick={() => onConfirm(confirmedPendingGoodsCodes, scopeOverwriteConfirmed)} variant="primary">{preview.status === 'confirmed' ? '已确认导入' : preview.writeMode !== 'incremental' ? '确认覆盖数据并导入' : autoCreatableSkuCount > 0 ? `确认导入并创建 ${autoCreatableSkuCount} 个待校正货品` : '确认导入'}</Button>
+          <Button disabled={repreviewing || preview.status === 'confirmed' || preview.status === 'replaced' || !preview.confirmable || !allPendingGoodsConfirmed || (preview.writeMode !== 'incremental' && !scopeOverwriteConfirmed)} leadingIcon={<Icons.CheckCircle2 aria-hidden size={16} />} loading={confirming} loadingLabel="正在确认" onClick={() => onConfirm(confirmedPendingGoodsCodes, scopeOverwriteConfirmed)} variant="primary">{preview.status === 'confirmed' ? '已确认导入' : preview.writeMode !== 'incremental' ? '确认覆盖数据并导入' : autoCreatableSkuCount > 0 ? `确认导入并创建 ${autoCreatableSkuCount} 个待校正货品` : '确认导入'}</Button>
         ) : null}
       </ActionGroup>
     </div>
@@ -517,7 +517,7 @@ function MatchedMappingsDrawer({ open, onClose }: { open: boolean; onClose: () =
             <DataTable
               columns={shopMappingColumns}
               density="compact"
-              emptyState={{ title: '暂无来源店铺匹配', description: keyword ? '没有符合当前关键字的店铺匹配。' : '检查库存来源文件后，未识别的店铺字段值会进入冲突处理。' }}
+              emptyState={{ title: '暂无来源店铺匹配', description: keyword ? '没有符合当前关键字的店铺匹配。' : '检查文件后，未识别的来源店铺将进入冲突处理。' }}
               preferenceKey="outbound-import.mappings.shops"
               rowKey="id"
               rows={filteredShopRows}
@@ -867,7 +867,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         }
         if (restored.sourceFileRequired || !restored.recheckable) {
           setPreviewOpen(false);
-          setMessage('这次历史导入缺少原始文件，请重新上传文件。');
+          setMessage('该历史批次缺少原始文件，请重新上传。');
           return;
         }
         if (!restored.confirmable) {
@@ -1117,7 +1117,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         setPreview(batch);
         if (outboundBatchIsRunning(batch)) {
           operation.update({
-            message: batch.status === 'processing' ? '文件已上传，正在后台分批检查…' : '正在后台完成导入…',
+            message: batch.status === 'processing' ? '文件已上传，正在分批检查…' : '正在后台完成导入…',
             progress: batch.processing?.progress ?? 0
           });
         }
@@ -1175,7 +1175,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
 
   async function runConfirm(confirmedPendingGoodsCodes: string[], confirmScopeOverwrite: boolean) {
     if (!preview?.confirmable) {
-      notification.warning(preview ? `先解决 ${unresolvedCount(preview)} 个未匹配。` : '请先检查文件并完成检查。', { dedupeKey: 'outbound-import-confirm-blocked' });
+      notification.warning(preview ? `先解决 ${unresolvedCount(preview)} 个未匹配。` : '请先完成文件检查。', { dedupeKey: 'outbound-import-confirm-blocked' });
       return;
     }
     setConfirming(true);
@@ -1188,7 +1188,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         setPreview(batch);
         if (outboundBatchIsRunning(batch)) {
           operation.update({
-            message: batch.status === 'reconciling' ? '数据已写入，正在更新销售核对结果…' : '正在后台分批写入出库数据…',
+            message: batch.status === 'reconciling' ? '数据已写入，正在更新销售核对结果…' : '正在分批写入出库数据…',
             progress: batch.processing?.progress ?? 0
           });
         }
@@ -1260,9 +1260,9 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
           <div className="outbound-page__file-card">
             <div><strong>{sourceFilename || '选择出库工作簿'}</strong><span>{sourceFilename ? loading ? '正在自动读取并检查工作簿。' : inspection ? '已按当前模板读取，检查结果请见上方。' : '等待选择导入仓库。' : '支持 .xlsx。'}</span></div>
             <div className="outbound-page__upload-row">
-              <Button disabled={!warehouseId || !selectedTemplateId || templateLoading} leadingIcon={<FileUp aria-hidden size={16} />} onClick={() => inputRef.current?.click()}>{sourceFile ? '更换 xlsx 文件' : '选择 xlsx 文件'}</Button>
+              <Button disabled={!warehouseId || !selectedTemplateId || templateLoading} leadingIcon={<Icons.FileUp aria-hidden size={16} />} onClick={() => inputRef.current?.click()}>{sourceFile ? '更换 xlsx 文件' : '选择 xlsx 文件'}</Button>
               <input accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-label="选择仓库出库 xlsx 文件" className="outbound-page__file-input" onChange={(event) => void readWorkbook(event)} ref={inputRef} type="file" />
-              {sourceFile && warehouseId && !inspection && !loading ? <Button leadingIcon={<Eye aria-hidden size={16} />} onClick={() => void inspectWorkbook()}>重新读取</Button> : null}
+              {sourceFile && warehouseId && !inspection && !loading ? <Button leadingIcon={<Icons.Eye aria-hidden size={16} />} onClick={() => void inspectWorkbook()}>重新读取</Button> : null}
             </div>
           </div>
         </section>
@@ -1271,7 +1271,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
             <SectionHeader
               action={<>
                 {!recognitionComplete ? <StatusBadge label="需要更新模板" status="warning" size="sm" /> : null}
-                <Button leadingIcon={<Eye aria-hidden size={16} />} onClick={() => setMappingDrawerOpen(true)}>查看已有规则</Button>
+                <Button leadingIcon={<Icons.Eye aria-hidden size={16} />} onClick={() => setMappingDrawerOpen(true)}>查看已有规则</Button>
               </>}
               headingLevel={3}
               meta={`${sheetName} · 第 ${headerRow ?? '—'} 行表头`}
@@ -1315,7 +1315,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
             </div>
           </section> : <FeedbackNotice tone="warning" title="当前模板未匹配">工作簿与当前模板的工作表或表头行不一致，请更新模板或更换文件。</FeedbackNotice>}
           </div>
-          <div className="outbound-page__check-bar"><div><strong>自动检查数据</strong><span>{templateUnlocked ? '请先保存映射并重新锁定，系统将自动检查。' : !importRangeComplete ? '请先选择完整的导入日期范围。' : !recognitionComplete ? '当前模板未匹配，请先完成模板对应关系。' : loading ? '正在自动检查，完成后直接显示结果。' : preview ? '检查结果已生成；确认导入后数据才会生效。' : '上传后自动检查，无需手动启动。'}</span></div></div>
+          <div className="outbound-page__check-bar"><div><strong>自动检查数据</strong><span>{templateUnlocked ? '请先保存映射并重新锁定，系统将自动检查。' : !importRangeComplete ? '请先选择完整的导入日期范围。' : !recognitionComplete ? '当前模板未匹配，请先完成模板对应关系。' : loading ? '正在自动检查数据…' : preview ? '检查结果已生成；确认导入后数据才会生效。' : '上传文件后将自动检查。'}</span></div></div>
         </div> : null}
       </section> : (
         <section className="outbound-page__panel">
@@ -1329,7 +1329,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
 
       {!preview && !canImport ? (
         <EmptyState
-          description="请返回销售数据导入中心，从历史导入中选择一次导入查看。"
+          description="请返回销售数据导入中心，选择历史导入记录查看。"
           title="尚未选择历史导入"
         />
       ) : null}
@@ -1369,7 +1369,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
           setSettlementMonth(scopeMode === 'month_range' ? monthFrom : '');
           setWriteMode(scopeMode === 'exact_date' ? 'replace_scope' : 'replace_month');
           invalidatePreview();
-          setMessage('已选择覆盖数据；检查通过后还需要在确认窗口再次确认。');
+          setMessage('已选择覆盖导入；检查通过后需进行二次确认。');
         }}
         open={overwriteConfirmOpen}
         risk="danger"

@@ -1,4 +1,4 @@
-import { Check, ChevronDown } from 'lucide-react';
+import { Check, ChevronDown } from '../../icons';
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { CSSProperties, ChangeEvent, KeyboardEvent, ReactNode } from 'react';
@@ -338,7 +338,7 @@ export function Select({
               value=""
             >
               <span>{placeholder}</span>
-              {!hasValue ? <Check aria-hidden="true" size={16} strokeWidth={1.8} /> : null}
+              {!hasValue ? <Check aria-hidden="true" size={16} /> : null}
             </button>
           ) : null}
           {options.map((option, index) => {
@@ -361,7 +361,7 @@ export function Select({
                 value={option.value}
               >
                 <span>{option.label}</span>
-                {selected ? <Check aria-hidden="true" size={16} strokeWidth={1.8} /> : null}
+                {selected ? <Check aria-hidden="true" size={16} /> : null}
               </button>
             );
           })}
@@ -404,7 +404,7 @@ export function Select({
         value={currentValue}
       >
         <span className="ds-select__value">{displayValue}</span>
-        <ChevronDown aria-hidden="true" className="ds-select__chevron" size={16} strokeWidth={1.8} />
+        <ChevronDown aria-hidden="true" className="ds-select__chevron" size={16} />
       </button>
       <HiddenInput disabled={disabled || loading} name={name} value={currentValue} />
       {listbox && canUseDom ? createPortal(listbox, document.body) : listbox}
@@ -547,7 +547,7 @@ export function MultiSelect({
               value={option.value}
             >
               <span>{option.label}</span>
-              {selected ? <Check aria-hidden="true" size={16} strokeWidth={1.8} /> : null}
+              {selected ? <Check aria-hidden="true" size={16} /> : null}
             </button>
           );
         })}
@@ -579,7 +579,7 @@ export function MultiSelect({
         value={value.join(',')}
       >
         <span className="ds-select__value">{displayValue}</span>
-        <ChevronDown aria-hidden="true" className="ds-select__chevron" size={16} strokeWidth={1.8} />
+        <ChevronDown aria-hidden="true" className="ds-select__chevron" size={16} />
       </button>
       <HiddenInput disabled={disabled} name={name} value={value} />
       {listbox && canUseDom ? createPortal(listbox, document.body) : listbox}

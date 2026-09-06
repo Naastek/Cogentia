@@ -1,4 +1,4 @@
-import { CircleAlert } from 'lucide-react';
+import { CircleAlert } from '../../icons';
 import { Button } from '../../primitives';
 import { Disclosure } from '../Disclosure';
 import type { ErrorStateProps } from './types';

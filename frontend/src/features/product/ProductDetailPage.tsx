@@ -1,6 +1,6 @@
 import { tableTaskView } from '../../business-components/tableTaskViews';
 import { Fragment, type ComponentProps, type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Calculator, Check, FileDown, FileUp, Lock, Pin, PinOff, Plus, Settings, Unlock } from 'lucide-react';
+import { Icons } from '@ds';
 import readExcelFile from 'read-excel-file/browser';
 import writeExcelFile from 'write-excel-file/browser';
 import { ApiError } from '../../api/client';
@@ -433,7 +433,7 @@ function FormulaCellLockButton({
   locked: boolean;
   onClick: () => void;
 }) {
-  const Icon = locked ? Lock : Unlock;
+  const Icon = locked ? Icons.Lock : Icons.Unlock;
   return (
     <button
       aria-label={`${locked ? '解锁' : '锁定'}${label}公式`}
@@ -581,7 +581,7 @@ const priceSheetColumnWidthLimits: Record<PriceSheetColumnKey, { min: number; ma
 };
 
 function CatalogManagementIcon() {
-  return <Settings aria-hidden className="ds-operation-button__icon" />;
+  return <Icons.Settings aria-hidden className="ds-operation-button__icon" />;
 }
 
 function CatalogManagementButton({ onClick }: { onClick: () => void }) {
@@ -705,7 +705,7 @@ function CatalogManagerContent({
             <div className="product-detail__catalog-list-header">
               <div>
                 <strong>{catalogKindLabels[catalogKind]}目录</strong>
-                <span>{rows.length} 条记录，保存后会同步当前下拉源。</span>
+                <span>{rows.length} 条记录，保存后同步更新下拉选项。</span>
               </div>
             </div>
             <DataTable<ProductTableRow>
@@ -2651,7 +2651,7 @@ function ProductStatePage({ productId }: { productId: string }) {
   if (productId === 'P-NOPERM') {
     return (
       <ProductDetailStateLayout productId={productId}>
-        <NoPermissionState description="当前角色不能进入产品资料详情页面" requiredPermission="product.view" />
+        <NoPermissionState description="当前角色无权访问产品资料详情。" requiredPermission="product.view" />
       </ProductDetailStateLayout>
     );
   }
@@ -2709,7 +2709,7 @@ function ProductKpis({
         unit="件"
         value={canViewInventory ? kpi.totalStock : null}
       >
-        {!canViewInventory ? <span className="product-detail__subtle">当前账号不能查看分仓库存</span> : null}
+        {!canViewInventory ? <span className="product-detail__subtle">当前账号无权查看分仓库存</span> : null}
       </KpiCard>
       <KpiCard format="quantity" onClick={() => setActiveTab('sales-trend')} title="近 30 天销量" unit={detail.product.unit} value={kpi.qty30d} />
       <KpiCard
@@ -3939,7 +3939,7 @@ function formulaCellId(productId: string, key: string) {
                   title={costWorkbenchEditing ? '保存测算成本后再确认维护日期' : '确认维护日期'}
                   type="button"
                 >
-                  <Check aria-hidden size={14} />
+                  <Icons.Check aria-hidden size={14} />
                 </button>
               ) : null}
             </div>
@@ -4392,7 +4392,7 @@ function formulaCellId(productId: string, key: string) {
     ...productListStateHeader,
     primaryAction: canCreateProduct && productProfileRows.length > 0 ? {
       key: 'create-product',
-      icon: <Plus aria-hidden className="ds-operation-button__icon" />,
+      icon: <Icons.Plus aria-hidden className="ds-operation-button__icon" />,
       label: '新增产品',
       onClick: openCreateProductDrawer,
       variant: 'primary'
@@ -4400,13 +4400,13 @@ function formulaCellId(productId: string, key: string) {
     secondaryActions: [
       {
         key: 'open-cost-workbench',
-        icon: <Calculator aria-hidden className="ds-operation-button__icon" />,
+        icon: <Icons.Calculator aria-hidden className="ds-operation-button__icon" />,
         label: '测算成本',
         onClick: openCostWorkbench
       },
       {
         key: 'open-price-workbench',
-        icon: <Calculator aria-hidden className="ds-operation-button__icon" />,
+        icon: <Icons.Calculator aria-hidden className="ds-operation-button__icon" />,
         label: '价格体系',
         onClick: openPriceWorkbench
       },
@@ -5067,12 +5067,12 @@ function formulaCellId(productId: string, key: string) {
           primaryValue={filteredRows.length}
           metrics={<><SummaryMetric label="品牌数">{productListSummary.brandNames.size}</SummaryMetric><SummaryMetric label="分类数">{productListSummary.categories.size}</SummaryMetric></>}
           title="产品资料面板"
-          tooltip="按当前已加载且符合筛选条件的产品统计，不用未加载或未筛选产品推断结果。"
+          tooltip="仅统计当前筛选范围内已加载的产品，不推断未加载数据。"
         >
           <h3>资料维护状态</h3>
           <SummaryRow
             label="基础资料待补齐"
-            tooltip="产品编码、产品名称、品牌、分类或规格未填写，或填写为“待补充”的产品会计入此处；成本和价格体系分别维护。"
+            tooltip="编码、名称、品牌、分类或规格缺失或为“待补充”的产品；成本与价格体系分别维护。"
           >
             {productListSummary.missingBasicProfileCount} 个产品
           </SummaryRow>
@@ -5082,13 +5082,13 @@ function formulaCellId(productId: string, key: string) {
             action={
               <div className="product-detail__panel-actions">
                 {canExportProducts ? (
-                  <Button disabled={productImporting} leadingIcon={<FileDown aria-hidden className="ds-operation-button__icon" />} onClick={() => void exportProductWorkbook()}>
+                  <Button disabled={productImporting} leadingIcon={<Icons.FileDown aria-hidden className="ds-operation-button__icon" />} onClick={() => void exportProductWorkbook()}>
                     导出 XLSX
                   </Button>
                 ) : null}
                 {canBulkImportProducts ? (
                   <Button
-                    leadingIcon={<FileUp aria-hidden className="ds-operation-button__icon" />}
+                    leadingIcon={<Icons.FileUp aria-hidden className="ds-operation-button__icon" />}
                     loading={productImporting}
                     loadingLabel="正在上传"
                     onClick={() => productImportInputRef.current?.click()}
@@ -5214,7 +5214,7 @@ function formulaCellId(productId: string, key: string) {
                             title={`${frozen ? '取消冻结' : '冻结'}${column.label}列`}
                             type="button"
                           >
-                            {frozen ? <Pin aria-hidden size={14} /> : <PinOff aria-hidden size={14} />}
+                            {frozen ? <Icons.Pin aria-hidden size={14} /> : <Icons.PinOff aria-hidden size={14} />}
                           </button>
                         </span>
                       </th>
@@ -5303,7 +5303,7 @@ function formulaCellId(productId: string, key: string) {
                             title={`${frozen ? '取消冻结' : '冻结'}${column.label}列`}
                             type="button"
                           >
-                            {frozen ? <Pin aria-hidden size={14} /> : <PinOff aria-hidden size={14} />}
+                            {frozen ? <Icons.Pin aria-hidden size={14} /> : <Icons.PinOff aria-hidden size={14} />}
                           </button>
                         </span>
                       </th>
@@ -5562,7 +5562,7 @@ function formulaCellId(productId: string, key: string) {
               <SummaryPanel
                 metadata={<><SummaryFact label="维护负责人">{selectedProductProfile.productOwner || '—'}</SummaryFact><SummaryFact label="产品备注">{selectedProductProfile.productNote || '—'}</SummaryFact></>}
                 metrics={<SummaryMetric label="生命周期">{selectedProductProfile.lifecycleStage || '—'}</SummaryMetric>}
-                primaryDescription={<SummaryFact label="产品编码" tooltip="产品编码创建后只读；品牌、分类和规格来自参数管理，但会保留已录入的值。">{selectedProductProfile.productCode}</SummaryFact>}
+                primaryDescription={<SummaryFact label="产品编码" tooltip="产品编码创建后不可修改；品牌、分类与规格支持引用参数或保留已有值。">{selectedProductProfile.productCode}</SummaryFact>}
                 primaryKind="identity"
                 primaryLabel="产品名称"
                 primaryValue={selectedProductProfile.productName || '—'}
@@ -5702,7 +5702,7 @@ function formulaCellId(productId: string, key: string) {
                 <div className="product-detail__catalog-editor-header">
                   <div>
                     <strong>基础资料</strong>
-                    <span>产品编码创建后只读；目录字段支持选择已有项或直接键入新值。</span>
+                    <span>产品编码创建后不可修改；支持选择已有选项或直接输入新值。</span>
                   </div>
                   <CatalogManagementButton onClick={() => openCatalogManager()} />
                 </div>
@@ -6181,7 +6181,7 @@ function CostTab({
               </Button>
             ) : null
           }
-          description="成本版本创建后会保留历史记录，不静默覆盖。"
+          description="成本版本创建后将保留历史记录，不覆盖已有版本。"
           title="产品测算成本历史"
         />
         <EmptyState description="先新增成本版本，才能查看成本快照和版本历史。" title="暂无成本版本" />
@@ -6216,7 +6216,7 @@ function CostTab({
               </Button>
             ) : null
           }
-          description="当前版本置顶；历史版本只读，不静默覆盖。"
+          description="当前版本置顶；历史版本不可修改且不被覆盖。"
           title="产品测算成本历史"
         />
         <VersionTimeline comparable currentId={currentVersion.id} onSelect={onOpenVersion} versions={detail.costVersions} />
@@ -6821,7 +6821,7 @@ function SalesUnitDrawerContent({
               保存货品
             </Button>
           ) : null}
-          description="货品编号是店铺销售与仓库匹配的统一入口，可在这里维护名称、组成产品和销售状态。"
+          description="维护货品名称、组成产品及销售状态；货品编号用于店铺销售与仓库履约匹配。"
           title="编辑货品资料"
         />
         <OperationNotification message={message} tone={productFeedbackTone(message ?? '')} />

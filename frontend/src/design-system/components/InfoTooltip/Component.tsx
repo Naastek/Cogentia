@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { CircleHelp } from 'lucide-react';
+import { CircleHelp } from '../../icons';
 import type { InfoTooltipProps } from './types';
 
 const TOOLTIP_GAP = 8;

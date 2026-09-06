@@ -1,4 +1,4 @@
-import { Menu } from 'lucide-react';
+import { Menu } from '../../icons';
 import { createContext, Fragment, type CSSProperties, useContext, useState } from 'react';
 import { getRuntimeUser, resolveRuntimePermissions } from '@lib/permission';
 import { Drawer } from '../../overlays/Drawer';

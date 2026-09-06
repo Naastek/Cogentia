@@ -191,7 +191,7 @@ export function SalesExceptionPage({ route, futureWriteApis = false }: { route?:
         {error ? <ErrorState description={error} onRetry={() => void load(filters)} title="销售异常暂时不可用" /> : null}
         {loading ? <LoadingState label="正在加载销售异常" skeleton={{ rows: 6, variant: 'table' }} /> : (
           <>
-            <DataTable columns={columns} density="compact" emptyState={{ title: hasActiveFilters ? '当前筛选没有异常' : '暂无销售异常', description: hasActiveFilters ? '可以清空筛选查看全部记录。' : '出现需要处理的数据问题时，会显示在这里。' }} manualFiltering="all" pagination={{ ...meta, mode: 'paged' }} preferenceKey="sales-ops.sales-exceptions" rowKey="id" rows={rows} />
+            <DataTable columns={columns} density="compact" emptyState={{ title: hasActiveFilters ? '当前筛选没有异常' : '暂无销售异常', description: hasActiveFilters ? '可以清空筛选查看全部记录。' : '暂无需要处理的数据异常。' }} manualFiltering="all" pagination={{ ...meta, mode: 'paged' }} preferenceKey="sales-ops.sales-exceptions" rowKey="id" rows={rows} />
             {meta.total > meta.pageSize ? <nav aria-label="异常列表分页" className="sales-exception-page__pagination" data-floating-action-avoidance>
               <Button disabled={meta.page <= 1} onClick={() => setFilters((current) => ({ ...current, page: Math.max(1, meta.page - 1) }))} variant="secondary">上一页</Button>
               <span>第 {meta.page} 页</span>

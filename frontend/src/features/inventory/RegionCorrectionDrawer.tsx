@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { PencilLine } from 'lucide-react';
+import { Icons } from '@ds';
 import { Button, DataTable, DetailDrawer, EmptyState, FeedbackNotice, FormField, Input, LoadingState, OperationNotification, Select, StatusBadge } from '@ds';
 import type { Column } from '@ds';
 import { beginAppOperation } from '../../app/feedbackAdapter';
@@ -162,7 +162,7 @@ export function RegionCorrectionDrawer({
     { key: 'sourceSkuCode', title: '货品编号', minWidth: 140 },
     { key: 'region', title: '当前识别', minWidth: 190, render: currentRegionText },
     { key: 'status', title: '问题', width: 140, render: (row) => <StatusBadge label={statusLabel(row.status)} size="sm" status="warning" /> },
-    { key: 'editRegion', title: '操作', width: 112, reorderable: false, render: (row) => <Button leadingIcon={<PencilLine aria-hidden size={15} />} onClick={(event) => { event.stopPropagation(); void selectRow(row); }} variant="ghost">修正</Button> }
+    { key: 'editRegion', title: '操作', width: 112, reorderable: false, render: (row) => <Button leadingIcon={<Icons.PencilLine aria-hidden size={15} />} onClick={(event) => { event.stopPropagation(); void selectRow(row); }} variant="ghost">修正</Button> }
   ];
 
   return (
@@ -203,7 +203,7 @@ export function RegionCorrectionDrawer({
               <FormField hint={cityCode && districts.length === 0 ? '当前行政区数据没有更下一级，确认到城市即可。' : undefined} label="区县" required={districts.length > 0}>
                 <Select ariaLabel="选择修正区县" disabled={!cityCode || districts.length === 0} onValueChange={setDistrictCode} options={districts.map((option) => ({ label: option.name, value: option.code }))} placeholder={districts.length === 0 ? '无需选择' : '请选择区县'} value={districtCode} />
               </FormField>
-              <FormField hint="说明你依据哪份出库记录确认，便于后续追溯。" label="修正原因" required>
+              <FormField hint="请填写确认依据的出库记录，便于后续追溯。" label="修正原因" required>
                 <Input maxLength={500} onChange={(event) => setReason(event.target.value)} placeholder="例如：按原始出库表收件地域确认" value={reason} />
               </FormField>
             </div>

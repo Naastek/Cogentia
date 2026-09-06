@@ -1,4 +1,4 @@
-import { AlertCircle, CheckCircle2, Info, LoaderCircle, TriangleAlert, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Info, LoaderCircle, TriangleAlert, X } from '../icons';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Presence } from './Presence';
 import { MOTION_PRESETS } from './motion';

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Building2, FileUp, PencilLine, Plus, Trash2 } from 'lucide-react';
+import { Icons } from '@ds';
 import {
   Button,
   Checkbox,
@@ -171,8 +171,8 @@ export function FactoryInventoryPanel({ products }: { products: ProductListRecor
           <Button onClick={() => setSelectedFactoryId(row.id)} variant="secondary">查看库存</Button>
           {canManage && statusLabel(row.status) !== '已归档' ? (
             <>
-              <Button leadingIcon={<PencilLine aria-hidden size={15} />} onClick={() => { setSelectedFactoryId(row.id); setForm({ name: row.name, code: row.code, status: row.status === '停用' ? '停用' : '启用', region: row.region ?? '', materialScope: row.materialScope ?? '' }); setFormMode('edit'); }} variant="ghost">编辑</Button>
-              <Button leadingIcon={<Trash2 aria-hidden size={15} />} onClick={() => setArchiveTarget(row)} variant="danger">归档</Button>
+              <Button leadingIcon={<Icons.PencilLine aria-hidden size={15} />} onClick={() => { setSelectedFactoryId(row.id); setForm({ name: row.name, code: row.code, status: row.status === '停用' ? '停用' : '启用', region: row.region ?? '', materialScope: row.materialScope ?? '' }); setFormMode('edit'); }} variant="ghost">编辑</Button>
+              <Button leadingIcon={<Icons.Trash2 aria-hidden size={15} />} onClick={() => setArchiveTarget(row)} variant="danger">归档</Button>
             </>
           ) : null}
         </div>
@@ -346,11 +346,11 @@ export function FactoryInventoryPanel({ products }: { products: ProductListRecor
       <section className="factory-inventory__section" aria-labelledby="factory-settings-title">
         <div className="factory-inventory__section-head">
           <div>
-            <h2 id="factory-settings-title"><Building2 aria-hidden size={18} /> 工厂仓库</h2>
+            <h2 id="factory-settings-title"><Icons.Building2 aria-hidden size={18} /> 工厂仓库</h2>
           </div>
           <div className="factory-inventory__toolbar">
             <Checkbox checked={showArchived} label="显示已归档" onChange={(event) => setShowArchived(event.target.checked)} />
-            {canManage ? <Button leadingIcon={<Plus aria-hidden size={16} />} onClick={() => { setForm(emptyFactory); setFormMode('create'); }} variant="primary">新增工厂仓库</Button> : null}
+            {canManage ? <Button leadingIcon={<Icons.Plus aria-hidden size={16} />} onClick={() => { setForm(emptyFactory); setFormMode('create'); }} variant="primary">新增工厂仓库</Button> : null}
           </div>
         </div>
         <DataTable columns={factoryColumns} density="compact" emptyState={{ title: '暂无工厂仓库', description: '新增工厂仓库后即可导入原料、包材和成品库存。' }} onSortChange={setSort} preferenceKey="inventory.factories" quickSearch rowKey="id" rows={factories} sort={sort} toolbar={{ columnToggle: true, densityToggle: true }} />
@@ -385,7 +385,7 @@ export function FactoryInventoryPanel({ products }: { products: ProductListRecor
       {canManage ? (
         <section className="factory-inventory__section" aria-labelledby="factory-import-title">
           <div className="factory-inventory__section-head">
-            <div><h2 id="factory-import-title"><FileUp aria-hidden size={18} /> 导入工厂仓库库存</h2><p>列顺序：产品/物料名称、物料类型、数量、单位、批次、有效期、备注。</p></div>
+            <div><h2 id="factory-import-title"><Icons.FileUp aria-hidden size={18} /> 导入工厂仓库库存</h2><p>列顺序：产品/物料名称、物料类型、数量、单位、批次、有效期、备注。</p></div>
           </div>
           <Textarea aria-label="工厂仓库库存导入内容" className="factory-inventory__paste" disabled={submitting === 'confirm'} onChange={(event) => changeImportPasteText(event.target.value)} placeholder="燕麦粉\t原料\t1200\tkg\tRM-2608\t2027-08-01\t待投产" rows={5} value={pasteText} />
           {previewRows.length ? (

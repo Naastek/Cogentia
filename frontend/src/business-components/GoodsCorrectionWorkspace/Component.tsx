@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CirclePlus, PencilLine, Send } from 'lucide-react';
+import { Icons } from '@ds';
 import { Button, Combobox, DataTable, DetailDrawer, EmptyState, FeedbackNotice, Input, KpiCard, LoadingState, OperationNotification, StatusBadge } from '@ds';
 import type { Column } from '@ds';
 import { QuantityStepper } from '../SalesUnitFormControls';
@@ -182,7 +182,7 @@ export function GoodsCorrectionWorkspace({ onCompleted, onOpenGoodsCenter, surfa
       reorderable: false,
       render: (row) => surface === 'sales'
         ? <Button onClick={(event) => { event.stopPropagation(); onOpenGoodsCenter?.(); }} variant="ghost">前往货品中心</Button>
-        : <Button leadingIcon={<PencilLine aria-hidden size={15} />} onClick={(event) => { event.stopPropagation(); openTask(row); }} variant="ghost">校正</Button>
+        : <Button leadingIcon={<Icons.PencilLine aria-hidden size={15} />} onClick={(event) => { event.stopPropagation(); openTask(row); }} variant="ghost">校正</Button>
     }
   ];
 
@@ -197,7 +197,7 @@ export function GoodsCorrectionWorkspace({ onCompleted, onOpenGoodsCenter, surfa
         </FeedbackNotice>
       ) : (
         <FeedbackNotice title="电商经理处理货品校正" tone="info">
-          先关联已有产品；确实没有对应产品时，再提交产品中心。产品资料建立后会自动回填当前货品。
+          请优先关联已有产品；无对应产品时再申请创建，建档后将自动回填。
         </FeedbackNotice>
       )}
       {showSummary ? (
@@ -244,7 +244,7 @@ export function GoodsCorrectionWorkspace({ onCompleted, onOpenGoodsCenter, surfa
       >
         {selected ? (
           <div className="goods-correction__drawer">
-            <FeedbackNotice title="销量不会丢失" tone="info">待校正期间，货品销量已经按原货品编号统计；完成组成关系后，组成产品销量会自动补充。</FeedbackNotice>
+            <FeedbackNotice title="销量不会丢失" tone="info">货品销量已按原编号统计；补齐组成关系后，将自动补充组成产品销量。</FeedbackNotice>
             <label className="goods-correction__field">
               <span>货品名称</span>
               <Input value={goodsName} onChange={(event) => setGoodsName(event.target.value)} />
@@ -255,7 +255,7 @@ export function GoodsCorrectionWorkspace({ onCompleted, onOpenGoodsCenter, surfa
               </div>
               <div className="goods-correction__add-row">
                 <Combobox ariaLabel="搜索已有产品" onChange={setProductQuery} options={productOptions} placeholder="输入产品名称或正式编码" value={productQuery} />
-                <Button disabled={!selectedProduct || selectedProductIds.has(selectedProduct.productId)} leadingIcon={<CirclePlus aria-hidden size={16} />} onClick={addSelectedProduct}>添加已有产品</Button>
+                <Button disabled={!selectedProduct || selectedProductIds.has(selectedProduct.productId)} leadingIcon={<Icons.CirclePlus aria-hidden size={16} />} onClick={addSelectedProduct}>添加已有产品</Button>
               </div>
               <div className="goods-correction__component-list">
                 {components.length === 0 ? <span className="ds-value ds-value--muted">尚未添加组成产品。</span> : null}
@@ -281,7 +281,7 @@ export function GoodsCorrectionWorkspace({ onCompleted, onOpenGoodsCenter, surfa
               <div className="goods-correction__request-grid">
                 <label className="goods-correction__field"><span>拟创建产品名称</span><Input value={requestedName} onChange={(event) => setRequestedName(event.target.value)} /></label>
                 <label className="goods-correction__field"><span>组成数量</span><QuantityStepper value={requestedQuantity} onChange={setRequestedQuantity} /></label>
-                <Button leadingIcon={<Send aria-hidden size={16} />} loading={saving} loadingLabel="正在提交" onClick={() => void requestProduct()} variant="primary">提交产品中心</Button>
+                <Button leadingIcon={<Icons.Send aria-hidden size={16} />} loading={saving} loadingLabel="正在提交" onClick={() => void requestProduct()} variant="primary">提交产品中心</Button>
               </div>
             </section>
           </div>

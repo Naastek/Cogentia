@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { X } from 'lucide-react';
+import { X } from '../../icons';
 import { Button, StatusBadge } from '../../primitives';
 import { FocusTrap, overlayManager, Portal, usePresence } from '../../overlays';
 import { useOverlayStack } from '../../overlays/useOverlayStack';

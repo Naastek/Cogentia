@@ -594,7 +594,7 @@ function ChannelQuoteStatePage({ state }: { state: string | null }) {
   if (state === 'no-permission') {
     return (
       <ChannelQuoteShell>
-        <NoPermissionState description="当前角色不能进入店铺报价管理页面" requiredPermission="quote.view" />
+        <NoPermissionState description="当前角色无权访问店铺报价管理页面。" requiredPermission="quote.view" />
       </ChannelQuoteShell>
     );
   }
@@ -1295,11 +1295,11 @@ export function ChannelQuotePage({ futureWriteApis = false }: { futureWriteApis?
         ) : null}
 
         <div className="channel-quotes__panel">
-          <SectionHeader description="大列表支持关键词、平台、店铺、货品、报价状态、低于底价和负责人筛选；点击报价查看版本历史。" title="店铺报价列表" />
+          <SectionHeader description="支持多条件筛选；点击报价可查看版本历史。" title="店铺报价列表" />
           <SkuVersionSummary canViewSensitive={canViewSensitive} rows={currentQuotes} />
           <SkuVersionCoverage history={quoteData.quoteHistory} quotes={quoteData.quotes} />
           {belowFloorQuotes.length > 0 ? (
-            <FeedbackNotice tone="warning" title="存在低于底价报价">{belowFloorQuotes.length} 条报价低于产品最低允许价，已在当前报价表中用高风险状态标记。</FeedbackNotice>
+            <FeedbackNotice tone="warning" title="存在低于底价报价">{belowFloorQuotes.length} 条报价低于产品最低允许价，已标记为高风险状态。</FeedbackNotice>
           ) : null}
           {locked ? (
             <FeedbackNotice tone="warning" title="历史报价已锁定">{selectedQuoteLockReason ?? lockDescription}</FeedbackNotice>

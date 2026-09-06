@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ClipboardCheck, CornerUpLeft } from 'lucide-react';
+import { Icons } from '@ds';
 import { Button, ConfirmDialog, DataTable, DetailDrawer, Disclosure, FeedbackNotice, FormField, Input, LoadingState, OperationNotification, Select, StatusBadge, Textarea } from '@ds';
 import type { Column } from '@ds';
 import { OwnerSelect } from '@bc';
@@ -152,7 +152,7 @@ export function ProductCreationRequestsPanel({ onResolved }: { onResolved?: () =
       setMessage('待校正产品申请已删除。');
       operation.update({ message: '待校正产品申请已删除', tone: 'success' });
     } catch (error) {
-      const errorMessage = getApiErrorMessage(error, '待校正产品申请删除失败。');
+      const errorMessage = getApiErrorMessage(error, '待校正产品申请删除失败，请稍后重试。');
       setMessage(errorMessage);
       operation.update({ message: errorMessage, tone: 'error' });
     } finally {
@@ -169,7 +169,7 @@ export function ProductCreationRequestsPanel({ onResolved }: { onResolved?: () =
     { key: 'status', title: '状态', width: 120, render: () => <StatusBadge label="待校正" status="pending" size="sm" /> },
     {
       key: 'action', title: '操作', width: 140, reorderable: false,
-      render: (row) => <Button leadingIcon={<ClipboardCheck aria-hidden size={15} />} onClick={(event) => { event.stopPropagation(); openRequest(row); }} variant="ghost">处理</Button>
+      render: (row) => <Button leadingIcon={<Icons.ClipboardCheck aria-hidden size={15} />} onClick={(event) => { event.stopPropagation(); openRequest(row); }} variant="ghost">处理</Button>
     }
   ];
 
@@ -209,7 +209,7 @@ export function ProductCreationRequestsPanel({ onResolved }: { onResolved?: () =
               <FormField className="product-correction-requests__wide" label="备注"><Textarea value={form.productNote} onChange={(event) => update('productNote', event.target.value)} /></FormField>
             </div>
             <section className="product-correction-requests__reject">
-              <div><CornerUpLeft aria-hidden size={18} /><strong>需要电商经理重新确认？</strong></div>
+              <div><Icons.CornerUpLeft aria-hidden size={18} /><strong>需要电商经理重新确认？</strong></div>
               <FormField label="退回原因"><Textarea placeholder="例如：该货品应关联已有产品，请重新搜索。" value={rejectionReason} onChange={(event) => setRejectionReason(event.target.value)} /></FormField>
             </section>
           </div>

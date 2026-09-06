@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Download } from 'lucide-react';
+import { Icons } from '@ds';
 import {
   AppShell,
   Button,
@@ -149,7 +149,7 @@ function PersonCard({
             onClick={() => void handleExport()}
             variant="secondary"
           >
-            <Download aria-hidden size={14} style={{ marginRight: 6 }} />
+            <Icons.Download aria-hidden size={14} style={{ marginRight: 6 }} />
             <span>{person.hasRawFile ? '下载源 XLSX 附件' : '下载明细 XLSX'}</span>
           </Button>
           <Button onClick={onToggle} variant="ghost">

@@ -1375,7 +1375,7 @@ describe('OutboundDashboardPage', () => {
     fireEvent.change(screen.getByLabelText('搜索逐行明细'), { target: { value: 'CK-1001 SUB-1001 EXP-1001' } });
     fireEvent.click(screen.getByRole('button', { name: '搜索' }));
     await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/lines', { search: 'CK-1001 SUB-1001 EXP-1001' })).toBe(true));
-    expect(screen.getByText(/月度核对和对账项目请前往“月度出库对账”/)).toBeInTheDocument();
+    expect(screen.getByText(/月度核对请前往“月度出库对账”/)).toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: '对账项目' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '导出对账单' })).not.toBeInTheDocument();
     expect(calls.some((call) => call.url.endsWith('/outbound-dashboard/remark-options'))).toBe(false);

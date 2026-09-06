@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { FileSpreadsheet, PackageCheck } from 'lucide-react';
+import { Icons } from '@ds';
 import { ActionGroup, AppShell, Button, DataTable, ErrorState, FeedbackNotice, Input, KpiCard, LoadingState, PageHeader, SectionHeader, StatusBadge, writePermissionDisabledReason } from '@ds';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
 import { getApiErrorMessage } from '../../api/errorGuidance';
@@ -274,7 +274,7 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
         <section aria-label="导入入口" className="sales-data-import-page__flows">
           <article className="sales-data-import-page__flow-card">
             <div className="sales-data-import-page__flow-icon" aria-hidden>
-              <FileSpreadsheet size={22} />
+              <Icons.FileSpreadsheet size={22} />
             </div>
             <div className="sales-data-import-page__flow-copy">
               <h2>平台订单</h2>
@@ -292,7 +292,7 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
 
           <article className="sales-data-import-page__flow-card">
             <div className="sales-data-import-page__flow-icon" aria-hidden>
-              <PackageCheck size={22} />
+              <Icons.PackageCheck size={22} />
             </div>
             <div className="sales-data-import-page__flow-copy">
               <h2>仓库出库</h2>
@@ -314,7 +314,7 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
             <div className="sales-data-import-page__platform-flow">
               <SectionHeader
                 action={<Button onClick={() => void returnToTaskHistory()}>返回导入</Button>}
-                meta="先固定平台、店铺、月份和金额字段，再由服务器检查文件；任何范围或文件变化都必须重新检查。"
+                meta="确认平台、店铺、月份及金额字段后检查文件；范围或文件变更需重新检查。"
                 title="平台订单导入"
               />
               <div className="sales-data-import-page__platform-fields">

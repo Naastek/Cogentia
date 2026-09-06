@@ -1,4 +1,4 @@
-import { FileUp } from 'lucide-react';
+import { Icons } from '@ds';
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { AppShell, Button, DatePicker, FeedbackNotice, FormField, LoadingState, PageHeader, SectionHeader, Select, notification } from '@ds';
 import { notifyApiError } from '../../app/feedbackAdapter';
@@ -98,7 +98,7 @@ export function SalesMonthlyStatsImportPage() {
   }, [canManage, checkNonce, file, month, userId]);
 
   const userOptions = useMemo(() => [
-    { value: '', label: '未选择 / 请选择销售人员' },
+    { value: '', label: '请选择销售人员' },
     ...users.map((user) => ({ value: user.id, label: `${user.name} · ${user.roleLabel}` }))
   ], [users]);
 
@@ -149,7 +149,7 @@ export function SalesMonthlyStatsImportPage() {
                     type="file"
                   />
                   <div className="sales-monthly-stats__file-row">
-                    <Button disabled={!canManage} leadingIcon={<FileUp aria-hidden size={16} />} onClick={() => fileInputRef.current?.click()}>
+                    <Button disabled={!canManage} leadingIcon={<Icons.FileUp aria-hidden size={16} />} onClick={() => fileInputRef.current?.click()}>
                       {file ? '更换销量附件' : '选择销量附件'}
                     </Button>
                     {file ? (

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronRight, MapPinned } from 'lucide-react';
+import { Icons } from '@ds';
 import { Button, DataTable, Disclosure, EChart, EmptyState, ErrorState, FeedbackNotice, KpiCard, LoadingState, MoneyText, SectionHeader, SegmentedControl } from '@ds';
 import type { ChartClickEvent, ChartTheme, Column } from '@ds';
 import { RegionMap } from '../../business-components';
@@ -100,7 +100,7 @@ export function RegionAnalysisPanel({ canCorrect, canViewAmounts, filters, reloa
   }
 
   const columns: Array<Column<OutboundRegionGroup>> = [
-    { key: 'name', title: '地域', width: 200, render: (row) => row.code !== '__unknown__' && canDrill(current.level, row.code) ? <Button onClick={() => drill(row)} variant="ghost">{row.name}<ChevronRight aria-hidden size={14} /></Button> : row.name },
+    { key: 'name', title: '地域', width: 200, render: (row) => row.code !== '__unknown__' && canDrill(current.level, row.code) ? <Button onClick={() => drill(row)} variant="ghost">{row.name}<Icons.ChevronRight aria-hidden size={14} /></Button> : row.name },
     { key: 'quantity', title: '销量', type: 'quantity', sortable: true, width: 140 },
     { key: 'recordCount', title: '记录数', type: 'quantity', sortable: true, width: 140 },
     ...(canViewAmounts ? [{ key: 'salesAmountCents', title: '销售金额', sortable: true, width: 160, render: (row: OutboundRegionGroup) => <MoneyText value={(row.salesAmountCents ?? 0) / 100} /> } as Column<OutboundRegionGroup>] : [])
@@ -111,7 +111,7 @@ export function RegionAnalysisPanel({ canCorrect, canViewAmounts, filters, reloa
     <div className="sales-region">
       <nav aria-label="地域层级" className="sales-region__breadcrumbs">
         {crumbs.map((crumb, index) => <span key={`${crumb.level}-${crumb.code ?? 'root'}`}>
-          {index > 0 ? <ChevronRight aria-hidden size={14} /> : null}
+          {index > 0 ? <Icons.ChevronRight aria-hidden size={14} /> : null}
           <Button disabled={index === crumbs.length - 1} onClick={() => setCrumbs((value) => value.slice(0, index + 1))} variant="ghost">{crumb.name}</Button>
         </span>)}
       </nav>
@@ -123,7 +123,7 @@ export function RegionAnalysisPanel({ canCorrect, canViewAmounts, filters, reloa
       </div>
       {resource.data.summary.unknownRows > 0 ? <FeedbackNotice action={canCorrect ? { label: '打开地域修正', onClick: () => setCorrectionOpen(true) } : undefined} tone="warning" title={`${resource.data.summary.unknownRows} 行暂未识别到当前层级`}>每一行独立统计；相同订单号、快递号或拆单发货不会自动合并。这些行仍计入总销量和记录数，并集中显示在表格的“待识别地域”。</FeedbackNotice> : null}
       {resource.loading ? <LoadingState label="正在更新地域统计" /> : null}
-      {!resource.loading && resource.data.groups.length === 0 ? <EmptyState description="导入含收货地址的订单后，这里会自动生成省市区统计。" icon={<MapPinned aria-hidden size={24} />} title="当前范围没有地域数据" /> : (
+      {!resource.loading && resource.data.groups.length === 0 ? <EmptyState description="导入含收货地址的订单后，这里会自动生成省市区统计。" icon={<Icons.MapPinned aria-hidden size={24} />} title="当前范围没有地域数据" /> : (
         <div className="sales-region__visual-grid">
           <section className="sales-volume__panel">
             <SectionHeader action={<SegmentedControl ariaLabel="地图指标" onValueChange={(value) => setMetric(value as RegionMetric)} options={[{ value: 'quantity', label: '销量' }, { value: 'records', label: '记录数' }, ...(canViewAmounts ? [{ value: 'amount', label: '销售金额' }] : [])]} value={metric} />} meta="颜色越深代表当前指标越高；点击有数据的区域继续下钻。" title={`${current.name}地域分布`} />
@@ -143,7 +143,7 @@ export function RegionAnalysisPanel({ canCorrect, canViewAmounts, filters, reloa
         </div>
       )}
       <section className="sales-volume__panel">
-        <SectionHeader meta="地图的等价数据表，可排序、搜索并通过地域名称下钻。" title="地域明细" />
+        <SectionHeader meta="支持按地域排序、搜索及下钻查看明细数据。" title="地域明细" />
         <DataTable columns={columns} density="compact" emptyState={{ title: '暂无地域统计' }} preferenceKey={`sales-region.${current.level}`} quickSearch rowKey="code" rows={resource.data.groups} toolbar={{ densityToggle: true }} />
       </section>
       <Disclosure className="sales-region__source" title="数据来源">

@@ -330,7 +330,7 @@ describe('PlatformConnectorsPage', () => {
 
     await screen.findByText('淘宝');
     expect(screen.getByRole('button', { name: '连接新平台' })).toBeDisabled();
-    expect(screen.getByText(/当前账号只有查看权限/)).toBeInTheDocument();
+    expect(screen.getByText(/当前仅有查看权限/)).toBeInTheDocument();
     const taobaoRow = screen.getByText('淘宝').closest('tr');
     fireEvent.click(within(taobaoRow!).getByRole('button', { name: '查看淘宝配置' }));
     expect(screen.getByRole('button', { name: '查看配置' })).toBeInTheDocument();
@@ -369,7 +369,7 @@ describe('PlatformConnectorsPage', () => {
     expect(await screen.findByRole('dialog', { name: '淘宝配置工作台' })).toBeInTheDocument();
     expect(getNotifications()).toEqual(expect.arrayContaining([
       expect.objectContaining({
-        message: '连接草稿已保存，已打开可继续的配置工作台。',
+        message: '连接草稿已保存，可继续进行配置。',
         tone: 'success'
       })
     ]));

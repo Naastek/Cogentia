@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FileUp, PencilLine, Plus } from 'lucide-react';
+import { Icons } from '@ds';
 import { Input,
   Button,
   Checkbox,
@@ -289,7 +289,7 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
 
   async function saveGoodsEditor() {
     if (!goodsEditor || !goodsEditor.goodsName.trim()) {
-      setMessage('请填写货品中心的货品名称。');
+      setMessage('请填写货品名称。');
       return;
     }
     setGoodsSaving(true);
@@ -380,7 +380,7 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
         menuClassName="warehouse-inventory-import__goods-menu"
         menuFooter={!row.goodsId ? (
           canEditGoods
-            ? <Button leadingIcon={<Plus aria-hidden size={15} />} onClick={() => openCreateGoods(row)} variant="ghost">创建货品 {row.importedGoodsCode}</Button>
+            ? <Button leadingIcon={<Icons.Plus aria-hidden size={15} />} onClick={() => openCreateGoods(row)} variant="ghost">创建货品 {row.importedGoodsCode}</Button>
             : <span className="ds-value ds-value--muted">需要货品编辑权限才能创建</span>
         ) : undefined}
         menuMinWidth={560}
@@ -397,7 +397,7 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
       render: (row) => row.goodsId ? (
         <div className="warehouse-inventory-import__system-name">
           <span>{row.goodsName || '—'}</span>
-          {canEditGoods ? <Button aria-label={`编辑 Cogentia 货品名称 ${row.goodsCode}`} leadingIcon={<PencilLine aria-hidden size={14} />} onClick={() => openEditGoods(row)} variant="ghost">编辑名称</Button> : null}
+          {canEditGoods ? <Button aria-label={`编辑 Cogentia 货品名称 ${row.goodsCode}`} leadingIcon={<Icons.PencilLine aria-hidden size={14} />} onClick={() => openEditGoods(row)} variant="ghost">编辑名称</Button> : null}
         </div>
       ) : <span className="ds-value ds-value--muted">待匹配</span>
     },
@@ -423,7 +423,7 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
 
   return (
     <Modal
-      description="上传包含货品编号、货品名称、库存的 CSV 或 XLSX。系统先自动匹配，任何一行都可以通过下拉选单重新指定货品。"
+      description="上传含货品编号、名称及库存的 CSV 或 XLSX，支持手动调整匹配。"
       onOpenChange={(nextOpen) => busy === null && onOpenChange(nextOpen)}
       open={open}
       size={previewRows.length > 0 ? 'workspace' : 'lg'}
@@ -449,7 +449,7 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
           <div className="warehouse-inventory-import__field warehouse-inventory-import__file-field">
             <span>库存文件</span>
             <div className="warehouse-inventory-import__file-control">
-              <Button disabled={!warehouseId || !selectedTemplateId || templateLoading} leadingIcon={<FileUp aria-hidden size={16} />} loading={busy === 'preview'} loadingLabel="正在检查" onClick={() => inputRef.current?.click()} variant="primary">
+              <Button disabled={!warehouseId || !selectedTemplateId || templateLoading} leadingIcon={<Icons.FileUp aria-hidden size={16} />} loading={busy === 'preview'} loadingLabel="正在检查" onClick={() => inputRef.current?.click()} variant="primary">
                 选择 CSV / XLSX
               </Button>
               <span className="ds-value ds-value--muted">{fileName || '尚未选择文件'}</span>
@@ -460,7 +460,7 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
           <section aria-label="库存文件字段对应" className="warehouse-inventory-import__field-mapping">
             <div className="warehouse-inventory-import__field-mapping-copy">
               <strong>库存文件字段对应</strong>
-              <span>系统按仓库当前模板识别；需要修改时请到仓库设置更新模板。</span>
+              <span>按当前仓库模板识别；如需调整请前往仓库设置更新。</span>
             </div>
             <label className="warehouse-inventory-import__field"><span>货品编号</span><Select ariaLabel="货品编号对应列" disabled options={fieldOptions} value={fieldMapping.goodsCode} /></label>
             <label className="warehouse-inventory-import__field"><span>货品名称</span><Select ariaLabel="货品名称对应列" disabled options={fieldOptions} value={fieldMapping.goodsName} /></label>
@@ -485,7 +485,7 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
       <Modal
         closeOnBackdrop={!goodsSaving}
         closeOnEscape={!goodsSaving}
-        description={goodsEditor?.mode === 'create' ? '编号使用上传文件的货品编号；名称可在此编辑，也可稍后在货品中心继续维护。' : '此修改会同步到货品中心，并更新当前导入中的名称对照。'}
+        description={goodsEditor?.mode === 'create' ? '使用上传文件的货品编号；名称可在此编辑或稍后在货品中心维护。' : '此修改会同步到货品中心，并更新当前导入中的名称对照。'}
         onOpenChange={(nextOpen) => !nextOpen && !goodsSaving && setGoodsEditor(null)}
         open={Boolean(goodsEditor)}
         title={goodsEditor?.mode === 'create' ? '创建 Cogentia 货品' : '修改 Cogentia 货品名称'}

@@ -1,5 +1,5 @@
 import { cloneElement, isValidElement, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
-import { ArrowLeft, ArrowDown, ArrowUp, Columns3, Ellipsis, GripVertical, ListFilter, LockKeyhole, Pin, Search, X } from 'lucide-react';
+import { ArrowLeft, ArrowDown, ArrowUp, Columns3, Ellipsis, GripVertical, ListFilter, LockKeyhole, Pin, Search, X } from '../../icons';
 import { createPortal } from 'react-dom';
 import writeExcelFile from 'write-excel-file/browser';
 import { hasPermission } from '@lib/permission';
@@ -10,6 +10,7 @@ import { ErrorState } from '../ErrorState';
 import { LoadingState } from '../LoadingState';
 import { NoPermissionState } from '../NoPermissionState';
 import { displayStatus } from '../../tokens/status-map';
+import { StatusPresentationContext } from '../../primitives/StatusBadge/presentation';
 import { columnKeysForGroup, isColumnHideable, isColumnReorderable, normalizeColumnOrder, normalizeFrozenColumns, normalizeHiddenColumnKeys, normalizePinnedColumns, type Column, type DataTableFilterDef, type DataTableFilterValue, type DataTableProps, type FrozenColumnSelection, type FrozenColumnSide, type SortState } from './types';
 import { TruncatedText } from '../TruncatedText';
 import { useTablePreferences } from './useTablePreferences';
@@ -219,7 +220,7 @@ function renderCell<T extends Record<string, unknown>>(column: Column<T>, row: T
 function renderTableCell<T extends Record<string, unknown>>(column: Column<T>, row: T) {
   const content = renderCell(column, row);
   const overflowText = column.truncate?.(row).trim();
-  return overflowText ? <TruncatedText text={overflowText}>{content}</TruncatedText> : content;
+  return <StatusPresentationContext.Provider value="inline">{overflowText ? <TruncatedText text={overflowText}>{content}</TruncatedText> : content}</StatusPresentationContext.Provider>;
 }
 
 function renderRowActionMenuContent(content: ReactNode) {
@@ -2018,7 +2019,7 @@ export function DataTable<T extends Record<string, unknown>>({
         title="搜索"
         type="button"
       >
-        <Search aria-hidden size={15} strokeWidth={2.2} />
+        <Search aria-hidden size={15} />
       </button>
       {quickSearchOpen ? (
         <label className="ds-table-quick-search__panel">
@@ -2151,7 +2152,7 @@ export function DataTable<T extends Record<string, unknown>>({
                       }}
                       role="listitem"
                     >
-                      <GripVertical aria-hidden size={12} strokeWidth={2.1} />
+                      <GripVertical aria-hidden size={12} />
                       <span className="ds-table-state-chip__text">
                         {sortMode === 'multiple' ? `${item.index + 1}. ` : ''}
                         {item.label}
@@ -2169,7 +2170,7 @@ export function DataTable<T extends Record<string, unknown>>({
                         onPointerDown={(event) => event.stopPropagation()}
                         type="button"
                       >
-                        <X aria-hidden size={13} strokeWidth={2.4} />
+                        <X aria-hidden size={13} />
                       </button>
                     </span>
                   ))}
@@ -2251,7 +2252,7 @@ export function DataTable<T extends Record<string, unknown>>({
                       title="拖动调整筛选优先级"
                       role="listitem"
                     >
-                      <GripVertical aria-hidden size={12} strokeWidth={2.1} />
+                      <GripVertical aria-hidden size={12} />
                       <span className="ds-table-state-chip__text">{label}</span>
                       <button
                         aria-label={`移除筛选 ${label}`}
@@ -2265,7 +2266,7 @@ export function DataTable<T extends Record<string, unknown>>({
                         onPointerDown={(event) => event.stopPropagation()}
                         type="button"
                       >
-                        <X aria-hidden size={13} strokeWidth={2.4} />
+                        <X aria-hidden size={13} />
                       </button>
                     </span>
                   );
@@ -2301,7 +2302,7 @@ export function DataTable<T extends Record<string, unknown>>({
                   placement="bottom-end"
                   trigger={(
                     <button className="ds-button" type="button">
-                      <Columns3 aria-hidden size={16} strokeWidth={2} />
+                      <Columns3 aria-hidden size={16} />
                       列设置
                     </button>
                   )}
@@ -2533,7 +2534,7 @@ export function DataTable<T extends Record<string, unknown>>({
                                   title={`拖动以移动${column.title}列`}
                                   type="button"
                                 >
-                                  <GripVertical aria-hidden size={13} strokeWidth={2.1} />
+                                  <GripVertical aria-hidden size={13} />
                                 </button>
                               ) : null}
                               {column.sortable ? (
@@ -2562,7 +2563,7 @@ export function DataTable<T extends Record<string, unknown>>({
                                       title={filterActive ? `${columnFilter.label}已筛选` : `${columnFilter.label}筛选`}
                                       type="button"
                                     >
-                                      <ListFilter aria-hidden size={13} strokeWidth={2} />
+                                      <ListFilter aria-hidden size={13} />
                                     </button>
                                   ) : null}
                                 </span>

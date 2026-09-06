@@ -1,4 +1,4 @@
-import { AlertCircle, CheckCircle2, Info, LoaderCircle, TriangleAlert } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Info, LoaderCircle, TriangleAlert } from '../../icons';
 import { Button } from '../../primitives/Button';
 import type { FeedbackNoticeProps } from './types';
 

@@ -140,7 +140,7 @@ export function WarehouseSalesRulePanel({ futureWriteApis = false }: { futureWri
       operation.update({ message: '仓库销售额字段规则已保存。', tone: 'success' });
     } catch (saveError) {
       operation.dismiss();
-      notifyApiError(saveError, '仓库销售额字段规则保存失败。', { dedupeKey: 'warehouse-sales-rule-save' });
+      notifyApiError(saveError, '仓库销售额字段规则保存失败，请重试。', { dedupeKey: 'warehouse-sales-rule-save' });
     } finally {
       setSaving(false);
     }
@@ -155,7 +155,7 @@ export function WarehouseSalesRulePanel({ futureWriteApis = false }: { futureWri
       operation.update({ message: '仓库销售额字段规则已归档。', tone: 'success' });
     } catch (archiveError) {
       operation.dismiss();
-      notifyApiError(archiveError, '仓库销售额字段规则归档失败。', { dedupeKey: `warehouse-sales-rule-archive-${rule.id}` });
+      notifyApiError(archiveError, '仓库销售额字段规则归档失败，请重试。', { dedupeKey: `warehouse-sales-rule-archive-${rule.id}` });
     } finally {
       setSaving(false);
     }
@@ -174,7 +174,7 @@ export function WarehouseSalesRulePanel({ futureWriteApis = false }: { futureWri
       {canManage && !futureWriteApis ? (
         <div className="core-page__visibility-impact" role="note">
           <strong>销售配置写入尚未开放</strong>
-          <span>当前可查看规则；通过上线验收并开启未来写能力后才能新增或归档。</span>
+          <span>当前仅支持查看规则，新增与归档功能暂未开放。</span>
         </div>
       ) : null}
 

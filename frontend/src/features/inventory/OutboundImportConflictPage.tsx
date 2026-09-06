@@ -527,7 +527,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
 
   const pageHeader = (
     <PageHeader
-      description="冲突处理只维护主数据；正式出库写入仍只会发生在最终确认导入时。"
+      description="此处仅维护主数据；最终确认导入后才会正式写入出库。"
       status={
         batch
           ? confirmed
@@ -650,7 +650,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
           title={dialog?.kind === 'sku-existing' ? '确认绑定现有货品' : dialog?.kind === 'sku-create' ? '确认建立待校正货品' : dialog?.kind === 'shop-existing' ? '确认匹配现有店铺' : '确认新建店铺'}
         />
         <Modal
-          description="先创建系统店铺，再把当前库存来源中的店铺字段值绑定到它；店铺类型会决定后续销售入账与价格维护方式。"
+          description="新建系统店铺并绑定来源店铺；店铺类型将决定销售入账与价格维护方式。"
           onOpenChange={(open) => {
             if (!open) {
               setActionError(null);
@@ -662,7 +662,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
         >
           <div className="outbound-conflict-page__shop-form-header">
             <h2>新建店铺档案</h2>
-            <span className="ds-value ds-value--muted">基础资料确认后再创建，不会直接使用导入原值落库。</span>
+            <span className="ds-value ds-value--muted">基础资料确认后再创建，不会直接采用导入原值。</span>
           </div>
           <OperationNotification message={actionError} title="无法创建店铺" tone="error" />
           <div className="outbound-conflict-page__shop-form">

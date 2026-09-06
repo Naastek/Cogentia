@@ -276,7 +276,7 @@ describe('Sidebar', () => {
     expect(onToggleCollapsed).toHaveBeenCalledOnce();
   });
 
-  it('uses consistent custom navigation icons and library utility icons', () => {
+  it('uses stable Design System markers for navigation and utility icons', () => {
     const { container } = render(
       <Sidebar
         centers={reservedCenters}
@@ -288,9 +288,10 @@ describe('Sidebar', () => {
     );
 
     expect(container.querySelectorAll('.ds-nav__icon')).toHaveLength(8);
-    expect(container.querySelectorAll('.ds-nav__icon.lucide')).toHaveLength(0);
+    expect(container.querySelectorAll('.ds-nav__icon[data-ds-icon^="Sidebar"]')).toHaveLength(8);
     expect(container.querySelectorAll('.ds-sidebar__account-actions svg')).toHaveLength(3);
-    expect(container.querySelectorAll('.ds-sidebar__account-actions svg.lucide')).toHaveLength(3);
+    expect(container.querySelectorAll('.ds-sidebar__account-actions [data-ds-icon]')).toHaveLength(3);
+    expect(container.querySelector('.ds-sidebar__account-actions [data-ds-icon="Laptop"]')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '切换主题，当前跟随系统' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '退出登录' })).toHaveClass('ds-sidebar__account-button--logout');
   });
@@ -575,7 +576,7 @@ describe('Sidebar', () => {
     const menu = await screen.findByRole('menu');
     expect(menu).toHaveAccessibleName(/页面操作/);
     expect(within(menu).getByRole('menuitem', { name: '收藏' })).toHaveClass('ds-button');
-    expect(within(menu).getByRole('menuitem', { name: '收藏' }).querySelector('svg')).toHaveClass('lucide-star');
+    expect(within(menu).getByRole('menuitem', { name: '收藏' }).querySelector('[data-ds-icon="Star"]')).toHaveAttribute('data-ds-icon-weight', 'bold');
     fireEvent.click(within(menu).getByRole('menuitem', { name: '收藏' }));
     expect(onNavigate).not.toHaveBeenCalled();
     expect(JSON.parse(sidebarPreferenceStorage.get('cogentia.navigation.v1:U-FAVORITES') ?? '{}').pinned).toEqual(['goods:sales-units']);

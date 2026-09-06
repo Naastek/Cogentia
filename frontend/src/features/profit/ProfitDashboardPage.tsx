@@ -736,7 +736,7 @@ export function ProfitDashboardPage({ futureWriteApis = false }: { futureWriteAp
         </section>
 
         <section className="profit-dashboard__panel">
-          <SectionHeader description="按费用占比对平台试算收入与投放费用作演示分摊；不是可核验的达人销售或实际归因。" title="达人投放贡献" />
+          <SectionHeader description="按费用占比对试算收入与投放进行演示分摊，非实际达人归因销售。" title="达人投放贡献" />
           <InfluencerTable canViewSensitive={canViewSensitive} rows={profitData.influencers} />
         </section>
 
@@ -746,7 +746,7 @@ export function ProfitDashboardPage({ futureWriteApis = false }: { futureWriteAp
         </section>
 
         <section className="profit-dashboard__panel">
-          <SectionHeader description="统一查看已录入费用；后续接入的第三方账单也会合并到这里。" title="费用台账" />
+          <SectionHeader description="查看已录入的费用明细。" title="费用台账" />
           <ExpenseWritePanel canEdit={canEditExpense && futureWriteApis} onSaved={() => setReloadToken((value) => value + 1)} />
           <ExpenseLedgerTable canViewSensitive={canViewSensitive} rows={profitData.expenseLedger} />
         </section>

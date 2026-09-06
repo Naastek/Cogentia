@@ -42,6 +42,25 @@ function scanSharedControls({ relativePath, source, violations }) {
   visit(ast);
 }
 
+function scanIconImports({ relativePath, source, violations }) {
+  const ast = ts.createSourceFile(relativePath, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  function visit(node) {
+    let module;
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) module = node.moduleSpecifier;
+    if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || node.expression.getText(ast) === 'require')) module = node.arguments[0];
+    if (module && ts.isStringLiteralLike(module)) {
+      const name = module.text;
+      const legacy = name === 'lucide-react' || name.startsWith('lucide-react/');
+      const phosphor = name === '@phosphor-icons/react' || name.startsWith('@phosphor-icons/react/');
+      if (legacy || (phosphor && !relativePath.startsWith('frontend/src/design-system/icons/'))) {
+        violations.push({ file: relativePath, line: lineNumber(source, module.getStart(ast)), rule: 'private-icon-catalog', message: 'Use the shared Icons catalog; third-party SVG imports belong only in design-system/icons.' });
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(ast);
+}
+
 function slash(value) {
   return value.split(path.sep).join('/');
 }
@@ -410,6 +429,7 @@ export async function scanUiContract({ root }) {  const files = (await listFiles
       }
       continue;
     }
+    scanIconImports({ relativePath, source, violations });
     const outsideDesignSystem = !relativePath.startsWith('frontend/src/design-system/');
     if (!outsideDesignSystem) {
       continue;

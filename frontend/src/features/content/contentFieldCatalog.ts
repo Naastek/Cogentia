@@ -42,7 +42,7 @@ export const contentFieldCatalog: ContentFieldDefinition[] = [
   { key: 'completionRate', label: '完播率', group: 'organic', status: 'awaiting_sample_definition', aggregation: 'ratio_of_sums', source: '待样表确认', emptyMeaning: '尚未定义', description: '必须先确认完播人数、播放人数和观察窗口，不能简单平均平台比例。' },
   { key: 'threeSecondRetentionRate', label: '3 秒留存率', group: 'organic', status: 'awaiting_sample_definition', aggregation: 'ratio_of_sums', source: '待样表确认', emptyMeaning: '尚未定义', description: '等待样表确认分子、分母、单位与自然／投放口径。' },
   { key: 'averageWatchSeconds', label: '平均播放时长', group: 'organic', status: 'awaiting_sample_definition', aggregation: 'ratio_of_sums', source: '待样表确认', emptyMeaning: '尚未定义', description: '等待样表确认时长单位与加权分母。' },
-  { key: 'adSpendCents', label: '投流消耗', group: 'paid', status: 'permission_protected', aggregation: 'sum', source: '投放事实', emptyMeaning: '不可用或无权限', description: '敏感字段；仅汇总确认覆盖的投放事实。' },
+  { key: 'adSpendCents', label: '投流消耗', group: 'paid', status: 'permission_protected', aggregation: 'sum', source: '投放事实', emptyMeaning: '不可用或无权限', description: '敏感字段；仅汇总已确认覆盖的投放数据。' },
   { key: 'paymentCents', label: '归因支付金额', group: 'commerce', status: 'permission_protected', aggregation: 'sum', source: '电商归因事实', emptyMeaning: '不可用或无权限', description: '敏感字段；平台归因支付，不等同于财务收入。' },
   { key: 'paymentRoi', label: '平台支付 ROI', group: 'commerce', status: 'permission_protected', aggregation: 'ratio_of_sums', source: '投放 + 电商归因', emptyMeaning: '不可计算或无权限', description: '归因支付金额 ÷ 投流消耗；消耗为 0 时保持不可计算。' },
   { key: 'sourceKinds', label: '数据来源', group: 'quality', status: 'supported', aggregation: 'not_additive', source: '来源映射', emptyMeaning: '待导入', description: '一条视频可对应多个来源；来源分组小计不可直接相加。' },

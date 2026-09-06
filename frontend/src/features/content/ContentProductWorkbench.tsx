@@ -43,7 +43,7 @@ export function ContentProductWorkbench() {
     setError(null);
     void getContentProductWorkbench(nextProductId || undefined)
       .then((response) => { if (active) setData(response.data); })
-      .catch((cause) => { if (active) setError(getApiErrorMessage(cause, '产品工作台暂时无法加载。')); })
+      .catch((cause) => { if (active) setError(getApiErrorMessage(cause, '产品工作台暂时无法加载，请刷新重试。')); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [productId]);
@@ -174,7 +174,7 @@ export function ContentProductWorkbench() {
         <SectionHeader title={`计划（${panes?.plans.total ?? 0}）`} />
         <div className="ds-scrollarea"><DataTable columns={objectColumns} density="compact" emptyState={{ title: '该产品还没有标注计划' }} loading={loading} preferenceKey="content.product-workbench.plans" rowKey="objectKey" rows={panes?.plans.rows ?? []} /></div>
       </section>
-    </div> : <EmptyState title="请选择产品中心产品" description="选定后将分表展示该产品下的视频、素材和计划，而不是合成一张宽表。" />}
+    </div> : <EmptyState title="请选择产品中心产品" description="选定后将分表展示该产品关联的视频、素材与投放计划。" />}
     <section className="content-table-section" aria-labelledby="content-workbench-queue-title">
       <SectionHeader title="待关联队列" description="为尚未关联产品的素材和计划补充标注。" />
       <div className="content-product-queue">

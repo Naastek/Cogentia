@@ -223,7 +223,7 @@ export function RolePermissionsEditor({
             <Button aria-checked={value.visiblePages === null} disabled={immutable || loading} onClick={() => setPageMode('automatic')} role="radio" variant={value.visiblePages === null ? 'primary' : 'secondary'}>按权限自动开放</Button>
             <Button aria-checked={value.visiblePages !== null} disabled={immutable || loading} onClick={() => setPageMode('explicit')} role="radio" variant={value.visiblePages !== null ? 'primary' : 'secondary'}>设置显式页面范围</Button>
           </div>
-          {value.visiblePages === null ? <FeedbackNotice title="根据权限开放" tone="info">系统会根据每个页面的权限要求开放可访问页面；尚未设置额外页面范围。</FeedbackNotice> : <>
+          {value.visiblePages === null ? <FeedbackNotice title="根据权限开放" tone="info">按各页面权限要求开放访问，当前未设置额外页面范围限制。</FeedbackNotice> : <>
             <p className="role-permissions-editor__hint">已选择 {explicitPages.length} 个页面。未识别的历史页面范围会保留，直到你主动取消。</p>
             <div className="role-permissions-editor__list">
               {uniqueRoutes.map((route) => {

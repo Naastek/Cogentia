@@ -1,4 +1,4 @@
-import { LockKeyhole } from 'lucide-react';
+import { LockKeyhole } from '../../icons';
 import { Button } from '../../primitives';
 import type { NoPermissionStateProps } from './types';
 

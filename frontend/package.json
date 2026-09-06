@@ -15,10 +15,10 @@
     "lint": "eslint . --max-warnings=0"
   },
   "dependencies": {
+    "@phosphor-icons/react": "2.1.10",
     "@vitejs/plugin-react": "^5.0.0",
     "chinese-global-compliant-geodata": "^1.0.0",
     "echarts": "^6.1.0",
-    "lucide-react": "^0.468.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-is": "^19.0.0",

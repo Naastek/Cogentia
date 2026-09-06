@@ -1,11 +1,11 @@
-import { Ban, CheckCircle2, Eye, FileSearch, PencilLine, Trash2, type LucideIcon } from 'lucide-react';
+import { Ban, CheckCircle2, Eye, FileSearch, PencilLine, Trash2, type IconComponent } from '../../icons';
 import { Button, type ButtonProps } from '../../primitives';
 
 export type OperationButtonKind = 'view' | 'detail' | 'edit' | 'delete' | 'disable' | 'enable';
 export type OperationButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost';
 
 type OperationButtonMeta = {
-  icon: LucideIcon;
+  icon: IconComponent;
   label: string;
   variant?: OperationButtonVariant;
 };

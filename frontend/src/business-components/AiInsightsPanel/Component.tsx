@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { MessageCircle, RefreshCw, Sparkles, X } from 'lucide-react';
+import { Icons } from '@ds';
 import { Button, FeedbackNotice, GlobalFloatingAction, LoadingState, Popover, PromptDialog, Tooltip } from '@ds';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import {
@@ -175,7 +175,7 @@ export function AiInsightsPanel({
             placement="top-end"
             trigger={(
               <button aria-describedby={hintOpen && !panelOpen ? hintId : undefined} aria-label={`打开${title}`} className="ai-insights-fab__trigger" type="button">
-                <Sparkles aria-hidden size={20} />
+                <Icons.Sparkles aria-hidden size={20} />
                 <span>AI 洞察</span>
               </button>
             )}
@@ -183,13 +183,13 @@ export function AiInsightsPanel({
         <section aria-labelledby={`${surface}-ai-insights-title`} className="ai-insights">
           <header className="ai-insights__header">
             <div className="ai-insights__heading">
-              <span aria-hidden="true" className="ai-insights__icon"><Sparkles size={18} /></span>
+              <span aria-hidden="true" className="ai-insights__icon"><Icons.Sparkles size={18} /></span>
               <div>
                 <div className="ai-insights__eyebrow">AI 生成 · 仅供经营判断参考</div>
                 <h2 id={`${surface}-ai-insights-title`}>{title}</h2>
               </div>
             </div>
-            <button aria-label="关闭 AI 销售洞察" className="ai-insights__close" onClick={() => setPanelOpen(false)} type="button"><X aria-hidden size={18} /></button>
+            <button aria-label="关闭 AI 销售洞察" className="ai-insights__close" onClick={() => setPanelOpen(false)} type="button"><Icons.X aria-hidden size={18} /></button>
           </header>
 
           <div className="ai-insights__context" role="status">
@@ -199,7 +199,7 @@ export function AiInsightsPanel({
 
           <div className="ai-insights__scroll ds-scrollarea">
             {enabled === null ? <LoadingState label="正在检查 AI 服务" /> : null}
-            {enabled === false && !error ? <FeedbackNotice tone="info" title="AI 分析尚未启用">请联系管理员完成 AI 助手配置；配置完成后即可在此查看实时业务洞察。</FeedbackNotice> : null}
+            {enabled === false && !error ? <FeedbackNotice tone="info" title="AI 分析尚未启用">请联系管理员配置并启用 AI 助手。</FeedbackNotice> : null}
             {error ? <FeedbackNotice action={enabled ? { label: '重试', onClick: refresh } : undefined} tone="error" title="AI 分析暂不可用">{error}</FeedbackNotice> : null}
             {loading && !analysis ? <LoadingState label="AI 正在分析当前页面数据" skeleton={{ rows: 3, variant: 'detail' }} /> : null}
             {analysis ? (
@@ -235,8 +235,8 @@ export function AiInsightsPanel({
           </div>
 
           <footer className="ai-insights__actions">
-            <Button disabled={!analysis} leadingIcon={<MessageCircle aria-hidden size={16} />} onClick={() => openQuestion()} variant="primary">继续提问</Button>
-            <Button aria-label="重新生成 AI 数据洞察" disabled={!enabled} leadingIcon={<RefreshCw aria-hidden size={16} />} loading={loading} loadingLabel="分析中" onClick={refresh} variant="ghost">重新分析</Button>
+            <Button disabled={!analysis} leadingIcon={<Icons.MessageCircle aria-hidden size={16} />} onClick={() => openQuestion()} variant="primary">继续提问</Button>
+            <Button aria-label="重新生成 AI 数据洞察" disabled={!enabled} leadingIcon={<Icons.RefreshCw aria-hidden size={16} />} loading={loading} loadingLabel="分析中" onClick={refresh} variant="ghost">重新分析</Button>
           </footer>
           </section>
           </Popover>

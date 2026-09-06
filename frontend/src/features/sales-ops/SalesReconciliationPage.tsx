@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Save, Settings2 } from 'lucide-react';
+import { Icons } from '@ds';
 import {
   AppShell,
   Button,
@@ -677,7 +677,7 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
           <Select
             ariaLabel={`出库明细 ${identity} 的对账项目`}
             disabled={pendingLineIds.has(row.id) || locked}
-            menuFooter={canManageSettings ? <Button leadingIcon={<Settings2 aria-hidden size={16} />} onClick={() => setSettingsOpen(true)} type="button" variant="ghost">管理对账项目</Button> : undefined}
+            menuFooter={canManageSettings ? <Button leadingIcon={<Icons.Settings2 aria-hidden size={16} />} onClick={() => setSettingsOpen(true)} type="button" variant="ghost">管理对账项目</Button> : undefined}
             onValueChange={(value) => selectLineProject(row, value)}
             options={[{ value: '', label: '无对账项目' }, ...remarkOptions.map((option) => ({ value: option.id, label: option.label }))]}
             value={draft.optionId}
@@ -737,7 +737,7 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
               <Button
                 aria-label={`保存出库明细 ${row.systemOrderNo || row.orderNo || row.id} 的对账`}
                 disabled={!draft.dirty || pending || locked}
-                leadingIcon={<Save aria-hidden size={16} />}
+                leadingIcon={<Icons.Save aria-hidden size={16} />}
                 loading={pending}
                 loadingLabel="保存中"
                 onClick={() => void persistRemark(row)}
@@ -917,7 +917,7 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
             title: route?.title ?? '月度出库对账',
             description: '按出库明细选择对账项目并确认最终金额。',
             secondaryActions: [
-              ...(canManageSettings ? [{ key: 'project-settings', label: '对账项目设置', icon: <Settings2 aria-hidden size={16} />, onClick: () => setSettingsOpen(true), variant: 'secondary' as const }] : []),
+              ...(canManageSettings ? [{ key: 'project-settings', label: '对账项目设置', icon: <Icons.Settings2 aria-hidden size={16} />, onClick: () => setSettingsOpen(true), variant: 'secondary' as const }] : []),
               ...(error ? [{ key: 'retry', label: '重新加载', onClick: () => setReloadToken((value) => value + 1), variant: 'secondary' as const }] : [])
             ]
           }}
@@ -944,7 +944,7 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
               densityToggle: true,
               accessory: canExport ? (
                 <Button
-                  leadingIcon={<Download aria-hidden size={16} />}
+                  leadingIcon={<Icons.Download aria-hidden size={16} />}
                   loading={exporting}
                   loadingLabel="正在导出"
                   onClick={() => void exportCurrentStatement()}

@@ -374,8 +374,9 @@ one restrained blue family owns primary actions, focus, chart emphasis and selec
 Tabs may use a neutral selected fill and text, with their semantic selection border. Yellow is
 reserved for pending attention and red for danger, never ordinary navigation. Focus rings and
 essential chart marks meet 3:1 against adjacent surfaces; gridlines are quiet decorative guides,
-with readable axes, labels and values carrying the data. Status badges combine business text and
-a tested tonal background; critical states may add one semantic icon, never duplicate markers.
+with readable axes, labels and values carrying the data. Status badges combine business text and one filled semantic icon. Table cells use the inline
+presentation with no background or border; standalone content uses a quiet tonal rectangle.
+Both presentations must pass text contrast against their actual light and dark surfaces.
 
 Foreground ownership stops at component boundaries. Feature and page styles must not use broad
 descendant element selectors such as `.feature-card span` or `.feature-actions svg` to set
@@ -576,10 +577,17 @@ These rules are non-negotiable because they protect business meaning:
   `maximumFractionDigits` option on `KpiCard`, `MoneyText` and `QuantityText` for up to six
   decimal places. Keep missing values as `null` (displayed as `—`), not zero. Signed money
   adjustments use `signed`; pages must not rebuild currency formatting to recover precision.
-- Business status uses `StatusBadge`; page-local color badges are not allowed. Status badges are
-  pill-shaped and communicate ordinary state through semantic text, foreground and a soft
-  background rather than a redundant leading dot. Their border is a low-contrast contour, not a
-  control-strength outline. Only warning, danger and locked states may add a semantic icon.
+- Business status uses `StatusBadge`; page-local color badges are not allowed. Every state uses
+  one meaningful filled icon with semantic text, without a leading dot or border. `DataTable`
+  cells automatically use `presentation="inline"`, including custom cell renderers. Standalone
+  content defaults to `presentation="soft"`: a small-radius tonal rectangle. An explicit
+  presentation may override the context. Preserve status values, labels and click behavior.
+- Functional icons use the public `Icons` namespace from `@ds`. The private
+  `design-system/icons` catalog owns third-party SVG imports and semantic aliases. Use filled
+  glyphs by default; directional and simple action symbols use the catalog's bold variant.
+  Keep selected/unselected and loading behavior, accessible names and decorative semantics.
+  Do not import icon libraries directly outside this catalog. Data-driven charts and maps
+  retain their own SVG rendering; they are not functional icon assets.
 - Sensitive fields use masking (`••••` or domain-specific masked primitive) unless the current viewer has the matching field-view permission.
 - Month-close locked state disables write entry points in UI, but backend 409 remains the authoritative guard.
 - Dangerous actions use `ConfirmDialog`; high-risk actions include typed confirmation and audit copy.

@@ -1,5 +1,5 @@
 import { useRef, useState, type ChangeEvent } from 'react';
-import { Image as ImageIcon, Plus, X } from 'lucide-react';
+import { Icons } from '@ds';
 import { Button, Modal } from '@ds';
 import type { SalesMonthlyStatsFeeAttachment } from '../../api/services/salesMonthlyStats';
 
@@ -104,7 +104,7 @@ export function FeeAttachmentUploader({
       {attachments.length === 0 ? (
         <Button
           disabled={disabled || uploading}
-          leadingIcon={<ImageIcon aria-hidden size={14} />}
+          leadingIcon={<Icons.Image aria-hidden size={14} />}
           onClick={() => inputRef.current?.click()}
           type="button"
           variant="secondary"
@@ -132,7 +132,7 @@ export function FeeAttachmentUploader({
                   title="移除此凭证"
                   type="button"
                 >
-                  <X aria-hidden size={12} />
+                  <Icons.X aria-hidden size={12} />
                 </button>
               ) : null}
             </div>
@@ -147,7 +147,7 @@ export function FeeAttachmentUploader({
               title="添加更多凭证"
               type="button"
             >
-              <Plus aria-hidden size={14} />
+              <Icons.Plus aria-hidden size={14} />
             </button>
           ) : null}
         </div>

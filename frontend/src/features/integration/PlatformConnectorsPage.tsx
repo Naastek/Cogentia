@@ -1,19 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Clock3,
-  Database,
-  ExternalLink,
-  FileCheck2,
-  KeyRound,
-  Link2,
-  RefreshCw,
-  Route,
-  Settings2,
-  ShieldAlert,
-  ShieldCheck
-} from 'lucide-react';
+import { Icons } from '@ds';
 import { Input,
   AppShell,
   Button,
@@ -210,7 +196,7 @@ function OfficialLink({ href, label }: { href: string; label: string }) {
       target="_blank"
     >
       <span>{label}</span>
-      <ExternalLink aria-hidden size={14} />
+      <Icons.ExternalLink aria-hidden size={14} />
     </a>
   );
 }
@@ -229,7 +215,7 @@ function RequirementList({
         {items.map((item) => (
           <article key={`${item.label}-${item.detail}`}>
             <div>
-              <FileCheck2 aria-hidden size={16} />
+              <Icons.FileCheck2 aria-hidden size={16} />
               <strong>{item.label}</strong>
               <span>{requirementLabel(item.requirement)}</span>
             </div>
@@ -248,7 +234,7 @@ function DataDomainGrid({ domains }: { domains: PlatformDataDomain[] }) {
         <article className={`platform-connectors__domain platform-connectors__domain--${domainItem.availability}`} key={domainItem.key}>
           <header>
             <div>
-              <Database aria-hidden size={17} />
+              <Icons.Database aria-hidden size={17} />
               <strong>{domainItem.label}</strong>
             </div>
             <div className="platform-connectors__domain-badges">
@@ -263,7 +249,7 @@ function DataDomainGrid({ domains }: { domains: PlatformDataDomain[] }) {
             <div><dt>分析用途</dt><dd>{domainItem.analytics}</dd></div>
           </dl>
           <p className="platform-connectors__domain-readiness">
-            <Clock3 aria-hidden size={14} />
+            <Icons.Clock3 aria-hidden size={14} />
             {domainItem.availability === 'unverified'
               ? '官方能力与接口尚未确认，当前不会启用。'
               : '待 Cogentia 适配器验读通过后才会标记为分析就绪。'}
@@ -298,7 +284,7 @@ function ProfileOverview({ profile }: { profile: PlatformSetupProfile }) {
           <span>推荐官方路径</span>
           <h3>{profile.applicationPath.title}</h3>
         </div>
-        <Route aria-hidden size={20} />
+        <Icons.Route aria-hidden size={20} />
       </div>
       <p>{profile.applicationPath.summary}</p>
       <dl>
@@ -307,7 +293,7 @@ function ProfileOverview({ profile }: { profile: PlatformSetupProfile }) {
         <div><dt>令牌处理</dt><dd>{profile.authorization.tokenHandling}</dd></div>
       </dl>
       <div className="platform-connectors__profile-warning">
-        <ShieldAlert aria-hidden size={16} />
+        <Icons.ShieldAlert aria-hidden size={16} />
         <span>{profile.authorization.warning}</span>
       </div>
     </section>
@@ -559,7 +545,7 @@ export function PlatformConnectorsPage({
         return;
       }
       setCreateOpen(false);
-      completeTrackedOperation(operation, { message: '连接草稿已保存，已打开可继续的配置工作台。', tone: 'success' });
+      completeTrackedOperation(operation, { message: '连接草稿已保存，可继续进行配置。', tone: 'success' });
       await load();
       if (!mountedRef.current || createRequestRef.current !== requestId) return;
       await loadAuthorization(response.data, 'steps');
@@ -1089,7 +1075,7 @@ export function PlatformConnectorsPage({
           primaryAction={{
             key: 'connect',
             label: '连接新平台',
-            icon: <Link2 size={16} />,
+            icon: <Icons.Link2 size={16} />,
             onClick: openCreate,
             disabled: !canManage || !integrationWrites
           }}
@@ -1103,7 +1089,7 @@ export function PlatformConnectorsPage({
               <span>统一验收路径</span>
               <strong>每个平台要求不同，但都要经过“申请 → 验权 → 验数 → 监控”</strong>
             </div>
-            <Settings2 aria-hidden size={19} />
+            <Icons.Settings2 aria-hidden size={19} />
           </div>
           <ol>
             {setupSteps.map((step, index) => (
@@ -1120,7 +1106,7 @@ export function PlatformConnectorsPage({
 
         {!canManage ? (
           <ContextNote title="只读访问">
-            当前账号只有查看权限。创建连接需要“平台连接管理”权限，填写或替换密钥还需要“平台凭证管理”权限。
+            当前仅有查看权限；创建连接需“平台连接管理”权限，维护密钥需“平台凭证管理”权限。
           </ContextNote>
         ) : !integrationWrites ? (
           <ContextNote title="当前环境为只读">
@@ -1128,7 +1114,7 @@ export function PlatformConnectorsPage({
           </ContextNote>
         ) : !canManageCredentials ? (
           <ContextNote title="凭证权限受限">
-            当前账号可以管理连接和授权步骤，但填写或替换密钥仍需“平台凭证管理”权限。
+            可管理连接与授权步骤；填写或替换密钥需“平台凭证管理”权限。
           </ContextNote>
         ) : null}
 
@@ -1162,7 +1148,7 @@ export function PlatformConnectorsPage({
                 <div><strong className={summary.failed ? 'platform-connectors__value--danger' : ''}>{summary.failed}</strong><span>同步失败</span></div>
               </div>
               <div className="platform-connectors__summary-latest">
-                <RefreshCw size={17} />
+                <Icons.RefreshCw size={17} />
                 <div>
                   <span>已验证店铺</span>
                   <strong>{summary.shops} 家</strong>
@@ -1237,7 +1223,7 @@ export function PlatformConnectorsPage({
               {createPlatform.setupProfile.applicationPath.alternateRoutes.map((routeItem) => (
                 <article key={routeItem.title}>
                   <div>
-                    <AlertTriangle aria-hidden size={16} />
+                    <Icons.AlertTriangle aria-hidden size={16} />
                     <strong>{routeItem.title}</strong>
                   </div>
                   <p>{routeItem.detail}</p>
@@ -1292,7 +1278,7 @@ export function PlatformConnectorsPage({
                 {selectedPlatform.setupProfile.applicationPath.alternateRoutes.map((routeItem) => (
                   <article key={routeItem.title}>
                     <div>
-                      <AlertTriangle aria-hidden size={16} />
+                      <Icons.AlertTriangle aria-hidden size={16} />
                       <strong>{routeItem.title}</strong>
                     </div>
                     <p>{routeItem.detail}</p>
@@ -1307,7 +1293,7 @@ export function PlatformConnectorsPage({
                   <h3 id="platform-connections-title">连接记录</h3>
                   <p>密钥保存、店铺授权、数据验读和分析就绪分别判断。</p>
                 </div>
-                <Link2 aria-hidden size={19} />
+                <Icons.Link2 aria-hidden size={19} />
               </div>
             {connectors.filter((connector) => connector.platform === selectedPlatform.code).length > 0 ? (
               connectors.filter((connector) => connector.platform === selectedPlatform.code).map((connector) => (
@@ -1347,7 +1333,7 @@ export function PlatformConnectorsPage({
                   <h3 id="platform-data-domains-title">数据域与分析准备度</h3>
                   <p>“官方文档已确认”只表示可申请；真实适配器验读前不会显示为已同步。</p>
                 </div>
-                <Database aria-hidden size={19} />
+                <Icons.Database aria-hidden size={19} />
               </div>
               <DataDomainGrid domains={selectedPlatform.setupProfile.dataDomains} />
             </section>
@@ -1357,7 +1343,7 @@ export function PlatformConnectorsPage({
                   <h3 id="platform-security-title">安全与合规要求</h3>
                   <p>{selectedPlatform.customerServiceNote}</p>
                 </div>
-                <ShieldCheck aria-hidden size={19} />
+                <Icons.ShieldCheck aria-hidden size={19} />
               </div>
               <RequirementList items={selectedPlatform.setupProfile.securityRequirements} title="平台专属要求" />
             </section>
@@ -1367,7 +1353,7 @@ export function PlatformConnectorsPage({
                   <h3 id="platform-documents-title">官方配置说明</h3>
                   <p>以下入口由平台官方维护，最终权限名称以登录后的应用控制台为准。</p>
                 </div>
-                <ExternalLink aria-hidden size={19} />
+                <Icons.ExternalLink aria-hidden size={19} />
               </div>
               <OfficialDocuments profile={selectedPlatform.setupProfile} />
             </section>
@@ -1425,7 +1411,7 @@ export function PlatformConnectorsPage({
             />
             <FeedbackNotice tone="info">
               {authorizationView === 'credentials'
-                ? '应用密钥仅在本次填写时可见，提交后加密保存；响应、列表和操作日志都不会回显原值。'
+                ? '密钥仅在填写时可见，提交后加密存储且不再回显原值。'
                 : '按平台官方路径逐步完成配置；人工确认只记录操作进度，店铺授权、数据同步和分析就绪仍需完成平台校验。'}
             </FeedbackNotice>
             {authorization.setupProfile
@@ -1484,7 +1470,7 @@ export function PlatformConnectorsPage({
                               onClick={() => changeSelectedSetupStep(step.key)}
                               type="button"
                             >
-                              <span>{step.status === 'completed' ? <CheckCircle2 aria-hidden size={17} /> : index + 1}</span>
+                              <span>{step.status === 'completed' ? <Icons.CheckCircle2 aria-hidden size={17} /> : index + 1}</span>
                               <strong>{step.label}</strong>
                               <small>{step.status === 'completed' ? '已完成' : setupDraftStatusLabel(status)}</small>
                             </button>
@@ -1550,7 +1536,7 @@ export function PlatformConnectorsPage({
                         />
                       </label>
                       {focusedSetupStep.blocker && focusedSetupStep.status !== 'completed' ? (
-                        <span className="platform-connectors__step-blocker"><Clock3 aria-hidden size={14} />{focusedSetupStep.blocker}</span>
+                        <span className="platform-connectors__step-blocker"><Icons.Clock3 aria-hidden size={14} />{focusedSetupStep.blocker}</span>
                       ) : null}
                       <div className="platform-connectors__focused-step-actions">
                         <Button
@@ -1573,7 +1559,7 @@ export function PlatformConnectorsPage({
                             onClick={() => void toggleManualStep(focusedSetupStep)}
                             type="button"
                           >{focusedSetupStep.status === 'completed' ? '撤销人工确认' : '标记平台后台已完成'}</Button>
-                        ) : focusedSetupStep.completionMode === 'adapter' ? <span className="platform-connectors__step-note">需等 Cogentia 生成回调地址或完成真实验权后才可继续。</span> : null}
+                        ) : focusedSetupStep.completionMode === 'adapter' ? <span className="platform-connectors__step-note">需等待系统生成回调地址或完成验权后方可继续。</span> : null}
                         <Button
                           variant="ghost"
                           disabled={focusedStepIndex >= authorization.steps.length - 1}
@@ -1598,7 +1584,7 @@ export function PlatformConnectorsPage({
                       ? `已配置 ${authorization.credential.maskedValue} · ${formatSyncTime(authorization.credential.updatedAt)} 更新`
                       : '尚未配置；保存后可随时重新填写并替换。'}</p>
                 </div>
-                <KeyRound size={20} />
+                <Icons.KeyRound size={20} />
               </div>
               {canManageCredentials ? (
                 <div className="platform-connectors__credential-form">
@@ -1640,7 +1626,7 @@ export function PlatformConnectorsPage({
                 </div>
               ) : (
                 <div className="platform-connectors__credential-restricted">
-                  <KeyRound size={18} />
+                  <Icons.KeyRound size={18} />
                   <span>需要“平台凭证管理”权限才能填写或替换密钥。</span>
                 </div>
               )}
@@ -1656,7 +1642,7 @@ export function PlatformConnectorsPage({
                         ? `已加密保存 ${authorization.credential.maskedValue}，可通过独立入口安全替换。`
                         : '尚未保存应用标识和密钥。'}</p>
                   </div>
-                  <KeyRound size={20} />
+                  <Icons.KeyRound size={20} />
                 </div>
                 {canManageCredentials ? (
                   <Button
@@ -1673,7 +1659,7 @@ export function PlatformConnectorsPage({
                   </Button>
                 ) : (
                   <div className="platform-connectors__credential-restricted">
-                    <KeyRound size={18} />
+                    <Icons.KeyRound size={18} />
                     <span>需要“平台凭证管理”权限才能填写或替换密钥。</span>
                   </div>
                 )}
@@ -1687,7 +1673,7 @@ export function PlatformConnectorsPage({
                   <h3 id="permission-title">申请最小只读权限</h3>
                   <p>只申请自动分析所需的读取范围；最终可用性以平台审批和逐接口验读为准。</p>
                 </div>
-                <ShieldCheck aria-hidden size={19} />
+                <Icons.ShieldCheck aria-hidden size={19} />
               </div>
               <div className="platform-connectors__permission-grid">
                 {authorization.permissionGroups.map((permission) => (
@@ -1710,7 +1696,7 @@ export function PlatformConnectorsPage({
                     <h3 id="authorization-domain-title">数据域与分析准备度</h3>
                     <p>每个数据域独立验权、回补和监控；保存应用密钥不会自动点亮这些状态。</p>
                   </div>
-                  <Database aria-hidden size={19} />
+                  <Icons.Database aria-hidden size={19} />
                 </div>
                 <DataDomainGrid domains={authorization.setupProfile.dataDomains} />
               </section>
@@ -1723,7 +1709,7 @@ export function PlatformConnectorsPage({
                     <h3 id="authorization-security-title">安全与合规检查</h3>
                     <p>回调、白名单、敏感字段和部署要求按平台分别执行。</p>
                   </div>
-                  <ShieldCheck aria-hidden size={19} />
+                  <Icons.ShieldCheck aria-hidden size={19} />
                 </div>
                 <RequirementList items={authorization.setupProfile.securityRequirements} title="本平台必须核对" />
               </section>
@@ -1736,7 +1722,7 @@ export function PlatformConnectorsPage({
                     <h3 id="authorization-documents-title">官方文档与控制台入口</h3>
                     <p>文档用于确定流程；最终权限名称和申请结果以当前应用控制台为准。</p>
                   </div>
-                  <ExternalLink aria-hidden size={19} />
+                  <Icons.ExternalLink aria-hidden size={19} />
                 </div>
                 <OfficialDocuments profile={authorization.setupProfile} />
               </section>

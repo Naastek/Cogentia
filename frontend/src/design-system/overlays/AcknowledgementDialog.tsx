@@ -1,4 +1,4 @@
-import { AlertCircle, CheckCircle2, Info, TriangleAlert, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Info, TriangleAlert, X } from '../icons';
 import { useId, type ReactNode } from 'react';
 import { Button } from '../primitives/Button/Component';
 import type { AcknowledgementTone } from './AcknowledgementStore';

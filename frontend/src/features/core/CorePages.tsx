@@ -1,6 +1,6 @@
 import { tableTaskView } from '../../business-components/tableTaskViews';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
-import { Ban, BrainCircuit, Braces, CheckCircle2, ChevronLeft, ChevronRight, CirclePlus, Copy, Eye, KeyRound, Laptop, Moon, MoreHorizontal, PackageCheck, PencilLine, RefreshCw, ShieldCheck, Sun, Trash2, UserCircle, UsersRound } from 'lucide-react';
+import { Icons } from '@ds';
 import { Textarea,
   AppShell,
   ActionGroup,
@@ -770,7 +770,7 @@ function GoodsDetailSummary({ row, tab, message }: { row?: CoreRow; tab: GoodsDe
         primaryValue={goodsName}
         title="组成结构"
       >
-        <SummaryRow icon={<PackageCheck size={18} />} label="组成产品" tooltip="用于成本测算和库存拆解。">
+        <SummaryRow icon={<Icons.PackageCheck size={18} />} label="组成产品" tooltip="用于成本测算和库存拆解。">
           {salesUnitComponentsDisplay(row)}
         </SummaryRow>
       </SummaryPanel>
@@ -787,7 +787,7 @@ function GoodsDetailSummary({ row, tab, message }: { row?: CoreRow; tab: GoodsDe
         primaryValue={goodsName}
         title="包装条码"
       >
-        <SummaryRow icon={<PackageCheck size={18} />} label="包装规格" tooltip="包装、箱规、重量、体积在货品中心统一补充。">
+        <SummaryRow icon={<Icons.PackageCheck size={18} />} label="包装规格" tooltip="包装、箱规、重量、体积在货品中心统一补充。">
           {salesUnitComponentsDisplay(row)}
         </SummaryRow>
         <SummaryRow label="条码" tooltip="保留给供应链和仓库维护。">
@@ -809,7 +809,7 @@ function GoodsDetailSummary({ row, tab, message }: { row?: CoreRow; tab: GoodsDe
         title="店铺发布"
       >
         <SummaryRow label="销售状态"><StatusBadge status={status} size="sm" /></SummaryRow>
-        <SummaryRow icon={<PackageCheck size={18} />} label="组成产品">{salesUnitComponentsDisplay(row)}</SummaryRow>
+        <SummaryRow icon={<Icons.PackageCheck size={18} />} label="组成产品">{salesUnitComponentsDisplay(row)}</SummaryRow>
       </SummaryPanel>
     );
   }
@@ -840,7 +840,7 @@ function GoodsDetailSummary({ row, tab, message }: { row?: CoreRow; tab: GoodsDe
       primaryValue={goodsName}
       title="货品概览"
     >
-      <SummaryRow icon={<PackageCheck size={18} />} label="组成产品" tooltip="用于成本测算和库存拆解。">
+      <SummaryRow icon={<Icons.PackageCheck size={18} />} label="组成产品" tooltip="用于成本测算和库存拆解。">
         {salesUnitComponentsDisplay(row)}
       </SummaryRow>
       <SummaryRow label="维护负责人">{owner}</SummaryRow>
@@ -1471,10 +1471,10 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
               ]}
               value={overviewPeriod}
             />
-            <Button aria-label="刷新销售概况" leadingIcon={<RefreshCw size={16} />} onClick={() => setReloadVersion((value) => value + 1)} variant="ghost">刷新</Button>
+            <Button aria-label="刷新销售概况" leadingIcon={<Icons.RefreshCw size={16} />} onClick={() => setReloadVersion((value) => value + 1)} variant="ghost">刷新</Button>
           </ActionGroup>
         }
-        description="展示当前周期净销售额、退款金额与已确认出库量。"
+        description="当前周期的净销售额、退款金额与已确认出库量。"
         title="销售概况"
       >
         <KpiGroup variant="compact" secondary={<span>销售额、退款：正式销售单；出库量：已确认出库记录。各自按所选周期统计。</span>}>
@@ -1504,7 +1504,7 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
           title="销售趋势"
         >
           <Disclosure title="调整指标与对比">
-            <Button disabled={trendSeries.length >= dashboardTrendColors.length} leadingIcon={<CirclePlus size={16} />} onClick={addTrendSeries} variant="secondary">添加折线</Button>
+            <Button disabled={trendSeries.length >= dashboardTrendColors.length} leadingIcon={<Icons.CirclePlus size={16} />} onClick={addTrendSeries} variant="secondary">添加折线</Button>
           <div aria-label="销售趋势折线配置" className="core-page__dashboard-trend-builder">
             {trendSeries.map((series, index) => {
               return <div aria-label={`折线 ${index + 1} 配置`} className="core-page__dashboard-trend-series-editor" key={series.id} role="group">
@@ -1517,15 +1517,15 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
                     return <div className="core-page__dashboard-trend-filter" key={scope}>
                       <Select ariaLabel={`折线 ${index + 1} 筛选 ${filterIndex + 1} 维度`} loading={trendOptionsLoading} onValueChange={(nextScope) => updateTrendFilter(series.id, scope, nextScope as DashboardTrendScope)} options={scopeOptions} value={scope} />
                       <Select ariaLabel={`折线 ${index + 1} 筛选 ${filterIndex + 1} 对象`} disabled={dashboardTrendFilterOptions(scope, trendOptions).length === 0} loading={trendOptionsLoading} onValueChange={(nextValue) => updateTrendFilter(series.id, scope, scope, nextValue)} options={dashboardTrendFilterOptions(scope, trendOptions)} placeholder="选择对象" value={value ?? ''} />
-                      <Button aria-label={`移除折线 ${index + 1} 筛选 ${filterIndex + 1}`} leadingIcon={<Trash2 size={16} />} onClick={() => removeTrendFilter(series.id, scope)} variant="ghost">移除筛选</Button>
+                      <Button aria-label={`移除折线 ${index + 1} 筛选 ${filterIndex + 1}`} leadingIcon={<Icons.Trash2 size={16} />} onClick={() => removeTrendFilter(series.id, scope)} variant="ghost">移除筛选</Button>
                     </div>;
                   })}
                   <div aria-label={`折线 ${index + 1} 筛选操作`} className="core-page__dashboard-trend-filter-actions">
                     {Object.keys(series.filters).length === 0 ? <span className="core-page__dashboard-trend-all-scope">汇总全部业务</span> : null}
-                    <Button disabled={Object.keys(series.filters).length >= (series.metric === 'outboundQuantity' ? outboundTrendScopes.size : dashboardTrendScopeOptions.length)} leadingIcon={<CirclePlus size={16} />} onClick={() => addTrendFilter(series.id)} variant="ghost">添加筛选条件</Button>
+                    <Button disabled={Object.keys(series.filters).length >= (series.metric === 'outboundQuantity' ? outboundTrendScopes.size : dashboardTrendScopeOptions.length)} leadingIcon={<Icons.CirclePlus size={16} />} onClick={() => addTrendFilter(series.id)} variant="ghost">添加筛选条件</Button>
                   </div>
                 </div>
-                <Button aria-label={`移除折线 ${index + 1}`} disabled={trendSeries.length === 1} leadingIcon={<Trash2 size={16} />} onClick={() => removeTrendSeries(series.id)} variant="ghost">移除</Button>
+                <Button aria-label={`移除折线 ${index + 1}`} disabled={trendSeries.length === 1} leadingIcon={<Icons.Trash2 size={16} />} onClick={() => removeTrendSeries(series.id)} variant="ghost">移除</Button>
               </div>;
             })}
             <span className="ds-value ds-value--muted">最多同时对比 {dashboardTrendColors.length} 条折线</span>
@@ -1538,10 +1538,10 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
           {!trendLoading && trendResults.length > 0 ? <DashboardSalesTrend hiddenSeriesIds={hiddenTrendSeriesIds} onToggleSeries={toggleTrendSeries} options={trendOptions} results={trendResults} /> : null}
         </Section>
       ) : null}
-      {canViewOutbound ? <Section description="复用销量数据中已确认出库记录的省级地域统计。" title="销售地域">
+      {canViewOutbound ? <Section description="按已确认出库记录统计省级地域分布。" title="销售地域">
         {operating.regionLoading ? <LoadingState label="正在加载销售地域" skeleton={{ rows: 3, variant: 'table' }} /> : null}
         {operating.regionError ? <FeedbackNotice title="销售地域暂不可用" tone="warning">{operating.regionError}</FeedbackNotice> : null}
-        {!operating.regionLoading && !operating.regionError && operating.regions?.groups.length === 0 ? <EmptyState description="导入含收货地域的出库数据后，这里会自动形成分布。" title="暂无销售地域数据" /> : null}
+        {!operating.regionLoading && !operating.regionError && operating.regions?.groups.length === 0 ? <EmptyState description="导入包含收货地域的出库数据后即可查看分布。" title="暂无销售地域数据" /> : null}
         {operating.regions && operating.regions.groups.length > 0 ? <div className="core-page__dashboard-region-grid">
           <RegionMap groups={operating.regions.groups} level="province" metric="quantity" onSelect={() => window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href: '/sales/volume?view=regions' } }))} />
           <ol className="core-page__dashboard-region-ranking" aria-label="销售地域排行">
@@ -2151,10 +2151,10 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
         title="货品资料面板"
       >
         <SectionHeader headingLevel={3} title="资料维护状态" description="待校正货品需补齐货品编号和组成产品；确认后计入已人工确认，来源信息仍保留。" />
-        <SummaryRow icon={<PackageCheck size={18} />} label="待校正货品">
+        <SummaryRow icon={<Icons.PackageCheck size={18} />} label="待校正货品">
           {skuSummaryUnavailable ? '—' : pendingSkuCount}
         </SummaryRow>
-        <SummaryRow icon={<CheckCircle2 size={18} />} label="已人工确认">
+        <SummaryRow icon={<Icons.CheckCircle2 size={18} />} label="已人工确认">
           {skuSummaryUnavailable ? '—' : activeSkuRows.length - pendingSkuCount}
         </SummaryRow>
       </SummaryPanel>
@@ -2173,7 +2173,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
       >
         {canEditSku && productRowsState !== 'ready' ? (
           <FeedbackNotice title={productRowsState === 'loading' ? '可关联产品正在加载' : '可关联产品加载失败'} tone={productRowsState === 'loading' ? 'info' : 'warning'}>
-            {productRowsState === 'loading' ? '货品列表已可查看；为保护现有组成，新增与编辑会在产品选项就绪后开放。' : '当前已暂停货品新增与编辑，请重试产品资料加载。'}
+            {productRowsState === 'loading' ? '货品列表已可查看；待产品选项就绪后开放新增与编辑。' : '当前已暂停货品新增与编辑，请重试产品资料加载。'}
             {productRowsState === 'error' ? <Button onClick={() => setSkuLoadVersion((version) => version + 1)} variant="secondary">重试产品资料</Button> : null}
           </FeedbackNotice>
         ) : null}
@@ -2214,7 +2214,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
             emptyState={{
               title: skuWorkspace === 'pending' ? '暂无待校正货品' : skuWorkspace === 'archived' ? '暂无已归档货品' : '暂无货品',
               description: skuWorkspace === 'pending'
-                ? '出库导入发现新货品编号，或已有货品新增临时产品时，会在这里生成校正任务。'
+                ? '出库导入新货品或关联临时产品时，将在此生成校正任务。'
                 : canEditSku
                   ? '新增货品后，可维护货品编号和组成产品。'
                   : '当前还没有可查看的货品资料。',
@@ -2398,10 +2398,10 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
                       onChange={(quantity) => setSkuProductRequest((current) => current ? { ...current, quantity } : current)}
                     />
                   </label>
-                  <Button leadingIcon={<Trash2 aria-hidden size={15} />} onClick={() => setSkuProductRequest(null)} variant="ghost">移除临时产品</Button>
+                  <Button leadingIcon={<Icons.Trash2 aria-hidden size={15} />} onClick={() => setSkuProductRequest(null)} variant="ghost">移除临时产品</Button>
                 </div>
               ) : skuDrawerMode === 'edit' ? (
-                <Button leadingIcon={<CirclePlus aria-hidden size={16} />} onClick={addSkuProductRequest} variant="secondary">新增临时产品</Button>
+                <Button leadingIcon={<Icons.CirclePlus aria-hidden size={16} />} onClick={addSkuProductRequest} variant="secondary">新增临时产品</Button>
               ) : null}
             </div>
           </div>
@@ -2843,7 +2843,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
       <Section title="库存状态总览" action={<ActionGroup>
         <label className="core-page__inline-control"><span className="ds-value ds-value--muted">截止日期</span><DatePicker ariaLabel="截止日期" onValueChange={setCutoffDate} value={cutoffDate} /></label>
         <Select ariaLabel="仓库" onValueChange={setWarehouseId} options={warehouseOptions} value={warehouseId} />
-        {canManageInventory ? <Button leadingIcon={<CirclePlus aria-hidden size={16} />} onClick={() => setInventoryImportOpen(true)} variant="primary">导入库存</Button> : null}
+        {canManageInventory ? <Button leadingIcon={<Icons.CirclePlus aria-hidden size={16} />} onClick={() => setInventoryImportOpen(true)} variant="primary">导入库存</Button> : null}
       </ActionGroup>}>
         <SummaryPanel
           tooltip="数量为所选范围内的产品级库存散件总数，按截止日期前各仓库最近的快照汇总；成本和售价按最新维护版本估算。"
@@ -2854,7 +2854,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
           primaryValue={<SummaryMetricValue error={inventoryLoadError} format="quantity" noData={inventorySummaryUnavailable || inventoryRows.length === 0} unit="件" value={totalInventoryQuantity} />}
           title="当前库存摘要"
         >
-          <SummaryRow icon={<PackageCheck size={18} />} label="库存范围">
+          <SummaryRow icon={<Icons.PackageCheck size={18} />} label="库存范围">
             {selectedWarehouseName} · 截至 {cutoffDate}
           </SummaryRow>
           <SummaryRow label="估值状态">
@@ -3435,9 +3435,9 @@ export function MyAccountPage({
   }
 
   const themeOptions: Array<{ value: UiThemePreference; label: string; icon: React.ReactNode }> = [
-    { value: 'light', label: '浅色', icon: <Sun aria-hidden="true" size={14} /> },
-    { value: 'dark', label: '深色', icon: <Moon aria-hidden="true" size={14} /> },
-    { value: 'system', label: '跟随系统', icon: <Laptop aria-hidden="true" size={14} /> }
+    { value: 'light', label: '浅色', icon: <Icons.Sun aria-hidden="true" size={14} /> },
+    { value: 'dark', label: '深色', icon: <Icons.Moon aria-hidden="true" size={14} /> },
+    { value: 'system', label: '跟随系统', icon: <Icons.Laptop aria-hidden="true" size={14} /> }
   ];
   const densityOptions: Array<{ value: UiDensityPreference; label: string }> = [
     { value: 'compact', label: '紧凑' },
@@ -3452,7 +3452,7 @@ export function MyAccountPage({
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">姓名</span>
             <strong className="core-page__account-card-title">
-              <UserCircle aria-hidden="true" size={18} />
+              <Icons.UserCircle aria-hidden="true" size={18} />
               {user.name}
             </strong>
             <span className="ds-value ds-value--muted">当前登录用户。</span>
@@ -3470,7 +3470,7 @@ export function MyAccountPage({
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">密码状态</span>
             <strong className="core-page__account-card-title">
-              <ShieldCheck aria-hidden="true" size={18} />
+              <Icons.ShieldCheck aria-hidden="true" size={18} />
               {user.passwordResetRequired ? '需修改初始密码' : user.passwordSet ? '已设置' : '未设置'}
             </strong>
             <span className="ds-value ds-value--muted">{user.passwordResetRequired ? '请先完成密码修改。' : '密码仅本人可修改。'}</span>
@@ -3479,7 +3479,7 @@ export function MyAccountPage({
         {user.canSwitchAccount && !user.impersonation?.active ? (
           <div className="core-page__account-form-actions">
             <Button variant="secondary" onClick={() => window.dispatchEvent(new Event('rbos:switch-account'))} type="button">
-              <UsersRound aria-hidden="true" size={14} />
+              <Icons.UsersRound aria-hidden="true" size={14} />
               切换账户
             </Button>
           </div>
@@ -3501,7 +3501,7 @@ export function MyAccountPage({
           </label>
           <div className="core-page__account-form-actions">
             <Button
-              leadingIcon={<KeyRound aria-hidden="true" size={14} />}
+              leadingIcon={<Icons.KeyRound aria-hidden="true" size={14} />}
               loading={savingPassword}
               loadingLabel="正在保存"
               type="submit"
@@ -3534,7 +3534,7 @@ export function MyAccountPage({
           <div className="core-page__preference-row">
             <div>
               <strong>信息密度</strong>
-              <span className="ds-value ds-value--muted">控制个人偏好的界面松紧度。</span>
+              <span className="ds-value ds-value--muted">调整界面布局松紧度。</span>
             </div>
             <SegmentedControl
               ariaLabel="信息密度"
@@ -4015,7 +4015,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
       <div className="core-page__initial-password">
         <code>{credential.initialPassword}</code>
         <Button aria-label={`复制 ${String(row.name)} 初始密码`} onClick={() => void copyInitialPassword(row)} type="button">
-          <Copy aria-hidden="true" size={14} />
+          <Icons.Copy aria-hidden="true" size={14} />
           复制
         </Button>
         {credential.copied ? <span className="ds-value ds-value--muted">已复制</span> : null}
@@ -4046,7 +4046,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
           </Button>
         }
         title="用户管理"
-        description="用户负责登录身份，角色统一决定授权。人员离职或暂停使用时，优先停用账号。"
+        description="人员离职或暂停使用时，请优先停用账号。"
       >
         {usersError ? (
           <ErrorState description="用户列表暂时无法加载，请稍后重试。" errorCode={usersError.code} onRetry={() => void reloadAccountUsersAndRoles()} />
@@ -4122,25 +4122,25 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
             placement="bottom-end"
           >
               <button role="menuitem" type="button" onClick={() => runUserMenuAction(() => openViewUser(userActionMenuRow))}>
-                <Eye aria-hidden="true" size={15} />
+                <Icons.Eye aria-hidden="true" size={15} />
                 查看用户
               </button>
               {canManageUserActionRow ? (
                 <>
                   <button role="menuitem" type="button" onClick={() => runUserMenuAction(() => openEditUser(userActionMenuRow))}>
-                    <PencilLine aria-hidden="true" size={15} />
+                    <Icons.PencilLine aria-hidden="true" size={15} />
                     编辑用户
                   </button>
                   <button role="menuitem" type="button" disabled={userSaving || String(userActionMenuRow.id) === runtimeUser?.id} title={String(userActionMenuRow.id) === runtimeUser?.id ? '个人密码请在我的账号修改' : undefined} onClick={() => runUserMenuAction(() => openInitialPasswordReset(userActionMenuRow))}>
-                    <KeyRound aria-hidden="true" size={15} />
+                    <Icons.KeyRound aria-hidden="true" size={15} />
                     设置初始密码
                   </button>
                   <button role="menuitem" type="button" disabled={userSaving || String(userActionMenuRow.id) === runtimeUser?.id} onClick={() => runUserMenuAction(() => toggleUserStatus(userActionMenuRow))}>
-                    {userActionMenuRow.status === '启用' ? <Ban aria-hidden="true" size={15} /> : <CheckCircle2 aria-hidden="true" size={15} />}
+                    {userActionMenuRow.status === '启用' ? <Icons.Ban aria-hidden="true" size={15} /> : <Icons.CheckCircle2 aria-hidden="true" size={15} />}
                     {userActionMenuRow.status === '启用' ? '停用用户' : '启用用户'}
                   </button>
                   <button className="core-page__row-action-menu-danger" role="menuitem" type="button" disabled={userSaving || String(userActionMenuRow.id) === runtimeUser?.id} onClick={() => runUserMenuAction(() => setUserDeleteTarget(userActionMenuRow))}>
-                    <Trash2 aria-hidden="true" size={15} />
+                    <Icons.Trash2 aria-hidden="true" size={15} />
                     删除用户
                   </button>
                 </>
@@ -4154,7 +4154,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
         ]}
         onClose={() => { if (!userSaving) setCreateUserDrawerOpen(false); }}
         open={canManageUsers && createUserDrawerOpen}
-        subtitle="选择角色后，该用户会立即出现在用户列表"
+        subtitle="填写用户信息并分配所属角色。"
         title="新增用户"
         width="md"
       >
@@ -4317,7 +4317,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
           <div className="core-page__template-card core-page__write-field--wide">
             <span className="ds-value ds-value--muted">使用规则</span>
             <strong>仅用于用户下一次登录</strong>
-            <span className="ds-value ds-value--muted">用户用初始密码登录后，需要在自己的账号里改成个人密码；改完后初始密码失效。</span>
+            <span className="ds-value ds-value--muted">用户首次登录须修改密码，原初始密码随即失效。</span>
           </div>
         </div>
       </DetailDrawer>
@@ -4671,7 +4671,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
           <aside className="core-page__role-sidebar" aria-label="角色列表">
             <div className="core-page__role-sidebar-heading">
               <h2>角色管理</h2>
-              <Button aria-label="新增角色" title="新增角色" leadingIcon={<CirclePlus size={18} />} variant="ghost"
+              <Button aria-label="新增角色" title="新增角色" leadingIcon={<Icons.CirclePlus size={18} />} variant="ghost"
                 disabled={!canManageRoles || rolesLoading || roleAccessSaving || roleAccessDirty}
                 onClick={() => setCreateRoleDrawerOpen(true)} />
             </div>
@@ -4700,7 +4700,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
               <div>
                 <h1>{selectedRoleDisplayName || '角色权限'}</h1>
               </div>
-              {selectedRole && <Button aria-label={`打开 ${selectedRoleDisplayName} 操作选单`} leadingIcon={<MoreHorizontal size={18} />}
+              {selectedRole && <Button aria-label={`打开 ${selectedRoleDisplayName} 操作选单`} leadingIcon={<Icons.MoreHorizontal size={18} />}
                 disabled={roleAccessSaving || roleAccessDirty || roleAccessLoading}
                 onClick={(event) => openRoleActionMenu(selectedRole, event)} variant="ghost">角色资料</Button>}
             </header>
@@ -4744,7 +4744,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
             placement="bottom-end"
           >
               <button role="menuitem" type="button" onClick={() => runRoleMenuAction(() => openViewRole(roleActionMenuRow))}>
-                <Eye aria-hidden="true" size={15} />
+                <Icons.Eye aria-hidden="true" size={15} />
                 查看角色
               </button>
               {canManageRoles ? (
@@ -4757,15 +4757,15 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
                     type="button"
                     onClick={() => runRoleMenuAction(() => openRolePermissions(roleActionMenuRow))}
                   >
-                    <ShieldCheck aria-hidden="true" size={15} />
+                    <Icons.ShieldCheck aria-hidden="true" size={15} />
                     {roleActionPermissionLabel}
                   </button>
                   <button disabled={!canManageRoleActionRow} role="menuitem" type="button" onClick={() => runRoleMenuAction(() => openEditRole(roleActionMenuRow))}>
-                    <PencilLine aria-hidden="true" size={15} />
+                    <Icons.PencilLine aria-hidden="true" size={15} />
                     {isRoleActionImmutable ? '编辑角色（内置角色不可编辑）' : canManageRoleActionRow ? '编辑角色' : '编辑角色（超出授权上限）'}
                   </button>
                   <button className="core-page__row-action-menu-danger" disabled={!canManageRoleActionRow} role="menuitem" type="button" onClick={() => runRoleMenuAction(() => setRoleDeleteTarget(roleActionMenuRow))}>
-                    <Trash2 aria-hidden="true" size={15} />
+                    <Icons.Trash2 aria-hidden="true" size={15} />
                     {isRoleActionImmutable ? '删除角色（内置角色不可删除）' : canManageRoleActionRow ? '删除角色' : '删除角色（超出授权上限）'}
                   </button>
                 </>
@@ -5639,7 +5639,7 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
                       title="操作"
                       type="button"
                     >
-                      <MoreHorizontal aria-hidden="true" size={16} />
+                      <Icons.MoreHorizontal aria-hidden="true" size={16} />
                     </button>
                   </div>
                 )
@@ -5697,17 +5697,17 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
             placement="bottom-end"
           >
               <button role="menuitem" type="button" onClick={() => runShopMenuAction(() => openViewShopDrawer(shopActionMenuRow))}>
-                <Eye aria-hidden="true" size={15} />
+                <Icons.Eye aria-hidden="true" size={15} />
                 查看店铺
               </button>
               {canManageShopProfiles ? (
                 <>
                   <button role="menuitem" type="button" onClick={() => runShopMenuAction(() => openEditShopDrawer(shopActionMenuRow))}>
-                    <PencilLine aria-hidden="true" size={15} />
+                    <Icons.PencilLine aria-hidden="true" size={15} />
                     编辑店铺
                   </button>
                   <button disabled role="menuitem" title="暂未开放" type="button">
-                    {shopActionMenuRow.status === '启用' ? <Ban aria-hidden="true" size={15} /> : <CheckCircle2 aria-hidden="true" size={15} />}
+                    {shopActionMenuRow.status === '启用' ? <Icons.Ban aria-hidden="true" size={15} /> : <Icons.CheckCircle2 aria-hidden="true" size={15} />}
                     {shopActionMenuRow.status === '启用' ? '停用店铺（暂未开放）' : '启用店铺（暂未开放）'}
                   </button>
                   <button
@@ -5718,14 +5718,14 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
                     type="button"
                     onClick={() => runShopMenuAction(() => setShopDeleteTarget(shopActionMenuRow))}
                   >
-                    <Trash2 aria-hidden="true" size={15} />
+                    <Icons.Trash2 aria-hidden="true" size={15} />
                     {shopActionMenuDeleteBlocked ? '存在引用，仅可保持归档' : '删除店铺'}
                   </button>
                 </>
               ) : null}
               {!canManageShopProfiles && canManageShopSettlement ? (
                 <button role="menuitem" type="button" onClick={() => runShopMenuAction(() => openSettlementShopDrawer(shopActionMenuRow))}>
-                  <PencilLine aria-hidden="true" size={15} />
+                  <Icons.PencilLine aria-hidden="true" size={15} />
                   设置店铺类型
                 </button>
               ) : null}
@@ -6210,7 +6210,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
           <Button
             disabled={!canManageApiKeys || loading}
             disabledReason={!canManageApiKeys ? '需要“外部 API 接入—管理”权限；系统管理员可直接配置。' : undefined}
-            leadingIcon={isInternalAi ? <BrainCircuit aria-hidden size={16} /> : <Braces aria-hidden size={16} />}
+            leadingIcon={isInternalAi ? <Icons.BrainCircuit aria-hidden size={16} /> : <Icons.Braces aria-hidden size={16} />}
             onClick={openSetup}
             variant="primary"
           >
@@ -6262,11 +6262,11 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
                   if (!apiKey) return <span className="ds-value ds-value--muted">—</span>;
                   return row.status === '启用' ? (
                     <div className="core-page__row-actions">
-                      <Button disabled={!canManageApiKeys} leadingIcon={<PencilLine aria-hidden size={16} />} onClick={() => openScopeEditor(apiKey)} variant="ghost">权限</Button>
+                      <Button disabled={!canManageApiKeys} leadingIcon={<Icons.PencilLine aria-hidden size={16} />} onClick={() => openScopeEditor(apiKey)} variant="ghost">权限</Button>
                       <Button disabled={!canManageApiKeys} onClick={() => setRevokeTarget(apiKey)} variant="ghost">撤销</Button>
                     </div>
                   ) : (
-                    <Button disabled={!canManageApiKeys} leadingIcon={<Trash2 aria-hidden size={16} />} onClick={() => setDeleteTarget(apiKey)} variant="ghost">删除</Button>
+                    <Button disabled={!canManageApiKeys} leadingIcon={<Icons.Trash2 aria-hidden size={16} />} onClick={() => setDeleteTarget(apiKey)} variant="ghost">删除</Button>
                   );
                 }
               }
@@ -6409,12 +6409,12 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
           </div>
           <div className="core-page__modal-footer">
             <Button disabled={creating} onClick={() => setCreateOpen(false)} variant="secondary">取消</Button>
-            {setupStep > 1 ? <Button disabled={creating} leadingIcon={<ChevronLeft aria-hidden size={16} />} onClick={() => setSetupStep((step) => step - 1)} variant="ghost">上一步</Button> : null}
+            {setupStep > 1 ? <Button disabled={creating} leadingIcon={<Icons.ChevronLeft aria-hidden size={16} />} onClick={() => setSetupStep((step) => step - 1)} variant="ghost">上一步</Button> : null}
             {setupStep < 3 ? (
               <Button
                 disabled={(setupStep === 1 && selectedScopes.length === 0) || (setupStep === 2 && keyName.trim().length < 2)}
                 onClick={() => setSetupStep((step) => step + 1)}
-                trailingIcon={<ChevronRight aria-hidden size={16} />}
+                trailingIcon={<Icons.ChevronRight aria-hidden size={16} />}
                 variant="primary"
               >
                 下一步
@@ -6475,14 +6475,14 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
           </div>
           <div className="core-page__modal-footer">
             <Button onClick={() => setAccessSetupOpen(false)} variant="secondary">关闭</Button>
-            <Button leadingIcon={<Copy aria-hidden size={16} />} onClick={() => void copyAccessInstructions()} variant="primary">复制 {accessLabel} 接入说明</Button>
+            <Button leadingIcon={<Icons.Copy aria-hidden size={16} />} onClick={() => void copyAccessInstructions()} variant="primary">复制 {accessLabel} 接入说明</Button>
           </div>
         </div>
       </Modal>
       <Modal
         closeOnBackdrop={false}
         closeOnEscape={false}
-        description="一次性密钥与可分享说明已分开。密钥只进入调用端安全凭证库；说明可单独发送给接入负责人。"
+        description="密钥请存入调用端安全凭证库；接入说明可单独发送给负责人。"
         onOpenChange={(open) => !open && setCreatedKey(null)}
         open={createdKey !== null}
         size="lg"
@@ -6497,7 +6497,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
               <small>在接入端将它保存为 COGENTIA_API_KEY；如果接入端没有独立的安全凭证存储，请不要接入。</small>
             </label>
             <div className="core-page__row-actions">
-              <Button leadingIcon={<Copy aria-hidden size={16} />} onClick={() => void copyCreatedSecret()} variant="primary">复制一次性密钥</Button>
+              <Button leadingIcon={<Icons.Copy aria-hidden size={16} />} onClick={() => void copyCreatedSecret()} variant="primary">复制一次性密钥</Button>
             </div>
             <FeedbackNotice tone="info">下面的说明不含密钥，可发送给已授权的{isInternalAi ? '内部 AI 工具配置负责人' : '调用系统负责人'}。密钥请通过上方独立步骤配置。</FeedbackNotice>
             <label className="core-page__write-field">
@@ -6506,7 +6506,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
             </label>
           </div>
           <div className="core-page__modal-footer">
-            <Button leadingIcon={<Copy aria-hidden size={16} />} onClick={() => void copyCreatedAccessPrompt()} variant="secondary">复制非秘密接入说明</Button>
+            <Button leadingIcon={<Icons.Copy aria-hidden size={16} />} onClick={() => void copyCreatedAccessPrompt()} variant="secondary">复制非秘密接入说明</Button>
             <Button onClick={() => setCreatedKey(null)} variant="primary">我已安全保存密钥</Button>
           </div>
         </div>

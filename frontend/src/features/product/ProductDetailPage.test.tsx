@@ -550,10 +550,10 @@ describe('ProductListPage price display modes', () => {
     expect(within(summary).getByText('分类数')).toBeInTheDocument();
     expect(within(summary).getByText('基础资料待补齐')).toBeInTheDocument();
     expect(within(summary).getByText('1 个产品')).toBeInTheDocument();
-    expect(within(summary).queryByText('产品编码、产品名称、品牌、分类或规格未填写，或填写为“待补充”的产品会计入此处；成本和价格体系分别维护。')).not.toBeInTheDocument();
+    expect(within(summary).queryByText('编码、名称、品牌、分类或规格缺失或为“待补充”的产品；成本与价格体系分别维护。')).not.toBeInTheDocument();
 
     fireEvent.click(within(summary).getByRole('button', { name: '基础资料待补齐' }));
-    expect(await screen.findByText('产品编码、产品名称、品牌、分类或规格未填写，或填写为“待补充”的产品会计入此处；成本和价格体系分别维护。')).toBeInTheDocument();
+    expect(await screen.findByText('编码、名称、品牌、分类或规格缺失或为“待补充”的产品；成本与价格体系分别维护。')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '打开表格搜索' }));
     fireEvent.change(screen.getByRole('textbox', { name: '表格关键词搜索' }), { target: { value: '价格口径' } });

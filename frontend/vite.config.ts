@@ -28,7 +28,7 @@ export default defineConfig((configEnv) => {
               if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/scheduler/')) {
                 return 'react-vendor';
               }
-              if (id.includes('/lucide-react/')) {
+              if (id.includes('/@phosphor-icons/react/')) {
                 return 'icons';
               }
               if (id.includes('/read-excel-file/') || id.includes('/write-excel-file/')) {

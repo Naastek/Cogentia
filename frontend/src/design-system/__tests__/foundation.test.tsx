@@ -220,8 +220,8 @@ describe('design-system foundation', () => {
     expect(screen.getByTestId('status-badge')).toHaveAttribute('data-status', 'locked');
     expect(container.querySelector('.ds-status-badge__dot')).not.toBeInTheDocument();
     expect(container.querySelector('.ds-status-badge__icon')).toBeInTheDocument();
-    expect(cssRule('.ds-status-badge')).toContain('border-radius: var(--radius-pill)');
-    expect(cssRule('.ds-status-badge')).toContain('border: 1px solid transparent');
+    expect(cssRule('.ds-status-badge')).toContain('border-radius: var(--radius-xs)');
+    expect(cssRule('.ds-status-badge')).toContain('border: 0');
     expect(cssRule('.ds-status-badge')).toContain('var(--motion-duration-base)');
     expect(cssRule('button.ds-status-badge:hover:not(:disabled)')).toContain('var(--status-badge-fg) 8%');
     expect(cssRule('button.ds-status-badge:focus-visible:not(:disabled)')).toContain('box-shadow: var(--shadow-focus)');
@@ -1054,7 +1054,9 @@ describe('design-system foundation', () => {
       });
 
       Object.values(color.status).forEach((status) => {
-        expect(contrastRatio(status.text, status.bg)).toBeGreaterThanOrEqual(4.5);
+        [status.bg, ...readableSurfaces, color.interaction.rowSelectedBg].forEach((background) => {
+          expect(contrastRatio(status.text, background)).toBeGreaterThanOrEqual(4.5);
+        });
       });
     });
   });

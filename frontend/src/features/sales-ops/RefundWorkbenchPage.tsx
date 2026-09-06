@@ -269,7 +269,7 @@ export function RefundWorkbenchPage({ route, futureWriteApis = false }: { route?
       return true;
     } catch (failure) {
       operation.dismiss();
-      notifyApiError(failure, '历史月份退款调整审批失败。', { dedupeKey: `sales-refund-approve-${adjustmentId}` });
+      notifyApiError(failure, '历史月份退款调整审批失败，请重试。', { dedupeKey: `sales-refund-approve-${adjustmentId}` });
       return false;
     } finally {
       setSaving(false);

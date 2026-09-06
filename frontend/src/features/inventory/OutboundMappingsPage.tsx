@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ArrowLeft, Pencil, RefreshCw } from 'lucide-react';
+import { Icons } from '@ds';
 import {
   AppShell,
   Button,
@@ -182,7 +182,7 @@ export function OutboundMappingsPage({ route }: { route?: RouteDefinition }) {
         <Button
           disabled={!canEdit}
           disabledReason={!canEdit ? '当前账号只能查看货品匹配，不能保存修改。' : undefined}
-          leadingIcon={<Pencil aria-hidden size={15} />}
+          leadingIcon={<Icons.Pencil aria-hidden size={15} />}
           onClick={() => {
             setEditing(row);
             setSelectedGoodsId(row.salesUnitId);
@@ -249,10 +249,10 @@ export function OutboundMappingsPage({ route }: { route?: RouteDefinition }) {
   return shell(
     <div className="outbound-page">
       <PageHeader
-        description="查看已导入货品编号当前匹配到哪个货品，并维护后续导入使用的匹配规则。"
+        description="查看货品编号的匹配关系，并维护后续导入的匹配规则。"
         secondaryActions={[
-          { key: 'back', label: '返回销售数据', icon: <ArrowLeft aria-hidden size={16} />, onClick: () => navigate(parentSalesVolumeHref()) },
-          { key: 'refresh', label: '刷新', icon: <RefreshCw aria-hidden size={16} />, onClick: () => setReloadToken((value) => value + 1) }
+          { key: 'back', label: '返回销售数据', icon: <Icons.ArrowLeft aria-hidden size={16} />, onClick: () => navigate(parentSalesVolumeHref()) },
+          { key: 'refresh', label: '刷新', icon: <Icons.RefreshCw aria-hidden size={16} />, onClick: () => setReloadToken((value) => value + 1) }
         ]}
         title={route?.title ?? '货品匹配管理'}
       />
@@ -271,7 +271,7 @@ export function OutboundMappingsPage({ route }: { route?: RouteDefinition }) {
       <section className="outbound-page__panel">
         <SectionHeader
           action={!canEdit ? <StatusBadge label="只读" status="locked" size="sm" /> : null}
-          meta="按导入货品编号查看货品中心绑定、销量记录和最近一次导入；选择一行可打开修改操作。"
+          meta="按货品编号查看货品绑定、销量记录与最近导入；点击行可修改匹配。"
           title="已导入货品的匹配关系"
         />
         <div className="outbound-mappings__filters" aria-label="匹配筛选">

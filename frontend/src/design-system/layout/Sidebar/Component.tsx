@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Boxes, ChevronRight, Laptop, LockKeyhole, LogOut, Moon, SidebarClose, SidebarOpen, Star, Sun, X } from 'lucide-react';
+import { ArrowLeftRight, Boxes, ChevronRight, Laptop, LockKeyhole, LogOut, Moon, SidebarClose, SidebarOpen, Star, Sun, X } from '../../icons';
 import {
   type CSSProperties,
   type FocusEvent,
@@ -61,7 +61,7 @@ const centerIcons = {
 } as const;
 
 const deferredCenterIds = new Set<string>();
-const fallbackNavIconProps = { size: 24, strokeWidth: 1.8 } as const;
+const fallbackNavIconProps = { size: 24 } as const;
 const resizeStep = 12;
 const scrollIndicatorDuration = 300;
 const themeLabels: Record<UiThemePreference, string> = {
@@ -72,12 +72,12 @@ const themeLabels: Record<UiThemePreference, string> = {
 
 function ThemeIcon({ theme }: { theme: UiThemePreference }) {
   if (theme === 'light') {
-    return <Sun aria-hidden strokeWidth={1.75} />;
+    return <Sun aria-hidden />;
   }
   if (theme === 'dark') {
-    return <Moon aria-hidden strokeWidth={1.75} />;
+    return <Moon aria-hidden />;
   }
-  return <Laptop aria-hidden strokeWidth={1.75} />;
+  return <Laptop aria-hidden />;
 }
 
 function clampWidth(width: number, minWidth: number, maxWidth: number) {
@@ -772,7 +772,7 @@ export function Sidebar({
             {!collapsed ? <strong>Cogentia</strong> : null}
           </div>
           <button aria-label={variant === 'mobile' ? '关闭主导航' : collapsed ? '展开侧边栏' : '折叠侧边栏'} className="ds-sidebar__collapse" onClick={onToggleCollapsed} type="button">
-            {variant === 'mobile' ? <X aria-hidden strokeWidth={1.75} /> : collapsed ? <SidebarOpen aria-hidden strokeWidth={1.5} /> : <SidebarClose aria-hidden strokeWidth={1.5} />}
+            {variant === 'mobile' ? <X aria-hidden /> : collapsed ? <SidebarOpen aria-hidden /> : <SidebarClose aria-hidden />}
           </button>
         </div>
         <nav aria-label="主导航" className={navScrolling ? 'ds-nav ds-scrollarea ds-nav--scrolling' : 'ds-nav ds-scrollarea'} onScroll={handleNavScroll}>
@@ -814,12 +814,12 @@ export function Sidebar({
             </button>
             {onSwitchAccount ? (
               <button aria-label="快速切换账户" className="ds-sidebar__account-button" onClick={onSwitchAccount} title="切换账户" type="button">
-                <ArrowLeftRight aria-hidden strokeWidth={1.75} />
+                <ArrowLeftRight aria-hidden />
               </button>
             ) : null}
             {onLogout ? (
               <button aria-label="退出登录" className="ds-sidebar__account-button ds-sidebar__account-button--logout" onClick={onLogout} title="退出登录" type="button">
-                <LogOut aria-hidden strokeWidth={1.75} />
+                <LogOut aria-hidden />
               </button>
             ) : null}
           </div>

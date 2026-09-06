@@ -1,4 +1,4 @@
-import { Inbox } from 'lucide-react';
+import { Inbox } from '../../icons';
 import { Button } from '../../primitives';
 import type { EmptyStateProps } from './types';
 

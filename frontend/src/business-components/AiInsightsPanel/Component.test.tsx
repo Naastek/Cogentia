@@ -70,7 +70,7 @@ describe('AiInsightsPanel', () => {
     render(<AiInsightsPanel filters={{ dateFrom: '2026-08-01', dateTo: '2026-08-12' }} surface="sales" />);
 
     fireEvent.click(screen.getByRole('button', { name: '打开AI 销售洞察' }));
-    expect(await screen.findByText(/请联系管理员完成 AI 助手配置/)).toBeInTheDocument();
+    expect(await screen.findByText(/请联系管理员配置并启用 AI 助手/)).toBeInTheDocument();
     expect(analysisMock).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: '重新生成 AI 数据洞察' })).toBeDisabled();
   });

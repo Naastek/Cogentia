@@ -746,7 +746,7 @@ describe('OutboundImportPage', () => {
 
     render(<OutboundImportPage />);
 
-    await expectFloatingNotification('这次历史导入缺少原始文件，请重新上传文件。');
+    await expectFloatingNotification('该历史批次缺少原始文件，请重新上传。');
     expect(screen.queryByRole('dialog', { name: '出库导入确认' })).not.toBeInTheDocument();
     expect(href).toBe('');
     window.removeEventListener('rbos:navigate', listener);
@@ -933,7 +933,7 @@ describe('OutboundImportPage', () => {
     expect(screen.queryByText(/检查后会显示可导入和缺失行数/)).not.toBeInTheDocument();
     expect(screen.getAllByText(/实付金额/).length).toBeGreaterThan(0);
     expect(screen.getByRole('combobox', { name: '合并地域' })).toHaveValue('收货地区');
-    expect(screen.getByText('一个字段包含省市区时使用，由服务器拆分和标准化')).toBeInTheDocument();
+    expect(screen.getByText('包含省市区的合并地址列，系统将自动解析并标准化')).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: '收货省份' })).toHaveValue('');
     expect(screen.getByRole('combobox', { name: '收货城市' })).toHaveValue('');
     expect(screen.getByRole('combobox', { name: '收货区县' })).toHaveValue('');
@@ -1140,7 +1140,7 @@ describe('OutboundImportPage', () => {
     const overwriteDialog = await screen.findByRole('dialog', { name: '确认使用覆盖数据' });
     fireEvent.click(within(overwriteDialog).getByRole('button', { name: '继续使用覆盖模式' }));
 
-    await expectFloatingNotification('已选择覆盖数据；检查通过后还需要在确认窗口再次确认。');
+    await expectFloatingNotification('已选择覆盖导入；检查通过后需进行二次确认。');
     expect(screen.queryByText('最近导入')).not.toBeInTheDocument();
     await screen.findByRole('dialog', { name: '出库导入确认' });
     expect(calls.filter((call) => call.url.includes('/outbound-import/preview-file'))).toHaveLength(previewCallsBeforeChangingWriteMode + 1);

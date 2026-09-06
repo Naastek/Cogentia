@@ -1,4 +1,4 @@
-import { LoaderCircle } from 'lucide-react';
+import { LoaderCircle } from '../../icons';
 import type { MouseEvent } from 'react';
 import type { ButtonProps } from './types';
 

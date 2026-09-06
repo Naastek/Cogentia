@@ -1,4 +1,4 @@
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown } from '../../icons';
 import { useId, useState } from 'react';
 import { Button } from '../../primitives';
 import type { DisclosureProps } from './types';
