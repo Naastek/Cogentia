@@ -13,6 +13,7 @@ import { persistOutboundBatchAffectedOrders, uniqueOutboundBatchAffectedOrders, 
 import { preserveOutboundReconciliationDuring } from './outboundReconciliationProtection.js';
 import { persistOutboundLineRegionProjection } from './outboundLineRegionProjection.js';
 import { appendOutboundSourceFileAttempt, assertOutboundSourceFileWarehouse, completeOutboundSourceFileAttempt, restartOutboundSourceFileAttempt, type OutboundSourceFileOperator } from './outboundSourceFiles.js';
+import { buildOutboundImportTaskEvidence, getEquivalentCompletedOutboundImportBatchId, getOutboundImportTaskMetadata, listOutboundImportTasks, type OutboundImportTaskMetadata, type OutboundImportTaskView } from './outboundImportTasks.js';
 import { correctedSalesRegion, isSalesRegionMatch, isTerminalSalesRegion, listSalesRegionOptions, listSalesRegionProvinces, matchSalesRegion, SALES_REGION_DATASET_VERSION, type SalesRegionMatch } from './salesRegions.js';
 type WarehouseResolution = {
     warehouseId: string;
@@ -192,6 +193,7 @@ export type OutboundImportBatchPublic = {
     postedAt?: string;
     postedBy?: string;
     outboundDates?: string[];
+    recoveryTask?: Pick<OutboundImportTaskMetadata, 'taskState' | 'reason' | 'relatedBatchId'>;
     affectedOrders?: Array<{
         platform: string;
         shopId: string;
@@ -2081,7 +2083,11 @@ export async function previewOutboundImport(db: StagingDatabase, input: Record<s
         summary: preview,
         rowStorage: 'table',
         identityMode: writeMode === 'incremental' ? 'incremental' : 'replacement',
-        mappingSnapshot
+        mappingSnapshot,
+        taskEvidence: buildOutboundImportTaskEvidence(
+            sanitizedSourceRows(sourceRows),
+            matchedRows.map(matchedRowWithoutSourceValues)
+        )
     };
     await withTransaction(db, async () => {
         if (existingBatchId) {
@@ -2335,7 +2341,29 @@ export async function resumeOutboundImportPreviews(db: StagingDatabase) {
 }
 export async function getOutboundImportBatch(db: StagingDatabase, id: string): Promise<OutboundImportBatchPublic | undefined> {
     const stored = await loadOutboundImportBatch(db, id);
-    return stored ? publicBatchFromStored(stored) : undefined;
+    if (!stored) return undefined;
+    const batch = publicBatchFromStored(stored);
+    const task = await getOutboundImportTaskMetadata(db, id);
+    if (!task) return batch;
+    const recoveryTask = {
+        taskState: task.taskState,
+        reason: task.reason,
+        relatedBatchId: task.relatedBatchId
+    };
+    return task.taskState === 'completed_elsewhere'
+        ? { ...batch, confirmable: false, recheckable: false, recoveryTask }
+        : { ...batch, recoveryTask };
+}
+
+async function rejectCompletedElsewhere(db: StagingDatabase, id: string) {
+    const relatedBatchId = await getEquivalentCompletedOutboundImportBatchId(db, id);
+    if (!relatedBatchId) return;
+    fail(
+        409,
+        'OUTBOUND_IMPORT_COMPLETED_ELSEWHERE',
+        '相同原件及导入设置已经由另一个批次完成，请查看完成记录，不要重复确认。',
+        { relatedBatchId }
+    );
 }
 
 export async function queueOutboundImportRecheck(db: StagingDatabase, id: string, operator: string, sourceAttemptId?: string): Promise<OutboundImportBatchPublic | undefined> {
@@ -2344,6 +2372,7 @@ export async function queueOutboundImportRecheck(db: StagingDatabase, id: string
         const stored = await loadOutboundImportBatch(db, id, true);
         if (!stored) return undefined;
         if (stored.status !== 'previewed') fail(409, 'OUTBOUND_IMPORT_ALREADY_CONFIRMED', '已确认的导入不能重新检查。');
+        await rejectCompletedElsewhere(db, id);
         const storedData = plainRecord(jsonValue(stored.data_json)) ?? {};
         const sourceRows = await sourceRowsForStoredBatch(db, id, storedData);
         if (!sourceRows) fail(409, 'OUTBOUND_IMPORT_SOURCE_FILE_REQUIRED', '这次历史导入缺少原始文件行，请重新上传文件。');
@@ -2414,36 +2443,8 @@ export function sanitizeOutboundImportBatch(batch: OutboundImportBatchPublic, ca
         })
     };
 }
-export async function listPendingOutboundImports(db: StagingDatabase, page = 1) {
-    const pageSize = 20;
-    const safePage = Number.isSafeInteger(page) && page > 0 ? Math.min(page, 100_000) : 1;
-    // Filter before pagination: recent confirmed uploads must never hide an older
-    // unfinished batch. Project metadata only; source rows and amounts stay private.
-    const result = await db.query(`WITH pending AS (
-        SELECT batch.id, batch.status, batch.source_filename, batch.warehouse_id,
-            warehouse.name AS warehouse_name, batch.period_start, batch.period_end,
-            batch.row_count, batch.created_at
-        FROM warehouse_outbound_import_batches AS batch
-        LEFT JOIN warehouses AS warehouse ON warehouse.id = batch.warehouse_id
-        WHERE batch.status IN ('previewed', 'processing', 'confirming', 'reconciling')
-    ), totals AS (SELECT COUNT(*)::integer AS total FROM pending)
-    SELECT totals.total, selected.* FROM totals LEFT JOIN LATERAL (
-        SELECT * FROM pending ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2
-    ) AS selected ON true`, [pageSize, (safePage - 1) * pageSize]);
-    return {
-        batches: result.rows.filter((row) => row.id != null).map((row) => ({
-            batchId: String(row.id),
-            status: String(row.status),
-            sourceFilename: String(row.source_filename),
-            warehouseId: String(row.warehouse_id),
-            warehouseName: text(row.warehouse_name),
-            periodStart: row.period_start == null ? null : String(row.period_start),
-            periodEnd: row.period_end == null ? null : String(row.period_end),
-            rowCount: Math.max(Math.trunc(numberValue(row.row_count) ?? 0), 0),
-            createdAt: String(row.created_at)
-        })),
-        total: numberValue(result.rows[0]?.total) ?? 0
-    };
+export async function listPendingOutboundImports(db: StagingDatabase, page = 1, view: OutboundImportTaskView = 'actionable') {
+    return listOutboundImportTasks(db, { page, view });
 }
 export async function listOutboundImportTaskHistory(db: StagingDatabase, limit = 100): Promise<OutboundImportTaskHistoryItem[]> {
     const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 200);
@@ -2511,6 +2512,7 @@ export async function recheckOutboundImport(db: StagingDatabase, id: string, ope
     if (stored.status !== 'previewed') {
         fail(409, 'OUTBOUND_IMPORT_ALREADY_CONFIRMED', '已确认的导入不能重新检查。');
     }
+    await rejectCompletedElsewhere(db, id);
     const storedData = plainRecord(jsonValue(stored.data_json)) ?? {};
     const sourceRows = await sourceRowsForStoredBatch(db, id, storedData);
     if (!sourceRows) {
@@ -2553,7 +2555,11 @@ export async function recheckOutboundImport(db: StagingDatabase, id: string, ope
         summary,
         rowStorage: 'table',
         identityMode: summary.writeMode === 'incremental' ? 'incremental' : 'replacement',
-        mappingSnapshot
+        mappingSnapshot,
+        taskEvidence: buildOutboundImportTaskEvidence(
+            sanitizedSourceRows(sourceRows),
+            matchedRows.map(matchedRowWithoutSourceValues)
+        )
     };
     const validationJson = json(validation);
     const dataJson = json(data);
@@ -2631,6 +2637,7 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
     if (stored.status !== 'previewed' && !(backgroundConfirmation && stored.status === 'confirming')) {
         fail(409, 'OUTBOUND_IMPORT_BATCH_NOT_CONFIRMABLE', '这次导入不是可确认状态。');
     }
+    if (stored.status === 'previewed') await rejectCompletedElsewhere(db, id);
     if (isOverwriteWriteMode(storedPreview.writeMode) && storedPreview.overwriteConfirmationRequired === true && input.confirmScopeOverwrite !== true && input.confirmMonthlyOverwrite !== true) {
         fail(422, 'OUTBOUND_IMPORT_REPLACE_CONFIRMATION_REQUIRED', '覆盖数据需要再次确认后才能写入。');
     }
@@ -2686,6 +2693,7 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
         if (lockedBatch.status !== 'previewed' && !(backgroundConfirmation && lockedBatch.status === 'confirming')) {
             fail(409, 'OUTBOUND_IMPORT_BATCH_NOT_CONFIRMABLE', '这次导入不是可确认状态。');
         }
+        if (lockedBatch.status === 'previewed') await rejectCompletedElsewhere(db, id);
         const lockedData = jsonValue<Record<string, unknown>>(lockedBatch.data_json);
         const lockedSourceRows = await sourceRowsForStoredBatch(db, id, lockedData);
         if (!lockedSourceRows) {
@@ -2706,6 +2714,10 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
             fail(422, 'OUTBOUND_IMPORT_REPLACE_CONFIRMATION_REQUIRED', '覆盖数据需要再次确认后才能写入。');
         }
         await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`warehouse-outbound:${stored.warehouse_id}`]);
+        // A different but equivalent preview may have completed while this batch
+        // waited for the warehouse lock. Recheck after acquiring the shared write
+        // lock so only the first equivalent confirmation can write business rows.
+        await rejectCompletedElsewhere(db, id);
         let current = await validateAndMatchRows(db, sourceDataRows, stored.warehouse_id, text(previewSummary.settlementMonth), stored.template_type as OutboundTemplateType, mappingSnapshot, previewSummary.importScope);
         if (current.validation.unmatchedSkuMappings.length > 0) {
             const staleUnmatchedCodes = current.validation.unmatchedSkuCodes.filter((code) => !confirmedGoodsCodes.has(code.toLocaleUpperCase()));
@@ -2843,6 +2855,10 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
             rowStorage: 'table',
             identityMode: previewSummary.writeMode === 'incremental' ? 'incremental' : 'replacement',
             mappingSnapshot,
+            taskEvidence: buildOutboundImportTaskEvidence(
+                sanitizedSourceRows(lockedSourceRows),
+                rows.map(matchedRowWithoutSourceValues)
+            ),
             ...(queuedConfirmation ? { queuedConfirmation } : {})
         };
         await db.database
@@ -2911,6 +2927,7 @@ export async function queueOutboundImportConfirmation(db: StagingDatabase, input
         if (stored.status === 'confirmed') return publicBatchFromStored(stored);
         if (stored.status === 'confirming' || stored.status === 'reconciling') return publicBatchFromStored(stored);
         if (stored.status !== 'previewed') fail(409, 'OUTBOUND_IMPORT_BATCH_NOT_CONFIRMABLE', '这次导入不是可确认状态。');
+        await rejectCompletedElsewhere(db, id);
         const storedData = plainRecord(jsonValue(stored.data_json)) ?? {};
         const preview = outboundImportBatchSummary(storedData);
         if (isOverwriteWriteMode(preview.writeMode) && preview.overwriteConfirmationRequired === true

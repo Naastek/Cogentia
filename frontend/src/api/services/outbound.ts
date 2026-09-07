@@ -93,6 +93,7 @@ export interface OutboundImportPreview extends Record<string, unknown> {
   confirmable: boolean;
   recheckable: boolean;
   sourceFileRequired: boolean;
+  recoveryTask?: Pick<PendingOutboundImportBatch, 'taskState' | 'reason' | 'relatedBatchId'>;
   processing?: {
     stage: 'queued' | 'matching' | 'confirming' | 'reconciling' | 'failed';
     processedRows: number;
@@ -645,15 +646,31 @@ export interface PendingOutboundImportBatch {
   periodEnd: string | null;
   rowCount: number;
   createdAt: string;
+  taskState: 'ready' | 'needs_attention' | 'running' | 'completed_elsewhere' | 'historical_review';
+  reason: string;
+  relatedBatchId?: string | null;
+}
+
+export type OutboundImportTaskView = 'actionable' | 'history';
+
+export interface OutboundImportTaskCounts {
+  actionable: number;
+  history: number;
+  running: number;
+  ready: number;
+  needsAttention: number;
+  completedElsewhere: number;
+  historicalReview: number;
 }
 
 export interface PendingOutboundImportBatches {
   batches: PendingOutboundImportBatch[];
   total: number;
+  counts: OutboundImportTaskCounts;
 }
 
-export function listPendingOutboundImportBatches(page = 1): Promise<ApiResponse<PendingOutboundImportBatches>> {
-  return apiGet(`/outbound-import/pending?page=${Math.max(1, Math.trunc(page) || 1)}`);
+export function listPendingOutboundImportBatches(page = 1, view: OutboundImportTaskView = 'actionable'): Promise<ApiResponse<PendingOutboundImportBatches>> {
+  return apiGet(`/outbound-import/pending?page=${Math.max(1, Math.trunc(page) || 1)}&view=${view}`);
 }
 
 export function recheckOutboundImport(batchId: string): Promise<ApiResponse<OutboundImportPreview>> {

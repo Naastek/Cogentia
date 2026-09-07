@@ -6,6 +6,7 @@ import { configureApiClient } from '../../../api/client';
 import { tablePreferenceAdapter } from '../../../app/tablePreferenceAdapter';
 import { setRuntimeUser, type RuntimeUser } from '../../../lib/permission';
 import { getNotifications, resetNotificationsForTests } from '../../overlays';
+import { DetailDrawer } from '../DetailDrawer';
 import { DataTable } from './Component';
 import { registerScrollbarRail } from '../../scrollbars/scrollbarTarget';
 import { normalizeColumnOrder, normalizeHiddenColumnKeys, type Column, type DataTableFilterDef, type DataTableFilterValue } from './types';
@@ -1731,4 +1732,60 @@ describe('DataTable account-backed preferences', () => {
       vi.useRealTimers();
     }
   });
+});
+
+describe('DataTable overlay-contained layers', () => {
+  function renderInDetailDrawer(children: ReactElement) {
+    return render(<DetailDrawer onClose={() => undefined} open title="导入任务详情">{children}</DetailDrawer>);
+  }
+
+  it('closes row actions after their table scrolls or the viewport resizes', () => {
+    const actionRows = [{ id: 'WH-01', name: '华东仓', action: '' }];
+    const actionColumns: Array<Column<(typeof actionRows)[number]>> = [
+      { key: 'name', title: '仓库' },
+      { key: 'action', title: '操作', render: () => <button type="button">编辑</button> }
+    ];
+    const { container } = render(<DataTable columns={actionColumns} onRowClick={() => undefined} rowKey="id" rows={actionRows} />);
+    const row = screen.getByText('华东仓').closest('tr') as HTMLTableRowElement;
+
+    fireEvent.click(row);
+    const menu = screen.getByRole('toolbar', { name: '行操作选单' });
+    const action = within(menu).getByRole('button', { name: '编辑' });
+    action.focus();
+    fireEvent.scroll(menu);
+    expect(menu).toBeInTheDocument();
+
+    fireEvent.scroll(container.querySelector('.ds-table-wrap') as HTMLElement);
+    expect(screen.queryByRole('toolbar', { name: '行操作选单' })).not.toBeInTheDocument();
+    expect(row).toHaveFocus();
+
+    fireEvent.click(row);
+    const reopenedAction = within(screen.getByRole('toolbar', { name: '行操作选单' })).getByRole('button', { name: '编辑' });
+    reopenedAction.focus();
+    fireEvent.resize(window);
+    expect(screen.queryByRole('toolbar', { name: '行操作选单' })).not.toBeInTheDocument();
+    expect(row).toHaveFocus();
+  });
+
+  it('keeps built-in row actions inside their DetailDrawer surface', () => {
+    const actionRows = [{ id: 'WH-01', name: '华东仓', action: '' }];
+    const actionColumns: Array<Column<(typeof actionRows)[number]>> = [
+      { key: 'name', title: '仓库' },
+      { key: 'action', title: '操作', render: () => <button type="button">编辑</button> }
+    ];
+    const { unmount } = renderInDetailDrawer(<DataTable columns={actionColumns} onRowClick={() => undefined} rowKey="id" rows={actionRows} />);
+
+    try {
+      const drawerSurface = screen.getByRole('dialog', { name: '导入任务详情' });
+      vi.spyOn(drawerSurface, 'getBoundingClientRect').mockReturnValue({ left: 40, top: 60 } as DOMRect);
+      fireEvent.click(screen.getByText('华东仓').closest('tr') as HTMLTableRowElement, { clientX: 200, clientY: 100 });
+
+      const menu = screen.getByRole('toolbar', { name: '行操作选单' });
+      expect(menu.parentElement).toBe(drawerSurface);
+      expect(menu).toHaveStyle({ left: '160px', position: 'absolute', top: '48px' });
+    } finally {
+      unmount();
+    }
+  });
+
 });

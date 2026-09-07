@@ -76,6 +76,19 @@ describe('integration API key access instructions', () => {
 });
 
 describe('integration MCP access instructions', () => {
+  it('routes hosted clients by actual capabilities and supports Bearer-only version acknowledgement', () => {
+    const prompt = buildIntegrationMcpAccessInstructions({ endpoint: 'https://example.test/api/external/v1/mcp' });
+    expect(prompt).toContain('若已有 Cogentia 工具');
+    expect(prompt).toContain('不要假设存在 aily-mcp');
+    expect(prompt).toContain('禁止编造错误码或安装结果');
+    expect(prompt).toContain('不要虚构“Secrets 页面”');
+    expect(prompt).toContain('专用 Bearer Token 设置');
+    expect(prompt).toContain('以工具参数 contractVersion 回传 data.contractVersion');
+    expect(prompt).toContain('无需动态修改 HTTP 请求头');
+    expect(prompt).toContain('两者同时提供时必须一致');
+    expect(prompt).toContain('不要启用 auth: oauth');
+    expect(prompt).toContain('不能默认使用 SSE');
+  });
   const endpoint = 'https://api.example.test/cogentia/api/external/v1/mcp';
 
   it('preserves the configured API base path when forming the MCP endpoint', () => {

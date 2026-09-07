@@ -407,6 +407,90 @@ describe('DatePicker', () => {
 
     expect(screen.getByText('2026年')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Week 1，2025-12-29 至 2026-01-04' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Week 1，2025-12-29 至 2026-01-04' })).not.toHaveAttribute('aria-current');
+  });
+
+  it('anchors period navigation to today without staging the current period as selected', () => {
+    const onPrecisionChange = vi.fn();
+    const onValueChange = vi.fn();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2021, 0, 1, 12));
+
+    try {
+      render(
+        <DatePicker
+          ariaLabel="统计日期"
+          disabledDate={(value) => value === '2021-01-01'}
+          mode="range"
+          onPrecisionChange={onPrecisionChange}
+          onValueChange={onValueChange}
+          periodNavigationAnchor="today"
+          precision="week"
+          precisionOptions={['week', 'month', 'quarter']}
+          precisionSelection
+          value={{ from: '2020-06-01', to: '2020-06-30' }}
+        />
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: /统计日期/ }));
+
+      expect(screen.getByText('2020年', { exact: true })).toBeInTheDocument();
+      const currentWeek = screen.getByRole('button', { name: 'Week 53，2020-12-28 至 2021-01-03' });
+      expect(currentWeek).toHaveAttribute('aria-current', 'date');
+      expect(currentWeek).toHaveAttribute('aria-pressed', 'false');
+      expect(currentWeek).toBeDisabled();
+      expect(onPrecisionChange).not.toHaveBeenCalled();
+      expect(onValueChange).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('tab', { name: '月度' }));
+      expect(screen.getByText('2021年', { exact: true })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '2021年1月，2021-01-01 至 2021-01-31' })).toHaveAttribute('aria-current', 'date');
+      expect(screen.getByRole('button', { name: '2021年1月，2021-01-01 至 2021-01-31' })).toHaveAttribute('aria-pressed', 'false');
+
+      fireEvent.keyDown(screen.getByRole('tablist', { name: '周期类型' }), { key: 'ArrowRight' });
+      expect(screen.getByRole('tab', { name: '季度' })).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByRole('button', { name: '2021年 Q1，2021-01-01 至 2021-03-31' })).toHaveAttribute('aria-current', 'date');
+      expect(onPrecisionChange).not.toHaveBeenCalled();
+      expect(onValueChange).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('scrolls to today instead of a same-year historical selection when period navigation is anchored', () => {
+    const originalScrollIntoView = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView });
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 8, 7, 12));
+
+    try {
+      render(
+        <DatePicker
+          ariaLabel="统计日期"
+          mode="range"
+          onValueChange={() => undefined}
+          periodNavigationAnchor="today"
+          precision="week"
+          precisionSelection
+          value={{ from: '2026-05-18', to: '2026-05-24' }}
+        />
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: /统计日期/ }));
+
+      const currentWeek = screen.getByRole('button', { name: 'Week 37，2026-09-07 至 2026-09-13' });
+      expect(currentWeek).toHaveAttribute('aria-current', 'date');
+      expect(scrollIntoView).toHaveBeenLastCalledWith({ block: 'center' });
+      expect(scrollIntoView.mock.instances[scrollIntoView.mock.instances.length - 1]).toBe(currentWeek);
+    } finally {
+      if (originalScrollIntoView) {
+        Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScrollIntoView);
+      } else {
+        delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+      }
+      vi.useRealTimers();
+    }
   });
 
   it('opens exact range dates directly and applies only after both endpoints are selected', () => {

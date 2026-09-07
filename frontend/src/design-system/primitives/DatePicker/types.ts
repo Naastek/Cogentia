@@ -46,6 +46,11 @@ export interface DatePickerRangeProps extends DatePickerBaseProps {
   min?: string;
   mode: 'range';
   onValueChange?: (value: DateRangeValue) => void;
+  /**
+   * Chooses the initial period-list context without changing the controlled
+   * range. `today` also marks today's complete period with `aria-current`.
+   */
+  periodNavigationAnchor?: 'today';
   precision?: DateRangePrecision;
   precisionOptions?: DateRangePrecision[];
   precisionSelection?: boolean;

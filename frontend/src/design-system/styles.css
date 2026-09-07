@@ -2062,6 +2062,12 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   color: var(--color-option-current-fg);
 }
 
+.ds-datepicker__precision-option--current:not(.ds-datepicker__precision-option--selected) {
+  border-color: var(--color-brand-primary-border);
+  box-shadow: inset 0 0 0 1px var(--color-brand-primary-border);
+  color: var(--color-option-current-fg);
+}
+
 .ds-datepicker__precision-option span {
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);

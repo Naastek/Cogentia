@@ -6,7 +6,7 @@ import { notification, TablePreferenceProvider, type TablePreferenceAdapter } fr
 import type { ChartTheme, EChartProps } from '../../design-system/components/EChart/types';
 import { setRuntimePermissions, setRuntimeUser } from '../../lib/permission';
 import { OutboundDashboardPage } from './OutboundDashboardPage';
-import { SHOP_SERIES_COLOR_COUNT, assignShopSeriesColorIndices, initialMonthZoomStart, shouldShowShopPointLabels, trendValueLabelLayout } from './salesTrendPresentation';
+import { SHOP_SERIES_COLOR_COUNT, assignShopSeriesColorIndices, initialMonthZoomStart, shouldShowShopPointLabels, trendValueLabelLayout, weekendDayLabel } from './salesTrendPresentation';
 
 type FetchCall = { body?: string; method: string; url: string };
 const originalFetch = globalThis.fetch;
@@ -239,6 +239,17 @@ describe('OutboundDashboardPage', () => {
     expect(Object.values(initial).every((index) => index >= 0 && index < SHOP_SERIES_COLOR_COUNT)).toBe(true);
   });
 
+  it('classifies weekends by the calendar date without timezone shifts or invalid date normalization', () => {
+    expect(weekendDayLabel('2026-07-03')).toBe('');
+    expect(weekendDayLabel('2026-07-04')).toBe('周六');
+    expect(weekendDayLabel('2026-07-05')).toBe('周日');
+    expect(weekendDayLabel('2026-07-06')).toBe('');
+    expect(weekendDayLabel('2023-12-31')).toBe('周日');
+    expect(weekendDayLabel('2024-01-01')).toBe('');
+    expect(weekendDayLabel('2026-02-30')).toBe('');
+    expect(weekendDayLabel('total')).toBe('');
+  });
+
   it('keeps dense shop comparisons readable by leaving per-shop values to the complete tooltip', () => {
     expect(shouldShowShopPointLabels(2, 18)).toBe(true);
     expect(shouldShowShopPointLabels(3, 18)).toBe(false);
@@ -436,7 +447,8 @@ describe('OutboundDashboardPage', () => {
     expect(within(summary).getAllByLabelText('金额加载中')).toHaveLength(2);
   });
 
-  it('renders quantity analysis before a slower amount calculation finishes', async () => {
+  it('renders explicitly selected quantity analysis before a slower amount calculation finishes', async () => {
+    window.history.replaceState({}, '', '/sales/volume?trendMetric=quantity');
     installOutboundDashboardFetch();
     setRuntimePermissions(['sales.view']);
     const installedFetch = globalThis.fetch;
@@ -450,6 +462,109 @@ describe('OutboundDashboardPage', () => {
     expect(await screen.findByRole('img', { name: /全部货品的销量时间趋势图/ })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '货品销量排行' })).toBeInTheDocument();
     expect(screen.getByText('销售金额计算中…')).toBeInTheDocument();
+  });
+
+  it('keeps amount analysis selected during initial loading and a reporting range refresh', async () => {
+    installOutboundDashboardFetch();
+    setRuntimePermissions(['sales.view']);
+    const installedFetch = globalThis.fetch;
+    let releaseAmounts!: () => void;
+    let amountGate = new Promise<void>((resolve) => { releaseAmounts = resolve; });
+    globalThis.fetch = (async (input, init) => {
+      if (String(input).includes('/sales-data-workspace/amounts')) await amountGate;
+      return installedFetch(input, init);
+    }) as typeof fetch;
+    render(<OutboundDashboardPage />);
+
+    const expectPendingAmount = () => {
+      expect(screen.getByRole('button', { name: '货品销售金额' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('heading', { name: '货品销售金额排行' })).toBeInTheDocument();
+      expect(screen.getByText('正在加载销售趋势')).toBeInTheDocument();
+      expect(screen.getByText('正在加载销售金额排行')).toBeInTheDocument();
+      expect(screen.queryByRole('img', { name: /时间趋势图/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: '货品销量排行' })).not.toBeInTheDocument();
+      expect(screen.queryByText(/个货品的金额按包裹记录/)).not.toBeInTheDocument();
+    };
+    await screen.findByText('销售金额计算中…');
+    expectPendingAmount();
+    await act(async () => { releaseAmounts(); });
+    await screen.findByRole('img', { name: /全部货品的销售金额时间趋势图/ });
+
+    amountGate = new Promise<void>((resolve) => { releaseAmounts = resolve; });
+    chooseSelectOption('仓库', '安徽滁州润佳仓');
+    await screen.findByText('销售金额计算中…');
+    expectPendingAmount();
+    await act(async () => { releaseAmounts(); });
+    await screen.findByRole('img', { name: /全部货品的销售金额时间趋势图/ });
+    expect(screen.getByRole('heading', { name: '货品销售金额排行' })).toBeInTheDocument();
+  });
+
+  it('shows unavailable amount analysis after failure and recovers on refresh without displaying zero amounts', async () => {
+    installOutboundDashboardFetch();
+    setRuntimePermissions(['sales.view']);
+    const installedFetch = globalThis.fetch;
+    let failAmounts = true;
+    globalThis.fetch = (async (input, init) => {
+      if (failAmounts && String(input).includes('/sales-data-workspace/amounts')) return jsonResponse({ message: 'unavailable' }, 503);
+      return installedFetch(input, init);
+    }) as typeof fetch;
+    render(<OutboundDashboardPage />);
+
+    await screen.findByText('金额趋势暂不可用');
+    expect(screen.getByText('金额排行暂不可用')).toBeInTheDocument();
+    const summary = screen.getByRole('region', { name: '销售数据汇总' });
+    expect(within(summary).queryByLabelText('金额加载中')).not.toBeInTheDocument();
+    expect(within(summary).getAllByLabelText('金额暂不可用')).toHaveLength(2);
+    expect(summary).not.toHaveTextContent('¥0');
+    expect(screen.getByRole('button', { name: '货品销售金额' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('img', { name: /时间趋势图/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: /排行，同时作为/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '货品销量' }));
+    await screen.findByRole('img', { name: /全部货品的销量时间趋势图/ });
+    fireEvent.click(screen.getByRole('button', { name: '货品销售金额' }));
+    expect(screen.getByText('金额趋势暂不可用')).toBeInTheDocument();
+
+    failAmounts = false;
+    fireEvent.click(screen.getByRole('button', { name: '刷新' }));
+    await screen.findByRole('img', { name: /全部货品的销售金额时间趋势图/ });
+    expect(screen.queryByText('金额趋势暂不可用')).not.toBeInTheDocument();
+  });
+
+  it('highlights only weekend day columns in both chart forms without adding weekend values', async () => {
+    installOutboundDashboardFetch();
+    const installedFetch = globalThis.fetch;
+    globalThis.fetch = (async (input, init) => {
+      const url = new URL(String(input), window.location.origin);
+      const response = await installedFetch(input, init);
+      if (url.pathname.endsWith('/outbound-dashboard/shop-sku') && url.searchParams.get('granularity') === 'day') {
+        const payload = await response.json();
+        return jsonResponse({ ...payload, data: ['2026-07-03', '2026-07-04', '2026-07-05', '2026-07-06'].flatMap((date) => payload.data.map((row: Record<string, unknown>) => ({ ...row, periodStart: date, periodEnd: date }))) });
+      }
+      return response;
+    }) as typeof fetch;
+    render(<OutboundDashboardPage />);
+    await screen.findByRole('img', { name: /全部货品的销量时间趋势图/ });
+    const readOption = () => (chartCapture.option as (theme: ChartTheme) => {
+      series: Array<{ data: number[]; id?: string; markArea?: { data: unknown[]; silent: boolean }; tooltip?: { show: boolean } }>;
+      xAxis: { axisLabel: { formatter: (value: string) => string }; axisTick: { interval: number } };
+    })(chartTheme);
+    const bar = readOption();
+    const expectedAreas = [
+      [{ name: '周六', xAxis: '2026-07-04' }, { xAxis: '2026-07-04' }],
+      [{ name: '周日', xAxis: '2026-07-05' }, { xAxis: '2026-07-05' }]
+    ];
+    expect(bar.series.at(-1)?.markArea).toMatchObject({ data: expectedAreas, silent: true });
+    expect(bar.xAxis.axisTick.interval).toBe(0);
+    expect(bar.xAxis.axisLabel.formatter('2026-07-03')).toBe('2026-07-03');
+    expect(bar.xAxis.axisLabel.formatter('2026-07-04')).toContain('周六');
+    expect(bar.xAxis.axisLabel.formatter('2026-07-05')).toContain('周日');
+    fireEvent.click(screen.getByRole('button', { name: '折线图' }));
+    const line = readOption();
+    expect(line.series.find((series) => series.id === 'weekend-background')).toMatchObject({ data: [], markArea: { data: expectedAreas, silent: true }, tooltip: { show: false } });
+    expect(line.series.at(-1)?.data).toEqual(bar.series.at(-1)?.data);
+    fireEvent.click(screen.getByRole('button', { name: '按月' }));
+    await waitFor(() => expect(screen.getByRole('img', { name: /时间趋势图/ })).toHaveAttribute('data-granularity', 'month'));
+    expect(readOption().series.every((series) => !series.markArea)).toBe(true);
   });
 
   it('separates the reporting range from display granularity and avoids a duplicate shop picker', async () => {
@@ -640,7 +755,8 @@ describe('OutboundDashboardPage', () => {
     chooseSelectOption('仓库', '安徽滁州润佳仓');
 
     expect(await screen.findByText('销售金额计算中…')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /SKU-YM-BOX 山药米饮箱装，销量 1,286/ })).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: /时间趋势图/ })).not.toBeInTheDocument();
+    expect(screen.getByText('正在加载销售金额排行')).toBeInTheDocument();
     await act(async () => { releaseFilteredTrend(); });
     await waitFor(() => expect(screen.queryByText('销售金额计算中…')).not.toBeInTheDocument());
   });
@@ -721,7 +837,7 @@ describe('OutboundDashboardPage', () => {
     expect(within(trendFilters).queryByText('趋势内容')).not.toBeInTheDocument();
     expect(within(trendFilters).queryByText('时间单位')).not.toBeInTheDocument();
     expect(within(trendFilters).queryByRole('combobox', { name: '趋势对比店铺' })).not.toBeInTheDocument();
-    const filterGuidance = screen.getByText('趋势内容和时间单位只改变图表呈现；需要重点比较店铺时，在右侧店铺对比中选择。');
+    const filterGuidance = screen.getByText('趋势内容和时间单位只改变图表呈现；需要重点比较店铺时，在右侧店铺对比中选择。浅色竖带标示周六、周日。');
     expect(filterGuidance).not.toHaveClass('ds-info-tooltip__content--visible');
     const trendHeader = screen.getByRole('heading', { name: '销售趋势' }).closest<HTMLElement>('.ds-section-header')!;
     fireEvent.mouseEnter(within(trendHeader).getByRole('button', { name: '销售趋势说明' }));
@@ -744,6 +860,12 @@ describe('OutboundDashboardPage', () => {
     const reportingDate = screen.getByRole('button', { name: '统计日期，当前 2026年7月' });
     expect(reportingDate).toHaveAttribute('value', '2026-07-01 2026-07-31');
     fireEvent.click(reportingDate);
+    expect(screen.getByRole('tab', { name: '周期选择' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('button', { name: /2026年7月，2026-07-01 至 2026-07-31/ })).toHaveAttribute('aria-current', 'date');
+    fireEvent.click(screen.getByRole('tab', { name: '周度' }));
+    expect(document.querySelector('.ds-datepicker__precision-option[aria-current="date"]')).toHaveAccessibleName(/2026-07-06 至 2026-07-12/);
+    expect(reportingDate).toHaveAttribute('value', '2026-07-01 2026-07-31');
+    fireEvent.click(screen.getByRole('tab', { name: '精确范围' }));
     expect(screen.getByRole('tab', { name: '精确范围' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('grid', { name: '2026年7月' })).toBeInTheDocument();
     expect(hasRequest(calls, '/outbound-dashboard/summary', {

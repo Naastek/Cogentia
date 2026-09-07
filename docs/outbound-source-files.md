@@ -1,6 +1,6 @@
 # 出库原件与月度合并数据
 
-销售数据页的“导入文件”提供两类资料：各仓库最新上传的原始 Excel，以及按仓库、自然月归集的已确认出库数据。待处理批次仍从“查看并继续”恢复。
+销售数据页的“导入文件”提供两类资料：各仓库最新上传的原始 Excel，以及按仓库、自然月归集的已确认出库数据。导入任务按“待处理”和“历史核对”分开恢复，不能把所有旧预览都解释为当前错误。
 
 ## 保存规则
 
@@ -27,5 +27,9 @@
 - 月度 Excel 导出要求有效 Excel 导出或月度对账导出权限；金额列受 `quote.field.view` 控制。合并导出不包含人工对账金额、原表任意字段或收件人联系方式。
 - 重新检查最新原件会创建新的待确认批次，使用当前仓库模板和所选范围；不会自动确认，也不会重放旧确认请求。确认超时后查询原批次结果，防止重复写入。
 - 检查、预览、重新检查和确认均记录开始及实际完成／失败结果。后台任务入队只代表处理中，最近一次失败不会被先前成功的导入状态掩盖。
+- `GET /api/outbound-import/pending` 默认返回仍需操作的任务；`view=history` 返回已有严格等价完成记录或需要人工核对差异的旧预览。响应同时给出 `actionable`、`history`、`running`、`ready`、`needsAttention`、`completedElsewhere` 和 `historicalReview` 数量；分类完成后才分页。
+- `completed_elsewhere` 只在原件 SHA-256、仓库、模板与字段映射、导入范围和写入方式、校验快照及解析后的行语义均等价时成立。新批次保存行语义摘要以便轻量比较；旧批次仅对严格来源候选在 PostgreSQL 内逐行比较，不把原始行读取到看板接口。
+- 同名、同行数或日期范围重叠都不能单独证明已经完成。存在后续已确认的相同原件或同仓重叠范围，但设置或内容不等价时归为 `historical_review`，要求人工核对；缺少严格证据时保持可操作或待处理状态。
+- 读取严格重复的旧预览会返回 `recoveryTask`，指向已完成的 `relatedBatchId`，并关闭该预览的确认与重新检查能力。直接再次确认或检查返回 `409 OUTBOUND_IMPORT_COMPLETED_ELSEWHERE`；系统不修改旧批次状态，不删除批次、解析行、业务明细或审计记录。
 
 接口：`/api/outbound-import/source-files`、`/api/outbound-import/source-files/:sourceFileId/download`、`/api/outbound-import/monthly-data`、`/api/outbound-import/monthly-data/export`。`inspect-file` 和 `preview-file` 支持使用 `sourceFileId` 在服务器读取原件，普通导入用户不需要下载未经脱敏的文件到浏览器。

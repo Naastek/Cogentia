@@ -29,6 +29,8 @@ const originalFetch = globalThis.fetch;
 type PendingBatch = {
   batchId: string;
   status: 'previewed';
+  taskState: 'ready';
+  reason: string;
   sourceFilename: string;
   warehouseId: string;
   warehouseName: string;
@@ -42,6 +44,8 @@ function pendingBatch(batchId: string, sourceFilename: string, warehouseName: st
   return {
     batchId,
     status: 'previewed',
+    taskState: 'ready',
+    reason: '检查通过，请核对后确认导入。',
     sourceFilename,
     warehouseId: `WH-${batchId}`,
     warehouseName,
@@ -52,6 +56,10 @@ function pendingBatch(batchId: string, sourceFilename: string, warehouseName: st
   };
 }
 
+function taskResult(batches: PendingBatch[], total = batches.length) {
+  return { batches, total, counts: { actionable: total, history: 0, ready: total, needsAttention: 0, running: 0, completedElsewhere: 0, historicalReview: 0 } };
+}
+
 beforeEach(() => {
   window.history.replaceState({}, '', '/sales/volume');
   configureApiClient({ baseUrl: 'http://127.0.0.1:8787/api' });
@@ -60,7 +68,7 @@ beforeEach(() => {
   history.restoredSourceFiles = [];
   globalThis.fetch = vi.fn(async (input) => {
     const url = String(input);
-    const data = url.includes('/outbound-import/pending') ? { batches: [], total: 0 }
+    const data = url.includes('/outbound-import/pending') ? taskResult([])
       : url.includes('/outbound-dashboard/filters') ? { warehouses: [], shops: [], products: [], salesUnits: [] }
       : url.includes('/outbound-dashboard/summary') ? { totalQuantity: 0, goodsCount: 0, shopsCount: 0, warehousesCount: 0 }
         : [];
@@ -82,24 +90,24 @@ describe('outbound import leave and recovery', () => {
     fireEvent.click(screen.getByRole('button', { name: '保留并关闭' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '导入出库数据' })).not.toBeInTheDocument());
     expect(new URLSearchParams(window.location.search).get('pendingImportBatchId')).toBe('OBI-RECOVER');
-    fireEvent.click(screen.getByRole('button', { name: '查看并继续' }));
-    const currentBatch = await screen.findByRole('region', { name: '当前保留批次' });
-    expect(within(currentBatch).getByText('批次：OBI-RECOVER')).toBeInTheDocument();
-    expect(within(currentBatch).getByText('状态、行数和创建时间将在恢复批次后显示。')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '查看导入记录' }));
+    const currentBatch = await screen.findByRole('region', { name: '上次查看的批次' });
+    expect(within(currentBatch).getByText('批次 OBI-RECOVER · 打开后查询最新状态')).toBeInTheDocument();
+    expect(within(currentBatch).getByText(/打开后查询最新状态/)).toBeInTheDocument();
     expect(within(currentBatch).queryByText(/状态：待确认/)).not.toBeInTheDocument();
-    fireEvent.click(await screen.findByRole('button', { name: '继续导入' }));
+    fireEvent.click(await screen.findByRole('button', { name: '查看批次' }));
     await waitFor(() => expect(history.restored).toContain('OBI-RECOVER'));
     fireEvent.click(screen.getByRole('button', { name: '测试确认成功' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '导入出库数据' })).not.toBeInTheDocument());
     expect(new URLSearchParams(window.location.search).get('pendingImportBatchId')).toBeNull();
-    expect(screen.queryByRole('button', { name: '继续导入' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '检查并确认' })).not.toBeInTheDocument();
   });
 
   it('recovers the saved batch entry after refresh and warns while leaving an unfinished import', async () => {
     window.history.replaceState({}, '', '/sales/volume?pendingImportBatchId=OBI-REFRESH');
     render(<OutboundDashboardPage />);
-    fireEvent.click(await screen.findByRole('button', { name: '查看并继续' }));
-    fireEvent.click(await screen.findByRole('button', { name: '继续导入' }));
+    fireEvent.click(await screen.findByRole('button', { name: '查看导入记录' }));
+    fireEvent.click(await screen.findByRole('button', { name: '查看批次' }));
     await waitFor(() => expect(history.restored).toContain('OBI-REFRESH'));
     const event = new Event('beforeunload', { cancelable: true });
     act(() => { window.dispatchEvent(event); });
@@ -125,7 +133,7 @@ describe('outbound import leave and recovery', () => {
       if (url.pathname.endsWith('/outbound-import/pending')) {
         const page = Number(url.searchParams.get('page') ?? '1');
         const batches = pendingBatches.slice((page - 1) * 20, page * 20);
-        return new Response(JSON.stringify({ data: { batches, total: pendingBatches.length } }), { headers: { 'Content-Type': 'application/json' } });
+        return new Response(JSON.stringify({ data: taskResult(batches, pendingBatches.length) }), { headers: { 'Content-Type': 'application/json' } });
       }
       const data = url.pathname.endsWith('/outbound-dashboard/filters') ? { warehouses: [], shops: [], products: [], salesUnits: [] }
         : url.pathname.endsWith('/outbound-dashboard/summary') ? { totalQuantity: 0, goodsCount: 0, shopsCount: 0, warehousesCount: 0 }
@@ -134,23 +142,25 @@ describe('outbound import leave and recovery', () => {
     }) as typeof fetch;
 
     render(<OutboundDashboardPage />);
-    expect(await screen.findByText('有 21 条待处理出库导入')).toBeInTheDocument();
+    expect(await screen.findByText('有 21 批导入待处理')).toBeInTheDocument();
     expect(new URLSearchParams(window.location.search).get('pendingImportBatchId')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '查看并继续' }));
+    fireEvent.click(screen.getByRole('button', { name: '查看导入记录' }));
     expect(await screen.findByText('第 1 批.xlsx')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '下一页' }));
     expect(await screen.findByText('最后一批.xlsx')).toBeInTheDocument();
     expect(screen.getByText('常州仓')).toBeInTheDocument();
-    expect(screen.getByText('日期：2026-09-05 至 2026-09-06')).toBeInTheDocument();
-    expect(screen.getByText('状态：待确认 · 12 行')).toBeInTheDocument();
+    expect(within(screen.getByRole('dialog', { name: '出库导入记录' })).getByText('2026-09-05')).toBeInTheDocument();
+    expect(screen.getByText('待确认')).toBeInTheDocument();
+    expect(screen.getByText('12')).toBeInTheDocument();
     expect(screen.getByText('2026-09-06 16:00')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '继续导入' }));
+    fireEvent.click(screen.getByText('最后一批.xlsx'));
+    fireEvent.click(screen.getByRole('button', { name: '检查并确认' }));
     await waitFor(() => expect(history.restored).toContain('OBI-SERVER-21'));
     expect(new URLSearchParams(window.location.search).get('batchId')).toBe('OBI-SERVER-21');
 
     pendingBatches = firstPage;
     fireEvent.click(screen.getByRole('button', { name: '测试确认成功' }));
-    expect(await screen.findByText('有 20 条待处理出库导入')).toBeInTheDocument();
+    expect(await screen.findByText('有 20 批导入待处理')).toBeInTheDocument();
     expect(screen.queryByText('最后一批.xlsx')).not.toBeInTheDocument();
   });
 
@@ -165,7 +175,7 @@ describe('outbound import leave and recovery', () => {
       if (url.pathname.endsWith('/outbound-import/pending')) {
         const page = Number(url.searchParams.get('page') ?? '1');
         requestedPages.push(page);
-        return new Response(JSON.stringify({ data: { batches: pendingBatches.slice((page - 1) * 20, page * 20), total: pendingBatches.length } }), { headers: { 'Content-Type': 'application/json' } });
+        return new Response(JSON.stringify({ data: taskResult(pendingBatches.slice((page - 1) * 20, page * 20), pendingBatches.length) }), { headers: { 'Content-Type': 'application/json' } });
       }
       const data = url.pathname.endsWith('/outbound-dashboard/filters') ? { warehouses: [], shops: [], products: [], salesUnits: [] }
         : url.pathname.endsWith('/outbound-dashboard/summary') ? { totalQuantity: 0, goodsCount: 0, shopsCount: 0, warehousesCount: 0 }
@@ -174,20 +184,19 @@ describe('outbound import leave and recovery', () => {
     }) as typeof fetch;
 
     render(<OutboundDashboardPage />);
-    expect(await screen.findByText('有 21 条待处理出库导入')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '查看并继续' }));
-    const localBatch = await screen.findByRole('region', { name: '当前保留批次' });
-    const serverBatches = screen.getByRole('region', { name: '服务器待处理批次' });
-    expect(within(localBatch).getByText('批次：OBI-SERVER-21')).toBeInTheDocument();
-    expect(within(serverBatches).getAllByRole('button', { name: '继续导入' })).toHaveLength(20);
+    expect(await screen.findByText('有 21 批导入待处理')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '查看导入记录' }));
+    const localBatch = await screen.findByRole('region', { name: '上次查看的批次' });
+    const serverBatches = screen.getByRole('region', { name: '当前导入记录' });
+    expect(within(localBatch).getByText('批次 OBI-SERVER-21 · 打开后查询最新状态')).toBeInTheDocument();
+    expect(within(serverBatches).getAllByRole('row')).toHaveLength(21);
     expect(within(serverBatches).queryByText('最后一批.xlsx')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '下一页' }));
     expect(await screen.findByText('最后一批.xlsx')).toBeInTheDocument();
     pendingBatches = firstPage;
-    fireEvent.click(screen.getByRole('button', { name: '刷新' }));
+    fireEvent.click(screen.getByRole('button', { name: '刷新导入记录' }));
     await waitFor(() => expect(requestedPages.at(-1)).toBe(1));
-    fireEvent.click(screen.getByRole('button', { name: '查看并继续' }));
     expect(await screen.findByText('第 1 批.xlsx')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '下一页' })).not.toBeInTheDocument();
   });
@@ -206,7 +215,7 @@ describe('outbound import leave and recovery', () => {
           if (failSecondPage) return new Response(JSON.stringify({ code: 'INTERNAL_ERROR', message: '暂不可用' }), { headers: { 'Content-Type': 'application/json' }, status: 500 });
         }
         const batches = page === 1 ? firstPage : [lastBatch];
-        return new Response(JSON.stringify({ data: { batches, total: 21 } }), { headers: { 'Content-Type': 'application/json' } });
+        return new Response(JSON.stringify({ data: taskResult(batches, 21) }), { headers: { 'Content-Type': 'application/json' } });
       }
       const data = url.pathname.endsWith('/outbound-dashboard/filters') ? { warehouses: [], shops: [], products: [], salesUnits: [] }
         : url.pathname.endsWith('/outbound-dashboard/summary') ? { totalQuantity: 0, goodsCount: 0, shopsCount: 0, warehousesCount: 0 }
@@ -215,12 +224,12 @@ describe('outbound import leave and recovery', () => {
     }) as typeof fetch;
 
     render(<OutboundDashboardPage />);
-    await screen.findByText('有 21 条待处理出库导入');
-    fireEvent.click(screen.getByRole('button', { name: '查看并继续' }));
+    await screen.findByText('有 21 批导入待处理');
+    fireEvent.click(screen.getByRole('button', { name: '查看导入记录' }));
     expect(await screen.findByText('第 1 批.xlsx')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '下一页' }));
-    expect(await screen.findByText('本页待处理批次加载失败，请重试。')).toBeInTheDocument();
-    const serverBatches = screen.getByRole('region', { name: '服务器待处理批次' });
+    expect(await screen.findByText('本页导入记录加载失败')).toBeInTheDocument();
+    const serverBatches = screen.getByRole('region', { name: '当前导入记录' });
     expect(within(serverBatches).queryByText('第 1 批.xlsx')).not.toBeInTheDocument();
     failSecondPage = false;
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
@@ -252,8 +261,8 @@ describe('outbound import leave and recovery', () => {
     }) as typeof fetch;
 
     render(<OutboundDashboardPage />);
-    expect(await screen.findByText('待处理导入清单暂不可用')).toBeInTheDocument();
-    expect(screen.getByText(/当前无法确认服务器是否仍有其他待处理批次/)).toBeInTheDocument();
+    expect(await screen.findByText('导入记录暂不可用')).toBeInTheDocument();
+    expect(screen.getByText(/无法确认当前导入状态/)).toBeInTheDocument();
     expect(screen.queryByText('有 0 条待处理出库导入')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
     await waitFor(() => expect(pendingRequestCount).toBe(2));
@@ -279,7 +288,7 @@ describe('outbound import leave and recovery', () => {
       if (url.pathname.endsWith('/outbound-import/source-files')) {
         return new Response(JSON.stringify({ data: { files: [sourceFile], total: 1 } }), { headers: { 'Content-Type': 'application/json' } });
       }
-      const data = url.pathname.endsWith('/outbound-import/pending') ? { batches: [], total: 0 }
+      const data = url.pathname.endsWith('/outbound-import/pending') ? taskResult([])
         : url.pathname.endsWith('/outbound-dashboard/filters') ? { warehouses: [], shops: [], products: [], salesUnits: [] }
           : url.pathname.endsWith('/outbound-dashboard/summary') ? { totalQuantity: 0, goodsCount: 0, shopsCount: 0, warehousesCount: 0 }
             : [];
@@ -309,7 +318,7 @@ describe('outbound import leave and recovery', () => {
     globalThis.fetch = vi.fn(async (input) => {
       const url = new URL(String(input));
       if (url.pathname.endsWith('/outbound-import/source-files')) return new Response(JSON.stringify({ data: { files: sourceFiles, total: sourceFiles.length } }), { headers: { 'Content-Type': 'application/json' } });
-      const data = url.pathname.endsWith('/outbound-import/pending') ? { batches: [], total: 0 }
+      const data = url.pathname.endsWith('/outbound-import/pending') ? taskResult([])
         : url.pathname.endsWith('/outbound-dashboard/filters') ? { warehouses: [], shops: [], products: [], salesUnits: [] }
           : url.pathname.endsWith('/outbound-dashboard/summary') ? { totalQuantity: 0, goodsCount: 0, shopsCount: 0, warehousesCount: 0 }
             : [];
@@ -346,7 +355,7 @@ describe('outbound import leave and recovery', () => {
         const page = Number(url.searchParams.get('page') ?? '1');
         return new Response(JSON.stringify({ data: { files: page === 1 ? firstPage : secondPage, total: 21 } }), { headers: { 'Content-Type': 'application/json' } });
       }
-      const data = url.pathname.endsWith('/outbound-import/pending') ? { batches: [], total: 0 }
+      const data = url.pathname.endsWith('/outbound-import/pending') ? taskResult([])
         : url.pathname.endsWith('/outbound-dashboard/filters') ? { warehouses: [], shops: [], products: [], salesUnits: [] }
           : url.pathname.endsWith('/outbound-dashboard/summary') ? { totalQuantity: 0, goodsCount: 0, shopsCount: 0, warehousesCount: 0 }
             : [];
@@ -375,7 +384,7 @@ describe('outbound import leave and recovery', () => {
           warehouseId: 'WH-RJ', warehouseName: '安徽滁州润佳仓', month: '2026-09', rowCount: 18, totalQuantity: 36, lastConfirmedAt: '2026-09-07T08:00:00.000Z', canExport: true
         }], total: 1 } }), { headers: { 'Content-Type': 'application/json' } });
       }
-      const data = url.pathname.endsWith('/outbound-import/pending') ? { batches: [], total: 0 }
+      const data = url.pathname.endsWith('/outbound-import/pending') ? taskResult([])
         : url.pathname.endsWith('/outbound-dashboard/filters') ? { warehouses: [], shops: [], products: [], salesUnits: [] }
           : url.pathname.endsWith('/outbound-dashboard/summary') ? { totalQuantity: 0, goodsCount: 0, shopsCount: 0, warehousesCount: 0 }
             : [];

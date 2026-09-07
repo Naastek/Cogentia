@@ -41,7 +41,13 @@ type FrozenCellPlacement = {
   side: 'left' | 'right';
 };
 
-type RowActionMenuState<T> = { row: T; left: number; top: number; trigger: HTMLTableRowElement };
+type RowActionMenuState<T> = {
+  row: T;
+  left: number;
+  portalContainer: HTMLElement | null;
+  top: number;
+  trigger: HTMLTableRowElement;
+};
 
 type ColumnResizeGesture = {
   key: string;
@@ -662,6 +668,21 @@ function frozenCellClassName(placement?: FrozenCellPlacement, className?: string
     .join(' ');
 }
 
+function detailDrawerPortalContainer(anchor: Element) {
+  return anchor.closest<HTMLElement>('[data-overlay-surface="detail-drawer"]');
+}
+
+function positionForPortal(left: number, top: number, portalContainer: HTMLElement | null) {
+  if (!portalContainer) {
+    return { left, top };
+  }
+  const containerRect = portalContainer.getBoundingClientRect();
+  return {
+    left: left - containerRect.left,
+    top: top - containerRect.top
+  };
+}
+
 function filterLayerPositionFromRect(rect: DOMRect): FilterLayerPosition {
   const minWidth = Math.max(180, Math.ceil(rect.width));
   const viewportWidth = typeof window === 'undefined' ? minWidth + 16 : window.innerWidth;
@@ -1155,6 +1176,7 @@ export function DataTable<T extends Record<string, unknown>>({
   const quickSearchRef = useRef<HTMLDivElement | null>(null);
   const quickSearchInputRef = useRef<HTMLInputElement | null>(null);
   const rowActionMenuRef = useRef<HTMLDivElement | null>(null);
+  const rowActionMenuStateRef = useRef<RowActionMenuState<T> | null>(null);
   const rowActionMenuCloseTimerRef = useRef<number | null>(null);
   const filterButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const draggingSortFieldRef = useRef<string | null>(null);
@@ -1279,7 +1301,13 @@ export function DataTable<T extends Record<string, unknown>>({
     const rect = event.currentTarget.getBoundingClientRect();
     const left = 'clientX' in event && event.clientX > 0 ? event.clientX : rect.right - 12;
     const top = 'clientY' in event && event.clientY > 0 ? event.clientY : rect.top + rect.height / 2;
-    setRowActionMenu({ row, trigger: event.currentTarget, left: Math.min(Math.max(left, 12), Math.max(12, window.innerWidth - 240)), top: Math.min(Math.max(top + 8, 12), Math.max(12, window.innerHeight - 180)) });
+    const portalContainer = detailDrawerPortalContainer(event.currentTarget);
+    const position = positionForPortal(
+      Math.min(Math.max(left, 12), Math.max(12, window.innerWidth - 240)),
+      Math.min(Math.max(top + 8, 12), Math.max(12, window.innerHeight - 180)),
+      portalContainer
+    );
+    setRowActionMenu({ row, trigger: event.currentTarget, portalContainer, ...position });
   }
 
   function handleRowClick(row: T, event: MouseEvent<HTMLTableRowElement>) {
@@ -1417,6 +1445,7 @@ export function DataTable<T extends Record<string, unknown>>({
   useEffect(() => {
     if (!rowActionMenu) return undefined;
     const activeMenu = rowActionMenu;
+    rowActionMenuStateRef.current = activeMenu;
     const frame = window.requestAnimationFrame(() => rowActionMenuRef.current?.querySelector<HTMLElement>('button:not(:disabled), a[href]')?.focus());
     const close = (event: globalThis.KeyboardEvent | PointerEvent) => {
       if (event instanceof globalThis.KeyboardEvent && event.key !== 'Escape') return;
@@ -1424,12 +1453,32 @@ export function DataTable<T extends Record<string, unknown>>({
       setRowActionMenu(null);
       if (event instanceof globalThis.KeyboardEvent) activeMenu.trigger.focus();
     };
+    const closeForViewportChange = (event: Event) => {
+      if (event.type === 'scroll' && event.target instanceof Node && rowActionMenuRef.current?.contains(event.target)) {
+        return;
+      }
+      if (rowActionMenuStateRef.current !== activeMenu) {
+        return;
+      }
+      rowActionMenuStateRef.current = null;
+      setRowActionMenu(null);
+      if (activeMenu.trigger.isConnected) {
+        activeMenu.trigger.focus({ preventScroll: true });
+      }
+    };
     document.addEventListener('keydown', close);
     document.addEventListener('pointerdown', close);
+    window.addEventListener('resize', closeForViewportChange);
+    window.addEventListener('scroll', closeForViewportChange, true);
     return () => {
+      if (rowActionMenuStateRef.current === activeMenu) {
+        rowActionMenuStateRef.current = null;
+      }
       window.cancelAnimationFrame(frame);
       document.removeEventListener('keydown', close);
       document.removeEventListener('pointerdown', close);
+      window.removeEventListener('resize', closeForViewportChange);
+      window.removeEventListener('scroll', closeForViewportChange, true);
     };
   }, [rowActionMenu]);
 
@@ -2754,7 +2803,7 @@ export function DataTable<T extends Record<string, unknown>>({
               onKeyDown={handleBuiltInMenuKeyDown}
               ref={rowActionMenuRef}
               role="toolbar"
-              style={{ left: rowActionMenu.left, top: rowActionMenu.top }}
+              style={{ left: rowActionMenu.left, position: rowActionMenu.portalContainer ? 'absolute' : undefined, top: rowActionMenu.top }}
             >
               {onRowClick ? (
                 <button
@@ -2768,7 +2817,7 @@ export function DataTable<T extends Record<string, unknown>>({
                 {renderRowActionMenuContent(renderCell(actionColumn, rowActionMenu.row))}
               </div>
             </div>,
-            document.body
+            rowActionMenu.portalContainer ?? document.body
           )
         : null}
     </div>

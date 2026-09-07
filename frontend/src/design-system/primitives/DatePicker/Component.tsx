@@ -100,6 +100,15 @@ function addMonthsToValue(value: string, amount: number) {
   return formatMonth(date);
 }
 
+function precisionNavigationYear(date: Date, precision: DateRangePrecision) {
+  if (precision !== 'week' && precision !== 'biweek') {
+    return date.getFullYear();
+  }
+  const thursday = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  thursday.setDate(thursday.getDate() + 3 - ((thursday.getDay() + 6) % 7));
+  return thursday.getFullYear();
+}
+
 function firstDayOffset(date: Date) {
   return (new Date(date.getFullYear(), date.getMonth(), 1).getDay() + 6) % 7;
 }
@@ -244,6 +253,7 @@ export function DatePicker(props: DatePickerProps) {
   const [yearPageStart, setYearPageStart] = useState(initialDate.getFullYear() - 5);
   const precisionSelection = Boolean(rangeProps?.precisionSelection);
   const rangePrecisions = rangeProps?.precisionOptions ?? defaultRangePrecisions;
+  const periodNavigationAnchor = rangeProps?.periodNavigationAnchor;
   const { canUseDom, panelStyle, updatePanelPosition } = usePanelPosition(open, triggerRef, panelRef, precisionSelection);
   const today = localToday();
   const currentMonth = thisMonth();
@@ -261,6 +271,20 @@ export function DatePicker(props: DatePickerProps) {
   useEffect(() => {
     setPrecisionValue(rangeProps?.precision ?? 'week');
   }, [rangeProps?.precision]);
+
+  const navigatePeriodToAnchor = useCallback((precision: DateRangePrecision) => {
+    if (periodNavigationAnchor !== 'today') {
+      return;
+    }
+    const anchorDate = parseDate(today);
+    setPanelMonth(new Date(precisionNavigationYear(anchorDate, precision), anchorDate.getMonth(), 1));
+  }, [periodNavigationAnchor, today]);
+
+  useEffect(() => {
+    if (open && rangeView === 'precise') {
+      navigatePeriodToAnchor(precisionValue);
+    }
+  }, [navigatePeriodToAnchor, open, precisionValue, rangeView]);
 
   const isValueDisabled = useCallback((value: string) => {
     if (props.min && compareRange(value, props.min) < 0) {
@@ -310,10 +334,18 @@ export function DatePicker(props: DatePickerProps) {
     const nextBase = mode === 'month'
       ? parseMonth((props.value as string) || currentMonth)
       : parseDate(mode === 'range' ? (rangeBase || today) : ((props.value as string) || today));
-    setPanelMonth(new Date(nextBase.getFullYear(), nextBase.getMonth(), 1));
-    setFocusValue(formatMonth(nextBase));
-    setFocusedYear(nextBase.getFullYear());
-    setYearPageStart(nextBase.getFullYear() - 5);
+    const periodAnchorToday = mode === 'range'
+      && precisionSelection
+      && rangeProps?.defaultView !== 'exact'
+      && periodNavigationAnchor === 'today';
+    const panelBase = periodAnchorToday ? parseDate(today) : nextBase;
+    const panelYear = periodAnchorToday
+      ? precisionNavigationYear(panelBase, rangeProps?.precision ?? 'week')
+      : panelBase.getFullYear();
+    setPanelMonth(new Date(panelYear, panelBase.getMonth(), 1));
+    setFocusValue(formatMonth(panelBase));
+    setFocusedYear(panelYear);
+    setYearPageStart(panelYear - 5);
     setPanelView('months');
     setDatesExpanded(Boolean(mode === 'range' && rangeProps?.defaultView === 'exact'));
     setRangeView(precisionSelection ? (rangeProps?.defaultView === 'exact' ? 'calendar' : 'precise') : 'calendar');
@@ -323,7 +355,7 @@ export function DatePicker(props: DatePickerProps) {
     setDraftPrecision(null);
     updatePanelPosition(target ?? triggerRef.current);
     setOpen(true);
-  }, [currentMonth, disabled, mode, precisionSelection, props, rangeProps?.defaultView, rangeProps?.precision, readOnly, today, updatePanelPosition]);
+  }, [currentMonth, disabled, mode, periodNavigationAnchor, precisionSelection, props, rangeProps?.defaultView, rangeProps?.precision, readOnly, today, updatePanelPosition]);
 
   useLayoutEffect(() => {
     if (!open || typeof document === 'undefined') {
@@ -483,6 +515,16 @@ export function DatePicker(props: DatePickerProps) {
     setDraftPrecision(null);
     setHoverValue(null);
     setFocusValue(formatDate(new Date(panelMonth.getFullYear(), panelMonth.getMonth(), 1)));
+  }
+
+  function openPeriodSelection() {
+    setRangeView('precise');
+    navigatePeriodToAnchor(precisionValue);
+  }
+
+  function selectPrecision(value: DateRangePrecision) {
+    setPrecisionValue(value);
+    navigatePeriodToAnchor(value);
   }
 
   function chooseToday() {
@@ -649,15 +691,17 @@ export function DatePicker(props: DatePickerProps) {
       return;
     }
     const exact = preciseOptions.find((option) => option.range.from === selectedRange.from && option.range.to === selectedRange.to);
-    const anchor = selectedRange.from || today;
+    const anchor = periodNavigationAnchor === 'today' ? today : selectedRange.from || today;
     const closest = preciseOptions.find((option) => compareRange(anchor, option.range.from) >= 0 && compareRange(anchor, option.range.to) <= 0);
-    const targetKey = exact?.key ?? closest?.key;
+    const targetKey = periodNavigationAnchor === 'today'
+      ? closest?.key ?? exact?.key
+      : exact?.key ?? closest?.key;
     if (!targetKey) {
       return;
     }
     const target = panelRef.current.querySelector<HTMLElement>(`[data-datepicker-precision-key="${targetKey}"]`);
     target?.scrollIntoView?.({ block: 'center' });
-  }, [open, preciseOptions, rangeView, selectedRange.from, selectedRange.to, today]);
+  }, [open, periodNavigationAnchor, preciseOptions, rangeView, selectedRange.from, selectedRange.to, today]);
 
   function moveRangeTab(event: KeyboardEvent<HTMLDivElement>) {
     const views: Array<'precise' | 'calendar'> = ['precise', 'calendar'];
@@ -675,7 +719,7 @@ export function DatePicker(props: DatePickerProps) {
     event.preventDefault();
     const nextView = views[nextIndex];
     if (nextView === 'calendar') openExactRange();
-    else setRangeView('precise');
+    else openPeriodSelection();
     event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[nextIndex]?.focus();
   }
 
@@ -692,7 +736,7 @@ export function DatePicker(props: DatePickerProps) {
             : -1;
     if (nextIndex < 0) return;
     event.preventDefault();
-    setPrecisionValue(rangePrecisions[nextIndex]);
+    selectPrecision(rangePrecisions[nextIndex]);
     event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[nextIndex]?.focus();
   }
 
@@ -709,7 +753,7 @@ export function DatePicker(props: DatePickerProps) {
     >
       {precisionSelection ? (
         <div aria-label="日期范围选择方式" className="ds-datepicker__range-tabs" onKeyDown={moveRangeTab} role="tablist">
-          <button aria-controls={`${dialogId}-period-panel`} aria-selected={rangeView === 'precise'} id={`${dialogId}-period-tab`} onClick={() => setRangeView('precise')} role="tab" tabIndex={rangeView === 'precise' ? 0 : -1} type="button">周期选择</button>
+          <button aria-controls={`${dialogId}-period-panel`} aria-selected={rangeView === 'precise'} id={`${dialogId}-period-tab`} onClick={openPeriodSelection} role="tab" tabIndex={rangeView === 'precise' ? 0 : -1} type="button">周期选择</button>
           <button aria-controls={`${dialogId}-exact-panel`} aria-selected={rangeView === 'calendar'} id={`${dialogId}-exact-tab`} onClick={openExactRange} role="tab" tabIndex={rangeView === 'calendar' ? 0 : -1} type="button">精确范围</button>
         </div>
       ) : null}
@@ -731,7 +775,7 @@ export function DatePicker(props: DatePickerProps) {
                 aria-selected={precisionValue === value}
                 id={`${dialogId}-${value}-tab`}
                 key={value}
-                onClick={() => setPrecisionValue(value)}
+                onClick={() => selectPrecision(value)}
                 role="tab"
                 tabIndex={precisionValue === value ? 0 : -1}
                 type="button"
@@ -744,11 +788,15 @@ export function DatePicker(props: DatePickerProps) {
             {preciseOptions.map((option) => {
               const disabledOption = isRangeDisabled(option.range);
               const selected = selectedRange.from === option.range.from && selectedRange.to === option.range.to;
+              const current = periodNavigationAnchor === 'today'
+                && compareRange(today, option.range.from) >= 0
+                && compareRange(today, option.range.to) <= 0;
               return (
                 <button
+                  aria-current={current ? 'date' : undefined}
                   aria-label={`${option.label}，${option.range.from} 至 ${option.range.to}`}
                   aria-pressed={selected}
-                  className={classNames('ds-datepicker__precision-option', !['week', 'biweek'].includes(precisionValue) && 'ds-datepicker__precision-option--compact', selected && 'ds-datepicker__precision-option--selected')}
+                  className={classNames('ds-datepicker__precision-option', !['week', 'biweek'].includes(precisionValue) && 'ds-datepicker__precision-option--compact', selected && 'ds-datepicker__precision-option--selected', current && 'ds-datepicker__precision-option--current')}
                   data-datepicker-precision-key={option.key}
                   disabled={disabledOption}
                   key={option.key}

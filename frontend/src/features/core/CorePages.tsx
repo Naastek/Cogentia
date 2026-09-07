@@ -6300,7 +6300,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
         title="最近访问"
       >
         <Disclosure title="连接与验证">
-          <p>保存配置不代表连接成功。MCP 能力发现和业务查询都通过当前版本验证后，凭证才显示已连接。历史 HTTP 调用记录仍保留。</p>
+          <p>保存配置不代表连接成功。客户端读取能力说明后，通过工具参数确认版本并完成一次业务查询，凭证才显示已连接；无需动态修改请求头。历史 HTTP 调用记录仍保留。</p>
           <p>待验证：请先在客户端完成接入步骤。待升级：重新复制 prompt，让客户端刷新能力说明并查询。已连接：曾通过服务端验证，最近验证时间见凭证列表。</p>
         <ol className="core-page__integration-steps" aria-label="连接验证步骤">
           <li className="core-page__integration-step"><span className="core-page__integration-step-index" aria-hidden>1</span><span><strong>在调用端配置</strong><small>按接入说明填写地址，并从安全凭证库注入 API Key。</small></span></li>

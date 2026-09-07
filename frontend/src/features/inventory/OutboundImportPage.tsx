@@ -255,6 +255,7 @@ function ImportPreviewWindow({
   onConfirm,
   onQueryConfirmation,
   onRepreview,
+  onViewRelatedBatch,
   preview,
   repreviewing
 }: {
@@ -268,6 +269,7 @@ function ImportPreviewWindow({
   onConfirm: (confirmedPendingGoodsCodes: string[], confirmScopeOverwrite: boolean) => void;
   onQueryConfirmation: () => void;
   onRepreview: () => void;
+  onViewRelatedBatch: (batchId: string) => void;
   preview: OutboundImportPreview | null;
   repreviewing: boolean;
 }) {
@@ -280,6 +282,8 @@ function ImportPreviewWindow({
   }, [embedded, open, preview?.batchId]);
   const [confirmedPendingGoodsCodes, setConfirmedPendingGoodsCodes] = useState<string[]>([]);
   const [scopeOverwriteConfirmed, setScopeOverwriteConfirmed] = useState(false);
+  const [historicalReviewConfirmed, setHistoricalReviewConfirmed] = useState(false);
+  const historicalReview = preview?.recoveryTask?.taskState === 'historical_review';
   const overwriteScopeLabel = preview?.importScope
     ? `${preview.importScope.start} 至 ${preview.importScope.end}`
     : preview?.settlementMonth ?? '所选范围';
@@ -295,6 +299,7 @@ function ImportPreviewWindow({
   useEffect(() => {
     setConfirmedPendingGoodsCodes([]);
     setScopeOverwriteConfirmed(false);
+    setHistoricalReviewConfirmed(false);
   }, [preview?.batchId]);
 
   function togglePendingGoodsConfirmation(code: string, checked: boolean) {
@@ -316,9 +321,20 @@ function ImportPreviewWindow({
         : <StatusBadge label="必须修正" size="sm" status="danger" />
     }
   ];
-  const previewContent = preview ? (
+  const previewContent = preview?.recoveryTask?.taskState === 'completed_elsewhere' ? (
+    <FeedbackNotice
+      action={preview.recoveryTask.relatedBatchId ? { label: '查看完成记录', onClick: () => onViewRelatedBatch(preview.recoveryTask!.relatedBatchId!) } : undefined}
+      title="此文件已有完成记录"
+      tone="info"
+    >{preview.recoveryTask.reason}</FeedbackNotice>
+  ) : preview ? (
     <div className={`outbound-page__preview${repreviewing ? ' outbound-page__preview--loading' : ''}`}>
       {repreviewing ? <LoadingState className="outbound-page__preview-loading" label="正在重新检查原始文件" /> : null}
+      {historicalReview ? <FeedbackNotice
+        action={preview.recoveryTask?.relatedBatchId ? { label: '查看后续导入', onClick: () => onViewRelatedBatch(preview.recoveryTask!.relatedBatchId!) } : undefined}
+        title="历史预览需要核实"
+        tone="warning"
+      >{preview.recoveryTask?.reason}</FeedbackNotice> : null}
       <section className="outbound-page__check-card" aria-label="出库导入检查结果">
         <div className="outbound-page__check-card-heading">
           <h4>本次检查结果</h4>
@@ -395,11 +411,17 @@ function ImportPreviewWindow({
         />
       ) : null}
       {confirmationUncertain ? <FeedbackNotice tone="warning" title="导入结果尚未核实">确认响应中断，服务器可能仍在处理。请先查询本次结果，避免重复提交。<Button disabled={confirming} onClick={onQueryConfirmation}>查询导入状态</Button></FeedbackNotice> : null}
+      {historicalReview && canWrite && preview.confirmable ? <Checkbox
+        checked={historicalReviewConfirmed}
+        description="提交旧预览可能更新已导入的明细，请先核对差异。"
+        label="我已核对后续导入，仍需提交本批次"
+        onChange={(event) => setHistoricalReviewConfirmed(event.target.checked)}
+      /> : null}
       <ActionGroup align="start">
         {canWrite && preview.status === 'previewed' && !preview.confirmable ? <Button onClick={() => navigateOutboundImport(outboundConflictHref('/sales/volume/import', preview.batchId))}>处理导入问题</Button> : null}
         {canWrite && canRepreview ? <Button leadingIcon={<Icons.RefreshCw aria-hidden size={16} />} loading={repreviewing} loadingLabel="正在重新检查" onClick={onRepreview}>重新检查</Button> : null}
         {canWrite && preview.status !== 'replaced' ? (
-          <Button disabled={confirmationUncertain || repreviewing || preview.status === 'confirmed' || preview.status === 'replaced' || !preview.confirmable || !allPendingGoodsConfirmed || (preview.writeMode !== 'incremental' && !scopeOverwriteConfirmed)} leadingIcon={<Icons.CheckCircle2 aria-hidden size={16} />} loading={confirming} loadingLabel="正在确认" onClick={() => onConfirm(confirmedPendingGoodsCodes, scopeOverwriteConfirmed)} variant="primary">{preview.status === 'confirmed' ? '已确认导入' : preview.writeMode !== 'incremental' ? '确认覆盖数据并导入' : autoCreatableSkuCount > 0 ? `确认导入并创建 ${autoCreatableSkuCount} 个待校正货品` : '确认导入'}</Button>
+          <Button disabled={confirmationUncertain || repreviewing || preview.status === 'confirmed' || preview.status === 'replaced' || !preview.confirmable || !allPendingGoodsConfirmed || (historicalReview && !historicalReviewConfirmed) || (preview.writeMode !== 'incremental' && !scopeOverwriteConfirmed)} leadingIcon={<Icons.CheckCircle2 aria-hidden size={16} />} loading={confirming} loadingLabel="正在确认" onClick={() => onConfirm(confirmedPendingGoodsCodes, scopeOverwriteConfirmed)} variant="primary">{preview.status === 'confirmed' ? '已确认导入' : preview.writeMode !== 'incremental' ? '确认覆盖数据并导入' : autoCreatableSkuCount > 0 ? `确认导入并创建 ${autoCreatableSkuCount} 个待校正货品` : '确认导入'}</Button>
         ) : null}
       </ActionGroup>
     </div>
@@ -583,9 +605,10 @@ export type OutboundImportWorkspaceProps = {
   embedded?: boolean;
   onConfirmed?: (preview: OutboundImportPreview) => void;
   onStateChange?: (state: OutboundImportState) => void;
+  onOpenRelatedBatch?: (batchId: string) => void;
 };
 
-export function OutboundImportWorkspace({ route, restoreBatchId = '', restoreSourceFileId = '', restoreSourceFilename = '', restoreWarehouseId = '', embedded = false, onConfirmed, onStateChange }: OutboundImportWorkspaceProps) {
+export function OutboundImportWorkspace({ route, restoreBatchId = '', restoreSourceFileId = '', restoreSourceFilename = '', restoreWarehouseId = '', embedded = false, onConfirmed, onStateChange, onOpenRelatedBatch }: OutboundImportWorkspaceProps) {
   const viewPermission = route?.permission ?? 'outbound.view';
   const importRoot = '/sales/volume/import';
   const canImport = hasAnyPermission(['outbound.import', 'inventory.manage', 'salesData.import']);
@@ -642,7 +665,8 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', restoreSou
   const [pendingNavigation, setPendingNavigation] = useState<PendingNavigation | null>(null);
   const [unavailableRestoreBatchId, setUnavailableRestoreBatchId] = useState<string | null>(null);
   const recoverableBatchId = restoreBatchId !== unavailableRestoreBatchId ? restoreBatchId : '';
-  const importComplete = preview?.status === 'confirmed' || preview?.status === 'replaced';
+  const completedElsewhere = preview?.recoveryTask?.taskState === 'completed_elsewhere';
+  const importComplete = preview?.status === 'confirmed' || preview?.status === 'replaced' || completedElsewhere;
   const restoredConfirmableWithoutSource = Boolean(
     restoreBatchId
     && preview?.batchId === restoreBatchId
@@ -929,6 +953,11 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', restoreSou
         }
         setWarehouseId(restored.warehouse.id);
         setSourceFilename(restored.sourceFilename);
+        if (restored.recoveryTask?.taskState === 'completed_elsewhere') {
+          setPreviewOpen(true);
+          setMessage(null);
+          return;
+        }
         if (!canImport) {
           setPreviewOpen(true);
           setMessage('已恢复历史导入；当前角色不能重新检查或确认导入。');
@@ -1401,6 +1430,15 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', restoreSou
       operation.update({ message: completedMessage, tone: 'success', progress: 100 });
       confirmedPreview = completed;
     } catch (error) {
+      if (error instanceof ApiError && error.code === 'OUTBOUND_IMPORT_COMPLETED_ELSEWHERE') {
+        // The other batch may have finished after this preview was opened. Read
+        // the retained batch once; never retry its confirmation automatically.
+        try {
+          setPreview((await getOutboundImportBatch(preview.batchId)).data);
+          setPreviewOpen(true);
+          setUncertainConfirmationBatchId(null);
+        } catch { /* Keep the original rejection visible if the read also fails. */ }
+      }
       if (confirmationResponseIsUncertain(error) || (error instanceof ApiError && error.code === 'OUTBOUND_IMPORT_BACKGROUND_TIMEOUT')) {
         setUncertainConfirmationBatchId(preview.batchId);
       }
@@ -1436,7 +1474,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', restoreSou
       {sourceFileRetired ? <FeedbackNotice tone="warning" title="原始文件已替换">该原始文件已被新上传替换，可查看已确认月度数据或重新选择文件。</FeedbackNotice> : null}
       {sourceWarehouseChangeBlocked ? <FeedbackNotice tone="warning" title="原始文件仍归属原仓库">当前原始文件已归档到原仓库；请重新选择文件后再切换仓库。</FeedbackNotice> : null}
       {previewError ? <FeedbackNotice tone="error" title="自动检查未完成">{previewError}<Button disabled={!previewInput || loading || templateLoading || templateSaving} onClick={() => { if (previewInput) void runPreview(previewInput); }}>重新检查</Button></FeedbackNotice> : null}
-      {preview && !previewOpen && !loading ? <FeedbackNotice tone={preview.status === 'previewed' ? 'warning' : 'info'} title={confirmationUncertain ? '导入结果尚未核实' : preview.status === 'previewed' ? '尚未确认导入' : '检查结果已收起'}>检查结果已保留。<Button onClick={() => setPreviewOpen(true)}>查看检查结果</Button></FeedbackNotice> : null}
+      {preview && !previewOpen && !loading ? <FeedbackNotice tone={preview.status === 'previewed' && !completedElsewhere ? 'warning' : 'info'} title={completedElsewhere ? '此文件已有完成记录' : confirmationUncertain ? '导入结果尚未核实' : preview.status === 'previewed' ? '尚未确认导入' : '检查结果已收起'}>检查结果已保留。<Button onClick={() => setPreviewOpen(true)}>查看检查结果</Button></FeedbackNotice> : null}
       <ImportPreviewWindow
         canRepreview={Boolean(previewInput) && !confirming && !confirmationUncertain}
         canWrite={canImport}
@@ -1447,11 +1485,15 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', restoreSou
         onConfirm={(confirmedPendingGoodsCodes, confirmScopeOverwrite) => void runConfirm(confirmedPendingGoodsCodes, confirmScopeOverwrite)}
         onQueryConfirmation={() => void runConfirm([], false, true)}
         onRepreview={() => { if (previewInput) void runPreview(previewInput); }}
+        onViewRelatedBatch={(batchId) => {
+          if (onOpenRelatedBatch) onOpenRelatedBatch(batchId);
+          else navigateOutboundImport(`/sales/volume?import=1&batchId=${encodeURIComponent(batchId)}`);
+        }}
         open={previewOpen}
         preview={preview}
         repreviewing={loading && previewOpen && Boolean(preview)}
       />
-      {canImport ? <section className="outbound-page__panel outbound-page__import-flow">
+      {canImport && !completedElsewhere ? <section className="outbound-page__panel outbound-page__import-flow">
         <section className="outbound-page__flow-section" aria-label="选择导入范围和文件">
           <div className="outbound-page__batch-grid">
             <div className="outbound-page__mode-row">

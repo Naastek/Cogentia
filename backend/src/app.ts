@@ -4734,7 +4734,12 @@ export async function createApp(options: CreateAppOptions = {}) {
             sendError(response, 400, 'INVALID_PAGE', '请选择有效的页码。');
             return;
         }
-        sendData(response, await listPendingOutboundImports(database, page));
+        const view = request.query.view === undefined ? 'actionable' : text(request.query.view);
+        if (view !== 'actionable' && view !== 'history') {
+            sendError(response, 400, 'INVALID_OUTBOUND_IMPORT_TASK_VIEW', '任务视图只能选择待处理或历史核对。');
+            return;
+        }
+        sendData(response, await listPendingOutboundImports(database, page, view));
     });
     app.get('/api/outbound-import/batches/:batchId', requireAnyPermission(['outbound.view', 'salesData.view', 'inventory.manage']), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
@@ -4771,6 +4776,12 @@ export async function createApp(options: CreateAppOptions = {}) {
         let sourceAttemptId: string | undefined;
         try {
             const current = await getOutboundImportBatch(database, request.params.batchId);
+            if (current?.recoveryTask?.taskState === 'completed_elsewhere' && current.recoveryTask.relatedBatchId) {
+                sendError(response, 409, 'OUTBOUND_IMPORT_COMPLETED_ELSEWHERE', '相同原件及导入设置已经由另一个批次完成，请查看完成记录，不要重复检查。', {
+                    relatedBatchId: current.recoveryTask.relatedBatchId
+                });
+                return;
+            }
             const queued = Boolean(current && current.rowCount > OUTBOUND_ASYNC_PREVIEW_ROW_THRESHOLD);
             if (current?.status === 'previewed') {
                 sourceAttemptId = await beginOutboundBatchSourceAttempt(database, response, request.params.batchId, 'recheck');
@@ -4805,6 +4816,12 @@ export async function createApp(options: CreateAppOptions = {}) {
             const input = request.body as Record<string, unknown>;
             const id = text(input.batchId ?? input.batch_id);
             const current = id ? await getOutboundImportBatch(database, id) : undefined;
+            if (current?.recoveryTask?.taskState === 'completed_elsewhere' && current.recoveryTask.relatedBatchId) {
+                sendError(response, 409, 'OUTBOUND_IMPORT_COMPLETED_ELSEWHERE', '相同原件及导入设置已经由另一个批次完成，请查看完成记录，不要重复确认。', {
+                    relatedBatchId: current.recoveryTask.relatedBatchId
+                });
+                return;
+            }
             const queued = Boolean(current && current.rowCount > OUTBOUND_ASYNC_CONFIRM_ROW_THRESHOLD
                 && ['previewed', 'confirming', 'reconciling'].includes(current.status));
             if (!queued && id && current?.status === 'previewed') {

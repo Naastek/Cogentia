@@ -16,7 +16,7 @@ const echartsMock = vi.hoisted(() => ({ getInstanceByDom: vi.fn(() => chartMock)
 
 vi.mock('echarts/core', () => echartsMock);
 vi.mock('echarts/charts', () => ({ BarChart: {}, LineChart: {}, MapChart: {} }));
-vi.mock('echarts/components', () => ({ AriaComponent: {}, DataZoomComponent: {}, GridComponent: {}, LegendComponent: {}, TooltipComponent: {}, VisualMapComponent: {} }));
+vi.mock('echarts/components', () => ({ AriaComponent: {}, DataZoomComponent: {}, GridComponent: {}, LegendComponent: {}, MarkAreaComponent: {}, TooltipComponent: {}, VisualMapComponent: {} }));
 vi.mock('echarts/features', () => ({ LabelLayout: {} }));
 vi.mock('echarts/renderers', () => ({ SVGRenderer: {} }));
 

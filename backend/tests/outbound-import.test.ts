@@ -1797,7 +1797,7 @@ describe('warehouse outbound import stage 1 backend', () => {
             .expect(422)
             .expect((response) => expect(response.body.error.details.sourceFileId).toBe(replacementId));
     });
-    it('rechecks archived original bytes into new linked previews without replaying confirmation or bypassing month locks', async () => {
+    it.each(['evidence', 'legacy rows'])('rechecks archived original bytes into new linked previews without replaying confirmation or bypassing month locks (%s)', async (evidenceMode) => {
         const app = await appForTest();
         const db = app.locals.stagingDatabase as StagingDatabase;
         const admin = await adminToken(app);
@@ -1832,12 +1832,147 @@ describe('warehouse outbound import stage 1 backend', () => {
         ]);
         const listed = await request(app).get('/api/outbound-import/source-files').set('Authorization', `Bearer ${admin}`).expect(200);
         expect(listed.body.data.files[0]).toMatchObject({ sourceFileId, batchId: second.body.data.batchId, batchStatus: 'confirmed' });
+        const repeated = await request(app).post(`/api/outbound-import/preview-file?${query}`).set('Authorization', `Bearer ${admin}`).send({}).expect(201);
+        if (evidenceMode === 'legacy rows') {
+            await db.query(`UPDATE warehouse_outbound_import_batches
+              SET data_json = data_json - 'taskEvidence'
+              WHERE id = ANY($1::text[])`, [[first.body.data.batchId, second.body.data.batchId, repeated.body.data.batchId]]);
+        }
+        const actionable = await request(app).get('/api/outbound-import/pending').set('Authorization', `Bearer ${importer}`).expect(200);
+        expect(actionable.body.data).toMatchObject({
+            batches: [],
+            total: 0,
+            counts: { actionable: 0, history: 2, completedElsewhere: 2, historicalReview: 0 }
+        });
+        const history = await request(app).get('/api/outbound-import/pending?view=history').set('Authorization', `Bearer ${importer}`).expect(200);
+        expect(history.body.data).toMatchObject({
+            total: 2
+        });
+        expect(history.body.data.batches).toEqual(expect.arrayContaining([expect.objectContaining({
+                batchId: first.body.data.batchId,
+                status: 'previewed',
+                taskState: 'completed_elsewhere',
+                relatedBatchId: second.body.data.batchId
+            }), expect.objectContaining({
+                batchId: repeated.body.data.batchId,
+                status: 'previewed',
+                taskState: 'completed_elsewhere',
+                relatedBatchId: second.body.data.batchId
+            })]));
+        expect(JSON.stringify(history.body.data)).not.toMatch(/sourceRows|mappingSnapshot|validationErrors|salesAmount|sourceAmount|orderNo|expressNo/);
+        const recovered = await request(app).get(`/api/outbound-import/batches/${first.body.data.batchId as string}`).set('Authorization', `Bearer ${importer}`).expect(200);
+        expect(recovered.body.data).toMatchObject({
+            batchId: first.body.data.batchId,
+            status: 'previewed',
+            confirmable: false,
+            recheckable: false,
+            recoveryTask: {
+                taskState: 'completed_elsewhere',
+                relatedBatchId: second.body.data.batchId
+            }
+        });
         await db.database.prepare(`INSERT INTO month_close_batches (id, settlement_month, locked, status, diff_json, data_json)
             VALUES ('MC-ARCHIVE-LOCK', '2026-06', 1, '已锁定', '{}', '{}')`).run();
-        await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${admin}`).send({ batchId: first.body.data.batchId }).expect(409);
+        await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${admin}`).send({ batchId: first.body.data.batchId }).expect(409)
+            .expect((response) => expect(response.body.error).toMatchObject({
+                code: 'OUTBOUND_IMPORT_COMPLETED_ELSEWHERE',
+                details: { relatedBatchId: second.body.data.batchId }
+            }));
+        await request(app).post(`/api/outbound-import/batches/${first.body.data.batchId as string}/recheck`).set('Authorization', `Bearer ${admin}`).expect(409)
+            .expect((response) => expect(response.body.error).toMatchObject({
+                code: 'OUTBOUND_IMPORT_COMPLETED_ELSEWHERE',
+                details: { relatedBatchId: second.body.data.batchId }
+            }));
+        expect((await db.query(`SELECT COUNT(*)::integer AS count FROM warehouse_outbound_source_file_attempts
+          WHERE batch_id = $1 AND stage = 'confirm'`, [first.body.data.batchId])).rows[0].count).toBe(0);
         const after = await request(app).get(`/api/outbound-import/source-files/${sourceFileId}/download`).set('Authorization', `Bearer ${admin}`).buffer(true).parse((response, callback) => { const chunks: Buffer[] = []; response.on('data', (chunk: Buffer) => chunks.push(chunk)); response.on('end', () => callback(null, Buffer.concat(chunks))); }).expect(200);
         expect(after.body).toEqual(bytes);
+        if (evidenceMode === 'legacy rows') {
+            // Explicit JSON null is not missing evidence and must not enable the
+            // legacy fallback that the previous assertions exercised.
+            await db.query(`UPDATE warehouse_outbound_import_batches
+              SET data_json = jsonb_set(data_json, '{taskEvidence}', 'null'::jsonb)
+              WHERE id = ANY($1::text[])`, [[first.body.data.batchId, second.body.data.batchId]]);
+            const explicitNull = await request(app).get('/api/outbound-import/pending?view=history')
+                .set('Authorization', `Bearer ${importer}`).expect(200);
+            expect(explicitNull.body.data.batches).toEqual(expect.arrayContaining([
+                expect.objectContaining({ batchId: first.body.data.batchId, taskState: 'historical_review' })
+            ]));
+            await db.query(`UPDATE warehouse_outbound_import_batches
+              SET data_json = data_json - 'taskEvidence'
+              WHERE id = ANY($1::text[])`, [[first.body.data.batchId, second.body.data.batchId]]);
+            await db.query(`UPDATE warehouse_outbound_import_rows
+              SET source_json = jsonb_set(source_json::jsonb, '{quantity}', '999'::jsonb)::text
+              WHERE batch_id = $1`, [first.body.data.batchId]);
+            const differentRows = await request(app).get('/api/outbound-import/pending?view=history')
+                .set('Authorization', `Bearer ${importer}`).expect(200);
+            expect(differentRows.body.data.batches).toEqual(expect.arrayContaining([
+                expect.objectContaining({ batchId: first.body.data.batchId, taskState: 'historical_review' }),
+                expect.objectContaining({ batchId: repeated.body.data.batchId, taskState: 'completed_elsewhere' })
+            ]));
+        }
         expect((await db.query('SELECT COUNT(*)::integer AS count FROM warehouse_outbound_source_files')).rows[0].count).toBe(1);
+    });
+    it('serializes equivalent confirmations and rejects the second writer after the warehouse lock', async () => {
+        const app = await appForTest();
+        const db = app.locals.stagingDatabase as StagingDatabase;
+        const admin = await adminToken(app);
+        const workbook = join(fixtureDir, `concurrent-equivalent-${randomUUID()}.xlsx`);
+        writeWorkbook(workbook, [
+            ['订单编号', '出库单编号', '原始子订单号', '原始单号', '仓库', '店铺', '商家编码', '货品编号', '货品名称', '规格名称', '货品数量', '货品成交总价', '订单支付金额', '收件人', '收货地区', '收货地址', '物流单号', '付款时间', '发货时间'],
+            ['CONCURRENT-SYS-1', 'CONCURRENT-CK-1', 'CONCURRENT-SUB-1', 'CONCURRENT-ORDER-1', '安徽滁州润佳仓', '测试旗舰店', 'CONCURRENT-MERCHANT-1', 'SKU-COMBO', '组合装测试品', '组合规格', 3, 99, 99, '合成收件人', '合成地区', '合成地址', 'CONCURRENT-EXP-1', '2026-06-01 10:00:00', '2026-06-02 09:00:00']
+        ]);
+        const saved = await request(app).post(`/api/outbound-import/source-files?${new URLSearchParams({ sourceFilename: '润佳-并发原件.xlsx', warehouseId: 'WH-RUNJIA' })}`)
+            .set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/octet-stream').send(readFileSync(workbook)).expect(201);
+        const query = new URLSearchParams({
+            sourceFileId: saved.body.data.sourceFileId,
+            warehouseId: 'WH-RUNJIA',
+            settlementMonth: '2026-06',
+            writeMode: 'incremental'
+        });
+        const first = await request(app).post(`/api/outbound-import/preview-file?${query}`).set('Authorization', `Bearer ${admin}`).send({}).expect(201);
+        const second = await request(app).post(`/api/outbound-import/preview-file?${query}`).set('Authorization', `Bearer ${admin}`).send({}).expect(201);
+        const warehouseLock = await db.pool.connect();
+        await warehouseLock.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', ['warehouse-outbound:WH-RUNJIA']);
+        const firstConfirmation = request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${admin}`)
+            .send({ batchId: first.body.data.batchId }).then((response) => response);
+        const secondConfirmation = request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${admin}`)
+            .send({ batchId: second.body.data.batchId }).then((response) => response);
+        let bothWaiting = false;
+        try {
+            for (let attempt = 0; attempt < 100; attempt += 1) {
+                const waiting = await db.query<{ count: number }>(`SELECT COUNT(*)::integer AS count
+                  FROM pg_stat_activity
+                  WHERE datname = current_database() AND wait_event = 'advisory'
+                    AND query LIKE 'SELECT pg_advisory_xact_lock%'`);
+                if (Number(waiting.rows[0]?.count ?? 0) >= 2) {
+                    bothWaiting = true;
+                    break;
+                }
+                await new Promise((resolve) => setTimeout(resolve, 10));
+            }
+        }
+        finally {
+            await warehouseLock.query('SELECT pg_advisory_unlock(hashtextextended($1, 0))', ['warehouse-outbound:WH-RUNJIA']);
+            warehouseLock.release();
+        }
+        const confirmations = await Promise.all([firstConfirmation, secondConfirmation]);
+        expect(bothWaiting, 'both confirmations must reach the serialized warehouse write boundary').toBe(true);
+        expect(confirmations.map((response) => response.status).sort()).toEqual([200, 409]);
+        const rejected = confirmations.find((response) => response.status === 409)!;
+        const completed = confirmations.find((response) => response.status === 200)!;
+        expect(rejected.body.error).toMatchObject({
+            code: 'OUTBOUND_IMPORT_COMPLETED_ELSEWHERE',
+            details: { relatedBatchId: completed.body.data.batchId }
+        });
+        expect((await db.query('SELECT COUNT(*)::integer AS count FROM warehouse_outbound_lines')).rows[0].count).toBe(1);
+        const attempts = await db.query<{ batch_id: string; status: string; error_code: string | null }>(`SELECT batch_id, status, error_code
+          FROM warehouse_outbound_source_file_attempts WHERE stage = 'confirm' ORDER BY batch_id`);
+        expect(attempts.rows).toEqual(expect.arrayContaining([
+            { batch_id: completed.body.data.batchId, status: 'succeeded', error_code: null },
+            { batch_id: rejected.body.error.details.relatedBatchId === first.body.data.batchId ? second.body.data.batchId : first.body.data.batchId,
+                status: 'failed', error_code: 'OUTBOUND_IMPORT_COMPLETED_ELSEWHERE' }
+        ]));
     });
     it('preserves original bytes for legacy direct file requests even when parsing fails', async () => {
         const app = await appForTest();
@@ -1918,8 +2053,22 @@ describe('warehouse outbound import stage 1 backend', () => {
         expect(second.body.data.batches).toHaveLength(3);
         expect(second.body.data.batches.at(-1)).toMatchObject({ batchId, status: 'previewed', warehouseId: 'WH-RUNJIA' });
         const beyond = await request(app).get('/api/outbound-import/pending?page=3').set('Authorization', `Bearer ${viewer}`).expect(200);
-        expect(beyond.body.data).toEqual({ batches: [], total: 23 });
+        expect(beyond.body.data).toEqual({
+            batches: [],
+            total: 23,
+            counts: {
+                actionable: 23,
+                history: 0,
+                running: 15,
+                ready: 8,
+                needsAttention: 0,
+                completedElsewhere: 0,
+                historicalReview: 0
+            }
+        });
         await request(app).get('/api/outbound-import/pending?page=-1').set('Authorization', `Bearer ${viewer}`).expect(400);
+        await request(app).get('/api/outbound-import/pending?view=unknown').set('Authorization', `Bearer ${viewer}`).expect(400)
+            .expect((response) => expect(response.body.error.code).toBe('INVALID_OUTBOUND_IMPORT_TASK_VIEW'));
         await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${viewer}`).send({ batchId }).expect(403);
         await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${admin}`).send({ batchId }).expect(200);
         const after = await request(app).get('/api/outbound-import/pending?page=2').set('Authorization', `Bearer ${viewer}`).expect(200);
@@ -1927,6 +2076,95 @@ describe('warehouse outbound import stage 1 backend', () => {
         expect(after.body.data.batches.some((batch: { batchId: string }) => batch.batchId === batchId)).toBe(false);
         await db.database.prepare("UPDATE roles SET permissions_json = '[]' WHERE id = 'supervisor'").run();
         await request(app).get('/api/outbound-import/pending').set('Authorization', `Bearer ${viewer}`).expect(403);
+    });
+    it('separates actionable imports from non-equivalent historical overlaps without trusting filenames or partial metadata', async () => {
+        const app = await appForTest();
+        const db = app.locals.stagingDatabase as StagingDatabase;
+        const admin = await adminToken(app);
+        const baseRow = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0]!;
+        const createPreview = async (sourceFilename: string, rows: StandardOutboundImportRow[], extra: Record<string, unknown> = {}) => {
+            const response = await request(app).post('/api/outbound-import/preview')
+                .set('Authorization', `Bearer ${admin}`)
+                .send({ source_filename: sourceFilename, warehouseId: 'WH-RUNJIA', templateType: 'runjia_chuzhou', rows, ...extra });
+            expect(response.status, JSON.stringify(response.body)).toBe(201);
+            await db.query("UPDATE warehouse_outbound_import_batches SET created_at = '2026-01-01T00:00:00Z' WHERE id = $1", [response.body.data.batchId]);
+            return response.body.data.batchId as string;
+        };
+        const insertSource = async (id: string, content: Buffer) => {
+            await db.query(`INSERT INTO warehouse_outbound_source_files
+              (id, warehouse_id, original_filename, file_content, sha256, byte_size, uploaded_by_user_id, uploaded_by_name, created_at)
+              VALUES ($1, 'WH-RUNJIA', '同名出库.xlsx', $2, $3, $4, 'fixture-user', '测试用户', '2026-01-01T00:00:00Z')`,
+            [id, content, createHash('sha256').update(content).digest('hex'), content.length]);
+        };
+        const cloneCompleted = async (previewId: string, completedId: string, sourceFileId: string) => {
+            // Fixture-only completed rows isolate task classification. They never create
+            // outbound business lines or bypass the production confirmation workflow.
+            await db.query(`INSERT INTO warehouse_outbound_import_batches
+              (id, warehouse_id, source_file_id, source_filename, template_type, source_type, source_label,
+               settlement_month, status, period_start, period_end, row_count, validation_json, operator,
+               data_json, created_at, posted_at)
+              SELECT $2, warehouse_id, $3, source_filename, template_type, source_type, source_label,
+               settlement_month, 'confirmed', period_start, period_end, row_count, validation_json, operator,
+               data_json, '2026-01-02T00:00:00Z', '2026-01-02T00:01:00Z'
+              FROM warehouse_outbound_import_batches WHERE id = $1`, [previewId, completedId, sourceFileId]);
+        };
+
+        const differentFilePreview = await createPreview('同名出库.xlsx', [baseRow]);
+        await insertSource('SOURCE-DIFFERENT-A', Buffer.from('first workbook'));
+        await insertSource('SOURCE-DIFFERENT-B', Buffer.from('different workbook'));
+        await db.query('UPDATE warehouse_outbound_import_batches SET source_file_id = $2 WHERE id = $1', [differentFilePreview, 'SOURCE-DIFFERENT-A']);
+        await cloneCompleted(differentFilePreview, 'COMPLETED-DIFFERENT-FILE', 'SOURCE-DIFFERENT-B');
+
+        const mappingPreview = await createPreview('映射不同.xlsx', [baseRow], {
+            dateFrom: '2026-06-01', dateTo: '2026-06-30', scopeMode: 'exact_date', writeMode: 'incremental'
+        });
+        const scopePreview = await createPreview('范围不同.xlsx', [baseRow], {
+            dateFrom: '2026-06-01', dateTo: '2026-06-30', scopeMode: 'exact_date', writeMode: 'incremental'
+        });
+        await insertSource('SOURCE-SAME-CONTENT', Buffer.from('shared workbook'));
+        await db.query('UPDATE warehouse_outbound_import_batches SET source_file_id = $2 WHERE id IN ($1, $3)', [mappingPreview, 'SOURCE-SAME-CONTENT', scopePreview]);
+        await cloneCompleted(mappingPreview, 'COMPLETED-DIFFERENT-MAPPING', 'SOURCE-SAME-CONTENT');
+        await db.query(`UPDATE warehouse_outbound_import_batches
+          SET data_json = jsonb_set(data_json, '{mappingSnapshot,fields}', '{"skuCode":"另一货品列"}'::jsonb, true)
+          WHERE id = 'COMPLETED-DIFFERENT-MAPPING'`);
+        await cloneCompleted(scopePreview, 'COMPLETED-DIFFERENT-SCOPE', 'SOURCE-SAME-CONTENT');
+        await db.query(`UPDATE warehouse_outbound_import_batches
+          SET data_json = jsonb_set(data_json, '{summary,importScope}',
+            '{"mode":"exact_date","start":"2026-06-02","end":"2026-06-30"}'::jsonb, true)
+          WHERE id = 'COMPLETED-DIFFERENT-SCOPE'`);
+
+        const ready = await createPreview('无关联待确认.xlsx', [{ ...baseRow, shippedAt: '2024-01-15' }]);
+        const needsAttention = await createPreview('存在阻断问题.xlsx', [{ ...baseRow, shippedAt: '不是日期' }]);
+        const unknownState = await createPreview('旧状态待核实.xlsx', [{ ...baseRow, shippedAt: '2023-01-15' }]);
+        await db.query(`UPDATE warehouse_outbound_import_batches
+          SET data_json = data_json #- '{summary,confirmable}' WHERE id = $1`, [unknownState]);
+
+        const actionable = await request(app).get('/api/outbound-import/pending').set('Authorization', `Bearer ${admin}`).expect(200);
+        expect(actionable.body.data).toMatchObject({
+            total: 3,
+            counts: {
+                actionable: 3,
+                history: 3,
+                ready: 1,
+                needsAttention: 2,
+                completedElsewhere: 0,
+                historicalReview: 3
+            }
+        });
+        expect(actionable.body.data.batches).toEqual(expect.arrayContaining([
+            expect.objectContaining({ batchId: ready, taskState: 'ready', relatedBatchId: null }),
+            expect.objectContaining({ batchId: needsAttention, taskState: 'needs_attention', reason: expect.stringContaining('明细校验问题'), relatedBatchId: null }),
+            expect.objectContaining({ batchId: unknownState, taskState: 'needs_attention', reason: expect.stringContaining('检查状态待核实'), relatedBatchId: null })
+        ]));
+        const history = await request(app).get('/api/outbound-import/pending?view=history').set('Authorization', `Bearer ${admin}`).expect(200);
+        expect(history.body.data.total).toBe(3);
+        expect(history.body.data.batches).toEqual(expect.arrayContaining([
+            expect.objectContaining({ batchId: differentFilePreview, sourceFilename: '同名出库.xlsx', taskState: 'historical_review' }),
+            expect.objectContaining({ batchId: mappingPreview, taskState: 'historical_review' }),
+            expect.objectContaining({ batchId: scopePreview, taskState: 'historical_review' })
+        ]));
+        expect(history.body.data.batches.every((batch: { taskState: string }) => batch.taskState !== 'completed_elsewhere')).toBe(true);
+        expect(JSON.stringify(history.body.data)).not.toMatch(/sourceRows|mappingSnapshot|validationErrors|salesAmount|sourceAmount|orderNo|expressNo|shared workbook/);
     });
     it('returns authoritative read-only task history without source rows, signatures, or sensitive row fields', async () => {
         const app = await appForTest();
@@ -3534,8 +3772,21 @@ describe('warehouse outbound import stage 1 backend', () => {
             status: 'previewed',
             confirmable: false,
             recheckable: false,
-            sourceFileRequired: true
+            sourceFileRequired: true,
+            recoveryTask: {
+                taskState: 'needs_attention',
+                reason: expect.stringContaining('缺少可恢复的解析行'),
+                relatedBatchId: null
+            }
         });
+        const pending = await request(app).get('/api/outbound-import/pending').set('Authorization', `Bearer ${token}`).expect(200);
+        expect(pending.body.data.batches).toEqual([
+            expect.objectContaining({
+                batchId: preview.body.data.batchId,
+                taskState: 'needs_attention',
+                reason: expect.stringContaining('缺少可恢复的解析行')
+            })
+        ]);
         const legacyRecheck = await request(app)
             .post(`/api/outbound-import/batches/${preview.body.data.batchId}/recheck`)
             .set('Authorization', `Bearer ${token}`)

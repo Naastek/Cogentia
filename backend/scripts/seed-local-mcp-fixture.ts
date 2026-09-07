@@ -549,6 +549,35 @@ async function verifyMcp(baseUrl: string, main: StoredKey, restricted: StoredKey
   return contractVersion;
 }
 
+async function verifyBearerArgumentConnection(baseUrl: string, key: StoredKey, token: string) {
+  // Model a client that can configure a static Bearer credential, but cannot
+  // change HTTP headers after capability discovery. Only tool arguments vary.
+  const client = new Client({ name: 'cogentia-local-bearer-compatibility', version: '1.0.0' });
+  const transport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/api/external/v1/mcp`), {
+    requestInit: { headers: { Authorization: `Bearer ${key.secret}` } }
+  });
+  try {
+    await client.connect(transport);
+    const tools = await client.listTools();
+    if (!tools.tools.every((tool) => tool.inputSchema.properties?.contractVersion)) {
+      throw new Error('MCP tools did not publish contractVersion arguments.');
+    }
+    const discovery = structured(await client.callTool({ name: 'cogentia_get_capabilities', arguments: {} }));
+    const contractVersion = record(discovery.data).contractVersion;
+    if (typeof contractVersion !== 'string' || !contractVersion) throw new Error('MCP discovery omitted the data contract.');
+    structured(await client.callTool({ name: 'cogentia_get_capabilities', arguments: { contractVersion } }));
+    const products = structured(await client.callTool({ name: 'cogentia_list_products', arguments: { contractVersion, q: fixturePrefix, pageSize: 1 } }));
+    if (!rowList(record(products.data).rows).length) throw new Error('Bearer-only MCP query omitted the fixture products.');
+    const keys = await request(baseUrl, '/api/integration/api-keys', { token });
+    if (rows(keys.payload).find((item) => item.id === key.id)?.connectionStatus !== 'connected') {
+      throw new Error('Bearer-only MCP tool argument handshake did not verify the connection.');
+    }
+  } finally {
+    await client.close();
+    await transport.close();
+  }
+}
+
 async function main() {
   assertLocalMcpFixtureTarget();
   const path = outputPath(process.env);
@@ -582,6 +611,8 @@ async function main() {
     const health = await request(baseUrl, '/health');
     if (health.status !== 200) throw new Error('API health check did not return 200.');
     const contractVersion = await verifyMcp(baseUrl, mainKey, restrictedKey, stored.ids['LOCAL-MCP-PRODUCT-001'], stored.ids);
+    await verifyBearerArgumentConnection(baseUrl, mainKey, token);
+    console.info('兼容验收通过：标准 MCP SDK 使用固定 Bearer 凭证和 contractVersion 工具参数完成已连接验证。');
     console.info(`${fixturePrefix} 验收完成：health=200，MCP 产品、销售、库存及受限内容调用通过，12 个旧 HTTP 入口均返回 410，contract=${contractVersion}。`);
     console.info(`示例产品：${productSpecs.map((product) => `${product.productCode}=${stored.ids[product.productCode]}`).join('；')}。密钥 ID：${mainKey.id}、${restrictedKey.id}。凭据文件已写入 0600 路径。`);
   } finally {

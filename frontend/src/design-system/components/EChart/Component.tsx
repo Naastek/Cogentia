@@ -2,14 +2,14 @@ import { useEffect, useRef } from 'react';
 import { ZoomIn, ZoomOut } from '../../icons';
 import * as echarts from 'echarts/core';
 import { BarChart, LineChart, MapChart } from 'echarts/charts';
-import { AriaComponent, DataZoomComponent, GridComponent, LegendComponent, TooltipComponent, VisualMapComponent } from 'echarts/components';
+import { AriaComponent, DataZoomComponent, GridComponent, LegendComponent, MarkAreaComponent, TooltipComponent, VisualMapComponent } from 'echarts/components';
 import { LabelLayout } from 'echarts/features';
 import { SVGRenderer } from 'echarts/renderers';
 import type { ChartAxisPointerEvent, ChartClickEvent, ChartMouseEvent, EChartProps } from './types';
 import { Button } from '../../primitives';
 import { createColdWhiteTechTheme, preserveChartInteractionState, resolveChartTheme } from './theme';
 
-echarts.use([AriaComponent, BarChart, DataZoomComponent, GridComponent, LabelLayout, LegendComponent, LineChart, MapChart, SVGRenderer, TooltipComponent, VisualMapComponent]);
+echarts.use([AriaComponent, BarChart, DataZoomComponent, GridComponent, LabelLayout, LegendComponent, LineChart, MapChart, MarkAreaComponent, SVGRenderer, TooltipComponent, VisualMapComponent]);
 
 // Embedded charts leave the ordinary wheel to the page. Range sliders,
 // pointer dragging and explicit zoom controls remain available.

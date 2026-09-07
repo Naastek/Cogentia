@@ -10,6 +10,8 @@ import { EXTERNAL_MCP_PATH, MCP_CONTRACT_VERSION, MCP_TOOL_NAMES } from '../src/
 import { testDatabaseUrl } from './helpers/postgresTestDatabase.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
 import request from './helpers/request.js';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { getExternalSalesMetrics } from '../src/workflows/integrations/externalSalesMetrics.js';
 
 describe('MCP-only external reads and HTTP migration', () => {
@@ -41,6 +43,84 @@ describe('MCP-only external reads and HTTP migration', () => {
   function call(app: Awaited<ReturnType<typeof createApp>>, secret: string, name: string, args = {}) {
     return rpc(app, secret, 'tools/call', { name, arguments: args });
   }
+
+  it('verifies a Bearer-only MCP client through tool arguments without changing HTTP headers', async () => {
+    const { app, key, admin } = await setup();
+    const invoke = (name: string, args = {}) => request(app).post(EXTERNAL_MCP_PATH)
+      .set('Authorization', `Bearer ${key.secret}`).set('Accept', 'application/json, text/event-stream')
+      .send({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } });
+    const status = async () => (await request(app).get('/api/integration/api-keys')
+      .set('Authorization', `Bearer ${admin}`).expect(200)).body.data.find((item: { id: string }) => item.id === key.id).connectionStatus;
+    const first = await invoke('cogentia_get_capabilities').expect(200);
+    const contractVersion = first.body.result.structuredContent.data.contractVersion;
+    expect(contractVersion).toBe(EXTERNAL_API_CONTRACT_VERSION);
+    await invoke('cogentia_list_products').expect(200);
+    expect(await status()).toBe('unverified');
+    const acknowledged = await invoke('cogentia_get_capabilities', { contractVersion }).expect(200);
+    expect(acknowledged.body.result.isError).not.toBe(true);
+    expect(await status()).toBe('unverified');
+    const products = await invoke('cogentia_list_products', { contractVersion, page: 1, pageSize: 1 }).expect(200);
+    expect(products.body.result.isError).not.toBe(true);
+    expect(await status()).toBe('connected');
+    await invoke('cogentia_list_products', { contractVersion: '2020-01-01.1' }).expect(200);
+    expect(await status()).toBe('stale');
+    await invoke('cogentia_list_products').expect(200);
+    expect(await status()).toBe('unverified');
+  });
+
+  it('connects the standard MCP SDK using static Bearer auth and argument-based verification', async () => {
+    const { app, key, admin } = await setup();
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise<void>((resolve, reject) => { server.once('listening', resolve); server.once('error', reject); });
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Expected a local TCP server');
+    const client = new Client({ name: 'cogentia-bearer-compatibility-test', version: '1.0.0' });
+    const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${address.port}${EXTERNAL_MCP_PATH}`), {
+      requestInit: { headers: { Authorization: `Bearer ${key.secret}` } }
+    });
+    try {
+      await client.connect(transport);
+      const listed = await client.listTools();
+      expect(listed.tools.every((tool) => tool.inputSchema.properties?.contractVersion)).toBe(true);
+      const initial = await client.callTool({ name: 'cogentia_get_capabilities', arguments: {} });
+      const { data } = initial.structuredContent as { data: { contractVersion: string } };
+      expect(data.contractVersion).toBe(EXTERNAL_API_CONTRACT_VERSION);
+      const acknowledged = await client.callTool({ name: 'cogentia_get_capabilities', arguments: { contractVersion: data.contractVersion } });
+      expect(acknowledged.isError).not.toBe(true);
+      const business = await client.callTool({ name: 'cogentia_list_products', arguments: { contractVersion: data.contractVersion, pageSize: 1 } });
+      expect(business.isError).not.toBe(true);
+      const keys = await request(app).get('/api/integration/api-keys').set('Authorization', `Bearer ${admin}`).expect(200);
+      expect(keys.body.data.find((item: { id: string }) => item.id === key.id).connectionStatus).toBe('connected');
+    } finally {
+      await client.close();
+      await transport.close();
+      await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    }
+  });
+
+  it('rejects conflicting or secret-shaped versions without weakening authentication or business validation', async () => {
+    const { app, key, db } = await setup();
+    const conflict = await call(app, key.secret, 'cogentia_get_capabilities', { contractVersion: '2020-01-01.1' }).expect(200);
+    expect(conflict.body.result).toMatchObject({ isError: true, structuredContent: { error: { code: 'MCP_CONTRACT_VERSION_CONFLICT', statusCode: 422 } } });
+    const matching = await call(app, key.secret, 'cogentia_get_capabilities', { contractVersion: EXTERNAL_API_CONTRACT_VERSION }).expect(200);
+    expect(matching.body.result.isError).not.toBe(true);
+    for (const contractVersion of [key.secret, '', null, 123, 'v'.repeat(65), { version: EXTERNAL_API_CONTRACT_VERSION }]) {
+      const result = await call(app, key.secret, 'cogentia_list_products', { contractVersion }).expect(200);
+      expect(result.body.result.structuredContent.error.code).toBe('MCP_ARGUMENTS_INVALID');
+      expect(JSON.stringify(result.body)).not.toContain(key.secret);
+    }
+    const invalidRange = await call(app, key.secret, 'cogentia_get_sales_metrics', {
+      contractVersion: EXTERNAL_API_CONTRACT_VERSION, dateFrom: '2026-09-07', dateTo: '2026-09-01', granularity: 'day'
+    }).expect(200);
+    expect(invalidRange.body.result.structuredContent.error.statusCode).toBe(422);
+    await call(app, '', 'cogentia_list_products', { contractVersion: EXTERNAL_API_CONTRACT_VERSION })
+      .expect(401).expect('WWW-Authenticate', 'Bearer realm="Cogentia MCP"');
+    const forbidden = await call(app, key.secret, 'cogentia_get_content_sources', { contractVersion: EXTERNAL_API_CONTRACT_VERSION }).expect(200);
+    expect(forbidden.body.result.structuredContent.error.statusCode).toBe(403);
+    const logs = await db.database.prepare('SELECT request_query_json, client_contract_version FROM integration_api_access_logs WHERE api_key_id = ?').all(key.id);
+    expect(JSON.stringify(logs)).not.toContain(key.secret);
+    expect(logs.some((row) => String(row.request_query_json).includes('contractVersion'))).toBe(false);
+  });
 
   it('retires every legacy HTTP read while preserving machine credentials and internal application APIs', async () => {
     const { app, key, admin } = await setup();

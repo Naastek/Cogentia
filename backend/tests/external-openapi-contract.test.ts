@@ -42,8 +42,9 @@ describe('MCP-only external OpenAPI and business contract', () => {
       expect(definition, endpoint.path).toBeDefined();
       const schema = z.toJSONSchema(definition.inputSchema);
       expect(Object.keys(schema.properties ?? {}).sort(), definition.name).toEqual([
-        ...(endpoint.requiredQuery ?? []), ...(endpoint.optionalQuery ?? [])
+        ...(endpoint.requiredQuery ?? []), ...(endpoint.optionalQuery ?? []), 'contractVersion'
       ].sort());
+      expect(schema.properties?.contractVersion, definition.name).toMatchObject({ type: 'string', minLength: 1, maxLength: 64 });
       expect(schema.required ?? [], definition.name).toEqual(endpoint.requiredQuery ?? []);
       if (endpoint.pagination?.defaultPageSize !== undefined) {
         expect(endpoint.pagination.defaultPageSize).toBe(100);

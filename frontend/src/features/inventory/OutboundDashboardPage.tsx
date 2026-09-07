@@ -59,7 +59,6 @@ import {
   type OutboundImportPreview,
   type OutboundImportMonthlyData,
   type OutboundImportSourceFileHistoryItem,
-  type PendingOutboundImportBatch,
   type OutboundProductRow,
   type OutboundShopProductRow,
   type OutboundShopSkuRow,
@@ -68,12 +67,12 @@ import {
   downloadOutboundImportSourceFile,
   downloadOutboundImportMonthlyData,
   listOutboundImportMonthlyData,
-  listOutboundImportSourceFiles,
-  listPendingOutboundImportBatches
+  listOutboundImportSourceFiles
 } from '../../api/services/outbound';
 import { OutboundImportWorkspace, type OutboundImportState } from './OutboundImportPage';
 import { RegionAnalysisPanel } from './RegionAnalysisPanel';
-import { SHOP_SERIES_COLOR_COUNT, assignShopSeriesColorIndices, initialMonthZoomStart, shouldShowShopPointLabels, trendValueLabelLayout } from './salesTrendPresentation';
+import { SHOP_SERIES_COLOR_COUNT, assignShopSeriesColorIndices, initialMonthZoomStart, shouldShowShopPointLabels, trendValueLabelLayout, weekendDayLabel } from './salesTrendPresentation';
+import { OutboundImportTasks } from './OutboundImportTasks';
 import './OutboundPages.css';
 
 type WorkspaceView = 'overview' | 'regions' | 'details' | 'dimensions' | 'corrections';
@@ -114,14 +113,6 @@ type TrendRow = { id: string; periodLabel: string; periodStart: string; quantity
 type ShopSeries = { id: string; name: string; color: string; colorIndex: number; quantity: number; amountCents: number };
 type EnrichedDashboardRow = DashboardRow & { id: string; salesAmount?: number };
 type AmountIssuePeer = NonNullable<OutboundDashboardLine['amountIssuePeers']>[number] & Record<string, unknown>;
-type PendingImportResource = {
-  loading: boolean;
-  error: string | null;
-  batches: PendingOutboundImportBatch[] | null;
-  total: number | null;
-  page: number | null;
-};
-type LocalPendingImport = Pick<PendingOutboundImportBatch, 'batchId' | 'sourceFilename'>;
 type SourceFileResource = {
   loading: boolean;
   error: string | null;
@@ -171,14 +162,6 @@ const emptyResource: WorkspaceResource = {
   amounts: null,
   trendAmounts: null,
   dimensionAmounts: null
-};
-
-const emptyPendingImportResource: PendingImportResource = {
-  loading: false,
-  error: null,
-  batches: null,
-  total: null,
-  page: null
 };
 
 const emptySourceFileResource: SourceFileResource = {
@@ -383,9 +366,9 @@ function DetailedCurrencyValue({ valueCents }: { valueCents: number }) {
   );
 }
 
-function SummaryCurrencyValue({ canViewAmounts, valueCents }: { canViewAmounts: boolean; valueCents: number | null }) {
+function SummaryCurrencyValue({ canViewAmounts, valueCents, unavailable }: { canViewAmounts: boolean; valueCents: number | null; unavailable: boolean }) {
   if (!canViewAmounts) return <strong>权限受限</strong>;
-  if (valueCents === null) return <strong aria-label="金额加载中">—</strong>;
+  if (valueCents === null) return <strong aria-label={unavailable ? '金额暂不可用' : '金额加载中'}>—</strong>;
   return <DetailedCurrencyValue valueCents={valueCents} />;
 }
 
@@ -404,44 +387,6 @@ function formatUpdateDate(value: string) {
   }).formatToParts(parsed);
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((item) => item.type === type)?.value ?? '';
   return `${part('year')}/${part('month')}/${part('day')} ${part('hour')}:${part('minute')}`;
-}
-
-function formatPendingImportPeriod(periodStart: string | null, periodEnd: string | null) {
-  if (periodStart && periodEnd) return periodStart === periodEnd ? periodStart : `${periodStart} 至 ${periodEnd}`;
-  if (periodStart) return `${periodStart} 起`;
-  if (periodEnd) return `截至 ${periodEnd}`;
-  return '日期待确认';
-}
-
-function pendingImportStatusLabel(status: PendingOutboundImportBatch['status']) {
-  switch (status) {
-    case 'processing': return '检查中';
-    case 'confirming': return '确认中';
-    case 'reconciling': return '对账中';
-    default: return '待确认';
-  }
-}
-
-function PendingImportBatchRow({ batch, onResume }: { batch: PendingOutboundImportBatch; onResume: (batch: PendingOutboundImportBatch) => void }) {
-  return <li>
-    <strong>{batch.warehouseName || '仓库待确认'}</strong>
-    <span>{batch.sourceFilename || '来源文件待确认'}</span>
-    <span>日期：{formatPendingImportPeriod(batch.periodStart, batch.periodEnd)}</span>
-    <span>状态：{pendingImportStatusLabel(batch.status)} · {formatQuantity(batch.rowCount)} 行</span>
-    <span>创建：<DateText format="datetime" value={batch.createdAt} /></span>
-    <span>批次：{batch.batchId}</span>
-    <Button onClick={() => onResume(batch)} variant="ghost">继续导入</Button>
-  </li>;
-}
-
-function LocalPendingImportRow({ batch, onResume }: { batch: LocalPendingImport; onResume: (batch: LocalPendingImport) => void }) {
-  return <li>
-    <strong>当前保留</strong>
-    <span>{batch.sourceFilename || '来源文件待确认'}</span>
-    <span>批次：{batch.batchId}</span>
-    <span>状态、行数和创建时间将在恢复批次后显示。</span>
-    <Button onClick={() => onResume(batch)} variant="ghost">继续导入</Button>
-  </li>;
 }
 
 function sourceFileStatus(file: OutboundImportSourceFileHistoryItem) {
@@ -671,10 +616,11 @@ function FilterPanel({
             <span className="ds-visually-hidden">统计日期</span>
             <DatePicker
               ariaLabel="统计日期"
-              defaultView="exact"
+              defaultView="period"
               mode="range"
               onPrecisionChange={setRangePrecision}
               onValueChange={onRangeChange}
+              periodNavigationAnchor="today"
               precision={rangePrecision}
               precisionOptions={['week', 'biweek', 'month', 'quarter', 'year']}
               precisionSelection
@@ -700,7 +646,7 @@ function FilterPanel({
   );
 }
 
-function SummaryBand({ summary, amounts, canViewAmounts, filters, metric, ranking, shops, unattributedRankingCount, showContributions }: {
+function SummaryBand({ summary, amounts, canViewAmounts, filters, metric, ranking, shops, unattributedRankingCount, showContributions, amountsUnavailable }: {
   summary: OutboundDashboardSummary;
   amounts: SalesDataWorkspaceAmounts | null;
   canViewAmounts: boolean;
@@ -710,6 +656,7 @@ function SummaryBand({ summary, amounts, canViewAmounts, filters, metric, rankin
   shops: ShopSeries[];
   unattributedRankingCount: number;
   showContributions: boolean;
+  amountsUnavailable: boolean;
 }) {
   const salesAmountCents = amounts?.summary.salesAmountCents ?? 0;
   const averageTo = averagePeriodEnd(filters.dateFrom, filters.dateTo, summary.latestOutboundDate);
@@ -732,10 +679,10 @@ function SummaryBand({ summary, amounts, canViewAmounts, filters, metric, rankin
     <SummaryPanel
       title="本期经营摘要"
       primaryLabel={canViewAmounts ? '本期出库金额' : '本期销量（出库量）'}
-      primaryValue={canViewAmounts ? <SummaryCurrencyValue canViewAmounts valueCents={amounts ? salesAmountCents : null} /> : <strong>{formatQuantity(summary.totalQuantity)}<span className="sales-volume__summary-unit">件</span></strong>}
+      primaryValue={canViewAmounts ? <SummaryCurrencyValue canViewAmounts unavailable={amountsUnavailable} valueCents={amounts ? salesAmountCents : null} /> : <strong>{formatQuantity(summary.totalQuantity)}<span className="sales-volume__summary-unit">件</span></strong>}
       metrics={canViewAmounts ? <>
         <SummaryMetric label="本期销量（出库量）"><strong>{formatQuantity(summary.totalQuantity)}<span className="sales-volume__summary-unit">件</span></strong></SummaryMetric>
-        <SummaryMetric label="日均出库金额"><SummaryCurrencyValue canViewAmounts valueCents={amounts ? salesAmountCents / days : null} /></SummaryMetric>
+        <SummaryMetric label="日均出库金额"><SummaryCurrencyValue canViewAmounts unavailable={amountsUnavailable} valueCents={amounts ? salesAmountCents / days : null} /></SummaryMetric>
       </> : undefined}
       context={<><div>{filters.dateFrom || '不限起始日'} 至 {filters.dateTo || '当前'}</div><div className="sales-volume__data-through">{summary.latestOutboundDate ? <>最近已入库出库日 {summary.latestOutboundDate}{filters.dateFrom && averageTo && summary.latestOutboundDate >= filters.dateFrom ? <span className="sales-volume__day-count">{days} 个自然日</span> : null}</> : '暂无数据'}</div></>}
       metadata={<>
@@ -803,7 +750,7 @@ function ShopLegendPopover({ activeSeriesName, activeShopIds, allShopSeries, met
   );
 }
 
-function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, chartType, data, dimension, filterKey, granularity, loading, metric, notice, onChartTypeChange, onShopLegendOpenChange, onShopSelect, selections, shopLegendOpen, shopSeries }: { activeShopIds: string[]; allShopSeries: ShopSeries[]; canViewAmounts: boolean; chartType: TrendChartType; data: TrendRow[]; dimension: AnalysisDimension; filterKey: string; granularity: OutboundDashboardGranularity; loading: boolean; metric: TrendMetric; notice: string; onChartTypeChange: (value: string) => void; onShopLegendOpenChange: (open: boolean) => void; onShopSelect: (id: string) => void; selections: AnalysisSelection[]; shopLegendOpen: boolean; shopSeries: ShopSeries[] }) {
+function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, chartType, data, dimension, filterKey, granularity, loading, metric, notice, onChartTypeChange, onShopLegendOpenChange, onShopSelect, selections, shopLegendOpen, shopSeries, unavailable }: { activeShopIds: string[]; allShopSeries: ShopSeries[]; canViewAmounts: boolean; chartType: TrendChartType; data: TrendRow[]; dimension: AnalysisDimension; filterKey: string; granularity: OutboundDashboardGranularity; loading: boolean; metric: TrendMetric; notice: string; onChartTypeChange: (value: string) => void; onShopLegendOpenChange: (open: boolean) => void; onShopSelect: (id: string) => void; selections: AnalysisSelection[]; shopLegendOpen: boolean; shopSeries: ShopSeries[]; unavailable: boolean }) {
   const tooltipOwner = useId();
   const activeSeriesRef = useRef<string | null>(null);
   const keyboardActiveSeriesRef = useRef<string | null>(null);
@@ -905,6 +852,19 @@ function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, chartType, d
   }, [clearKeyboardInspection, data.length, keyboardShopSeries, updateActiveSeries]);
   const option = useMemo(() => (theme: ChartTheme) => {
     const category = data.map((row) => row.periodLabel);
+    const weekendLabels = data.map((row) => granularity === 'day' ? weekendDayLabel(row.periodStart) : '');
+    const weekendByCategory = new Map(category.map((label, index) => [label, weekendLabels[index]]));
+    const weekendAreas = data.flatMap((row, index) => weekendLabels[index]
+      ? [[{ name: weekendLabels[index], xAxis: row.periodLabel }, { xAxis: row.periodLabel }]]
+      : []);
+    const weekendMarkArea = {
+      data: weekendAreas,
+      emphasis: { disabled: true },
+      itemStyle: { color: theme.accent, opacity: 0.09 },
+      label: { show: false },
+      silent: true,
+      z: 0
+    };
     const totalValues = data.map((row) => effectiveMetric === 'amount' ? row.amountCents : row.quantity);
     const shopValues = (shop: ShopSeries) => data.map((row) => effectiveMetric === 'amount' ? row.shopAmounts[shop.id] ?? 0 : row.shopQuantities[shop.id] ?? 0);
     const zoomStart = initialMonthZoomStart(granularity, data.length);
@@ -991,12 +951,18 @@ function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, chartType, d
       name: metricLabel,
       type: 'bar'
     }];
+    const chartSeries = chartType === 'bar' ? barSeries : lineSeries;
+    // Bar markers span category boundaries, so a one-day weekend band covers
+    // the full day in both chart forms and follows category zoom/pan exactly.
+    const series = weekendAreas.length === 0 ? chartSeries : chartType === 'bar'
+      ? chartSeries.map((entry, index) => index === chartSeries.length - 1 ? { ...entry, markArea: weekendMarkArea } : entry)
+      : [{ id: 'weekend-background', name: '周末', type: 'bar', data: [], barGap: '-100%', barWidth: 0, silent: true, tooltip: { show: false }, markArea: weekendMarkArea }, ...chartSeries];
     return {
-      aria: { description: `${scopeLabel}的${metricLabel}时间趋势${chartType === 'bar' ? '柱状图' : '折线图'}。`, enabled: true },
+      aria: { description: `${scopeLabel}的${metricLabel}时间趋势${chartType === 'bar' ? '柱状图' : '折线图'}。${granularity === 'day' ? '浅色竖带标示周六、周日。' : ''}`, enabled: true },
       color: theme.categorical,
       dataZoom: [{ end: 100, filterMode: 'filter', start: zoomStart, type: 'inside', zoomOnMouseWheel: false }, { bottom: 8, end: 100, filterMode: 'filter', height: 20, show: true, start: zoomStart, type: 'slider' }],
       grid: { bottom: labelLayout.gridBottom, left: 12, outerBoundsContain: 'axisLabel', outerBoundsMode: 'same', right: 24, top: chartType === 'bar' ? labelLayout.gridTop : 30 },
-      series: chartType === 'bar' ? barSeries : lineSeries,
+      series,
       tooltip: {
         alwaysShowContent: false,
         appendTo: 'body',
@@ -1014,19 +980,19 @@ function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, chartType, d
         triggerOn: 'mousemove|click',
         formatter: (params: unknown) => formatTrendTooltip(params, formatValue, tooltipOwner, activeSeriesRef.current)
       },
-      xAxis: { axisLabel: { color: theme.textMuted, hideOverlap: true, rotate: labelLayout.categoryLabelRotation }, axisLine: { lineStyle: { color: theme.axis } }, axisTick: { show: false }, data: category, type: 'category' },
+      xAxis: { axisLabel: { color: theme.textMuted, formatter: (value: string) => weekendByCategory.get(value) ? `{weekend|${value}}\n{weekend|${weekendByCategory.get(value)}}` : value, hideOverlap: true, interval: granularity === 'day' ? 0 : 'auto', rich: { weekend: { color: theme.text, fontWeight: 700 } }, rotate: labelLayout.categoryLabelRotation }, axisLine: { lineStyle: { color: theme.axis } }, axisTick: { interval: 0, show: false }, data: category, type: 'category' },
       yAxis: { axisLabel: { color: theme.textMuted, formatter: (value: number) => effectiveMetric === 'amount' ? `¥${Math.round(value / 100).toLocaleString('zh-CN')}` : value.toLocaleString('zh-CN') }, axisLine: { show: false }, splitLine: { lineStyle: { color: theme.gridline } }, type: 'value' }
     };
   }, [chartType, chartWidth, data, effectiveMetric, formatValue, granularity, metricLabel, scopeLabel, shopComparisonVisible, shopSeries, showShopPointLabels, tooltipOwner]);
   return (
     <div aria-busy={loading} className="sales-volume__trend-panel">
       <SectionHeader
-        action={<div className="sales-volume__chart-actions"><SegmentedControl ariaLabel="图表类型" onValueChange={onChartTypeChange} options={trendChartTypeOptions} value={chartType} />{shopComparisonVisible ? <ShopLegendPopover activeSeriesName={activeSeriesName} activeShopIds={activeShopIds} allShopSeries={allShopSeries} metric={effectiveMetric} onOpenChange={onShopLegendOpenChange} onShopSelect={onShopSelect} open={shopLegendOpen} visibleShopCount={shopSeries.length} /> : null}</div>}
-        description="趋势内容和时间单位只改变图表呈现；需要重点比较店铺时，在右侧店铺对比中选择。"
+        action={<div className="sales-volume__chart-actions"><SegmentedControl ariaLabel="图表类型" onValueChange={onChartTypeChange} options={trendChartTypeOptions} value={chartType} />{shopComparisonVisible && !unavailable && !(effectiveMetric === 'amount' && loading && data.length === 0) ? <ShopLegendPopover activeSeriesName={activeSeriesName} activeShopIds={activeShopIds} allShopSeries={allShopSeries} metric={effectiveMetric} onOpenChange={onShopLegendOpenChange} onShopSelect={onShopSelect} open={shopLegendOpen} visibleShopCount={shopSeries.length} /> : null}</div>}
+        description={`趋势内容和时间单位只改变图表呈现；需要重点比较店铺时，在右侧店铺对比中选择。${granularity === 'day' ? '浅色竖带标示周六、周日。' : ''}`}
         title="销售趋势"
       />
       {notice ? <p className="sales-volume__trend-notice" role="status">{notice}</p> : null}
-      {loading && data.length === 0 ? <LoadingState label="正在加载销售趋势" /> : <>
+      {unavailable ? <EmptyState title="金额趋势暂不可用" description="请刷新重试，或切换到销量查看数量数据。" /> : loading && data.length === 0 ? <LoadingState label="正在加载销售趋势" /> : <>
         {loading ? <div className="sales-volume__inline-loading" role="status">正在更新图表…</div> : null}
         <div aria-describedby={`${tooltipOwner}-keyboard-instructions`} aria-label={`${scopeLabel}的${metricLabel}趋势键盘查看`} className="sales-volume__chart" data-amount-series={effectiveMetric === 'amount' ? (shopComparisonVisible && chartType === 'bar' ? 'stacked-shops' : chartType) : 'hidden'} data-chart-engine="echarts" data-chart-form={chartType} data-dimension={analysisKind(dimension, activeShopIds.length > 0)} data-granularity={granularity} data-periods={data.map((row) => row.periodLabel).join('|')} data-point-labels={chartType === 'line' && showShopPointLabels ? 'visible' : 'totals'} data-shop-series-count={shopComparisonVisible ? shopSeries.length : 0} data-total-series={chartType === 'line' ? 'visible' : 'labels'} onBlur={(event) => { const nextFocused = event.relatedTarget as Node | null; if (!nextFocused || !event.currentTarget.contains(nextFocused)) clearActiveSeries(); }} onKeyDown={handleChartKeyDown} onMouseMove={clearKeyboardInspection} ref={chartViewportRef} role="group" tabIndex={0}>
           <span className="ds-visually-hidden" id={`${tooltipOwner}-keyboard-instructions`}>按左右方向键切换日期，上下方向键切换店铺，Home 和 End 跳到首末日期，Escape 关闭读数。</span>
@@ -1038,7 +1004,7 @@ function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, chartType, d
   );
 }
 
-function ContributionRanking({ data, dimension, loading, metric, selectedIds, canViewAmounts, unattributedCount, onSelect, onClear }: { data: RankingRow[]; dimension: AnalysisDimension; loading: boolean; metric: TrendMetric; selectedIds: string[]; canViewAmounts: boolean; unattributedCount: number; onSelect: (row: RankingRow) => void; onClear: () => void }) {
+function ContributionRanking({ data, dimension, loading, metric, selectedIds, canViewAmounts, unattributedCount, onSelect, onClear, unavailable }: { data: RankingRow[]; dimension: AnalysisDimension; loading: boolean; metric: TrendMetric; selectedIds: string[]; canViewAmounts: boolean; unattributedCount: number; onSelect: (row: RankingRow) => void; onClear: () => void; unavailable: boolean }) {
   const dimensionLabel = dimension === 'product' ? '产品' : '货品';
   const effectiveMetric: TrendMetric = canViewAmounts && dimension === 'sku' && metric === 'amount' ? 'amount' : 'quantity';
   const metricLabel = effectiveMetric === 'amount' ? '销售金额' : '销量';
@@ -1051,7 +1017,7 @@ function ContributionRanking({ data, dimension, loading, metric, selectedIds, ca
   return (
     <section aria-busy={loading} className="sales-volume__ranking-panel">
       <SectionHeader action={selectedIds.length > 0 ? <Button onClick={onClear} variant="ghost">清除已选（{selectedIds.length}）</Button> : null} description={`点击${dimensionLabel}可多选；销售趋势只显示已选${dimensionLabel}，未选择时显示全部。${effectiveMetric === 'amount' && unattributedCount > 0 ? `另有 ${unattributedCount} 个货品的金额按包裹记录，可筛选销量，但不参与金额名次。` : ''}`} title={`${dimensionLabel}${metricLabel}排行`} />
-      {loading && data.length === 0 ? <LoadingState label={`正在加载${metricLabel}排行`} /> : <>{loading ? <div className="sales-volume__inline-loading" role="status">正在更新排行…</div> : null}<div className="sales-volume__ranking-list" id={rankingListId} role="group" aria-label={`${dimensionLabel}${metricLabel}排行，同时作为销售趋势多选筛选器`}>
+      {unavailable ? <EmptyState title="金额排行暂不可用" description="请刷新重试，或切换到销量查看数量数据。" /> : loading && data.length === 0 ? <LoadingState label={`正在加载${metricLabel}排行`} /> : <>{loading ? <div className="sales-volume__inline-loading" role="status">正在更新排行…</div> : null}<div className="sales-volume__ranking-list" id={rankingListId} role="group" aria-label={`${dimensionLabel}${metricLabel}排行，同时作为销售趋势多选筛选器`}>
         {visibleData.map((row, index) => {
           const primaryIdentity = dimension === 'product' ? row.name : row.code;
           const secondaryIdentity = dimension === 'product' ? (row.code || '产品中心未维护') : row.name;
@@ -1131,10 +1097,6 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
     pending: Boolean(initialParams.get('pendingImportBatchId') || initialParams.get('batchId') || initialParams.get('pendingImportSourceFileId')),
     busy: false
   }));
-  const [pendingImportResource, setPendingImportResource] = useState<PendingImportResource>(emptyPendingImportResource);
-  const [pendingImportPage, setPendingImportPage] = useState(1);
-  const [pendingImportReloadToken, setPendingImportReloadToken] = useState(0);
-  const [pendingImportPopoverOpen, setPendingImportPopoverOpen] = useState(false);
   const [sourceFileResource, setSourceFileResource] = useState<SourceFileResource>(emptySourceFileResource);
   const [sourceFilePage, setSourceFilePage] = useState(1);
   const [sourceFileReloadToken, setSourceFileReloadToken] = useState(0);
@@ -1173,42 +1135,6 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
     }
     window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
   }, []);
-  useEffect(() => {
-    if (!canImport || !canView) {
-      setPendingImportResource(emptyPendingImportResource);
-      setPendingImportPage(1);
-      setPendingImportPopoverOpen(false);
-      return undefined;
-    }
-    let active = true;
-    setPendingImportResource((current) => ({ ...current, loading: true, error: null }));
-    listPendingOutboundImportBatches(pendingImportPage)
-      .then((response) => {
-        if (!active) return;
-        const lastPage = Math.max(1, Math.ceil(response.data.total / 20));
-        if (pendingImportPage > lastPage) {
-          setPendingImportResource({ loading: true, error: null, batches: null, total: response.data.total, page: null });
-          setPendingImportPage(lastPage);
-          return;
-        }
-        setPendingImportResource({
-          loading: false,
-          error: null,
-          batches: response.data.batches,
-          total: response.data.total,
-          page: pendingImportPage
-        });
-      })
-      .catch(() => {
-        if (!active) return;
-        setPendingImportResource((current) => ({
-          ...current,
-          loading: false,
-          error: '待处理导入清单加载失败，请重试。'
-        }));
-      });
-    return () => { active = false; };
-  }, [canImport, canView, pendingImportPage, pendingImportReloadToken, reloadToken]);
   useEffect(() => {
     if (!canImport || !canView) {
       setSourceFileResource(emptySourceFileResource);
@@ -1763,7 +1689,6 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
     setImportBatchId(pendingBatchId);
     setImportSession((value) => value + 1);
     setImportOpen(true);
-    setPendingImportPopoverOpen(false);
     setImportQuery(true, pendingBatchId);
   }
 
@@ -1806,8 +1731,6 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
     setImportSourceFileId('');
     setImportSourceFilename('');
     setImportSourceWarehouseId('');
-    setPendingImportPage(1);
-    setPendingImportReloadToken((value) => value + 1);
     setSourceFilePage(1);
     setSourceFileReloadToken((value) => value + 1);
     setMonthlyDataPage(1);
@@ -1913,7 +1836,10 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
     return Array.from(grouped.values()).sort((a, b) => a.periodStart.localeCompare(b.periodStart));
   }, [analysisShopIds.length, filters.granularity, renderedResourceShape, resource.dataShape, resource.shopTrendRows, resource.trendAmounts?.dimensions.shopSalesUnits, resource.trendRows, selectedEntitySet, selectedShopSet]);
 
-  const displayedTrendMetric = resource.amountsLoading && trendMetric === 'amount' ? 'quantity' : trendMetric;
+  const amountAnalysis = canViewAmounts && analysisDimension === 'sku' && trendMetric === 'amount';
+  const analysisLoading = resource.loading || (amountAnalysis && resource.amountsLoading);
+  const analysisAmountsUnavailable = amountAnalysis && !resource.amountsLoading && !resource.amounts;
+  const analysisDataReady = !amountAnalysis || Boolean(resource.amounts);
   const rankingResult = useMemo<{ rows: RankingRow[]; unattributedCount: number }>(() => {
     if (resource.dataShape !== renderedResourceShape) return { rows: [], unattributedCount: 0 };
     const amountById = new Map<string, number>();
@@ -1954,7 +1880,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
     const rows = Array.from(grouped.values());
     const unattributedCount = rows.filter((row) => row.amountCents === undefined).length;
     return {
-      rows: rows.sort((a, b) => analysisDimension === 'sku' && canViewAmounts && displayedTrendMetric === 'amount'
+      rows: rows.sort((a, b) => analysisDimension === 'sku' && canViewAmounts && trendMetric === 'amount'
         ? a.amountCents === undefined && b.amountCents === undefined
           ? b.quantity - a.quantity
           : a.amountCents === undefined
@@ -1965,7 +1891,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
         : b.quantity - a.quantity),
       unattributedCount
     };
-  }, [analysisDimension, analysisShopIds.length, canViewAmounts, displayedTrendMetric, renderedResourceShape, resource.amounts?.dimensions.salesUnits, resource.amounts?.dimensions.shopSalesUnits, resource.dataShape, resource.rankingRows, selectedShopSet]);
+  }, [analysisDimension, analysisShopIds.length, canViewAmounts, trendMetric, renderedResourceShape, resource.amounts?.dimensions.salesUnits, resource.amounts?.dimensions.shopSalesUnits, resource.dataShape, resource.rankingRows, selectedShopSet]);
   const rankingData = rankingResult.rows;
   const unattributedRankingCount = rankingResult.unattributedCount;
 
@@ -2048,18 +1974,6 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   }, [canViewAmounts, dimensionColumns, dimensionViewFilters]);
   const issueBatchTruncated = Boolean(lineIssueFilter && lineResource.total > lineResource.rows.length);
   const dashboardUpdating = resource.loaded && (resource.loading || resource.summaryLoading);
-  const serverPendingImportBatches = pendingImportResource.page === pendingImportPage ? pendingImportResource.batches ?? [] : [];
-  const localPendingImport = useMemo<LocalPendingImport | null>(() => {
-    if (!importState.pending || !importState.batchId) return null;
-    return {
-      batchId: importState.batchId,
-      sourceFilename: importState.sourceFilename
-    };
-  }, [importState.batchId, importState.pending, importState.sourceFilename]);
-  const localPendingImportVisible = Boolean(localPendingImport && (pendingImportResource.batches === null || !serverPendingImportBatches.some((batch) => batch.batchId === localPendingImport.batchId)));
-  const pendingImportTotal = pendingImportResource.total ?? serverPendingImportBatches.length;
-  const pendingImportPageCount = Math.max(1, Math.ceil(pendingImportTotal / 20));
-  const hasPendingImportReminder = pendingImportTotal > 0 || localPendingImportVisible;
   const sourceFiles = sourceFileResource.page === sourceFilePage ? sourceFileResource.files ?? [] : [];
   const sourceFileTotal = sourceFileResource.total ?? sourceFiles.length;
   const sourceFilePageCount = Math.max(1, Math.ceil(sourceFileTotal / 20));
@@ -2135,37 +2049,11 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
             </div>
           </Popover>
         </div> : null}
-        {!importOpen && canImport && hasPendingImportReminder ? (
-          <FeedbackNotice tone="warning" title={pendingImportTotal > 0 ? `有 ${formatQuantity(pendingImportTotal)} 条待处理出库导入` : '本次出库导入尚未确认'}>
-            这些出库导入尚未完成，请查看状态并处理。{' '}
-            <Popover
-              ariaLabel="待处理出库导入"
-              contentClassName="sales-volume__shop-legend-popover ds-scrollarea"
-              onOpenChange={setPendingImportPopoverOpen}
-              open={pendingImportPopoverOpen}
-              placement="bottom-start"
-              trigger={<Button trailingIcon={<Icons.ChevronDown size={16} />} variant="secondary">查看并继续</Button>}
-            >
-              <div aria-label="待处理出库导入列表">
-                <p>请按各批次当前状态继续处理，系统不会自动替你确认或完成处理。</p>
-                {localPendingImportVisible && localPendingImport ? <section aria-label="当前保留批次">
-                  <h3>当前保留</h3>
-                  <ul><LocalPendingImportRow batch={localPendingImport} onResume={(batch) => openImport(batch.batchId, batch.sourceFilename)} /></ul>
-                </section> : null}
-                {pendingImportTotal > 0 ? <section aria-label="服务器待处理批次">
-                  <h3>服务器待处理批次</h3>
-                  {serverPendingImportBatches.length > 0 ? <ul>{serverPendingImportBatches.map((batch) => <PendingImportBatchRow batch={batch} key={batch.batchId} onResume={(current) => openImport(current.batchId, current.sourceFilename)} />)}</ul> : <p>{pendingImportResource.loading ? '正在加载这一页待处理批次。' : pendingImportResource.error ? '本页待处理批次加载失败，请重试。' : '这一页没有待处理批次。'}</p>}
-                </section> : null}
-                {pendingImportPageCount > 1 ? <div aria-label="待处理导入分页">
-                  <Button disabled={pendingImportPage <= 1} onClick={() => setPendingImportPage((page) => Math.max(1, page - 1))} variant="ghost">上一页</Button>
-                  <span>第 {pendingImportPage} / {pendingImportPageCount} 页</span>
-                  <Button disabled={pendingImportPage >= pendingImportPageCount} onClick={() => setPendingImportPage((page) => Math.min(pendingImportPageCount, page + 1))} variant="ghost">下一页</Button>
-                </div> : null}
-              </div>
-            </Popover>
-          </FeedbackNotice>
-        ) : null}
-        {!importOpen && canImport && pendingImportResource.error ? <FeedbackNotice action={{ label: '重试', onClick: () => setPendingImportReloadToken((value) => value + 1) }} tone="warning" title="待处理导入清单暂不可用">{pendingImportResource.error} 当前无法确认服务器是否仍有其他待处理批次。</FeedbackNotice> : null}
+        {!importOpen && canImport ? <OutboundImportTasks
+          localBatch={importState.pending && importState.batchId ? { batchId: importState.batchId, sourceFilename: importState.sourceFilename } : null}
+          onResume={openImport}
+          reloadToken={reloadToken}
+        /> : null}
         {dashboardUpdating ? <div className="sales-volume__refresh-status" role="status">正在更新数据…</div> : null}
         {view === 'corrections' ? (
           canCorrectGoods ? <GoodsCorrectionWorkspace onOpenGoodsCenter={() => navigateOutboundPage('/goods')} surface="sales" /> : <NoPermissionState description="当前角色不能查看待校正货品" requiredPermission="salesUnit.view" />
@@ -2173,7 +2061,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
           <>
             <OperationNotification message={optionsError} title="部分筛选暂不可用" tone="warning" />
             {!resource.loaded && resource.loading ? <LoadingState label="正在加载销售数据" skeleton={{ rows: 8, variant: 'table' }} /> : <>
-            {resource.summaryLoaded ? <SummaryBand amounts={resource.amounts} canViewAmounts={canViewAmounts} filters={filters} summary={resource.summary} metric={displayedTrendMetric} ranking={rankingData} shops={allShopSeries} unattributedRankingCount={unattributedRankingCount} showContributions={view === 'overview'} /> : resource.summaryError ? null : <LoadingState label="正在更新销售汇总" skeleton={{ rows: 2, variant: 'kpi' }} />}
+            {resource.summaryLoaded ? <SummaryBand amountsUnavailable={Boolean(resource.amountsError || resource.error)} amounts={resource.amounts} canViewAmounts={canViewAmounts} filters={filters} summary={resource.summary} metric={trendMetric} ranking={rankingData} shops={allShopSeries} unattributedRankingCount={unattributedRankingCount} showContributions={view === 'overview' && analysisDataReady} /> : resource.summaryError ? null : <LoadingState label="正在更新销售汇总" skeleton={{ rows: 2, variant: 'kpi' }} />}
             {optionsLoading ? <LoadingState label="正在加载筛选条件" /> : (
               <FilterPanel
                 canViewAmounts={canViewAmounts}
@@ -2210,12 +2098,13 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
                         allShopSeries={allShopSeries}
                         canViewAmounts={canViewAmounts}
                         chartType={trendChartType}
-                        data={trendData}
+                        data={analysisDataReady ? trendData : []}
                         dimension={analysisDimension}
                         filterKey={JSON.stringify(filters)}
                         granularity={filters.granularity ?? 'day'}
-                        loading={resource.loading}
-                        metric={displayedTrendMetric}
+                        loading={analysisLoading}
+                        unavailable={analysisAmountsUnavailable}
+                        metric={trendMetric}
                         notice={analysisNotice}
                         onChartTypeChange={changeTrendChartType}
                         onShopLegendOpenChange={setShopLegendOpen}
@@ -2224,7 +2113,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
                         shopLegendOpen={shopLegendOpen}
                         shopSeries={shopSeries}
                       />
-                        <ContributionRanking canViewAmounts={canViewAmounts} data={rankingData} dimension={analysisDimension} loading={resource.loading} metric={displayedTrendMetric} selectedIds={analysisSelections.map((item) => item.id)} unattributedCount={unattributedRankingCount} onClear={clearAnalysisSelections} onSelect={selectAnalysisRow} />
+                        <ContributionRanking canViewAmounts={canViewAmounts} data={analysisDataReady ? rankingData : []} dimension={analysisDimension} loading={analysisLoading} unavailable={analysisAmountsUnavailable} metric={trendMetric} selectedIds={analysisSelections.map((item) => item.id)} unattributedCount={analysisDataReady ? unattributedRankingCount : 0} onClear={clearAnalysisSelections} onSelect={selectAnalysisRow} />
                       </div>
                     </section>
                 )}
@@ -2346,6 +2235,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
         </DetailDrawer>
         <DetailDrawer onClose={closeImport} open={importOpen} title="导入出库数据" width="xl">
           <OutboundImportWorkspace
+            onOpenRelatedBatch={openImport}
             embedded
             key={`${importBatchId || importSourceFileId || 'new'}-${importSession}`}
             onConfirmed={handleImportConfirmed}

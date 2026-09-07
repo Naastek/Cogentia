@@ -886,6 +886,51 @@ describe('OutboundImportPage', () => {
     window.removeEventListener('rbos:navigate', listener);
   });
 
+  it('restores an equivalent completed preview as a result link without confirmation or an unfinished-work warning', async () => {
+    const onStateChange = vi.fn();
+    const onOpenRelatedBatch = vi.fn();
+    const calls = installOutboundImportFetch([], {
+      restoredBatch: confirmablePreview({ confirmable: false, recheckable: false, recoveryTask: { taskState: 'completed_elsewhere', reason: '同一文件已通过另一批次确认完成。', relatedBatchId: 'OBI-COMPLETED' } })
+    });
+    render(<OutboundImportWorkspace embedded restoreBatchId="OBI-PREVIEW-01" onStateChange={onStateChange} onOpenRelatedBatch={onOpenRelatedBatch} />);
+    expect(await screen.findByText('此文件已有完成记录')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^确认导入/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '重新检查' })).not.toBeInTheDocument();
+    await waitFor(() => expect(onStateChange).toHaveBeenLastCalledWith(expect.objectContaining({ pending: false, busy: false })));
+    fireEvent.click(screen.getByRole('button', { name: '查看完成记录' }));
+    expect(onOpenRelatedBatch).toHaveBeenCalledWith('OBI-COMPLETED');
+    expect(calls.filter((call) => call.url.endsWith('/outbound-import/confirm'))).toHaveLength(0);
+  });
+
+  it('requires reviewing the later import before submitting a historical preview and keeps a comparison entry', async () => {
+    const onOpenRelatedBatch = vi.fn();
+    installOutboundImportFetch([], {
+      restoredBatch: confirmablePreview({ recoveryTask: { taskState: 'historical_review', reason: '同一日期范围已有后续导入，请先核对差异。', relatedBatchId: 'OBI-LATER' } })
+    });
+    render(<OutboundImportWorkspace embedded restoreBatchId="OBI-PREVIEW-01" onOpenRelatedBatch={onOpenRelatedBatch} />);
+    expect(await screen.findByText('历史预览需要核实')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^确认导入/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /^我已核对后续导入，仍需提交本批次/ }));
+    expect(screen.getByRole('button', { name: /^确认导入/ })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: '查看后续导入' }));
+    expect(onOpenRelatedBatch).toHaveBeenCalledWith('OBI-LATER');
+  });
+
+  it('reads a concurrently completed equivalent batch after a definitive rejection without replaying confirmation', async () => {
+    const calls = installOutboundImportFetch([confirmablePreview()], {
+      confirmResponses: [{ status: 409, payload: { error: { code: 'OUTBOUND_IMPORT_COMPLETED_ELSEWHERE', message: '此文件已有完成记录。', details: { relatedBatchId: 'OBI-COMPLETED' } } } }],
+      restoredBatch: confirmablePreview({ confirmable: false, recheckable: false, recoveryTask: { taskState: 'completed_elsewhere', reason: '同一文件已通过另一批次确认完成。', relatedBatchId: 'OBI-COMPLETED' } })
+    });
+    render(<OutboundImportPage />);
+    await fillBatchContext();
+    await selectFileAndInspect();
+    fireEvent.click(await screen.findByRole('button', { name: '确认导入' }));
+    expect(await screen.findByText('此文件已有完成记录')).toBeInTheDocument();
+    expect(calls.filter((call) => call.url.endsWith('/outbound-import/confirm'))).toHaveLength(1);
+    expect(calls.filter((call) => call.method === 'GET' && call.url.includes('/outbound-import/batches/'))).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: '确认导入' })).not.toBeInTheDocument();
+  });
+
   it('keeps a legacy checked result actionable when its original file was never archived', async () => {
     window.history.pushState({}, '', '/sales/volume?import=1&batchId=OBI-PREVIEW-01');
     installOutboundImportFetch([], {

@@ -46,16 +46,34 @@ MCP 新凭证默认勾选出库日报与库存所需的 `sales.metrics.read`、`
 
 `https://example.com/cogentia/api/external/v1/mcp`
 
-服务无状态：每个 MCP 请求使用 `POST`，`GET` 与 `DELETE` 返回 `405`。不要创建、保存、
-轮询或删除持久 MCP 会话，也不使用 OAuth。
+服务无状态：工具请求使用 `POST`，认证通过后的 `GET` 与 `DELETE` 返回 `405`。
+SDK 可能自动探测 GET，405 表示此服务没有独立 SSE 流，客户端应继续 POST；这不是认证失败。
+不要手动创建、保存、轮询或删除持久 MCP 会话，也不使用 OAuth。
 
 在客户端凭证库或密钥管理器中保存 `COGENTIA_API_KEY`，并为每次 MCP 请求配置其一：
 
-- `X-API-Key: <credential-vault reference>`
-- `Authorization: Bearer <credential-vault reference>`
+- `Authorization: Bearer <credential-vault reference>`（优先；支持客户端的专用 Bearer Token 设置）
+- `X-API-Key: <credential-vault reference>`（兼容原配置）
 
 不要把 API Key 写入提示词、项目配置、普通记忆、日志或 shell 命令。配置保存不等于连接
 或密钥已验证，必须由服务端成功完成 MCP 调用。
+
+缺失、无效、过期或撤销的凭证返回 HTTP 401 / `INVALID_API_KEY`，附带
+`WWW-Authenticate: Bearer realm="Cogentia MCP"`；它不代表此服务提供 OAuth。
+HTTP 404 需核对真实响应和完整部署路径，工具内 `MCP_TOOL_NOT_FOUND` / 404 则刷新工具目录；
+客户端自有错误码不能直接归因于密钥。分享诊断信息前先移除密钥和认证头的值。
+
+### OpenClaw 与 aily 的配置边界
+
+OpenClaw 官方文档提供 `mcp.servers`、`transport: "streamable-http"` 和 `headers`
+配置；省略 transport 可能走 SSE，启用 `auth: "oauth"` 会忽略静态认证头。
+使用 mcporter 的运行环境有独立配置，不能将其与 OpenClaw 注册表混用。
+参考 [OpenClaw MCP 配置](https://docs.openclaw.ai/cli/mcp)。
+
+托管 aily 是否开放这些能力必须以当前会话的真实工具定义和执行记录为准：已有
+Cogentia 工具时直接验证，不重复安装；只有实际提供终端时才读取命令帮助。不得从聊天界面、
+单条 `command not found` 或未经执行的命令推断平台能力，也不假设存在 `aily-mcp` 或 Secrets 页面。
+仅支持 URL 且没有认证配置的入口目前不能完成受保护接入；不得将密钥塞进 URL 或工具参数。
 
 OpenClaw 的字段随版本演进。远程 Streamable HTTP 与认证头以当前官方
 [MCP CLI 文档](https://docs.openclaw.ai/cli/mcp) 和
@@ -68,11 +86,16 @@ OpenClaw 的字段随版本演进。远程 Streamable HTTP 与认证头以当前
 
 1. `tools/list`，只使用该密钥实际列出的工具。
 2. 调用 `cogentia_get_capabilities`，读取 `data.mcp` 的工作流与刷新规则。
-3. 缓存 MCP 响应 `meta.mcpContract.version`（当前为 `2026-09-07.1`）与 `meta.mcpContract.catalogFingerprint`；
+3. 缓存 MCP 响应 `meta.mcpContract.version`（当前为 `2026-09-07.2`）与 `meta.mcpContract.catalogFingerprint`；
    它们独立于 `data.contractVersion` / `meta.apiContract.version`（当前数据契约为 `2026-09-07.1`）。
 4. 当 MCP 版本或指纹变化，重新 `tools/list` 和能力发现，再按最新工具与参数继续。
 
-发现后以 `X-Cogentia-Contract-Version` 回传 `data.contractVersion`，再调用一次能力发现完成握手，后续业务请求也回传该值；它不是 MCP 工具目录指纹。
+首次能力发现可省略版本。阅读后以每个工具均公开的可选参数 `contractVersion` 回传
+`data.contractVersion`，再调用一次能力发现完成握手，后续业务调用同样传入；无需动态修改 HTTP 头。
+已有客户端可以继续用 `X-Cogentia-Contract-Version`，两者同时提供必须相同，否则返回
+`MCP_CONTRACT_VERSION_CONFLICT` / 422。该值只进入版本审计，不传入业务筛选器。
+它不是密钥或 MCP 工具目录指纹；版本缺失仍为待验证，旧版本仍为待升级，不能自动补当前版本。
+成功能力发现和业务调用均确认当前版本才算已连接；此状态表示曾验证成功，不代表持续在线。
 `meta.apiContract` 保留历史字段名称以兼容数据读取代码，其中 `discoveryPath` 指向 MCP 地址，`discoveryTool` 指向能力发现工具。能力响应的 `data.mcp` 只描述 MCP 目录和推荐工作流，不能以参数含义自动改写
 调用方的筛选条件或业务意图。
 

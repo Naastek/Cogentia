@@ -1,5 +1,13 @@
 export const SHOP_SERIES_COLOR_COUNT = 16;
 
+export function weekendDayLabel(date: string): '周六' | '周日' | '' {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return '';
+  const parsed = new Date(`${date}T00:00:00Z`);
+  if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) return '';
+  const day = parsed.getUTCDay();
+  return day === 6 ? '周六' : day === 0 ? '周日' : '';
+}
+
 export function shouldShowShopPointLabels(shopCount: number, pointCount: number) {
   return shopCount <= 2 && pointCount <= 18;
 }

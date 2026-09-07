@@ -8,6 +8,7 @@ import {
   INVENTORY_READ_SCOPE,
   PRODUCTS_READ_SCOPE,
   SALES_METRICS_READ_SCOPE,
+  sanitizeIntegrationApiClientContractVersion,
   USERS_READ_SCOPE
 } from '../workflows/integrations/apiKeys.js';
 import { contentAnalysisMetricCatalog, contentAnalysisReportProfiles } from '../workflows/contentAnalysis.js';
@@ -153,7 +154,7 @@ export function createMcpToolCatalog(): McpToolDefinition[] {
     q: search.optional(), ...optionalPagination
   }).strict();
 
-  return [
+  const catalog: McpToolDefinition[] = [
     {
       name: 'cogentia_get_capabilities',
       title: '读取 Cogentia 外部数据能力',
@@ -285,4 +286,13 @@ export function createMcpToolCatalog(): McpToolDefinition[] {
       inputSchema: contentSourcesInput
     }
   ];
+  return catalog.map((tool) => ({
+    ...tool,
+    inputSchema: tool.inputSchema.safeExtend({
+      contractVersion: z.string().min(1).max(64)
+        .refine((value) => sanitizeIntegrationApiClientContractVersion(value) === value)
+        .describe('从 cogentia_get_capabilities 的 data.contractVersion 原样回传，确认已读取数据契约；首次发现可省略。此参数不是密钥，无需修改 HTTP 请求头。')
+        .optional()
+    })
+  }));
 }
