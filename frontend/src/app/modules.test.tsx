@@ -164,7 +164,7 @@ describe('Cogentia module registry', () => {
       expect.objectContaining({ path: '/integration/ai-analysis', title: 'AI 集成', centerId: 'integration', permission: 'api.view', type: 'settings', releaseStatus: 'released' })
     );
     expect(routeDefinitions.find((route) => route.id === 'integration-external-api')).toEqual(
-      expect.objectContaining({ path: '/integration/external-api', title: 'MCP / API 集成', centerId: 'integration', permission: 'api.view', type: 'settings', releaseStatus: 'released' })
+      expect.objectContaining({ path: '/integration/external-api', title: 'MCP 集成', centerId: 'integration', permission: 'api.view', type: 'settings', releaseStatus: 'released' })
     );
     expect(routeDefinitions.find((route) => route.id === 'integration-import-templates')).toEqual(
       expect.objectContaining({ path: '/integration/import-templates', centerId: 'integration', permission: 'api.view', type: 'settings', releaseStatus: 'preview' })

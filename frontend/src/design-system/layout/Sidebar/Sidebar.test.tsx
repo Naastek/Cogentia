@@ -103,7 +103,7 @@ describe('Sidebar', () => {
     expect(screen.getByRole('button', { name: '集成中心' })).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByRole('button', { name: '内容数据' })).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(screen.getByRole('button', { name: '展开集成中心页面' }));
-    expect(screen.getAllByRole('link').filter((link) => ['AI 集成', 'MCP / API 集成'].includes(link.textContent?.trim() ?? '')).map((link) => link.textContent?.trim())).toEqual(['AI 集成', 'MCP / API 集成']);
+    expect(screen.getAllByRole('link').filter((link) => ['AI 集成', 'MCP 集成'].includes(link.textContent?.trim() ?? '')).map((link) => link.textContent?.trim())).toEqual(['AI 集成', 'MCP 集成']);
   });
 
   it('hides operation logs from non-admin roles even when audit.view is assigned', () => {
@@ -448,7 +448,7 @@ describe('Sidebar', () => {
     expect(screen.queryByRole('link', { name: '集成中心' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '外部系统映射' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'AI 集成' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'MCP / API 集成' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'MCP 集成' })).not.toBeInTheDocument();
   });
 
   it('keeps inventory separate while placing outbound volume inside sales operations', () => {

@@ -99,7 +99,7 @@
 ## 数据接入边界
 
 手工 Excel 报表导入先保留原始行，只有通过校验并由 `content.sync.manage` 确认后，才事务性投影为
-`content_analysis_facts`；确认批次和当前事实共同构成导入事实分析与外部 API 的唯一来源证据。
+`content_analysis_facts`；确认批次和当前事实共同构成导入事实分析与外部 MCP 的唯一来源证据。
 它不改写既有 `content_videos` 或 `content_metric_daily` 快照，也不保存平台应用凭据、授权进度或同步记录。
 
 导入能力只覆盖已经用真实样表验证的 11 套表头契约：自然作品、自营视频详情、达人视频详情、
@@ -116,26 +116,26 @@
 `logical_fact_key`：先导入 6–8 月再导入 6–10 月会形成两份当前事实并双计，确认时默认返回 409；
 只有用户明确选择替换重叠窗口后，才会把旧重叠窗口标为非当前。不重叠的窗口（例如 6–8 再 9–10）可以并存。
 
-所有已确认事实都会进入按报表类型区分的“来源多维表”、同口径分析和外部 API。只有具有明确
+所有已确认事实都会进入按报表类型区分的“来源多维表”、同口径分析和外部 MCP。只有具有明确
 视频/作品 ID 的事实才会出现在“内容主库”；缺少该身份的来源事实仍可在对应来源表中查看，不能按
 标题或名称自动归并。
 
-## 外部只读 API
+## 外部只读 MCP
 
-当前能力发现只公开已确认导入事实原生的读取接口：
+调用 `cogentia_get_capabilities` 发现已确认导入事实的读取工具；旧 HTTP 数据地址已停用（410）：
 
-- `/api/external/v1/content-facts`：按报表类型或规范内容 ID 分页读取当前事实。
-- `/api/external/v1/content-entities`：读取仅由显式内容 ID 建立的规范内容实体。
-- `/api/external/v1/content-analytics`：按单一报表类型和指标读取分析结果，不跨报表混算。
-- `/api/external/v1/content-sources`：读取已确认手工 Excel 报表导入的覆盖状态。
+- `cogentia_get_content_facts`：按报表类型或规范内容 ID 分页读取当前事实。
+- `cogentia_get_content_entities`：读取仅由显式内容 ID 建立的规范内容实体。
+- `cogentia_get_content_analytics`：按单一报表类型和指标读取分析结果，不跨报表混算。
+- `cogentia_get_content_sources`：读取已确认手工 Excel 报表导入的覆盖状态。
 
 能力发现响应在顶层 `data.contentCatalog` 发布完整的 11 类 `reportType`、人类可读名称、来源、
-原生粒度和逐类型允许的 `metricKeys`；原有端点内 `analysisCatalog` 继续保留以兼容旧客户端。
-`content-sources` 的 `data.reportTypes` 进一步按同一目录列出每类报表的真实可用状态、贡献中的已确认
+原生粒度和逐类型允许的 `metricKeys`；`data.tools` 的各工具说明内也保留 `analysisCatalog`。
+`cogentia_get_content_sources` 的 `data.reportTypes` 进一步按同一目录列出每类报表的真实可用状态、贡献中的已确认
 批次数、当前事实数和最近确认时间。调用方必须先从目录选择精确 `reportType`，再只查询
 `status=available` 的类型，不得通过文件名、用户口语或静态猜测构造枚举值。
 
-四个端点均要求 API Key 具有 `content.read`。全部敏感内容指标和敏感来源属性由独立的
+四个工具均要求 API Key 具有 `content.read`。全部敏感内容指标和敏感来源属性由独立的
 `content.metrics.read` 补充范围控制，包括投放与综合成本、成交/支付/退款金额及订单、ROI、
 转化/结算/成本效率、补贴/优惠券和佣金等；该范围依赖 `content.read`。缺少时服务端把所有
 敏感字段返回为 `null`，调用方不得只按少数示例字段判断访问范围，也不得反推或按零值展示。

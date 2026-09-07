@@ -71,8 +71,6 @@ import {
     updateConnectorAuthorizationStep
 } from './workflows/integrations/platformConnectors.js';
 import {
-    authenticateIntegrationApiKey,
-    consumeIntegrationApiRateLimit,
     createIntegrationApiKey,
     deleteIntegrationApiKey,
     COSTS_READ_SCOPE,
@@ -84,7 +82,6 @@ import {
     isIntegrationApiKeyPurpose,
     listIntegrationApiAccessLogPage,
     listIntegrationApiKeys,
-    recordIntegrationApiAccess,
     revokeIntegrationApiKey,
     updateIntegrationApiKeyScopes,
     GOODS_SALES_READ_SCOPE,
@@ -93,14 +90,13 @@ import {
     SALES_METRICS_READ_SCOPE,
     USERS_READ_SCOPE,
     externalApiCapabilities,
-    externalApiContractMeta,
     type IntegrationApiKeyPurpose
 } from './workflows/integrations/apiKeys.js';
 import { ExternalSalesMetricsError, getExternalSalesMetrics } from './workflows/integrations/externalSalesMetrics.js';
 import { ExternalInventoryError, getExternalInventory } from './workflows/integrations/externalInventory.js';
 import { ExternalGoodsSalesError, getExternalGoodsSales } from './workflows/integrations/externalGoodsSales.js';
 import { ExternalContentError, getExternalContentAnalytics, getExternalContentEntities, getExternalContentFacts, getExternalContentSources } from './workflows/integrations/externalContent.js';
-import { consistentExternalRead, ExternalReadContractError, paginateExternalRows, parseExternalSearch } from './workflows/integrations/externalReadContract.js';
+import { paginateExternalRows, parseExternalSearch } from './workflows/integrations/externalReadContract.js';
 import { AiAnalysisError, runBusinessAnalysis } from './workflows/ai/businessAnalysis.js';
 import { ContentManagementError, createContentAccountGroup, createContentLabel, createContentPromotionScene, createContentSavedView, getContentDashboard, getContentVideo, getGroupAnalysis, listContentAccountGroups, listContentAccounts, listContentLabels, listContentOptions, listContentPromotionScenes, listContentSavedViews, listContentVideos, updateContentAccountGroup, updateContentVideo } from './workflows/contentManagement.js';
 import { checkContentImportFile, confirmContentImport, ContentImportError, getContentImportSummary, listContentImportBatches, recordContentImportTransportFailure } from './workflows/contentImports.js';
@@ -1836,78 +1832,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         isValidationError: (error): error is ExternalSalesMetricsError => error instanceof ExternalSalesMetricsError,
         requireSettledOutbound: true
     }];
-    app.get('/api/external/v1/sales-metrics', async (request, response) => {
-        const database = requireDatabase(initialized.database, response);
-        if (!database) return;
-        const sourceRateLimit = await consumeIntegrationApiRateLimit(database, {
-            identity: request.ip || 'unknown',
-            bucketKind: 'source',
-            limit: externalApiSourceRateLimitPerMinute
-        });
-        if (!sourceRateLimit.allowed) {
-            response.setHeader('Retry-After', String(sourceRateLimit.retryAfterSeconds));
-            sendError(response, 429, 'EXTERNAL_API_SOURCE_RATE_LIMITED', '该来源调用过于频繁，请稍后重试。');
-            return;
-        }
-        const apiKey = await authenticateIntegrationApiKey(database, externalApiSecret(request));
-        if (!apiKey) {
-            sendError(response, 401, 'INVALID_API_KEY', 'API 密钥无效、已过期或已撤销。');
-            return;
-        }
-        const record = async (statusCode: number) => recordIntegrationApiAccess(database, apiKey, {
-            method: request.method,
-            path: request.path,
-            statusCode,
-            ip: request.ip,
-            userAgent: request.get('user-agent'),
-            requestId: response.locals.requestId,
-            query: request.query,
-            clientContractVersion: request.get('X-Cogentia-Contract-Version')
-        });
-        if (!apiKey.scopes.includes(SALES_METRICS_READ_SCOPE)) {
-            await record(403);
-            sendError(response, 403, 'API_KEY_SCOPE_FORBIDDEN', '该密钥没有读取销售指标的授权范围。');
-            return;
-        }
-        const apiKeyRateLimit = await consumeIntegrationApiRateLimit(database, {
-            identity: apiKey.id,
-            bucketKind: 'api_key',
-            limit: externalApiRateLimitPerMinute
-        });
-        if (!apiKeyRateLimit.allowed) {
-            await record(429);
-            response.setHeader('Retry-After', String(apiKeyRateLimit.retryAfterSeconds));
-            sendError(response, 429, 'EXTERNAL_API_RATE_LIMITED', '调用过于频繁，请稍后重试。');
-            return;
-        }
-        try {
-            const query = request.query as Record<string, unknown>;
-            const result = await consistentExternalRead(
-                database,
-                query,
-                () => getExternalSalesMetrics(database, query),
-                { requireSettledOutbound: true }
-            );
-            await record(200);
-            response.setHeader('Cache-Control', 'no-store');
-            sendData(response, result.data, {
-                apiContract: externalApiContractMeta(),
-                dataRevision: result.dataRevision,
-                generatedAt: result.generatedAt
-            });
-        }
-        catch (error) {
-            if (error instanceof ExternalSalesMetricsError || error instanceof ExternalReadContractError) {
-                const statusCode = error instanceof ExternalReadContractError ? error.statusCode : 422;
-                await record(statusCode);
-                sendError(response, statusCode, error.code, error.publicMessage);
-                return;
-            }
-            await record(500);
-            throw error;
-        }
-    });
-    const installExternalReadRoute = (
+    const registerExternalReadOperation = (
         path: string,
         scope: string | undefined,
         scopeMessage: string,
@@ -1916,74 +1841,8 @@ export async function createApp(options: CreateAppOptions = {}) {
         requireSettledOutbound = false
     ) => {
         externalReadOperations.push({ path, scope, scopeMessage, loader, isValidationError, requireSettledOutbound });
-        app.get(path, async (request, response) => {
-            const database = requireDatabase(initialized.database, response);
-            if (!database) return;
-            const sourceRateLimit = await consumeIntegrationApiRateLimit(database, {
-                identity: request.ip || 'unknown', bucketKind: 'source', limit: externalApiSourceRateLimitPerMinute
-            });
-            if (!sourceRateLimit.allowed) {
-                response.setHeader('Retry-After', String(sourceRateLimit.retryAfterSeconds));
-                sendError(response, 429, 'EXTERNAL_API_SOURCE_RATE_LIMITED', '该来源调用过于频繁，请稍后重试。');
-                return;
-            }
-            const apiKey = await authenticateIntegrationApiKey(database, externalApiSecret(request));
-            if (!apiKey) {
-                sendError(response, 401, 'INVALID_API_KEY', 'API 密钥无效、已过期或已撤销。');
-                return;
-            }
-            const record = async (statusCode: number) => recordIntegrationApiAccess(database, apiKey, {
-                method: request.method,
-                path: request.path,
-                statusCode,
-                ip: request.ip,
-                userAgent: request.get('user-agent'),
-                requestId: response.locals.requestId,
-                query: request.query,
-                clientContractVersion: request.get('X-Cogentia-Contract-Version')
-            });
-            if (scope && !apiKey.scopes.includes(scope)) {
-                await record(403);
-                sendError(response, 403, 'API_KEY_SCOPE_FORBIDDEN', scopeMessage);
-                return;
-            }
-            const apiKeyRateLimit = await consumeIntegrationApiRateLimit(database, {
-                identity: apiKey.id, bucketKind: 'api_key', limit: externalApiRateLimitPerMinute
-            });
-            if (!apiKeyRateLimit.allowed) {
-                await record(429);
-                response.setHeader('Retry-After', String(apiKeyRateLimit.retryAfterSeconds));
-                sendError(response, 429, 'EXTERNAL_API_RATE_LIMITED', '调用过于频繁，请稍后重试。');
-                return;
-            }
-            try {
-                const query = request.query as Record<string, unknown>;
-                const result = await consistentExternalRead(
-                    database,
-                    query,
-                    () => loader(database, query, apiKey.scopes),
-                    { requireSettledOutbound }
-                );
-                await record(200);
-                response.setHeader('Cache-Control', 'no-store');
-                sendData(response, result.data, {
-                    apiContract: externalApiContractMeta(),
-                    dataRevision: result.dataRevision,
-                    generatedAt: result.generatedAt
-                });
-            } catch (error) {
-                if (isValidationError(error) || error instanceof ExternalReadContractError) {
-                    const statusCode = error instanceof ExternalReadContractError ? error.statusCode : 422;
-                    await record(statusCode);
-                    sendError(response, statusCode, error.code, error.publicMessage);
-                    return;
-                }
-                await record(500);
-                throw error;
-            }
-        });
     };
-    installExternalReadRoute(
+    registerExternalReadOperation(
         '/api/external/v1/capabilities',
         undefined,
         '该密钥没有读取 API 能力说明的授权范围。',
@@ -1993,7 +1852,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             return false;
         }
     );
-    installExternalReadRoute(
+    registerExternalReadOperation(
         '/api/external/v1/users',
         USERS_READ_SCOPE,
         '该密钥没有读取用户列表的授权范围。',
@@ -2011,7 +1870,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             return false;
         }
     );
-    installExternalReadRoute(
+    registerExternalReadOperation(
         '/api/external/v1/products',
         PRODUCTS_READ_SCOPE,
         '该密钥没有读取产品档案的授权范围。',
@@ -2036,7 +1895,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             return false;
         }
     );
-    installExternalReadRoute(
+    registerExternalReadOperation(
         '/api/external/v1/costs',
         COSTS_READ_SCOPE,
         '该密钥没有读取成本版本的授权范围。',
@@ -2065,7 +1924,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             return false;
         }
     );
-    installExternalReadRoute(
+    registerExternalReadOperation(
         '/api/external/v1/goods',
         GOODS_READ_SCOPE,
         '该密钥没有读取货品档案的授权范围。',
@@ -2100,14 +1959,14 @@ export async function createApp(options: CreateAppOptions = {}) {
             return false;
         }
     );
-    installExternalReadRoute(
+    registerExternalReadOperation(
         '/api/external/v1/inventory',
         INVENTORY_READ_SCOPE,
         '该密钥没有读取库存与货值的授权范围。',
         async (database, query) => paginateExternalPayload(await getExternalInventory(database, query), { ...query, q: undefined }),
         (error): error is ExternalInventoryError => error instanceof ExternalInventoryError
     );
-    installExternalReadRoute(
+    registerExternalReadOperation(
         '/api/external/v1/goods-sales',
         GOODS_SALES_READ_SCOPE,
         '该密钥没有读取货品销售数据的授权范围。',
@@ -2115,28 +1974,28 @@ export async function createApp(options: CreateAppOptions = {}) {
         (error): error is ExternalGoodsSalesError => error instanceof ExternalGoodsSalesError,
         true
     );
-    installExternalReadRoute(
+    registerExternalReadOperation(
         '/api/external/v1/content-facts',
         CONTENT_READ_SCOPE,
         '该密钥没有读取内容数据的授权范围。',
         (database, query, scopes) => getExternalContentFacts(database, query, scopes.includes(CONTENT_METRICS_READ_SCOPE)),
         (error): error is ExternalContentError => error instanceof ExternalContentError || error instanceof ContentAnalysisError
     );
-    installExternalReadRoute(
+    registerExternalReadOperation(
         '/api/external/v1/content-entities',
         CONTENT_READ_SCOPE,
         '该密钥没有读取内容数据的授权范围。',
         (database, query, scopes) => getExternalContentEntities(database, query, scopes.includes(CONTENT_METRICS_READ_SCOPE)),
         (error): error is ExternalContentError => error instanceof ExternalContentError || error instanceof ContentAnalysisError
     );
-    installExternalReadRoute(
+    registerExternalReadOperation(
         '/api/external/v1/content-analytics',
         CONTENT_READ_SCOPE,
         '该密钥没有读取内容数据的授权范围。',
         (database, query, scopes) => getExternalContentAnalytics(database, query, scopes.includes(CONTENT_METRICS_READ_SCOPE)),
         (error): error is ExternalContentError => error instanceof ExternalContentError || error instanceof ContentAnalysisError
     );
-    installExternalReadRoute(
+    registerExternalReadOperation(
         '/api/external/v1/content-sources',
         CONTENT_READ_SCOPE,
         '该密钥没有读取内容数据的授权范围。',
@@ -2157,6 +2016,14 @@ export async function createApp(options: CreateAppOptions = {}) {
     app.post(EXTERNAL_MCP_PATH, mcpHandler);
     app.get(EXTERNAL_MCP_PATH, mcpHandler);
     app.delete(EXTERNAL_MCP_PATH, mcpHandler);
+    // Retired read URLs never fall through to personnel authentication or data loaders.
+    for (const operation of externalReadOperations) {
+        app.all(operation.path, (_request, response) => {
+            response.setHeader('Cache-Control', 'no-store');
+            sendError(response, 410, 'EXTERNAL_HTTP_API_RETIRED',
+                `对外 HTTP API 已停用，请使用 MCP：${EXTERNAL_MCP_PATH}，先 tools/list，再调用 cogentia_get_capabilities。`);
+        });
+    }
     app.get('/api/ai/status', requireAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view', 'sales.view']), (_request, response) => {
         sendData(response, {
             enabled: Boolean(aiAnalysisConfig.apiKey),

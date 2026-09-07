@@ -8,6 +8,7 @@ import { contentAnalysisMetricCatalog, contentAnalysisReportProfiles } from '../
 import { contentMetricsReadDisclosure } from '../src/workflows/integrations/apiKeys.js';
 import { testDatabaseUrl } from './helpers/postgresTestDatabase.js';
 import request from './helpers/request.js';
+import { mcpRead } from './helpers/mcpRead.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
 
 describe('external content API', () => {
@@ -66,7 +67,7 @@ describe('external content API', () => {
     expect(contentMetricsReadDisclosure).toContain('成交/支付/退款金额及订单');
     expect(contentMetricsReadDisclosure).toContain('ROI 与转化/结算/成本效率');
 
-    const capabilities = await request(app).get('/api/external/v1/capabilities')
+    const capabilities = await mcpRead(app, '/api/external/v1/capabilities')
       .set('X-API-Key', key.secret).expect(200);
     expect(capabilities.body.data.contentCatalog).toMatchObject({
       mappingVersion: expect.any(String),
@@ -84,9 +85,9 @@ describe('external content API', () => {
       metrics: expect.arrayContaining([expect.objectContaining({ key: 'adSpendCents', sensitive: true })])
     });
     expect(capabilities.body.data.contentCatalog.reportTypes).toHaveLength(contentAnalysisReportProfiles.length);
-    expect(capabilities.body.data.endpoints).toEqual(expect.arrayContaining([
+    expect(capabilities.body.data.tools).toEqual(expect.arrayContaining([
       expect.objectContaining({
-        path: '/api/external/v1/content-facts', requiredScope: 'content.read', supplementaryScope: 'content.metrics.read', optionalQuery: expect.arrayContaining(['reportType', 'contentId']),
+        name: 'cogentia_get_content_facts', requiredScope: 'content.read', supplementaryScope: 'content.metrics.read', optionalQuery: expect.arrayContaining(['reportType', 'contentId']),
         pagination: expect.objectContaining({ defaultPageSize: 100, maximumPageSize: 100, maximumPage: 10_000 }),
         analysisCatalog: expect.objectContaining({
           reportTypes: expect.arrayContaining([expect.objectContaining({ reportType: 'self_commerce_video_period', metricKeys: expect.arrayContaining(['completionRate']) })]),
@@ -94,25 +95,25 @@ describe('external content API', () => {
         })
       }),
       expect.objectContaining({
-        path: '/api/external/v1/content-entities', requiredScope: 'content.read', supplementaryScope: 'content.metrics.read', optionalQuery: expect.arrayContaining(['contentId', 'page', 'pageSize']),
+        name: 'cogentia_get_content_entities', requiredScope: 'content.read', supplementaryScope: 'content.metrics.read', optionalQuery: expect.arrayContaining(['contentId', 'page', 'pageSize']),
         pagination: expect.objectContaining({ defaultPageSize: 100, maximumPageSize: 100, maximumPage: 10_000 })
       }),
       expect.objectContaining({
-        path: '/api/external/v1/content-analytics', requiredScope: 'content.read', supplementaryScope: 'content.metrics.read', requiredQuery: ['reportType', 'metricKey'],
+        name: 'cogentia_get_content_analytics', requiredScope: 'content.read', supplementaryScope: 'content.metrics.read', requiredQuery: ['reportType', 'metricKey'],
         optionalQuery: expect.arrayContaining(['page', 'pageSize']),
         pagination: expect.objectContaining({ defaultPageSize: 100, maximumPageSize: 100, maximumPage: 10_000 }),
         analysisCatalog: expect.objectContaining({ reportTypes: expect.any(Array), metrics: expect.any(Array) })
       }),
-      expect.objectContaining({ path: '/api/external/v1/content-sources', requiredScope: 'content.read' })
+      expect.objectContaining({ name: 'cogentia_get_content_sources', requiredScope: 'content.read' })
     ]));
 
     for (const retiredPath of ['/api/external/v1/content-videos', '/api/external/v1/content-metrics']) {
       await request(app).get(retiredPath).set('X-API-Key', key.secret).expect(404);
     }
-    const factCapability = capabilities.body.data.endpoints.find((endpoint: { path: string }) => endpoint.path === '/api/external/v1/content-facts');
+    const factCapability = capabilities.body.data.tools.find((tool: { name: string }) => tool.name === 'cogentia_get_content_facts');
     expect(JSON.stringify(factCapability)).not.toContain('raw_json');
 
-    const sources = await request(app).get('/api/external/v1/content-sources')
+    const sources = await mcpRead(app, '/api/external/v1/content-sources')
       .set('X-API-Key', key.secret).expect(200);
     expect(sources.body.data).toMatchObject({
       rows: [expect.objectContaining({ status: 'not_available', confirmedBatchCount: 0, currentFactCount: 0 })],
@@ -126,37 +127,37 @@ describe('external content API', () => {
       })
     ]));
 
-    await request(app).get('/api/external/v1/content-facts?reportType=unknown_report')
+    await mcpRead(app, '/api/external/v1/content-facts?reportType=unknown_report')
       .set('X-API-Key', key.secret).expect(422)
-      .expect((response) => expect(response.body.error.code).toBe('CONTENT_ANALYSIS_REPORT_TYPE_INVALID'));
-    await request(app).get('/api/external/v1/content-facts?reportType=natural_works&dateFrom=2026-02-31')
+      .expect((response) => expect(response.body.error.code).toBe('MCP_ARGUMENTS_INVALID'));
+    await mcpRead(app, '/api/external/v1/content-facts?reportType=natural_works&dateFrom=2026-02-31')
       .set('X-API-Key', key.secret).expect(422)
-      .expect((response) => expect(response.body.error.code).toBe('CONTENT_ANALYSIS_DATE_INVALID'));
-    await request(app).get('/api/external/v1/content-facts?reportType=natural_works&dateFrom=2026-08-01&dateFrom=2026-08-02')
+      .expect((response) => expect(response.body.error.code).toBe('MCP_ARGUMENTS_INVALID'));
+    await mcpRead(app, '/api/external/v1/content-facts?reportType=natural_works&dateFrom=2026-08-01&dateFrom=2026-08-02')
       .set('X-API-Key', key.secret).expect(422)
-      .expect((response) => expect(response.body.error.code).toBe('CONTENT_ANALYSIS_QUERY_INVALID'));
-    await request(app).get('/api/external/v1/content-analytics?reportType=natural_works&metricKey=playCount&metricKey=likeCount')
+      .expect((response) => expect(response.body.error.code).toBe('MCP_ARGUMENTS_INVALID'));
+    await mcpRead(app, '/api/external/v1/content-analytics?reportType=natural_works&metricKey=playCount&metricKey=likeCount')
       .set('X-API-Key', key.secret).expect(422)
-      .expect((response) => expect(response.body.error.code).toBe('CONTENT_ANALYSIS_QUERY_INVALID'));
-    await request(app).get('/api/external/v1/content-facts?reportType=natural_works&unknownSelector=1')
+      .expect((response) => expect(response.body.error.code).toBe('MCP_ARGUMENTS_INVALID'));
+    await mcpRead(app, '/api/external/v1/content-facts?reportType=natural_works&unknownSelector=1')
       .set('X-API-Key', key.secret).expect(422)
-      .expect((response) => expect(response.body.error.code).toBe('CONTENT_ANALYSIS_QUERY_UNKNOWN'));
-    await request(app).get('/api/external/v1/content-analytics?reportType=natural_works&metricKey=playCount&unknownSelector=1')
+      .expect((response) => expect(response.body.error.code).toBe('MCP_ARGUMENTS_INVALID'));
+    await mcpRead(app, '/api/external/v1/content-analytics?reportType=natural_works&metricKey=playCount&unknownSelector=1')
       .set('X-API-Key', key.secret).expect(422)
-      .expect((response) => expect(response.body.error.code).toBe('CONTENT_ANALYSIS_QUERY_UNKNOWN'));
-    await request(app).get('/api/external/v1/content-analytics?reportType=natural_works&metricKey=playCount&page=10001')
+      .expect((response) => expect(response.body.error.code).toBe('MCP_ARGUMENTS_INVALID'));
+    await mcpRead(app, '/api/external/v1/content-analytics?reportType=natural_works&metricKey=playCount&page=10001')
       .set('X-API-Key', key.secret).expect(422)
-      .expect((response) => expect(response.body.error.code).toBe('EXTERNAL_PAGE_TOO_LARGE'));
-    await request(app).get('/api/external/v1/content-entities?contentId=one&contentId=two')
+      .expect((response) => expect(response.body.error.code).toBe('MCP_ARGUMENTS_INVALID'));
+    await mcpRead(app, '/api/external/v1/content-entities?contentId=one&contentId=two')
       .set('X-API-Key', key.secret).expect(422)
-      .expect((response) => expect(response.body.error.code).toBe('CONTENT_ANALYSIS_QUERY_INVALID'));
-    await request(app).get('/api/external/v1/content-entities?page=10001')
+      .expect((response) => expect(response.body.error.code).toBe('MCP_ARGUMENTS_INVALID'));
+    await mcpRead(app, '/api/external/v1/content-entities?page=10001')
       .set('X-API-Key', key.secret).expect(422)
-      .expect((response) => expect(response.body.error.code).toBe('EXTERNAL_PAGE_TOO_LARGE'));
-    await request(app).get('/api/external/v1/content-entities?pageSize=101')
+      .expect((response) => expect(response.body.error.code).toBe('MCP_ARGUMENTS_INVALID'));
+    await mcpRead(app, '/api/external/v1/content-entities?pageSize=101')
       .set('X-API-Key', key.secret).expect(422)
-      .expect((response) => expect(response.body.error.code).toBe('EXTERNAL_PAGESIZE_TOO_LARGE'));
-    const entities = await request(app).get('/api/external/v1/content-entities?page=1&pageSize=10')
+      .expect((response) => expect(response.body.error.code).toBe('MCP_ARGUMENTS_INVALID'));
+    const entities = await mcpRead(app, '/api/external/v1/content-entities?page=1&pageSize=10')
       .set('X-API-Key', key.secret).expect(200);
     expect(entities.body.data).toMatchObject({
       rows: [],
@@ -175,17 +176,17 @@ describe('external content API', () => {
       .expect((response) => expect(response.body.error.code).toBe('API_KEY_SCOPE_DEPENDENCY_MISSING'));
 
     const salesKey = await createKey(app, admin, ['sales.metrics.read'], '非内容密钥');
-    await request(app).get('/api/external/v1/content-facts?reportType=natural_works')
+    await mcpRead(app, '/api/external/v1/content-facts?reportType=natural_works')
       .set('X-API-Key', salesKey.secret).expect(403)
       .expect((response) => expect(response.body.error.code).toBe('API_KEY_SCOPE_FORBIDDEN'));
 
     const contentKey = await createKey(app, admin, ['content.read'], '内容查询校验');
-    await request(app).get('/api/external/v1/content-facts?reportType=natural_works&pageSize=101')
+    await mcpRead(app, '/api/external/v1/content-facts?reportType=natural_works&pageSize=101')
       .set('X-API-Key', contentKey.secret).expect(422)
-      .expect((response) => expect(response.body.error.code).toBe('EXTERNAL_PAGESIZE_TOO_LARGE'));
-    await request(app).get('/api/external/v1/content-analytics?reportType=natural_works&metricKey=playCount&dateFrom=2026-08-31&dateTo=2026-08-01')
+      .expect((response) => expect(response.body.error.code).toBe('MCP_ARGUMENTS_INVALID'));
+    await mcpRead(app, '/api/external/v1/content-analytics?reportType=natural_works&metricKey=playCount&dateFrom=2026-08-31&dateTo=2026-08-01')
       .set('X-API-Key', contentKey.secret).expect(422)
-      .expect((response) => expect(response.body.error.code).toBe('CONTENT_ANALYSIS_DATE_INVALID'));
+      .expect((response) => expect(response.body.error.code).toBe('MCP_ARGUMENTS_INVALID'));
   });
 
   it('exports current analysis facts without raw JSON, masks sensitive values, and keeps a period rate as an observation', async () => {
@@ -224,13 +225,13 @@ describe('external content API', () => {
       { entityKey: 'videoid=two', metrics: expect.objectContaining({ completionRate: expect.anything() }) }
     ]);
     const basic = await createKey(app, admin, ['content.read']);
-    await request(app).get('/api/external/v1/content-facts')
+    await mcpRead(app, '/api/external/v1/content-facts')
       .set('X-API-Key', basic.secret).expect(422)
-      .expect((response) => expect(response.body.error.code).toBe('EXTERNAL_CONTENT_FACTS_SELECTOR_REQUIRED'));
-    await request(app).get('/api/external/v1/content-facts?reportType=self_commerce_video_period&pageSize=101')
+      .expect((response) => expect(response.body.error.code).toBe('MCP_ARGUMENTS_INVALID'));
+    await mcpRead(app, '/api/external/v1/content-facts?reportType=self_commerce_video_period&pageSize=101')
       .set('X-API-Key', basic.secret).expect(422)
-      .expect((response) => expect(response.body.error.code).toBe('EXTERNAL_PAGESIZE_TOO_LARGE'));
-    const masked = await request(app).get('/api/external/v1/content-facts?reportType=self_commerce_video_period')
+      .expect((response) => expect(response.body.error.code).toBe('MCP_ARGUMENTS_INVALID'));
+    const masked = await mcpRead(app, '/api/external/v1/content-facts?reportType=self_commerce_video_period')
       .set('X-API-Key', basic.secret).expect(200);
     expect(masked.body.data.rows[0]).toMatchObject({ metrics: { completionRate: 0.25, adSpendCents: null }, attributes: { '整体消耗': null } });
     expect(masked.body.data.metricAccess).toMatchObject({
@@ -241,11 +242,11 @@ describe('external content API', () => {
     expect(JSON.stringify(masked.body)).not.toContain('raw_json');
     const factRevision = masked.body.meta.dataRevision as string;
     await db.database.prepare("UPDATE content_analysis_facts SET entity_name='视频一（更正）' WHERE id='CAF-EXT-FACT'").run();
-    await request(app).get(`/api/external/v1/content-facts?reportType=self_commerce_video_period&dataRevision=${encodeURIComponent(factRevision)}`)
+    await mcpRead(app, `/api/external/v1/content-facts?reportType=self_commerce_video_period&dataRevision=${encodeURIComponent(factRevision)}`)
       .set('X-API-Key', basic.secret).expect(409)
       .expect((response) => expect(response.body.error.code).toBe('EXTERNAL_DATA_REVISION_CHANGED'));
     const elevated = await createKey(app, admin, ['content.read', 'content.metrics.read'], '事实指标读取');
-    const sources = await request(app).get('/api/external/v1/content-sources')
+    const sources = await mcpRead(app, '/api/external/v1/content-sources')
       .set('X-API-Key', elevated.secret).expect(200);
     expect(sources.body.data.rows).toEqual([expect.objectContaining({
       key: 'manual_xlsx', transport: 'manual_xlsx', status: 'available', confirmedBatchCount: 2, currentFactCount: 3,
@@ -269,7 +270,7 @@ describe('external content API', () => {
       })
     ]));
     expect(JSON.stringify(sources.body.data)).not.toContain('999');
-    const analytics = await request(app).get('/api/external/v1/content-analytics?reportType=self_commerce_video_period&metricKey=completionRate&page=2&pageSize=1')
+    const analytics = await mcpRead(app, '/api/external/v1/content-analytics?reportType=self_commerce_video_period&metricKey=completionRate&page=2&pageSize=1')
       .set('X-API-Key', elevated.secret).expect(200);
     expect(analytics.body.data).toMatchObject({
       totals: { value: null, entityCount: 2 },
@@ -306,7 +307,7 @@ describe('external content API', () => {
       .set('Authorization', `Bearer ${admin}`).expect(200);
     expect(catalog.body.data.reportTypes.find((row: { reportType: string }) => row.reportType === 'natural_works'))
       .toMatchObject({ factCount: 1 });
-    const facts = await request(app).get('/api/external/v1/content-facts?reportType=natural_works&pageSize=100')
+    const facts = await mcpRead(app, '/api/external/v1/content-facts?reportType=natural_works&pageSize=100')
       .set('X-API-Key', key.secret).expect(200);
     expect(facts.body.data).toMatchObject({
       rows: [expect.objectContaining({ batchId: 'CIB-EXT-CONFIRMED', metrics: { playCount: 10 } })],
@@ -317,7 +318,7 @@ describe('external content API', () => {
     expect(JSON.stringify(facts.body.data)).not.toContain('999');
     expect(JSON.stringify(facts.body.data)).not.toContain('888');
 
-    const entities = await request(app).get('/api/external/v1/content-entities?pageSize=100')
+    const entities = await mcpRead(app, '/api/external/v1/content-entities?pageSize=100')
       .set('X-API-Key', key.secret).expect(200);
     expect(entities.body.data).toMatchObject({
       rows: [expect.objectContaining({ contentId: 'confirmed-content', factCount: 1 })],
@@ -326,7 +327,7 @@ describe('external content API', () => {
     });
     expect(JSON.stringify(entities.body.data)).not.toContain('failed-content');
 
-    const analytics = await request(app).get('/api/external/v1/content-analytics?reportType=natural_works&metricKey=playCount&pageSize=100')
+    const analytics = await mcpRead(app, '/api/external/v1/content-analytics?reportType=natural_works&metricKey=playCount&pageSize=100')
       .set('X-API-Key', key.secret).expect(200);
     expect(analytics.body.data).toMatchObject({
       coverage: { factRows: 1 },
@@ -337,7 +338,7 @@ describe('external content API', () => {
     expect(JSON.stringify(analytics.body.data)).not.toContain('999');
     expect(JSON.stringify(analytics.body.data)).not.toContain('888');
 
-    const sources = await request(app).get('/api/external/v1/content-sources')
+    const sources = await mcpRead(app, '/api/external/v1/content-sources')
       .set('X-API-Key', key.secret).expect(200);
     expect(sources.body.data.rows).toEqual([expect.objectContaining({
       status: 'available', confirmedBatchCount: 1, currentFactCount: 1

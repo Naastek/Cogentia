@@ -8,11 +8,11 @@ This folder documents the maintained frontend-backend contract.
 - Authorization, masking, transaction and concurrency behavior is additionally specified by
   backend tests and workflow/repository interfaces.
 - Frontend services live under `frontend/src/api/services`.
-- [`mcp.md`](mcp.md) documents the additive stateless MCP endpoint and its client setup.
-  Existing HTTP API URLs, API keys, envelopes and scheduled daily-report clients remain supported.
-  MCP tools execute registered read operations and share their scopes, masking, pagination and data revisions.
-  Its independently versioned MCP catalog currently adds the outbound-only reporting and inventory workflow;
-  it does not add REST routes or change the REST API contract version.
+- [`mcp.md`](mcp.md) documents the stateless MCP endpoint, all 12 legacy operation mappings,
+  and the additional outbound/inventory tools. Legacy external HTTP read URLs return 410;
+  scheduled clients must migrate their transport. Existing valid machine credentials remain usable.
+  MCP retains shared scopes, masking, pagination, data revisions and audit history. Internal frontend
+  HTTP APIs and credential-management endpoints remain available. Connection verification uses MCP calls only.
 - All frontend service calls return the normalized envelope:
 
 ```ts
@@ -44,7 +44,7 @@ Current implementation notes:
   not averaged totals. Financial, payment, order, commission, cost, refund and ROI values require the content
   sensitive-metrics permission/scope and otherwise remain `null`.
 - External capability discovery publishes the static content selector vocabulary at top-level
-  `data.contentCatalog`. The dynamic `/external/v1/content-sources` response publishes
+  `data.contentCatalog`. The dynamic `cogentia_get_content_sources` response publishes
   `data.reportTypes`, including per-report availability, contributing confirmed batch count,
   current fact count, and latest confirmation time. Clients must choose an exact catalog
   `reportType`, choose `metricKey` only from that report's `metricKeys`, and query only report
@@ -52,7 +52,7 @@ Current implementation notes:
 - External content facts and canonical entities use the shared `data.pagination` shape (`page`, `pageSize`,
   `total`, `hasMore`, `nextPage` and related fields). Their page limit is 10,000 and pageSize limit is 100.
   Callers must use only selectors advertised by
-  `/api/external/v1/capabilities`; unknown, repeated, or out-of-range selectors fail with 422 rather than
+  `cogentia_get_capabilities`; unknown, repeated, or out-of-range selectors fail with MCP isError and statusCode 422 rather than
   falling back to an unfiltered result.
 - External content analytics accepts the same bounded `page` and `pageSize` selectors. For non-additive
   snapshots and rates, `seriesPagination` is present beside the already-paged `series`; callers continue with

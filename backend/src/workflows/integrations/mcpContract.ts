@@ -1,8 +1,8 @@
-/** Protocol metadata only; business paths, scopes and loaders remain in the API registry. */
+/** MCP transport metadata; legacy paths remain internal operation identifiers. */
 export const EXTERNAL_MCP_PATH = '/api/external/v1/mcp';
 export const MCP_DISCOVERY_TOOL = 'cogentia_get_capabilities';
-/** Versioned independently: additive MCP coverage does not change existing REST jobs. */
-export const MCP_CONTRACT_VERSION = '2026-09-05.1';
+/** MCP-only discovery and retirement of the legacy HTTP read transport. */
+export const MCP_CONTRACT_VERSION = '2026-09-07.1';
 /** Internal operation keys, not published HTTP routes. */
 export const MCP_OPERATION_PATHS = {
   outboundFilters: 'mcp:outbound-filters',

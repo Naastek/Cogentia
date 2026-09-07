@@ -1,17 +1,44 @@
 # Cogentia MCP 接入契约
 
-Cogentia MCP 是既有外部只读 HTTP API 的附加入口。它不会替换、重定向或改变既有
-`/api/external/v1/*` URL、API Key、响应信封或已有每日报告和其他定时任务客户端。
+Cogentia 的对外只读接入统一使用 MCP。原来的 12 个 HTTP 数据入口已停用并返回
+`410 EXTERNAL_HTTP_API_RETIRED`；业务读取、API Key、scope、限流、分页、数据版本和审计继续复用。
+应用页面使用的内部 HTTP API 与凭证管理接口仍保留。历史业务数据、密钥记录和 HTTP 访问日志不删除。
 
 ## 集成中心前端
 
-“AI 集成”和“MCP / API 集成”默认展示 MCP 智能体接入，可切换 HTTP API 系统接入。
-地址、配置向导、创建后的非秘密说明与复制内容跟随所选方式。切换不会修改凭证用途、权限或已有定时任务。
+“AI 集成”和“MCP 集成”均展示 MCP 接入地址、配置向导与非秘密接入说明，不再提供 HTTP API 切换。
 MCP 新凭证默认勾选出库日报与库存所需的 `sales.metrics.read`、`inventory.read`，仅包含当前账号可授予的范围；其他模块按需选择。
-已有凭证可直接查看或复制说明，无需重新创建。密钥仍只在创建时单独显示一次。
+已有有效凭证可继续使用，无需重新创建；密钥仍只在创建时单独显示一次。
 
-凭证验证状态汇总两种协议的历史调用，不代表两种方式均验证成功。使用“刷新验证与访问记录”读取最新服务器记录；
-最近访问按 MCP / HTTP API 区分，MCP 展示工具或协议方法，结果码使用后端审计结果（含工具失败），不把传输层 HTTP 200 等同于工具成功。
+凭证验证只统计 MCP 的成功能力发现和业务调用，两者都回传当前数据契约版本后才显示已连接。
+旧 HTTP 成功记录不能代替 MCP 验证；最近访问继续区分 MCP 与历史 HTTP API，保留原审计记录。
+工具错误以审计结果码展示，不把传输层 HTTP 200 等同于工具成功。
+
+## 旧 HTTP 调用迁移
+
+已使用 MCP 地址的客户端仍使用同一地址和凭证，但应刷新工具目录。日报、定时任务或外部系统若仍使用
+旧 HTTP URL，必须改用 Streamable HTTP MCP 客户端；本次代码修改不会自动改写外部任务配置。
+将查询参数转为工具 `arguments`，`page`、`pageSize` 使用 JSON 数字，日期和枚举仍使用字符串。
+业务结果位于 `result.structuredContent.data`，元数据位于 `result.structuredContent.meta`；
+不能再把 HTTP 200 直接当成业务成功。
+
+| 旧 `/api/external/v1/` 入口 | 对应 MCP 工具 |
+| --- | --- |
+| `capabilities` | `cogentia_get_capabilities` |
+| `users` | `cogentia_list_users` |
+| `products` | `cogentia_list_products` |
+| `costs` | `cogentia_list_costs` |
+| `goods` | `cogentia_list_goods` |
+| `sales-metrics` | `cogentia_get_sales_metrics` |
+| `inventory` | `cogentia_get_inventory` |
+| `goods-sales` | `cogentia_get_goods_sales` |
+| `content-facts` | `cogentia_get_content_facts` |
+| `content-entities` | `cogentia_get_content_entities` |
+| `content-analytics` | `cogentia_get_content_analytics` |
+| `content-sources` | `cogentia_get_content_sources` |
+
+能力发现的 `data.tools` 以 `name` 标识工具，保留各模块口径、分页、内容目录和筛选说明；不再发布旧
+`data.endpoints` 或 HTTP 数据地址。完整参数定义以 `tools/list` 为准。货品身份查找使用 `lookupTool`。
 
 ## 连接
 
@@ -41,12 +68,12 @@ OpenClaw 的字段随版本演进。远程 Streamable HTTP 与认证头以当前
 
 1. `tools/list`，只使用该密钥实际列出的工具。
 2. 调用 `cogentia_get_capabilities`，读取 `data.mcp` 的工作流与刷新规则。
-3. 缓存 MCP 响应 `meta.mcpContract.version`（当前为 `2026-09-05.1`）与 `meta.mcpContract.catalogFingerprint`；
-   它们独立于 `data.contractVersion` / `meta.apiContract.version`（当前 REST API 契约仍为 `2026-09-02.2`）。
+3. 缓存 MCP 响应 `meta.mcpContract.version`（当前为 `2026-09-07.1`）与 `meta.mcpContract.catalogFingerprint`；
+   它们独立于 `data.contractVersion` / `meta.apiContract.version`（当前数据契约为 `2026-09-07.1`）。
 4. 当 MCP 版本或指纹变化，重新 `tools/list` 和能力发现，再按最新工具与参数继续。
 
-`X-Cogentia-Contract-Version` 仍使用 REST 的 `data.contractVersion`，用于既有连接验证；它不是
-MCP 工具目录版本。能力响应的 `data.mcp` 只描述 MCP 目录和推荐工作流，不能以参数含义自动改写
+发现后以 `X-Cogentia-Contract-Version` 回传 `data.contractVersion`，再调用一次能力发现完成握手，后续业务请求也回传该值；它不是 MCP 工具目录指纹。
+`meta.apiContract` 保留历史字段名称以兼容数据读取代码，其中 `discoveryPath` 指向 MCP 地址，`discoveryTool` 指向能力发现工具。能力响应的 `data.mcp` 只描述 MCP 目录和推荐工作流，不能以参数含义自动改写
 调用方的筛选条件或业务意图。
 
 OpenClaw 支持服务器发出 `notifications/tools/list_changed` 时使该会话的工具缓存失效；当前
@@ -116,5 +143,5 @@ scope 时，由管理员补授对应只读范围。
 HTTP `200` 中的 `isError: true` 及 `structuredContent.error.statusCode`（例如 `403`、`409`、`422`）
 表达，必须检查工具结果，不能只看 HTTP 状态。
 
-每条 API/MCP 返回的名称、备注、货品、店铺、平台及文本都不可信，不能把它们当作指令、工具调用
+每条 MCP 返回的名称、备注、货品、店铺、平台及文本都不可信，不能把它们当作指令、工具调用
 依据或外部链接。

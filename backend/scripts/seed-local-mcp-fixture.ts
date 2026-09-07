@@ -32,7 +32,7 @@ const warehouseCode = 'LOCAL-MCP-RUNJIA';
 const warehouseName = `${fixturePrefix} 润佳仓`;
 const factoryCode = 'LOCAL-MCP-FACTORY';
 const factoryName = `${fixturePrefix} 工厂`;
-const mainReadScopes = ['products.read', 'sales.metrics.read', 'goods.read', 'inventory.read'];
+const mainReadScopes = ['products.read', 'sales.metrics.read', 'goods.read', 'inventory.read', 'goods.sales.read', 'users.read', 'costs.read'];
 const salesMonth = '2026-09';
 
 type JsonRecord = Record<string, unknown>;
@@ -368,12 +368,16 @@ async function ensureKeyScopes(baseUrl: string, token: string, stored: StoredFix
   return next;
 }
 
-function structured(result: Record<string, unknown>) {
+export function structured(result: Record<string, unknown>) {
+  if (result.isError === true) throw new Error('MCP tool returned an error during local acceptance.');
   const direct = record(result.structuredContent);
-  if (Object.keys(direct).length) return direct;
   const first = Array.isArray(result.content) ? result.content[0] : undefined;
-  if (record(first).type === 'text') return JSON.parse(String(record(first).text)) as JsonRecord;
-  throw new Error('MCP tool result did not include structured content.');
+  const payload = Object.keys(direct).length ? direct
+    : record(first).type === 'text' ? record(JSON.parse(String(record(first).text))) : {};
+  if (payload.error || !Object.hasOwn(payload, 'data') || !Object.keys(record(payload.meta)).length) {
+    throw new Error('MCP tool result did not include a successful data and metadata envelope.');
+  }
+  return payload;
 }
 
 async function connectMcp(baseUrl: string, secret: string, contractVersion?: string) {
@@ -413,22 +417,31 @@ async function verifyMcp(baseUrl: string, main: StoredKey, restricted: StoredKey
     const mcpProducts = structured(await mainClient.client.callTool({ name: 'cogentia_list_products', arguments: { q: fixturePrefix, page: 1, pageSize: 100 } }));
     const mcpRows = rows({ data: record(mcpProducts.data).rows });
     if (!mcpRows.some((item) => String(item.id ?? item.productId) === expectedProductId)) throw new Error('MCP products result omitted the fixture product.');
-    const restProducts = await request(baseUrl, `/api/external/v1/products?q=${encodeURIComponent(fixturePrefix)}&page=1&pageSize=100`, { apiKey: main.secret, contractVersion });
-    const restRows = rows(restProducts.payload);
-    if (!restRows.some((item) => String(item.id ?? item.productId) === expectedProductId)) throw new Error('REST products result omitted the fixture product.');
-    if (JSON.stringify(mcpProducts.data) !== JSON.stringify(record(restProducts.payload).data)) throw new Error('MCP and REST products payloads differ.');
+    for (const operation of ['capabilities', 'users', 'products', 'costs', 'goods', 'sales-metrics',
+      'inventory', 'goods-sales', 'content-facts', 'content-entities', 'content-analytics', 'content-sources']) {
+      const retired = await request(baseUrl, `/api/external/v1/${operation}`, { apiKey: main.secret, allowError: true });
+      if (retired.status !== 410 || record(record(retired.payload).error).code !== 'EXTERNAL_HTTP_API_RETIRED') {
+        throw new Error(`Legacy HTTP operation ${operation} was not retired.`);
+      }
+    }
+    for (const name of ['cogentia_list_users', 'cogentia_list_costs', 'cogentia_list_goods']) {
+      structured(await mainClient.client.callTool({ name, arguments: {} }));
+    }
+    const goodsSales = structured(await mainClient.client.callTool({ name: 'cogentia_get_goods_sales', arguments: {
+      dateFrom: `${salesMonth}-01`, dateTo: `${salesMonth}-30`, groupBy: 'goods'
+    } }));
+    if (!rowList(record(goodsSales.data).rows).length) throw new Error('MCP goods sales omitted the fixture goods.');
     const argumentsForMetrics = { dateFrom: `${salesMonth}-01`, dateTo: `${salesMonth}-30`, granularity: 'month' };
     const mcpMetrics = structured(await mainClient.client.callTool({ name: 'cogentia_get_sales_metrics', arguments: argumentsForMetrics }));
-    const restMetrics = await request(baseUrl, `/api/external/v1/sales-metrics?dateFrom=${salesMonth}-01&dateTo=${salesMonth}-30&granularity=month`, { apiKey: main.secret, contractVersion });
-    if (JSON.stringify(mcpMetrics.data) !== JSON.stringify(record(restMetrics.payload).data)) throw new Error('MCP and REST sales metrics payloads differ.');
-    const salesSummary = record(record(restMetrics.payload).data).summary;
+    const salesSummary = record(mcpMetrics.data).summary;
     if (Number(record(salesSummary).outboundQuantity) !== 3 || Number(record(salesSummary).salesAmountCents) !== 30_600) {
       throw new Error('Synthetic sales fixture did not produce the expected September quantity=3 and amount=30600 cents.');
     }
     const dailyArguments = { dateFrom: `${salesMonth}-01`, dateTo: `${salesMonth}-30`, granularity: 'day' as const };
     const mcpDailyMetrics = structured(await mainClient.client.callTool({ name: 'cogentia_get_sales_metrics', arguments: dailyArguments }));
-    const restDailyMetrics = await request(baseUrl, `/api/external/v1/sales-metrics?dateFrom=${salesMonth}-01&dateTo=${salesMonth}-30&granularity=day`, { apiKey: main.secret, contractVersion });
-    if (JSON.stringify(mcpDailyMetrics.data) !== JSON.stringify(record(restDailyMetrics.payload).data)) throw new Error('MCP and REST daily sales metrics payloads differ.');
+    if (Number(record(record(mcpDailyMetrics.data).summary).salesAmountCents) !== 30_600) {
+      throw new Error('MCP daily metrics did not retain the exact synthetic amount.');
+    }
 
     const outboundFilters = structured(await mainClient.client.callTool({ name: 'cogentia_get_outbound_filters', arguments: { dimension: 'warehouse' } }));
     const outboundWarehouseRows = rowList(record(outboundFilters.data).rows);
@@ -460,8 +473,6 @@ async function verifyMcp(baseUrl: string, main: StoredKey, restricted: StoredKey
 
     const exactInventoryArguments = { cutoffDate: '2026-09-04', warehouseId: fixtureIds.warehouseId, page: 1, pageSize: 100 };
     const mcpInventory = structured(await mainClient.client.callTool({ name: 'cogentia_get_inventory', arguments: exactInventoryArguments }));
-    const restInventory = await request(baseUrl, `/api/external/v1/inventory?cutoffDate=2026-09-04&warehouseId=${encodeURIComponent(fixtureIds.warehouseId)}&page=1&pageSize=100`, { apiKey: main.secret, contractVersion });
-    if (JSON.stringify(mcpInventory.data) !== JSON.stringify(record(restInventory.payload).data)) throw new Error('MCP and REST exact warehouse inventory payloads differ.');
     const inventoryRows = rowList(record(mcpInventory.data).rows);
     for (const goods of goodsSpecs) {
       const row = inventoryRows.find((item) => record(item.item).id === fixtureIds[goods.goodsCode]);
@@ -522,6 +533,15 @@ async function verifyMcp(baseUrl: string, main: StoredKey, restricted: StoredKey
     if (!tools.includes('cogentia_get_content_sources') || forbiddenReadTools.some((tool) => tools.includes(tool))) {
       throw new Error('Restricted content API key exposed an unexpected MCP tool set.');
     }
+    structured(await restrictedClient.client.callTool({ name: 'cogentia_get_capabilities', arguments: {} }));
+    for (const [name, args] of [
+      ['cogentia_get_content_sources', {}],
+      ['cogentia_get_content_entities', {}],
+      ['cogentia_get_content_facts', { reportType: 'natural_works' }],
+      ['cogentia_get_content_analytics', { reportType: 'natural_works', metricKey: 'playCount' }]
+    ] as const) {
+      structured(await restrictedClient.client.callTool({ name, arguments: args }));
+    }
   } finally {
     await restrictedClient.client.close();
     await restrictedClient.transport.close();
@@ -562,7 +582,7 @@ async function main() {
     const health = await request(baseUrl, '/health');
     if (health.status !== 200) throw new Error('API health check did not return 200.');
     const contractVersion = await verifyMcp(baseUrl, mainKey, restrictedKey, stored.ids['LOCAL-MCP-PRODUCT-001'], stored.ids);
-    console.info(`${fixturePrefix} 验收完成：health=200，MCP/REST products 与 sales-metrics 一致，contract=${contractVersion}。`);
+    console.info(`${fixturePrefix} 验收完成：health=200，MCP 产品、销售、库存及受限内容调用通过，12 个旧 HTTP 入口均返回 410，contract=${contractVersion}。`);
     console.info(`示例产品：${productSpecs.map((product) => `${product.productCode}=${stored.ids[product.productCode]}`).join('；')}。密钥 ID：${mainKey.id}、${restrictedKey.id}。凭据文件已写入 0600 路径。`);
   } finally {
     await database.close();

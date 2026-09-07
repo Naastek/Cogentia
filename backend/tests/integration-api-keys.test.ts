@@ -6,6 +6,7 @@ import { createApp } from '../src/app.js';
 import type { StagingDatabase } from '../src/db/connection.js';
 import { testDatabaseUrl } from './helpers/postgresTestDatabase.js';
 import request from './helpers/request.js';
+import { mcpRead } from './helpers/mcpRead.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
 import { consumeIntegrationApiRateLimit, EXTERNAL_API_CONTRACT_VERSION, integrationApiRateLimitIdentityHash } from '../src/workflows/integrations/apiKeys.js';
 
@@ -109,11 +110,9 @@ describe('integration API keys and external sales metrics', () => {
     expect(listed.body.data[0]).not.toHaveProperty('secret');
     expect(listed.body.data[0]).not.toHaveProperty('keyHash');
 
-    await request(app)
-      .get('/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-31&granularity=day')
+    await mcpRead(app, '/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-31&granularity=day')
       .expect(401);
-    const metrics = await request(app)
-      .get('/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-31&granularity=day')
+    const metrics = await mcpRead(app, '/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-31&granularity=day')
       .set('X-API-Key', created.body.data.secret)
       .expect(200);
     expect(metrics.body.data).toEqual({
@@ -152,8 +151,9 @@ describe('integration API keys and external sales metrics', () => {
     expect(logs.body.data).toEqual([
       expect.objectContaining({
         keyName: 'Claw Config 销售读取',
-        method: 'GET',
-        path: '/api/external/v1/sales-metrics',
+        method: 'POST',
+        path: '/api/external/v1/mcp',
+        requestQuery: expect.objectContaining({ mcpMethod: 'tools/call', mcpTool: 'cogentia_get_sales_metrics' }),
         statusCode: 200
       })
     ]);
@@ -209,8 +209,7 @@ describe('integration API keys and external sales metrics', () => {
     await db.database.prepare("INSERT INTO warehouses (id, name, status, data_json) VALUES ('WH-NO-IMPORT', '未导入仓', 'active', '{}')").run();
     await db.database.prepare("INSERT INTO warehouses (id, name, status, data_json) VALUES ('WH-DISABLED', '已停用仓', '停用', '{}')").run();
 
-    const metrics = await request(app)
-      .get('/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-09-30&granularity=month')
+    const metrics = await mcpRead(app, '/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-09-30&granularity=month')
       .set('X-API-Key', created.body.data.secret)
       .expect(200);
 
@@ -243,8 +242,7 @@ describe('integration API keys and external sales metrics', () => {
         '2026-08-01', 'SECRET-ORDER-1', 'secret-order-1', 'SECRET-EXPRESS-OTHER', 'active',
         '{"sourceAmountCents":700,"sourceAmountField":"销售金额","amountGranularity":"line"}')`).run();
 
-    const allGoods = await request(app)
-      .get('/api/external/v1/goods-sales?dateFrom=2026-08-01&dateTo=2026-08-31&groupBy=goods')
+    const allGoods = await mcpRead(app, '/api/external/v1/goods-sales?dateFrom=2026-08-01&dateTo=2026-08-31&groupBy=goods')
       .set('X-API-Key', created.body.data.secret)
       .expect(200);
     expect(allGoods.body.data).toMatchObject({
@@ -255,8 +253,7 @@ describe('integration API keys and external sales metrics', () => {
       ])
     });
 
-    const onlyOtherGoods = await request(app)
-      .get('/api/external/v1/goods-sales?dateFrom=2026-08-01&dateTo=2026-08-31&groupBy=goods&goodsId=SU-NO-VALUE')
+    const onlyOtherGoods = await mcpRead(app, '/api/external/v1/goods-sales?dateFrom=2026-08-01&dateTo=2026-08-31&groupBy=goods&goodsId=SU-NO-VALUE')
       .set('X-API-Key', created.body.data.secret)
       .expect(200);
     expect(onlyOtherGoods.body.data.rows).toEqual([
@@ -277,8 +274,7 @@ describe('integration API keys and external sales metrics', () => {
       SET data_json = data_json - 'sourceAmountCents' - 'packageAmountCents'
       WHERE id = 'PSL-EXT'`).run();
 
-    const result = await request(app)
-      .get('/api/external/v1/goods-sales?dateFrom=2026-08-01&dateTo=2026-08-01&groupBy=goods')
+    const result = await mcpRead(app, '/api/external/v1/goods-sales?dateFrom=2026-08-01&dateTo=2026-08-01&groupBy=goods')
       .set('X-API-Key', created.body.data.secret)
       .expect(200);
 
@@ -299,8 +295,7 @@ describe('integration API keys and external sales metrics', () => {
       .expect(201);
     await db.database.prepare("UPDATE warehouses SET status = 'archived' WHERE id <> 'WH-EXT'").run();
 
-    const complete = await request(app)
-      .get('/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-31&granularity=month')
+    const complete = await mcpRead(app, '/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-31&granularity=month')
       .set('X-API-Key', created.body.data.secret)
       .expect(200);
     expect(complete.body.data.coverage).toMatchObject({
@@ -330,8 +325,7 @@ describe('integration API keys and external sales metrics', () => {
     await db.database.prepare(`UPDATE warehouse_outbound_import_batches
       SET data_json = '{"summary":{"writeMode":"incremental"}}'::jsonb
       WHERE id = 'OBI-EXT'`).run();
-    const unverified = await request(app)
-      .get('/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-31&granularity=month')
+    const unverified = await mcpRead(app, '/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-31&granularity=month')
       .set('X-API-Key', created.body.data.secret)
       .expect(200);
     expect(unverified.body.data.coverage).toMatchObject({
@@ -408,8 +402,7 @@ describe('integration API keys and external sales metrics', () => {
       }
     }
 
-    const metrics = await request(app)
-      .get('/api/external/v1/sales-metrics?dateFrom=2025-03-01&dateTo=2025-08-31&granularity=month')
+    const metrics = await mcpRead(app, '/api/external/v1/sales-metrics?dateFrom=2025-03-01&dateTo=2025-08-31&granularity=month')
       .set('X-API-Key', created.body.data.secret)
       .expect(200);
     expect(metrics.body.data.summary.salesAmountCents).toBe(64_081_635);
@@ -444,7 +437,7 @@ describe('integration API keys and external sales metrics', () => {
       .expect(201);
     const secret = created.body.data.secret as string;
 
-    await request(app).get('/api/external/v1/goods').set('X-API-Key', secret).expect(403)
+    await mcpRead(app, '/api/external/v1/goods').set('X-API-Key', secret).expect(403)
       .expect((response) => expect(response.body.error.code).toBe('API_KEY_SCOPE_FORBIDDEN'));
     const upgradedScopes = await request(app)
       .patch(`/api/integration/api-keys/${created.body.data.id}/scopes`)
@@ -452,14 +445,14 @@ describe('integration API keys and external sales metrics', () => {
       .send({ scopes: ['goods.read', 'sales.metrics.read', 'inventory.read', 'goods.sales.read'] })
       .expect(200);
     expect(upgradedScopes.body.data.scopes).toEqual(['goods.read', 'sales.metrics.read', 'inventory.read', 'goods.sales.read']);
-    await request(app).get('/api/external/v1/goods').set('X-API-Key', secret).expect(200)
+    await mcpRead(app, '/api/external/v1/goods').set('X-API-Key', secret).expect(200)
       .expect((response) => expect(response.body.data.rows).toEqual(expect.arrayContaining([
         expect.objectContaining({ id: 'SU-EXT', code: 'SKU-EXT', name: '接口货品' })
       ])));
 
-    const inventory = await request(app).get('/api/external/v1/inventory?warehouseId=WH-EXT')
+    const inventory = await mcpRead(app, '/api/external/v1/inventory?warehouseId=WH-EXT')
       .set('X-API-Key', secret).expect(200);
-    expect(inventory.body.meta.apiContract).toEqual({ version: EXTERNAL_API_CONTRACT_VERSION, discoveryPath: '/api/external/v1/capabilities' });
+    expect(inventory.body.meta.apiContract).toEqual({ version: EXTERNAL_API_CONTRACT_VERSION, discoveryPath: '/api/external/v1/mcp', discoveryTool: 'cogentia_get_capabilities' });
     expect(inventory.body.data.summary).toMatchObject({
       rowCount: 3,
       totalQuantity: 9,
@@ -489,7 +482,7 @@ describe('integration API keys and external sales metrics', () => {
       })
     ]));
 
-    const filteredInventory = await request(app).get('/api/external/v1/inventory?warehouseId=WH-EXT&q=未配置')
+    const filteredInventory = await mcpRead(app, '/api/external/v1/inventory?warehouseId=WH-EXT&q=未配置')
       .set('X-API-Key', secret).expect(200);
     expect(filteredInventory.body.data.summary).toMatchObject({
       rowCount: 1,
@@ -509,8 +502,7 @@ describe('integration API keys and external sales metrics', () => {
         '2026-08-01', 'SECRET-ORDER-1', 'secret-order-1', 'SECRET-EXPRESS-1', 'active',
         '{"sourceAmountCents":12000,"sourceAmountField":"销售金额","amountGranularity":"line"}')`).run();
 
-    const byGoods = await request(app)
-      .get('/api/external/v1/goods-sales?dateFrom=2026-08-01&dateTo=2026-08-31&groupBy=goods')
+    const byGoods = await mcpRead(app, '/api/external/v1/goods-sales?dateFrom=2026-08-01&dateTo=2026-08-31&groupBy=goods')
       .set('Authorization', `Bearer ${secret}`).expect(200);
     expect(byGoods.body.data).toMatchObject({
       metricBasis: 'mixed_formal_and_current_dynamic_sales',
@@ -518,12 +510,10 @@ describe('integration API keys and external sales metrics', () => {
       rows: [{ id: 'SU-EXT', code: 'SKU-EXT', name: '接口货品', grossQuantity: 5, netQuantity: 5, grossSalesCents: 30000, netSalesCents: 30000 }],
       pagination: { total: 1, page: 1, pageSize: 100, totalPages: 1, returned: 1, hasMore: false, nextPage: null }
     });
-    const byWarehouse = await request(app)
-      .get('/api/external/v1/goods-sales?dateFrom=2026-08-01&dateTo=2026-08-31&groupBy=warehouse&goodsId=SU-EXT')
+    const byWarehouse = await mcpRead(app, '/api/external/v1/goods-sales?dateFrom=2026-08-01&dateTo=2026-08-31&groupBy=warehouse&goodsId=SU-EXT')
       .set('X-API-Key', secret).expect(200);
     expect(byWarehouse.body.data.rows[0]).toMatchObject({ id: 'WH-EXT', name: '外部接口仓', netQuantity: 5, netSalesCents: 30000 });
-    const byPlatformForGoods = await request(app)
-      .get('/api/external/v1/goods-sales?dateFrom=2026-08-01&dateTo=2026-08-31&goodsId=SU-EXT&groupBy=platform')
+    const byPlatformForGoods = await mcpRead(app, '/api/external/v1/goods-sales?dateFrom=2026-08-01&dateTo=2026-08-31&goodsId=SU-EXT&groupBy=platform')
       .set('X-API-Key', secret).expect(200);
     expect(byPlatformForGoods.body.data).toMatchObject({
       metricBasis: 'mixed_formal_and_current_dynamic_sales',
@@ -537,16 +527,14 @@ describe('integration API keys and external sales metrics', () => {
     await db.database.prepare(`INSERT INTO sales_refund_lines (id, refund_record_id, posted_sales_line_id, status, data_json)
       VALUES ('RFL-EXT', 'REF-EXT', 'PSL-EXT', 'active', ?::jsonb)`)
       .run(JSON.stringify({ refundAmountCents: 2_000, returnedQuantity: 1 }));
-    const mixedWithFormalRefund = await request(app)
-      .get('/api/external/v1/goods-sales?dateFrom=2026-08-01&dateTo=2026-08-31&groupBy=goods')
+    const mixedWithFormalRefund = await mcpRead(app, '/api/external/v1/goods-sales?dateFrom=2026-08-01&dateTo=2026-08-31&groupBy=goods')
       .set('X-API-Key', secret).expect(200);
     expect(mixedWithFormalRefund.body.data.rows).toEqual([expect.objectContaining({
       id: 'SU-EXT', grossQuantity: 5, returnedQuantity: 1, netQuantity: 4,
       grossSalesCents: 30_000, confirmedRefundCents: 2_000, netSalesCents: 28_000
     })]);
 
-    const currentDynamic = await request(app)
-      .get('/api/external/v1/goods-sales?dateFrom=2026-08-02&dateTo=2026-08-02&groupBy=goods')
+    const currentDynamic = await mcpRead(app, '/api/external/v1/goods-sales?dateFrom=2026-08-02&dateTo=2026-08-02&groupBy=goods')
       .set('X-API-Key', secret).expect(200);
     expect(currentDynamic.body.data).toMatchObject({
       metricBasis: 'current_dynamic_sales',
@@ -559,8 +547,7 @@ describe('integration API keys and external sales metrics', () => {
         salesAmountStatus: 'configured', salesAmountMessage: null
       }]
     });
-    const dynamicByPlatform = await request(app)
-      .get('/api/external/v1/goods-sales?dateFrom=2026-08-02&dateTo=2026-08-02&groupBy=platform')
+    const dynamicByPlatform = await mcpRead(app, '/api/external/v1/goods-sales?dateFrom=2026-08-02&dateTo=2026-08-02&groupBy=platform')
       .set('X-API-Key', secret).expect(200);
     expect(dynamicByPlatform.body.data.rows).toEqual([
       expect.objectContaining({ id: '天猫', name: '天猫', netQuantity: 3, netSalesCents: 18000 })
@@ -575,38 +562,32 @@ describe('integration API keys and external sales metrics', () => {
         sourceAmountField: '销售金额',
         amountGranularity: 'line'
       }));
-    const firstPage = await request(app)
-      .get('/api/external/v1/goods-sales?dateFrom=2026-08-02&dateTo=2026-08-02&groupBy=goods&page=1&pageSize=1')
+    const firstPage = await mcpRead(app, '/api/external/v1/goods-sales?dateFrom=2026-08-02&dateTo=2026-08-02&groupBy=goods&page=1&pageSize=1')
       .set('X-API-Key', secret).expect(200);
     expect(firstPage.body.data.pagination).toEqual({
       total: 2, page: 1, pageSize: 1, totalPages: 2, returned: 1, hasMore: true, nextPage: 2
     });
-    const secondPage = await request(app)
-      .get('/api/external/v1/goods-sales?dateFrom=2026-08-02&dateTo=2026-08-02&groupBy=goods&page=2&pageSize=1')
+    const secondPage = await mcpRead(app, '/api/external/v1/goods-sales?dateFrom=2026-08-02&dateTo=2026-08-02&groupBy=goods&page=2&pageSize=1')
       .set('X-API-Key', secret).expect(200);
     expect(secondPage.body.data.pagination).toEqual({
       total: 2, page: 2, pageSize: 1, totalPages: 2, returned: 1, hasMore: false, nextPage: null
     });
-    await request(app)
-      .get('/api/external/v1/goods-sales?dateFrom=2026-08-02&dateTo=2026-08-02&page=invalid')
+    await mcpRead(app, '/api/external/v1/goods-sales?dateFrom=2026-08-02&dateTo=2026-08-02&page=invalid')
       .set('X-API-Key', secret).expect(422)
-      .expect((response) => expect(response.body.error.code).toBe('EXTERNAL_PAGE_INVALID'));
-    await request(app)
-      .get('/api/external/v1/goods-sales?dateFrom=2026-08-02&dateTo=2026-08-02&pageSize=101')
+      .expect((response) => expect(response.body.error.code).toBe('MCP_ARGUMENTS_INVALID'));
+    await mcpRead(app, '/api/external/v1/goods-sales?dateFrom=2026-08-02&dateTo=2026-08-02&pageSize=101')
       .set('X-API-Key', secret).expect(422)
-      .expect((response) => expect(response.body.error.code).toBe('EXTERNAL_PAGESIZE_TOO_LARGE'));
-    await request(app)
-      .get('/api/external/v1/goods-sales?dateFrom=2026-08-02&dateTo=2026-08-02&sortBy=unknown')
+      .expect((response) => expect(response.body.error.code).toBe('MCP_ARGUMENTS_INVALID'));
+    await mcpRead(app, '/api/external/v1/goods-sales?dateFrom=2026-08-02&dateTo=2026-08-02&sortBy=unknown')
       .set('X-API-Key', secret).expect(422)
-      .expect((response) => expect(response.body.error.code).toBe('EXTERNAL_GOODS_SALES_SORT_INVALID'));
+      .expect((response) => expect(response.body.error.code).toBe('MCP_ARGUMENTS_INVALID'));
 
     await db.database.prepare(`INSERT INTO warehouse_outbound_lines
       (id, batch_id, warehouse_id, shop_id, sales_unit_id, raw_shop_name, source_sku_code, quantity,
        outbound_date, order_no, normalized_order_no, express_no, status, data_json)
       VALUES ('OUT-EXT-NO-AMOUNT', 'OBI-EXT', 'WH-EXT', 'SHOP-EXT', 'SU-EXT', '外部接口店', 'SKU-EXT', 1,
        '2026-08-03', 'SECRET-ORDER-3', 'secret-order-3', 'SECRET-EXPRESS-3', 'active', '{}')`).run();
-    const missingDynamicAmount = await request(app)
-      .get('/api/external/v1/goods-sales?dateFrom=2026-08-03&dateTo=2026-08-03&groupBy=goods')
+    const missingDynamicAmount = await mcpRead(app, '/api/external/v1/goods-sales?dateFrom=2026-08-03&dateTo=2026-08-03&groupBy=goods')
       .set('X-API-Key', secret).expect(200);
     expect(missingDynamicAmount.body.data).toMatchObject({
       metricBasis: 'current_dynamic_sales',
@@ -616,8 +597,7 @@ describe('integration API keys and external sales metrics', () => {
         salesAmountStatus: 'not_configured', salesAmountMessage: '没有配置'
       }]
     });
-    const missingMetrics = await request(app)
-      .get('/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-03&granularity=day')
+    const missingMetrics = await mcpRead(app, '/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-03&granularity=day')
       .set('X-API-Key', secret)
       .expect(200);
     expect(missingMetrics.body.data.coverage).toMatchObject({
@@ -643,12 +623,12 @@ describe('integration API keys and external sales metrics', () => {
     ]);
     expect(JSON.stringify({ inventory: inventory.body, goodsSales: byGoods.body })).not.toContain('SECRET-ORDER');
 
-    const capabilities = await request(app).get('/api/external/v1/capabilities').set('X-API-Key', secret).expect(200);
+    const capabilities = await mcpRead(app, '/api/external/v1/capabilities').set('X-API-Key', secret).expect(200);
     expect(capabilities.body.data).toMatchObject({
       contractVersion: EXTERNAL_API_CONTRACT_VERSION,
-      endpoints: expect.arrayContaining([
+      tools: expect.arrayContaining([
         expect.objectContaining({
-          path: '/api/external/v1/sales-metrics',
+          name: 'cogentia_get_sales_metrics',
           coverageContract: {
             statusMeasures: 'full_month_coverage_evidence',
             observedOnlyMeans: 'source_rows_observed_without_full_month_coverage_evidence',
@@ -663,9 +643,9 @@ describe('integration API keys and external sales metrics', () => {
             unresolvedAmountRule: 'sales_amount_uses_resolved_contributions_and_reports_unresolved_rows'
           }
         }),
-        expect.objectContaining({ path: '/api/external/v1/inventory', requiredScope: 'inventory.read' }),
+        expect.objectContaining({ name: 'cogentia_get_inventory', requiredScope: 'inventory.read' }),
         expect.objectContaining({
-          path: '/api/external/v1/goods-sales',
+          name: 'cogentia_get_goods_sales',
           requiredScope: 'goods.sales.read',
           groupBy: expect.objectContaining({
             default: 'goods',
@@ -673,7 +653,7 @@ describe('integration API keys and external sales metrics', () => {
           }),
           filters: {
             goodsId: expect.objectContaining({
-              lookupPath: '/api/external/v1/goods',
+              lookupTool: 'cogentia_list_goods',
               missingScopeAction: expect.stringContaining('补授 goods.read'),
               appliedBeforeGrouping: true,
               combinableWith: ['groupBy']
@@ -704,7 +684,7 @@ describe('integration API keys and external sales metrics', () => {
 
     await db.database.prepare('UPDATE integration_api_keys SET scopes_json = ? WHERE id = ?')
       .run(JSON.stringify(['sales.metrics.read']), created.body.data.id);
-    await request(app).get('/api/external/v1/inventory').set('X-API-Key', secret).expect(403)
+    await mcpRead(app, '/api/external/v1/inventory').set('X-API-Key', secret).expect(403)
       .expect((response) => expect(response.body.error.code).toBe('API_KEY_SCOPE_FORBIDDEN'));
   });
 
@@ -728,14 +708,12 @@ describe('integration API keys and external sales metrics', () => {
         '2026-08-03', NULL, NULL, NULL, 'active',
         '{"sourceAmountCents":500,"sourceAmountField":"销售金额","amountGranularity":"line"}')`).run();
 
-    const mixed = await request(app)
-      .get('/api/external/v1/goods-sales?dateFrom=2026-08-02&dateTo=2026-08-03&groupBy=goods')
+    const mixed = await mcpRead(app, '/api/external/v1/goods-sales?dateFrom=2026-08-02&dateTo=2026-08-03&groupBy=goods')
       .set('X-API-Key', secret).expect(200);
     expect(mixed.body.data.dataQuality).toMatchObject({ amountMissingRows: 0, amountConflictRows: 3 });
     expect(mixed.body.data.rows).toEqual([expect.objectContaining({ id: 'SU-EXT', netSalesCents: null })]);
 
-    const mixedMetrics = await request(app)
-      .get('/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-03&granularity=day')
+    const mixedMetrics = await mcpRead(app, '/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-03&granularity=day')
       .set('X-API-Key', secret)
       .expect(200);
     expect(mixedMetrics.body.data.summary).toMatchObject({
@@ -755,12 +733,10 @@ describe('integration API keys and external sales metrics', () => {
     ]);
 
     await db.database.prepare("UPDATE warehouse_outbound_import_batches SET status = 'reconciling' WHERE id = 'OBI-EXT'").run();
-    await request(app)
-      .get('/api/external/v1/goods-sales?dateFrom=2026-08-01&dateTo=2026-08-31')
+    await mcpRead(app, '/api/external/v1/goods-sales?dateFrom=2026-08-01&dateTo=2026-08-31')
       .set('X-API-Key', secret).expect(409)
       .expect((response) => expect(response.body.error.code).toBe('EXTERNAL_SALES_RECONCILIATION_PENDING'));
-    await request(app)
-      .get('/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-31&granularity=month')
+    await mcpRead(app, '/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-31&granularity=month')
       .set('X-API-Key', secret).expect(409)
       .expect((response) => expect(response.body.error.code).toBe('EXTERNAL_SALES_RECONCILIATION_PENDING'));
   });
@@ -790,40 +766,40 @@ describe('integration API keys and external sales metrics', () => {
       .expect(201);
     const secret = created.body.data.secret as string;
 
-    const users = await request(app).get('/api/external/v1/users').set('X-API-Key', secret).expect(200);
+    const users = await mcpRead(app, '/api/external/v1/users').set('X-API-Key', secret).expect(200);
     expect(users.body.data.rows[0]).toEqual(expect.objectContaining({ id: expect.any(String), name: expect.any(String), role: expect.any(Object), status: expect.any(String) }));
     expect(JSON.stringify(users.body)).not.toMatch(/loginAccount|email|permissions|passwordHash|tokenVersion/);
-    const usersPage = await request(app).get('/api/external/v1/users?page=1&pageSize=1')
+    const usersPage = await mcpRead(app, '/api/external/v1/users?page=1&pageSize=1')
       .set('X-API-Key', secret)
       .set('X-Cogentia-Contract-Version', EXTERNAL_API_CONTRACT_VERSION)
       .expect(200);
     expect(usersPage.headers['cache-control']).toBe('no-store');
     expect(usersPage.body.data.pagination).toMatchObject({ page: 1, pageSize: 1, returned: 1, hasMore: true, nextPage: 2 });
     expect(usersPage.body.meta).toMatchObject({
-      apiContract: { version: EXTERNAL_API_CONTRACT_VERSION, discoveryPath: '/api/external/v1/capabilities' },
+      apiContract: { version: EXTERNAL_API_CONTRACT_VERSION, discoveryPath: '/api/external/v1/mcp', discoveryTool: 'cogentia_get_capabilities' },
       dataRevision: expect.stringMatching(/^v1\.[A-Za-z0-9_-]{32,64}$/),
       generatedAt: expect.any(String)
     });
     const firstRevision = usersPage.body.meta.dataRevision as string;
     await db.database.prepare("INSERT INTO warehouses (id, name, status, data_json) VALUES ('WH-REVISION-CHANGE', '版本变化仓', 'active', '{}')").run();
-    await request(app).get(`/api/external/v1/users?page=2&pageSize=1&dataRevision=${encodeURIComponent(firstRevision)}`)
+    await mcpRead(app, `/api/external/v1/users?page=2&pageSize=1&dataRevision=${encodeURIComponent(firstRevision)}`)
       .set('X-API-Key', secret)
       .set('X-Cogentia-Contract-Version', EXTERNAL_API_CONTRACT_VERSION)
       .expect(409)
       .expect((response) => expect(response.body.error.code).toBe('EXTERNAL_DATA_REVISION_CHANGED'));
-    const products = await request(app).get('/api/external/v1/products').set('X-API-Key', secret).expect(200);
+    const products = await mcpRead(app, '/api/external/v1/products').set('X-API-Key', secret).expect(200);
     expect(products.body.data.rows).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: 'P-EXT', code: 'P-EXT', name: '接口产品' })
     ]));
-    const costs = await request(app).get('/api/external/v1/costs').set('X-API-Key', secret).expect(200);
+    const costs = await mcpRead(app, '/api/external/v1/costs').set('X-API-Key', secret).expect(200);
     expect(costs.body.data.rows).toEqual(expect.arrayContaining([
       expect.objectContaining({ product: { id: 'P-EXT', code: 'P-EXT', name: '接口产品' } })
     ]));
-    const goods = await request(app).get('/api/external/v1/goods').set('X-API-Key', secret).expect(200);
+    const goods = await mcpRead(app, '/api/external/v1/goods').set('X-API-Key', secret).expect(200);
     expect(goods.body.data.rows).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: 'SU-EXT', code: 'SKU-EXT', name: '接口货品' })
     ]));
-    await request(app).get('/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-31&granularity=month')
+    await mcpRead(app, '/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-31&granularity=month')
       .set('X-API-Key', secret).expect(403);
 
     const updated = await request(app)
@@ -832,13 +808,14 @@ describe('integration API keys and external sales metrics', () => {
       .send({ scopes: ['products.read'] })
       .expect(200);
     expect(updated.body.data.scopes).toEqual(['products.read']);
-    await request(app).get('/api/external/v1/users').set('X-API-Key', secret).expect(403);
-    await request(app).get('/api/external/v1/products').set('X-API-Key', secret).expect(200);
-    const capabilities = await request(app).get('/api/external/v1/capabilities').set('X-API-Key', secret).expect(200);
-    expect(capabilities.body.data.endpoints).toEqual(expect.arrayContaining([
-      expect.objectContaining({ path: '/api/external/v1/users', requiredScope: 'users.read' }),
-      expect.objectContaining({ path: '/api/external/v1/products', requiredScope: 'products.read' })
+    await mcpRead(app, '/api/external/v1/users').set('X-API-Key', secret).expect(403);
+    await mcpRead(app, '/api/external/v1/products').set('X-API-Key', secret).expect(200);
+    const capabilities = await mcpRead(app, '/api/external/v1/capabilities').set('X-API-Key', secret).expect(200);
+    expect(capabilities.body.data.tools).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: 'cogentia_list_products', requiredScope: 'products.read' })
     ]));
+
+    expect(capabilities.body.data.tools.some((tool: { name: string }) => tool.name === 'cogentia_list_users')).toBe(false);
 
     await request(app).post(`/api/integration/api-keys/${created.body.data.id}/revoke`)
       .set('Authorization', `Bearer ${admin}`).expect(200);
@@ -951,18 +928,16 @@ describe('integration API keys and external sales metrics', () => {
       .send({ name: '可撤销密钥', expiresInDays: 7 })
       .expect(201);
     const secret = created.body.data.secret as string;
-    await request(app)
-      .get('/api/external/v1/sales-metrics?dateFrom=2025-01-01&dateTo=2026-08-01&granularity=day')
+    await mcpRead(app, '/api/external/v1/sales-metrics?dateFrom=2025-01-01&dateTo=2026-08-01&granularity=day')
       .set('Authorization', `Bearer ${secret}`)
       .expect(422)
-      .expect((response) => expect(response.body.error.code).toBe('EXTERNAL_SALES_DATE_RANGE_TOO_LARGE'));
+      .expect((response) => expect(response.body.error.code).toBe('MCP_ARGUMENTS_INVALID'));
 
     await request(app)
       .post(`/api/integration/api-keys/${created.body.data.id}/revoke`)
       .set('Authorization', `Bearer ${admin}`)
       .expect(200);
-    await request(app)
-      .get('/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-31&granularity=month')
+    await mcpRead(app, '/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-31&granularity=month')
       .set('Authorization', `Bearer ${secret}`)
       .expect(401);
 
@@ -972,8 +947,7 @@ describe('integration API keys and external sales metrics', () => {
       .send({ name: '已过期密钥', expiresInDays: 7 })
       .expect(201);
     await db.database.prepare("UPDATE integration_api_keys SET expires_at = '2020-01-01T00:00:00Z' WHERE id = ?").run(expiring.body.data.id);
-    await request(app)
-      .get('/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-31&granularity=month')
+    await mcpRead(app, '/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-31&granularity=month')
       .set('Authorization', `Bearer ${expiring.body.data.secret}`)
       .expect(401);
   });
@@ -988,8 +962,7 @@ describe('integration API keys and external sales metrics', () => {
       .send({ name: '待删除密钥', expiresInDays: 30, purpose: 'external_api' })
       .expect(201);
 
-    await request(app)
-      .get('/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-31&granularity=month')
+    await mcpRead(app, '/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-31&granularity=month')
       .set('X-API-Key', created.body.data.secret)
       .expect(200);
     await request(app)
@@ -1085,8 +1058,8 @@ describe('integration API keys and external sales metrics', () => {
       .set('Authorization', `Bearer ${bootstrapAdmin}`)
       .expect(200);
     const metricsPath = '/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-31&granularity=month';
-    await request(app).get(metricsPath).set('X-API-Key', preExistingExternal.body.data.secret).expect(200);
-    await request(app).get(metricsPath).set('X-API-Key', preExistingInternal.body.data.secret).expect(200);
+    await mcpRead(app, metricsPath).set('X-API-Key', preExistingExternal.body.data.secret).expect(200);
+    await mcpRead(app, metricsPath).set('X-API-Key', preExistingInternal.body.data.secret).expect(200);
 
     const permissions = ['api.view', 'api.manage', 'api.salesAmount.field.view', 'api.inventoryValue.field.view'];
     await db.database.prepare(`INSERT INTO roles (id, label, name, permissions_json, data_json)
@@ -1156,8 +1129,7 @@ describe('integration API keys and external sales metrics', () => {
       });
       expect(result.allowed).toBe(true);
     }
-    await request(app)
-      .get('/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-31&granularity=month')
+    await mcpRead(app, '/api/external/v1/sales-metrics?dateFrom=2026-08-01&dateTo=2026-08-31&granularity=month')
       .set('X-API-Key', created.body.data.secret)
       .expect('Retry-After', '60')
       .expect(429)

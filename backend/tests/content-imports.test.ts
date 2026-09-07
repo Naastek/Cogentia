@@ -10,6 +10,7 @@ import { inspectOutboundWorkbookBuffer, OUTBOUND_WORKBOOK_UPLOAD_LIMITS } from '
 import { contentAnalysisDimensionKeyForHeader, contentAnalysisMetricCatalog, contentAnalysisMetricKeyForHeader, contentAnalysisReportProfiles } from '../src/workflows/contentAnalysis.js';
 import { contentImportHeaderContracts, type ContentImportReportType } from './fixtures/contentImportHeaderContracts.js';
 import request from './helpers/request.js';
+import { mcpRead } from './helpers/mcpRead.js';
 import { testDatabaseUrl } from './helpers/postgresTestDatabase.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
 
@@ -567,13 +568,13 @@ describe('内容手工 XLSX 原始仓导入 API', () => {
 
     const key = (await request(app).post('/api/integration/api-keys').set('Authorization', `Bearer ${admin}`)
       .send({ name: 'canonical entity regression', purpose: 'external_api', expiresInDays: 7, scopes: ['content.read'] }).expect(201)).body.data.secret as string;
-    const externalEntities = await request(app).get('/api/external/v1/content-entities?contentId=D-ONE&page=1&pageSize=100').set('X-API-Key', key).expect(200);
+    const externalEntities = await mcpRead(app, '/api/external/v1/content-entities?contentId=D-ONE&page=1&pageSize=100').set('X-API-Key', key).expect(200);
     expect(externalEntities.body.data).toMatchObject({ unmatchedFactCount: 1, pagination: { total: 1 }, rows: [expect.objectContaining({ contentId: 'D-ONE' })] });
     expect(externalEntities.body.data.rows[0].fields['self_commerce_video_period:adSpendCents'].value).toBeNull();
-    const externalFacts = await request(app).get('/api/external/v1/content-facts?contentId=D-ONE&page=1&pageSize=100').set('X-API-Key', key).expect(200);
+    const externalFacts = await mcpRead(app, '/api/external/v1/content-facts?contentId=D-ONE&page=1&pageSize=100').set('X-API-Key', key).expect(200);
     expect(externalFacts.body.data.rows).toHaveLength(2);
-    await request(app).get('/api/external/v1/content-entities?contentId=D-ONE&contentId=D-TWO').set('X-API-Key', key).expect(422);
-    await request(app).get('/api/external/v1/content-facts?contentId=D-ONE&unknownSelector=nope').set('X-API-Key', key).expect(422);
+    await mcpRead(app, '/api/external/v1/content-entities?contentId=D-ONE&contentId=D-TWO').set('X-API-Key', key).expect(422);
+    await mcpRead(app, '/api/external/v1/content-facts?contentId=D-ONE&unknownSelector=nope').set('X-API-Key', key).expect(422);
   });
 
   it('keeps material and plan product labels across daily reimports and refuses overlapping period windows by default', async () => {

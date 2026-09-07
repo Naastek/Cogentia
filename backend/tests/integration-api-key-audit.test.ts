@@ -198,7 +198,7 @@ describe('integration API key access audit', () => {
       ['sales.metrics.read']
     );
     await recordIntegrationApiAccess(db, created, {
-      method: 'GET', path: '/api/external/v1/sales-metrics', statusCode: 200, requestId: 'REQ-BUSINESS'
+      method: 'POST', path: '/api/external/v1/mcp', query: { mcpMethod: 'tools/call', mcpTool: 'cogentia_get_sales_metrics' }, statusCode: 200, requestId: 'REQ-BUSINESS'
     });
 
     const beforeHandshake = await listIntegrationApiKeys(db, ['external_api']);
@@ -208,7 +208,7 @@ describe('integration API key access audit', () => {
       lastBusinessCallAt: expect.any(String)
     }));
     await recordIntegrationApiAccess(db, created, {
-      method: 'GET', path: '/api/external/v1/capabilities', statusCode: 200, requestId: 'REQ-CAPABILITIES',
+      method: 'POST', path: '/api/external/v1/mcp', query: { mcpMethod: 'tools/call', mcpTool: 'cogentia_get_capabilities' }, statusCode: 200, requestId: 'REQ-CAPABILITIES',
       clientContractVersion: EXTERNAL_API_CONTRACT_VERSION
     });
 
@@ -224,13 +224,13 @@ describe('integration API key access audit', () => {
       lastBusinessCallAt: null
     }));
     await recordIntegrationApiAccess(db, created, {
-      method: 'GET', path: '/api/external/v1/sales-metrics', statusCode: 200,
+      method: 'POST', path: '/api/external/v1/mcp', query: { mcpMethod: 'tools/call', mcpTool: 'cogentia_get_sales_metrics' }, statusCode: 200,
       requestId: 'REQ-CURRENT-CLIENT', clientContractVersion: EXTERNAL_API_CONTRACT_VERSION
     });
     expect((await listIntegrationApiKeys(db, ['external_api'])).find((key) => key.id === created.id))
       .toEqual(expect.objectContaining({ connectionStatus: 'connected' }));
     await recordIntegrationApiAccess(db, created, {
-      method: 'GET', path: '/api/external/v1/sales-metrics', statusCode: 200,
+      method: 'POST', path: '/api/external/v1/mcp', query: { mcpMethod: 'tools/call', mcpTool: 'cogentia_get_sales_metrics' }, statusCode: 200,
       requestId: 'REQ-UNVERSIONED-LATEST-BUSINESS'
     });
     await db.database.prepare(`UPDATE integration_api_access_logs
@@ -243,13 +243,13 @@ describe('integration API key access audit', () => {
     expect((await listIntegrationApiKeys(db, ['external_api'])).find((key) => key.id === created.id))
       .toEqual(expect.objectContaining({ connectionStatus: 'unverified' }));
     await recordIntegrationApiAccess(db, created, {
-      method: 'GET', path: '/api/external/v1/sales-metrics', statusCode: 200,
+      method: 'POST', path: '/api/external/v1/mcp', query: { mcpMethod: 'tools/call', mcpTool: 'cogentia_get_sales_metrics' }, statusCode: 200,
       requestId: 'REQ-CURRENT-CLIENT-RESTORED', clientContractVersion: EXTERNAL_API_CONTRACT_VERSION
     });
     expect((await listIntegrationApiKeys(db, ['external_api'])).find((key) => key.id === created.id))
       .toEqual(expect.objectContaining({ connectionStatus: 'connected' }));
     await recordIntegrationApiAccess(db, created, {
-      method: 'GET', path: '/api/external/v1/capabilities', statusCode: 200,
+      method: 'POST', path: '/api/external/v1/mcp', query: { mcpMethod: 'tools/call', mcpTool: 'cogentia_get_capabilities' }, statusCode: 200,
       requestId: 'REQ-STALE-CAPABILITIES', clientContractVersion: '2026-08-28.1'
     });
     await db.database.prepare(`UPDATE integration_api_access_logs
@@ -262,11 +262,11 @@ describe('integration API key access audit', () => {
     expect((await listIntegrationApiKeys(db, ['external_api'])).find((key) => key.id === created.id))
       .toEqual(expect.objectContaining({ connectionStatus: 'stale' }));
     await recordIntegrationApiAccess(db, created, {
-      method: 'GET', path: '/api/external/v1/capabilities', statusCode: 200,
+      method: 'POST', path: '/api/external/v1/mcp', query: { mcpMethod: 'tools/call', mcpTool: 'cogentia_get_capabilities' }, statusCode: 200,
       requestId: 'REQ-CURRENT-CAPABILITIES-RESTORED', clientContractVersion: EXTERNAL_API_CONTRACT_VERSION
     });
     await recordIntegrationApiAccess(db, created, {
-      method: 'GET', path: '/api/external/v1/sales-metrics', statusCode: 200,
+      method: 'POST', path: '/api/external/v1/mcp', query: { mcpMethod: 'tools/call', mcpTool: 'cogentia_get_sales_metrics' }, statusCode: 200,
       requestId: 'REQ-STALE-CLIENT', clientContractVersion: '2026-08-28.1'
     });
     expect((await listIntegrationApiKeys(db, ['external_api'])).find((key) => key.id === created.id))

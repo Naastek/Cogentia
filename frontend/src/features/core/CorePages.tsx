@@ -78,11 +78,9 @@ import {
 } from '../../api/services/users';
 import { getAuthenticatedUser } from '../../api/services/auth';
 import {
-  buildIntegrationAccessInstructions,
   buildIntegrationMcpAccessInstructions,
   createIntegrationApiKey,
   deleteIntegrationApiKey,
-  integrationSalesMetricsEndpoint,
   integrationMcpEndpoint,
   listIntegrationApiAccessLogs,
   listIntegrationApiKeyScopes,
@@ -5892,9 +5890,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
   );
   const isGlobalAdminView = !isInternalAi && runtimeUser?.roleId === 'system_admin' && canSeeBothIntegrationPurposes;
   const defaultKeyName = isInternalAi ? 'AI 经营数据读取' : `${callerName} 的接入凭证`;
-  const [accessMode, setAccessMode] = useState<'mcp' | 'http'>('mcp');
-  const isMcp = accessMode === 'mcp';
-  const accessLabel = isMcp ? 'MCP' : 'HTTP API';
+  const accessLabel = 'MCP';
   const setupTitle = `配置 ${accessLabel} 接入`;
   const canManageApiKeys = usePermission('api.manage') || runtimeUser?.roleId === 'system_admin';
   const canManageRoles = usePermission('role.manage') || runtimeUser?.roleId === 'system_admin';
@@ -6018,7 +6014,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
     at: formatIntegrationDate(log.at, '—'),
     keyName: log.keyName,
     keyPrefix: `${log.keyPrefix}…`,
-    transport: log.path.endsWith('/external/v1/mcp') ? 'MCP' : 'HTTP API',
+    transport: log.path.endsWith('/external/v1/mcp') ? 'MCP' : '历史 HTTP API',
     endpoint: log.path.endsWith('/external/v1/mcp')
       ? String(log.requestQuery.mcpTool ?? log.requestQuery.mcpMethod ?? 'MCP 请求')
       : `${log.method} ${log.path}`,
@@ -6105,20 +6101,12 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
   }
 
   function createdAccessPrompt() {
-    if (!createdKey) return '';
-    if (isMcp) return mcpInstructions;
-    return buildIntegrationAccessInstructions({
-      endpoint: integrationSalesMetricsEndpoint(),
-      purpose
-    });
+    return createdKey ? accessInstructions : '';
   }
 
   const [accessSetupOpen, setAccessSetupOpen] = useState(false);
-  const mcpEndpoint = integrationMcpEndpoint();
-  const mcpInstructions = buildIntegrationMcpAccessInstructions({ endpoint: mcpEndpoint });
-  const httpInstructions = buildIntegrationAccessInstructions({ endpoint: integrationSalesMetricsEndpoint(), purpose });
-  const accessInstructions = isMcp ? mcpInstructions : httpInstructions;
-  const accessEndpoint = isMcp ? mcpEndpoint : integrationSalesMetricsEndpoint().replace(/sales-metrics$/, 'capabilities');
+  const accessEndpoint = integrationMcpEndpoint();
+  const accessInstructions = buildIntegrationMcpAccessInstructions({ endpoint: accessEndpoint });
 
   async function copyAccessInstructions() {
     const copied = await writeClipboardText(accessInstructions);
@@ -6146,7 +6134,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
     setSetupStep(1);
     setKeyName(defaultKeyName);
     setExpiresInDays(isInternalAi ? '90' : '365');
-    setSelectedScopes((isMcp ? ['sales.metrics.read', 'inventory.read'] : ['goods.read', 'sales.metrics.read', 'inventory.read', 'goods.sales.read']).filter((scope) => scopeOptions.some((option) => option.id === scope && option.grantable)));
+    setSelectedScopes(['sales.metrics.read', 'inventory.read'].filter((scope) => scopeOptions.some((option) => option.id === scope && option.grantable)));
     setCreateOpen(true);
   }
 
@@ -6188,7 +6176,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
   }
 
   const setupSteps = [
-    { title: '确认数据范围', description: isMcp ? '按需授权出库日报、库存或其他数据。' : '选择调用方需要的只读数据。' },
+    { title: '确认数据范围', description: '按需授权出库日报、库存或其他数据。' },
     { title: '创建接入凭证', description: '设置名称与有效期，密钥仅显示一次。' },
     { title: '复核并创建', description: `生成 ${accessLabel} 说明，在调用端连接后验证。` }
   ];
@@ -6201,7 +6189,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
       {!canManageApiKeys ? (
         <div className="core-page__visibility-impact" role="note">
           <strong>当前账号只有查看权限</strong>
-          <span>创建、撤销或删除凭证需要“外部 API 接入—管理”权限。请让系统管理员在角色权限中授权。</span>
+          <span>创建、撤销或删除凭证需要“外部数据接入—管理”权限。请让系统管理员在角色权限中授权。</span>
           {canManageRoles ? <Button onClick={openRolePermissions} variant="secondary">前往角色权限</Button> : null}
         </div>
       ) : null}
@@ -6209,7 +6197,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
         action={(
           <Button
             disabled={!canManageApiKeys || loading}
-            disabledReason={!canManageApiKeys ? '需要“外部 API 接入—管理”权限；系统管理员可直接配置。' : undefined}
+            disabledReason={!canManageApiKeys ? '需要“外部数据接入—管理”权限；系统管理员可直接配置。' : undefined}
             leadingIcon={isInternalAi ? <Icons.BrainCircuit aria-hidden size={16} /> : <Icons.Braces aria-hidden size={16} />}
             onClick={openSetup}
             variant="primary"
@@ -6219,15 +6207,9 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
         )}
         title={setupTitle}
       >
-        <SegmentedControl
-          ariaLabel="接入方式"
-          onValueChange={(value) => setAccessMode(value as 'mcp' | 'http')}
-          options={[{ value: 'mcp', label: 'MCP 智能体接入' }, { value: 'http', label: 'HTTP API 系统接入' }]}
-          value={accessMode}
-        />
         <label className="core-page__write-field">
-          <span>{isMcp ? 'MCP 地址' : 'HTTP API 能力发现地址'}</span>
-          <Input aria-label={isMcp ? 'MCP 地址' : 'HTTP API 能力发现地址'} readOnly value={accessEndpoint} />
+          <span>MCP 地址</span>
+          <Input aria-label="MCP 地址" readOnly value={accessEndpoint} />
         </label>
         <div className="core-page__row-actions">
           <Button onClick={() => setAccessSetupOpen(true)} variant="secondary">查看 {accessLabel} 接入说明</Button>
@@ -6295,10 +6277,10 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
         title="最近访问"
       >
         <Disclosure title="连接与验证">
-          <p>保存配置不代表连接成功。凭证验证汇总 MCP 与 HTTP API 调用，不能证明每种接入方式都已成功。</p>
+          <p>保存配置不代表连接成功。MCP 能力发现和业务查询都通过当前版本验证后，凭证才显示已连接。历史 HTTP 调用记录仍保留。</p>
         <ol className="core-page__integration-steps" aria-label="连接验证步骤">
           <li className="core-page__integration-step"><span className="core-page__integration-step-index" aria-hidden>1</span><span><strong>在调用端配置</strong><small>按接入说明填写地址，并从安全凭证库注入 API Key。</small></span></li>
-          <li className="core-page__integration-step"><span className="core-page__integration-step-index" aria-hidden>2</span><span><strong>发现并查询</strong><small>{isMcp ? '刷新工具目录并读取能力说明，再完成一次已授权查询；检查工具结果，不能只看 HTTP 200。' : '先读取能力目录，回传契约版本，再完成一次已授权的数据查询。'}</small></span></li>
+          <li className="core-page__integration-step"><span className="core-page__integration-step-index" aria-hidden>2</span><span><strong>发现并查询</strong><small>刷新工具目录并读取能力说明，回传契约版本后完成一次已授权查询；检查工具结果，不能只看 HTTP 200。</small></span></li>
           <li className="core-page__integration-step"><span className="core-page__integration-step-index" aria-hidden>3</span><span><strong>核对访问记录</strong><small>检查下方调用方式、工具或接口及结果；待升级时刷新能力说明后重试。</small></span></li>
         </ol>
         </Disclosure>
@@ -6389,7 +6371,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
                     ]}
                     value={expiresInDays}
                   />
-                  <small>{isInternalAi ? '内部 AI 默认 90 天；确认仍在使用后再轮换续期。' : '对外 API 默认一年。'}每个用户最多同时保留 3 个有效 API 密钥。</small>
+                  <small>{isInternalAi ? '内部 AI 默认 90 天；确认仍在使用后再轮换续期。' : 'MCP 接入凭证默认一年。'}每个用户最多同时保留 3 个有效 API 密钥。</small>
                 </label>
               </div>
             ) : null}
@@ -6459,7 +6441,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
         </div>
       </Modal>
       <Modal
-        description="说明不含密钥。已有凭证无需重新创建；请按所选方式在调用端配置。"
+        description="说明不含密钥。已有凭证无需重新创建；旧 HTTP 调用需迁移到 MCP。"
         onOpenChange={setAccessSetupOpen}
         open={accessSetupOpen}
         size="lg"
@@ -6501,7 +6483,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
             </div>
             <FeedbackNotice tone="info">下面的说明不含密钥，可发送给已授权的{isInternalAi ? '内部 AI 工具配置负责人' : '调用系统负责人'}。密钥请通过上方独立步骤配置。</FeedbackNotice>
             <label className="core-page__write-field">
-              <span>{isMcp ? '非秘密 MCP 接入说明' : isInternalAi ? '非秘密接入 Prompt' : '非秘密 API 接入说明'}</span>
+              <span>非秘密 MCP 接入说明</span>
               <Textarea className="ds-scrollarea" readOnly rows={18} value={createdAccessPrompt()} />
             </label>
           </div>

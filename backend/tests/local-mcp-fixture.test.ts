@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { assertLocalMcpFixtureTarget, assertLocalMcpHealth, ensureOutboundWarehouse } from '../scripts/seed-local-mcp-fixture.js';
+import { assertLocalMcpFixtureTarget, assertLocalMcpHealth, ensureOutboundWarehouse, structured } from '../scripts/seed-local-mcp-fixture.js';
 
 const localTarget = {
   CONFIRM_LOCAL_MCP_FIXTURE: 'YES', COMPOSE_PROJECT_NAME: 'cogentia-local',
@@ -8,6 +8,21 @@ const localTarget = {
 
 describe('MCP local acceptance fixture boundary', () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it('fails acceptance on MCP tool errors or missing success envelopes, including text-only results', () => {
+    const failure = { error: { code: 'MISSING_SCOPE', message: 'Missing required scope.' } };
+    const success = { data: { rows: [] }, meta: { apiContract: { version: '2026-09-07.1' } } };
+    for (const result of [
+      { isError: true, structuredContent: failure },
+      { isError: true, structuredContent: success },
+      { structuredContent: failure },
+      { content: [{ type: 'text', text: JSON.stringify(failure) }] },
+      { structuredContent: { data: [] } },
+      { content: [] }
+    ]) expect(() => structured(result)).toThrow(/MCP tool/);
+    expect(structured({ structuredContent: success })).toEqual(success);
+    expect(structured({ content: [{ type: 'text', text: JSON.stringify(success) }] })).toEqual(success);
+  });
 
   const storedFixture = () => ({
     version: 1 as const, generatedAt: '', apiBaseUrl: localTarget.API_BASE_URL,

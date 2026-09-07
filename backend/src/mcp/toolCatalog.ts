@@ -59,9 +59,9 @@ function hasAtMost366Days(input: { dateFrom?: string; dateTo?: string }) {
 }
 
 /**
- * The MCP transport uses native JSON values, while the existing external API
- * receives query strings.  This catalog keeps the HTTP routes authoritative
- * for business validation and only describes safe, strict tool parameters.
+ * MCP uses native JSON values. Shared business loaders retain their query
+ * representation; path fields are internal identifiers for migrated operations,
+ * not callable HTTP routes. Tool parameters supplement business validation.
  */
 export function createMcpToolCatalog(): McpToolDefinition[] {
   const capabilitiesInput = z.object({ dataRevision: optionalRevision }).strict();

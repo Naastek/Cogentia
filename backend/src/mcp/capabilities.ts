@@ -1,6 +1,51 @@
 import { createHash } from 'node:crypto';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { MCP_CONTRACT_VERSION, MCP_DISCOVERY_TOOL } from '../workflows/integrations/mcpContract.js';
+import type { McpToolDefinition } from './toolCatalog.js';
+
+/** Preserve the business contract while publishing only callable MCP tools. */
+export function mcpDiscoveryData(
+  contract: Record<string, unknown>, catalog: McpToolDefinition[], tools: Tool[]
+) {
+  const names = new Map(catalog.map((tool) => [tool.path, tool.name]));
+  const operationNames = new Map(catalog.filter((tool) => tool.path.startsWith('/api/'))
+    .map((tool) => [tool.path.split('/').at(-1)!, tool.name]));
+  const operationPattern = new RegExp(`(?<![A-Za-z0-9_.])(${[...operationNames.keys()].sort((a, b) => b.length - a.length).join('|')})(?![A-Za-z0-9_.-])`, 'g');
+  const available = new Set(tools.map((tool) => tool.name));
+  const convert = (value: unknown, field = ''): unknown => {
+    if (typeof value === 'string') {
+      if (names.has(value)) return names.get(value);
+      // Rewrite prose only. Selectors such as groupBy='goods', scope names and
+      // sample arguments are machine values and must retain their exact meaning.
+      return ['answerRules', 'purpose', 'missingScopeAction'].includes(field)
+        ? value.replace(operationPattern, (name) => operationNames.get(name)!)
+        : value;
+    }
+    if (Array.isArray(value)) return value.map((child) => convert(child, field));
+    if (value && typeof value === 'object') return Object.fromEntries(
+      Object.entries(value).map(([key, child]) => [
+        key === 'path' ? 'name' : key === 'lookupPath' ? 'lookupTool' : key, convert(child, key)
+      ])
+    );
+    return value;
+  };
+  const { endpoints, ...metadata } = contract;
+  const operations = new Map((endpoints as Array<{ path: string }>)
+    .filter((entry) => available.has(names.get(entry.path) ?? ''))
+    .map((entry) => [names.get(entry.path), convert(entry) as Record<string, unknown>]));
+  return {
+    ...metadata,
+    refreshPolicy: '每次报告或新会话先 tools/list，再调用 cogentia_get_capabilities；版本或目录指纹变化时重新发现。',
+    tools: tools.map((tool) => ({
+      ...operations.get(tool.name),
+      name: tool.name,
+      purpose: operations.get(tool.name)?.purpose ?? tool.description,
+      requiredScope: catalog.find((entry) => entry.name === tool.name)?.scope ?? null
+    })),
+    answerRules: convert(contract.answerRules, 'answerRules'),
+    mcp: mcpCapabilities(tools)
+  };
+}
 
 /** Fingerprint includes the actual scoped schemas/descriptions seen by this client. */
 export function mcpContractMeta(tools: Tool[]) {
@@ -45,6 +90,6 @@ export function mcpCapabilities(tools: Tool[]) {
         'Page until hasMore=false. Carry the first meta.dataRevision across related reads; restart all reads on 409.'
       ]
     },
-    compatibility: { existingRestRoutesUnchanged: true, existingScheduledClientsUnchanged: true, legacyToolsRemainAvailable: true }
+    compatibility: { legacyHttpApi: 'retired', scheduledClientsRequireMcpMigration: true, existingCredentialsRemainValid: true, legacyToolsRemainAvailable: true }
   };
 }
