@@ -5879,6 +5879,17 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
   );
 }
 
+function McpPromptPreview({ instructions, manualCopyRequired }: { instructions: string; manualCopyRequired: boolean }) {
+  return (
+    <Disclosure defaultOpen={manualCopyRequired} key={String(manualCopyRequired)} title="查看完整 prompt 与数据规则">
+      <label className="core-page__write-field">
+        <span>非秘密 MCP 接入说明</span>
+        <Textarea aria-label="非秘密 MCP 接入说明" className="ds-scrollarea" readOnly rows={12} value={instructions} />
+      </label>
+    </Disclosure>
+  );
+}
+
 export function ApiKeysPage({ route }: { route: RouteDefinition }) {
   const purpose = route.id === 'integration-ai-analysis' ? 'internal_ai' : 'external_api';
   const isInternalAi = purpose === 'internal_ai';
@@ -6105,12 +6116,15 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
   }
 
   const [accessSetupOpen, setAccessSetupOpen] = useState(false);
+  const [manualCopyRequired, setManualCopyRequired] = useState(false);
   const accessEndpoint = integrationMcpEndpoint();
   const accessInstructions = buildIntegrationMcpAccessInstructions({ endpoint: accessEndpoint });
 
   async function copyAccessInstructions() {
     const copied = await writeClipboardText(accessInstructions);
-    setMessage(copied ? `${accessLabel} 接入说明已复制，不含密钥。` : `浏览器未允许复制，请手动选择 ${accessLabel} 接入说明。`);
+    setManualCopyRequired(!copied);
+    if (!copied) setAccessSetupOpen(true);
+    setMessage(copied ? 'OpenClaw 配置 prompt 已复制，含完整数据规则，不含密钥。' : '浏览器未允许复制，已展开完整 prompt，请手动选择并复制。');
   }
 
   async function copyCreatedSecret() {
@@ -6124,13 +6138,15 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
   async function copyCreatedAccessPrompt() {
     if (!createdKey) return;
     const copied = await writeClipboardText(createdAccessPrompt());
+    setManualCopyRequired(!copied);
     setMessage(copied
-      ? '非秘密接入说明已复制，可发送给已授权调用方。'
-      : '浏览器未允许复制，请手动选择非秘密接入说明。');
+      ? 'OpenClaw 配置 prompt 已复制，含完整数据规则，不含密钥。'
+      : '浏览器未允许复制，已展开完整 prompt，请手动选择并复制。');
   }
 
   function openSetup() {
     if (!canManageApiKeys) return;
+    setManualCopyRequired(false);
     setSetupStep(1);
     setKeyName(defaultKeyName);
     setExpiresInDays(isInternalAi ? '90' : '365');
@@ -6202,17 +6218,24 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
             onClick={openSetup}
             variant="primary"
           >
-            开始配置
+            新建接入凭证
           </Button>
         )}
         title={setupTitle}
       >
+        <p>让 OpenClaw 或其他 MCP 客户端读取已授权的数据。已有有效凭证可直接使用，无需重新创建。</p>
+        <ol className="core-page__integration-steps core-page__integration-steps--plain" aria-label="MCP 接入步骤">
+          <li className="core-page__integration-step"><span className="core-page__integration-step-index" aria-hidden>1</span><span><strong>准备凭证</strong><small>新建或使用已有凭证，将密钥独立存入客户端安全凭证库。</small></span></li>
+          <li className="core-page__integration-step"><span className="core-page__integration-step-index" aria-hidden>2</span><span><strong>交给 OpenClaw 配置</strong><small>复制下方 prompt，发送给已授权的客户端；其中不含密钥。</small></span></li>
+          <li className="core-page__integration-step"><span className="core-page__integration-step-index" aria-hidden>3</span><span><strong>返回核对结果</strong><small>在客户端完成一次真实查询，再刷新本页的验证与访问记录。</small></span></li>
+        </ol>
         <label className="core-page__write-field">
           <span>MCP 地址</span>
           <Input aria-label="MCP 地址" readOnly value={accessEndpoint} />
         </label>
         <div className="core-page__row-actions">
-          <Button onClick={() => setAccessSetupOpen(true)} variant="secondary">查看 {accessLabel} 接入说明</Button>
+          <Button leadingIcon={<Icons.Copy aria-hidden size={16} />} onClick={() => void copyAccessInstructions()} variant="primary">复制给 OpenClaw</Button>
+          <Button onClick={() => { setManualCopyRequired(false); setAccessSetupOpen(true); }} variant="secondary">查看接入步骤</Button>
         </div>
       </Section>
       <Section
@@ -6255,7 +6278,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
             ]}
             defaultHiddenColumnKeys={['keyPrefix', 'owner', 'connectionAt']}
             density="compact"
-            emptyState={{ title: isInternalAi ? '暂无内部 AI 凭证' : '暂无外部系统凭证', description: canManageApiKeys ? '点击“开始配置”，按三步完成第一条只读接入。' : '当前还没有可查看的凭证。' }}
+            emptyState={{ title: isInternalAi ? '暂无内部 AI 凭证' : '暂无外部系统凭证', description: canManageApiKeys ? '点击“新建接入凭证”，选择需要读取的数据。' : '当前还没有可查看的凭证。' }}
             loading={loading}
             preferenceKey={`integration.api-keys.${isGlobalAdminView ? 'all' : purpose}`}
             rowKey="id"
@@ -6278,6 +6301,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
       >
         <Disclosure title="连接与验证">
           <p>保存配置不代表连接成功。MCP 能力发现和业务查询都通过当前版本验证后，凭证才显示已连接。历史 HTTP 调用记录仍保留。</p>
+          <p>待验证：请先在客户端完成接入步骤。待升级：重新复制 prompt，让客户端刷新能力说明并查询。已连接：曾通过服务端验证，最近验证时间见凭证列表。</p>
         <ol className="core-page__integration-steps" aria-label="连接验证步骤">
           <li className="core-page__integration-step"><span className="core-page__integration-step-index" aria-hidden>1</span><span><strong>在调用端配置</strong><small>按接入说明填写地址，并从安全凭证库注入 API Key。</small></span></li>
           <li className="core-page__integration-step"><span className="core-page__integration-step-index" aria-hidden>2</span><span><strong>发现并查询</strong><small>刷新工具目录并读取能力说明，回传契约版本后完成一次已授权查询；检查工具结果，不能只看 HTTP 200。</small></span></li>
@@ -6311,7 +6335,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
       <Modal
         closeOnBackdrop={!creating}
         closeOnEscape={!creating}
-        description={`第 ${setupStep} 步，共 3 步 · ${setupSteps[setupStep - 1]?.title}`}
+        ariaDescribedBy={`mcp-${purpose}-create-description`}
         onOpenChange={(open) => !creating && setCreateOpen(open)}
         open={createOpen}
         size="lg"
@@ -6319,6 +6343,10 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
       >
         <div className="core-page__modal-shell core-page__integration-modal-shell">
           <div className="core-page__modal-body ds-scrollarea">
+            <div className="core-page__modal-header">
+              <h2>{setupTitle}</h2>
+              <p id={`mcp-${purpose}-create-description`}>第 {setupStep} 步，共 3 步 · {setupSteps[setupStep - 1]?.title}</p>
+            </div>
             <ol className="core-page__integration-progress" aria-label="当前配置进度">
               {setupSteps.map((step, index) => (
                 <li aria-current={setupStep === index + 1 ? 'step' : undefined} data-complete={setupStep > index + 1} key={step.title}>
@@ -6410,7 +6438,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
       <Modal
         closeOnBackdrop={!savingScopes}
         closeOnEscape={!savingScopes}
-        description={`${scopeTarget?.name ?? '该密钥'} · ${scopeTarget?.keyPrefix ?? ''}…`}
+        ariaDescribedBy={`mcp-${purpose}-scope-description`}
         onOpenChange={(open) => !open && !savingScopes && setScopeTarget(null)}
         open={scopeTarget !== null}
         size="lg"
@@ -6418,6 +6446,10 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
       >
         <div className="core-page__modal-shell core-page__integration-modal-shell">
           <div className="core-page__modal-body ds-scrollarea">
+            <div className="core-page__modal-header">
+              <h2>修改可读取数据</h2>
+              <p id={`mcp-${purpose}-scope-description`}>{scopeTarget?.name ?? '该密钥'} · {scopeTarget?.keyPrefix ?? ''}…</p>
+            </div>
             <FeedbackNotice tone="info">保存后无需重新生成密钥；服务器会从下一次请求开始按新权限执行。</FeedbackNotice>
             <div className="core-page__integration-scope-list" aria-label="修改可读取数据">
               {scopeOptions.map((scope) => (
@@ -6441,38 +6473,48 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
         </div>
       </Modal>
       <Modal
-        description="说明不含密钥。已有凭证无需重新创建；旧 HTTP 调用需迁移到 MCP。"
+        ariaDescribedBy={`mcp-${purpose}-instructions-description`}
         onOpenChange={setAccessSetupOpen}
         open={accessSetupOpen}
         size="lg"
-        title={`${accessLabel} 接入说明`}
+        title="交给 OpenClaw 配置"
       >
         <div className="core-page__modal-shell core-page__integration-modal-shell">
           <div className="core-page__modal-body ds-scrollarea">
-            <label className="core-page__write-field">
-              <span>非秘密 {accessLabel} 接入说明</span>
-              <Textarea aria-label={`非秘密 ${accessLabel} 接入说明`} className="ds-scrollarea" readOnly rows={18} value={accessInstructions} />
-            </label>
-
+            <div className="core-page__modal-header">
+              <h2>交给 OpenClaw 配置</h2>
+              <p id={`mcp-${purpose}-instructions-description`}>已有有效凭证可直接配置；prompt 包含完整规则，不含密钥。</p>
+            </div>
+            <div className="core-page__integration-review">
+              <p><strong>1. 独立保存密钥</strong><br />在客户端安全凭证库中保存为 COGENTIA_API_KEY，不要发送到聊天中。已有配置无需重复保存。</p>
+              <p><strong>2. 复制并发送 prompt</strong><br />让 OpenClaw 先检查当前版本的 MCP 支持，再配置地址、发现授权工具并执行一次业务查询。其他 MCP 客户端也可参考这份说明。</p>
+              <p><strong>3. 返回 Cogentia 核对</strong><br />刷新验证与访问记录，确认凭证显示已连接。旧 HTTP 调用和定时任务需要另行迁移。</p>
+              <McpPromptPreview instructions={accessInstructions} manualCopyRequired={manualCopyRequired} />
+            </div>
           </div>
           <div className="core-page__modal-footer">
             <Button onClick={() => setAccessSetupOpen(false)} variant="secondary">关闭</Button>
-            <Button leadingIcon={<Icons.Copy aria-hidden size={16} />} onClick={() => void copyAccessInstructions()} variant="primary">复制 {accessLabel} 接入说明</Button>
+            <Button leadingIcon={<Icons.Copy aria-hidden size={16} />} onClick={() => void copyAccessInstructions()} variant="primary">复制给 OpenClaw</Button>
           </div>
         </div>
       </Modal>
       <Modal
         closeOnBackdrop={false}
         closeOnEscape={false}
-        description="密钥请存入调用端安全凭证库；接入说明可单独发送给负责人。"
+        ariaDescribedBy={`mcp-${purpose}-created-description`}
         onOpenChange={(open) => !open && setCreatedKey(null)}
         open={createdKey !== null}
         size="lg"
-        title="凭证与接入说明已生成"
+        title="凭证已创建，继续配置客户端"
       >
         <div className="core-page__modal-shell core-page__integration-modal-shell">
           <div className="core-page__modal-body ds-scrollarea">
-            <FeedbackNotice tone="warning">下面的一次性密钥仅显示一次。只复制到调用端的安全凭证库，不要粘贴到飞书对话、群聊、普通文档、AI Prompt、日志或代码仓库。</FeedbackNotice>
+            <div className="core-page__modal-header">
+              <h2>凭证已创建，继续配置客户端</h2>
+              <p id={`mcp-${purpose}-created-description`}>先安全保存密钥，再将配置 prompt 发送给客户端。</p>
+            </div>
+            <h3>1. 保存一次性密钥</h3>
+            <FeedbackNotice tone="warning">关闭后无法再次查看密钥。只复制到调用端的安全凭证库，不要粘贴到飞书对话、群聊、普通文档、AI Prompt、日志或代码仓库。</FeedbackNotice>
             <label className="core-page__write-field">
               <span>一次性 API 密钥（机密）</span>
               <Input aria-label="一次性 API 密钥" readOnly value={createdKey?.secret ?? ''} />
@@ -6481,14 +6523,15 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
             <div className="core-page__row-actions">
               <Button leadingIcon={<Icons.Copy aria-hidden size={16} />} onClick={() => void copyCreatedSecret()} variant="primary">复制一次性密钥</Button>
             </div>
-            <FeedbackNotice tone="info">下面的说明不含密钥，可发送给已授权的{isInternalAi ? '内部 AI 工具配置负责人' : '调用系统负责人'}。密钥请通过上方独立步骤配置。</FeedbackNotice>
-            <label className="core-page__write-field">
-              <span>非秘密 MCP 接入说明</span>
-              <Textarea className="ds-scrollarea" readOnly rows={18} value={createdAccessPrompt()} />
-            </label>
+            <h3>2. 交给 OpenClaw 配置</h3>
+            <p>将 prompt 发送给已授权的客户端或配置负责人。复制内容包含地址与完整数据规则，不包含上方密钥。</p>
+            <div className="core-page__row-actions">
+              <Button leadingIcon={<Icons.Copy aria-hidden size={16} />} onClick={() => void copyCreatedAccessPrompt()} variant="secondary">复制给 OpenClaw</Button>
+            </div>
+            <McpPromptPreview instructions={createdAccessPrompt()} manualCopyRequired={manualCopyRequired} />
+            <p>客户端完成一次真实业务查询后，刷新本页的验证与访问记录。创建凭证和复制 prompt 都不会将状态改为已连接。</p>
           </div>
           <div className="core-page__modal-footer">
-            <Button leadingIcon={<Icons.Copy aria-hidden size={16} />} onClick={() => void copyCreatedAccessPrompt()} variant="secondary">复制非秘密接入说明</Button>
             <Button onClick={() => setCreatedKey(null)} variant="primary">我已安全保存密钥</Button>
           </div>
         </div>

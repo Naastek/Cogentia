@@ -942,6 +942,17 @@
   font-weight: var(--font-weight-semibold);
 }
 
+.core-page__integration-steps--plain {
+  margin-bottom: var(--space-4);
+}
+
+.core-page__integration-steps--plain .core-page__integration-step {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: var(--space-2) 0;
+}
+
 .core-page__integration-step > span:last-child,
 .core-page__integration-progress li {
   display: grid;

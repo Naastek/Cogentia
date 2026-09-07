@@ -104,6 +104,18 @@ describe('integration MCP access instructions', () => {
     expect(instructions).not.toMatch(/curl\b/i);
   });
 
+  it('gives OpenClaw an executable setup task without assuming client support or a verified connection', () => {
+    const instructions = buildIntegrationMcpAccessInstructions({ endpoint });
+    expect(instructions).toContain('不要猜测配置字段或命令');
+    expect(instructions).toContain('不要让我把密钥发到聊天中');
+    expect(instructions).toContain('不能只用能力发现代替业务查询');
+    expect(instructions).toContain('缺少必填条件时先向我确认');
+    expect(instructions).toContain('不要覆盖其他已有连接');
+    expect(instructions).toContain('未经检查不要声称它们已迁移');
+    expect(instructions).toContain('sourceAvailability.status=not_available');
+    expect(instructions).toContain('grouping.overlapping=true');
+  });
+
   it('requires capabilities and tools discovery, then preserves the API data contract', () => {
     const instructions = buildIntegrationMcpAccessInstructions({ endpoint });
 

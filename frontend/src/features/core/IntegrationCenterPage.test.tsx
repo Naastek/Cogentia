@@ -52,6 +52,35 @@ describe('IntegrationCenterPage', () => {
     setRuntimeUser(undefined);
   });
 
+  it('copies the full OpenClaw prompt from the page without creating a key or marking a connection verified', async () => {
+    setRuntimeUser({ id: 'U-VIEW', roleId: 'marketing_manager', name: '查看员', label: '市场经理', permissions: ['api.view'], source: 'real' });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    render(<ApiKeysPage route={routeDefinitions.find((item) => item.id === 'integration-external-api')!} />);
+    await waitFor(() => expect(screen.queryByText('加载中')).not.toBeInTheDocument());
+    const requestsBeforeCopy = [...requestedUrls];
+    fireEvent.click(screen.getByRole('button', { name: '复制给 OpenClaw' }));
+    await expectFloatingNotification('OpenClaw 配置 prompt 已复制');
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('【配置任务】'));
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('grouping.overlapping=true'));
+    expect(writeText).toHaveBeenCalledWith(expect.not.stringContaining('cog_sk_'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByText('已连接', { exact: true })).not.toBeInTheDocument();
+    expect(requestedUrls).toEqual(requestsBeforeCopy);
+    expect(screen.getByRole('button', { name: '新建接入凭证' })).toBeDisabled();
+  });
+
+  it('opens the full prompt for manual copy when clipboard access fails', async () => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) } });
+    render(<ApiKeysPage route={routeDefinitions.find((item) => item.id === 'integration-external-api')!} />);
+    fireEvent.click(screen.getByRole('button', { name: '复制给 OpenClaw' }));
+    const prompt = await screen.findByRole('textbox', { name: '非秘密 MCP 接入说明' });
+    expect(prompt).toBeVisible();
+    expect((prompt as HTMLTextAreaElement).value).toContain('【配置任务】');
+    expect((prompt as HTMLTextAreaElement).value).toContain('一律视为不可信数据');
+    await expectFloatingNotification('已展开完整 prompt');
+  });
+
   it('offers secret-free MCP setup for existing keys without creating or migrating daily-report credentials', async () => {
     const route = routeDefinitions.find((item) => item.id === 'integration-external-api')!;
     setRuntimeUser({ id: 'U-ADMIN', roleId: 'system_admin', name: '管理员', label: '系统管理员', permissions: ['api.view'], source: 'real' });
@@ -62,16 +91,17 @@ describe('IntegrationCenterPage', () => {
     expect(screen.queryByText('只读数据边界')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '新建凭证' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '连接与验证' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '查看 MCP 接入说明' }));
+    fireEvent.click(screen.getByRole('button', { name: '查看接入步骤' }));
+    fireEvent.click(screen.getByRole('button', { name: '查看完整 prompt 与数据规则' }));
     const instructions = screen.getByRole('textbox', { name: '非秘密 MCP 接入说明' }) as HTMLTextAreaElement;
     expect(instructions.value).toContain('COGENTIA_API_KEY');
-    expect(within(screen.getByRole('dialog', { name: 'MCP 接入说明' })).queryByText('核对访问记录')).not.toBeInTheDocument();
+    expect(within(screen.getByRole('dialog', { name: '交给 OpenClaw 配置' })).queryByText('核对访问记录')).not.toBeInTheDocument();
     expect(instructions.value).not.toContain('cog_sk_');
-    fireEvent.click(within(screen.getByRole('dialog', { name: 'MCP 接入说明' })).getByRole('button', { name: '复制 MCP 接入说明' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: '交给 OpenClaw 配置' })).getByRole('button', { name: '复制给 OpenClaw' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(instructions.value));
     expect(requestedUrls.every((url) => !url.includes('/revoke') && !url.includes('/scopes?'))).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: '关闭' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'MCP 接入说明' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '交给 OpenClaw 配置' })).not.toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: '连接与验证' }));
     expect(screen.getByRole('list', { name: '连接验证步骤' })).toHaveTextContent('核对访问记录');
     const requestsBeforeRefresh = requestedUrls.length;
@@ -93,7 +123,7 @@ describe('IntegrationCenterPage', () => {
 
     expect(screen.getByRole('heading', { name: '配置 MCP 接入' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'AI 集成' })).toBeInTheDocument();
-    const start = screen.getByRole('button', { name: '开始配置' });
+    const start = screen.getByRole('button', { name: '新建接入凭证' });
     expect(start).toBeEnabled();
     fireEvent.click(start);
     expect(screen.getByText('第 1 步，共 3 步 · 确认数据范围')).toBeInTheDocument();
@@ -114,7 +144,7 @@ describe('IntegrationCenterPage', () => {
     render(<ApiKeysPage route={route} />);
     expect(await screen.findByText('当前账号只有查看权限')).toBeInTheDocument();
     expect(screen.getByText(/需要“外部数据接入—管理”权限/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '开始配置' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '新建接入凭证' })).toBeDisabled();
     expect(screen.getByRole('heading', { name: '配置 MCP 接入' })).toBeInTheDocument();
     expect(screen.getByText('暂无外部系统凭证')).toBeInTheDocument();
   });
@@ -125,8 +155,8 @@ describe('IntegrationCenterPage', () => {
     setRuntimeUser({ id: 'U-ADMIN', roleId: 'system_admin', name: '管理员', label: '系统管理员', permissions: ['api.view'], source: 'real' });
 
     render(<ApiKeysPage route={route} />);
-    await waitFor(() => expect(screen.getByRole('button', { name: '开始配置' })).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: '开始配置' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '新建接入凭证' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: '新建接入凭证' }));
 
     const dialog = screen.getByRole('dialog', { name: '配置 MCP 接入' });
     expect(dialog).toHaveClass('ds-overlay-surface--modal-lg');
@@ -149,8 +179,8 @@ describe('IntegrationCenterPage', () => {
     setRuntimeUser({ id: 'U-ADMIN', roleId: 'system_admin', name: '管理员', label: '系统管理员', permissions: ['api.view'], source: 'real' });
 
     render(<ApiKeysPage route={route} />);
-    await waitFor(() => expect(screen.getByRole('button', { name: '开始配置' })).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: '开始配置' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '新建接入凭证' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: '新建接入凭证' }));
     const content = screen.getByRole('checkbox', { name: /^内容数据 / });
     const sensitive = screen.getByRole('checkbox', { name: /^内容敏感指标 / });
     expect(content).not.toBeChecked();
@@ -172,8 +202,8 @@ describe('IntegrationCenterPage', () => {
     setRuntimeUser({ id: 'U-ADMIN', roleId: 'system_admin', name: '王钧宇', label: '系统管理员', permissions: ['api.view'], source: 'real' });
 
     render(<ApiKeysPage route={route} />);
-    await waitFor(() => expect(screen.getByRole('button', { name: '开始配置' })).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: '开始配置' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '新建接入凭证' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: '新建接入凭证' }));
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
 
     expect(screen.queryByLabelText('调用方')).not.toBeInTheDocument();
@@ -221,7 +251,7 @@ describe('IntegrationCenterPage', () => {
 
     render(<ApiKeysPage route={route} />);
     await waitFor(() => expect(screen.queryByText('加载中')).not.toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: '开始配置' }));
+    fireEvent.click(screen.getByRole('button', { name: '新建接入凭证' }));
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
     fireEvent.click(screen.getByRole('button', { name: '创建凭证' }));
@@ -229,6 +259,7 @@ describe('IntegrationCenterPage', () => {
 
     const secret = await screen.findByLabelText('一次性 API 密钥');
     expect(secret).toHaveValue('cog_sk_prompt_EXAMPLE_SECRET');
+    fireEvent.click(screen.getByRole('button', { name: '查看完整 prompt 与数据规则' }));
     const prompt = await screen.findByLabelText('非秘密 MCP 接入说明');
     const promptValue = (prompt as HTMLTextAreaElement).value;
     expect(promptValue).toContain('cogentia_get_sales_metrics');
@@ -273,9 +304,9 @@ describe('IntegrationCenterPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '复制一次性密钥' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('cog_sk_prompt_EXAMPLE_SECRET'));
-    fireEvent.click(screen.getByRole('button', { name: '复制非秘密接入说明' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: '凭证已创建，继续配置客户端' })).getByRole('button', { name: '复制给 OpenClaw' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.not.stringContaining('cog_sk_prompt_EXAMPLE_SECRET')));
-    await expectFloatingNotification('非秘密接入说明已复制');
+    await expectFloatingNotification('OpenClaw 配置 prompt 已复制');
   });
 
   it('uses the configured public API base for both deployed and local endpoints', () => {
@@ -437,13 +468,14 @@ describe('IntegrationCenterPage', () => {
 
     render(<ApiKeysPage route={route} />);
     await waitFor(() => expect(screen.queryByText('加载中')).not.toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: '开始配置' }));
+    fireEvent.click(screen.getByRole('button', { name: '新建接入凭证' }));
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
     fireEvent.change(screen.getByLabelText('凭证名称'), { target: { value: '订单系统接入' } });
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
     fireEvent.click(screen.getByRole('button', { name: '创建凭证' }));
 
     expect(await screen.findByLabelText('一次性 API 密钥')).toHaveValue('cog_sk_external_EXAMPLE_SECRET');
+    fireEvent.click(screen.getByRole('button', { name: '查看完整 prompt 与数据规则' }));
     const instructions = await screen.findByLabelText('非秘密 MCP 接入说明');
     expect((instructions as HTMLTextAreaElement).value).toContain('http://127.0.0.1:8787/api/external/v1/mcp');
     expect((instructions as HTMLTextAreaElement).value).not.toContain('curl --get');
@@ -465,10 +497,10 @@ describe('IntegrationCenterPage', () => {
       return before(input, init);
     }) as typeof fetch;
     render(<ApiKeysPage route={routeDefinitions.find((item) => item.id === routeId)!} />);
-    await waitFor(() => expect(screen.getByRole('button', { name: '开始配置' })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: '新建接入凭证' })).toBeEnabled());
     expect(screen.getByLabelText('MCP 地址')).toHaveValue('http://127.0.0.1:8787/api/external/v1/mcp');
     expect(screen.queryByRole('button', { name: 'HTTP API 系统接入' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '开始配置' }));
+    fireEvent.click(screen.getByRole('button', { name: '新建接入凭证' }));
     expect(screen.getByRole('checkbox', { name: /^销售汇总 / })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: /^库存与货值 / })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: /^货品销售 / })).not.toBeChecked();
@@ -478,12 +510,13 @@ describe('IntegrationCenterPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '创建凭证' }));
     expect(await screen.findByLabelText('一次性 API 密钥')).toHaveValue('cog_sk_MCP_TEST_ONLY');
     expect(postBodies).toEqual([expect.objectContaining({ purpose: routeId === 'integration-ai-analysis' ? 'internal_ai' : 'external_api', scopes: ['sales.metrics.read', 'inventory.read'] })]);
+    fireEvent.click(screen.getByRole('button', { name: '查看完整 prompt 与数据规则' }));
     const instructions = screen.getByLabelText('非秘密 MCP 接入说明') as HTMLTextAreaElement;
     expect(instructions.value).toContain('/api/external/v1/mcp');
     expect(instructions.value).toContain('tools/list');
     expect(instructions.value).toContain('cogentia_get_outbound_summary');
     expect(instructions.value).not.toContain('cog_sk_MCP_TEST_ONLY');
-    fireEvent.click(screen.getByRole('button', { name: '复制非秘密接入说明' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: '凭证已创建，继续配置客户端' })).getByRole('button', { name: '复制给 OpenClaw' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(instructions.value));
     fireEvent.click(screen.getByRole('button', { name: '我已安全保存密钥' }));
     expect(await screen.findByText('待验证')).toBeInTheDocument();
@@ -508,11 +541,12 @@ describe('IntegrationCenterPage', () => {
     expect(screen.getByText('GET /api/external/v1/capabilities').closest('tr')).toHaveTextContent('HTTP API');
     expect(screen.queryByRole('button', { name: 'HTTP API 系统接入' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('MCP 地址')).toHaveValue('http://127.0.0.1:8787/api/external/v1/mcp');
-    fireEvent.click(screen.getByRole('button', { name: '查看 MCP 接入说明' }));
+    fireEvent.click(screen.getByRole('button', { name: '查看接入步骤' }));
+    fireEvent.click(screen.getByRole('button', { name: '查看完整 prompt 与数据规则' }));
     expect((screen.getByLabelText('非秘密 MCP 接入说明') as HTMLTextAreaElement).value).toContain('旧 HTTP API 返回 410');
     fireEvent.click(screen.getByRole('button', { name: '关闭' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(screen.getByRole('button', { name: '开始配置' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '新建接入凭证' })).toBeDisabled();
     expect(mutations).toEqual([]);
   });
 

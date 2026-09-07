@@ -88,7 +88,19 @@ export type IntegrationMcpAccessInstructionsInput = {
  * client's credential vault or authenticated-header configuration.
  */
 export function buildIntegrationMcpAccessInstructions(input: IntegrationMcpAccessInstructionsInput) {
-  return `【Cogentia MCP 只读数据接入】
+  return `请帮我在当前 OpenClaw 或 MCP 客户端中配置 Cogentia 只读接入，并完成一次真实查询验证。请按以下步骤执行；没有实际执行能力时，说明阻塞和我需要完成的操作，不要声称已经连接。
+
+【配置任务】
+1. 检查当前客户端版本是否支持远程 Streamable HTTP MCP、自定义认证请求头，以及安全凭证引用。不支持时停止并说明原因；不要猜测配置字段或命令。
+2. MCP 地址：${input.endpoint}。凭证名称：${COGENTIA_API_KEY_ENVIRONMENT_VARIABLE}。只检查该凭证是否已安全配置，不输出其内容；若缺少，请指导我在客户端的安全凭证设置中独立保存，等待完成后再继续。不要让我把密钥发到聊天中。
+3. 按当前客户端实际支持的配置方式接入。地址和认证要求见下方完整规则；不要覆盖其他已有连接。保存配置后，继续执行工具发现和查询验证。
+4. 调用 tools/list 和 cogentia_get_capabilities，按下方规则完成契约版本握手。然后从实际授权工具中选择一次范围最小的业务只读查询；缺少必填条件时先向我确认。不能只用能力发现代替业务查询，也不要遍历或导出无关数据。
+5. 检查工具结果及错误字段，报告已完成的步骤、实际查询工具和结果，或失败阶段与下一步。仅凭 HTTP 200、配置已保存或工具列表已返回，都不能判断接入成功。
+6. 提醒我回到 Cogentia 刷新验证与访问记录，核对凭证是否显示已连接。已有日报、定时任务若仍使用旧 HTTP API，须逐项迁移；未经检查不要声称它们已迁移。
+
+以下规则适用于配置验证及后续所有查询，请完整遵守。
+
+【Cogentia MCP 只读数据接入】
 - MCP 地址：${input.endpoint}
 - 传输方式：Streamable HTTP（无状态）。配置后由 MCP 客户端以 HTTP 调用；不使用 OAuth。
 - 身份验证：使用现有 Cogentia API Key，二选一配置可认证 HTTP 请求头：X-API-Key: <从凭证库读取的 ${COGENTIA_API_KEY_ENVIRONMENT_VARIABLE}>，或 Authorization: Bearer <从凭证库读取的 ${COGENTIA_API_KEY_ENVIRONMENT_VARIABLE}>。
