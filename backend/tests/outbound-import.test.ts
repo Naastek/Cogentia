@@ -2452,7 +2452,12 @@ describe('warehouse outbound import stage 1 backend', () => {
         expect(confirmation.status, JSON.stringify(confirmation.body)).toBe(202);
         expect(confirmation.body.data).toMatchObject({ status: 'confirming', confirmable: false });
         let confirmed = confirmation;
-        for (let attempt = 0; attempt < 200 && confirmed.body.data.status !== 'confirmed'; attempt += 1) {
+        // Background PostgreSQL work can outlive a fixed request count under parallel test load.
+        // Keep the existing test timeout and all persistence assertions; stop early on job failure.
+        const confirmationDeadline = Date.now() + 20_000;
+        while (['confirming', 'reconciling'].includes(confirmed.body.data.status)
+            && confirmed.body.data.processing?.stage !== 'failed'
+            && Date.now() < confirmationDeadline) {
             await new Promise((resolve) => setTimeout(resolve, 25));
             confirmed = await request(app)
                 .get(`/api/outbound-import/batches/${batchId}`)

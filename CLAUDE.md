@@ -65,7 +65,7 @@ npm run typecheck && npm test && npm run build && npm run lint && npm audit
 6. **Token 不得持久化**：前端只允许将令牌保存在当前文档或 SharedWorker 的易失内存（见 `frontend/src/api/client.ts` 与 `volatileSessionBridge.ts`）。`sessionStorage` 只能保存不含令牌的标签页标识；**禁止** `localStorage` / `sessionStorage` / cookie 持久化令牌（已有回归测试守护）。
 7. **生产/预发拒绝弱密钥**：`AUTH_SECRET` 在 production 下必须非占位、≥32 字符（`backend/src/config.ts` 的 `resolveAuthSecret`，以及 `scripts/require-staging-env.sh` 预检；两处占位名单需保持一致）。不得在生产放行默认/占位密钥。
 8. **PostgreSQL 逻辑备份**：备份必须使用 `pg_dump -Fc`，并在落盘后用 `pg_restore --list` 校验档案（见 `scripts/backup-postgres.sh`）。恢复前必须停服并使用 `scripts/restore-postgres.sh` 的显式确认流程。
-9. **校验全绿**：每次改动后必须跑第 2 节的 typecheck/test/build/lint（前后端各一遍），并保持 `npm audit` 0 漏洞。
+9. **校验全绿**：每次改动完成后通过 `bash scripts/check-all.sh`；验证记录的有效期、失效条件和提交/部署复用方式见 [开发规范](docs/development-standards.md#验证记录与复用)。保持前后端检查覆盖与 `npm audit` 0 漏洞。
 10. **Critical/High/Medium 修复必须带回归测试**：安全/数据一致性类修复，必须新增能复现问题、并在修复后转绿的最小测试。
 11. **依赖与运行时升级需同步验证**：升级 Node（Dockerfile `node:24-slim`）、PostgreSQL/Docker 基镜像或依赖时，必须同时重跑前后端构建/测试并验证容器与数据库健康检查。
 12. **不弱化边界换测试通过**：禁止为了让测试过而放宽校验、脱敏或权限；测试必须围绕真实边界。

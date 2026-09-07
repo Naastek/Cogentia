@@ -68,6 +68,18 @@ docker compose -f docker-compose.staging.yml config --quiet
 
 依赖、Dockerfile、Node、PostgreSQL 或运行时变更还必须运行 `bash scripts/staging-build.sh`。
 
+#### 验证记录与复用
+
+`check-all.sh` 是本地统一入口；前后端检查并行执行，后端测试内部仍按既有方式串行。每个阶段输出开始、结果和耗时，详细日志与 `timings.json` 存放在忽略提交的 `output/verification/<run>/`。同一工作目录只允许一个完整门禁运行；遇到 `running.lock` 时先检查其中的 `owner.json` 和所属进程，确认原任务退出后才清理锁，不终止其他任务。
+
+- **依赖复用**：仅当包清单、锁文件、npm 配置、Node/npm、平台与执行环境匹配，且已安装依赖的文件内容一致时复用。缺失或变化时重新执行 `npm ci --no-audit`；不会自动改写锁文件。编译器/Vite 的临时缓存不作为依赖包内容。
+- **检查复用**：源码（含未提交文件及本地 `.env*`）、依赖内容、工具环境、PostgreSQL Docker 环境和构建产物都匹配时，复用最近 4 小时内通过的架构/UI 契约、脚本回归、前后端 typecheck/test/build/lint。此阶段仍为整库覆盖，尚未按改动类型缩小检查范围。
+- **当次验证**：浏览器金丝雀和前后端漏洞审计每次执行。任何失败或运行中检测到输入变化，均不会留下可用于发布的通过记录。独立评审与真实本地业务验收仍按本规范执行，自动化记录不代表它们已完成。
+- **提交与发布衔接**：完成检查后，提交相同文件内容不会使结果失效。在原验证机器和环境中执行 `bash scripts/check-all.sh --verify-sha <完整SHA>`，核对干净的当前提交、实际输入/产物和记录；该只读命令要求金丝雀/漏洞审计在最近 15 分钟内通过。过期时再次执行默认入口刷新，仍可复用有效的耗时检查。合并、追加修改或其他任务改动导致指纹变化时重新验证。
+- **记录边界**：`receipt.json` 是本机工程流程证据，不是签名的跨机器发布凭据，不提交到 Git，也不复制到服务器冒充服务端验证。跨机器、工具环境变化或缺少记录时重新验证。线上版本、环境、健康和实际资源始终当次核验。
+
+显式全量重跑用 `bash scripts/check-all.sh --force`，同时重装依赖用 `--fresh`；两者仍执行全部门禁。普通开发、提交和发布优先使用默认入口及 `--verify-sha`，不因进入下一个阶段而自动强制重跑。夜间完整检查使用 `--fresh`。
+
 首次运行或 Playwright 升级后，先在 `frontend` 执行一次 `npm run e2e:install`。`check-all.sh` 不在门禁中下载浏览器；浏览器缺失会让 E2E 明确失败，避免 CDN 不可用时把其他检查无限挂起。随后脚本会运行使用动态空闲端口的隔离前端金丝雀；它验证登录、首次改密校验和权限边界的浏览器交互，但其 API fixture 不代表真实 PostgreSQL，也不证明后端 RBAC 或改密成功。CI 的浏览器安装有 10 分钟上限，失败时 trace/screenshot 统一上传自 `output/playwright`。数据库就绪和完整用户旅程仍必须按下一节使用 `cogentia-local` 的真实 backend/frontend/PostgreSQL 验收。
 
 后端自动化测试由 `backend/tests/globalSetup.ts` 管理专属 PostgreSQL 容器和 Docker 临时卷，使用随机名称与 `com.cogentia.test-owner` 标签核验归属。测试结束、启动失败、正常进程退出及 SIGINT/SIGTERM 中断时，按容器、临时卷的顺序清理并回读确认无残留；测试容器日志限制为两份 10MB 文件。Colima 中不得把 macOS 临时目录直接当作数据库 bind mount：删除宿主临时目录不等于删除虚拟机内的同名目录。SIGKILL、断电或 Docker 不可用可能阻止退出清理；恢复后先核验标签、所属任务与挂载引用，再逐项处理残留，保留其他任务和本地业务验收数据。
@@ -148,6 +160,21 @@ backend 运行日志统一为 Pino JSON。HTTP 请求只记录 request ID、方�
 3. 内部与公网健康检查成功。
 4. 公共页面返回 200，受保护接口未登录返回 401。
 5. 变更后的静态资源或 API 行为已实际生效。
+
+服务端只读预检与上线核验统一使用 `scripts/release-verify.mjs`。示例中的路径须按目标实际入口填写，域名和环境文件保持在私有运维配置中：
+
+```bash
+# 先在原验证机器核对本机记录与提交；随后在服务器运行其余命令：
+node scripts/release-verify.mjs local "$release_sha"
+node scripts/release-verify.mjs preflight "$release_sha" --env-file "$deploy_env"
+# 按上面的授权、备份矩阵和不可变发布入口完成部署后：
+node scripts/release-verify.mjs postflight "$release_sha" \
+  --env-file "$deploy_env" --base-url "$public_origin" \
+  --health-path /cogentia/health --page-path /cogentia/ \
+  --protected-path /cogentia/api/products --public-asset-prefix /cogentia/
+```
+
+`local` 委派本机 `check-all.sh --verify-sha`；预检核对完整 SHA、干净 checkout、环境和 Compose 配置；上线核验另检查实际容器状态及版本标签、数据库/后端健康、公共健康页、页面、未登录接口 401，并从 HTML 提取 JS/CSS 校验状态与类型。上线核验必须提供正确的 `--public-asset-prefix`，把公网文件与 frontend 容器内文件逐项比对 SHA-256，避免仅凭 200 将旧资源误判为已发布。隔离本地验收可用 `--service-prefix` 选择本任务独立命名的三个服务，默认对应 `postgres/backend/frontend`。该入口不推送、不备份、不部署、不修改业务数据；数据核数、受影响 API/业务旅程及本地/远端 SHA 一致性仍按本次范围验收。
 
 GitHub Actions 位于 `.github/workflows/ci.yml`，作为 GitHub 镜像或未来 GitHub 主仓库的只读质量门禁：PR/`main` push 并行验证契约、前端和后端；夜间及手动触发运行完整 `check-all.sh`。它不保存生产密钥、不运行 SSH，也不执行部署。当前权威 `origin` 为私有服务器裸仓库，因此在 GitHub 成为合并入口并启用 `main` 分支保护前，Actions 结果只能提供可追溯验证，不能被描述为不可绕过的发布门禁。
 

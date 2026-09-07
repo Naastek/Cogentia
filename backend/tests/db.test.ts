@@ -1,7 +1,7 @@
 import { testDatabaseUrl } from "./helpers/postgresTestDatabase.js";
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { openStagingDatabase } from '../src/db/connection.js';
 import { runMigrations } from '../src/db/migrate.js';
@@ -111,12 +111,20 @@ describe('SQLite staging persistence', () => {
         await expect(await reopenedRepos.profit.getSummary()).toEqual({});
         await reopened.close();
     });
-    it('maps a repository SQLite path to an isolated PostgreSQL test database without touching the file', async () => {
-        const repositoryStagingPath = resolve(__dirname, '..', 'data', 'staging.sqlite');
-        const isolated = openStagingDatabase(await testDatabaseUrl(repositoryStagingPath));
-        await expect(isolated.query('SELECT current_database()')).resolves.toBeDefined();
-        expect(existsSync(repositoryStagingPath)).toBe(true);
-        await isolated.close();
+    it('maps a SQLite path to an isolated PostgreSQL test database without touching the existing file', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'rbos-preserved-sqlite-'));
+        dirs.push(dir);
+        const sqlitePath = join(dir, 'staging.sqlite');
+        const originalBytes = Buffer.from('SQLite format 3\0task-owned preservation fixture');
+        writeFileSync(sqlitePath, originalBytes);
+        const isolated = openStagingDatabase(await testDatabaseUrl(sqlitePath));
+        try {
+            await expect(isolated.query('SELECT current_database()')).resolves.toBeDefined();
+            expect(readFileSync(sqlitePath)).toEqual(originalBytes);
+        }
+        finally {
+            await isolated.close();
+        }
     });
     it('serializes concurrent migrations from two backend instances on the same empty database', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'rbos-concurrent-migrations-'));
