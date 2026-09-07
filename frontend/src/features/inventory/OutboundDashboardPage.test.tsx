@@ -70,6 +70,9 @@ function installOutboundDashboardFetch(summaryOverride: Record<string, unknown> 
         salesUnits: [{ id: 'SU-YM', name: '山药米饮箱装' }]
       } });
     }
+    if (parsed.pathname.endsWith('/outbound-import/pending')) {
+      return jsonResponse({ data: { batches: [], total: 0 } });
+    }
     if (parsed.pathname.endsWith('/outbound-dashboard/summary')) {
       return jsonResponse({ data: {
         totalQuantity: 1286, goodsCount: 8, shopsCount: 3, warehousesCount: 2,
@@ -342,7 +345,7 @@ describe('OutboundDashboardPage', () => {
     expect(within(summary).getByLabelText('¥368,520.00')).toBeInTheDocument();
     expect(within(summary).getByText('日均出库金额').nextElementSibling).toHaveTextContent('¥61,420');
     expect(within(summary).getByLabelText('¥61,420.00')).toBeInTheDocument();
-    expect(within(summary).getByText('数据至 2026-07-06')).toBeInTheDocument();
+    expect(within(summary).getByText('最近已入库出库日 2026-07-06')).toBeInTheDocument();
     expect(within(summary).getByText('6 个自然日')).toHaveClass('sales-volume__day-count');
     expect(within(summary).queryByText(/统计至/)).not.toBeInTheDocument();
     expect(within(summary).queryByText('日均销量')).not.toBeInTheDocument();
@@ -366,7 +369,7 @@ describe('OutboundDashboardPage', () => {
     render(<OutboundDashboardPage />);
 
     const summary = await screen.findByRole('region', { name: '销售数据汇总' });
-    expect(summary.textContent).toMatch(/本期出库金额.*¥368,520.*本期销量（出库量）.*1,286.*日均出库金额.*¥61,420.*数据至 2026-07-06/s);
+    expect(summary.textContent).toMatch(/本期出库金额.*¥368,520.*本期销量（出库量）.*1,286.*日均出库金额.*¥61,420.*最近已入库出库日 2026-07-06/s);
     expect(within(summary).queryByText('按已确认出库记录统计')).not.toBeInTheDocument();
     expect(within(summary).queryByText('动销货品')).not.toBeInTheDocument();
     expect(within(summary).queryByText('活跃店铺')).not.toBeInTheDocument();
@@ -380,11 +383,11 @@ describe('OutboundDashboardPage', () => {
     expect(within(executive).queryByText('按销售金额判断')).not.toBeInTheDocument();
     expect(executive.textContent).toMatch(/领先店铺.*馥植抖音店.*贡献 72\.9%/s);
     expect(executive.textContent).toMatch(/主力货品.*SKU-YM-BOX.*贡献 100\.0%/s);
-    expect(executive.textContent).toMatch(/数据完整性.*总额完整/s);
+    expect(executive.textContent).toMatch(/已入库金额状态.*已入库金额已计入，货品待拆分/s);
     expect(within(executive).queryByText(/9 个货品的金额/)).not.toBeInTheDocument();
-    fireEvent.mouseEnter(within(executive).getByRole('button', { name: '数据完整性' }));
-    expect(screen.getByText('9 个货品的金额记录在包裹上，计入总额，但无法按货品拆分').closest('[role="tooltip"]')).toBeInTheDocument();
-    fireEvent.mouseLeave(within(executive).getByRole('button', { name: '数据完整性' }));
+    fireEvent.mouseEnter(within(executive).getByRole('button', { name: '已入库金额状态' }));
+    expect(screen.getByText('当前筛选范围的已入库金额已计入总额；9 个货品的金额记录在包裹上，暂无法按货品拆分').closest('[role="tooltip"]')).toBeInTheDocument();
+    fireEvent.mouseLeave(within(executive).getByRole('button', { name: '已入库金额状态' }));
     expect(screen.getByRole('heading', { name: '货品销售金额排行' })).toBeInTheDocument();
     expect(screen.getByText(/^点击货品可多选；销售趋势只显示已选货品，未选择时显示全部。/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /SKU-EXTRA-01.*金额按包裹记录/ })).toBeInTheDocument();

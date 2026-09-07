@@ -155,6 +155,8 @@ function installOutboundImportFetch(
     warehouseCodePreview?: WarehouseCodePreviewFactory;
     inspection?: Record<string, unknown>;
     inspectionResponse?: Promise<Response>;
+    sourceArchiveResponse?: Promise<Response>;
+    sourceArchiveResponses?: Array<{ status: number; payload: unknown }>;
     confirmResponse?: Promise<Response>;
     confirmResponses?: Array<{ status: number; payload: unknown }>;
     templateFields?: Record<string, string>;
@@ -229,6 +231,22 @@ function installOutboundImportFetch(
         return jsonResponse({ error: { code: 'NOT_FOUND', message: '找不到这次导入。' } }, configured.status);
       }
       return jsonResponse({ data: configured?.batch ?? options.restoredBatch ?? previewPayload({ batchId }) });
+    }
+
+    if (url.includes('/outbound-import/source-files') && method === 'POST') {
+      if (options.sourceArchiveResponse) return options.sourceArchiveResponse;
+      const configured = options.sourceArchiveResponses?.shift();
+      if (configured) return jsonResponse(configured.payload, configured.status);
+      const params = new URL(url).searchParams;
+      return jsonResponse({ data: {
+        sourceFileId: 'OSF-TEST-01',
+        sourceFilename: params.get('sourceFilename') ?? '润佳仓出库.xlsx',
+        warehouseId: params.get('warehouseId'),
+        createdAt: '2026-09-07T00:00:00.000Z',
+        uploadedBy: '测试管理员',
+        byteSize: 4,
+        sha256: 'test-sha256'
+      } }, 201);
     }
 
     if (url.includes('/outbound-import/inspect-file')) {
@@ -442,6 +460,141 @@ describe('OutboundImportPage', () => {
     expect(screen.queryByRole('button', { name: '检查数据' })).not.toBeInTheDocument();
     expect(calls.filter((call) => call.url.includes('/outbound-import/preview-file'))).toHaveLength(1);
     expect(calls.some((call) => call.url.endsWith('/outbound-import/confirm'))).toBe(false);
+  });
+
+  it('archives the selected workbook before inspection and reuses the archived id for inspection and preview', async () => {
+    const calls = installOutboundImportFetch([confirmablePreview({ settlementMonth: '2026-06' })]);
+    render(<OutboundImportWorkspace embedded />);
+
+    await fillBatchContext();
+    await selectFileAndInspect();
+
+    const archiveCall = calls.find((call) => call.url.includes('/outbound-import/source-files'));
+    expect(archiveCall).toMatchObject({ method: 'POST', contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const inspectCall = calls.find((call) => call.url.includes('/outbound-import/inspect-file'));
+    const previewCall = calls.find((call) => call.url.includes('/outbound-import/preview-file'));
+    expect(inspectCall).toMatchObject({ method: 'POST', contentType: 'application/json', body: {} });
+    expect(previewCall).toMatchObject({ method: 'POST', contentType: 'application/json', body: {} });
+    expect(new URL(inspectCall?.url ?? 'http://test').searchParams.get('sourceFileId')).toBe('OSF-TEST-01');
+    expect(new URL(previewCall?.url ?? 'http://test').searchParams.get('sourceFileId')).toBe('OSF-TEST-01');
+  });
+
+  it('archives the in-memory original again when switching to another warehouse', async () => {
+    const calls = installOutboundImportFetch([confirmablePreview()], {
+      sourceArchiveResponses: [
+        { status: 201, payload: { data: { sourceFileId: 'OSF-RJ', sourceFilename: '切仓.xlsx', warehouseId: 'WH-RJ', createdAt: '2026-09-07T00:00:00.000Z', uploadedBy: '测试管理员', byteSize: 4, sha256: 'rj' } } },
+        { status: 201, payload: { data: { sourceFileId: 'OSF-JF', sourceFilename: '切仓.xlsx', warehouseId: 'WH-JF', createdAt: '2026-09-07T00:01:00.000Z', uploadedBy: '测试管理员', byteSize: 4, sha256: 'jf' } } }
+      ]
+    });
+    render(<OutboundImportWorkspace embedded />);
+
+    await fillBatchContext();
+    await selectFileAndInspect('切仓.xlsx');
+    fireEvent.click(await screen.findByRole('button', { name: '收起检查结果' }));
+    await screen.findByRole('combobox', { name: '导入仓库' });
+    fireEvent.click(screen.getByRole('combobox', { name: '导入仓库' }));
+    fireEvent.click(await screen.findByRole('option', { name: '湖南郴州景发仓' }));
+
+    await waitFor(() => expect(calls.filter((call) => call.url.includes('/outbound-import/source-files'))).toHaveLength(2));
+    const archiveCalls = calls.filter((call) => call.url.includes('/outbound-import/source-files'));
+    expect(new URL(archiveCalls[1]!.url).searchParams.get('warehouseId')).toBe('WH-JF');
+    await waitFor(() => expect(calls.filter((call) => call.url.includes('/outbound-import/inspect-file')).at(-1)?.url).toContain('sourceFileId=OSF-JF'));
+  });
+
+  it('keeps the original warehouse selected when a restored original cannot be re-archived from this browser', async () => {
+    const calls = installOutboundImportFetch([], { inspection: workbookInspectionPayload({ sourceFileId: 'OSF-RJ' }) });
+    render(<OutboundImportWorkspace embedded restoreSourceFileId="OSF-RJ" restoreSourceFilename="已归档.xlsx" restoreWarehouseId="WH-RJ" />);
+
+    await screen.findByLabelText('字段映射');
+    fireEvent.click(screen.getByRole('combobox', { name: '导入仓库' }));
+    fireEvent.click(await screen.findByRole('option', { name: '湖南郴州景发仓' }));
+
+    expect(await screen.findByText('当前原始文件已归档到原仓库；请重新选择文件后再切换仓库。')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: '导入仓库' })).toHaveValue('WH-RJ');
+    expect(calls.filter((call) => call.url.includes('/outbound-import/source-files'))).toHaveLength(0);
+  });
+
+  it('uses the re-assigned source id returned while assigning an unallocated original to its first warehouse', async () => {
+    const calls = installOutboundImportFetch([confirmablePreview({ sourceFileId: 'OSF-JF' })], {
+      inspection: workbookInspectionPayload({ sourceFileId: 'OSF-JF' })
+    });
+    render(<OutboundImportWorkspace embedded restoreSourceFileId="OSF-UNALLOCATED" restoreSourceFilename="待分配.xlsx" />);
+
+    await fillBatchContext({ warehouseName: '湖南郴州景发仓' });
+    await waitFor(() => expect(calls.some((call) => call.url.includes('/outbound-import/inspect-file') && call.url.includes('sourceFileId=OSF-UNALLOCATED') && call.url.includes('warehouseId=WH-JF'))).toBe(true));
+    await waitFor(() => expect(outboundPreviewFileParams(calls)?.get('sourceFileId')).toBe('OSF-JF'));
+    expect(calls.filter((call) => call.url.includes('/outbound-import/source-files'))).toHaveLength(0);
+  });
+
+  it('keeps the re-assigned source id when first-warehouse inspection fails after the server re-archives it', async () => {
+    const onStateChange = vi.fn();
+    installOutboundImportFetch([], {
+      inspectionResponse: Promise.resolve(jsonResponse({ error: { code: 'INVALID_WORKBOOK', message: '解析失败', details: { sourceFileId: 'OSF-JF-REASSIGNED' } } }, 422))
+    });
+    render(<OutboundImportWorkspace embedded onStateChange={onStateChange} restoreSourceFileId="OSF-UNALLOCATED" restoreSourceFilename="待分配.xlsx" />);
+
+    await fillBatchContext({ warehouseName: '湖南郴州景发仓' });
+    await waitFor(() => expect(onStateChange).toHaveBeenLastCalledWith(expect.objectContaining({ sourceFileId: 'OSF-JF-REASSIGNED', warehouseId: 'WH-JF' })));
+  });
+
+  it('keeps the replacement source id supplied with a preview failure', async () => {
+    const onStateChange = vi.fn();
+    installOutboundImportFetch([], {
+      previewFileFailureAtCall: 1,
+      previewFileFailurePayload: { error: { code: 'OUTBOUND_PREVIEW_FAILED', message: '检查失败', details: { sourceFileId: 'OSF-PREVIEW-REASSIGNED' } } }
+    });
+    render(<OutboundImportWorkspace embedded onStateChange={onStateChange} />);
+
+    await fillBatchContext();
+    await selectFileAndInspect('预览失败.xlsx');
+    await waitFor(() => expect(onStateChange).toHaveBeenLastCalledWith(expect.objectContaining({ sourceFileId: 'OSF-PREVIEW-REASSIGNED', warehouseId: 'WH-RJ' })));
+  });
+
+  it('does not inspect an unarchived workbook and makes a failed archive retryable', async () => {
+    const calls = installOutboundImportFetch([], {
+      sourceArchiveResponses: [{ status: 500, payload: { error: { code: 'SOURCE_ARCHIVE_FAILED', message: '保存失败' } } }]
+    });
+    render(<OutboundImportWorkspace embedded />);
+
+    await fillBatchContext();
+    fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
+      target: { files: [new File(['xlsx'], '保存失败.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
+    });
+    expect(await screen.findByText('原始文件尚未归档')).toBeInTheDocument();
+    expect(calls.some((call) => call.url.includes('/outbound-import/inspect-file'))).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: '重试保存原始文件' }));
+    await screen.findByLabelText('当前模板匹配结果');
+    expect(calls.filter((call) => call.url.includes('/outbound-import/source-files'))).toHaveLength(2);
+  });
+
+  it('keeps an archived original available when later workbook inspection fails', async () => {
+    const calls = installOutboundImportFetch([], {
+      inspectionResponse: Promise.resolve(jsonResponse({ error: { code: 'INVALID_WORKBOOK', message: '解析失败' } }, 422))
+    });
+    render(<OutboundImportWorkspace embedded />);
+
+    await fillBatchContext();
+    fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
+      target: { files: [new File(['xlsx'], '解析失败.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
+    });
+    await waitFor(() => expect(calls.some((call) => call.url.includes('/outbound-import/inspect-file'))).toBe(true));
+    expect(screen.getByText('原始文件已归档；等待选择导入仓库。')).toBeInTheDocument();
+    expect(calls.some((call) => call.url.includes('/outbound-import/source-files'))).toBe(true);
+    expect(calls.some((call) => call.url.includes('/outbound-import/preview-file'))).toBe(false);
+  });
+
+  it('explains that a retired archived original was replaced instead of offering a stale restore', async () => {
+    installOutboundImportFetch([], {
+      inspectionResponse: Promise.resolve(jsonResponse({ error: { code: 'OUTBOUND_SOURCE_FILE_CONTENT_RETIRED', message: '原件已替换' } }, 410))
+    });
+    render(<OutboundImportWorkspace embedded />);
+
+    await fillBatchContext();
+    fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
+      target: { files: [new File(['xlsx'], '已替换.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
+    });
+    expect(await screen.findByText('该原始文件已被新上传替换，可查看已确认月度数据或重新选择文件。')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '重新读取' })).not.toBeInTheDocument();
   });
 
   it('keeps a collapsed embedded preview available for the user to resume confirmation', async () => {
@@ -733,7 +886,7 @@ describe('OutboundImportPage', () => {
     window.removeEventListener('rbos:navigate', listener);
   });
 
-  it('requires the source file instead of restoring confirmation for a legacy batch without source rows', async () => {
+  it('keeps a legacy checked result actionable when its original file was never archived', async () => {
     window.history.pushState({}, '', '/sales/volume?import=1&batchId=OBI-PREVIEW-01');
     installOutboundImportFetch([], {
       restoredBatch: confirmablePreview({ recheckable: false, sourceFileRequired: true })
@@ -746,8 +899,10 @@ describe('OutboundImportPage', () => {
 
     render(<OutboundImportPage />);
 
-    await expectFloatingNotification('该历史批次缺少原始文件，请重新上传。');
-    expect(screen.queryByRole('dialog', { name: '出库导入确认' })).not.toBeInTheDocument();
+    expect(await screen.findByText('此导入未保存原始文件，可继续处理已恢复的检查结果。')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: '出库导入确认' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^确认导入/ })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: '重试保存原始文件' })).not.toBeInTheDocument();
     expect(href).toBe('');
     window.removeEventListener('rbos:navigate', listener);
   });
@@ -1535,6 +1690,61 @@ describe('OutboundImportPage', () => {
 
     await screen.findByRole('dialog', { name: '出库导入确认' });
     expect(screen.queryByText(/地域待识别/)).not.toBeInTheDocument();
+  });
+
+  it('reads server state after a lost confirmation response and polls to completion without replaying the write', async () => {
+    const calls = installOutboundImportFetch([confirmablePreview()], {
+      confirmResponses: [{ status: 504, payload: { error: { code: 'GATEWAY_TIMEOUT', message: 'timeout' } } }],
+      batchResponses: {
+        'OBI-PREVIEW-01': [
+          confirmablePreview({ status: 'reconciling', confirmable: false, processing: { stage: 'reconciling', progress: 90 } }),
+          confirmablePreview({ status: 'confirmed', confirmable: false })
+        ]
+      }
+    });
+    render(<OutboundImportPage />);
+    await fillBatchContext();
+    await selectFileAndInspect();
+    fireEvent.click(await screen.findByRole('button', { name: '确认导入' }));
+    expect(await screen.findByRole('button', { name: '已确认导入' }, { timeout: 3000 })).toBeDisabled();
+    expect(calls.filter((call) => call.url.endsWith('/outbound-import/confirm'))).toHaveLength(1);
+    expect(calls.filter((call) => call.method === 'GET' && call.url.includes('/outbound-import/batches/'))).toHaveLength(2);
+    expect(screen.queryByText('导入结果尚未核实')).not.toBeInTheDocument();
+  });
+
+  it('keeps an uncertain confirmation recoverable and queries status without submitting again', async () => {
+    const restoredBatches: Record<string, { status?: number; batch?: Record<string, unknown> }> = {
+      'OBI-PREVIEW-01': { status: 503 }
+    };
+    const calls = installOutboundImportFetch([confirmablePreview()], {
+      confirmResponses: [{ status: 502, payload: { error: { code: 'BAD_GATEWAY', message: 'unavailable' } } }],
+      restoredBatches
+    });
+    render(<OutboundImportPage />);
+    await fillBatchContext();
+    await selectFileAndInspect();
+    fireEvent.click(await screen.findByRole('button', { name: '确认导入' }));
+    expect(await screen.findByText('导入结果尚未核实')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '确认导入' })).toBeDisabled();
+    restoredBatches['OBI-PREVIEW-01'] = { batch: confirmablePreview({ status: 'confirmed', confirmable: false }) };
+    fireEvent.click(screen.getByRole('button', { name: '查询导入状态' }));
+    expect(await screen.findByRole('button', { name: '已确认导入' })).toBeDisabled();
+    expect(calls.filter((call) => call.url.endsWith('/outbound-import/confirm'))).toHaveLength(1);
+    expect(screen.queryByText('导入结果尚未核实')).not.toBeInTheDocument();
+  });
+
+  it('does not convert a definitive confirmation rejection into a recovery success', async () => {
+    const calls = installOutboundImportFetch([confirmablePreview()], {
+      confirmResponses: [{ status: 409, payload: { error: { code: 'SETTLEMENT_MONTH_LOCKED', message: '本月已锁账。' } } }],
+      restoredBatch: confirmablePreview({ status: 'confirmed', confirmable: false })
+    });
+    render(<OutboundImportPage />);
+    await fillBatchContext();
+    await selectFileAndInspect();
+    fireEvent.click(await screen.findByRole('button', { name: '确认导入' }));
+    await expectFloatingNotification('该月份已锁账');
+    expect(calls.filter((call) => call.method === 'GET' && call.url.includes('/outbound-import/batches/'))).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: '已确认导入' })).not.toBeInTheDocument();
   });
 
   it('confirms a fully matched preview through the formal confirm endpoint', async () => {

@@ -6,6 +6,7 @@ import {
   ConfirmDialog,
   DataTable,
   DatePicker,
+  DateText,
   DetailDrawer,
   EmptyState,
   EChart,
@@ -40,7 +41,7 @@ import { useNavigationGuard, type PendingNavigation } from '@lib/navigation/useN
 import { useUnsavedChangesWarning } from '@lib/navigation/useUnsavedChangesWarning';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
-import { clearApiGetCache } from '../../api/client';
+import { ApiError, clearApiGetCache } from '../../api/client';
 import {
   getOutboundDashboardSummary,
   getSalesDataWorkspaceAmounts,
@@ -56,11 +57,19 @@ import {
   type OutboundDashboardLine,
   type OutboundDashboardSummary,
   type OutboundImportPreview,
+  type OutboundImportMonthlyData,
+  type OutboundImportSourceFileHistoryItem,
+  type PendingOutboundImportBatch,
   type OutboundProductRow,
   type OutboundShopProductRow,
   type OutboundShopSkuRow,
   type OutboundSkuRow,
-  type SalesDataWorkspaceAmounts
+  type SalesDataWorkspaceAmounts,
+  downloadOutboundImportSourceFile,
+  downloadOutboundImportMonthlyData,
+  listOutboundImportMonthlyData,
+  listOutboundImportSourceFiles,
+  listPendingOutboundImportBatches
 } from '../../api/services/outbound';
 import { OutboundImportWorkspace, type OutboundImportState } from './OutboundImportPage';
 import { RegionAnalysisPanel } from './RegionAnalysisPanel';
@@ -105,6 +114,28 @@ type TrendRow = { id: string; periodLabel: string; periodStart: string; quantity
 type ShopSeries = { id: string; name: string; color: string; colorIndex: number; quantity: number; amountCents: number };
 type EnrichedDashboardRow = DashboardRow & { id: string; salesAmount?: number };
 type AmountIssuePeer = NonNullable<OutboundDashboardLine['amountIssuePeers']>[number] & Record<string, unknown>;
+type PendingImportResource = {
+  loading: boolean;
+  error: string | null;
+  batches: PendingOutboundImportBatch[] | null;
+  total: number | null;
+  page: number | null;
+};
+type LocalPendingImport = Pick<PendingOutboundImportBatch, 'batchId' | 'sourceFilename'>;
+type SourceFileResource = {
+  loading: boolean;
+  error: string | null;
+  files: OutboundImportSourceFileHistoryItem[] | null;
+  total: number | null;
+  page: number | null;
+};
+type MonthlyDataResource = {
+  loading: boolean;
+  error: string | null;
+  months: OutboundImportMonthlyData[] | null;
+  total: number | null;
+  page: number | null;
+};
 
 const UNLINKED_SHOP_FILTER = '__unlinked__';
 const MAX_COMPARISON_SHOPS = 6;
@@ -140,6 +171,30 @@ const emptyResource: WorkspaceResource = {
   amounts: null,
   trendAmounts: null,
   dimensionAmounts: null
+};
+
+const emptyPendingImportResource: PendingImportResource = {
+  loading: false,
+  error: null,
+  batches: null,
+  total: null,
+  page: null
+};
+
+const emptySourceFileResource: SourceFileResource = {
+  loading: false,
+  error: null,
+  files: null,
+  total: null,
+  page: null
+};
+
+const emptyMonthlyDataResource: MonthlyDataResource = {
+  loading: false,
+  error: null,
+  months: null,
+  total: null,
+  page: null
 };
 
 const workspaceTabs = [
@@ -349,6 +404,87 @@ function formatUpdateDate(value: string) {
   }).formatToParts(parsed);
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((item) => item.type === type)?.value ?? '';
   return `${part('year')}/${part('month')}/${part('day')} ${part('hour')}:${part('minute')}`;
+}
+
+function formatPendingImportPeriod(periodStart: string | null, periodEnd: string | null) {
+  if (periodStart && periodEnd) return periodStart === periodEnd ? periodStart : `${periodStart} 至 ${periodEnd}`;
+  if (periodStart) return `${periodStart} 起`;
+  if (periodEnd) return `截至 ${periodEnd}`;
+  return '日期待确认';
+}
+
+function pendingImportStatusLabel(status: PendingOutboundImportBatch['status']) {
+  switch (status) {
+    case 'processing': return '检查中';
+    case 'confirming': return '确认中';
+    case 'reconciling': return '对账中';
+    default: return '待确认';
+  }
+}
+
+function PendingImportBatchRow({ batch, onResume }: { batch: PendingOutboundImportBatch; onResume: (batch: PendingOutboundImportBatch) => void }) {
+  return <li>
+    <strong>{batch.warehouseName || '仓库待确认'}</strong>
+    <span>{batch.sourceFilename || '来源文件待确认'}</span>
+    <span>日期：{formatPendingImportPeriod(batch.periodStart, batch.periodEnd)}</span>
+    <span>状态：{pendingImportStatusLabel(batch.status)} · {formatQuantity(batch.rowCount)} 行</span>
+    <span>创建：<DateText format="datetime" value={batch.createdAt} /></span>
+    <span>批次：{batch.batchId}</span>
+    <Button onClick={() => onResume(batch)} variant="ghost">继续导入</Button>
+  </li>;
+}
+
+function LocalPendingImportRow({ batch, onResume }: { batch: LocalPendingImport; onResume: (batch: LocalPendingImport) => void }) {
+  return <li>
+    <strong>当前保留</strong>
+    <span>{batch.sourceFilename || '来源文件待确认'}</span>
+    <span>批次：{batch.batchId}</span>
+    <span>状态、行数和创建时间将在恢复批次后显示。</span>
+    <Button onClick={() => onResume(batch)} variant="ghost">继续导入</Button>
+  </li>;
+}
+
+function sourceFileStatus(file: OutboundImportSourceFileHistoryItem) {
+  const mainStatus = (() => {
+    switch (file.batchStatus) {
+    case 'processing': return '检查中';
+    case 'failed': return '处理失败';
+    case 'confirming': return '确认中';
+    case 'reconciling': return '对账中';
+    case 'confirmed': return '已导入';
+    case 'previewed': return '待确认';
+    case 'replaced': return '已被后续数据替换';
+    case 'voided': return '已作废';
+    default: return '已保存';
+    }
+  })();
+  const runningBatch = file.batchStatus === 'processing' || file.batchStatus === 'confirming' || file.batchStatus === 'reconciling';
+  const recentAttempt = file.latestAttempt;
+  const recentStatus = recentAttempt?.status === 'failed'
+    ? recentAttempt.stage === 'inspect'
+      ? '最近读取失败'
+      : recentAttempt.stage === 'preview' || recentAttempt.stage === 'recheck'
+        ? '最近检查失败'
+        : recentAttempt.stage === 'confirm'
+          ? '最近确认尝试未完成'
+          : '最近操作失败'
+    : recentAttempt?.status === 'started' && !runningBatch
+      ? recentAttempt.stage === 'inspect'
+        ? '最近读取中'
+        : recentAttempt.stage === 'preview' || recentAttempt.stage === 'recheck'
+          ? '最近检查中'
+          : recentAttempt.stage === 'confirm'
+            ? '最近确认中'
+            : '最近操作处理中'
+      : '';
+  const details = [recentStatus, !file.contentAvailable ? '原件已被新上传替换' : ''].filter(Boolean);
+  return details.length > 0 ? `${mainStatus} · ${details.join(' · ')}` : mainStatus;
+}
+
+function formatSourceFileSize(byteSize: number) {
+  if (byteSize < 1024) return `${byteSize} B`;
+  if (byteSize < 1024 * 1024) return `${(byteSize / 1024).toFixed(1)} KB`;
+  return `${(byteSize / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function inclusiveDayCount(dateFrom?: string, dateTo?: string) {
@@ -590,8 +726,8 @@ function SummaryBand({ summary, amounts, canViewAmounts, filters, metric, rankin
   const missingRows = amounts?.summary.amountMissingRows ?? 0;
   const conflicts = amounts?.summary.amountIdentityConflict ?? 0;
   const amountIssues = missingRows + conflicts;
-  const amountState = !canViewAmounts ? '金额权限受限' : !amounts ? '金额暂不可用' : amountIssues > 0 ? `${formatQuantity(amountIssues)} 条待处理` : unattributedRankingCount > 0 ? '总额完整' : '金额完整';
-  const amountNote = !canViewAmounts ? '当前角色仅查看销量' : !amounts ? '等待金额数据返回后判断完整性' : amountIssues > 0 ? `${missingRows} 条缺少金额，${conflicts} 条身份冲突` : unattributedRankingCount > 0 ? `${unattributedRankingCount} 个货品的金额记录在包裹上，计入总额，但无法按货品拆分` : '当前范围没有未计入金额或金额身份冲突';
+  const amountState = !canViewAmounts ? '金额权限受限' : !amounts ? '金额暂不可用' : amountIssues > 0 ? `${formatQuantity(amountIssues)} 条未计入` : unattributedRankingCount > 0 ? '已入库金额已计入，货品待拆分' : '已入库金额已计入';
+  const amountNote = !canViewAmounts ? '当前角色仅查看销量' : !amounts ? '等待已入库金额数据返回后显示状态' : amountIssues > 0 ? `当前筛选范围的已入库数据中，${missingRows} 条缺少金额，${conflicts} 条身份冲突` : unattributedRankingCount > 0 ? `当前筛选范围的已入库金额已计入总额；${unattributedRankingCount} 个货品的金额记录在包裹上，暂无法按货品拆分` : '当前筛选范围的已入库数据没有未计入金额或金额身份冲突';
   return <section aria-label="销售数据汇总" className="sales-volume__summary">
     <SummaryPanel
       title="本期经营摘要"
@@ -601,9 +737,9 @@ function SummaryBand({ summary, amounts, canViewAmounts, filters, metric, rankin
         <SummaryMetric label="本期销量（出库量）"><strong>{formatQuantity(summary.totalQuantity)}<span className="sales-volume__summary-unit">件</span></strong></SummaryMetric>
         <SummaryMetric label="日均出库金额"><SummaryCurrencyValue canViewAmounts valueCents={amounts ? salesAmountCents / days : null} /></SummaryMetric>
       </> : undefined}
-      context={<><div>{filters.dateFrom || '不限起始日'} 至 {filters.dateTo || '当前'}</div><div className="sales-volume__data-through">{summary.latestOutboundDate ? <>数据至 {summary.latestOutboundDate}{filters.dateFrom && averageTo && summary.latestOutboundDate >= filters.dateFrom ? <span className="sales-volume__day-count">{days} 个自然日</span> : null}</> : '暂无数据'}</div></>}
+      context={<><div>{filters.dateFrom || '不限起始日'} 至 {filters.dateTo || '当前'}</div><div className="sales-volume__data-through">{summary.latestOutboundDate ? <>最近已入库出库日 {summary.latestOutboundDate}{filters.dateFrom && averageTo && summary.latestOutboundDate >= filters.dateFrom ? <span className="sales-volume__day-count">{days} 个自然日</span> : null}</> : '暂无数据'}</div></>}
       metadata={<>
-        <SummaryFact label="数据完整性" tooltip={amountNote}><span className={canViewAmounts && amountIssues > 0 ? 'ds-value ds-value--warning' : undefined}>{amountState}</span></SummaryFact>
+        <SummaryFact label="已入库金额状态" tooltip={amountNote}><span className={canViewAmounts && amountIssues > 0 ? 'ds-value ds-value--warning' : undefined}>{amountState}</span></SummaryFact>
         {updateMeta.length > 0 ? <SummaryFact label="更新">{updateMeta.join(' · ')}</SummaryFact> : null}
       </>}
     >
@@ -982,20 +1118,40 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   const [resource, setResource] = useState<WorkspaceResource>(emptyResource);
   const [reloadToken, setReloadToken] = useState(0);
   const [importBatchId, setImportBatchId] = useState(() => initialParams.get('batchId')?.trim() ?? '');
+  const [importSourceFileId, setImportSourceFileId] = useState(() => initialParams.get('pendingImportSourceFileId')?.trim() ?? '');
+  const [importSourceFilename, setImportSourceFilename] = useState(() => initialParams.get('pendingImportSourceFilename')?.trim() ?? '');
+  const [importSourceWarehouseId, setImportSourceWarehouseId] = useState(() => initialParams.get('pendingImportSourceWarehouseId')?.trim() ?? '');
   const [importOpen, setImportOpen] = useState(() => initialParams.get('import') === '1' || Boolean(initialParams.get('batchId')));
   const [importSession, setImportSession] = useState(0);
   const [importState, setImportState] = useState<OutboundImportState>(() => ({
     batchId: initialParams.get('pendingImportBatchId') || initialParams.get('batchId') || null,
-    sourceFilename: '',
-    pending: Boolean(initialParams.get('pendingImportBatchId') || initialParams.get('batchId')),
+    sourceFilename: initialParams.get('pendingImportSourceFilename') ?? '',
+    sourceFileId: initialParams.get('pendingImportSourceFileId') || null,
+    warehouseId: initialParams.get('pendingImportSourceWarehouseId') || null,
+    pending: Boolean(initialParams.get('pendingImportBatchId') || initialParams.get('batchId') || initialParams.get('pendingImportSourceFileId')),
     busy: false
   }));
+  const [pendingImportResource, setPendingImportResource] = useState<PendingImportResource>(emptyPendingImportResource);
+  const [pendingImportPage, setPendingImportPage] = useState(1);
+  const [pendingImportReloadToken, setPendingImportReloadToken] = useState(0);
+  const [pendingImportPopoverOpen, setPendingImportPopoverOpen] = useState(false);
+  const [sourceFileResource, setSourceFileResource] = useState<SourceFileResource>(emptySourceFileResource);
+  const [sourceFilePage, setSourceFilePage] = useState(1);
+  const [sourceFileReloadToken, setSourceFileReloadToken] = useState(0);
+  const [sourceFilePopoverOpen, setSourceFilePopoverOpen] = useState(false);
+  const [importFileHistoryTab, setImportFileHistoryTab] = useState<'sources' | 'months'>('sources');
+  const [monthlyDataResource, setMonthlyDataResource] = useState<MonthlyDataResource>(emptyMonthlyDataResource);
+  const [monthlyDataPage, setMonthlyDataPage] = useState(1);
+  const [monthlyDataReloadToken, setMonthlyDataReloadToken] = useState(0);
   const [importCloseConfirmation, setImportCloseConfirmation] = useState(false);
   const [importNavigation, setImportNavigation] = useState<PendingNavigation | null>(null);
   useUnsavedChangesWarning(importOpen && importState.pending, '本次出库导入尚未完成，请确认结果后再离开。');
   useNavigationGuard(importOpen && importState.pending, (navigation) => setImportNavigation(navigation));
   const handleImportStateChange = useCallback((state: OutboundImportState) => {
     setImportState(state);
+    setImportSourceFileId(state.sourceFileId ?? '');
+    setImportSourceFilename(state.sourceFilename ?? '');
+    setImportSourceWarehouseId(state.warehouseId ?? '');
     const url = new URL(window.location.href);
     if (state.pending && state.batchId) {
       url.searchParams.set('pendingImportBatchId', state.batchId);
@@ -1004,8 +1160,108 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
       url.searchParams.delete('pendingImportBatchId');
       url.searchParams.delete('batchId');
     }
+    if (state.pending && state.sourceFileId) {
+      url.searchParams.set('pendingImportSourceFileId', state.sourceFileId);
+      if (state.sourceFilename) url.searchParams.set('pendingImportSourceFilename', state.sourceFilename);
+      else url.searchParams.delete('pendingImportSourceFilename');
+      if (state.warehouseId) url.searchParams.set('pendingImportSourceWarehouseId', state.warehouseId);
+      else url.searchParams.delete('pendingImportSourceWarehouseId');
+    } else {
+      url.searchParams.delete('pendingImportSourceFileId');
+      url.searchParams.delete('pendingImportSourceFilename');
+      url.searchParams.delete('pendingImportSourceWarehouseId');
+    }
     window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
   }, []);
+  useEffect(() => {
+    if (!canImport || !canView) {
+      setPendingImportResource(emptyPendingImportResource);
+      setPendingImportPage(1);
+      setPendingImportPopoverOpen(false);
+      return undefined;
+    }
+    let active = true;
+    setPendingImportResource((current) => ({ ...current, loading: true, error: null }));
+    listPendingOutboundImportBatches(pendingImportPage)
+      .then((response) => {
+        if (!active) return;
+        const lastPage = Math.max(1, Math.ceil(response.data.total / 20));
+        if (pendingImportPage > lastPage) {
+          setPendingImportResource({ loading: true, error: null, batches: null, total: response.data.total, page: null });
+          setPendingImportPage(lastPage);
+          return;
+        }
+        setPendingImportResource({
+          loading: false,
+          error: null,
+          batches: response.data.batches,
+          total: response.data.total,
+          page: pendingImportPage
+        });
+      })
+      .catch(() => {
+        if (!active) return;
+        setPendingImportResource((current) => ({
+          ...current,
+          loading: false,
+          error: '待处理导入清单加载失败，请重试。'
+        }));
+      });
+    return () => { active = false; };
+  }, [canImport, canView, pendingImportPage, pendingImportReloadToken, reloadToken]);
+  useEffect(() => {
+    if (!canImport || !canView) {
+      setSourceFileResource(emptySourceFileResource);
+      setSourceFilePage(1);
+      setSourceFilePopoverOpen(false);
+      return undefined;
+    }
+    if (!sourceFilePopoverOpen) return undefined;
+    let active = true;
+    setSourceFileResource((current) => ({ ...current, loading: true, error: null }));
+    listOutboundImportSourceFiles(sourceFilePage)
+      .then((response) => {
+        if (!active) return;
+        const lastPage = Math.max(1, Math.ceil(response.data.total / 20));
+        if (sourceFilePage > lastPage) {
+          setSourceFileResource({ loading: true, error: null, files: null, total: response.data.total, page: null });
+          setSourceFilePage(lastPage);
+          return;
+        }
+        setSourceFileResource({ loading: false, error: null, files: response.data.files, total: response.data.total, page: sourceFilePage });
+      })
+      .catch(() => {
+        if (!active) return;
+        setSourceFileResource((current) => ({ ...current, loading: false, error: '导入文件历史加载失败，请重试。' }));
+      });
+    return () => { active = false; };
+  }, [canImport, canView, reloadToken, sourceFilePage, sourceFilePopoverOpen, sourceFileReloadToken]);
+  useEffect(() => {
+    if (!canImport || !canView) {
+      setMonthlyDataResource(emptyMonthlyDataResource);
+      setMonthlyDataPage(1);
+      return undefined;
+    }
+    if (!sourceFilePopoverOpen) return undefined;
+    let active = true;
+    setMonthlyDataResource((current) => ({ ...current, loading: true, error: null }));
+    listOutboundImportMonthlyData(monthlyDataPage)
+      .then((response) => {
+        if (!active) return;
+        const lastPage = Math.max(1, Math.ceil(response.data.total / 20));
+        if (monthlyDataPage > lastPage) {
+          setMonthlyDataResource({ loading: true, error: null, months: null, total: response.data.total, page: null });
+          setMonthlyDataPage(lastPage);
+          return;
+        }
+        setMonthlyDataResource({ loading: false, error: null, months: response.data.months, total: response.data.total, page: monthlyDataPage });
+      })
+      .catch(() => {
+        if (!active) return;
+        setMonthlyDataResource((current) => ({ ...current, loading: false, error: '已确认月度数据加载失败，请重试。' }));
+      });
+    return () => { active = false; };
+  }, [canImport, canView, monthlyDataPage, monthlyDataReloadToken, reloadToken, sourceFilePopoverOpen]);
   const [lineIssueFilter, setLineIssueFilter] = useState<'' | 'any' | 'missing' | 'conflict'>(() => {
     const value = initialParams.get('amountIssue');
     return value === 'any' || value === 'missing' || value === 'conflict' ? value : '';
@@ -1471,7 +1727,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   }
 
 
-  function setImportQuery(open: boolean, batchId = '') {
+  function setImportQuery(open: boolean, batchId = '', sourceFile?: { id: string; filename: string; warehouseId?: string | null }) {
     const url = new URL(window.location.href);
     if (open) {
       url.searchParams.set('import', '1');
@@ -1483,15 +1739,44 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
     }
     if (batchId) url.searchParams.set('pendingImportBatchId', batchId);
     else url.searchParams.delete('pendingImportBatchId');
+    if (sourceFile?.id) {
+      url.searchParams.set('pendingImportSourceFileId', sourceFile.id);
+      url.searchParams.set('pendingImportSourceFilename', sourceFile.filename);
+      if (sourceFile.warehouseId) url.searchParams.set('pendingImportSourceWarehouseId', sourceFile.warehouseId);
+      else url.searchParams.delete('pendingImportSourceWarehouseId');
+    } else {
+      url.searchParams.delete('pendingImportSourceFileId');
+      url.searchParams.delete('pendingImportSourceFilename');
+      url.searchParams.delete('pendingImportSourceWarehouseId');
+    }
     window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
   }
 
-  function openImport() {
-    const pendingBatchId = importState.pending ? importState.batchId ?? '' : '';
+  function openImport(batchId?: string, sourceFilename?: string) {
+    const pendingBatchId = batchId ?? (importState.pending ? importState.batchId ?? '' : '');
+    if (batchId) {
+      setImportState({ batchId, sourceFilename: sourceFilename ?? '', sourceFileId: null, warehouseId: null, pending: true, busy: false });
+      setImportSourceFileId('');
+      setImportSourceFilename(sourceFilename ?? '');
+      setImportSourceWarehouseId('');
+    }
     setImportBatchId(pendingBatchId);
     setImportSession((value) => value + 1);
     setImportOpen(true);
+    setPendingImportPopoverOpen(false);
     setImportQuery(true, pendingBatchId);
+  }
+
+  function openSourceFileImport(file: OutboundImportSourceFileHistoryItem) {
+    setImportBatchId('');
+    setImportSourceFileId(file.sourceFileId);
+    setImportSourceFilename(file.sourceFilename);
+    setImportSourceWarehouseId(file.warehouseId ?? '');
+    setImportState({ batchId: null, sourceFilename: file.sourceFilename, sourceFileId: file.sourceFileId, warehouseId: file.warehouseId, pending: true, busy: false });
+    setImportSession((value) => value + 1);
+    setImportOpen(true);
+    setSourceFilePopoverOpen(false);
+    setImportQuery(true, '', { id: file.sourceFileId, filename: file.sourceFilename, warehouseId: file.warehouseId });
   }
 
   function finishClosingImport(batchId = importState.pending ? importState.batchId ?? '' : '') {
@@ -1517,7 +1802,16 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
     const next = { ...current, dateFrom: preview.period.start ?? current.dateFrom, dateTo: preview.period.end ?? current.dateTo };
     replaceFilters(next);
     setReloadToken((value) => value + 1);
-    setImportState({ batchId: null, sourceFilename: '', pending: false, busy: false });
+    setImportState({ batchId: null, sourceFilename: '', sourceFileId: null, warehouseId: null, pending: false, busy: false });
+    setImportSourceFileId('');
+    setImportSourceFilename('');
+    setImportSourceWarehouseId('');
+    setPendingImportPage(1);
+    setPendingImportReloadToken((value) => value + 1);
+    setSourceFilePage(1);
+    setSourceFileReloadToken((value) => value + 1);
+    setMonthlyDataPage(1);
+    setMonthlyDataReloadToken((value) => value + 1);
     finishClosingImport('');
   }
 
@@ -1754,6 +2048,24 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   }, [canViewAmounts, dimensionColumns, dimensionViewFilters]);
   const issueBatchTruncated = Boolean(lineIssueFilter && lineResource.total > lineResource.rows.length);
   const dashboardUpdating = resource.loaded && (resource.loading || resource.summaryLoading);
+  const serverPendingImportBatches = pendingImportResource.page === pendingImportPage ? pendingImportResource.batches ?? [] : [];
+  const localPendingImport = useMemo<LocalPendingImport | null>(() => {
+    if (!importState.pending || !importState.batchId) return null;
+    return {
+      batchId: importState.batchId,
+      sourceFilename: importState.sourceFilename
+    };
+  }, [importState.batchId, importState.pending, importState.sourceFilename]);
+  const localPendingImportVisible = Boolean(localPendingImport && (pendingImportResource.batches === null || !serverPendingImportBatches.some((batch) => batch.batchId === localPendingImport.batchId)));
+  const pendingImportTotal = pendingImportResource.total ?? serverPendingImportBatches.length;
+  const pendingImportPageCount = Math.max(1, Math.ceil(pendingImportTotal / 20));
+  const hasPendingImportReminder = pendingImportTotal > 0 || localPendingImportVisible;
+  const sourceFiles = sourceFileResource.page === sourceFilePage ? sourceFileResource.files ?? [] : [];
+  const sourceFileTotal = sourceFileResource.total ?? sourceFiles.length;
+  const sourceFilePageCount = Math.max(1, Math.ceil(sourceFileTotal / 20));
+  const monthlyData = monthlyDataResource.page === monthlyDataPage ? monthlyDataResource.months ?? [] : [];
+  const monthlyDataTotal = monthlyDataResource.total ?? monthlyData.length;
+  const monthlyDataPageCount = Math.max(1, Math.ceil(monthlyDataTotal / 20));
 
   if (!canView) return <DashboardShell><NoPermissionState description="当前角色不能查看销售数据" requiredPermission="outbound.view" /></DashboardShell>;
   if (statePage) return statePage;
@@ -1777,11 +2089,83 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
           title={route?.title ?? '销售数据'}
         />
         <Tabs active={view} items={canCorrectGoods ? workspaceTabs : workspaceTabs.filter((item) => item.key !== 'corrections')} onChange={changeView} />
-        {!importOpen && importState.pending && importState.batchId && canImport ? (
-          <FeedbackNotice tone="warning" title="仍有出库数据待确认" action={{ label: '继续导入', onClick: openImport }}>
-            {importState.sourceFilename || '上次保留的检查结果'}尚未完成导入，请继续核对批次状态。
+        {!importOpen && canImport ? <div className="outbound-page__upload-row" aria-label="导入文件历史入口">
+          <Popover
+            ariaLabel="导入文件"
+            contentClassName="sales-volume__shop-legend-popover ds-scrollarea"
+            onOpenChange={setSourceFilePopoverOpen}
+            open={sourceFilePopoverOpen}
+            placement="bottom-start"
+            trigger={<Button leadingIcon={<Icons.Archive aria-hidden size={16} />} variant="secondary">导入文件</Button>}
+          >
+            <div aria-label="导入文件历史">
+              <Tabs active={importFileHistoryTab} items={[{ key: 'sources', label: '最新原件' }, { key: 'months', label: '已确认月度数据' }]} onChange={(value) => setImportFileHistoryTab(value as 'sources' | 'months')} />
+              {importFileHistoryTab === 'sources' ? <section aria-label="最新原件">
+                <p>只保留当前可用的最新原件。重新检查会生成新的待确认批次，不会自动导入。</p>
+                {sourceFileResource.error ? <FeedbackNotice action={{ label: '重试', onClick: () => setSourceFileReloadToken((value) => value + 1) }} tone="warning" title="最新原件暂不可用">{sourceFileResource.error}</FeedbackNotice> : null}
+                {sourceFiles.length > 0 ? <ul>{sourceFiles.map((file) => <li key={file.sourceFileId}>
+                  <strong>{file.sourceFilename}</strong>
+                  <span>仓库：{file.warehouseId ? (options.warehouses.find((warehouse) => warehouse.id === file.warehouseId)?.name ?? file.warehouseId) : '待确认'}</span>
+                  <span>状态：{sourceFileStatus(file)}{file.batchId ? ` · 批次 ${file.batchId}` : ''}</span>
+                  <span>保存：<DateText format="datetime" value={file.createdAt} /> · {formatSourceFileSize(file.byteSize)}</span>
+                  <span>上传人：{file.uploadedBy}</span>
+                  {file.contentAvailable ? <Button onClick={() => openSourceFileImport(file)} variant="ghost">重新检查</Button> : null}
+                  {file.contentAvailable && file.canDownload ? <Button onClick={() => void downloadOutboundImportSourceFile(file.sourceFileId, file.sourceFilename).catch((error) => notifyApiError(error, error instanceof ApiError && error.status === 410 && error.code === 'OUTBOUND_SOURCE_FILE_CONTENT_RETIRED' ? '该原始文件已被新上传替换，请查看已确认月度数据。' : '原始文件下载失败，请稍后重试。', { dedupeKey: `outbound-source-file-download:${file.sourceFileId}` }))} variant="ghost">下载原件</Button> : null}
+                </li>)}</ul> : <p>{sourceFileResource.loading ? '正在加载最新原件。' : sourceFileResource.error ? '无法确认是否存在可用原件。' : '暂无可用的最新原件。'}</p>}
+                {sourceFilePageCount > 1 ? <div aria-label="最新原件分页">
+                  <Button disabled={sourceFilePage <= 1} onClick={() => setSourceFilePage((page) => Math.max(1, page - 1))} variant="ghost">上一页</Button>
+                  <span>第 {sourceFilePage} / {sourceFilePageCount} 页</span>
+                  <Button disabled={sourceFilePage >= sourceFilePageCount} onClick={() => setSourceFilePage((page) => Math.min(sourceFilePageCount, page + 1))} variant="ghost">下一页</Button>
+                </div> : null}
+              </section> : <section aria-label="已确认月度数据">
+                <p>仅包含已确认入库的合并数据；导出不等同于原始 Excel，也不代表完整月份。</p>
+                {monthlyDataResource.error ? <FeedbackNotice action={{ label: '重试', onClick: () => setMonthlyDataReloadToken((value) => value + 1) }} tone="warning" title="已确认月度数据暂不可用">{monthlyDataResource.error}</FeedbackNotice> : null}
+                {monthlyData.length > 0 ? <ul>{monthlyData.map((item) => <li key={`${item.warehouseId}:${item.month}`}>
+                  <strong>{item.warehouseName} · {item.month}</strong>
+                  <span>{formatQuantity(item.rowCount)} 行 · {formatQuantity(item.totalQuantity)} 件</span>
+                  <span>最近确认：{item.lastConfirmedAt ? <DateText format="datetime" value={item.lastConfirmedAt} /> : '—'}</span>
+                  {item.canExport ? <Button onClick={() => void downloadOutboundImportMonthlyData(item.warehouseId, item.month).catch((error) => notifyApiError(error, '已确认月度数据导出失败，请稍后重试。', { dedupeKey: `outbound-monthly-data-export:${item.warehouseId}:${item.month}` }))} variant="ghost">导出合并数据</Button> : null}
+                </li>)}</ul> : <p>{monthlyDataResource.loading ? '正在加载已确认月度数据。' : monthlyDataResource.error ? '无法确认是否存在已确认月度数据。' : '暂无已确认入库的月度数据。'}</p>}
+                {monthlyDataPageCount > 1 ? <div aria-label="已确认月度数据分页">
+                  <Button disabled={monthlyDataPage <= 1} onClick={() => setMonthlyDataPage((page) => Math.max(1, page - 1))} variant="ghost">上一页</Button>
+                  <span>第 {monthlyDataPage} / {monthlyDataPageCount} 页</span>
+                  <Button disabled={monthlyDataPage >= monthlyDataPageCount} onClick={() => setMonthlyDataPage((page) => Math.min(monthlyDataPageCount, page + 1))} variant="ghost">下一页</Button>
+                </div> : null}
+              </section>}
+            </div>
+          </Popover>
+        </div> : null}
+        {!importOpen && canImport && hasPendingImportReminder ? (
+          <FeedbackNotice tone="warning" title={pendingImportTotal > 0 ? `有 ${formatQuantity(pendingImportTotal)} 条待处理出库导入` : '本次出库导入尚未确认'}>
+            这些出库导入尚未完成，请查看状态并处理。{' '}
+            <Popover
+              ariaLabel="待处理出库导入"
+              contentClassName="sales-volume__shop-legend-popover ds-scrollarea"
+              onOpenChange={setPendingImportPopoverOpen}
+              open={pendingImportPopoverOpen}
+              placement="bottom-start"
+              trigger={<Button trailingIcon={<Icons.ChevronDown size={16} />} variant="secondary">查看并继续</Button>}
+            >
+              <div aria-label="待处理出库导入列表">
+                <p>请按各批次当前状态继续处理，系统不会自动替你确认或完成处理。</p>
+                {localPendingImportVisible && localPendingImport ? <section aria-label="当前保留批次">
+                  <h3>当前保留</h3>
+                  <ul><LocalPendingImportRow batch={localPendingImport} onResume={(batch) => openImport(batch.batchId, batch.sourceFilename)} /></ul>
+                </section> : null}
+                {pendingImportTotal > 0 ? <section aria-label="服务器待处理批次">
+                  <h3>服务器待处理批次</h3>
+                  {serverPendingImportBatches.length > 0 ? <ul>{serverPendingImportBatches.map((batch) => <PendingImportBatchRow batch={batch} key={batch.batchId} onResume={(current) => openImport(current.batchId, current.sourceFilename)} />)}</ul> : <p>{pendingImportResource.loading ? '正在加载这一页待处理批次。' : pendingImportResource.error ? '本页待处理批次加载失败，请重试。' : '这一页没有待处理批次。'}</p>}
+                </section> : null}
+                {pendingImportPageCount > 1 ? <div aria-label="待处理导入分页">
+                  <Button disabled={pendingImportPage <= 1} onClick={() => setPendingImportPage((page) => Math.max(1, page - 1))} variant="ghost">上一页</Button>
+                  <span>第 {pendingImportPage} / {pendingImportPageCount} 页</span>
+                  <Button disabled={pendingImportPage >= pendingImportPageCount} onClick={() => setPendingImportPage((page) => Math.min(pendingImportPageCount, page + 1))} variant="ghost">下一页</Button>
+                </div> : null}
+              </div>
+            </Popover>
           </FeedbackNotice>
         ) : null}
+        {!importOpen && canImport && pendingImportResource.error ? <FeedbackNotice action={{ label: '重试', onClick: () => setPendingImportReloadToken((value) => value + 1) }} tone="warning" title="待处理导入清单暂不可用">{pendingImportResource.error} 当前无法确认服务器是否仍有其他待处理批次。</FeedbackNotice> : null}
         {dashboardUpdating ? <div className="sales-volume__refresh-status" role="status">正在更新数据…</div> : null}
         {view === 'corrections' ? (
           canCorrectGoods ? <GoodsCorrectionWorkspace onOpenGoodsCenter={() => navigateOutboundPage('/goods')} surface="sales" /> : <NoPermissionState description="当前角色不能查看待校正货品" requiredPermission="salesUnit.view" />
@@ -1961,7 +2345,16 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
           ) : null}
         </DetailDrawer>
         <DetailDrawer onClose={closeImport} open={importOpen} title="导入出库数据" width="xl">
-          <OutboundImportWorkspace embedded key={`${importBatchId || 'new'}-${importSession}`} onConfirmed={handleImportConfirmed} onStateChange={handleImportStateChange} restoreBatchId={importBatchId} />
+          <OutboundImportWorkspace
+            embedded
+            key={`${importBatchId || importSourceFileId || 'new'}-${importSession}`}
+            onConfirmed={handleImportConfirmed}
+            onStateChange={handleImportStateChange}
+            restoreBatchId={importBatchId}
+            restoreSourceFileId={importSourceFileId}
+            restoreSourceFilename={importSourceFilename}
+            restoreWarehouseId={importSourceWarehouseId}
+          />
         </DetailDrawer>
         <ConfirmDialog
           cancelDisabled={importNavigation?.canCancel === false}

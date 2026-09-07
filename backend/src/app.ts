@@ -44,12 +44,14 @@ import {
     previewSalesMonthlyStatsImport,
     replaceSalesMonthlyStatsFees
 } from './workflows/salesMonthlyStats.js';
-import { captureOutboundReconciliationSnapshot, confirmOutboundImport, finalizeOutboundImportConfirmation, getOutboundDashboardSummary, getOutboundImportBatch, getOutboundReconciliationSummary, getSalesDataWorkspaceAmounts, listOutboundImportTaskHistory, listOutboundDashboardFilters, listOutboundDashboardLines, listOutboundDashboardProduct, listOutboundDashboardRegions, listOutboundDashboardShopProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, listOutboundDashboardWarehouse, listOutboundRegionCorrections, OUTBOUND_ASYNC_CONFIRM_ROW_THRESHOLD, OUTBOUND_ASYNC_PREVIEW_ROW_THRESHOLD, previewOutboundImport, queueOutboundImportConfirmation, queueOutboundImportPreview, queueOutboundImportRecheck, readOnlyOutboundImportBatch, recheckOutboundImport, resolveOutboundDuplicateIssue, resumeOutboundImportConfirmations, resumeOutboundImportPreviews, sanitizeOutboundImportBatch, saveOutboundRegionCorrection, scheduleOutboundImportConfirmation, scheduleOutboundImportPreview } from './workflows/outboundImport.js';
+import { captureOutboundReconciliationSnapshot, confirmOutboundImport, finalizeOutboundImportConfirmation, getOutboundDashboardSummary, getOutboundImportBatch, getOutboundReconciliationSummary, getSalesDataWorkspaceAmounts, listOutboundImportTaskHistory, listPendingOutboundImports, listOutboundDashboardFilters, listOutboundDashboardLines, listOutboundDashboardProduct, listOutboundDashboardRegions, listOutboundDashboardShopProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, listOutboundDashboardWarehouse, listOutboundRegionCorrections, OUTBOUND_ASYNC_CONFIRM_ROW_THRESHOLD, OUTBOUND_ASYNC_PREVIEW_ROW_THRESHOLD, previewOutboundImport, queueOutboundImportConfirmation, queueOutboundImportPreview, queueOutboundImportRecheck, readOnlyOutboundImportBatch, recheckOutboundImport, resolveOutboundDuplicateIssue, resumeOutboundImportConfirmations, resumeOutboundImportPreviews, sanitizeOutboundImportBatch, saveOutboundRegionCorrection, scheduleOutboundImportConfirmation, scheduleOutboundImportPreview } from './workflows/outboundImport.js';
 import { createOutboundRemarkOption, listOutboundRemarkOptions, saveOutboundLineRemark, updateOutboundRemarkOption } from './workflows/outboundReconciliation.js';
 import { buildOutboundReconciliationWorkbook, outboundReconciliationFilename } from './workflows/outboundReconciliationXlsx.js';
 import { listSalesRegionOptions } from './workflows/salesRegions.js';
 import { completeProductCreationRequest, createProductCreationRequest, deleteProductCreationRequest, listGoodsCorrectionTasks, listProductCreationRequests, rejectProductCreationRequest, saveGoodsCorrectionTask } from './workflows/masterDataCorrections.js';
 import { OUTBOUND_WORKBOOK_UPLOAD_LIMITS, inspectOutboundWorkbookBuffer, parseOutboundWorkbookBuffer, reconcileOutboundFieldMapping, type OutboundWorkbookSelection } from './workflows/outboundXlsx.js';
+import { archiveOutboundSourceFile, appendOutboundSourceFileAttempt, completeOutboundSourceFileAttempt, getOutboundSourceFileContent, getOutboundSourceFileIdForBatch, listOutboundSourceFiles, OutboundSourceFileError, OUTBOUND_SOURCE_FILE_MAX_BYTES, rearchiveOutboundSourceFileForWarehouse, type OutboundSourceFileMetadata } from './workflows/outboundSourceFiles.js';
+import { buildOutboundMonthlyDataWorkbook, listOutboundMonthlyData } from './workflows/outboundMonthlyData.js';
 import { bindWarehouseImportTemplate, createImportTemplate, getImportTemplate, getWarehouseImportTemplateBinding, ImportTemplateError, inspectImportTemplateFile, listImportTemplates, outboundSettingsFromTemplate, parseInventoryImportData, updateWarehouseImportTemplate, validateImportColumns, validateImportFieldMapping, validateWarehouseImportTemplateUsage } from './workflows/importTemplates.js';
 import { archiveDealerPriceVersion, checkDealerPriceImport, confirmDealerPriceImport, createDealerPriceVersion, DealerPriceError, listDealerPrices, parseDealerPriceWorkbookBuffer, type CreateDealerPriceInput, type DealerPriceRecord } from './workflows/salesData/dealerPrices.js';
 import { checkPlatformOrderImport, confirmPlatformOrderImport, getPlatformOrder, listPlatformOrderBatches, parsePlatformOrderWorkbookBuffer, PlatformOrderImportError } from './workflows/salesData/platformOrders.js';
@@ -4423,7 +4425,187 @@ export async function createApp(options: CreateAppOptions = {}) {
             throw error;
         }
     });
-    const outboundImportFileBody = express.raw({ type: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'], limit: '20mb' });
+    const outboundImportFileBody = express.raw({ type: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'], limit: OUTBOUND_SOURCE_FILE_MAX_BYTES });
+    const outboundSourceFilePermissions = ['outbound.import', 'salesData.import', 'inventory.manage'];
+    function outboundSourceOperator(response: Response) {
+        const user = response.locals.user as AuthenticatedUser;
+        return { id: user.id, name: user.name };
+    }
+    function canDownloadOutboundSource(response: Response) {
+        return response.locals.user?.roleId === 'system_admin' && hasApiPermission(response, 'quote.field.view');
+    }
+    function sendOutboundSourceFileError(response: Response, error: unknown) {
+        if (!(error instanceof OutboundSourceFileError)) return false;
+        sendError(response, error.status, error.code, error.message);
+        return true;
+    }
+    function sendOutboundSourceProcessingError(response: Response, error: unknown, sourceFileId: string) {
+        const sourceDetails = { sourceFileId };
+        if (error instanceof OutboundSourceFileError) {
+            sendError(response, error.status, error.code, error.message, sourceDetails);
+            return true;
+        }
+        if (error instanceof WorkflowError) {
+            const details = error.details && typeof error.details === 'object' && !Array.isArray(error.details)
+                ? { ...(error.details as Record<string, unknown>), sourceFileId }
+                : sourceDetails;
+            sendError(response, error.statusCode, error.code, error.publicMessage, details);
+            return true;
+        }
+        if (error instanceof ImportTemplateError) {
+            sendError(response, error.statusCode, error.code, error.publicMessage, sourceDetails);
+            return true;
+        }
+        return false;
+    }
+    async function resolveOutboundSource(request: Request, response: Response, database: StagingDatabase) {
+        const sourceFileId = text(request.query.sourceFileId);
+        const requestedWarehouseId = text(request.query.warehouseId ?? request.query.warehouse_id ?? request.header('x-warehouse-id'));
+        if (sourceFileId) {
+            let source = await getOutboundSourceFileContent(database, sourceFileId);
+            if (!source) throw new OutboundSourceFileError(404, 'OUTBOUND_SOURCE_FILE_NOT_FOUND', '未找到保存的原始文件，请刷新导入文件列表。');
+            const suppliedFilename = text(request.query.sourceFilename ?? request.header('x-source-filename'));
+            if ((suppliedFilename && suppliedFilename !== source.metadata.sourceFilename)
+                || (Buffer.isBuffer(request.body) && request.body.length > 0 && !request.body.equals(source.content))) {
+                throw new OutboundSourceFileError(409, 'OUTBOUND_SOURCE_FILE_MISMATCH', '当前文件与保存的原件不一致，请重新选择文件。');
+            }
+            if (requestedWarehouseId && source.metadata.warehouseId && requestedWarehouseId !== source.metadata.warehouseId) {
+                throw new OutboundSourceFileError(409, 'OUTBOUND_SOURCE_FILE_WAREHOUSE_MISMATCH', '保存的原件属于另一仓库，请按当前仓库重新上传。');
+            }
+            if (requestedWarehouseId && !source.metadata.warehouseId) {
+                source = await rearchiveOutboundSourceFileForWarehouse(database, sourceFileId, requestedWarehouseId, outboundSourceOperator(response));
+            }
+            return source;
+        }
+        const sourceFilename = text(request.query.sourceFilename ?? request.header('x-source-filename'));
+        if (!sourceFilename) throw new OutboundSourceFileError(400, 'OUTBOUND_IMPORT_FILENAME_REQUIRED', 'source_filename 不能为空。');
+        if (!Buffer.isBuffer(request.body) || request.body.length === 0) throw new OutboundSourceFileError(400, 'OUTBOUND_IMPORT_FILE_REQUIRED', '请上传 xlsx 文件。');
+        const metadata = await archiveOutboundSourceFile(database, {
+            content: request.body,
+            sourceFilename,
+            warehouseId: requestedWarehouseId || undefined,
+            operator: outboundSourceOperator(response)
+        });
+        return { metadata, content: request.body as Buffer };
+    }
+    function outboundSourceAttempt(request: Request, response: Response, stage: 'inspect' | 'preview') {
+        const requestedMode = text(request.query.scopeMode ?? request.query.scope_mode);
+        const requestedStart = text(request.query.dateFrom ?? request.query.date_from ?? request.query.settlementMonth ?? request.query.settlement_month);
+        const requestedEnd = text(request.query.dateTo ?? request.query.date_to ?? request.query.settlementMonth ?? request.query.settlement_month);
+        const mode: 'month_range' | 'exact_date' = requestedMode === 'exact_date' ? 'exact_date' : 'month_range';
+        const start = strictIsoCalendarDate(/^\d{4}-\d{2}$/.test(requestedStart) ? `${requestedStart}-01` : requestedStart);
+        let end = strictIsoCalendarDate(/^\d{4}-\d{2}$/.test(requestedEnd) ? `${requestedEnd}-01` : requestedEnd);
+        if (end && /^\d{4}-\d{2}$/.test(requestedEnd)) {
+            const date = new Date(`${end}T00:00:00Z`);
+            date.setUTCMonth(date.getUTCMonth() + 1);
+            date.setUTCDate(0);
+            end = date.toISOString().slice(0, 10);
+        }
+        const scope = start && end && start <= end ? { mode, start, end } : undefined;
+        return {
+            stage,
+            operator: outboundSourceOperator(response),
+            template: { id: text(request.query.templateId) || undefined },
+            ...(scope ? { scope } : {})
+        };
+    }
+    function outboundSourceFailureCode(error: unknown, fallback: string) {
+        return error instanceof WorkflowError || error instanceof OutboundSourceFileError || error instanceof ImportTemplateError
+            ? error.code
+            : fallback;
+    }
+    async function beginOutboundBatchSourceAttempt(database: StagingDatabase, response: Response, batchId: string, stage: 'recheck' | 'confirm') {
+        const sourceFileId = await getOutboundSourceFileIdForBatch(database, batchId);
+        if (!sourceFileId) return undefined;
+        return (await appendOutboundSourceFileAttempt(database, sourceFileId, {
+            stage,
+            status: 'started',
+            operator: outboundSourceOperator(response),
+            batchId
+        })).attemptId;
+    }
+    app.post('/api/outbound-import/source-files', requireAnyPermission(outboundSourceFilePermissions), outboundImportFileBody, async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        try {
+            // Uploading is its own durable operation. Parsing can fail later without
+            // losing the exact bytes that the operator supplied.
+            const metadata = await archiveOutboundSourceFile(database, {
+                content: Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0),
+                sourceFilename: text(request.query.sourceFilename ?? request.header('x-source-filename')),
+                warehouseId: text(request.query.warehouseId) || undefined,
+                operator: outboundSourceOperator(response)
+            });
+            response.status(201);
+            sendData(response, metadata);
+        } catch (error) {
+            if (sendOutboundSourceFileError(response, error)) return;
+            throw error;
+        }
+    });
+    app.get('/api/outbound-import/source-files', requireAnyPermission(outboundSourceFilePermissions), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        const page = request.query.page === undefined ? 1 : Number(request.query.page);
+        if (!Number.isSafeInteger(page) || page < 1 || page > 100_000) {
+            sendError(response, 400, 'INVALID_PAGE', '请选择有效的页码。');
+            return;
+        }
+        const result = await listOutboundSourceFiles(database, { page, pageSize: 20 });
+        response.setHeader('Cache-Control', 'no-store');
+        sendData(response, { files: result.files.map((file) => ({ ...file, canDownload: canDownloadOutboundSource(response) })), total: result.total });
+    });
+    app.get('/api/outbound-import/monthly-data', requireAnyPermission(outboundSourceFilePermissions), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        const page = request.query.page === undefined ? 1 : Number(request.query.page);
+        if (!Number.isSafeInteger(page) || page < 1 || page > 100_000) {
+            sendError(response, 400, 'INVALID_PAGE', '请选择有效的页码。');
+            return;
+        }
+        const result = await listOutboundMonthlyData(database, page);
+        const canExport = hasApiPermission(response, 'export.excel') || hasApiPermission(response, 'reconciliation.export');
+        response.setHeader('Cache-Control', 'no-store');
+        sendData(response, { ...result, months: result.months.map((month) => ({ ...month, canExport })) });
+    });
+    app.get('/api/outbound-import/monthly-data/export', requireAnyPermission(outboundSourceFilePermissions), requireAnyPermission(['export.excel', 'reconciliation.export']), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        const warehouseId = text(request.query.warehouseId);
+        const month = text(request.query.month);
+        try {
+            const workbook = await buildOutboundMonthlyDataWorkbook(database, warehouseId, month, hasApiPermission(response, 'quote.field.view'));
+            await repositories.audit.record(operatorName(response), 'outbound.monthly-data.export', warehouseId, { warehouseId, month });
+            response.setHeader('Cache-Control', 'private, no-store');
+            response.setHeader('X-Content-Type-Options', 'nosniff');
+            response.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+            response.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(`已确认月度出库_${warehouseId}_${month}.xlsx`)}`);
+            response.send(workbook);
+        } catch (error) {
+            if (sendWorkflowError(response, error)) return;
+            throw error;
+        }
+    });
+    app.get('/api/outbound-import/source-files/:sourceFileId/download', requireAnyPermission(outboundSourceFilePermissions), requireRoleIds(['system_admin'], '原始文件可能包含未脱敏信息，仅系统管理员可下载。'), requirePermission('quote.field.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        try {
+            const source = await getOutboundSourceFileContent(database, request.params.sourceFileId);
+            if (!source) {
+                sendError(response, 404, 'OUTBOUND_SOURCE_FILE_NOT_FOUND', '未找到保存的原始文件。');
+                return;
+            }
+            await repositories.audit.record(operatorName(response), 'outbound.source-file.download', source.metadata.sourceFileId, { sourceFileId: source.metadata.sourceFileId });
+            response.setHeader('Cache-Control', 'no-store');
+            response.setHeader('X-Content-Type-Options', 'nosniff');
+            response.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+            response.setHeader('Content-Disposition', `attachment; filename="outbound-source.xlsx"; filename*=UTF-8''${encodeURIComponent(source.metadata.sourceFilename).replace(/['()*]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`)}`);
+            response.send(source.content);
+        } catch (error) {
+            if (sendOutboundSourceFileError(response, error)) return;
+            throw error;
+        }
+    });
     function outboundWorkbookSelection(request: express.Request): OutboundWorkbookSelection {
         const fieldsJson = text(request.query.fields ?? request.header('x-outbound-fields'));
         let fields: OutboundWorkbookSelection['fields'];
@@ -4449,12 +4631,13 @@ export async function createApp(options: CreateAppOptions = {}) {
     app.post('/api/outbound-import/inspect-file', requireAnyPermission(['outbound.import', 'salesData.import', 'inventory.manage']), outboundImportFileBody, async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) return;
-        const sourceFilename = text(request.query.sourceFilename ?? request.header('x-source-filename'));
-        if (!sourceFilename || !Buffer.isBuffer(request.body) || request.body.length === 0) {
-            sendError(response, 400, !sourceFilename ? 'OUTBOUND_IMPORT_FILENAME_REQUIRED' : 'OUTBOUND_IMPORT_FILE_REQUIRED', !sourceFilename ? 'source_filename 不能为空。' : '请上传 xlsx 文件。');
-            return;
-        }
+        let source: { metadata: OutboundSourceFileMetadata; content: Buffer } | undefined;
+        let sourceAttemptId: string | undefined;
+        const attempt = outboundSourceAttempt(request, response, 'inspect');
         try {
+            source = await resolveOutboundSource(request, response, database);
+            sourceAttemptId = (await appendOutboundSourceFileAttempt(database, source.metadata.sourceFileId, { ...attempt, status: 'started' })).attemptId;
+            const sourceFilename = source.metadata.sourceFilename;
             const warehouseId = text(request.query.warehouseId ?? request.query.warehouse_id ?? request.header('x-warehouse-id'));
             const templateId = text(request.query.templateId);
             const template = templateId ? await getImportTemplate(database, templateId) : undefined;
@@ -4463,7 +4646,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             const importSettings = template
                 ? outboundSettingsFromTemplate(template)
                 : storedSettings && Object.keys(storedSettings).length > 0 ? storedSettings as Parameters<typeof inspectOutboundWorkbookBuffer>[3] : undefined;
-            const inspection = inspectOutboundWorkbookBuffer(request.body, sourceFilename, OUTBOUND_WORKBOOK_UPLOAD_LIMITS, importSettings);
+            const inspection = inspectOutboundWorkbookBuffer(source.content, sourceFilename, OUTBOUND_WORKBOOK_UPLOAD_LIMITS, importSettings);
             if (template) {
                 const selectedSheet = inspection.sheets.find((sheet) => sheet.name === template.sheetName);
                 const selectedHeader = selectedSheet?.headerCandidates.find((candidate) => candidate.rowNo === template.headerRow);
@@ -4482,12 +4665,16 @@ export async function createApp(options: CreateAppOptions = {}) {
                     }))
                 }))
             };
-            sendData(response, visibleInspection);
+            await completeOutboundSourceFileAttempt(database, sourceAttemptId, { status: 'succeeded' });
+            sourceAttemptId = undefined;
+            sendData(response, { ...visibleInspection, sourceFileId: source.metadata.sourceFileId });
         }
         catch (error) {
-            if (sendImportTemplateError(response, error)) return;
+            if (sourceAttemptId) await completeOutboundSourceFileAttempt(database, sourceAttemptId, { status: 'failed', errorCode: error instanceof ImportTemplateError || error instanceof OutboundSourceFileError ? error.code : 'OUTBOUND_IMPORT_XLSX_INVALID' });
+            if (source && sendOutboundSourceProcessingError(response, error, source.metadata.sourceFileId)) return;
+            if (sendOutboundSourceFileError(response, error)) return;
             const message = error instanceof Error && error.message.startsWith('XLSX ') ? error.message : 'XLSX 文件读取失败，请确认文件格式为有效的 xlsx。';
-            sendError(response, 422, 'OUTBOUND_IMPORT_XLSX_INVALID', message);
+            sendError(response, 422, 'OUTBOUND_IMPORT_XLSX_INVALID', message, source ? { sourceFileId: source.metadata.sourceFileId } : undefined);
         }
     });
     app.post('/api/outbound-import/preview-file', requireAnyPermission(['outbound.import', 'salesData.import', 'inventory.manage']), outboundImportFileBody, async (request, response) => {
@@ -4495,15 +4682,17 @@ export async function createApp(options: CreateAppOptions = {}) {
         if (!database) {
             return;
         }
-        const sourceFilename = text(request.query.sourceFilename ?? request.header('x-source-filename'));
-        if (!sourceFilename) {
-            sendError(response, 400, 'OUTBOUND_IMPORT_FILENAME_REQUIRED', 'source_filename 不能为空。');
-            return;
+        let source: { metadata: OutboundSourceFileMetadata; content: Buffer };
+        let sourceAttemptId: string | undefined;
+        const attempt = outboundSourceAttempt(request, response, 'preview');
+        try {
+            source = await resolveOutboundSource(request, response, database);
+            sourceAttemptId = (await appendOutboundSourceFileAttempt(database, source.metadata.sourceFileId, { ...attempt, status: 'started' })).attemptId;
+        } catch (error) {
+            if (sendOutboundSourceFileError(response, error)) return;
+            throw error;
         }
-        if (!Buffer.isBuffer(request.body) || request.body.length === 0) {
-            sendError(response, 400, 'OUTBOUND_IMPORT_FILE_REQUIRED', '请上传 xlsx 文件。');
-            return;
-        }
+        const sourceFilename = source.metadata.sourceFilename;
         let parsed: Awaited<ReturnType<typeof parseOutboundWorkbookBuffer>>;
         let templateSnapshot: { templateId: string; templateVersion: number; templateBindingVersion?: number; templateOverride: boolean } | undefined;
         try {
@@ -4536,7 +4725,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             const selection: OutboundWorkbookSelection = template && !templateOverride
                 ? { sheetName: template.sheetName, headerRow: template.headerRow, fields: template.fields }
                 : requestedSelection;
-            const inspection = inspectOutboundWorkbookBuffer(request.body, sourceFilename, OUTBOUND_WORKBOOK_UPLOAD_LIMITS, importSettings);
+            const inspection = inspectOutboundWorkbookBuffer(source.content, sourceFilename, OUTBOUND_WORKBOOK_UPLOAD_LIMITS, importSettings);
             if (template) {
                 const templateSheet = inspection.sheets.find((sheet) => sheet.name === template.sheetName);
                 const templateHeader = templateSheet?.headerCandidates.find((candidate) => candidate.rowNo === template.headerRow);
@@ -4548,18 +4737,15 @@ export async function createApp(options: CreateAppOptions = {}) {
             }
             const clientFingerprint = text(request.query.workbookFingerprint ?? request.header('x-workbook-fingerprint'));
             if (clientFingerprint && clientFingerprint !== inspection.fingerprint) {
-                sendError(response, 409, 'OUTBOUND_IMPORT_WORKBOOK_CHANGED', '上传文件已变化，请重新读取工作簿并确认字段映射。');
-                return;
+                throw new WorkflowError(409, 'OUTBOUND_IMPORT_WORKBOOK_CHANGED', '上传文件已变化，请重新读取工作簿并确认字段映射。');
             }
             if (selection.fields && (!selection.sheetName || !selection.headerRow)) {
-                sendError(response, 422, 'OUTBOUND_IMPORT_SELECTION_INVALID', '字段映射必须同时指定工作表和表头行，请重新读取工作簿。');
-                return;
+                throw new WorkflowError(422, 'OUTBOUND_IMPORT_SELECTION_INVALID', '字段映射必须同时指定工作表和表头行，请重新读取工作簿。');
             }
             const selectedSheet = inspection.sheets.find((sheet) => sheet.name === selection.sheetName);
             const selectedHeader = selectedSheet?.headerCandidates.find((candidate) => candidate.rowNo === selection.headerRow);
             if (selection.fields && (!selectedSheet || !selectedHeader)) {
-                sendError(response, 422, 'OUTBOUND_IMPORT_SELECTION_INVALID', '所选工作表或表头行不在当前上传文件中，请重新读取工作簿。');
-                return;
+                throw new WorkflowError(422, 'OUTBOUND_IMPORT_SELECTION_INVALID', '所选工作表或表头行不在当前上传文件中，请重新读取工作簿。');
             }
             const fallbackSheet = inspection.sheets.find((sheet) => sheet.name === importSettings?.sheetName) ?? inspection.sheets[0];
             const fallbackHeader = fallbackSheet?.headerCandidates[0];
@@ -4580,37 +4766,35 @@ export async function createApp(options: CreateAppOptions = {}) {
                 ? { ...rawEffectiveSelection, fields: reconcileOutboundFieldMapping(effectiveHeader.columns, rawEffectiveSelection.fields) }
                 : rawEffectiveSelection;
             if (!effectiveSelection.sheetName || !effectiveSelection.headerRow || !effectiveSelection.fields) {
-                sendError(response, 422, 'OUTBOUND_IMPORT_MAPPING_REQUIRED', '无法从工作簿识别完整字段映射，请读取工作簿后选择工作表、表头行和必填字段。');
-                return;
+                throw new WorkflowError(422, 'OUTBOUND_IMPORT_MAPPING_REQUIRED', '无法从工作簿识别完整字段映射，请读取工作簿后选择工作表、表头行和必填字段。');
             }
             if (template) validateImportFieldMapping('outbound', effectiveSelection.fields as Record<string, string>);
             // Let the existing warehouse template retain its established missing-header semantics;
             // only a user-supplied selection is treated as a strict one-off mapping.
             const parserSelection = selection.fields ? effectiveSelection : { sheetName: effectiveSelection.sheetName, headerRow: effectiveSelection.headerRow };
-            parsed = parseOutboundWorkbookBuffer(request.body, sourceFilename, OUTBOUND_WORKBOOK_UPLOAD_LIMITS, importSettings, parserSelection);
+            parsed = parseOutboundWorkbookBuffer(source.content, sourceFilename, OUTBOUND_WORKBOOK_UPLOAD_LIMITS, importSettings, parserSelection);
             const regionFieldKeys = ['shippingAddress', 'shippingProvince', 'shippingCity', 'shippingDistrict'] as const;
             const hasCombinedRegion = Boolean(text(effectiveSelection.fields?.shippingAddress));
             const hasAnyStructuredRegion = regionFieldKeys.slice(1).some((key) => text(effectiveSelection.fields?.[key]));
             if (hasCombinedRegion && hasAnyStructuredRegion) {
-                sendError(response, 422, 'OUTBOUND_IMPORT_REGION_MODE_CONFLICT', '完整地址与省、市、区分列只能选择一种。');
-                return;
+                throw new WorkflowError(422, 'OUTBOUND_IMPORT_REGION_MODE_CONFLICT', '完整地址与省、市、区分列只能选择一种。');
             }
             (parsed as typeof parsed & { workbookInspection?: typeof inspection; selection?: OutboundWorkbookSelection }).workbookInspection = inspection;
             (parsed as typeof parsed & { workbookInspection?: typeof inspection; selection?: OutboundWorkbookSelection }).selection = effectiveSelection;
         }
         catch (error) {
-            if (sendImportTemplateError(response, error)) return;
+            await completeOutboundSourceFileAttempt(database, sourceAttemptId!, { status: 'failed', errorCode: error instanceof ImportTemplateError || error instanceof WorkflowError ? error.code : 'OUTBOUND_IMPORT_XLSX_INVALID' });
+            if (sendOutboundSourceProcessingError(response, error, source.metadata.sourceFileId)) return;
             const message = error instanceof Error && error.message.startsWith('XLSX ')
                 ? error.message
                 : 'XLSX 文件读取失败，请确认文件格式为有效的 xlsx。';
-            sendError(response, 422, 'OUTBOUND_IMPORT_XLSX_INVALID', message);
+            sendError(response, 422, 'OUTBOUND_IMPORT_XLSX_INVALID', message, { sourceFileId: source.metadata.sourceFileId });
             return;
         }
         try {
             const requestedAmountGranularity = text(request.query.amountGranularity ?? request.header('x-outbound-amount-granularity'));
             if (requestedAmountGranularity && requestedAmountGranularity !== OUTBOUND_AMOUNT_GRANULARITY) {
-                sendError(response, 422, 'OUTBOUND_IMPORT_AMOUNT_GRANULARITY_FIXED', '销售金额固定按同一订单和包裹只计算一次。');
-                return;
+                throw new WorkflowError(422, 'OUTBOUND_IMPORT_AMOUNT_GRANULARITY_FIXED', '销售金额固定按同一订单和包裹只计算一次。');
             }
             const previewInput = {
                 sourceFilename,
@@ -4636,15 +4820,15 @@ export async function createApp(options: CreateAppOptions = {}) {
             };
             const queued = parsed.rows.length > OUTBOUND_ASYNC_PREVIEW_ROW_THRESHOLD;
             const batch = queued
-                ? await queueOutboundImportPreview(database, previewInput, operatorName(response))
-                : await previewOutboundImport(database, previewInput, operatorName(response));
+                ? await queueOutboundImportPreview(database, previewInput, operatorName(response), source.metadata.sourceFileId, sourceAttemptId)
+                : await previewOutboundImport(database, previewInput, operatorName(response), source.metadata.sourceFileId, sourceAttemptId);
+            sourceAttemptId = undefined;
             response.status(queued ? 202 : 201);
-            sendData(response, sanitizeOutboundImportBatch(batch, hasApiPermission(response, 'quote.field.view')));
+            sendData(response, { ...sanitizeOutboundImportBatch(batch, hasApiPermission(response, 'quote.field.view')), sourceFileId: source.metadata.sourceFileId });
         }
         catch (error) {
-            if (sendWorkflowError(response, error)) {
-                return;
-            }
+            await completeOutboundSourceFileAttempt(database, sourceAttemptId!, { status: 'failed', errorCode: error instanceof WorkflowError || error instanceof OutboundSourceFileError ? error.code : 'OUTBOUND_IMPORT_PREVIEW_FAILED' });
+            if (sendOutboundSourceProcessingError(response, error, source.metadata.sourceFileId)) return;
             throw error;
         }
     });
@@ -4674,6 +4858,16 @@ export async function createApp(options: CreateAppOptions = {}) {
             .sort((left, right) => right.createdAt.localeCompare(left.createdAt) || right.batchId.localeCompare(left.batchId))
             .slice(0, 100);
         sendData(response, rows, { total: rows.length });
+    });
+    app.get('/api/outbound-import/pending', requireAnyPermission(['outbound.view', 'salesData.view', 'inventory.manage']), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        const page = request.query.page === undefined ? 1 : Number(request.query.page);
+        if (!Number.isSafeInteger(page) || page < 1 || page > 100_000) {
+            sendError(response, 400, 'INVALID_PAGE', '请选择有效的页码。');
+            return;
+        }
+        sendData(response, await listPendingOutboundImports(database, page));
     });
     app.get('/api/outbound-import/batches/:batchId', requireAnyPermission(['outbound.view', 'salesData.view', 'inventory.manage']), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
@@ -4707,20 +4901,27 @@ export async function createApp(options: CreateAppOptions = {}) {
         if (!database) {
             return;
         }
+        let sourceAttemptId: string | undefined;
         try {
             const current = await getOutboundImportBatch(database, request.params.batchId);
             const queued = Boolean(current && current.rowCount > OUTBOUND_ASYNC_PREVIEW_ROW_THRESHOLD);
+            if (current?.status === 'previewed') {
+                sourceAttemptId = await beginOutboundBatchSourceAttempt(database, response, request.params.batchId, 'recheck');
+            }
             const batch = queued
-                ? await queueOutboundImportRecheck(database, request.params.batchId, operatorName(response))
-                : await recheckOutboundImport(database, request.params.batchId, operatorName(response));
+                ? await queueOutboundImportRecheck(database, request.params.batchId, operatorName(response), sourceAttemptId)
+                : await recheckOutboundImport(database, request.params.batchId, operatorName(response), sourceAttemptId);
             if (!batch) {
                 sendError(response, 404, 'NOT_FOUND', '找不到这次导入。');
                 return;
             }
+            sourceAttemptId = undefined;
             if (queued) response.status(202);
             sendData(response, sanitizeOutboundImportBatch(batch, hasApiPermission(response, 'quote.field.view')));
         }
         catch (error) {
+            if (sourceAttemptId) await completeOutboundSourceFileAttempt(database, sourceAttemptId, { status: 'failed', errorCode: outboundSourceFailureCode(error, 'OUTBOUND_IMPORT_RECHECK_FAILED') });
+            if (sendOutboundSourceFileError(response, error)) return;
             if (sendWorkflowError(response, error)) {
                 return;
             }
@@ -4732,15 +4933,19 @@ export async function createApp(options: CreateAppOptions = {}) {
         if (!database) {
             return;
         }
+        let sourceAttemptId: string | undefined;
         try {
             const input = request.body as Record<string, unknown>;
             const id = text(input.batchId ?? input.batch_id);
             const current = id ? await getOutboundImportBatch(database, id) : undefined;
             const queued = Boolean(current && current.rowCount > OUTBOUND_ASYNC_CONFIRM_ROW_THRESHOLD
                 && ['previewed', 'confirming', 'reconciling'].includes(current.status));
+            if (!queued && id && current?.status === 'previewed') {
+                sourceAttemptId = await beginOutboundBatchSourceAttempt(database, response, id, 'confirm');
+            }
             let batch = queued
-                ? await queueOutboundImportConfirmation(database, input, operatorName(response))
-                : await confirmOutboundImport(database, { ...input, backgroundConfirmation: true }, operatorName(response));
+                ? await queueOutboundImportConfirmation(database, input, operatorName(response), outboundSourceOperator(response))
+                : await confirmOutboundImport(database, { ...input, backgroundConfirmation: true, sourceAttemptId }, operatorName(response));
             if (!batch) {
                 sendError(response, 404, 'NOT_FOUND', '找不到这次导入。');
                 return;
@@ -4750,6 +4955,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             // reconciliation projection must be refreshed regardless of the future-write gate.
             if (queued) {
                 scheduleOutboundImportConfirmation(database, batch.batchId, reconcileConfirmedOutboundImport);
+                sourceAttemptId = undefined;
                 response.status(202);
             }
             else {
@@ -4760,12 +4966,20 @@ export async function createApp(options: CreateAppOptions = {}) {
                     name: operatorName(response),
                     id: (response.locals.user as AuthenticatedUser | undefined)?.id
                 });
-                await finalizeOutboundImportConfirmation(database, id);
+                if (batch.status === 'confirmed') {
+                    if (sourceAttemptId) await completeOutboundSourceFileAttempt(database, sourceAttemptId, { status: 'succeeded', batchId: id });
+                }
+                else {
+                    await finalizeOutboundImportConfirmation(database, id, sourceAttemptId);
+                }
+                sourceAttemptId = undefined;
                 batch = { ...batch, status: 'confirmed', processing: undefined };
             }
             sendData(response, sanitizeOutboundImportBatch(batch, hasApiPermission(response, 'quote.field.view')));
         }
         catch (error) {
+            if (sourceAttemptId) await completeOutboundSourceFileAttempt(database, sourceAttemptId, { status: 'failed', errorCode: outboundSourceFailureCode(error, 'OUTBOUND_IMPORT_CONFIRM_FAILED') });
+            if (sendOutboundSourceFileError(response, error)) return;
             if (sendWorkflowError(response, error)) {
                 return;
             }

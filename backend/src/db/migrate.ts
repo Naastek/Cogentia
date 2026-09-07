@@ -310,9 +310,55 @@ const migrations = [
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     posted_at TEXT
   )`,
+  `CREATE TABLE IF NOT EXISTS warehouse_outbound_source_files (
+    id TEXT PRIMARY KEY,
+    warehouse_id TEXT REFERENCES warehouses(id) ON DELETE RESTRICT,
+    original_filename TEXT NOT NULL CHECK (char_length(original_filename) BETWEEN 1 AND 512),
+    file_content BYTEA NOT NULL,
+    sha256 TEXT NOT NULL CHECK (sha256 ~ '^[a-f0-9]{64}$'),
+    byte_size BIGINT NOT NULL CHECK (byte_size > 0),
+    uploaded_by_user_id TEXT NOT NULL CHECK (char_length(uploaded_by_user_id) BETWEEN 1 AND 200),
+    uploaded_by_name TEXT NOT NULL CHECK (char_length(uploaded_by_name) BETWEEN 1 AND 200),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE OR REPLACE FUNCTION prevent_warehouse_outbound_source_file_mutation()
+    RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+    BEGIN
+      IF octet_length(OLD.file_content) > 0
+        AND octet_length(NEW.file_content) = 0
+        AND NEW.id IS NOT DISTINCT FROM OLD.id
+        AND NEW.warehouse_id IS NOT DISTINCT FROM OLD.warehouse_id
+        AND NEW.original_filename IS NOT DISTINCT FROM OLD.original_filename
+        AND NEW.sha256 IS NOT DISTINCT FROM OLD.sha256
+        AND NEW.byte_size IS NOT DISTINCT FROM OLD.byte_size
+        AND NEW.uploaded_by_user_id IS NOT DISTINCT FROM OLD.uploaded_by_user_id
+        AND NEW.uploaded_by_name IS NOT DISTINCT FROM OLD.uploaded_by_name
+        AND NEW.created_at IS NOT DISTINCT FROM OLD.created_at
+      THEN
+        RETURN NEW;
+      END IF;
+      RAISE EXCEPTION 'warehouse outbound source files are immutable' USING ERRCODE = '55000';
+    END;
+    $$`,
+  `DO $$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_trigger
+        WHERE tgname = 'warehouse_outbound_source_files_immutable'
+          AND tgrelid = 'warehouse_outbound_source_files'::regclass
+      ) THEN
+        CREATE TRIGGER warehouse_outbound_source_files_immutable
+          BEFORE UPDATE ON warehouse_outbound_source_files
+          FOR EACH ROW EXECUTE FUNCTION prevent_warehouse_outbound_source_file_mutation();
+      END IF;
+    END;
+    $$`,
   `CREATE TABLE IF NOT EXISTS warehouse_outbound_import_batches (
     id TEXT PRIMARY KEY,
     warehouse_id TEXT NOT NULL,
+    source_file_id TEXT REFERENCES warehouse_outbound_source_files(id) ON DELETE RESTRICT,
     source_filename TEXT NOT NULL,
     template_type TEXT NOT NULL,
     source_type TEXT,
@@ -329,6 +375,38 @@ const migrations = [
     posted_at TEXT,
     FOREIGN KEY (warehouse_id) REFERENCES warehouses(id)
   )`,
+  `CREATE TABLE IF NOT EXISTS warehouse_outbound_source_file_attempts (
+    id TEXT PRIMARY KEY,
+    source_file_id TEXT NOT NULL REFERENCES warehouse_outbound_source_files(id) ON DELETE RESTRICT,
+    batch_id TEXT REFERENCES warehouse_outbound_import_batches(id) ON DELETE RESTRICT,
+    stage TEXT NOT NULL CHECK (stage IN ('inspect', 'preview', 'confirm', 'recheck')),
+    status TEXT NOT NULL CHECK (status IN ('started', 'succeeded', 'failed')),
+    error_code TEXT CHECK (error_code IS NULL OR error_code ~ '^[A-Z][A-Z0-9_]{2,79}$'),
+    template_id TEXT,
+    template_version INTEGER CHECK (template_version IS NULL OR template_version > 0),
+    template_type TEXT,
+    scope_mode TEXT CHECK (scope_mode IS NULL OR scope_mode IN ('month_range', 'exact_date')),
+    scope_start DATE,
+    scope_end DATE,
+    operator_id TEXT NOT NULL CHECK (char_length(operator_id) BETWEEN 1 AND 200),
+    operator_name TEXT NOT NULL CHECK (char_length(operator_name) BETWEEN 1 AND 200),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT warehouse_outbound_source_file_attempts_failure_check CHECK (
+      (status = 'failed' AND error_code IS NOT NULL) OR
+      (status <> 'failed' AND error_code IS NULL)
+    ),
+    CONSTRAINT warehouse_outbound_source_file_attempts_scope_check CHECK (
+      (scope_mode IS NULL AND scope_start IS NULL AND scope_end IS NULL) OR
+      (scope_mode IS NOT NULL AND scope_start IS NOT NULL AND scope_end IS NOT NULL AND scope_start <= scope_end)
+    )
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_source_files_created
+    ON warehouse_outbound_source_files(created_at DESC, id DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_source_file_attempts_source
+    ON warehouse_outbound_source_file_attempts(source_file_id, created_at DESC, id DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_source_file_attempts_batch
+    ON warehouse_outbound_source_file_attempts(batch_id)
+    WHERE batch_id IS NOT NULL`,
   `CREATE TABLE IF NOT EXISTS warehouse_outbound_import_rows (
     batch_id TEXT NOT NULL,
     row_no INTEGER NOT NULL,
@@ -1350,6 +1428,10 @@ export async function applyIntegrityConstraints(db: PostgresExecutor) {
 
 async function ensureAdditiveSchema(db: PostgresExecutor) {
   await db.query('ALTER TABLE table_view_personal_defaults ADD COLUMN IF NOT EXISTS code_view_id TEXT');
+  await db.query('ALTER TABLE warehouse_outbound_import_batches ADD COLUMN IF NOT EXISTS source_file_id TEXT REFERENCES warehouse_outbound_source_files(id) ON DELETE RESTRICT');
+  await db.query(`CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_import_batches_source_file
+    ON warehouse_outbound_import_batches(source_file_id, created_at DESC, id DESC)
+    WHERE source_file_id IS NOT NULL`);
   await db.query('ALTER TABLE content_import_batches ADD COLUMN IF NOT EXISTS ignored_summary_rows INTEGER NOT NULL DEFAULT 0 CHECK (ignored_summary_rows >= 0)');
   await db.query('ALTER TABLE content_import_batches ADD COLUMN IF NOT EXISTS projected_facts INTEGER NOT NULL DEFAULT 0 CHECK (projected_facts >= 0)');
   await db.query('ALTER TABLE content_import_batches ADD COLUMN IF NOT EXISTS failure_code TEXT');

@@ -17,6 +17,7 @@ import {
   type WarehouseImportTemplateBinding
 } from '../../api/services/importTemplates';
 import {
+  archiveOutboundImportSourceFile,
   confirmOutboundImport,
   getOutboundImportBatch,
   inspectOutboundImportFile,
@@ -41,6 +42,20 @@ const OUTBOUND_BACKGROUND_POLL_LIMIT = 2_400;
 
 function outboundBatchIsRunning(batch: OutboundImportPreview) {
   return batch.status === 'processing' || batch.status === 'confirming' || batch.status === 'reconciling';
+}
+
+function confirmationResponseIsUncertain(error: unknown) {
+  return !(error instanceof ApiError) || error.status === 408 || error.status >= 500;
+}
+
+function sourceFileContentRetired(error: unknown) {
+  return error instanceof ApiError && error.status === 410 && error.code === 'OUTBOUND_SOURCE_FILE_CONTENT_RETIRED';
+}
+
+function replacementSourceFileId(error: unknown) {
+  if (!(error instanceof ApiError) || !error.details || typeof error.details !== 'object') return '';
+  const sourceFileId = (error.details as { sourceFileId?: unknown }).sourceFileId;
+  return typeof sourceFileId === 'string' ? sourceFileId.trim() : '';
 }
 
 async function waitForOutboundBatch(
@@ -233,10 +248,12 @@ function ImportPreviewWindow({
   canRepreview,
   canWrite,
   confirming,
+  confirmationUncertain,
   embedded = false,
   open,
   onClose,
   onConfirm,
+  onQueryConfirmation,
   onRepreview,
   preview,
   repreviewing
@@ -244,10 +261,12 @@ function ImportPreviewWindow({
   canRepreview: boolean;
   canWrite: boolean;
   confirming: boolean;
+  confirmationUncertain: boolean;
   embedded?: boolean;
   open: boolean;
   onClose: () => void;
   onConfirm: (confirmedPendingGoodsCodes: string[], confirmScopeOverwrite: boolean) => void;
+  onQueryConfirmation: () => void;
   onRepreview: () => void;
   preview: OutboundImportPreview | null;
   repreviewing: boolean;
@@ -375,11 +394,12 @@ function ImportPreviewWindow({
           onChange={(event) => setScopeOverwriteConfirmed(event.target.checked)}
         />
       ) : null}
+      {confirmationUncertain ? <FeedbackNotice tone="warning" title="导入结果尚未核实">确认响应中断，服务器可能仍在处理。请先查询本次结果，避免重复提交。<Button disabled={confirming} onClick={onQueryConfirmation}>查询导入状态</Button></FeedbackNotice> : null}
       <ActionGroup align="start">
         {canWrite && preview.status === 'previewed' && !preview.confirmable ? <Button onClick={() => navigateOutboundImport(outboundConflictHref('/sales/volume/import', preview.batchId))}>处理导入问题</Button> : null}
         {canWrite && canRepreview ? <Button leadingIcon={<Icons.RefreshCw aria-hidden size={16} />} loading={repreviewing} loadingLabel="正在重新检查" onClick={onRepreview}>重新检查</Button> : null}
         {canWrite && preview.status !== 'replaced' ? (
-          <Button disabled={repreviewing || preview.status === 'confirmed' || preview.status === 'replaced' || !preview.confirmable || !allPendingGoodsConfirmed || (preview.writeMode !== 'incremental' && !scopeOverwriteConfirmed)} leadingIcon={<Icons.CheckCircle2 aria-hidden size={16} />} loading={confirming} loadingLabel="正在确认" onClick={() => onConfirm(confirmedPendingGoodsCodes, scopeOverwriteConfirmed)} variant="primary">{preview.status === 'confirmed' ? '已确认导入' : preview.writeMode !== 'incremental' ? '确认覆盖数据并导入' : autoCreatableSkuCount > 0 ? `确认导入并创建 ${autoCreatableSkuCount} 个待校正货品` : '确认导入'}</Button>
+          <Button disabled={confirmationUncertain || repreviewing || preview.status === 'confirmed' || preview.status === 'replaced' || !preview.confirmable || !allPendingGoodsConfirmed || (preview.writeMode !== 'incremental' && !scopeOverwriteConfirmed)} leadingIcon={<Icons.CheckCircle2 aria-hidden size={16} />} loading={confirming} loadingLabel="正在确认" onClick={() => onConfirm(confirmedPendingGoodsCodes, scopeOverwriteConfirmed)} variant="primary">{preview.status === 'confirmed' ? '已确认导入' : preview.writeMode !== 'incremental' ? '确认覆盖数据并导入' : autoCreatableSkuCount > 0 ? `确认导入并创建 ${autoCreatableSkuCount} 个待校正货品` : '确认导入'}</Button>
         ) : null}
       </ActionGroup>
     </div>
@@ -548,6 +568,8 @@ function MatchedMappingsDrawer({ open, onClose }: { open: boolean; onClose: () =
 export type OutboundImportState = {
   batchId: string | null;
   sourceFilename: string;
+  sourceFileId?: string | null;
+  warehouseId?: string | null;
   pending: boolean;
   busy: boolean;
 };
@@ -555,12 +577,15 @@ export type OutboundImportState = {
 export type OutboundImportWorkspaceProps = {
   route?: RouteDefinition;
   restoreBatchId?: string;
+  restoreSourceFileId?: string;
+  restoreSourceFilename?: string;
+  restoreWarehouseId?: string;
   embedded?: boolean;
   onConfirmed?: (preview: OutboundImportPreview) => void;
   onStateChange?: (state: OutboundImportState) => void;
 };
 
-export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded = false, onConfirmed, onStateChange }: OutboundImportWorkspaceProps) {
+export function OutboundImportWorkspace({ route, restoreBatchId = '', restoreSourceFileId = '', restoreSourceFilename = '', restoreWarehouseId = '', embedded = false, onConfirmed, onStateChange }: OutboundImportWorkspaceProps) {
   const viewPermission = route?.permission ?? 'outbound.view';
   const importRoot = '/sales/volume/import';
   const canImport = hasAnyPermission(['outbound.import', 'inventory.manage', 'salesData.import']);
@@ -569,19 +594,28 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   const inputRef = useRef<HTMLInputElement>(null);
   const requestRevision = useRef(0);
   const templateRequestRevision = useRef(0);
+  const inspectWorkbookRef = useRef<((filename: string, warehouseId: string, templateId: string, template: WarehouseImportTemplateBinding['template'] | undefined, sourceFileId: string) => Promise<void>) | null>(null);
   const previewOperationRef = useRef<{ revision: number; operation: ReturnType<typeof beginAppOperation> } | null>(null);
-  const [settlementMonth, setSettlementMonth] = useState(() => restoreBatchId ? '' : businessDateInShanghai().slice(0, 7));
-  const initialMonth = restoreBatchId ? '' : businessDateInShanghai().slice(0, 7);
+  const restoringSourceFile = Boolean(restoreSourceFileId);
+  const [settlementMonth, setSettlementMonth] = useState(() => (restoreBatchId || restoringSourceFile) ? '' : businessDateInShanghai().slice(0, 7));
+  const initialMonth = (restoreBatchId || restoringSourceFile) ? '' : businessDateInShanghai().slice(0, 7);
   const [scopeMode, setScopeMode] = useState<ImportScopeMode>('month_range');
   const [monthFrom, setMonthFrom] = useState(initialMonth);
   const [monthTo, setMonthTo] = useState(initialMonth);
   const [exactRange, setExactRange] = useState({ from: initialMonth ? `${initialMonth}-01` : '', to: initialMonth ? monthEnd(initialMonth) : '' });
-  const [warehouseId, setWarehouseId] = useState('');
+  const [warehouseId, setWarehouseId] = useState(restoreWarehouseId);
   const [warehouses, setWarehouses] = useState<WarehouseRecord[]>([]);
   const [warehouseLoading, setWarehouseLoading] = useState(false);
   const [warehouseError, setWarehouseError] = useState<string | null>(null);
-  const [sourceFilename, setSourceFilename] = useState('');
+  const [sourceFilename, setSourceFilename] = useState(restoreSourceFilename);
   const [sourceFile, setSourceFile] = useState<File | null>(null);
+  const [sourceFileId, setSourceFileId] = useState(restoreSourceFileId);
+  const [sourceFileWarehouseId, setSourceFileWarehouseId] = useState<string | null>(restoreWarehouseId || null);
+  const [sourceArchiveError, setSourceArchiveError] = useState<string | null>(null);
+  const [sourceFileRetired, setSourceFileRetired] = useState(false);
+  const [sourceWarehouseChangeBlocked, setSourceWarehouseChangeBlocked] = useState(false);
+  const [archivingSource, setArchivingSource] = useState(false);
+  const sourceArchiveRevision = useRef(0);
   const [inspection, setInspection] = useState<OutboundWorkbookInspection | null>(null);
   const [sheetName, setSheetName] = useState('');
   const [headerRow, setHeaderRow] = useState<number | undefined>();
@@ -592,8 +626,11 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   const [message, setMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [uncertainConfirmationBatchId, setUncertainConfirmationBatchId] = useState<string | null>(null);
+  const confirmationUncertain = Boolean(preview && uncertainConfirmationBatchId === preview.batchId);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const lastAutoPreviewInputRef = useRef<PreviewInput | null>(null);
+  const skipNextAutoPreviewRef = useRef(false);
   const [templateBinding, setTemplateBinding] = useState<WarehouseImportTemplateBinding | null>(null);
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
   const [templateUnlocked, setTemplateUnlocked] = useState(false);
@@ -606,13 +643,21 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   const [unavailableRestoreBatchId, setUnavailableRestoreBatchId] = useState<string | null>(null);
   const recoverableBatchId = restoreBatchId !== unavailableRestoreBatchId ? restoreBatchId : '';
   const importComplete = preview?.status === 'confirmed' || preview?.status === 'replaced';
-  const pendingImport = canImport && !importComplete && Boolean(preview || sourceFile || recoverableBatchId);
-  const importBusy = loading || confirming || templateLoading || templateSaving;
-  const currentBatchId = preview?.batchId ?? (sourceFile ? null : recoverableBatchId || null);
+  const restoredConfirmableWithoutSource = Boolean(
+    restoreBatchId
+    && preview?.batchId === restoreBatchId
+    && preview.status === 'previewed'
+    && preview.confirmable
+    && !sourceFile
+    && !sourceFileId
+  );
+  const pendingImport = canImport && !importComplete && Boolean(preview || sourceFile || sourceFileId || recoverableBatchId);
+  const importBusy = loading || confirming || templateLoading || templateSaving || archivingSource;
+  const currentBatchId = preview?.batchId ?? (sourceFile || sourceFileId ? null : recoverableBatchId || null);
   useUnsavedChangesWarning(!embedded && pendingImport, '本次出库导入尚未完成，请确认结果后再离开。');
   useNavigationGuard(!embedded && pendingImport, (navigation) => setPendingNavigation(navigation));
   useEffect(() => {
-    onStateChange?.({ batchId: currentBatchId, sourceFilename, pending: pendingImport, busy: importBusy });
+    onStateChange?.({ batchId: currentBatchId, sourceFilename, sourceFileId: sourceFileId || null, warehouseId: warehouseId || null, pending: pendingImport, busy: importBusy });
     if (!embedded && pendingImport && currentBatchId) {
       const url = new URL(window.location.href);
       url.searchParams.set('batchId', currentBatchId);
@@ -624,7 +669,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       }
       window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
     }
-  }, [currentBatchId, embedded, importBusy, onStateChange, pendingImport, sourceFilename, unavailableRestoreBatchId]);
+  }, [currentBatchId, embedded, importBusy, onStateChange, pendingImport, sourceFileId, sourceFilename, unavailableRestoreBatchId, warehouseId]);
   const warehouseOptions = useMemo(
     () =>
       warehouses
@@ -665,15 +710,15 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   const canReplaceMonth = scopeMode === 'month_range' && Boolean(monthFrom) && monthFrom === monthTo;
   const canReplaceScope = canReplaceMonth || (scopeMode === 'exact_date' && importRangeComplete);
   const previewInput = useMemo<PreviewInput | null>(() => {
-    if (!canImport || !sourceFile || !importRangeComplete || !warehouseId || !recognitionComplete || templateUnlocked || !selectedTemplateId) return null;
+    if (!canImport || !sourceFileId || !importRangeComplete || !warehouseId || !recognitionComplete || templateUnlocked || !selectedTemplateId) return null;
     return {
-      sourceFilename, file: sourceFile, warehouseId, settlementMonth, dateFrom, dateTo, scopeMode, writeMode,
+      sourceFilename, sourceFileId, warehouseId, settlementMonth, dateFrom, dateTo, scopeMode, writeMode,
       workbookFingerprint: inspection?.fingerprint,
       detectedAmountColumns: selectedHeader?.detectedAmountColumns,
       templateId: selectedTemplateId,
       templateBindingVersion: selectedTemplateId === templateBinding?.templateId ? templateBinding.bindingVersion : undefined
     };
-  }, [canImport, sourceFile, importRangeComplete, warehouseId, recognitionComplete, templateUnlocked, selectedTemplateId,
+  }, [canImport, sourceFileId, importRangeComplete, warehouseId, recognitionComplete, templateUnlocked, selectedTemplateId,
     sourceFilename, settlementMonth, dateFrom, dateTo, scopeMode, writeMode, inspection, selectedHeader, templateBinding]);
 
   useEffect(() => () => {
@@ -717,6 +762,11 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   }
 
   async function changeWarehouse(value: string) {
+    if (sourceFileId && sourceFileWarehouseId && sourceFileWarehouseId !== value && !sourceFile) {
+      setSourceWarehouseChangeBlocked(true);
+      setMessage('当前原始文件已归档到原仓库；请重新选择文件后再切换仓库。');
+      return;
+    }
     const templateRevision = templateRequestRevision.current + 1;
     templateRequestRevision.current = templateRevision;
     setWarehouseId(value);
@@ -742,8 +792,33 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         setMessage('该仓库尚未设置当前出库模板，请先到库存中心的仓库设置中完成模板设置。');
         return;
       }
-      if (sourceFile && sourceFilename) {
-        await inspectWorkbook(sourceFile, sourceFilename, value, bindingResponse.data.templateId, bindingResponse.data.template);
+      if (sourceFileId && sourceFilename && sourceFileWarehouseId && sourceFileWarehouseId !== value && sourceFile) {
+        const archiveRevision = sourceArchiveRevision.current + 1;
+        sourceArchiveRevision.current = archiveRevision;
+        setArchivingSource(true);
+        setSourceArchiveError(null);
+        setMessage('正在按新仓库保存原始文件。');
+        try {
+          const archived = await archiveOutboundImportSourceFile({ sourceFilename: sourceFile.name, warehouseId: value, file: sourceFile });
+          if (templateRevision !== templateRequestRevision.current || archiveRevision !== sourceArchiveRevision.current) return;
+          setSourceFileId(archived.data.sourceFileId);
+          setSourceFileWarehouseId(archived.data.warehouseId ?? value);
+          setSourceWarehouseChangeBlocked(false);
+          await inspectWorkbook(sourceFile.name, value, bindingResponse.data.templateId, bindingResponse.data.template, archived.data.sourceFileId);
+        } catch (error) {
+          if (templateRevision === templateRequestRevision.current && archiveRevision === sourceArchiveRevision.current) {
+            const errorMessage = getApiErrorMessage(error, '按新仓库保存原始文件失败，请重新选择文件后再试。');
+            setSourceArchiveError(errorMessage);
+            setMessage(errorMessage);
+            notifyApiError(error, errorMessage, { dedupeKey: 'outbound-import-source-rearchive' });
+          }
+        } finally {
+          if (archiveRevision === sourceArchiveRevision.current) setArchivingSource(false);
+        }
+        return;
+      }
+      if (sourceFileId && sourceFilename) {
+        await inspectWorkbook(sourceFilename, value, bindingResponse.data.templateId, bindingResponse.data.template, sourceFileId);
       }
     }
     catch (error) {
@@ -771,9 +846,11 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
           return;
         }
         setWarehouses(response.data);
-        const defaultWarehouse = restoreBatchId
-          ? undefined
-          : response.data.find((warehouse) => warehouse.status !== '已归档' && warehouse.status !== 'archived');
+        const defaultWarehouse = restoreWarehouseId
+          ? response.data.find((warehouse) => warehouse.id === restoreWarehouseId && warehouse.status !== '已归档' && warehouse.status !== 'archived')
+          : (restoreBatchId || restoringSourceFile)
+            ? undefined
+            : response.data.find((warehouse) => warehouse.status !== '已归档' && warehouse.status !== 'archived');
         if (!defaultWarehouse) {
           return;
         }
@@ -790,6 +867,8 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
             setSelectedTemplateId(bindingResponse.data?.templateId ?? '');
             if (!bindingResponse.data) {
               setMessage('该仓库尚未设置当前出库模板，请先到库存中心的仓库设置中完成模板设置。');
+            } else if (restoreSourceFileId && restoreSourceFilename) {
+              void inspectWorkbookRef.current?.(restoreSourceFilename, defaultWarehouse.id, bindingResponse.data.templateId, bindingResponse.data.template, restoreSourceFileId);
             }
           })
           .catch((error) => {
@@ -817,7 +896,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     return () => {
       isMounted = false;
     };
-  }, [canImport, restoreBatchId]);
+  }, [canImport, restoreBatchId, restoreSourceFileId, restoreSourceFilename, restoreWarehouseId, restoringSourceFile]);
 
   useEffect(() => {
     if (!canView || !restoreBatchId) {
@@ -865,18 +944,15 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
           navigateOutboundImport(outboundConflictHref(importRoot, restored.batchId));
           return;
         }
-        if (restored.sourceFileRequired || !restored.recheckable) {
-          setPreviewOpen(false);
-          setMessage('该历史批次缺少原始文件，请重新上传。');
-          return;
-        }
         if (!restored.confirmable) {
           setPreviewOpen(false);
           navigateOutboundImport(outboundConflictHref(importRoot, restored.batchId));
           return;
         }
         setPreviewOpen(true);
-        setMessage('已恢复可确认批次，请核对后确认导入。');
+        setMessage(restored.sourceFileRequired || !restored.recheckable
+          ? '此导入未保存原始文件，可继续处理已恢复的检查结果。'
+          : '已恢复可确认结果，请核对后确认导入。');
       })
       .catch((error) => {
         if (mounted) {
@@ -905,6 +981,14 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     if (!file) {
       return;
     }
+    if (file === sourceFile && sourceFileId) {
+      setSourceArchiveError(null);
+      setMessage(warehouseId ? '正在重新按当前模板读取已归档的原始文件。' : '原始文件已归档；选择导入仓库后即可重新读取。');
+      if (warehouseId) await inspectWorkbook(file.name, warehouseId, selectedTemplateId, templateBinding?.template, sourceFileId);
+      return;
+    }
+    const archiveRevision = sourceArchiveRevision.current + 1;
+    sourceArchiveRevision.current = archiveRevision;
     requestRevision.current += 1;
     previewOperationRef.current?.operation.dismiss();
     previewOperationRef.current = null;
@@ -920,9 +1004,36 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     setPreviewError(null);
     setSourceFilename(file.name);
     setSourceFile(file);
-    setMessage(warehouseId ? '正在按当前模板读取工作簿。' : `已选择 ${file.name}，选择导入仓库后将按当前模板读取。`);
+    setSourceFileId('');
+    setSourceFileWarehouseId(null);
+    setSourceWarehouseChangeBlocked(false);
+    setSourceArchiveError(null);
+    setSourceFileRetired(false);
+    setArchivingSource(true);
+    setMessage('正在保存原始文件；保存后才会读取和检查工作簿。');
     if (inputRef.current) {
       inputRef.current.value = '';
+    }
+    let archivedSourceFileId = '';
+    try {
+      const archived = await archiveOutboundImportSourceFile({ sourceFilename: file.name, warehouseId: warehouseId || undefined, file });
+      if (archiveRevision !== sourceArchiveRevision.current) return;
+      archivedSourceFileId = archived.data.sourceFileId;
+      setSourceFileId(archivedSourceFileId);
+      setSourceFileWarehouseId(archived.data.warehouseId ?? null);
+      setSourceWarehouseChangeBlocked(false);
+      setSourceArchiveError(null);
+      setSourceFileRetired(false);
+      setMessage(warehouseId ? '原始文件已保存，正在按当前模板读取工作簿。' : `原始文件已保存；选择导入仓库后即可读取 ${file.name}。`);
+    } catch (error) {
+      if (archiveRevision !== sourceArchiveRevision.current) return;
+      const errorMessage = getApiErrorMessage(error, '原始文件保存失败，尚未归档；请重试。');
+      setSourceArchiveError(errorMessage);
+      setMessage('原始文件尚未归档，系统不会开始检查或写入出库数据。');
+      notifyApiError(error, errorMessage, { dedupeKey: 'outbound-import-source-archive' });
+      return;
+    } finally {
+      if (archiveRevision === sourceArchiveRevision.current) setArchivingSource(false);
     }
     if (warehouseId) {
       let targetTemplateId = selectedTemplateId;
@@ -933,7 +1044,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
           setTemplateBinding(bindingResponse.data);
           targetTemplateId = bindingResponse.data?.templateId ?? '';
           setSelectedTemplateId(targetTemplateId);
-          await inspectWorkbook(file, file.name, warehouseId, targetTemplateId, bindingResponse.data?.template);
+          await inspectWorkbook(file.name, warehouseId, targetTemplateId, bindingResponse.data?.template, archivedSourceFileId);
           return;
         }
         catch (error) {
@@ -944,13 +1055,40 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
           setTemplateLoading(false);
         }
       }
-      await inspectWorkbook(file, file.name, warehouseId, targetTemplateId);
+      await inspectWorkbook(file.name, warehouseId, targetTemplateId, templateBinding?.template, archivedSourceFileId);
     }
   }
 
-  async function inspectWorkbook(file = sourceFile, filename = sourceFilename, targetWarehouseId = warehouseId, targetTemplateId = selectedTemplateId, targetTemplate = templateBinding?.template) {
-    if (!file || !filename) {
-      setMessage('请先选择仓库出库 xlsx 文件。');
+  async function retrySourceArchive() {
+    if (!sourceFile || sourceFileId || archivingSource) return;
+    const archiveRevision = sourceArchiveRevision.current + 1;
+    sourceArchiveRevision.current = archiveRevision;
+    setArchivingSource(true);
+    setSourceArchiveError(null);
+    setSourceFileRetired(false);
+    setMessage('正在重试保存原始文件。');
+    try {
+      const archived = await archiveOutboundImportSourceFile({ sourceFilename: sourceFile.name, warehouseId: warehouseId || undefined, file: sourceFile });
+      if (archiveRevision !== sourceArchiveRevision.current) return;
+      setSourceFileId(archived.data.sourceFileId);
+      setSourceFileWarehouseId(archived.data.warehouseId ?? null);
+      setSourceWarehouseChangeBlocked(false);
+      setMessage(warehouseId ? '原始文件已保存，正在按当前模板读取工作簿。' : '原始文件已保存；请选择导入仓库后继续。');
+      if (warehouseId) await inspectWorkbook(sourceFile.name, warehouseId, selectedTemplateId, templateBinding?.template, archived.data.sourceFileId);
+    } catch (error) {
+      if (archiveRevision !== sourceArchiveRevision.current) return;
+      const errorMessage = getApiErrorMessage(error, '原始文件保存失败，尚未归档；请重试。');
+      setSourceArchiveError(errorMessage);
+      setMessage('原始文件尚未归档，系统不会开始检查或写入出库数据。');
+      notifyApiError(error, errorMessage, { dedupeKey: 'outbound-import-source-archive' });
+    } finally {
+      if (archiveRevision === sourceArchiveRevision.current) setArchivingSource(false);
+    }
+  }
+
+  const inspectWorkbook = useCallback(async (filename: string, targetWarehouseId: string, targetTemplateId: string, targetTemplate: WarehouseImportTemplateBinding['template'] | undefined, targetSourceFileId: string) => {
+    if (!filename || !targetSourceFileId) {
+      setMessage('请先选择并保存仓库出库 xlsx 文件。');
       return;
     }
     if (!targetWarehouseId) {
@@ -970,9 +1108,11 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     requestRevision.current = revision;
     setMessage('正在读取工作簿结构；不会写入任何出库记录。');
     try {
-      const response = await inspectOutboundImportFile({ sourceFilename: filename, warehouseId: targetWarehouseId, templateId: targetTemplateId, file });
+      const response = await inspectOutboundImportFile({ sourceFilename: filename, warehouseId: targetWarehouseId, templateId: targetTemplateId, sourceFileId: targetSourceFileId });
       if (revision !== requestRevision.current) return;
       const nextInspection = response.data;
+      setSourceFileId(nextInspection.sourceFileId ?? targetSourceFileId);
+      setSourceFileWarehouseId(targetWarehouseId);
       const activeTemplate = targetTemplate;
       const firstSheet = nextInspection.sheets.find((sheet) => sheet.name === activeTemplate.sheetName);
       const firstHeader = firstSheet?.headerCandidates.find((candidate) => candidate.rowNo === activeTemplate.headerRow);
@@ -1016,13 +1156,27 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       }
     } catch (error) {
       if (revision !== requestRevision.current) return;
+      const replacementId = replacementSourceFileId(error);
+      if (replacementId) {
+        setSourceFileId(replacementId);
+        setSourceFileWarehouseId(targetWarehouseId);
+      }
+      if (sourceFileContentRetired(error)) {
+        setSourceFileId('');
+        setInspection(null);
+        setPreviewError(null);
+        setSourceFileRetired(true);
+        setMessage('该原始文件已被新上传替换，可查看已确认月度数据或重新选择文件。');
+        return;
+      }
       const errorMessage = getApiErrorMessage(error, '工作簿读取失败，请确认文件为有效 xlsx。');
       setMessage(errorMessage);
       notifyApiError(error, errorMessage, { dedupeKey: 'outbound-import-inspect' });
     } finally {
       if (revision === requestRevision.current) setLoading(false);
     }
-  }
+  }, []);
+  inspectWorkbookRef.current = inspectWorkbook;
 
   function selectSheet(nextSheetName: string) {
     if (!templateUnlocked) return;
@@ -1112,6 +1266,11 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         }
         return;
       }
+      if (response.data.sourceFileId && response.data.sourceFileId !== input.sourceFileId) {
+        skipNextAutoPreviewRef.current = true;
+        setSourceFileId(response.data.sourceFileId);
+        setSourceFileWarehouseId(input.warehouseId ?? null);
+      }
       const completed = await waitForOutboundBatch(response.data, (batch) => {
         if (revision !== requestRevision.current) return;
         setPreview(batch);
@@ -1153,7 +1312,18 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         }
         return;
       }
-      const errorMessage = getApiErrorMessage(error, '出库导入检查失败，请检查文件名、权限或模板。');
+      const replacementId = replacementSourceFileId(error);
+      if (replacementId) {
+        setSourceFileId(replacementId);
+        setSourceFileWarehouseId(input.warehouseId ?? null);
+      }
+      const errorMessage = sourceFileContentRetired(error)
+        ? '该原始文件已被新上传替换，可查看已确认月度数据或重新选择文件。'
+        : getApiErrorMessage(error, '出库导入检查失败，请检查文件名、权限或模板。');
+      if (sourceFileContentRetired(error)) {
+        setSourceFileId('');
+        setSourceFileRetired(true);
+      }
       setPreview(null);
       setPreviewOpen(false);
       operation.dismiss();
@@ -1168,13 +1338,20 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   }, []);
 
   useEffect(() => {
-    if (!previewInput || loading || templateLoading || templateSaving || confirming || lastAutoPreviewInputRef.current === previewInput) return;
+    if (!previewInput || loading || templateLoading || templateSaving || confirming) return;
+    if (skipNextAutoPreviewRef.current) {
+      skipNextAutoPreviewRef.current = false;
+      lastAutoPreviewInputRef.current = previewInput;
+      return;
+    }
+    if (lastAutoPreviewInputRef.current === previewInput) return;
     lastAutoPreviewInputRef.current = previewInput;
     void runPreview(previewInput);
   }, [previewInput, loading, templateLoading, templateSaving, confirming, runPreview]);
 
-  async function runConfirm(confirmedPendingGoodsCodes: string[], confirmScopeOverwrite: boolean) {
-    if (!preview?.confirmable) {
+  async function runConfirm(confirmedPendingGoodsCodes: string[], confirmScopeOverwrite: boolean, queryOnly = false) {
+    if (confirming || (!queryOnly && confirmationUncertain)) return;
+    if (!preview || (!queryOnly && !preview.confirmable)) {
       notification.warning(preview ? `先解决 ${unresolvedCount(preview)} 个未匹配。` : '请先完成文件检查。', { dedupeKey: 'outbound-import-confirm-blocked' });
       return;
     }
@@ -1183,8 +1360,27 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     const operation = beginAppOperation('正在确认出库导入', { dedupeKey: 'outbound-import-confirm' });
     let confirmedPreview: OutboundImportPreview | null = null;
     try {
-      const response = await confirmOutboundImport(preview.batchId, confirmedPendingGoodsCodes, confirmScopeOverwrite);
-      const completed = await waitForOutboundBatch(response.data, (batch) => {
+      let initial: OutboundImportPreview;
+      if (queryOnly) {
+        initial = (await getOutboundImportBatch(preview.batchId)).data;
+        setUncertainConfirmationBatchId(null);
+      } else {
+        try {
+          initial = (await confirmOutboundImport(preview.batchId, confirmedPendingGoodsCodes, confirmScopeOverwrite)).data;
+        } catch (error) {
+          if (!confirmationResponseIsUncertain(error)) throw error;
+          // A lost HTTP response does not roll back server work. Read the same
+          // batch and resume polling; never automatically replay the write.
+          setUncertainConfirmationBatchId(preview.batchId);
+          operation.update({ message: '确认响应中断，正在核对服务器上的导入结果…' });
+          initial = (await getOutboundImportBatch(preview.batchId)).data;
+          if (!outboundBatchIsRunning(initial) && initial.status !== 'confirmed') {
+            setPreview(initial);
+            throw error;
+          }
+        }
+      }
+      const completed = await waitForOutboundBatch(initial, (batch) => {
         setPreview(batch);
         if (outboundBatchIsRunning(batch)) {
           operation.update({
@@ -1195,6 +1391,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       });
       if (!completed) return;
       if (completed.status !== 'confirmed') throw new ApiError(409, 'OUTBOUND_IMPORT_NOT_CONFIRMED', '本次导入尚未完成，请检查批次状态后重试。');
+      setUncertainConfirmationBatchId(null);
       setPreview(completed);
       const receipt = amountReceipt(completed);
       const incremental = completed.writeMode === 'incremental';
@@ -1204,6 +1401,9 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       operation.update({ message: completedMessage, tone: 'success', progress: 100 });
       confirmedPreview = completed;
     } catch (error) {
+      if (confirmationResponseIsUncertain(error) || (error instanceof ApiError && error.code === 'OUTBOUND_IMPORT_BACKGROUND_TIMEOUT')) {
+        setUncertainConfirmationBatchId(preview.batchId);
+      }
       const errorMessage = getApiErrorMessage(error, '确认导入失败，请检查批次状态或锁账状态。');
       operation.dismiss();
       notifyApiError(error, errorMessage, { dedupeKey: 'outbound-import-confirm' });
@@ -1232,15 +1432,20 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       )}
       <OperationNotification message={message} tone={loading || confirming ? 'loading' : 'info'} />
       <OperationNotification message={warehouseError} title="仓库列表暂不可用" tone="warning" />
+      {sourceArchiveError ? <FeedbackNotice tone="error" title="原始文件尚未归档">{sourceArchiveError}<Button disabled={!sourceFile || archivingSource || Boolean(sourceFileId)} onClick={() => void retrySourceArchive()}>重试保存原始文件</Button></FeedbackNotice> : null}
+      {sourceFileRetired ? <FeedbackNotice tone="warning" title="原始文件已替换">该原始文件已被新上传替换，可查看已确认月度数据或重新选择文件。</FeedbackNotice> : null}
+      {sourceWarehouseChangeBlocked ? <FeedbackNotice tone="warning" title="原始文件仍归属原仓库">当前原始文件已归档到原仓库；请重新选择文件后再切换仓库。</FeedbackNotice> : null}
       {previewError ? <FeedbackNotice tone="error" title="自动检查未完成">{previewError}<Button disabled={!previewInput || loading || templateLoading || templateSaving} onClick={() => { if (previewInput) void runPreview(previewInput); }}>重新检查</Button></FeedbackNotice> : null}
-      {preview && !previewOpen && !loading ? <FeedbackNotice tone={preview.status === 'previewed' ? 'warning' : 'info'} title={preview.status === 'previewed' ? '尚未确认导入' : '检查结果已收起'}>检查结果已保留。<Button onClick={() => setPreviewOpen(true)}>查看检查结果</Button></FeedbackNotice> : null}
+      {preview && !previewOpen && !loading ? <FeedbackNotice tone={preview.status === 'previewed' ? 'warning' : 'info'} title={confirmationUncertain ? '导入结果尚未核实' : preview.status === 'previewed' ? '尚未确认导入' : '检查结果已收起'}>检查结果已保留。<Button onClick={() => setPreviewOpen(true)}>查看检查结果</Button></FeedbackNotice> : null}
       <ImportPreviewWindow
-        canRepreview={Boolean(previewInput) && !confirming}
+        canRepreview={Boolean(previewInput) && !confirming && !confirmationUncertain}
         canWrite={canImport}
         confirming={confirming}
+        confirmationUncertain={confirmationUncertain}
         embedded={embedded}
         onClose={closePreviewWindow}
         onConfirm={(confirmedPendingGoodsCodes, confirmScopeOverwrite) => void runConfirm(confirmedPendingGoodsCodes, confirmScopeOverwrite)}
+        onQueryConfirmation={() => void runConfirm([], false, true)}
         onRepreview={() => { if (previewInput) void runPreview(previewInput); }}
         open={previewOpen}
         preview={preview}
@@ -1258,11 +1463,11 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
             <div className="outbound-page__field"><span>当前模板</span><div className="outbound-page__upload-row">{templateBinding ? <strong>{templateBinding.template.name} · 第 {templateBinding.template.version} 版</strong> : null}<StatusBadge label={templateLoading ? '正在加载' : templateBinding ? '已锁定' : '尚未设置'} status={templateBinding ? 'locked' : 'warning'} size="sm" /></div></div>
           </div>
           <div className="outbound-page__file-card">
-            <div><strong>{sourceFilename || '选择出库工作簿'}</strong><span>{sourceFilename ? loading ? '正在自动读取并检查工作簿。' : inspection ? '已按当前模板读取，检查结果请见上方。' : '等待选择导入仓库。' : '支持 .xlsx。'}</span></div>
+            <div><strong>{sourceFilename || '选择出库工作簿'}</strong><span>{sourceFilename ? archivingSource ? '正在保存原始文件。' : sourceFileId ? loading ? '正在按归档原件读取并检查工作簿。' : inspection ? '原始文件已归档，已按当前模板读取，检查结果请见上方。' : '原始文件已归档；等待选择导入仓库。' : sourceFileRetired ? '原始文件已被新上传替换，请重新选择文件。' : restoredConfirmableWithoutSource ? '此导入未保存原始文件，可继续处理已恢复的检查结果。' : '原始文件尚未归档，请重试。' : '支持 .xlsx，选择后会立即保存原件。'}</span></div>
             <div className="outbound-page__upload-row">
-              <Button disabled={!warehouseId || !selectedTemplateId || templateLoading} leadingIcon={<Icons.FileUp aria-hidden size={16} />} onClick={() => inputRef.current?.click()}>{sourceFile ? '更换 xlsx 文件' : '选择 xlsx 文件'}</Button>
+              <Button disabled={archivingSource} leadingIcon={<Icons.FileUp aria-hidden size={16} />} onClick={() => inputRef.current?.click()}>{sourceFile ? '更换 xlsx 文件' : '选择 xlsx 文件'}</Button>
               <input accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-label="选择仓库出库 xlsx 文件" className="outbound-page__file-input" onChange={(event) => void readWorkbook(event)} ref={inputRef} type="file" />
-              {sourceFile && warehouseId && !inspection && !loading ? <Button leadingIcon={<Icons.Eye aria-hidden size={16} />} onClick={() => void inspectWorkbook()}>重新读取</Button> : null}
+              {sourceFileId && warehouseId && !inspection && !loading && !archivingSource ? <Button leadingIcon={<Icons.Eye aria-hidden size={16} />} onClick={() => void inspectWorkbook(sourceFilename, warehouseId, selectedTemplateId, templateBinding?.template, sourceFileId)}>重新读取</Button> : null}
             </div>
           </div>
         </section>
@@ -1386,10 +1591,14 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
 }
 
 export function OutboundImportPage({ route }: { route?: RouteDefinition }) {
-  const restoreBatchId = new URLSearchParams(window.location.search).get('batchId')?.trim() ?? '';
+  const params = new URLSearchParams(window.location.search);
+  const restoreBatchId = params.get('batchId')?.trim() ?? '';
+  const restoreSourceFileId = params.get('pendingImportSourceFileId')?.trim() ?? '';
+  const restoreSourceFilename = params.get('pendingImportSourceFilename')?.trim() ?? '';
+  const restoreWarehouseId = params.get('pendingImportSourceWarehouseId')?.trim() ?? '';
   return (
     <AppShell activeCenter={route?.centerId ?? 'sales'} activePage={route?.pageId ?? 'sales-volume'} navModel={appNavCenters} permissions={getRuntimePermissions()}>
-      <OutboundImportWorkspace key={restoreBatchId || '__new__'} restoreBatchId={restoreBatchId} route={route} />
+      <OutboundImportWorkspace key={restoreBatchId || restoreSourceFileId || '__new__'} restoreBatchId={restoreBatchId} restoreSourceFileId={restoreSourceFileId} restoreSourceFilename={restoreSourceFilename} restoreWarehouseId={restoreWarehouseId} route={route} />
     </AppShell>
   );
 }

@@ -91,6 +91,10 @@ HTTP composition (app.ts)
 - CSV/XLSX 业务导入必须以后端保存的仓库当前模板（工作表、表头行、字段映射和版本）为唯一解析依据；
   前端不得用另一套解析器重新猜测或覆盖映射。XLSX 的 `dimension` 只可作为提示，真实单元格超出声明范围时仍须按模板读取并校验。
 
+出库原件按仓库保留最新一份，轮换只清除旧文件字节，保留批次、解析行和审计。
+月度合并复用已确认有效出库明细，不建立第二套事实库；权限、恢复与导出口径见
+[`docs/outbound-source-files.md`](outbound-source-files.md)。
+
 `app.ts` 与 `postgresRepositories.ts` 仍是较大的组合热点。后续拆分应围绕稳定业务接口
 逐步下沉到 Workflow/Repository，而不是把 Express request/response 或数据库细节扩散到更多文件。
 

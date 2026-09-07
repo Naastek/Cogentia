@@ -58,6 +58,7 @@ export interface OutboundOverwriteImpact {
 
 export interface OutboundImportPreview extends Record<string, unknown> {
   batchId: string;
+  sourceFileId?: string;
   status: string;
   sourceFilename: string;
   sourceType?: 'manual_order' | 'offline_shop' | string;
@@ -137,6 +138,7 @@ export interface OutboundImportPreview extends Record<string, unknown> {
 export type OutboundImportFieldKey = 'systemOrderNo' | 'sourceDocumentNo' | 'sourceSubOrderNo' | 'shopName' | 'skuCode' | 'productName' | 'quantity' | 'orderNo' | 'expressNo' | 'paidAt' | 'shippedAt' | 'salesAmount' | 'shippingAddress' | 'shippingProvince' | 'shippingCity' | 'shippingDistrict';
 export interface OutboundWorkbookInspection extends Record<string, unknown> {
   sourceFilename: string;
+  sourceFileId?: string;
   fingerprint: string;
   sheets: Array<{
     name: string;
@@ -149,6 +151,44 @@ export interface OutboundWorkbookInspection extends Record<string, unknown> {
       matchLevel: 'recommended' | 'manual';
     }>;
   }>;
+}
+
+export interface OutboundImportSourceFile {
+  sourceFileId: string;
+  sourceFilename: string;
+  warehouseId: string | null;
+  createdAt: string;
+  uploadedBy: string;
+  byteSize: number;
+  sha256: string;
+}
+
+export interface OutboundImportSourceFileHistoryItem extends OutboundImportSourceFile {
+  batchId?: string | null;
+  batchStatus?: string | null;
+  latestAttempt?: { stage: string; status: string; errorCode?: string } | null;
+  contentAvailable: boolean;
+  canDownload: boolean;
+}
+
+export interface OutboundImportSourceFileHistory {
+  files: OutboundImportSourceFileHistoryItem[];
+  total: number;
+}
+
+export interface OutboundImportMonthlyData {
+  warehouseId: string;
+  warehouseName: string;
+  month: string;
+  rowCount: number;
+  totalQuantity: number;
+  lastConfirmedAt: string | null;
+  canExport: boolean;
+}
+
+export interface OutboundImportMonthlyDataHistory {
+  months: OutboundImportMonthlyData[];
+  total: number;
 }
 
 export type OutboundDashboardGranularity = 'total' | 'day' | 'week' | 'biweek' | 'month' | 'quarter' | 'year';
@@ -515,10 +555,11 @@ export async function previewOutboundImportFile(input: {
   templateOverride?: boolean;
   workbookFingerprint?: string;
   detectedAmountColumns?: string[];
-  file: File;
+  file?: File;
+  sourceFileId?: string;
 }): Promise<ApiResponse<OutboundImportPreview>> {
-  const body = await fileArrayBuffer(input.file);
   const params = new URLSearchParams({ sourceFilename: input.sourceFilename });
+  if (input.sourceFileId) params.set('sourceFileId', input.sourceFileId);
   if (input.warehouseId) {
     params.set('warehouseId', input.warehouseId);
   }
@@ -540,19 +581,46 @@ export async function previewOutboundImportFile(input: {
   if (input.templateOverride) params.set('templateOverride', 'true');
   if (input.workbookFingerprint) params.set('workbookFingerprint', input.workbookFingerprint);
   if (input.detectedAmountColumns?.length) params.set('detectedAmountColumns', JSON.stringify(input.detectedAmountColumns));
-  return apiPostBinary(
-    `/outbound-import/preview-file?${params.toString()}`,
-    body,
-    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-  );
+  if (input.sourceFileId) {
+    return apiPost(`/outbound-import/preview-file?${params.toString()}`, {});
+  }
+  if (!input.file) throw new Error('请选择需要检查的 xlsx 文件。');
+  return apiPostBinary(`/outbound-import/preview-file?${params.toString()}`, await fileArrayBuffer(input.file), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 }
 
-export async function inspectOutboundImportFile(input: { sourceFilename: string; warehouseId?: string; templateId?: string; file: File }): Promise<ApiResponse<OutboundWorkbookInspection>> {
-  const body = await fileArrayBuffer(input.file);
+export async function inspectOutboundImportFile(input: { sourceFilename: string; warehouseId?: string; templateId?: string; file?: File; sourceFileId?: string }): Promise<ApiResponse<OutboundWorkbookInspection>> {
   const params = new URLSearchParams({ sourceFilename: input.sourceFilename });
   if (input.warehouseId) params.set('warehouseId', input.warehouseId);
   if (input.templateId) params.set('templateId', input.templateId);
-  return apiPostBinary(`/outbound-import/inspect-file?${params.toString()}`, body, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  if (input.sourceFileId) {
+    params.set('sourceFileId', input.sourceFileId);
+    return apiPost(`/outbound-import/inspect-file?${params.toString()}`, {});
+  }
+  if (!input.file) throw new Error('请选择需要读取的 xlsx 文件。');
+  return apiPostBinary(`/outbound-import/inspect-file?${params.toString()}`, await fileArrayBuffer(input.file), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+}
+
+export async function archiveOutboundImportSourceFile(input: { sourceFilename: string; warehouseId?: string; file: File }): Promise<ApiResponse<OutboundImportSourceFile>> {
+  const params = new URLSearchParams({ sourceFilename: input.sourceFilename });
+  if (input.warehouseId) params.set('warehouseId', input.warehouseId);
+  return apiPostBinary(`/outbound-import/source-files?${params.toString()}`, await fileArrayBuffer(input.file), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+}
+
+export function listOutboundImportSourceFiles(page = 1): Promise<ApiResponse<OutboundImportSourceFileHistory>> {
+  return apiGet(`/outbound-import/source-files?page=${Math.max(1, Math.trunc(page) || 1)}`);
+}
+
+export function downloadOutboundImportSourceFile(sourceFileId: string, sourceFilename: string) {
+  return apiDownload(`/outbound-import/source-files/${encodeURIComponent(sourceFileId)}/download`, sourceFilename);
+}
+
+export function listOutboundImportMonthlyData(page = 1): Promise<ApiResponse<OutboundImportMonthlyDataHistory>> {
+  return apiGet(`/outbound-import/monthly-data?page=${Math.max(1, Math.trunc(page) || 1)}`);
+}
+
+export function downloadOutboundImportMonthlyData(warehouseId: string, month: string) {
+  const params = new URLSearchParams({ warehouseId, month });
+  return apiDownload(`/outbound-import/monthly-data/export?${params.toString()}`, `${month}-已确认出库数据.xlsx`);
 }
 
 export function confirmOutboundImport(batchId: string, confirmedPendingGoodsCodes: string[] = [], confirmScopeOverwrite = false): Promise<ApiResponse<OutboundImportPreview>> {
@@ -565,6 +633,27 @@ export function confirmOutboundImport(batchId: string, confirmedPendingGoodsCode
 
 export function getOutboundImportBatch(batchId: string): Promise<ApiResponse<OutboundImportPreview>> {
   return apiGet(`/outbound-import/batches/${encodeURIComponent(batchId)}`);
+}
+
+export interface PendingOutboundImportBatch {
+  batchId: string;
+  status: 'previewed' | 'processing' | 'confirming' | 'reconciling';
+  sourceFilename: string;
+  warehouseId: string;
+  warehouseName: string;
+  periodStart: string | null;
+  periodEnd: string | null;
+  rowCount: number;
+  createdAt: string;
+}
+
+export interface PendingOutboundImportBatches {
+  batches: PendingOutboundImportBatch[];
+  total: number;
+}
+
+export function listPendingOutboundImportBatches(page = 1): Promise<ApiResponse<PendingOutboundImportBatches>> {
+  return apiGet(`/outbound-import/pending?page=${Math.max(1, Math.trunc(page) || 1)}`);
 }
 
 export function recheckOutboundImport(batchId: string): Promise<ApiResponse<OutboundImportPreview>> {
