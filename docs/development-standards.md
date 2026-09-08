@@ -153,10 +153,10 @@ backend 运行日志统一为 Pino JSON。HTTP 请求只记录 request ID、方�
 | schema、数据修复、导入或实时数据流 | 必须 | `pg_dump -Fc` 且 `pg_restore --list` 验证，变更前后核数 |
 | 依赖、Docker 或运行时 | 视数据影响决定 | `staging-build.sh`、Compose 配置、容器和数据库健康 |
 
-发布使用 Git checkout：精确暂存目标文件、提交、推送部署仓库、服务器 `git pull --ff-only`。在服务器上先读取并人工核对待发布的完整 40 位 commit SHA；工作树必须完全干净，且 `HEAD` 必须恰好等于该 SHA。生产/预发式 Compose 启动只能使用 `bash scripts/staging-release-up.sh <full-40-character-commit-sha>`：它会在读取部署环境或执行任何 Compose/网络操作前失败关闭地验证上述条件，再通过 `git archive` 从批准 SHA 创建临时不可变构建上下文，随后才运行环境预检、构建和启动；backend/frontend 容器同时写入 `com.cogentia.release-sha` 标签。`cogentia-staging` 直接从可变 Git 工作树运行 `staging-up.sh` 会被拒绝；该入口只保留给隔离的 `cogentia-local`。发布后分别验证：
+发布使用 Git checkout：精确暂存目标文件、提交、推送部署仓库、服务器 `git pull --ff-only`。在服务器上先读取并人工核对待发布的完整 40 位 commit SHA；工作树必须完全干净，且 `HEAD` 必须恰好等于该 SHA。已有环境的生产/预发式应用更新只能使用 `bash scripts/staging-release-up.sh <full-40-character-commit-sha> [--scope auto|frontend|backend|all]`：它会在读取部署环境或执行任何 Compose/网络操作前失败关闭地验证上述条件，再通过 `git archive` 从批准 SHA 创建临时不可变构建上下文，随后才运行环境预检、按线上各端版本计算范围、构建和启动。首次建立发布基线使用联合发布；其后默认自动选择变化端。每端镜像和容器分别记录自己的真实源 SHA，未更新端保留原容器/镜像身份；选中 backend 时自动完成 PostgreSQL custom-format 备份及校验，发布过程不重建 PostgreSQL。范围判定、版本兼容、失败恢复与独立核验见 [前后端选择性发布](component-releases.md)。`cogentia-staging` 直接从可变 Git 工作树运行 `staging-up.sh` 会被拒绝；该入口只保留给隔离的 `cogentia-local`。发布后分别验证：
 
 1. 本地、远端和服务器提交一致。
-2. PostgreSQL、backend、frontend 容器状态正确。
+2. PostgreSQL、backend、frontend 容器状态正确，每端源版本、镜像和容器身份符合本次发布记录。
 3. 内部与公网健康检查成功。
 4. 公共页面返回 200，受保护接口未登录返回 401。
 5. 变更后的静态资源或 API 行为已实际生效。
@@ -169,12 +169,12 @@ node scripts/release-verify.mjs local "$release_sha"
 node scripts/release-verify.mjs preflight "$release_sha" --env-file "$deploy_env"
 # 按上面的授权、备份矩阵和不可变发布入口完成部署后：
 node scripts/release-verify.mjs postflight "$release_sha" \
-  --env-file "$deploy_env" --base-url "$public_origin" \
+  --env-file "$deploy_env" --release-record "$release_record" --base-url "$public_origin" \
   --health-path /cogentia/health --page-path /cogentia/ \
   --protected-path /cogentia/api/products --public-asset-prefix /cogentia/
 ```
 
-`local` 委派本机 `check-all.sh --verify-sha`；预检核对完整 SHA、干净 checkout、环境和 Compose 配置；上线核验另检查实际容器状态及版本标签、数据库/后端健康、公共健康页、页面、未登录接口 401，并从 HTML 提取 JS/CSS 校验状态与类型。上线核验必须提供正确的 `--public-asset-prefix`，把公网文件与 frontend 容器内文件逐项比对 SHA-256，避免仅凭 200 将旧资源误判为已发布。隔离本地验收可用 `--service-prefix` 选择本任务独立命名的三个服务，默认对应 `postgres/backend/frontend`。该入口不推送、不备份、不部署、不修改业务数据；数据核数、受影响 API/业务旅程及本地/远端 SHA 一致性仍按本次范围验收。
+`local` 委派本机 `check-all.sh --verify-sha`；预检核对完整 SHA、干净 checkout、环境和 Compose 配置；上线核验通过本次 `release.json` 独立检查各端实际容器、镜像及版本身份（未提供记录时仅接受两端同一 SHA）、数据库/后端健康、公共健康页、页面、未登录接口 401，并从 HTML 提取 JS/CSS 校验状态与类型。上线核验必须提供正确的 `--public-asset-prefix`，把公网文件与 frontend 容器内文件逐项比对 SHA-256，避免仅凭 200 将旧资源误判为已发布。隔离本地验收可用 `--service-prefix` 选择本任务独立命名的三个服务，默认对应 `postgres/backend/frontend`。该入口不推送、不备份、不部署、不修改业务数据；数据核数、受影响 API/业务旅程及本地/远端 SHA 一致性仍按本次范围验收。
 
 GitHub Actions 位于 `.github/workflows/ci.yml`，作为 GitHub 镜像或未来 GitHub 主仓库的只读质量门禁：PR/`main` push 并行验证契约、前端和后端；夜间及手动触发运行完整 `check-all.sh`。它不保存生产密钥、不运行 SSH，也不执行部署。当前权威 `origin` 为私有服务器裸仓库，因此在 GitHub 成为合并入口并启用 `main` 分支保护前，Actions 结果只能提供可追溯验证，不能被描述为不可绕过的发布门禁。
 

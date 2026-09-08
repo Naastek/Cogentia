@@ -35,7 +35,7 @@ jobs:
       - run: node scripts/verify-ui-contract.mjs
       - run: node --test scripts/require-release-sha.test.mjs
       - run: node --test scripts/npm-audit.test.mjs
-      - run: node --test scripts/verification-cache.test.mjs scripts/check-all.test.mjs scripts/release-verify.test.mjs
+      - run: node --test scripts/verification-cache.test.mjs scripts/check-all.test.mjs scripts/release-plan.test.mjs scripts/release-deploy.test.mjs scripts/release-verify.test.mjs
 
   frontend:
     if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'

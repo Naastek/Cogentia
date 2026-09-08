@@ -23,4 +23,8 @@ FROM nginx:1.27-alpine AS runtime
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/frontend/dist /usr/share/nginx/html
 
+ARG COGENTIA_RELEASE_SHA=local
+LABEL org.opencontainers.image.revision=$COGENTIA_RELEASE_SHA
+RUN printf '%s\n' "$COGENTIA_RELEASE_SHA" > /usr/share/nginx/html/.cogentia-release-sha
+
 EXPOSE 80

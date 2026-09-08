@@ -82,14 +82,15 @@ test('archives the approved checkout when invoked by absolute path from another 
   run('mkdir', ['-p', scriptsDirectory], directory);
   copyFileSync(gateSource, join(scriptsDirectory, 'require-release-sha.sh'));
   copyFileSync(stagingReleaseUpSource, join(scriptsDirectory, 'staging-release-up.sh'));
-  writeFileSync(join(scriptsDirectory, 'staging-up.sh'), [
-    '#!/usr/bin/env bash',
-    'set -euo pipefail',
-    'archive_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"',
-    'marker="$(tr -d "\\r\\n" < "$archive_root/.cogentia-release-sha")"',
-    '[ "$marker" = "$COGENTIA_RELEASE_SHA" ]',
-    'printf "archive-ok:%s\\n" "$marker"'
-  ].join('\n'));
+  writeFileSync(join(scriptsDirectory, 'release-deploy.mjs'), `
+    import { readFileSync } from 'node:fs';
+    import { dirname, join } from 'node:path';
+    import { fileURLToPath } from 'node:url';
+    const archiveRoot = dirname(dirname(fileURLToPath(import.meta.url)));
+    const marker = readFileSync(join(archiveRoot, '.cogentia-release-sha'), 'utf8').trim();
+    if (marker !== process.env.COGENTIA_RELEASE_SHA || !process.env.COGENTIA_RELEASE_REPOSITORY) process.exit(1);
+    console.log('archive-ok:' + marker);
+  `);
   writeFileSync(join(directory, 'tracked.txt'), 'release wrapper fixture\n');
   writeFileSync(deployEnv, 'fixture=true\n');
   run('chmod', ['+x', join(scriptsDirectory, 'require-release-sha.sh')], directory);
@@ -134,7 +135,8 @@ test('refuses a staging Compose start without a wrapper-provided release SHA', (
     encoding: 'utf8',
     env: { ...process.env, COGENTIA_RELEASE_SHA: sha }
   });
-  assert.equal(archived.status, 0, archived.stderr);
+  assert.equal(archived.status, 64);
+  assert.match(archived.stderr, /Direct staging startup is refused/);
 });
 
 test('refuses direct staging startup from a mutable Git worktree', () => {
@@ -154,7 +156,7 @@ test('refuses direct staging startup from a mutable Git worktree', () => {
     env: { ...process.env, COGENTIA_RELEASE_SHA: sha }
   });
   assert.equal(result.status, 64);
-  assert.match(result.stderr, /mutable Git worktree is refused/);
+  assert.match(result.stderr, /Direct staging startup is refused/);
 });
 
 test('preserves the immutable release SHA when Compose requires sudo', () => {
@@ -169,7 +171,7 @@ test('preserves the immutable release SHA when Compose requires sudo', () => {
   writeFileSync(join(fakeBin, 'sudo'), [
     '#!/usr/bin/env bash',
     'set -euo pipefail',
-    'if [ "${1:-}" = "--preserve-env=COGENTIA_RELEASE_SHA" ]; then',
+    'if [ "${1:-}" = "--preserve-env=COGENTIA_RELEASE_SHA,COGENTIA_BACKEND_SHA,COGENTIA_FRONTEND_SHA" ]; then',
     '  shift',
     'else',
     '  unset COGENTIA_RELEASE_SHA',
@@ -180,7 +182,7 @@ test('preserves the immutable release SHA when Compose requires sudo', () => {
     '#!/usr/bin/env bash',
     'set -euo pipefail',
     '[ "${1:-}" = "compose" ]',
-    'printf "%s" "${COGENTIA_RELEASE_SHA:-missing}" > "$FAKE_DOCKER_RELEASE_LOG"'
+    'printf "%s" "${COGENTIA_RELEASE_SHA:-missing}|${COGENTIA_BACKEND_SHA:-missing}|${COGENTIA_FRONTEND_SHA:-missing}" > "$FAKE_DOCKER_RELEASE_LOG"'
   ].join('\n'));
   run('chmod', ['+x', join(scriptsDirectory, 'compose.sh'), join(fakeBin, 'sudo'), join(fakeBin, 'docker')], directory);
   const sha = 'b'.repeat(40);
@@ -193,9 +195,27 @@ test('preserves the immutable release SHA when Compose requires sudo', () => {
       PATH: `${fakeBin}:${process.env.PATH ?? ''}`,
       COGENTIA_DOCKER: 'sudo docker',
       COGENTIA_RELEASE_SHA: sha,
+      COGENTIA_BACKEND_SHA: 'c'.repeat(40),
+      COGENTIA_FRONTEND_SHA: 'd'.repeat(40),
       FAKE_DOCKER_RELEASE_LOG: releaseLog
     }
   });
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(run('cat', [releaseLog], directory), sha);
+  assert.equal(run('cat', [releaseLog], directory), `${sha}|${'c'.repeat(40)}|${'d'.repeat(40)}`);
+});
+
+
+test('isolates all AI settings from the calling shell', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'cogentia-compose-ai-env-'));
+  const fakeDocker = join(directory, 'docker');
+  const envFile = join(directory, 'deploy.env');
+  writeFileSync(envFile, 'COGENTIA_DEPLOYMENT_ID=cogentia\nCOMPOSE_PROJECT_NAME=cogentia-local\n');
+  writeFileSync(fakeDocker, '#!/usr/bin/env bash\nfor name in AI_API_KEY AI_API_BASE_URL AI_MODEL AI_TIMEOUT_MS; do if printenv "$name" >/dev/null; then exit 91; fi; done\n');
+  run('chmod', ['+x', fakeDocker], directory);
+  const result = spawnSync('bash', [composeSource, '--env-file', envFile, 'config'], {
+    cwd: directory,
+    encoding: 'utf8',
+    env: { ...process.env, COGENTIA_DOCKER: fakeDocker, AI_API_KEY: 'ambient-test-key', AI_API_BASE_URL: 'https://ambient.invalid', AI_MODEL: 'ambient-model', AI_TIMEOUT_MS: '999' }
+  });
+  assert.equal(result.status, 0, result.stderr);
 });

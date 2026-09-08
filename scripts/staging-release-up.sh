@@ -3,13 +3,14 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-if [ "$#" -ne 1 ]; then
-  echo "Usage: $0 <full-40-character-commit-sha>" >&2
+if [ "$#" -lt 1 ]; then
+  echo "Usage: $0 <full-40-character-commit-sha> [--scope auto|frontend|backend|all] [--plan-only] [--recover | --bootstrap]" >&2
   exit 64
 fi
 
 # This gate intentionally precedes environment parsing and every Compose/network action.
 release_sha="$1"
+shift
 "$ROOT/scripts/require-release-sha.sh" "$release_sha"
 
 deploy_env="${COGENTIA_DEPLOY_ENV:-}"
@@ -47,4 +48,5 @@ printf '%s\n' "$release_sha" > "$archive_root/.cogentia-release-sha"
 
 export COGENTIA_DEPLOY_ENV="$deploy_env"
 export COGENTIA_RELEASE_SHA="$release_sha"
-bash "$archive_root/scripts/staging-up.sh"
+export COGENTIA_RELEASE_REPOSITORY="$ROOT"
+node "$archive_root/scripts/release-deploy.mjs" "$@"

@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { assertReleaseState, parseContainerState, readReleaseRecord, services } from './release-plan.mjs';
 
 const scriptsDirectory = dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = dirname(scriptsDirectory);
@@ -21,7 +23,7 @@ function usage() {
     'Usage:',
     '  node scripts/release-verify.mjs local <full-40-character-commit-sha> [--timeout-ms <ms>]',
     '  node scripts/release-verify.mjs preflight <full-40-character-commit-sha> --env-file <path> [--compose-file <path>] [--timeout-ms <ms>]',
-    '  node scripts/release-verify.mjs postflight <full-40-character-commit-sha> --env-file <path> --base-url <http(s)://host> --health-path </path> --page-path </path> --protected-path </path> --public-asset-prefix </path/> [--service-prefix <prefix>] [--compose-file <path>] [--timeout-ms <ms>]',
+    '  node scripts/release-verify.mjs postflight <full-40-character-commit-sha> --env-file <path> --base-url <http(s)://host> --health-path </path> --page-path </path> --protected-path </path> --public-asset-prefix </path/> [--release-record <path>] [--service-prefix <prefix>] [--compose-file <path>] [--timeout-ms <ms>]',
     '',
     'All commands are read-only. They do not deploy, restart services, create backups, or change data.'
   ].join('\n');
@@ -49,7 +51,8 @@ function parseArguments(argv) {
     '--page-path',
     '--protected-path',
     '--public-asset-prefix',
-    '--service-prefix'
+    '--service-prefix',
+    '--release-record'
   ]);
   for (let index = 0; index < rest.length; index += 2) {
     const name = rest[index];
@@ -67,7 +70,7 @@ function parseArguments(argv) {
     throw new VerificationError('--env-file is required.');
   }
   if (command === 'preflight') {
-    for (const postflightOnly of ['--base-url', '--health-path', '--page-path', '--protected-path', '--public-asset-prefix', '--service-prefix']) {
+    for (const postflightOnly of ['--base-url', '--health-path', '--page-path', '--protected-path', '--public-asset-prefix', '--service-prefix', '--release-record']) {
       if (options[postflightOnly] !== undefined) {
         throw new VerificationError(`${postflightOnly} is valid only for postflight.`);
       }
@@ -91,7 +94,16 @@ function parseArguments(argv) {
 
   const envFile = resolveFromRepository(options['--env-file']);
   const composeFile = resolveFromRepository(options['--compose-file'] ?? 'docker-compose.staging.yml');
-  return { command, sha, options, timeoutMs, envFile, composeFile, servicePrefix };
+  const releaseRecordPath = options['--release-record'] ? resolveFromRepository(options['--release-record']) : undefined;
+  let releaseRecord;
+  if (releaseRecordPath) {
+    try {
+      releaseRecord = readReleaseRecord(releaseRecordPath, sha);
+    } catch (error) {
+      throw new VerificationError(error?.message || 'Cannot read the release record.');
+    }
+  }
+  return { command, sha, options, timeoutMs, envFile, composeFile, servicePrefix, releaseRecord };
 }
 
 function resolveFromRepository(path) {
@@ -127,10 +139,15 @@ function runStep(name, command, args, { timeoutMs, env, capture = false } = {}) 
 }
 
 function verificationEnvironment(config) {
-  return {
+  const environment = {
     COGENTIA_DEPLOY_ENV: config.envFile,
     COGENTIA_RELEASE_SHA: config.sha
   };
+  if (config.releaseRecord) {
+    environment.COGENTIA_BACKEND_SHA = config.releaseRecord.expected.backend.sha;
+    environment.COGENTIA_FRONTEND_SHA = config.releaseRecord.expected.frontend.sha;
+  }
+  return environment;
 }
 
 function verifyCheckout(config) {
@@ -143,6 +160,9 @@ function verifyCheckout(config) {
 }
 
 function verifyEnvironmentAndCompose(config) {
+  if (config.releaseRecord && createHash('sha256').update(readFileSync(config.envFile)).digest('hex') !== config.releaseRecord.environmentHash) {
+    throw new VerificationError('Deployment environment does not match the release record.');
+  }
   const env = verificationEnvironment(config);
   runStep(
     'deployment environment preflight',
@@ -158,61 +178,71 @@ function verifyEnvironmentAndCompose(config) {
   );
 }
 
-function parseComposePs(output) {
-  const text = output.trim();
-  if (!text) throw new VerificationError('Compose returned no container state.');
-  try {
-    const parsed = JSON.parse(text);
-    return Array.isArray(parsed) ? parsed : [parsed];
-  } catch {
-    try {
-      return text.split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line));
-    } catch {
-      throw new VerificationError('Compose returned an unreadable container-state response.');
-    }
+let dockerCommand;
+function readServiceImageId(config, service, containerId) {
+  if (!dockerCommand) {
+    if (process.env.COGENTIA_DOCKER) dockerCommand = process.env.COGENTIA_DOCKER.trim().split(/\s+/);
+    else if (spawnSync('docker', ['info'], { stdio: 'ignore', timeout: 10_000 }).status === 0) dockerCommand = ['docker'];
+    else dockerCommand = ['sudo', '-n', 'docker'];
   }
+  const output = runStep(
+    `read ${service} image identity`,
+    dockerCommand[0],
+    [...dockerCommand.slice(1), 'container', 'inspect', '--format', '{{.Image}}|{{.Config.Image}}', containerId],
+    { timeoutMs: config.timeoutMs, capture: true }
+  ).trim();
+  const identity = output.split('|');
+  const [rawId, image] = identity;
+  const imageId = rawId.replace(/^sha256:/, '');
+  if (identity.length !== 2 || !image || !/^sha256:[0-9a-f]{64}$/.test(rawId)) throw new VerificationError(`${service} image identity is missing or unreadable.`);
+  return { imageId, image };
 }
 
-function normalizeLabels(labels) {
-  if (labels && typeof labels === 'object') return labels;
-  const result = {};
-  for (const item of String(labels ?? '').split(',')) {
-    const separator = item.indexOf('=');
-    if (separator > 0) result[item.slice(0, separator).trim()] = item.slice(separator + 1).trim();
-  }
-  return result;
+function readContainerMarker(config, service) {
+  const markerPath = service === "frontend"
+    ? "/usr/share/nginx/html/.cogentia-release-sha"
+    : "/app/backend/.cogentia-release-sha";
+  const output = runStep(
+    `read ${service} image release marker`,
+    join(scriptsDirectory, "compose.sh"),
+    ["--env-file", config.envFile, "-f", config.composeFile, "exec", "-T", `${config.servicePrefix}${service}`, "cat", "--", markerPath],
+    { timeoutMs: config.timeoutMs, env: verificationEnvironment(config), capture: true }
+  ).trim();
+  if (output !== config.sha) throw new VerificationError(`${service} image release marker does not match the requested SHA.`);
 }
 
 function verifyContainerState(config) {
   const output = runStep(
-    'read Compose container state',
-    join(scriptsDirectory, 'compose.sh'),
-    ['--env-file', config.envFile, '-f', config.composeFile, 'ps', '--all', '--format', 'json'],
+    "read Compose container state",
+    join(scriptsDirectory, "compose.sh"),
+    ["--env-file", config.envFile, "-f", config.composeFile, "ps", "--all", "--format", "json"],
     { timeoutMs: config.timeoutMs, env: verificationEnvironment(config), capture: true }
   );
-  const containers = parseComposePs(output);
+  let actual;
+  try {
+    actual = parseContainerState(output, config.servicePrefix);
+  } catch (error) {
+    throw new VerificationError(error?.message || "Compose returned an unreadable container-state response.");
+  }
 
-  for (const service of ['postgres', 'backend', 'frontend']) {
-    const serviceName = `${config.servicePrefix}${service}`;
-    const matches = containers.filter((container) => String(container.Service ?? container.service ?? '') === serviceName);
-    if (matches.length !== 1) {
-      throw new VerificationError(`Expected exactly one ${service} container; found ${matches.length}.`);
-    }
-    const container = matches[0];
-    const state = String(container.State ?? container.state ?? '').toLowerCase();
-    if (state !== 'running') throw new VerificationError(`${service} container is not running.`);
-    if (service === 'postgres' || service === 'backend') {
-      const health = String(container.Health ?? container.health ?? '').toLowerCase();
-      if (health !== 'healthy') throw new VerificationError(`${service} container is not healthy.`);
-    }
-    if (service === 'backend' || service === 'frontend') {
-      const labels = normalizeLabels(container.Labels ?? container.labels);
-      if (labels['com.cogentia.release-sha'] !== config.sha) {
+  if (!config.releaseRecord) {
+    for (const service of services) {
+      if (actual[service].sha !== config.sha) {
         throw new VerificationError(`${service} container release label does not match the requested SHA.`);
       }
     }
+    process.stdout.write("[ok] PostgreSQL/backend health and backend/frontend release labels\n");
+    return;
   }
-  process.stdout.write('[ok] PostgreSQL/backend health and backend/frontend release labels\n');
+
+  for (const service of ["postgres", ...services]) Object.assign(actual[service], readServiceImageId(config, service, actual[service].id));
+  try {
+    assertReleaseState(config.releaseRecord.expected, actual);
+  } catch (error) {
+    throw new VerificationError(error?.message || "Container state does not match the recorded release identity.");
+  }
+  for (const service of config.releaseRecord.selected) readContainerMarker(config, service);
+  process.stdout.write("[ok] PostgreSQL/backend/frontend identities match the runtime-verified release record\n");
 }
 
 function parseBaseUrl(value) {

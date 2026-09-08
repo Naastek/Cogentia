@@ -27,5 +27,9 @@ COPY --from=build /app/backend/package*.json ./
 COPY --from=build /app/backend/dist ./dist
 COPY scripts ./scripts
 
+ARG COGENTIA_RELEASE_SHA=local
+LABEL org.opencontainers.image.revision=$COGENTIA_RELEASE_SHA
+RUN printf '%s\n' "$COGENTIA_RELEASE_SHA" > /app/backend/.cogentia-release-sha
+
 EXPOSE 8787
 CMD ["node", "dist/src/server.js"]

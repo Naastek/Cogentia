@@ -22,3 +22,4 @@ backend/data/*.sqlite-*
 backend/data/local-mcp-*/
 backend/backups/
 .worktree-backups/
+.cogentia-releases/

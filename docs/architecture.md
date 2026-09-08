@@ -12,7 +12,7 @@ Cogentia 是一个模块化单体，不是多 App 或微服务系统：
 - 后端：Express 4 + TypeScript，单一 HTTP 进程。
 - 数据库：PostgreSQL 17，通过 `pg` 连接池访问。
 - 部署：Docker Compose 启动 PostgreSQL、backend、frontend 三个服务；frontend
-  使用 Nginx 提供静态资源并反代 `/api`。
+  使用 Nginx 提供静态资源并反代 `/api`。前后端可独立更新；业务模块仍在同一个前端应用和后端进程内。
 
 ## 前端模块与依赖方向
 
@@ -179,6 +179,7 @@ docker compose -f docker-compose.staging.yml config --quiet
 
 部署必须使用服务器现有环境文件和 Git checkout。后端、数据库或实时数据流变更在重启前先执行
 `scripts/backup-postgres.sh`；纯前端变更仍需运行环境预检、构建、容器健康和公网资源验证。
+正式发布入口按线上各端版本选择 `auto/frontend/backend/all`，保留未更新端的真实 SHA、镜像和容器身份；后端更新自动备份，PostgreSQL 不随应用更新重建。详见 [前后端选择性发布](component-releases.md)。
 
 ## 文档层级
 

@@ -205,13 +205,15 @@ cp .env.example .env
 
 编辑 `.env`，填入该服务器自己的真实部署值和强随机 `AUTH_SECRET`。`.env` 必须留在服务器本地，不能提交、不能复制到仓库文档或审计日志中。
 
+全新服务器在确认该项目没有容器和 PostgreSQL 数据卷后，使用 `bash scripts/staging-release-up.sh <完整40位SHA> --bootstrap --scope all` 首次初始化，可先加 `--plan-only` 预演。已有资源时该入口会拒绝初始化；后续更新使用下方普通发布入口。
+
 隔离本地环境（`COMPOSE_PROJECT_NAME=cogentia-local`）启动：
 
 ```bash
 bash scripts/staging-up.sh
 ```
 
-服务器预发环境（`COMPOSE_PROJECT_NAME=cogentia-staging`）只接受完整 40 位 commit SHA，并从该 commit 的不可变归档构建；直接运行 `staging-up.sh` 会失败关闭：
+已有服务器预发环境（`COMPOSE_PROJECT_NAME=cogentia-staging`）的应用更新只接受完整 40 位 commit SHA，并从该 commit 的不可变归档构建；直接运行 `staging-up.sh` 会失败关闭：
 
 ```bash
 git rev-parse HEAD
@@ -263,6 +265,8 @@ COGENTIA_DEPLOY_ENV=/path/to/deploy.env scripts/compose.sh --env-file /path/to/d
 切换后的权限冒烟请使用 `backend/scripts/select-cutover-smoke-user.mjs` 选取具备 `product.view` 的启用账号；该脚本已按实际 schema 将 `roles.permissions_json` 作为 TEXT 解析，不要在现场冒烟中对该列直接使用 JSONB 算子。
 
 ## 更新部署
+
+支持 `--scope auto|frontend|backend|all`，默认按线上各端版本自动选择；`--plan-only` 只读展示计划。首次启用联合发布，后端更新自动完成数据库备份，未更新端保持原版本与容器。发布后必须用本次 `release.json` 独立核验，详见 [前后端选择性发布](docs/component-releases.md)。
 
 ```bash
 git pull --ff-only

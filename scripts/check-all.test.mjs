@@ -22,7 +22,7 @@ function fixture(t) {
     writeFileSync(join(root, side, 'src/app.js'), 'original');
   }
   for (const name of ['check-all.mjs', 'verification-cache.mjs']) copyFileSync(join(scriptsRoot, name), join(root, 'scripts', name));
-  for (const script of ['verify-architecture', 'verify-ui-contract', 'require-release-sha', 'npm-audit', 'verification-cache', 'check-all', 'release-verify']) {
+  for (const script of ['verify-architecture', 'verify-ui-contract', 'require-release-sha', 'npm-audit', 'verification-cache', 'check-all', 'release-plan', 'release-deploy', 'release-verify']) {
     writeFileSync(join(root, 'scripts', `${script}.test.mjs`), '// fixture gate\n');
     if (!['verification-cache', 'check-all', 'npm-audit'].includes(script)) writeFileSync(join(root, 'scripts', `${script}.mjs`), '// fixture contract\n');
   }

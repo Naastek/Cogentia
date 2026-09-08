@@ -81,7 +81,7 @@ fi
 case "${docker_cmd[0]}" in
   sudo|*/sudo)
     if [ -n "${COGENTIA_RELEASE_SHA:-}" ]; then
-      docker_cmd=("${docker_cmd[0]}" --preserve-env=COGENTIA_RELEASE_SHA "${docker_cmd[@]:1}")
+      docker_cmd=("${docker_cmd[0]}" --preserve-env=COGENTIA_RELEASE_SHA,COGENTIA_BACKEND_SHA,COGENTIA_FRONTEND_SHA "${docker_cmd[@]:1}")
     fi
     ;;
 esac
@@ -92,6 +92,7 @@ exec env \
   -u PGHOST -u PGPORT -u PGUSER -u PGPASSWORD -u PGDATABASE -u DATABASE_URL \
   -u AUTH_SECRET -u AUTH_TOKEN_TTL_SECONDS \
   -u NODE_ENV -u PORT -u CORS_ORIGIN \
+  -u AI_API_KEY -u AI_API_BASE_URL -u AI_MODEL -u AI_TIMEOUT_MS \
   -u STAGING_HTTP_BIND -u STAGING_HTTP_PORT \
   -u ENABLE_FUTURE_WRITE_APIS -u ENABLE_INTEGRATION_WRITES -u INTEGRATION_CREDENTIALS_KEY \
   -u VITE_API_MODE -u VITE_API_BASE_URL -u VITE_APP_BASE_PATH -u VITE_ASSET_BASE \

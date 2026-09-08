@@ -91,7 +91,10 @@ describe('runtime data source policy', () => {
     for (const header of ['X-Content-Type-Options', 'X-Frame-Options', 'Referrer-Policy', 'Content-Security-Policy']) {
       expect(nginxConfig).toContain(header);
     }
-    expect(nginxConfig).toMatch(/location\s+=\s+\/live\s*\{[^}]*proxy_pass\s+http:\/\/backend:8787\/live;/s);
+    expect(nginxConfig).toMatch(/resolver\s+127\.0\.0\.11\s+valid=5s\s+ipv6=off;/);
+    expect(nginxConfig).toContain('set $backend_origin http://backend:8787;');
+    expect(nginxConfig).toMatch(/location\s+=\s+\/live\s*\{[^}]*proxy_pass\s+\$backend_origin\$request_uri;/s);
+    expect(nginxConfig).not.toMatch(/proxy_pass\s+http:\/\/backend:/);
     expect(dockerfile).toContain('FROM node:24-slim AS build');
     expect(dockerfile).not.toContain('node:25');
   });

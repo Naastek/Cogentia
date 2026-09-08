@@ -171,7 +171,7 @@ export async function verify({ root, force = false, freshInstall = false, verify
             await stage(`${script}-tests`, process.execPath, ['--test', `scripts/${script}.test.mjs`]);
             await stage(script, process.execPath, [`scripts/${script}.mjs`]);
           }
-          for (const script of ['require-release-sha', 'npm-audit', 'verification-cache', 'check-all', 'release-verify']) {
+          for (const script of ['require-release-sha', 'npm-audit', 'verification-cache', 'check-all', 'release-plan', 'release-deploy', 'release-verify']) {
             await stage(`${script}-tests`, process.execPath, ['--test', `scripts/${script}.test.mjs`]);
           }
         }
