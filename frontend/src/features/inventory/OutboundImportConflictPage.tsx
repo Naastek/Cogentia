@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppShell, Button, ConfirmDialog, DataTable, ErrorState, FeedbackNotice, Input, KpiCard, LoadingState, Modal, NoPermissionState, OperationNotification, PageHeader, SectionHeader, SegmentedControl, Select, StatusBadge } from '@ds';
 import type { Column } from '@ds';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
@@ -11,8 +11,9 @@ import {
   previewSalesUnitWarehouseCodes,
   type SalesUnitWarehouseCodePreviewRow
 } from '../../api/services/products';
-import { createPlatformShop, createWarehouseShopMapping, listPlatformShops, type PlatformShopRecord } from '../../api/services/platformShops';
+import { createPlatformShop, createWarehouseShopMapping, listWarehouseShopFieldValues } from '../../api/services/platformShops';
 import { getRuntimePermissions, hasAnyPermission, usePermission } from '../../lib/permission';
+import { ShopWarehouseMappingModal, type ShopMappingContext } from '../../business-components/ShopWarehouseMappingModal';
 import './OutboundPages.css';
 
 type ConflictKind = 'sku' | 'shop' | 'field';
@@ -39,7 +40,6 @@ type SkuResolution =
 type ResolutionDialog =
   | { kind: 'sku-existing'; row: ConflictRow; previewRow: SalesUnitWarehouseCodePreviewRow }
   | { kind: 'sku-create'; row: ConflictRow; previewRow: SalesUnitWarehouseCodePreviewRow }
-  | { kind: 'shop-existing'; row: ConflictRow; shop: PlatformShopRecord }
   | { kind: 'shop-create'; row: ConflictRow };
 
 type ShopCreateForm = {
@@ -156,13 +156,15 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
   const canView = canManage || hasAnyPermission(['outbound.view', 'inventory.view', 'salesData.view']);
   const canResolveSku = usePermission('salesUnit.edit');
   const canCreateShop = usePermission('platformShop.manage');
+  const canMapShops = hasAnyPermission(['platformShop.manage', 'inventory.manage']);
+  const [mappingNeedsRecheck, setMappingNeedsRecheck] = useState(false);
+  const [shopMappingContext, setShopMappingContext] = useState<ShopMappingContext | undefined>();
+  const autoOpened = useRef(false);
   const permissions = getRuntimePermissions();
   const [batch, setBatch] = useState<OutboundImportPreview | null>(null);
   const [filter, setFilter] = useState<ConflictFilter>('all');
   const [loading, setLoading] = useState(Boolean(batchId && canView));
   const [loadError, setLoadError] = useState<{ title: string; message: string } | null>(null);
-  const [shops, setShops] = useState<PlatformShopRecord[]>([]);
-  const [shopSelections, setShopSelections] = useState<Record<string, string>>({});
   const [skuResolutions, setSkuResolutions] = useState<Record<string, SkuResolution>>({});
   const [resolvedRows, setResolvedRows] = useState<Set<string>>(() => new Set());
   const [busyRowId, setBusyRowId] = useState<string | null>(null);
@@ -182,15 +184,9 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
   );
   const visibleRows = useMemo(() => (filter === 'all' ? rows : rows.filter((row) => row.kind === filter)), [filter, rows]);
   const confirmed = batch?.status === 'confirmed';
-  const writable = canManage && batch?.status === 'previewed' && batch.recheckable === true;
-  const activeShopOptions = useMemo(
-    () =>
-      shops
-        .filter((shop) => shop.status !== '已归档' && shop.status !== 'archived')
-        .map((shop) => ({ label: `${shop.platform} / ${shop.shop} / ${shop.shopCode}`, value: shop.id })),
-    [shops]
-  );
-
+  const previewEditable = batch?.status === 'previewed' && batch.recheckable === true;
+  const writable = canManage && previewEditable;
+  const mappingWritable = canMapShops && previewEditable;
   useEffect(() => {
     if (!canView || !batchId) {
       setLoading(false);
@@ -224,37 +220,21 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
   }, [batchId, canView]);
 
   useEffect(() => {
-    if (!canManage || confirmed || !batch?.unmatchedShops.length) {
-      return undefined;
-    }
-    let mounted = true;
-    void listPlatformShops()
-      .then((response) => {
-        if (!mounted) {
-          return;
-        }
-        const activeShops = response.data.filter((shop) => shop.status !== '已归档' && shop.status !== 'archived');
-        setShops(activeShops);
-        const firstShopId = activeShops[0]?.id ?? '';
-        setShopSelections((current) => {
-          const next = { ...current };
-          for (const rawShopName of batch.unmatchedShops) {
-            next[rawShopName] ||= firstShopId;
-          }
-          return next;
-        });
-      })
-      .catch((error) => {
-        if (mounted) {
-          const message = errorMessage(error, '店铺列表加载失败，请稍后重试。');
-          setActionError(message);
-          notifyApiError(error, message, { dedupeKey: `outbound-conflict-shops-${batch?.batchId ?? batchId}` });
-        }
-      });
-    return () => {
-      mounted = false;
-    };
-  }, [batch, batchId, canManage, confirmed]);
+    if (!batch || !mappingWritable || autoOpened.current || !batch.unmatchedShops.length) return;
+    let active = true;
+    void listWarehouseShopFieldValues(batch.warehouse.id).then((response) => {
+      if (!active || autoOpened.current) return;
+      const sourceValues = batch.unmatchedShops.filter((source) => response.data.some((row) =>
+        !row.shopId && (row.sourceShopValue === source || row.sourceVariants.includes(source))));
+      if (sourceValues.length) {
+        autoOpened.current = true;
+        setShopMappingContext({ warehouseId: batch.warehouse.id, sourceValues });
+      }
+    }).catch((error) => {
+      if (active) notifyApiError(error, '店铺匹配信息加载失败，请使用冲突项的匹配入口重试。', { dedupeKey: `outbound-shop-mapping-${batch.batchId}` });
+    });
+    return () => { active = false; };
+  }, [batch, mappingWritable]);
 
   async function prepareSkuResolution(row: ConflictRow) {
     if (!batch || !row.skuCode || !row.productName) {
@@ -346,12 +326,6 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
           throw new Error(signedRow?.errors[0] ?? signedRow?.warnings?.[0] ?? '货品状态已变化，请重新检查。');
         }
         await confirmSalesUnitWarehouseCodes([signedRow]);
-      } else if (dialog.kind === 'shop-existing') {
-        await createWarehouseShopMapping({
-          warehouseId: batch!.warehouse.id,
-          shopId: dialog.shop.id,
-          matchingCode: dialog.row.rawShopName ?? ''
-        });
       } else {
         const shopCode = shopCreateForm.shopCode.trim().toUpperCase();
         const shop = shopCreateForm.shop.trim();
@@ -422,7 +396,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
   }
 
   async function runRecheck() {
-    if (!batch || !writable) {
+    if (!batch || !writable || rechecking) {
       return;
     }
     setRechecking(true);
@@ -467,7 +441,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
       title: '处理',
       width: 700,
       render: (row) => {
-        if (!writable) {
+        if (!writable && !(row.kind === 'shop' && mappingWritable)) {
           return <span className="ds-value ds-value--muted">只读</span>;
         }
         if (resolvedRows.has(row.id)) {
@@ -486,24 +460,18 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
           );
         }
         if (row.kind === 'shop') {
-          const selectedShopId = shopSelections[row.rawShopName ?? ''] ?? '';
-          const selectedShop = shops.find((shop) => shop.id === selectedShopId);
+          if (!canMapShops) return <span>缺少店铺匹配维护权限</span>;
           return (
             <div className="outbound-conflict-page__shop-actions">
-              <Select
-                ariaLabel={`选择 ${row.rawShopName} 的规范店铺`}
-                disabled={activeShopOptions.length === 0 || busyRowId === row.id}
-                onValueChange={(shopId) => setShopSelections((current) => ({ ...current, [row.rawShopName ?? '']: shopId }))}
-                options={activeShopOptions}
-                placeholder="选择规范店铺"
-                value={selectedShopId}
-              />
               <Button
-                aria-label={`匹配到现有店铺 ${row.rawShopName}`}
-                disabled={!selectedShop}
-                onClick={() => selectedShop && setDialog({ kind: 'shop-existing', row, shop: selectedShop })}
+                aria-label={`仓库店铺匹配 ${row.rawShopName}`}
+                disabled={rechecking || Boolean(busyRowId)}
+                onClick={() => {
+                  autoOpened.current = true;
+                  setShopMappingContext({ warehouseId: batch!.warehouse.id, sourceValues: [row.rawShopName ?? ''] });
+                }}
               >
-                匹配现有店铺
+                仓库店铺匹配
               </Button>
               {canCreateShop ? (
                 <Button
@@ -534,7 +502,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
             ? '历史只读'
             : batch.status === 'voided'
               ? '已作废'
-              : writable
+              : writable || mappingWritable
                 ? '待确认'
                 : batch.sourceFileRequired
                   ? '需重新上传'
@@ -581,7 +549,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
         {pageHeader}
         {confirmed ? <div className="outbound-page__fail-closed">批次已确认，仅供查看</div> : null}
         {!confirmed && batch.status === 'voided' ? <div className="outbound-page__fail-closed">批次已作废，仅供查看</div> : null}
-        {!confirmed && batch.status !== 'voided' && !writable ? (
+        {!confirmed && batch.status !== 'voided' && !writable && !mappingWritable ? (
           <div className="outbound-page__fail-closed">
             {batch.sourceFileRequired ? '历史批次缺少原始文件，请返回导入页重新上传。' : `${outboundBatchStatusLabel(batch.status)}，仅供查看。`}
           </div>
@@ -592,6 +560,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
           </FeedbackNotice>
         ) : null}
         <OperationNotification message={dialog?.kind !== 'shop-create' ? actionError : null} title="需要处理" tone="warning" />
+        {mappingNeedsRecheck ? <FeedbackNotice tone="info">店铺匹配已保存。当前账号没有导入权限，请由有导入权限的账号重新检查这次导入。</FeedbackNotice> : null}
         <div className="outbound-page__kpis">
           <KpiCard format="quantity" title="待处理冲突" unit="项" value={rows.length} />
           <KpiCard format="quantity" title="货品编号" unit="项" value={rows.filter((row) => row.kind === 'sku').length} />
@@ -630,16 +599,26 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
             ) : null}
           </div>
         </div>
+        <ShopWarehouseMappingModal
+          open={Boolean(shopMappingContext) && mappingWritable}
+          context={shopMappingContext}
+          recheckAfterSave={writable}
+          canManage={mappingWritable}
+          onClose={() => setShopMappingContext(undefined)}
+          onSaved={async () => {
+            setShopMappingContext(undefined);
+            if (writable) await runRecheck();
+            else setMappingNeedsRecheck(true);
+          }}
+        />
         <ConfirmDialog
-          confirmText={dialog?.kind === 'sku-existing' ? '确认绑定' : dialog?.kind === 'sku-create' ? '确认新建' : dialog?.kind === 'shop-existing' ? '确认匹配' : '确认创建'}
+          confirmText={dialog?.kind === 'sku-existing' ? '确认绑定' : dialog?.kind === 'sku-create' ? '确认新建' : '确认创建'}
           description={
             dialog?.kind === 'sku-existing'
               ? `将 ${dialog.row.skuCode} 绑定到${dialog.previewRow.next?.formalSalesUnit === true ? '正式' : '待完善'}货品“${dialog.row.productName}”（历史记录 ${dialog.previewRow.next?.salesUnitId}）。`
               : dialog?.kind === 'sku-create'
                 ? `将沿用导入编号 ${dialog.row.skuCode}，以“${dialog.row.productName}”建立待校正货品。创建后会进入货品中心等待电商经理补全组成；缺少产品时再提交产品中心处理。`
-                : dialog?.kind === 'shop-existing'
-                  ? `将 ${batch.warehouse.name} 库存数据中的店铺字段值“${dialog.row.rawShopName}”匹配到系统店铺“${dialog.shop.shop}”。`
-                  : dialog?.kind === 'shop-create'
+                : dialog?.kind === 'shop-create'
                     ? `将以“${dialog.row.rawShopName}”创建经销商店铺。`
                     : undefined
           }
@@ -647,7 +626,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
           onCancel={() => setDialog(null)}
           onConfirm={() => void confirmResolution()}
           open={Boolean(dialog && dialog.kind !== 'shop-create')}
-          title={dialog?.kind === 'sku-existing' ? '确认绑定现有货品' : dialog?.kind === 'sku-create' ? '确认建立待校正货品' : dialog?.kind === 'shop-existing' ? '确认匹配现有店铺' : '确认新建店铺'}
+          title={dialog?.kind === 'sku-existing' ? '确认绑定现有货品' : dialog?.kind === 'sku-create' ? '确认建立待校正货品' : '确认新建店铺'}
         />
         <Modal
           description="新建系统店铺并绑定来源店铺；店铺类型将决定销售入账与价格维护方式。"

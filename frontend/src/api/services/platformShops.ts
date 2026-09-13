@@ -166,3 +166,7 @@ export function updateWarehouseSalesRule(
 ): Promise<ApiResponse<WarehouseSalesRuleRecord>> {
   return apiPatch('/warehouse-sales-rules', { ruleId, ...input });
 }
+
+export function listShopMappingWarehouses(): Promise<ApiResponse<Array<{ id: string; name: string; status: string }>>> {
+  return apiGet('/warehouse-shop-mappings/warehouses');
+}

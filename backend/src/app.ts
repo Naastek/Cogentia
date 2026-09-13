@@ -3306,6 +3306,11 @@ export async function createApp(options: CreateAppOptions = {}) {
         }
         sendData(response, alias);
     });
+    app.get('/api/warehouse-shop-mappings/warehouses', requireAnyPermission(['sales.view', 'salesData.view', 'outbound.view', 'inventory.view', 'platformShop.manage', 'inventory.manage']), async (_request, response) => {
+        const warehouses = await repositories.inventory.listWarehouses({ includeArchived: false });
+        const rows = warehouses.map(({ id, name, status }) => ({ id, name, status }));
+        sendData(response, rows, { total: rows.length });
+    });
     app.get('/api/warehouse-shop-mappings', requireAnyPermission(['sales.view', 'salesData.view', 'outbound.view', 'inventory.view', 'platformShop.manage', 'inventory.manage']), async (request, response) => {
         const warehouseId = text(request.query.warehouseId);
         const rows = await repositories.platformShops.listWarehouseShopMappings(warehouseId || undefined);
@@ -4758,7 +4763,14 @@ export async function createApp(options: CreateAppOptions = {}) {
             }
             const visibleBatch = hasApiPermission(response, 'outbound.import') || hasApiPermission(response, 'salesData.import') || hasApiPermission(response, 'inventory.manage')
                 ? batch
-                : readOnlyOutboundImportBatch(batch);
+                : {
+                    ...readOnlyOutboundImportBatch(batch),
+                    ...(hasApiPermission(response, 'platformShop.manage') ? {
+                        unmatchedShops: batch.unmatchedShops,
+                        // Batch eligibility only; recheck and confirmation still require import permission.
+                        recheckable: batch.recheckable
+                    } : {})
+                };
             sendData(response, sanitizeOutboundImportBatch(visibleBatch, hasApiPermission(response, 'quote.field.view')));
         }
         catch (error) {

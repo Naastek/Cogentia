@@ -26,6 +26,7 @@ type FetchOptions = {
   warehouseCodePreview?: Record<string, unknown>;
   warehouseCodePreviews?: Array<Record<string, unknown>>;
   shops?: Array<Record<string, unknown>>;
+  fieldValues?: Array<Record<string, unknown>>;
   shopMappingFailure?: { status: number; message: string };
   shopCreateFailure?: { status: number; message: string };
   recheckBatch?: Record<string, unknown>;
@@ -65,6 +66,10 @@ function conflictBatch(overrides: Record<string, unknown> = {}) {
     sourceFileRequired: false,
     ...overrides
   };
+}
+
+function newShopField() {
+  return { sourceShopValue: '润佳旗舰店', normalizedSourceShopValue: '润佳旗舰店', sourceVariants: ['润佳旗舰店'], occurrenceCount: 8, firstSeenAt: null, lastSeenAt: null, mappingId: null, shopId: null, shopCode: null, platform: null, shop: null };
 }
 
 function installFetch(options: FetchOptions = {}) {
@@ -110,6 +115,18 @@ function installFetch(options: FetchOptions = {}) {
           }
         ]
       });
+    }
+    if (url.endsWith('/warehouse-shop-mappings/warehouses') && method === 'GET') {
+      return jsonResponse({ data: [{ id: 'WH-AH-CZ', name: '安徽滁州润佳仓', status: '启用' }, { id: 'WH-HN-CZ', name: '湖南郴州景发仓', status: '启用' }] });
+    }
+    if (url.endsWith('/shop-field-values') && method === 'GET') {
+      return jsonResponse({ data: url.includes('WH-AH-CZ') ? options.fieldValues ?? [] : [] });
+    }
+    if (url.endsWith('/shop-field-mappings') && method === 'PUT') {
+      if (options.shopMappingFailure) return jsonResponse({ error: { code: 'WAREHOUSE_SHOP_MAPPING_FAILED', message: options.shopMappingFailure.message } }, options.shopMappingFailure.status);
+      const data = (options.fieldValues ?? []).map((row) => ({ ...row, shopId: body.assignments.find((item: Record<string, string>) => item.sourceShopValue === row.sourceShopValue)?.shopId ?? row.shopId }));
+      options.fieldValues = data;
+      return jsonResponse({ data });
     }
     if (url.endsWith('/warehouse-shop-mappings') && method === 'POST') {
       return options.shopMappingFailure
@@ -192,7 +209,7 @@ describe('OutboundImportConflictPage', () => {
     expect(await screen.findByText('批次已确认，仅供查看')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '重新检查' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /绑定现有货品/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /匹配到现有店铺/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /仓库店铺匹配/ })).not.toBeInTheDocument();
   });
 
   it('renders a redacted sales-owned conflict task for salesData.view users without write controls', async () => {
@@ -238,7 +255,7 @@ describe('OutboundImportConflictPage', () => {
     expect(await screen.findByText('批次已作废，仅供查看')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '重新检查' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /建立或绑定货品/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /匹配到现有店铺/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /仓库店铺匹配/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /新建店铺/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /替换文件/ })).not.toBeInTheDocument();
   });
@@ -252,7 +269,7 @@ describe('OutboundImportConflictPage', () => {
     expect(await screen.findByText('3 项待处理')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '建立或绑定货品 HSJMD' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /新建店铺/ })).not.toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: '匹配到现有店铺 润佳旗舰店' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '仓库店铺匹配 润佳旗舰店' })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText('正在加载导入...')).not.toBeInTheDocument());
   });
 
@@ -395,40 +412,91 @@ describe('OutboundImportConflictPage', () => {
     expect(await screen.findByText('待重新检查')).toBeInTheDocument();
   });
 
-  it('matches an unmatched shop to the selected canonical shop after confirmation', async () => {
-    const calls = installFetch({ batch: conflictBatch({ unmatchedSkuCodes: [], unmatchedSkuMappings: [], validationErrors: [] }) });
-
+  it('opens the shared mapping dialog for new source shops and rechecks after saving', async () => {
+    const navigate = vi.fn();
+    window.addEventListener('rbos:navigate', navigate);
+    const calls = installFetch({
+      fieldValues: [newShopField()],
+      batch: conflictBatch({ unmatchedSkuCodes: [], unmatchedSkuMappings: [], validationErrors: [] }),
+      recheckBatch: conflictBatch({ unmatchedShops: [], unmatchedSkuCodes: [], unmatchedSkuMappings: [], validationErrors: [], confirmable: true })
+    });
     render(<OutboundImportConflictPage />);
-
-    const shopSelect = await screen.findByRole('combobox', { name: '选择 润佳旗舰店 的规范店铺' });
-    await waitFor(() => expect(shopSelect).not.toBeDisabled());
-    fireEvent.click(shopSelect);
-    fireEvent.click(await screen.findByRole('option', { name: '抖音店铺 / 馥植广荟官方旗舰店 / SHOP-FZGH' }));
-    fireEvent.click(screen.getByRole('button', { name: '匹配到现有店铺 润佳旗舰店' }));
-    expect(calls.some((call) => call.url.endsWith('/warehouse-shop-mappings') && call.method === 'POST')).toBe(false);
-    fireEvent.click(await screen.findByRole('button', { name: '确认匹配' }));
-
-    await waitFor(() =>
-      expect(calls).toContainEqual({
-        method: 'POST',
-        url: 'http://127.0.0.1:8787/api/warehouse-shop-mappings',
-        body: { warehouseId: 'WH-AH-CZ', shopId: 'SHOP-FZGH', matchingCode: '润佳旗舰店' }
-      })
-    );
-    expect(await screen.findByText('待重新检查')).toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog', { name: '仓库店铺匹配' });
+    expect(await within(dialog).findByText(/本次待匹配：润佳旗舰店/)).toBeInTheDocument();
+    const select = await within(dialog).findByRole('combobox', { name: '馥植广荟官方旗舰店 · 安徽滁州润佳仓编码' });
+    fireEvent.click(select);
+    fireEvent.click(await screen.findByRole('option', { name: '润佳旗舰店（未匹配）' }));
+    expect(calls.some((call) => call.method === 'PUT')).toBe(false);
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存匹配（1）' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(calls).toContainEqual({ method: 'PUT', url: 'http://127.0.0.1:8787/api/inventory/warehouses/WH-AH-CZ/shop-field-mappings', body: { assignments: [{ sourceShopValue: '润佳旗舰店', shopId: 'SHOP-FZGH' }] } });
+    expect(calls.some((call) => call.url.endsWith('/OBI-123/recheck') && call.method === 'POST')).toBe(true);
+    expect(navigate.mock.calls[0][0].detail.href).toContain('batchId=OBI-123');
+    window.removeEventListener('rbos:navigate', navigate);
   });
 
-  it('cancels shop matching without creating a warehouse source mapping', async () => {
-    const calls = installFetch({ batch: conflictBatch({ unmatchedSkuCodes: [], unmatchedSkuMappings: [], validationErrors: [] }) });
+  it('does not reopen automatically after dismissal but provides a manual entry', async () => {
+    const calls = installFetch({ fieldValues: [newShopField()] });
     render(<OutboundImportConflictPage />);
+    const dialog = await screen.findByRole('dialog', { name: '仓库店铺匹配' });
+    fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '仓库店铺匹配' })).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: '店铺' }));
+    expect(screen.queryByRole('dialog', { name: '仓库店铺匹配' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '仓库店铺匹配 润佳旗舰店' }));
+    expect(await screen.findByRole('dialog', { name: '仓库店铺匹配' })).toBeInTheDocument();
+    expect(calls.some((call) => call.method === 'PUT' || call.url.endsWith('/recheck'))).toBe(false);
+  });
 
-    await screen.findByRole('combobox', { name: '选择 润佳旗舰店 的规范店铺' });
-    const matchButton = await screen.findByRole('button', { name: '匹配到现有店铺 润佳旗舰店' });
-    await waitFor(() => expect(matchButton).not.toBeDisabled());
-    fireEvent.click(matchButton);
-    fireEvent.click(await screen.findByRole('button', { name: '取消' }));
+  it('does not automatically open for an already mapped source', async () => {
+    const calls = installFetch({ fieldValues: [{ ...newShopField(), shopId: 'SHOP-FZGH', mappingId: 'EXISTING' }] });
+    render(<OutboundImportConflictPage />);
+    await screen.findByRole('button', { name: '仓库店铺匹配 润佳旗舰店' });
+    await waitFor(() => expect(calls.some((call) => call.url.endsWith('/shop-field-values'))).toBe(true));
+    expect(screen.queryByRole('dialog', { name: '仓库店铺匹配' })).not.toBeInTheDocument();
+  });
 
-    expect(calls.some((call) => call.url.endsWith('/warehouse-shop-mappings') && call.method === 'POST')).toBe(false);
+  it('does not offer editing for an importer without mapping permission', async () => {
+    setRuntimePermissions(['salesData.view', 'salesData.import']);
+    const calls = installFetch({ fieldValues: [newShopField()] });
+    render(<OutboundImportConflictPage />);
+    expect(await screen.findByText('缺少店铺匹配维护权限')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: '仓库店铺匹配' })).not.toBeInTheDocument();
+    expect(calls.some((call) => call.url.endsWith('/shop-field-values'))).toBe(false);
+  });
+
+  it('allows a shop manager without import permission to map but never rechecks on their behalf', async () => {
+    setRuntimePermissions(['outbound.view', 'platformShop.manage']);
+    const calls = installFetch({ fieldValues: [newShopField()] });
+    render(<OutboundImportConflictPage />);
+    const dialog = await screen.findByRole('dialog', { name: '仓库店铺匹配' });
+    fireEvent.click(await within(dialog).findByRole('combobox', { name: '馥植广荟官方旗舰店 · 安徽滁州润佳仓编码' }));
+    fireEvent.click(await screen.findByRole('option', { name: '润佳旗舰店（未匹配）' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存匹配（1）' }));
+    expect(await screen.findByText('店铺匹配已保存。当前账号没有导入权限，请由有导入权限的账号重新检查这次导入。')).toBeInTheDocument();
+    expect(calls.some((call) => call.method === 'PUT')).toBe(true);
+    expect(calls.some((call) => call.url.endsWith('/recheck'))).toBe(false);
+    expect(screen.queryByRole('button', { name: '重新检查' })).not.toBeInTheDocument();
+  });
+
+  it('does not open or write for confirmed history even when source values are unmatched', async () => {
+    const calls = installFetch({ fieldValues: [newShopField()], batch: conflictBatch({ status: 'confirmed', recheckable: false }) });
+    render(<OutboundImportConflictPage />);
+    expect(await screen.findByText('批次已确认，仅供查看')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: '仓库店铺匹配' })).not.toBeInTheDocument();
+    expect(calls.some((call) => call.url.endsWith('/shop-field-values'))).toBe(false);
+  });
+
+  it('keeps other conflicts visible after successful mapping and automatic recheck', async () => {
+    const calls = installFetch({ fieldValues: [newShopField()], recheckBatch: conflictBatch({ unmatchedShops: [] }) });
+    render(<OutboundImportConflictPage />);
+    const dialog = await screen.findByRole('dialog', { name: '仓库店铺匹配' });
+    fireEvent.click(await within(dialog).findByRole('combobox', { name: '馥植广荟官方旗舰店 · 安徽滁州润佳仓编码' }));
+    fireEvent.click(await screen.findByRole('option', { name: '润佳旗舰店（未匹配）' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存匹配（1）' }));
+    expect(await screen.findByText('2 项待处理')).toBeInTheDocument();
+    expect(screen.getByText('HSJMD')).toBeInTheDocument();
+    expect(calls.some((call) => call.url.endsWith('/recheck'))).toBe(true);
   });
 
   it('creates a distributor when permitted and reports API failures without resolving the row', async () => {
@@ -661,22 +729,15 @@ describe('OutboundImportConflictPage', () => {
     expect(getNotifications().some((notification) => notification.open && notification.tone === 'success' && notification.message === '主数据已更新，请重新检查当前批次。')).toBe(true);
   });
 
-  it('blocks a real unmatched sales-unit preview and preserves a failed source-shop mapping for retry', async () => {
-    const calls = installFetch({
-      shopMappingFailure: { status: 409, message: '来源店铺匹配已变化，请重试。' },
-      warehouseCodePreview: { counts: { total: 1, create: 1, update: 0, unchanged: 0, error: 0 }, rows: [{ previewSignature: 'sig-unmatched', rowId: 'x', rowNo: 1, action: 'create', productName: '花生酱抹刀', shippingCode: 'HSJMD', errors: [], warnings: ['未匹配到唯一货品'], unmatchedSalesUnit: true, next: { unmatchedSalesUnit: true } }] }
-    });
+  it('preserves failed source mappings without rechecking or dismissing the shared dialog', async () => {
+    const calls = installFetch({ fieldValues: [newShopField()], shopMappingFailure: { status: 409, message: '来源店铺匹配已变化，请重试。' } });
     render(<OutboundImportConflictPage />);
-    fireEvent.click(await screen.findByRole('button', { name: '建立或绑定货品 HSJMD' }));
-    expect(await screen.findByRole('button', { name: '前往货品中心 HSJMD' })).toBeInTheDocument();
-    const match = await screen.findByRole('button', { name: '匹配到现有店铺 润佳旗舰店' });
-    await waitFor(() => expect(match).not.toBeDisabled());
-    fireEvent.click(match);
-    fireEvent.click(await screen.findByRole('button', { name: '确认匹配' }));
-    await expectFloatingNotification('冲突处理失败，请稍后重试。');
-    expect(screen.queryByText('来源店铺匹配已变化，请重试。')).not.toBeInTheDocument();
-    expect(screen.queryByText('待重新检查')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '匹配到现有店铺 润佳旗舰店' })).toBeInTheDocument();
-    expect(calls.some((call) => call.url.endsWith('/sales-units/warehouse-codes/confirm'))).toBe(false);
+    const dialog = await screen.findByRole('dialog', { name: '仓库店铺匹配' });
+    fireEvent.click(await within(dialog).findByRole('combobox', { name: '馥植广荟官方旗舰店 · 安徽滁州润佳仓编码' }));
+    fireEvent.click(await screen.findByRole('option', { name: '润佳旗舰店（未匹配）' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存匹配（1）' }));
+    await waitFor(() => expect(calls.some((call) => call.method === 'PUT')).toBe(true));
+    expect(calls.some((call) => call.url.endsWith('/recheck'))).toBe(false);
+    expect(screen.getByRole('dialog', { name: '仓库店铺匹配' })).toBeInTheDocument();
   });
 });

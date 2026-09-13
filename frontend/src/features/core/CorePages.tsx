@@ -163,6 +163,7 @@ import './CorePages.css';
 import { WarehouseImportSettingsModal } from './WarehouseImportSettingsModal';
 import { WarehouseInventorySettingsModal } from './WarehouseInventorySettingsModal';
 import { WarehouseShopMappingModal } from './WarehouseShopMappingModal';
+import { ShopWarehouseMappingModal } from '../../business-components/ShopWarehouseMappingModal';
 import { FactoryInventoryPanel } from './FactoryInventoryPanel';
 import { WarehouseInventoryImportModal } from './WarehouseInventoryImportModal';
 
@@ -5258,6 +5259,9 @@ function ShopEditorContent({
 }
 
 export function PlatformBrandPage({ route, futureWriteApis = false }: { route: RouteDefinition; futureWriteApis?: boolean }) {
+  const [warehouseMappingOpen, setWarehouseMappingOpen] = useState(false);
+  const canViewWarehouseMappings = hasAnyPermission(['sales.view', 'salesData.view', 'outbound.view', 'inventory.view', 'platformShop.manage', 'inventory.manage']);
+  const canManageWarehouseMappings = hasAnyPermission(['platformShop.manage', 'inventory.manage']);
   const [message, setMessage] = useState<string | null>(null);
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [trafficSort, setTrafficSort] = useState<SortState>({ field: 'month', direction: 'desc' });
@@ -5573,7 +5577,7 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
   }
 
   return (
-    <PageFrame description="仓库来源字段匹配在库存中心的仓库管理中设置。" route={route}>
+    <PageFrame description="在店铺列表中通过“仓库店铺匹配”，维护各仓库来源编码与系统店铺的对应关系。" route={route}>
       <OperationNotification message={message} tone={feedbackToneForText(message ?? '')} />
       {canManageShopProfiles ? <ShopOwnerOptionsNotice state={shopOwnerOptionsState} /> : null}
       <Section title="店铺管理总览">
@@ -5592,6 +5596,8 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
       </Section>
       <Section
         action={
+          <div className="core-page__catalog-actions">
+          {canViewWarehouseMappings ? <Button onClick={() => setWarehouseMappingOpen(true)} variant="secondary">仓库店铺匹配</Button> : null}
           <Button
             disabled={!canManageShopProfiles || !shopOwnerOptionsReady}
             disabledReason={!canManageShopProfiles ? writePermissionDisabledReason : undefined}
@@ -5600,6 +5606,7 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
           >
             新增店铺
           </Button>
+          </div>
         }
         title="店铺列表"
       >
@@ -5680,6 +5687,7 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
           />
         )}
       </Section>
+      <ShopWarehouseMappingModal open={warehouseMappingOpen} onClose={() => setWarehouseMappingOpen(false)} canManage={canManageWarehouseMappings} />
       {shopActionMenu && shopActionMenuRow ? (
           <DropdownMenu
             anchorRef={shopActionMenuTriggerRef}

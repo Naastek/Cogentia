@@ -2223,6 +2223,24 @@ describe('warehouse outbound import stage 1 backend', () => {
             .set('Authorization', `Bearer ${supplyChain}`)
             .expect(200);
     });
+    it('exposes only shop conflicts to mapping managers without granting import writes', async () => {
+        const app = await appForTest();
+        await app.locals.stagingDatabase.database.prepare("UPDATE roles SET permissions_json = '[\"salesData.view\",\"platformShop.manage\"]' WHERE id = 'supervisor'").run();
+        const admin = await adminToken(app);
+        const manager = await activatedTokenFor(app, 'liangpan', 'MappingOnly123!');
+        const baseRow = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0];
+        const preview = await request(app).post('/api/outbound-import/preview')
+            .set('Authorization', `Bearer ${admin}`)
+            .send({ source_filename: 'mapping-only.xlsx', warehouseId: 'WH-RUNJIA', templateType: 'runjia_chuzhou', settlementMonth: '2026-06', sourceType: 'manual_order', rows: [{ ...baseRow, shopName: 'NEW-MAPPING-ONLY-SHOP', skuCode: 'NEW-PRIVATE-SKU' }] })
+            .expect(201);
+        const batchId = preview.body.data.batchId as string;
+        const batch = await request(app).get(`/api/outbound-import/batches/${batchId}`)
+            .set('Authorization', `Bearer ${manager}`).expect(200);
+        expect(batch.body.data).toMatchObject({ unmatchedShops: ['NEW-MAPPING-ONLY-SHOP'], recheckable: true, confirmable: false, unmatchedSkuCodes: [], validationErrors: [] });
+        expect(JSON.stringify(batch.body.data)).not.toMatch(/sourceRows|NEW-PRIVATE-SKU/);
+        await request(app).post(`/api/outbound-import/batches/${batchId}/recheck`).set('Authorization', `Bearer ${manager}`).send({}).expect(403);
+        await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${manager}`).send({ batchId }).expect(403);
+    });
     it('previews uploaded xlsx workbooks with explicit page-selected import context', async () => {
         const app = await appForTest();
         const token = await adminToken(app);

@@ -93,6 +93,16 @@ describe('management permissions can read implied resources', () => {
         const shops = await request(app).get('/api/platform-shops').set('Authorization', `Bearer ${shopManager}`).expect(200);
         expect(Array.isArray(shops.body.data)).toBe(true);
         await request(app).get('/api/platform-shop-aliases').set('Authorization', `Bearer ${shopManager}`).expect(200);
+        const mappingWarehouses = await request(app).get('/api/warehouse-shop-mappings/warehouses').set('Authorization', `Bearer ${shopManager}`).expect(200);
+        expect(mappingWarehouses.body.data.length).toBeGreaterThan(0);
+        for (const warehouse of mappingWarehouses.body.data) {
+            expect(Object.keys(warehouse).sort()).toEqual(['id', 'name', 'status']);
+            await request(app).get(`/api/inventory/warehouses/${warehouse.id}/shop-field-values`).set('Authorization', `Bearer ${shopManager}`).expect(200);
+        }
+        await request(app).get('/api/warehouse-shop-mappings/warehouses').expect(401);
+        await request(app).get('/api/warehouse-shop-mappings/warehouses').set('Authorization', `Bearer ${noAccess}`).expect(403);
+        await request(app).get('/api/inventory/warehouses').set('Authorization', `Bearer ${shopManager}`).expect(403);
+
         const owners = await request(app).get('/api/platform-shops/owner-options').set('Authorization', `Bearer ${shopManager}`).expect(200);
         expect(owners.body.data).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'U-ECM-01', name: '陈君权', role: '电商经理', status: '启用' })]));
         expect(JSON.stringify(owners.body.data)).not.toMatch(/loginAccount|password|permissions/);
