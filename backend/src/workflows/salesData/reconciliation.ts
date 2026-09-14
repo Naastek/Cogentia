@@ -955,10 +955,25 @@ async function lockSettlementMonthState(db: StagingDatabase, settlementMonth: st
 }
 export async function reconcileSalesOrder(db: StagingDatabase, key: SalesOrderKey, actor: SalesReconciliationActor, options: {
     reaggregatePostedSources?: boolean;
+    /** Only a ledger created by the current transaction may override month-close protection. */
+    shopMappingCorrectionId?: string;
 } = {}): Promise<SalesReconciliationOrder> {
     return db.transaction(async () => {
         const normalizedKey = { platform: text(key.platform), shopId: text(key.shopId), orderNo: text(key.orderNo) };
         const normalizedOrderNo = normalizedIdentity(normalizedKey.orderNo);
+        if (options.shopMappingCorrectionId) {
+            if (!db.database.isTransaction)
+                throw new SalesReconciliationError('SHOP_MAPPING_CORRECTION_TRANSACTION_REQUIRED', 409, '店铺历史归属纠正必须在同一事务中完成。');
+            const ledger = await db.database.prepare('SELECT data_json FROM warehouse_shop_corrections WHERE id = ?').get(options.shopMappingCorrectionId) as { data_json: unknown } | undefined;
+            const data = parseObject(ledger?.data_json);
+            const currentTransaction = await db.query<{ id: string }>('SELECT txid_current()::text AS id');
+            const ledgerKeys = Array.isArray(data.orders) ? data.orders.map(parseObject) : [];
+            if (!ledger || text(data.transactionId) !== currentTransaction.rows[0]?.id ||
+                !ledgerKeys.some((order) => text(order.platform) === normalizedKey.platform && text(order.shopId) === normalizedKey.shopId
+                    && normalizedIdentity(order.orderNo) === normalizedOrderNo)) {
+                throw new SalesReconciliationError('SHOP_MAPPING_CORRECTION_LEDGER_INVALID', 409, '店铺历史归属纠正记录与当前事务或订单不一致，请重新保存。');
+            }
+        }
         // Order-scoped advisory lock serializes fingerprint, version allocation, supersession, and reaggregation.
         await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`sales-reconciliation:${normalizedKey.platform}:${normalizedKey.shopId}:${normalizedOrderNo}`]);
         const shop = await shopSnapshot(db, normalizedKey.shopId);
@@ -1094,7 +1109,7 @@ export async function reconcileSalesOrder(db: StagingDatabase, key: SalesOrderKe
             sourceOutboundLineIds: outbound.map((row) => row.id).sort(),
             shopTypeSnapshot: shop?.shopType ?? 'missing'
         };
-        if (settlementMonth && await lockSettlementMonthState(db, settlementMonth)) {
+        if (settlementMonth && await lockSettlementMonthState(db, settlementMonth) && !options.shopMappingCorrectionId) {
             const projection: StoredReconciliation = {
                 id: existingLatest?.id ?? '',
                 ...baseStored,
@@ -1119,6 +1134,10 @@ export async function reconcileSalesOrder(db: StagingDatabase, key: SalesOrderKe
                     : { ...projection, id: adjustment.id, status: 'historical_adjustment_pending', historicalAdjustmentPending: true });
         }
         if (existingActivePosting && postedShopTypeChanged) {
+            if (options.shopMappingCorrectionId) {
+                throw new SalesReconciliationError('SHOP_MAPPING_CORRECTION_SHOP_TYPE_CHANGED', 409,
+                    '受影响订单的店铺结算类型在入账后已变化，不能自动纠正历史入账，请先核对结算类型和价格。');
+            }
             return publicOrder(existingActivePosting);
         }
         if (existingLatest)

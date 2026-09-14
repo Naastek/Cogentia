@@ -1,3 +1,5 @@
+import { correctWarehouseShopHistory } from '../../workflows/warehouseShopCorrection.js';
+import { WorkflowError } from '../../workflows/trialWorkflows.js';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { insertAuditLog } from '../../audit/requestAuditContext.js';
 import { deriveAccessProfile } from '../../auth/accessProfile.js';
@@ -6,7 +8,7 @@ import { auditActionDisplayLabel, effectivePermissionsForPages, resolveAuditActi
 import { canonicalPermissions } from '../../auth/permissionCatalog.js';
 import { OUTBOUND_AMOUNT_GRANULARITY } from '../../data/salesAmountPolicy.js';
 import type { ProductRecord, RoleRecord, VersionRecord } from '../../data/seed.js';
-import { normalizeLookupValue } from '../../workflows/outboundImport.js';
+import { normalizeLookupValue, resolveWarehouseShopValues } from '../../workflows/warehouseShopResolution.js';
 import { businessDateInShanghai } from '../../workflows/salesData/businessDate.js';
 import { acquireAdvisoryTransactionLocks, type StagingDatabase } from '../connection.js';
 import { isUniqueViolation, SettlementMonthLockedError } from '../postgresErrors.js';
@@ -1038,9 +1040,14 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                 });
             }
         }
+        const effectiveIds = await resolveWarehouseShopValues(db, warehouseId, Array.from(aggregates.values()).flatMap((row) => row.sourceVariants));
+        const shopsById = new Map((await listPlatformShopRows()).map((shop) => [shop.id, shop]));
         return Array.from(aggregates.entries())
             .map(([normalizedSourceShopValue, aggregate]) => {
                 const mapping = mappingsByValue.get(normalizedSourceShopValue);
+                const candidates = new Set(aggregate.sourceVariants.map((value) => effectiveIds.get(value)));
+                const effectiveId = candidates.size === 1 ? candidates.values().next().value : undefined;
+                const effectiveShop = effectiveId ? shopsById.get(effectiveId) : undefined;
                 return {
                     sourceShopValue: aggregate.sourceShopValue,
                     sourceVariants: aggregate.sourceVariants.sort((left, right) => left.localeCompare(right, 'zh-CN')),
@@ -1049,10 +1056,10 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     firstSeenAt: aggregate.firstSeenAt,
                     lastSeenAt: aggregate.lastSeenAt,
                     mappingId: mapping?.id ?? null,
-                    shopId: mapping?.shopId ?? null,
-                    shopCode: mapping?.shopCode ?? null,
-                    platform: mapping?.platform ?? null,
-                    shop: mapping?.shop ?? null
+                    shopId: effectiveShop?.id ?? null,
+                    shopCode: effectiveShop?.shopCode ?? null,
+                    platform: effectiveShop?.platform ?? null,
+                    shop: effectiveShop?.shop ?? null
                 };
             })
             .sort((left, right) => (right.lastSeenAt ?? '').localeCompare(left.lastSeenAt ?? '') || left.sourceShopValue.localeCompare(right.sourceShopValue, 'zh-CN'));
@@ -5410,6 +5417,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                 const matchingCode = text(input.matchingCode);
                 const normalizedMatchingCode = normalizeLookupValue(matchingCode);
                 return withTransaction(async () => {
+                    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`warehouse-outbound:${warehouseId}`]);
                     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`warehouse-shop-mapping:${warehouseId}:${normalizedMatchingCode}`]);
                     if (!matchingCode || !normalizedMatchingCode) {
                         return { status: 'matching_code_required' };
@@ -5449,6 +5457,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                               SET shop_id = ?, matching_code = ?, normalized_matching_code = ?, status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP
                               WHERE id = ?`)
                             .run(shop.id, matchingCode, normalizedMatchingCode, mapping.status, json(mapping), existing.id);
+                        await correctWarehouseShopHistory(db, warehouseId, [{ normalizedSourceShopValue: normalizedMatchingCode, shopId: shop.id }], operator);
                         await audit(db, operator, '恢复仓库店铺匹配编码', `${warehouse.name} / ${matchingCode}`, { id: existing.id, warehouseId, shopId: shop.id, matchingCode });
                         return { status: 'created', mapping };
                     }
@@ -5470,6 +5479,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                           (id, warehouse_id, shop_id, matching_code, normalized_matching_code, status, data_json)
                           VALUES (?, ?, ?, ?, ?, ?, ?)`)
                         .run(id, warehouseId, shop.id, matchingCode, normalizedMatchingCode, mapping.status, json(mapping));
+                    await correctWarehouseShopHistory(db, warehouseId, [{ normalizedSourceShopValue: normalizedMatchingCode, shopId: shop.id }], operator);
                     await audit(db, operator, '新增仓库店铺匹配编码', `${warehouse.name} / ${matchingCode}`, { id, warehouseId, shopId: shop.id, matchingCode });
                     return { status: 'created', mapping };
                 });
@@ -5477,6 +5487,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             async saveWarehouseShopFieldMappings(warehouseIdInput: string, assignmentsInput: Array<{
                 sourceShopValue?: unknown;
                 shopId?: unknown;
+                expectedShopId?: unknown;
             }>, operator: string) {
                 const warehouseId = text(warehouseIdInput);
                 if (!Array.isArray(assignmentsInput) || assignmentsInput.length === 0 || assignmentsInput.length > 500) {
@@ -5485,7 +5496,8 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                 const assignments = assignmentsInput.map((assignment) => ({
                     sourceShopValue: text(assignment?.sourceShopValue),
                     normalizedSourceShopValue: normalizeLookupValue(assignment?.sourceShopValue),
-                    shopId: text(assignment?.shopId)
+                    shopId: text(assignment?.shopId),
+                    expectedShopId: assignment?.expectedShopId
                 }));
                 const normalizedValues = assignments.map((assignment) => assignment.normalizedSourceShopValue);
                 if (assignments.some((assignment) => !assignment.sourceShopValue || !assignment.normalizedSourceShopValue || !assignment.shopId)
@@ -5493,6 +5505,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     return { status: 'invalid_assignments' as const };
                 }
                 return withTransaction(async () => {
+                    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`warehouse-outbound:${warehouseId}`]);
                     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`warehouse-shop-field-mappings:${warehouseId}`]);
                     await acquireAdvisoryTransactionLocks(db, assignments.map((assignment) =>
                         `warehouse-shop-mapping:${warehouseId}:${assignment.normalizedSourceShopValue}`
@@ -5505,6 +5518,11 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                         return { status: 'warehouse_archived' as const };
                     }
                     const fieldValues = await listWarehouseShopFieldValueRows(warehouseId) ?? [];
+                    for (const assignment of assignments) {
+                        if (assignment.expectedShopId !== undefined && assignment.expectedShopId !== (fieldValues.find((row) => row.normalizedSourceShopValue === assignment.normalizedSourceShopValue)?.shopId ?? null)) {
+                            throw new WorkflowError(409, 'WAREHOUSE_SHOP_MAPPING_STALE', '店铺匹配已被其他操作修改，请刷新后重新核对。');
+                        }
+                    }
                     const availableValues = new Set(fieldValues.map((row) => row.normalizedSourceShopValue));
                     for (const assignment of assignments) {
                         if (!availableValues.has(assignment.normalizedSourceShopValue)) {
@@ -5568,6 +5586,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                             sourceShopValue: assignment.sourceShopValue
                         });
                     }
+                    await correctWarehouseShopHistory(db, warehouseId, assignments, operator);
                     return { status: 'saved' as const, rows: await listWarehouseShopFieldValueRows(warehouseId) ?? [] };
                 });
             },

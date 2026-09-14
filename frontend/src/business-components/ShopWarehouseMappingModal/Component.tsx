@@ -47,9 +47,8 @@ export function ShopWarehouseMappingModal({ open, onClose, canManage, context, r
 
   const changes = fields.flatMap(({ warehouse, rows }) => rows.flatMap((row) => {
     const shopId = drafts[warehouse.id]?.[row.normalizedSourceShopValue];
-    return shopId && shopId !== row.shopId ? [{ warehouse, row, shopId }] : [];
+    return shopId && shopId !== row.shopId ? [{ warehouse, row, shopId, expectedShopId: row.shopId }] : [];
   }));
-  const moved = changes.filter(({ row }) => row.shopId);
   const activeShops = shops.filter((shop) => !['archived', '已归档'].includes(shop.status));
   const shopName = (id: string) => shops.find((shop) => shop.id === id)?.shop ?? id;
 
@@ -71,7 +70,11 @@ export function ShopWarehouseMappingModal({ open, onClose, canManage, context, r
       for (const { warehouse } of fields) {
         const assignments = changes.filter((change) => change.warehouse.id === warehouse.id);
         if (!assignments.length) continue;
-        const response = await saveWarehouseShopFieldMappings(warehouse.id, assignments.map(({ row, shopId }) => ({ sourceShopValue: row.sourceShopValue, shopId })));
+        const response = await saveWarehouseShopFieldMappings(warehouse.id, assignments.map(({ row, shopId, expectedShopId }) => ({
+          sourceShopValue: row.sourceShopValue,
+          shopId,
+          expectedShopId
+        })));
         if (generation.current !== requestGeneration) return;
         setFields((current) => current.map((entry) => entry.warehouse.id === warehouse.id ? { ...entry, rows: response.data } : entry));
         setDrafts((current) => { const next = { ...current }; delete next[warehouse.id]; return next; });
@@ -119,7 +122,7 @@ export function ShopWarehouseMappingModal({ open, onClose, canManage, context, r
         <div className="shop-warehouse-mapping__header"><h2>仓库店铺匹配</h2></div>
         <div className="shop-warehouse-mapping__body ds-scrollarea">
           {loading ? <LoadingState label="正在加载店铺与仓库店铺编码" /> : error ? <ErrorState description={error} onRetry={() => setReload((value) => value + 1)} /> : <>
-            <ContextNote>每个仓库单独匹配，同一店铺可对应多个编码。选择已匹配编码可调整其归属；保存后用于后续导入，不改写历史出库记录。</ContextNote>
+            <ContextNote>每个仓库单独匹配，同一店铺可对应多个编码。选择已匹配编码可调整其归属。每次保存都会更正该仓库对应来源编码的历史店铺归属，包括已锁定月份；相关统计按更正后的归属重新计算，并保留操作审计。</ContextNote>
             {context ? <ContextNote>本次待匹配：{context.sourceValues.join('、')}。{recheckAfterSave ? '保存后将重新检查当前导入。' : '保存后需由有导入权限的账号重新检查当前导入。'}</ContextNote> : null}
             {!canManage ? <ContextNote>当前账号仅可查看匹配关系。</ContextNote> : null}
             {fields.length ? <DataTable preferenceKey="platform-shops.warehouse-mappings" columns={columns} rows={activeShops} rowKey="id" density="compact" quickSearch emptyState={{ title: '暂无可匹配店铺' }} /> : <ContextNote>暂无可用仓库，请先维护仓库资料。</ContextNote>}
@@ -129,11 +132,13 @@ export function ShopWarehouseMappingModal({ open, onClose, canManage, context, r
           <Button disabled={saving} onClick={close} variant="secondary">关闭</Button>
           {canManage ? <>
             <Button disabled={saving || changes.length === 0} onClick={() => setDrafts({})} variant="secondary">撤销未保存修改</Button>
-            <Button disabled={loading || Boolean(error) || changes.length === 0} loading={saving} loadingLabel="正在保存" onClick={() => { if (moved.length) setConfirm('save'); else void save(); }} variant="primary">保存匹配{changes.length ? `（${changes.length}）` : ''}</Button>
+            <Button disabled={loading || Boolean(error) || changes.length === 0} loading={saving} loadingLabel="正在保存" onClick={() => setConfirm('save')} variant="primary">保存匹配{changes.length ? `（${changes.length}）` : ''}</Button>
           </> : null}
         </div>
       </div>
     </Modal>
-    <ConfirmDialog open={confirm !== null} title={confirm === 'close' ? '放弃未保存的匹配？' : '确认调整编码归属'} description={confirm === 'close' ? '关闭后将放弃本次尚未保存的修改。' : moved.map(({ warehouse, row, shopId }) => `${warehouse.name} / ${row.sourceShopValue}：${shopName(row.shopId!)} → ${shopName(shopId)}`).join('；')} confirmText={confirm === 'close' ? '放弃并关闭' : '确认保存'} onCancel={() => setConfirm(null)} onConfirm={() => { if (confirm === 'close') { setConfirm(null); onClose(); } else void save(); }} />
+    <ConfirmDialog open={confirm !== null} title={confirm === 'close' ? '放弃未保存的匹配？' : '确认保存店铺匹配'} description={confirm === 'close'
+      ? '关闭后将放弃本次尚未保存的修改。'
+      : `${changes.map(({ warehouse, row, shopId, expectedShopId }) => `${warehouse.name} / ${row.sourceShopValue}：${expectedShopId ? shopName(expectedShopId) : '未匹配'} → ${shopName(shopId)}`).join('；')}。保存会更正该仓库对应来源编码的历史店铺归属，包括已锁定月份；相关统计会按更正后的归属重新计算。系统会保留本次更正的操作审计。确认后保存。`} confirmText={confirm === 'close' ? '放弃并关闭' : '确认保存'} onCancel={() => setConfirm(null)} onConfirm={() => { if (confirm === 'close') { setConfirm(null); onClose(); } else void save(); }} />
   </>;
 }

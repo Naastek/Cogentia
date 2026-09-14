@@ -1,3 +1,4 @@
+import { normalizeLookupValue, resolveWarehouseShopValues } from './warehouseShopResolution.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { insertAuditLog } from '../audit/requestAuditContext.js';
 import { OUTBOUND_AMOUNT_GRANULARITY } from '../data/salesAmountPolicy.js';
@@ -412,12 +413,6 @@ function plainRecord(value: unknown) {
 function fail(statusCode: number, code: string, publicMessage: string, details?: unknown): never {
     throw new WorkflowError(statusCode, code, publicMessage, details);
 }
-function normalizeLookupValue(value: unknown) {
-    return text(value)
-        .normalize('NFKC')
-        .replace(/\s+/g, '')
-        .toLocaleLowerCase();
-}
 function normalizedOrderIdentity(value: unknown) {
     return text(value).normalize('NFKC').trim().toLocaleLowerCase();
 }
@@ -752,104 +747,7 @@ async function preloadOutboundRowLookups(db: StagingDatabase, sourceRows: Standa
             knownSkuCodes.add(text(row.lookup_code).toLocaleUpperCase());
         }
     }
-    const rawShopNames = uniqueSorted(sourceRows.map((row) => text(row.shopName)));
-    const normalizedShopNames = uniqueSorted(rawShopNames.map(normalizeLookupValue));
-    const shopIdsByRawName = new Map<string, string>();
-    if (rawShopNames.length > 0 && normalizedShopNames.length > 0) {
-        const rows = await db.database
-            .prepare(`SELECT 'warehouse' AS match_type,
-              mapping.normalized_matching_code AS lookup_key,
-              mapping.shop_id
-       FROM warehouse_shop_mappings mapping
-       JOIN platform_shops shop ON shop.id = mapping.shop_id
-       WHERE mapping.warehouse_id = ?
-         AND mapping.normalized_matching_code IN (${placeholders(normalizedShopNames)})
-         AND mapping.status <> 'archived'
-         AND mapping.status <> '已归档'
-         AND shop.status <> 'archived'
-         AND shop.status <> '已归档'
-       UNION ALL
-       SELECT 'alias' AS match_type,
-              alias.normalized_raw_shop_name AS lookup_key,
-              alias.shop_id
-       FROM platform_shop_aliases alias
-       JOIN platform_shops shop ON shop.id = alias.shop_id
-       WHERE alias.normalized_raw_shop_name IN (${placeholders(normalizedShopNames)})
-         AND alias.status <> 'archived'
-         AND alias.status <> '已归档'
-         AND shop.status <> 'archived'
-         AND shop.status <> '已归档'
-       UNION ALL
-       SELECT 'code' AS match_type,
-              lower(regexp_replace(COALESCE(shop.data_json ->> 'shopCode', shop.id), '[[:space:]]+', '', 'g')) AS lookup_key,
-              shop.id AS shop_id
-       FROM platform_shops shop
-       WHERE lower(regexp_replace(COALESCE(shop.data_json ->> 'shopCode', shop.id), '[[:space:]]+', '', 'g')) IN (${placeholders(normalizedShopNames)})
-         AND shop.status <> 'archived'
-         AND shop.status <> '已归档'
-       UNION ALL
-       SELECT 'exact' AS match_type,
-              shop.shop AS lookup_key,
-              shop.id AS shop_id
-       FROM platform_shops shop
-       WHERE shop.shop IN (${placeholders(rawShopNames)})
-         AND shop.status <> 'archived'
-         AND shop.status <> '已归档'
-       ORDER BY lookup_key, shop_id`)
-            .all(warehouseId, ...normalizedShopNames, ...normalizedShopNames, ...normalizedShopNames, ...rawShopNames) as Array<{
-            match_type: 'warehouse' | 'alias' | 'code' | 'exact';
-            lookup_key: string;
-            shop_id: string;
-        }>;
-        const warehouseCandidatesByNormalizedName = new Map<string, string[]>();
-        const aliasCandidatesByNormalizedName = new Map<string, string[]>();
-        const codeCandidatesByNormalizedValue = new Map<string, string[]>();
-        const exactCandidatesByRawName = new Map<string, string[]>();
-        for (const row of rows) {
-            if (row.match_type === 'warehouse') {
-                const matches = warehouseCandidatesByNormalizedName.get(row.lookup_key) ?? [];
-                matches.push(row.shop_id);
-                warehouseCandidatesByNormalizedName.set(row.lookup_key, matches);
-                continue;
-            }
-            if (row.match_type === 'alias') {
-                const matches = aliasCandidatesByNormalizedName.get(row.lookup_key) ?? [];
-                matches.push(row.shop_id);
-                aliasCandidatesByNormalizedName.set(row.lookup_key, matches);
-                continue;
-            }
-            const target = row.match_type === 'code' ? codeCandidatesByNormalizedValue : exactCandidatesByRawName;
-            const matches = target.get(row.lookup_key) ?? [];
-            matches.push(row.shop_id);
-            target.set(row.lookup_key, matches);
-        }
-        for (const rawShopName of rawShopNames) {
-            const normalizedValue = normalizeLookupValue(rawShopName);
-            const warehouseMatches = uniqueSorted(warehouseCandidatesByNormalizedName.get(normalizedValue) ?? []);
-            if (warehouseMatches.length === 1) {
-                shopIdsByRawName.set(rawShopName, warehouseMatches[0]);
-                continue;
-            }
-            if (warehouseMatches.length > 1) {
-                continue;
-            }
-            const normalizedMatches = uniqueSorted([
-                ...(aliasCandidatesByNormalizedName.get(normalizedValue) ?? []),
-                ...(codeCandidatesByNormalizedValue.get(normalizedValue) ?? [])
-            ]);
-            if (normalizedMatches.length === 1) {
-                shopIdsByRawName.set(rawShopName, normalizedMatches[0]);
-                continue;
-            }
-            if (normalizedMatches.length > 1) {
-                continue;
-            }
-            const exactMatches = uniqueSorted(exactCandidatesByRawName.get(rawShopName) ?? []);
-            if (exactMatches.length === 1) {
-                shopIdsByRawName.set(rawShopName, exactMatches[0]);
-            }
-        }
-    }
+    const shopIdsByRawName = await resolveWarehouseShopValues(db, warehouseId, sourceRows.map((row) => text(row.shopName)));
     const warehouseRulesByDate = new Map<string, EffectiveWarehouseSalesRule>();
     const outboundDates = uniqueSorted(sourceRows.map((row) => dateValue(row.shippedAt)));
     if (templateType && outboundDates.length > 0) {
@@ -4151,7 +4049,13 @@ export async function getOutboundReconciliationSummary(
     };
 }
 
-export async function captureOutboundReconciliationSnapshot(db: StagingDatabase, settlementMonth: string) {
+export async function captureOutboundReconciliationSnapshot(db: StagingDatabase, settlementMonth: string, shopCorrectionId?: string) {
+    if (shopCorrectionId) {
+        const correction = await db.database.prepare(`SELECT id FROM warehouse_shop_corrections
+            WHERE id = ? AND data_json->>'transactionId' = txid_current()::text
+              AND jsonb_exists(data_json->'months', ?)`).get(shopCorrectionId, settlementMonth);
+        if (!correction) fail(409, 'SHOP_CORRECTION_INVALID', '店铺更正记录无效。');
+    }
     const [year, month] = settlementMonth.split('-').map(Number);
     const lastDay = new Date(Date.UTC(year!, month!, 0)).getUTCDate();
     const result = await listOutboundDashboardLines(db, {
@@ -4176,12 +4080,16 @@ export async function captureOutboundReconciliationSnapshot(db: StagingDatabase,
         sourceSearchText: Object.values(plainRecord(row.sourceValues) ?? {})
             .map((value) => text(value)).filter(Boolean).join('\u001f').normalize('NFKC').toLocaleLowerCase('zh-CN')
     }));
+    const previous = shopCorrectionId ? await db.database.prepare('SELECT snapshot_version FROM outbound_reconciliation_month_snapshots WHERE settlement_month = ?')
+        .get<{ snapshot_version: number }>(settlementMonth) : undefined;
+    const version = shopCorrectionId ? (previous?.snapshot_version ?? 0) + 1 : 1;
     await db.database.prepare(`INSERT INTO outbound_reconciliation_month_snapshots
       (settlement_month, snapshot_version, captured_at, data_json)
-      VALUES (?, 1, ?, ?)
-      ON CONFLICT (settlement_month) DO NOTHING`).run(settlementMonth, capturedAt, JSON.stringify({ version: 1, capturedAt, facts }));
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT (settlement_month) ${shopCorrectionId ? 'DO UPDATE SET snapshot_version = EXCLUDED.snapshot_version, captured_at = EXCLUDED.captured_at, data_json = EXCLUDED.data_json' : 'DO NOTHING'}`)
+        .run(settlementMonth, version, capturedAt, JSON.stringify({ version, capturedAt, facts, ...(shopCorrectionId ? { shopCorrectionId } : {}) }));
     return {
-        version: 1,
+        version,
         capturedAt,
         factCount: facts.length
     };

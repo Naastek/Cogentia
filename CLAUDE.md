@@ -60,7 +60,7 @@ npm run typecheck && npm test && npm run build && npm run lint && npm audit
 1. **迁移不得破坏数据**：`migrate.ts` 只能新增表/列/索引；默认路径下不得 `DROP`、`DELETE`、`UPDATE` 或重写用户数据。任何一次性修复都必须移入独立维护脚本，默认只读预演，并在执行前要求精确确认和经 `pg_restore --list` 校验的 `pg_dump -Fc` 备份。
 2. **种子只补缺失基础数据**：`seed.ts` 只能用 `ON CONFLICT DO NOTHING` 或在“表为空/全新库”判定下补齐角色、权限、字典等基础数据，**不得覆盖或污染已有业务数据**；新增种子逻辑必须保留 `staging_seed_initialized` / 计数判定。
 3. **财务写入必须后端校验 + 事务**：财务、成本、报价、利润、提成、费用、月结相关写入，金额/数量/比例必须在后端校验（有效数字、非负、范围），且多表写入用事务包裹。前端校验只是体验，不构成边界。
-4. **锁账期不可写**：月结锁定后，对该 `settlementMonth` 的报价、费用、校正、业绩归因、提成快照等写入必须返回 409（`SETTLEMENT_MONTH_LOCKED`）。新增任何按月归属的写接口，必须接入锁检查。
+4. **锁账期不可写**：月结锁定后，对该 `settlementMonth` 的报价、费用、校正、业绩归因、提成快照等写入必须返回 409（`SETTLEMENT_MONTH_LOCKED`）。新增任何按月归属的写接口，必须接入锁检查。专用仓库店铺错误匹配纠正遵循 AGENTS.md 的有审计例外，覆盖已锁定月份；其他写接口不因此放开。
 5. **敏感字段不外泄**：成本、价格、利润、提成、佣金、密钥等敏感字段不得出现在普通 API 响应、写入响应、导出文件、审计日志读取结果中——除非查看者具备对应 `*.field.view` / 管理权限。新增敏感字段时，必须同步更新 `app.ts` 的脱敏键集合。**明文密码、口令哈希、令牌一律不得写入审计日志或任何响应。**
 6. **Token 不得持久化**：前端只允许将令牌保存在当前文档或 SharedWorker 的易失内存（见 `frontend/src/api/client.ts` 与 `volatileSessionBridge.ts`）。`sessionStorage` 只能保存不含令牌的标签页标识；**禁止** `localStorage` / `sessionStorage` / cookie 持久化令牌（已有回归测试守护）。
 7. **生产/预发拒绝弱密钥**：`AUTH_SECRET` 在 production 下必须非占位、≥32 字符（`backend/src/config.ts` 的 `resolveAuthSecret`，以及 `scripts/require-staging-env.sh` 预检；两处占位名单需保持一致）。不得在生产放行默认/占位密钥。

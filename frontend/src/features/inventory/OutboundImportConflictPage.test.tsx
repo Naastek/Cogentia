@@ -18,6 +18,12 @@ async function expectLoadFailureWithCode() {
   fireEvent.click(screen.getByRole('button', { name: '查看错误编号' }));
   expect(screen.getByText('OUTBOUND_BATCH_LOAD_FAILED')).toBeInTheDocument();
 }
+
+async function confirmShopMappingSave() {
+  const confirmation = await screen.findByRole('dialog', { name: '确认保存店铺匹配' });
+  fireEvent.click(within(confirmation).getByRole('button', { name: '确认保存' }));
+}
+
 type FetchOptions = {
   batch?: Record<string, unknown>;
   batchStatus?: number;
@@ -428,8 +434,12 @@ describe('OutboundImportConflictPage', () => {
     fireEvent.click(await screen.findByRole('option', { name: '润佳旗舰店（未匹配）' }));
     expect(calls.some((call) => call.method === 'PUT')).toBe(false);
     fireEvent.click(within(dialog).getByRole('button', { name: '保存匹配（1）' }));
+    const confirmation = await screen.findByRole('dialog', { name: '确认保存店铺匹配' });
+    expect(within(confirmation).getByText(/包括已锁定月份/)).toBeInTheDocument();
+    expect(calls.some((call) => call.method === 'PUT')).toBe(false);
+    fireEvent.click(within(confirmation).getByRole('button', { name: '确认保存' }));
     await waitFor(() => expect(navigate).toHaveBeenCalled());
-    expect(calls).toContainEqual({ method: 'PUT', url: 'http://127.0.0.1:8787/api/inventory/warehouses/WH-AH-CZ/shop-field-mappings', body: { assignments: [{ sourceShopValue: '润佳旗舰店', shopId: 'SHOP-FZGH' }] } });
+    expect(calls).toContainEqual({ method: 'PUT', url: 'http://127.0.0.1:8787/api/inventory/warehouses/WH-AH-CZ/shop-field-mappings', body: { assignments: [{ sourceShopValue: '润佳旗舰店', shopId: 'SHOP-FZGH', expectedShopId: null }] } });
     expect(calls.some((call) => call.url.endsWith('/OBI-123/recheck') && call.method === 'POST')).toBe(true);
     expect(navigate.mock.calls[0][0].detail.href).toContain('batchId=OBI-123');
     window.removeEventListener('rbos:navigate', navigate);
@@ -473,6 +483,7 @@ describe('OutboundImportConflictPage', () => {
     fireEvent.click(await within(dialog).findByRole('combobox', { name: '馥植广荟官方旗舰店 · 安徽滁州润佳仓编码' }));
     fireEvent.click(await screen.findByRole('option', { name: '润佳旗舰店（未匹配）' }));
     fireEvent.click(within(dialog).getByRole('button', { name: '保存匹配（1）' }));
+    await confirmShopMappingSave();
     expect(await screen.findByText('店铺匹配已保存。当前账号没有导入权限，请由有导入权限的账号重新检查这次导入。')).toBeInTheDocument();
     expect(calls.some((call) => call.method === 'PUT')).toBe(true);
     expect(calls.some((call) => call.url.endsWith('/recheck'))).toBe(false);
@@ -494,6 +505,7 @@ describe('OutboundImportConflictPage', () => {
     fireEvent.click(await within(dialog).findByRole('combobox', { name: '馥植广荟官方旗舰店 · 安徽滁州润佳仓编码' }));
     fireEvent.click(await screen.findByRole('option', { name: '润佳旗舰店（未匹配）' }));
     fireEvent.click(within(dialog).getByRole('button', { name: '保存匹配（1）' }));
+    await confirmShopMappingSave();
     expect(await screen.findByText('2 项待处理')).toBeInTheDocument();
     expect(screen.getByText('HSJMD')).toBeInTheDocument();
     expect(calls.some((call) => call.url.endsWith('/recheck'))).toBe(true);
@@ -522,6 +534,7 @@ describe('OutboundImportConflictPage', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: '新建店铺 润佳旗舰店' }));
     const dialog = await screen.findByRole('dialog', { name: '新建店铺档案' });
+    expect(dialog).toHaveTextContent('包括已锁定月份');
     expect(within(dialog).getByLabelText('店铺名称')).toHaveValue('润佳旗舰店');
     expect(within(dialog).getByRole('combobox', { name: '店铺类型' })).toBeInTheDocument();
     expect(calls.some((call) => call.url.endsWith('/platform-shops') && call.method === 'POST')).toBe(false);
@@ -736,6 +749,7 @@ describe('OutboundImportConflictPage', () => {
     fireEvent.click(await within(dialog).findByRole('combobox', { name: '馥植广荟官方旗舰店 · 安徽滁州润佳仓编码' }));
     fireEvent.click(await screen.findByRole('option', { name: '润佳旗舰店（未匹配）' }));
     fireEvent.click(within(dialog).getByRole('button', { name: '保存匹配（1）' }));
+    await confirmShopMappingSave();
     await waitFor(() => expect(calls.some((call) => call.method === 'PUT')).toBe(true));
     expect(calls.some((call) => call.url.endsWith('/recheck'))).toBe(false);
     expect(screen.getByRole('dialog', { name: '仓库店铺匹配' })).toBeInTheDocument();

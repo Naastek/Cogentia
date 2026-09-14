@@ -629,7 +629,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
           title={dialog?.kind === 'sku-existing' ? '确认绑定现有货品' : dialog?.kind === 'sku-create' ? '确认建立待校正货品' : '确认新建店铺'}
         />
         <Modal
-          description="新建系统店铺并绑定来源店铺；店铺类型将决定销售入账与价格维护方式。"
+          description="创建后将绑定来源店铺，并同步纠正该来源值的历史出库及相关统计（包括已锁定月份），保留更正记录。店铺类型将决定销售入账与价格维护方式。"
           onOpenChange={(open) => {
             if (!open) {
               setActionError(null);

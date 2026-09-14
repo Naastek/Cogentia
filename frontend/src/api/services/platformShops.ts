@@ -129,7 +129,7 @@ export function listWarehouseShopFieldValues(warehouseId: string): Promise<ApiRe
 
 export function saveWarehouseShopFieldMappings(
   warehouseId: string,
-  assignments: Array<{ sourceShopValue: string; shopId: string }>
+  assignments: Array<{ sourceShopValue: string; shopId: string; expectedShopId?: string | null }>
 ): Promise<ApiResponse<WarehouseShopFieldValueRecord[]>> {
   return apiPut(`/inventory/warehouses/${encodeURIComponent(warehouseId)}/shop-field-mappings`, { assignments });
 }

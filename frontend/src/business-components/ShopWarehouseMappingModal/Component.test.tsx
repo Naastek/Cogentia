@@ -23,6 +23,11 @@ async function select(label: string, option: string) {
   fireEvent.click(await screen.findByRole('option', { name: option }));
 }
 
+async function confirmSave() {
+  const confirm = await screen.findByRole('dialog', { name: '确认保存店铺匹配' });
+  fireEvent.click(within(confirm).getByRole('button', { name: '确认保存' }));
+}
+
 it('shows shops on the left and both warehouse columns, preserving multiple existing codes', async () => {
   render(<ShopWarehouseMappingModal open canManage onClose={vi.fn()} />);
   expect(await screen.findByText('R1、R2')).toBeInTheDocument();
@@ -30,7 +35,12 @@ it('shows shops on the left and both warehouse columns, preserving multiple exis
   expect(screen.getByText('景发 · 店铺编码')).toBeInTheDocument();
   await select('乙店 · 景发编码', 'J1（未匹配）');
   fireEvent.click(screen.getByRole('button', { name: '保存匹配（1）' }));
-  await waitFor(() => expect(api.saveWarehouseShopFieldMappings).toHaveBeenCalledWith('W2', [{ sourceShopValue: 'J1', shopId: 'B' }]));
+  const confirm = await screen.findByRole('dialog', { name: '确认保存店铺匹配' });
+  expect(within(confirm).getByText(/景发 \/ J1：未匹配 → 乙店/)).toBeInTheDocument();
+  expect(within(confirm).getByText(/包括已锁定月份/)).toBeInTheDocument();
+  expect(api.saveWarehouseShopFieldMappings).not.toHaveBeenCalled();
+  fireEvent.click(within(confirm).getByRole('button', { name: '确认保存' }));
+  await waitFor(() => expect(api.saveWarehouseShopFieldMappings).toHaveBeenCalledWith('W2', [{ sourceShopValue: 'J1', shopId: 'B', expectedShopId: null }]));
   expect(api.saveWarehouseShopFieldMappings).toHaveBeenCalledTimes(1);
 });
 
@@ -38,11 +48,12 @@ it('confirms reassignment before writing and shows the old and new shop', async 
   render(<ShopWarehouseMappingModal open canManage onClose={vi.fn()} />);
   await select('乙店 · 润佳编码', 'R1（甲店）');
   fireEvent.click(screen.getByRole('button', { name: '保存匹配（1）' }));
-  const confirm = await screen.findByRole('dialog', { name: '确认调整编码归属' });
-  expect(within(confirm).getByText('润佳 / R1：甲店 → 乙店')).toBeInTheDocument();
+  const confirm = await screen.findByRole('dialog', { name: '确认保存店铺匹配' });
+  expect(within(confirm).getByText(/润佳 \/ R1：甲店 → 乙店/)).toBeInTheDocument();
+  expect(within(confirm).getByText(/包括已锁定月份/)).toBeInTheDocument();
   expect(api.saveWarehouseShopFieldMappings).not.toHaveBeenCalled();
   fireEvent.click(within(confirm).getByRole('button', { name: '确认保存' }));
-  await waitFor(() => expect(api.saveWarehouseShopFieldMappings).toHaveBeenCalledWith('W1', [{ sourceShopValue: 'R1', shopId: 'B' }]));
+  await waitFor(() => expect(api.saveWarehouseShopFieldMappings).toHaveBeenCalledWith('W1', [{ sourceShopValue: 'R1', shopId: 'B', expectedShopId: 'A' }]));
 });
 
 it('retains failed warehouse drafts and does not resubmit successful warehouses on retry', async () => {
@@ -51,8 +62,10 @@ it('retains failed warehouse drafts and does not resubmit successful warehouses 
   await select('乙店 · 润佳编码', 'R3（未匹配）');
   await select('乙店 · 景发编码', 'J1（未匹配）');
   fireEvent.click(screen.getByRole('button', { name: '保存匹配（2）' }));
+  await confirmSave();
   await waitFor(() => expect(api.error).toHaveBeenCalledWith(expect.stringContaining('润佳已保存；其余修改尚未保存'), expect.anything()));
   fireEvent.click(screen.getByRole('button', { name: '保存匹配（1）' }));
+  await confirmSave();
   await waitFor(() => expect(api.saveWarehouseShopFieldMappings).toHaveBeenCalledTimes(3));
   expect(api.saveWarehouseShopFieldMappings.mock.calls.map((call) => call[0])).toEqual(['W1', 'W2', 'W2']);
 });
@@ -90,8 +103,9 @@ it('limits conflict-mode choices to this warehouse and these source values while
   expect(screen.queryByRole('option', { name: 'R1（甲店）' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('option', { name: 'R3（未匹配）' }));
   fireEvent.click(screen.getByRole('button', { name: '保存匹配（1）' }));
+  await confirmSave();
   await waitFor(() => expect(saved).toHaveBeenCalledOnce());
-  expect(api.saveWarehouseShopFieldMappings).toHaveBeenCalledWith('W1', [{ sourceShopValue: 'R3', shopId: 'B' }]);
+  expect(api.saveWarehouseShopFieldMappings).toHaveBeenCalledWith('W1', [{ sourceShopValue: 'R3', shopId: 'B', expectedShopId: null }]);
 });
 
 it('does not call the previous import callback when a save resolves after the modal unmounts', async () => {
@@ -101,6 +115,7 @@ it('does not call the previous import callback when a save resolves after the mo
   const { unmount } = render(<ShopWarehouseMappingModal open canManage onClose={vi.fn()} onSaved={saved} />);
   await select('乙店 · 景发编码', 'J1（未匹配）');
   fireEvent.click(screen.getByRole('button', { name: '保存匹配（1）' }));
+  await confirmSave();
   await waitFor(() => expect(api.saveWarehouseShopFieldMappings).toHaveBeenCalledOnce());
   unmount();
   finish({ data: [field('J1', 'B')] });

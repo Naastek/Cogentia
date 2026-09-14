@@ -263,6 +263,7 @@ export interface PlatformShopRepository {
     saveWarehouseShopFieldMappings: (warehouseId: string, assignments: Array<{
         sourceShopValue?: unknown;
         shopId?: unknown;
+        expectedShopId?: unknown;
     }>, operator: string) => Promise<{
         status: 'saved';
         rows: WarehouseShopFieldValueRecord[];

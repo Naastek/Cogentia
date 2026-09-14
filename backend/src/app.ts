@@ -3328,7 +3328,17 @@ export async function createApp(options: CreateAppOptions = {}) {
         const assignments = Array.isArray((request.body as Record<string, unknown> | undefined)?.assignments)
             ? (request.body as { assignments: Array<{ sourceShopValue?: unknown; shopId?: unknown }> }).assignments
             : [];
-        const result = await repositories.platformShops.saveWarehouseShopFieldMappings(request.params.warehouseId, assignments, operatorName(response));
+        let result;
+        try {
+            result = await repositories.platformShops.saveWarehouseShopFieldMappings(request.params.warehouseId, assignments, operatorName(response));
+        } catch (error) {
+            if (sendWorkflowError(response, error)) return;
+            if (error instanceof SalesReconciliationError) {
+                sendError(response, error.statusCode, error.code, error.publicMessage);
+                return;
+            }
+            throw error;
+        }
         if (result.status === 'invalid_assignments') {
             sendError(response, 400, 'INVALID_WAREHOUSE_SHOP_FIELD_ASSIGNMENTS', '请选择至少一个历史店铺字段值及其对应的系统店铺。');
             return;
@@ -3357,11 +3367,21 @@ export async function createApp(options: CreateAppOptions = {}) {
         sendData(response, result.rows, { total: result.rows.length });
     });
     app.post('/api/warehouse-shop-mappings', requireAnyPermission(['platformShop.manage', 'inventory.manage']), async (request, response) => {
-        const result = await repositories.platformShops.createWarehouseShopMapping(request.body as {
-            warehouseId?: unknown;
-            shopId?: unknown;
-            matchingCode?: unknown;
-        }, operatorName(response));
+        let result;
+        try {
+            result = await repositories.platformShops.createWarehouseShopMapping(request.body as {
+                warehouseId?: unknown;
+                shopId?: unknown;
+                matchingCode?: unknown;
+            }, operatorName(response));
+        } catch (error) {
+            if (sendWorkflowError(response, error)) return;
+            if (error instanceof SalesReconciliationError) {
+                sendError(response, error.statusCode, error.code, error.publicMessage);
+                return;
+            }
+            throw error;
+        }
         if (result.status === 'matching_code_required') {
             sendError(response, 400, 'INVALID_WAREHOUSE_SHOP_MAPPING_PAYLOAD', '来源店铺字段值不能为空。');
             return;

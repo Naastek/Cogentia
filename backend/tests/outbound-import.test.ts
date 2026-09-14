@@ -7,7 +7,7 @@ import { zipSync, strToU8, unzipSync, strFromU8 } from 'fflate';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import type { StagingDatabase } from '../src/db/connection.js';
-import { confirmOutboundImport, getOutboundDashboardSummary, identifyWarehouseFromFilename, listOutboundDashboardProduct, listOutboundDashboardShopProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, normalizeLookupValue, queueOutboundImportConfirmation, resumeOutboundImportConfirmations, scheduleOutboundImportConfirmation } from '../src/workflows/outboundImport.js';
+import { captureOutboundReconciliationSnapshot, getOutboundReconciliationSummary, confirmOutboundImport, getOutboundDashboardSummary, identifyWarehouseFromFilename, listOutboundDashboardProduct, listOutboundDashboardShopProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, normalizeLookupValue, queueOutboundImportConfirmation, resumeOutboundImportConfirmations, scheduleOutboundImportConfirmation } from '../src/workflows/outboundImport.js';
 import { appendOutboundSourceFileAttempt, archiveOutboundSourceFile } from '../src/workflows/outboundSourceFiles.js';
 import { saveOutboundAmountAllocations } from '../src/workflows/outboundReconciliation.js';
 import { reaggregateAffectedOrders } from '../src/workflows/salesData/reconciliation.js';
@@ -3155,6 +3155,50 @@ describe('warehouse outbound import stage 1 backend', () => {
             .expect(201);
         expect(afterDelete.body.data.unmatchedShops).toEqual([matchingCode]);
     });
+    for (const method of ['PUT', 'POST'] as const) {
+    it(`shows effective matching and corrects locked history with preserved snapshot versions via ${method}`, async () => {
+        const app = await appForTest();
+        const token = await adminToken(app);
+        await confirmMatchedOutbound(app, token);
+        const db = app.locals.stagingDatabase as StagingDatabase;
+        const before = await db.query<{ id: string; quantity: number; outbound_date: string; data_json: Record<string, unknown> }>(
+            "SELECT id, quantity, outbound_date, data_json FROM warehouse_outbound_lines WHERE warehouse_id = 'WH-RUNJIA' AND status = 'active'");
+        const month = before.rows[0]!.outbound_date.slice(0, 7);
+        await captureOutboundReconciliationSnapshot(db, month);
+        await db.database.prepare(`INSERT INTO month_close_batches (id, settlement_month, locked, status, diff_json, data_json)
+            VALUES (?, ?, 1, '已锁账', '{}', ?)`)
+            .run(`MC-${month}`, month, JSON.stringify({ settlementMonth: month, locked: true }));
+        const original = await db.database.prepare('SELECT data_json FROM outbound_reconciliation_month_snapshots WHERE settlement_month = ?').get(month);
+        const values = await request(app).get('/api/inventory/warehouses/WH-RUNJIA/shop-field-values')
+            .set('Authorization', `Bearer ${token}`).expect(200);
+        expect(values.body.data).toContainEqual(expect.objectContaining({ sourceShopValue: '测试旗舰店', shopId: 'SHOP-TEST', mappingId: null }));
+        if (method === 'PUT') {
+            await request(app).put('/api/inventory/warehouses/WH-RUNJIA/shop-field-mappings')
+                .set('Authorization', `Bearer ${token}`)
+                .send({ assignments: [{ sourceShopValue: '测试旗舰店', shopId: 'SHOP-OTHER', expectedShopId: 'SHOP-TEST' }] }).expect(200);
+        } else {
+            await request(app).post('/api/warehouse-shop-mappings')
+                .set('Authorization', `Bearer ${token}`)
+                .send({ warehouseId: 'WH-RUNJIA', matchingCode: '测试旗舰店', shopId: 'SHOP-OTHER' }).expect(201);
+        }
+        const after = await db.query<{ id: string; quantity: number; shop_id: string }>(
+            "SELECT id, quantity, shop_id FROM warehouse_outbound_lines WHERE warehouse_id = 'WH-RUNJIA' AND status = 'active'");
+        expect(after.rows).toEqual(before.rows.map((row) => ({ id: row.id, quantity: row.quantity, shop_id: 'SHOP-OTHER' })));
+        const snapshot = await db.database.prepare('SELECT snapshot_version, data_json FROM outbound_reconciliation_month_snapshots WHERE settlement_month = ?')
+            .get<{ snapshot_version: number; data_json: { facts: Array<{shopId: string}> } }>(month);
+        expect(snapshot?.snapshot_version).toBe(2);
+        expect((JSON.parse(snapshot!.data_json as unknown as string) as {facts: Array<{shopId: string}>}).facts.every((fact) => fact.shopId === 'SHOP-OTHER')).toBe(true);
+        const ledger = await db.database.prepare('SELECT data_json FROM warehouse_shop_corrections').get<{data_json: {originalSnapshots: Array<{data_json: unknown}>}}>();
+        expect((JSON.parse(ledger!.data_json as unknown as string) as {originalSnapshots: Array<{data_json: unknown}>}).originalSnapshots[0]?.data_json).toEqual((original as {data_json: string}).data_json);
+        const oldSummary = await getOutboundReconciliationSummary(db, { dateFrom: `${month}-01`, dateTo: `${month}-31`, shopId: 'SHOP-TEST' }, {canViewQuoteAmounts: true, canViewSourceValues: true, canViewCost: false, canViewPrice: false, canViewProfit: false});
+        expect(oldSummary.totalRows).toBe(0);
+        expect(await db.database.prepare('SELECT locked FROM month_close_batches WHERE settlement_month = ?').get(month)).toEqual({locked: 1});
+        await request(app).put('/api/inventory/warehouses/WH-RUNJIA/shop-field-mappings')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ assignments: [{ sourceShopValue: '测试旗舰店', shopId: 'SHOP-TEST', expectedShopId: 'SHOP-TEST' }] }).expect(409);
+        expect((await db.query('SELECT id FROM warehouse_shop_corrections')).rows).toHaveLength(1);
+    });
+    }
     it('lists every historical warehouse shop field value and saves changed assignments atomically', async () => {
         const app = await appForTest();
         const token = await adminToken(app);

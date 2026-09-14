@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { acknowledgement, Button, DataTable, ErrorState, FeedbackNotice, LoadingState, Modal, Select, StatusBadge } from '@ds';
+import { acknowledgement, Button, ConfirmDialog, DataTable, ErrorState, FeedbackNotice, LoadingState, Modal, Select, StatusBadge } from '@ds';
 import type { Column } from '@ds';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import {
@@ -35,6 +35,7 @@ export function WarehouseShopMappingModal({ canManage, onClose, readOnlyReason, 
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [saveConfirmationOpen, setSaveConfirmationOpen] = useState(false);
 
   const shopOptions = useMemo(() => activeShopOptions(shops), [shops]);
   const dirtyRows = useMemo(() => rows.filter((row) => {
@@ -48,6 +49,7 @@ export function WarehouseShopMappingModal({ canManage, onClose, readOnlyReason, 
       setShops([]);
       setDrafts({});
       setError(null);
+      setSaveConfirmationOpen(false);
       return undefined;
     }
     let active = true;
@@ -59,6 +61,7 @@ export function WarehouseShopMappingModal({ canManage, onClose, readOnlyReason, 
         setRows(fieldValuesResponse.data);
         setShops(shopsResponse.data);
         setDrafts(Object.fromEntries(fieldValuesResponse.data.map((row) => [row.normalizedSourceShopValue, row.shopId ?? ''])));
+        setSaveConfirmationOpen(false);
       })
       .catch((loadError) => {
         if (active) setError(getApiErrorMessage(loadError, '仓库历史店铺字段加载失败，请稍后重试。'));
@@ -77,7 +80,8 @@ export function WarehouseShopMappingModal({ canManage, onClose, readOnlyReason, 
     try {
       const response = await saveWarehouseShopFieldMappings(warehouse.id, dirtyRows.map((row) => ({
         sourceShopValue: row.sourceShopValue,
-        shopId: drafts[row.normalizedSourceShopValue]!
+        shopId: drafts[row.normalizedSourceShopValue]!,
+        expectedShopId: row.shopId
       })));
       setRows(response.data);
       setDrafts(Object.fromEntries(response.data.map((row) => [row.normalizedSourceShopValue, row.shopId ?? ''])));
@@ -147,7 +151,7 @@ export function WarehouseShopMappingModal({ canManage, onClose, readOnlyReason, 
     <Modal
       closeOnBackdrop={!saving}
       closeOnEscape={!saving}
-      description="查看该仓库当前可恢复、并从现在起持续保留的历史店铺字段值，统一匹配到系统店铺。"
+      description="查看该仓库当前实际生效的店铺归属并进行更正；保存将同步更正历史归属。"
       onOpenChange={(open) => {
         if (!open && !saving) onClose();
       }}
@@ -180,6 +184,7 @@ export function WarehouseShopMappingModal({ canManage, onClose, readOnlyReason, 
                 toolbar={{ densityToggle: true }}
               />
             ) : null}
+            {canManage ? <FeedbackNotice tone="warning">保存会更正该仓库对应来源编码的历史店铺归属，包括已锁定月份；相关统计会按更正后的归属重新计算，并保留操作审计。</FeedbackNotice> : null}
             {!canManage ? <FeedbackNotice tone="info">{readOnlyReason ?? '当前账号可以查看历史字段，但没有仓库管理权限，不能修改匹配。'}</FeedbackNotice> : null}
           </div>
           <div className="core-page__modal-footer">
@@ -190,7 +195,7 @@ export function WarehouseShopMappingModal({ canManage, onClose, readOnlyReason, 
                 disabledReason={dirtyRows.length === 0 ? '请先选择或修改对应店铺' : undefined}
                 loading={saving}
                 loadingLabel="正在保存"
-                onClick={() => void save()}
+                onClick={() => setSaveConfirmationOpen(true)}
                 variant="primary"
               >
                 保存匹配{dirtyRows.length > 0 ? `（${dirtyRows.length}）` : ''}
@@ -199,6 +204,14 @@ export function WarehouseShopMappingModal({ canManage, onClose, readOnlyReason, 
           </div>
         </div>
       ) : null}
+      <ConfirmDialog
+        confirmText="确认保存"
+        description={`将保存 ${dirtyRows.length} 个来源编码的店铺归属。保存会更正该仓库对应来源编码的历史店铺归属，包括已锁定月份；相关统计会按更正后的归属重新计算。系统会保留本次更正的操作审计。确认后保存。`}
+        onCancel={() => setSaveConfirmationOpen(false)}
+        onConfirm={() => { setSaveConfirmationOpen(false); void save(); }}
+        open={saveConfirmationOpen}
+        title="确认保存店铺匹配"
+      />
     </Modal>
   );
 }

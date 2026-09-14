@@ -2968,10 +2968,14 @@ describe('app routing', () => {
     expect(await within(shopMappingDialog).findByText('18')).toBeInTheDocument();
     chooseSelectOption(await within(shopMappingDialog).findByRole('combobox', { name: '润佳旗舰店-库存字段 对应系统店铺' }), '馥植广荟官方旗舰店 / SHOP-DY-FZGH');
     fireEvent.click(within(shopMappingDialog).getByRole('button', { name: '保存匹配（1）' }));
+    const shopMappingConfirmation = await screen.findByRole('dialog', { name: '确认保存店铺匹配' });
+    expect(within(shopMappingConfirmation).getByText(/包括已锁定月份/)).toBeInTheDocument();
+    expect(requests.some((request) => request.method === 'PUT' && request.url.endsWith('/shop-field-mappings'))).toBe(false);
+    fireEvent.click(within(shopMappingConfirmation).getByRole('button', { name: '确认保存' }));
     await waitFor(() => expect(requests).toContainEqual({
       method: 'PUT',
       url: 'http://127.0.0.1:8787/api/inventory/warehouses/WH-AH-CZ/shop-field-mappings',
-      body: { assignments: [{ sourceShopValue: '润佳旗舰店-库存字段', shopId: 'SHOP-DY-FZGH' }] }
+      body: { assignments: [{ sourceShopValue: '润佳旗舰店-库存字段', shopId: 'SHOP-DY-FZGH', expectedShopId: null }] }
     }));
     const savedAcknowledgement = await screen.findByRole('alertdialog', { name: '店铺字段匹配已保存' });
     expect(savedAcknowledgement).toHaveTextContent('已保存 1 个店铺字段匹配。');

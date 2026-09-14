@@ -667,32 +667,52 @@ async function auditRefund(db: StagingDatabase, actor: RefundActor, action: stri
     });
 }
 export async function createRefundDraft(db: StagingDatabase, raw: unknown, actor: RefundActor) {
-    const input = await validateDraftInput(db, raw);
-    const id = `SRR-${randomUUID()}`;
-    const at = new Date().toISOString();
-    const record: StoredRefundRecord = {
-        id,
-        postedOrderId: input.postedOrderId,
-        status: 'draft',
-        refundType: input.refundType,
-        handler: input.handler,
-        notes: input.notes,
-        totalRefundAmountCents: input.lines.reduce((sum, line) => sum + line.refundAmountCents, 0),
-        totalReturnQuantity: input.lines.reduce((sum, line) => sum + line.returnQuantity, 0),
-        createdBy: actor.name,
-        createdById: actor.id,
-        createdAt: at,
-        updatedBy: actor.name,
-        updatedById: actor.id,
-        updatedAt: at
-    };
-    await withRefundTransaction(db, id, async () => {
-        await db.database.prepare(`INSERT INTO sales_refund_records
+    let record!: StoredRefundRecord;
+    await db.transaction(async () => {
+        const postedOrderId = raw && typeof raw === 'object' && !Array.isArray(raw)
+            ? text((raw as Record<string, unknown>).postedOrderId) || text((raw as Record<string, unknown>).orderId)
+            : '';
+        if (postedOrderId) {
+            // Share the order lock with sales reaggregation and shop corrections.
+            // Read only the stable order identity before locking; validate posted
+            // lines again after the lock so a concurrent correction cannot leave
+            // a draft referencing lines that have just been superseded.
+            const order = await db.database.prepare(`SELECT platform, shop_id, order_no
+                FROM staged_sales_orders WHERE id = ?`).get<{ platform: string; shop_id: string; order_no: string }>(postedOrderId);
+            if (order) {
+                const normalizedOrderNo = order.order_no.trim().normalize('NFKC').toLocaleLowerCase();
+                await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+                    `sales-reconciliation:${order.platform}:${order.shop_id}:${normalizedOrderNo}`
+                ]);
+            }
+        }
+        const input = await validateDraftInput(db, raw);
+        const id = `SRR-${randomUUID()}`;
+        const at = new Date().toISOString();
+        record = {
+            id,
+            postedOrderId: input.postedOrderId,
+            status: 'draft',
+            refundType: input.refundType,
+            handler: input.handler,
+            notes: input.notes,
+            totalRefundAmountCents: input.lines.reduce((sum, line) => sum + line.refundAmountCents, 0),
+            totalReturnQuantity: input.lines.reduce((sum, line) => sum + line.returnQuantity, 0),
+            createdBy: actor.name,
+            createdById: actor.id,
+            createdAt: at,
+            updatedBy: actor.name,
+            updatedById: actor.id,
+            updatedAt: at
+        };
+        await withRefundTransaction(db, id, async () => {
+            await db.database.prepare(`INSERT INTO sales_refund_records
       (id, posted_order_id, status, data_json, created_at, updated_at)
       VALUES (?, ?, 'draft', ?, ?, ?)`).run(id, input.postedOrderId, JSON.stringify(record), at, at);
-        await replaceDraftLines(db, id, input, at);
-        await appendRefundEvent(db, record, 'created', actor, at);
-        await auditRefund(db, actor, '创建销售退款草稿', record);
+            await replaceDraftLines(db, id, input, at);
+            await appendRefundEvent(db, record, 'created', actor, at);
+            await auditRefund(db, actor, '创建销售退款草稿', record);
+        });
     });
     return await publicRefundRecord(db, record, true);
 }
