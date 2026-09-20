@@ -429,9 +429,10 @@ describe('OutboundImportConflictPage', () => {
     render(<OutboundImportConflictPage />);
     const dialog = await screen.findByRole('dialog', { name: '仓库店铺匹配' });
     expect(await within(dialog).findByText(/本次待匹配：润佳旗舰店/)).toBeInTheDocument();
-    const select = await within(dialog).findByRole('combobox', { name: '馥植广荟官方旗舰店 · 安徽滁州润佳仓编码' });
+    const select = await within(dialog).findByRole('button', { name: '添加关联：馥植广荟官方旗舰店 · 安徽滁州润佳仓' });
     fireEvent.click(select);
-    fireEvent.click(await screen.findByRole('option', { name: '润佳旗舰店（未匹配）' }));
+    fireEvent.click(await screen.findByRole('button', { name: '添加 润佳旗舰店' }));
+    fireEvent.click(screen.getByRole('button', { name: '完成' }));
     expect(calls.some((call) => call.method === 'PUT')).toBe(false);
     fireEvent.click(within(dialog).getByRole('button', { name: '保存匹配（1）' }));
     const confirmation = await screen.findByRole('dialog', { name: '确认保存店铺匹配' });
@@ -480,8 +481,9 @@ describe('OutboundImportConflictPage', () => {
     const calls = installFetch({ fieldValues: [newShopField()] });
     render(<OutboundImportConflictPage />);
     const dialog = await screen.findByRole('dialog', { name: '仓库店铺匹配' });
-    fireEvent.click(await within(dialog).findByRole('combobox', { name: '馥植广荟官方旗舰店 · 安徽滁州润佳仓编码' }));
-    fireEvent.click(await screen.findByRole('option', { name: '润佳旗舰店（未匹配）' }));
+    fireEvent.click(await within(dialog).findByRole('button', { name: '添加关联：馥植广荟官方旗舰店 · 安徽滁州润佳仓' }));
+    fireEvent.click(await screen.findByRole('button', { name: '添加 润佳旗舰店' }));
+    fireEvent.click(screen.getByRole('button', { name: '完成' }));
     fireEvent.click(within(dialog).getByRole('button', { name: '保存匹配（1）' }));
     await confirmShopMappingSave();
     expect(await screen.findByText('店铺匹配已保存。当前账号没有导入权限，请由有导入权限的账号重新检查这次导入。')).toBeInTheDocument();
@@ -502,8 +504,9 @@ describe('OutboundImportConflictPage', () => {
     const calls = installFetch({ fieldValues: [newShopField()], recheckBatch: conflictBatch({ unmatchedShops: [] }) });
     render(<OutboundImportConflictPage />);
     const dialog = await screen.findByRole('dialog', { name: '仓库店铺匹配' });
-    fireEvent.click(await within(dialog).findByRole('combobox', { name: '馥植广荟官方旗舰店 · 安徽滁州润佳仓编码' }));
-    fireEvent.click(await screen.findByRole('option', { name: '润佳旗舰店（未匹配）' }));
+    fireEvent.click(await within(dialog).findByRole('button', { name: '添加关联：馥植广荟官方旗舰店 · 安徽滁州润佳仓' }));
+    fireEvent.click(await screen.findByRole('button', { name: '添加 润佳旗舰店' }));
+    fireEvent.click(screen.getByRole('button', { name: '完成' }));
     fireEvent.click(within(dialog).getByRole('button', { name: '保存匹配（1）' }));
     await confirmShopMappingSave();
     expect(await screen.findByText('2 项待处理')).toBeInTheDocument();
@@ -746,8 +749,9 @@ describe('OutboundImportConflictPage', () => {
     const calls = installFetch({ fieldValues: [newShopField()], shopMappingFailure: { status: 409, message: '来源店铺匹配已变化，请重试。' } });
     render(<OutboundImportConflictPage />);
     const dialog = await screen.findByRole('dialog', { name: '仓库店铺匹配' });
-    fireEvent.click(await within(dialog).findByRole('combobox', { name: '馥植广荟官方旗舰店 · 安徽滁州润佳仓编码' }));
-    fireEvent.click(await screen.findByRole('option', { name: '润佳旗舰店（未匹配）' }));
+    fireEvent.click(await within(dialog).findByRole('button', { name: '添加关联：馥植广荟官方旗舰店 · 安徽滁州润佳仓' }));
+    fireEvent.click(await screen.findByRole('button', { name: '添加 润佳旗舰店' }));
+    fireEvent.click(screen.getByRole('button', { name: '完成' }));
     fireEvent.click(within(dialog).getByRole('button', { name: '保存匹配（1）' }));
     await confirmShopMappingSave();
     await waitFor(() => expect(calls.some((call) => call.method === 'PUT')).toBe(true));

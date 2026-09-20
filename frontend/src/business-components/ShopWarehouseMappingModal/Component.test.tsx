@@ -19,8 +19,13 @@ beforeEach(() => {
 });
 
 async function select(label: string, option: string) {
-  fireEvent.click(await screen.findByRole('combobox', { name: label }));
-  fireEvent.click(await screen.findByRole('option', { name: option }));
+  const cell = label.replace(/编码$/, '');
+  fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^(编辑|添加关联)：${cell}$`) }));
+  const source = option.slice(0, option.indexOf('（'));
+  fireEvent.click(await screen.findByRole('button', { name: `${option.includes('未匹配') ? '添加' : '转入'} ${source}` }));
+  const editor = screen.getByRole('dialog', { name: `编辑匹配：${cell}` });
+  fireEvent.click(within(editor).getByRole('button', { name: '完成' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: `编辑匹配：${cell}` })).not.toBeInTheDocument());
 }
 
 async function confirmSave() {
@@ -30,9 +35,10 @@ async function confirmSave() {
 
 it('shows shops on the left and both warehouse columns, preserving multiple existing codes', async () => {
   render(<ShopWarehouseMappingModal open canManage onClose={vi.fn()} />);
-  expect(await screen.findByText('R1、R2')).toBeInTheDocument();
-  expect(screen.getByText('润佳 · 店铺编码')).toBeInTheDocument();
-  expect(screen.getByText('景发 · 店铺编码')).toBeInTheDocument();
+  expect(await screen.findByText('R1')).toBeInTheDocument();
+  expect(screen.getByText('R2')).toBeInTheDocument();
+  expect(screen.getByText('润佳 · 店铺名称／编码')).toBeInTheDocument();
+  expect(screen.getByText('景发 · 店铺名称／编码')).toBeInTheDocument();
   await select('乙店 · 景发编码', 'J1（未匹配）');
   fireEvent.click(screen.getByRole('button', { name: '保存匹配（1）' }));
   const confirm = await screen.findByRole('dialog', { name: '确认保存店铺匹配' });
@@ -74,7 +80,8 @@ it('offers retry after a load failure', async () => {
   api.listShopMappingWarehouses.mockRejectedValueOnce(new Error('offline'));
   render(<ShopWarehouseMappingModal open canManage onClose={vi.fn()} />);
   fireEvent.click(await screen.findByRole('button', { name: /重试/ }));
-  expect(await screen.findByText('R1、R2')).toBeInTheDocument();
+  expect(await screen.findByText('R1')).toBeInTheDocument();
+  expect(screen.getByText('R2')).toBeInTheDocument();
 });
 
 it('requires confirmation to discard drafts', async () => {
@@ -89,19 +96,22 @@ it('requires confirmation to discard drafts', async () => {
 
 it('shows existing mappings without edit controls in read-only mode', async () => {
   render(<ShopWarehouseMappingModal open canManage={false} onClose={vi.fn()} />);
-  expect(await screen.findByText('R1、R2')).toBeInTheDocument();
-  expect(screen.queryByRole('combobox', { name: '甲店 · 润佳编码' })).not.toBeInTheDocument();
+  expect(await screen.findByText('R1')).toBeInTheDocument();
+  expect(screen.getByText('R2')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^(编辑|添加关联)：/ })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /保存匹配/ })).not.toBeInTheDocument();
 });
 
 it('limits conflict-mode choices to this warehouse and these source values while displaying other mappings', async () => {
   const saved = vi.fn();
   render(<ShopWarehouseMappingModal open canManage onClose={vi.fn()} context={{ warehouseId: 'W1', sourceValues: ['R3'] }} onSaved={saved} />);
-  expect(await screen.findByText('R1、R2')).toBeInTheDocument();
-  expect(screen.queryByRole('combobox', { name: '乙店 · 景发编码' })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('combobox', { name: '乙店 · 润佳编码' }));
-  expect(screen.queryByRole('option', { name: 'R1（甲店）' })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('option', { name: 'R3（未匹配）' }));
+  expect(await screen.findByText('R1')).toBeInTheDocument();
+  expect(screen.getByText('R2')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '添加关联：乙店 · 景发' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '添加关联：乙店 · 润佳' }));
+  expect(screen.queryByRole('button', { name: '转入 R1' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '添加 R3' }));
+  fireEvent.click(screen.getByRole('button', { name: '完成' }));
   fireEvent.click(screen.getByRole('button', { name: '保存匹配（1）' }));
   await confirmSave();
   await waitFor(() => expect(saved).toHaveBeenCalledOnce());
@@ -121,4 +131,58 @@ it('does not call the previous import callback when a save resolves after the mo
   finish({ data: [field('J1', 'B')] });
   await Promise.resolve();
   expect(saved).not.toHaveBeenCalled();
+});
+
+
+it('adds multiple sources without replacing existing values and reassigns only the chosen source', async () => {
+  render(<ShopWarehouseMappingModal open canManage onClose={vi.fn()} />);
+  await select('甲店 · 润佳编码', 'R3（未匹配）');
+  let assigned = screen.getByRole('list', { name: '甲店 · 润佳已有匹配' });
+  expect(within(assigned).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['R1', 'R2', 'R3']);
+  await select('乙店 · 润佳编码', 'R1（甲店）');
+  assigned = screen.getByRole('list', { name: '甲店 · 润佳已有匹配' });
+  expect(within(assigned).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['R2', 'R3']);
+  expect(within(screen.getByRole('list', { name: '乙店 · 润佳已有匹配' })).getByText('R1')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '保存匹配（2）' }));
+  await confirmSave();
+  await waitFor(() => expect(api.saveWarehouseShopFieldMappings).toHaveBeenCalledWith('W1', [
+    { sourceShopValue: 'R1', shopId: 'B', expectedShopId: 'A' },
+    { sourceShopValue: 'R3', shopId: 'A', expectedShopId: null }
+  ]));
+});
+
+it('searches source values and restores all original associations when drafts are undone', async () => {
+  render(<ShopWarehouseMappingModal open canManage onClose={vi.fn()} />);
+  expect(await screen.findByText('R1')).toBeInTheDocument();
+  expect(screen.queryByRole('textbox', { name: '搜索来源名称或编码' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '添加关联：乙店 · 润佳' }));
+  const search = screen.getByRole('textbox', { name: '搜索来源名称或编码' });
+  fireEvent.change(search, { target: { value: 'no-such-source' } });
+  expect(screen.getByText('没有找到对应来源值，请调整搜索内容。')).toBeInTheDocument();
+  fireEvent.change(search, { target: { value: 'R1' } });
+  expect(screen.queryByRole('button', { name: '转入 R2' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '转入 R1' }));
+  expect(search).toHaveFocus();
+  fireEvent.click(screen.getByRole('button', { name: '完成' }));
+  expect(screen.getByRole('button', { name: '编辑：乙店 · 润佳' })).toHaveFocus();
+  fireEvent.click(screen.getByRole('button', { name: '撤销未保存修改' }));
+  expect(within(screen.getByRole('list', { name: '甲店 · 润佳已有匹配' })).getAllByRole('listitem')).toHaveLength(2);
+  expect(screen.getByRole('button', { name: '保存匹配' })).toBeDisabled();
+  expect(api.saveWarehouseShopFieldMappings).not.toHaveBeenCalled();
+});
+
+it.each(['keyboard', 'pointer'])('closes only the editor on Escape and restores focus after %s opening', async (method) => {
+  const close = vi.fn();
+  render(<ShopWarehouseMappingModal open canManage onClose={close} />);
+  const edit = await screen.findByRole('button', { name: '编辑：甲店 · 润佳' });
+  edit.focus();
+  if (method === 'keyboard') fireEvent.keyDown(edit, { key: 'Enter' });
+  else fireEvent.click(edit);
+  const search = await screen.findByRole('textbox', { name: '搜索来源名称或编码' });
+  if (method === 'pointer') search.focus();
+  await waitFor(() => expect(search).toHaveFocus());
+  fireEvent.keyDown(search, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '编辑匹配：甲店 · 润佳' })).not.toBeInTheDocument());
+  expect(close).not.toHaveBeenCalled();
+  expect(edit).toHaveFocus();
 });

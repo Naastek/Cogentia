@@ -372,3 +372,11 @@ describe('design-system floating layers', () => {
     }
   });
 });
+
+it('keeps a portaled popover above its owning overlay stacking context', async () => {
+  render(<div style={{ position: 'fixed', zIndex: 1260 }}><PopoverHarness /></div>);
+  fireEvent.click(screen.getByRole('button', { name: '查看说明' }));
+  const popover = await screen.findByRole('dialog', { name: '报价说明' });
+  expect(popover.style.zIndex).toBe('1261');
+  expect(popover.parentElement?.style.zIndex).not.toBe('1260');
+});

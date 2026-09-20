@@ -258,6 +258,8 @@ export interface DataTableSavedViewsConfig {
 export interface DataTableProps<T = Record<string, unknown>> {
   columns: Column<T>[];
   preferenceKey?: string;
+  /** Disable saved layout reads/writes for focused task tables. */
+  preferences?: boolean;
   savedViews?: DataTableSavedViewsConfig;
   columnOrder?: string[];
   defaultColumnOrder?: string[];

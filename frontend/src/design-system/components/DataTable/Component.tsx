@@ -1057,6 +1057,7 @@ function nextSorts(currentSorts: SortState[], columnKey: string, sortMode: NonNu
 export function DataTable<T extends Record<string, unknown>>({
   columns,
   preferenceKey,
+  preferences = true,
   savedViews,
   columnOrder,
   defaultColumnOrder,
@@ -1206,7 +1207,7 @@ export function DataTable<T extends Record<string, unknown>>({
     defaultHiddenColumnKeys: normalizeHiddenColumnKeys(columns, defaultHiddenColumnKeys ?? hiddenColumnKeys),
     defaultFrozenColumns: defaultFrozenColumnSelection,
     defaultSorts: sorts ?? (sort ? [sort] : []),
-    enabled: !noPermission,
+    enabled: !noPermission && preferences,
     onApplyColumnOrder: commitColumnOrder,
     onApplyColumnWidths: setColumnWidths,
     onApplyHiddenColumnKeys: commitHiddenColumnKeys,

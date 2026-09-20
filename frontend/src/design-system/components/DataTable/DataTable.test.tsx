@@ -1338,6 +1338,17 @@ describe('DataTable account-backed preferences', () => {
     expect(headerKeys(container)[0]).toBe('status');
   });
 
+  it('allows task tables to opt out of saved layouts without reading or writing preferences', async () => {
+    setRuntimeUser(runtimeUser({ roleId: 'system_admin' }));
+    const calls = installFetch(() => jsonResponse({ data: { source: 'code', tableKey: 'task-table', value: null } }));
+    render(<DataTable columns={columns} preferenceKey="task-table" preferences={false} rowKey="id" rows={rows} />);
+    expect(screen.getByText('报价 A')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '保存我的布局' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '恢复默认布局' })).not.toBeInTheDocument();
+    await act(async () => { await Promise.resolve(); });
+    expect(calls).toHaveLength(0);
+  });
+
   it('shows system save only to the platform administrator and hides every write control in read-only simulation', async () => {
     installFetch(() => jsonResponse({ data: { source: 'code', tableKey: 'quotes-table', value: null } }));
     setRuntimeUser(runtimeUser({ roleId: 'system_admin' }));

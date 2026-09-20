@@ -6205,7 +6205,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
         <label className="core-page__write-field">
           <span>MCP 地址</span>
           <Input aria-label="MCP 地址" readOnly value={accessEndpoint} />
-          <small>Streamable HTTP · Bearer Token 认证</small>
+          <small>Streamable HTTP · X-API-Key 认证</small>
         </label>
         <div className="core-page__row-actions">
           <Button onClick={() => changeAccessSetupOpen(true)} leadingIcon={<Icons.Copy aria-hidden size={16} />} variant="secondary">复制接入配置</Button>
@@ -6432,7 +6432,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
           <div className="core-page__modal-body ds-scrollarea">
             <div className="core-page__modal-header">
               <h2>MCP 接入配置</h2>
-              <p id={`mcp-${purpose}-instructions-description`}>选择 Streamable HTTP，填写 MCP 地址，并使用 Bearer Token 认证。</p>
+              <p id={`mcp-${purpose}-instructions-description`}>选择 Streamable HTTP，填写 MCP 地址，并在 X-API-Key 请求头中填入完整密钥，无需加 Bearer 前缀。</p>
             </div>
             <label className="core-page__write-field">
               <span>已有密钥</span>
@@ -6440,7 +6440,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
               <small>密钥仅在创建时显示；粘贴已保存的密钥后，可一起复制完整配置。</small>
             </label>
             <McpConfigurationPreview configuration={accessConfiguration} />
-            <p>这是常见的 JSON 配置格式，配置字段以接入端要求为准。也可使用 X-API-Key 认证。</p>
+            <p>这是常见的 JSON 配置格式，配置字段以接入端要求为准。仅提供 Bearer Token 设置的接入端，也可使用 Authorization: Bearer &lt;密钥&gt;。</p>
             <p>{existingSecret.trim() ? '完整配置含密钥，请妥善保存，仅用于授权接入。' : '模板中的 <API_KEY> 需要替换为有效密钥。'}</p>
           </div>
           <div className="core-page__modal-footer">

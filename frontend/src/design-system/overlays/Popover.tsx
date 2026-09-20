@@ -180,6 +180,16 @@ export function Popover({
         offset={offset}
         insideRefs={insideRefs}
         onOpenChange={onOpenChange}
+        onKeyDown={(event) => {
+          // Consume Escape before a parent modal's React focus trap handles
+          // the portaled event. Close only the innermost editing surface.
+          if (event.key === 'Escape' && !event.defaultPrevented) {
+            event.preventDefault();
+            event.stopPropagation();
+            shouldRestoreFocusRef.current = true;
+            onOpenChange?.(false);
+          }
+        }}
         open={open}
         placement={placement}
         role="dialog"

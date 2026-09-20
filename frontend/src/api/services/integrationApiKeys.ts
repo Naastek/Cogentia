@@ -82,7 +82,7 @@ export function buildIntegrationMcpConfiguration(input: { endpoint: string; secr
       cogentia: {
         type: 'http',
         url: input.endpoint,
-        headers: { Authorization: `Bearer ${input.secret || '<API_KEY>'}` }
+        headers: { 'X-API-Key': input.secret || '<API_KEY>' }
       }
     }
   }, null, 2);

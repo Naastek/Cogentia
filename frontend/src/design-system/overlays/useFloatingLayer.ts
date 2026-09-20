@@ -170,7 +170,21 @@ export function useFloatingLayer({
     const anchorRect = anchorPoint
       ? new DOMRect(anchorPoint.x, anchorPoint.y, 0, 0)
       : anchorRef.current!.getBoundingClientRect();
-    setPosition(calculatePosition(anchorRect, measuredFloatingRect(content), placement, offset));
+    const nextPosition = calculatePosition(anchorRect, measuredFloatingRect(content), placement, offset);
+    // Portals leave the anchor's stacking context. A menu opened inside a
+    // modal (or another floating layer) must stay above that owning surface.
+    let parent = anchorRef.current;
+    let ancestorLayer = 0;
+    while (parent) {
+      const layer = Number.parseInt(window.getComputedStyle(parent).zIndex, 10);
+      if (Number.isFinite(layer)) ancestorLayer = Math.max(ancestorLayer, layer);
+      parent = parent.parentElement;
+    }
+    if (ancestorLayer > 0) {
+      const dropdownLayer = Number.parseInt(window.getComputedStyle(document.documentElement).getPropertyValue('--z-dropdown'), 10) || 1000;
+      nextPosition.style.zIndex = Math.max(dropdownLayer, ancestorLayer + 1);
+    }
+    setPosition(nextPosition);
     setIsPositioned(true);
   }, [anchorPoint, anchorRef, contentElement, contentRef, offset, placement]);
 

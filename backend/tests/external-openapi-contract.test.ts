@@ -55,6 +55,10 @@ describe('MCP-only external OpenAPI and business contract', () => {
 
   it('publishes every authorized tool without retired URLs and preserves machine scope identifiers', () => {
     const discovery = mcpDiscoveryData(externalApiCapabilities(), catalog, tools);
+    expect(discovery.mcp.authentication).toEqual({
+      type: 'api_key', preferredHeader: 'X-API-Key', scheme: 'raw',
+      alternativeHeader: 'Authorization', alternativeScheme: 'Bearer', oauth: false
+    });
     expect(discovery.tools.map((tool) => tool.name).sort()).toEqual(tools.map((tool) => tool.name).sort());
     expect(discovery.tools).toHaveLength(19);
     expect(JSON.stringify(discovery)).not.toContain('/api/external/v1/');

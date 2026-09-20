@@ -9,13 +9,13 @@ describe('integration MCP configuration', () => {
     const secret = 'cog_sk_test_"quoted"\\credential';
     const configuration = JSON.parse(buildIntegrationMcpConfiguration({ endpoint, secret }));
     expect(configuration).toEqual({ mcpServers: { cogentia: {
-      type: 'http', url: endpoint, headers: { Authorization: `Bearer ${secret}` }
+      type: 'http', url: endpoint, headers: { 'X-API-Key': secret }
     } } });
   });
 
   it('uses an explicit placeholder when the one-time credential is unavailable', () => {
     const configuration = JSON.parse(buildIntegrationMcpConfiguration({ endpoint }));
-    expect(configuration.mcpServers.cogentia.headers.Authorization).toBe('Bearer <API_KEY>');
+    expect(configuration.mcpServers.cogentia.headers['X-API-Key']).toBe('<API_KEY>');
   });
 
   it('preserves the configured reverse-proxy base path', () => {

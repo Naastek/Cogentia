@@ -63,7 +63,7 @@ describe('IntegrationCenterPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '复制接入配置' }));
     fireEvent.click(screen.getByRole('button', { name: '复制配置模板' }));
     await expectFloatingNotification('MCP 配置模板已复制');
-    expect(JSON.parse(writeText.mock.calls[0][0]).mcpServers.cogentia.headers.Authorization).toBe('Bearer <API_KEY>');
+    expect(JSON.parse(writeText.mock.calls[0][0]).mcpServers.cogentia.headers['X-API-Key']).toBe('<API_KEY>');
     expect(screen.queryByText('已连接', { exact: true })).not.toBeInTheDocument();
     expect(requestedUrls).toEqual(requestsBeforeCopy);
     expect(screen.getByRole('button', { name: '新建接入凭证' })).toBeDisabled();
@@ -262,7 +262,7 @@ describe('IntegrationCenterPage', () => {
     expect(JSON.parse(promptValue).mcpServers.cogentia).toEqual({
       type: 'http',
       url: 'https://api.example.test/cogentia/api/external/v1/mcp',
-      headers: { Authorization: 'Bearer cog_sk_prompt_EXAMPLE_SECRET' }
+      headers: { 'X-API-Key': 'cog_sk_prompt_EXAMPLE_SECRET' }
     });
 
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(promptValue));
@@ -447,7 +447,7 @@ describe('IntegrationCenterPage', () => {
     expect((instructions as HTMLTextAreaElement).value).toContain('http://127.0.0.1:8787/api/external/v1/mcp');
     expect((instructions as HTMLTextAreaElement).value).not.toContain('curl --get');
     expect((instructions as HTMLTextAreaElement).value).not.toContain('回答经营数据问题');
-    expect(JSON.parse((instructions as HTMLTextAreaElement).value).mcpServers.cogentia.headers.Authorization).toBe('Bearer cog_sk_external_EXAMPLE_SECRET');
+    expect(JSON.parse((instructions as HTMLTextAreaElement).value).mcpServers.cogentia.headers['X-API-Key']).toBe('cog_sk_external_EXAMPLE_SECRET');
   });
   it.each(['integration-ai-analysis', 'integration-external-api'])('creates an MCP credential with minimal defaults and complete MCP configuration on %s', async (routeId) => {
     setRuntimeUser({ id: 'U-ADMIN', roleId: 'system_admin', name: '管理员', label: '系统管理员', permissions: ['api.view'], source: 'real' });
@@ -479,7 +479,7 @@ describe('IntegrationCenterPage', () => {
     expect(postBodies).toEqual([expect.objectContaining({ purpose: routeId === 'integration-ai-analysis' ? 'internal_ai' : 'external_api', scopes: ['sales.metrics.read', 'inventory.read'] })]);
     const instructions = screen.getByLabelText('MCP JSON 配置') as HTMLTextAreaElement;
     expect(instructions.value).toContain('/api/external/v1/mcp');
-    expect(JSON.parse(instructions.value).mcpServers.cogentia.headers.Authorization).toBe('Bearer cog_sk_MCP_TEST_ONLY');
+    expect(JSON.parse(instructions.value).mcpServers.cogentia.headers['X-API-Key']).toBe('cog_sk_MCP_TEST_ONLY');
     fireEvent.click(within(screen.getByRole('dialog', { name: '接入凭证已创建' })).getByRole('button', { name: '复制完整配置（含密钥）' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(instructions.value));
     fireEvent.click(screen.getByRole('button', { name: '完成' }));
@@ -522,14 +522,14 @@ describe('IntegrationCenterPage', () => {
     fireEvent.change(screen.getByLabelText('已有密钥'), { target: { value: 'cog_sk_existing_LOCAL_ONLY' } });
     fireEvent.click(screen.getByRole('button', { name: '复制完整配置（含密钥）' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
-    expect(JSON.parse(writeText.mock.calls[0][0]).mcpServers.cogentia.headers.Authorization).toBe('Bearer cog_sk_existing_LOCAL_ONLY');
+    expect(JSON.parse(writeText.mock.calls[0][0]).mcpServers.cogentia.headers['X-API-Key']).toBe('cog_sk_existing_LOCAL_ONLY');
     fireEvent.click(screen.getByRole('button', { name: '关闭' }));
     fireEvent.click(screen.getByRole('button', { name: '复制接入配置' }));
     expect(screen.getByLabelText('已有密钥')).toHaveValue('');
     expect((screen.getByLabelText('MCP JSON 配置') as HTMLTextAreaElement).value).not.toContain('cog_sk_existing_LOCAL_ONLY');
     fireEvent.click(screen.getByRole('button', { name: '复制配置模板' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
-    expect(JSON.parse(writeText.mock.calls[1][0]).mcpServers.cogentia.headers.Authorization).toBe('Bearer <API_KEY>');
+    expect(JSON.parse(writeText.mock.calls[1][0]).mcpServers.cogentia.headers['X-API-Key']).toBe('<API_KEY>');
   });
 
   it('keeps the configuration selectable when clipboard access is denied', async () => {

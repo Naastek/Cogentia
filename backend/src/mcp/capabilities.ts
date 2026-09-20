@@ -65,7 +65,7 @@ export function mcpCapabilities(tools: Tool[]) {
     ...mcpContractMeta(tools),
     tools: tools.map(({ name, title }) => ({ name, title })),
     transport: { type: 'streamable_http', stateless: true, method: 'POST' },
-    authentication: { type: 'api_key', preferredHeader: 'Authorization', scheme: 'Bearer', alternativeHeader: 'X-API-Key', oauth: false },
+    authentication: { type: 'api_key', preferredHeader: 'X-API-Key', scheme: 'raw', alternativeHeader: 'Authorization', alternativeScheme: 'Bearer', oauth: false },
     connectionVerification: {
       versionSource: 'data.contractVersion', argument: 'contractVersion',
       legacyHeader: 'X-Cogentia-Contract-Version', simultaneousValues: 'must_match',

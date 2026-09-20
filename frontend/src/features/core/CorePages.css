@@ -1000,6 +1000,7 @@
 
 .core-page__integration-scope-list {
   display: grid;
+  min-width: 0;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
   gap: var(--space-2);
 }
@@ -1007,12 +1008,15 @@
 .core-page__integration-scope-groups,
 .core-page__integration-scope-group {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   gap: var(--space-3);
   min-width: 0;
 }
 
 .core-page__integration-scope-groups > p {
   margin: 0;
+  white-space: normal;
 }
 
 .core-page__integration-scope-group h3 {

@@ -15,6 +15,25 @@ function getFocusableElements(container: HTMLElement) {
   );
 }
 
+/**
+ * React portals preserve event bubbling but move their DOM outside a modal's
+ * surface. Follow open aria-controls relationships so a modal can still trap
+ * Tab from a dialog or menu that it owns through a portal.
+ */
+function controlledPortalContaining(container: HTMLElement, target: HTMLElement, visited = new Set<string>()): HTMLElement | null {
+  for (const controller of Array.from(container.querySelectorAll<HTMLElement>('[aria-controls]'))) {
+    const id = controller.getAttribute('aria-controls');
+    if (!id || visited.has(id)) continue;
+    visited.add(id);
+    const controlled = document.getElementById(id);
+    if (!controlled) continue;
+    if (!container.contains(controlled) && controlled.contains(target)) return controlled;
+    const nested = controlledPortalContaining(controlled, target, visited);
+    if (nested) return nested;
+  }
+  return null;
+}
+
 type FocusTrapProps = HTMLAttributes<HTMLDivElement> & {
   active?: boolean;
   onEscapeKeyDown?: () => void;
@@ -65,6 +84,25 @@ export function FocusTrap({ active = true, children, onEscapeKeyDown, onKeyDown,
     const first = focusableElements[0];
     const last = focusableElements[focusableElements.length - 1];
     const activeElement = document.activeElement;
+
+    if (activeElement instanceof HTMLElement) {
+      const portal = controlledPortalContaining(ref.current, activeElement);
+      if (portal) {
+        const portalFocusableElements = getFocusableElements(portal);
+        const portalFirst = portalFocusableElements[0];
+        const portalLast = portalFocusableElements[portalFocusableElements.length - 1];
+        if (event.shiftKey && activeElement === portalFirst) {
+          event.preventDefault();
+          last.focus();
+          return;
+        }
+        if (!event.shiftKey && activeElement === portalLast) {
+          event.preventDefault();
+          first.focus();
+          return;
+        }
+      }
+    }
 
     if (event.shiftKey && activeElement === first) {
       event.preventDefault();

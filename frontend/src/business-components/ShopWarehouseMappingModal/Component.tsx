@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import './styles.css';
-import { acknowledgement, Button, ConfirmDialog, ContextNote, DataTable, ErrorState, LoadingState, Modal, notification, Select } from '@ds';
+import { acknowledgement, Button, ConfirmDialog, ContextNote, DataTable, ErrorState, LoadingState, Modal, notification } from '@ds';
 import type { Column } from '@ds';
+import { MappingCell } from './MappingCell';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import { type WarehouseRecord } from '../../api/services/inventory';
 import { listShopMappingWarehouses, listPlatformShops, listWarehouseShopFieldValues, saveWarehouseShopFieldMappings, type PlatformShopRecord, type WarehouseShopFieldValueRecord } from '../../api/services/platformShops';
@@ -19,6 +20,7 @@ export function ShopWarehouseMappingModal({ open, onClose, canManage, context, r
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
+  const [editingCell, setEditingCell] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<'save' | 'close' | null>(null);
   const savingRef = useRef(false);
   const generation = useRef(0);
@@ -30,6 +32,7 @@ export function ShopWarehouseMappingModal({ open, onClose, canManage, context, r
     setLoading(true);
     setError(null);
     setDrafts({});
+    setEditingCell(null);
     setConfirm(null);
     void Promise.all([listPlatformShops(), listShopMappingWarehouses()]).then(async ([shopResponse, warehouseResponse]) => {
       const nextFields = await Promise.all(warehouseResponse.data
@@ -62,6 +65,7 @@ export function ShopWarehouseMappingModal({ open, onClose, canManage, context, r
     if (!canManage || savingRef.current || !changes.length) return;
     savingRef.current = true;
     setSaving(true);
+    setEditingCell(null);
     setConfirm(null);
     const saved: string[] = [];
     const requestGeneration = generation.current;
@@ -92,46 +96,45 @@ export function ShopWarehouseMappingModal({ open, onClose, canManage, context, r
   }
 
   const columns: Column<PlatformShopRecord>[] = [
-    { key: 'shop', title: '系统店铺', width: 260, render: (shop) => <div><strong>{shop.shop}</strong><div>{shop.platform} · {shop.shopCode}</div></div> },
+    { key: 'shop', title: '系统店铺', width: 280, align: 'left', render: (shop) => <div className="shop-warehouse-mapping__shop"><strong>{shop.shop}</strong><span>{shop.platform} · {shop.shopCode}</span></div> },
     ...fields.map(({ warehouse, rows }): Column<PlatformShopRecord> => ({
       key: warehouse.id,
-      title: `${warehouse.name} · 店铺编码`,
+      title: `${warehouse.name} · 店铺名称／编码`,
       width: 340,
+      align: 'left',
       render: (shop) => {
-        const owner = (row: WarehouseShopFieldValueRecord) => drafts[warehouse.id]?.[row.normalizedSourceShopValue] ?? row.shopId;
+        const cellKey = JSON.stringify([warehouse.id, shop.id]);
         const candidates = context ? rows.filter((row) => warehouse.id === context.warehouseId && context.sourceValues.some((value) => row.sourceShopValue === value || row.sourceVariants.includes(value))) : rows;
-        const assigned = rows.filter((row) => owner(row) === shop.id);
-        return <div className="shop-warehouse-mapping__field">
-          <span>{assigned.length ? assigned.map((row) => row.sourceShopValue).join('、') : '待匹配'}</span>
-          {canManage && (!context || warehouse.id === context.warehouseId) ? <Select
-            ariaLabel={`${shop.shop} · ${warehouse.name}编码`}
-            disabled={saving || candidates.length === 0}
-            value=""
-            placeholder={candidates.length ? '选择编码进行匹配' : context ? '本次来源值不可用，请重新检查' : '暂无历史编码'}
-            options={candidates.map((row) => ({ value: row.normalizedSourceShopValue, label: `${row.sourceShopValue}${owner(row) ? `（${shopName(owner(row)!)}）` : '（未匹配）'}`, disabled: owner(row) === shop.id }))}
-            onValueChange={(value) => setDrafts((current) => ({ ...current, [warehouse.id]: { ...current[warehouse.id], [value]: shop.id } }))}
-          /> : null}
-        </div>;
+        return <MappingCell
+          shopId={shop.id} shop={shop.shop} warehouse={warehouse.name}
+          rows={rows} candidates={candidates} drafts={drafts[warehouse.id] ?? {}}
+          canManage={canManage && (!context || warehouse.id === context.warehouseId)}
+          saving={saving} open={editingCell === cellKey && !saving && canManage}
+          unavailable={context ? '本次来源值不可用，请重新检查' : '暂无历史来源值'}
+          shopName={shopName}
+          onOpenChange={(next) => setEditingCell(next ? cellKey : null)}
+          onAssign={(value) => setDrafts((current) => ({ ...current, [warehouse.id]: { ...current[warehouse.id], [value]: shop.id } }))}
+        />;
       }
     }))
   ];
 
   return <>
-    <Modal open={open} onOpenChange={(next) => { if (!next) close(); }} closeOnBackdrop={!saving} closeOnEscape={!saving} size="workspace" title="仓库店铺匹配" description="左侧为系统店铺，右侧为各仓库的店铺编码。">
+    <Modal open={open} onOpenChange={(next) => { if (!next) close(); }} closeOnBackdrop={!saving} closeOnEscape={!saving && editingCell === null} size="workspace" title="仓库店铺匹配">
       <div className="shop-warehouse-mapping__shell">
-        <div className="shop-warehouse-mapping__header"><h2>仓库店铺匹配</h2></div>
+        <div className="shop-warehouse-mapping__header"><h2>仓库店铺匹配</h2><p>每个仓库可关联多个来源值，分别维护。</p></div>
         <div className="shop-warehouse-mapping__body ds-scrollarea">
           {loading ? <LoadingState label="正在加载店铺与仓库店铺编码" /> : error ? <ErrorState description={error} onRetry={() => setReload((value) => value + 1)} /> : <>
-            <ContextNote>每个仓库单独匹配，同一店铺可对应多个编码。选择已匹配编码可调整其归属。每次保存都会更正该仓库对应来源编码的历史店铺归属，包括已锁定月份；相关统计按更正后的归属重新计算，并保留操作审计。</ContextNote>
             {context ? <ContextNote>本次待匹配：{context.sourceValues.join('、')}。{recheckAfterSave ? '保存后将重新检查当前导入。' : '保存后需由有导入权限的账号重新检查当前导入。'}</ContextNote> : null}
             {!canManage ? <ContextNote>当前账号仅可查看匹配关系。</ContextNote> : null}
-            {fields.length ? <DataTable preferenceKey="platform-shops.warehouse-mappings" columns={columns} rows={activeShops} rowKey="id" density="compact" quickSearch emptyState={{ title: '暂无可匹配店铺' }} /> : <ContextNote>暂无可用仓库，请先维护仓库资料。</ContextNote>}
+            {fields.length ? <DataTable frozenLeft={1} preferences={false} preferenceKey="platform-shops.warehouse-mappings" columns={columns} rows={activeShops} rowKey="id" density="compact" quickSearch emptyState={{ title: '暂无可匹配店铺' }} /> : <ContextNote>暂无可用仓库，请先维护仓库资料。</ContextNote>}
           </>}
         </div>
         <div className="shop-warehouse-mapping__footer">
+          <p className="shop-warehouse-mapping__footer-note">调整归属会同步更正历史记录，含已锁定月份，并保留操作审计。</p>
           <Button disabled={saving} onClick={close} variant="secondary">关闭</Button>
           {canManage ? <>
-            <Button disabled={saving || changes.length === 0} onClick={() => setDrafts({})} variant="secondary">撤销未保存修改</Button>
+            <Button disabled={saving || changes.length === 0} onClick={() => { setDrafts({}); setEditingCell(null); }} variant="secondary">撤销未保存修改</Button>
             <Button disabled={loading || Boolean(error) || changes.length === 0} loading={saving} loadingLabel="正在保存" onClick={() => setConfirm('save')} variant="primary">保存匹配{changes.length ? `（${changes.length}）` : ''}</Button>
           </> : null}
         </div>
