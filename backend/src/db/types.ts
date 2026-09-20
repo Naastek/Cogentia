@@ -147,7 +147,7 @@ export interface PlatformShopRecord extends Record<string, unknown> {
     shopTypeConfirmedBy?: string;
 }
 export type PlatformShopType = 'self_operated' | 'dealer' | 'unclassified';
-export type PlatformShopListRecord = PlatformShopRecord & DeletionMetadata;
+export type PlatformShopDeletionCheck = PlatformShopRecord & DeletionMetadata;
 export interface PlatformShopAliasRecord extends Record<string, unknown> {
     id: string;
     shopId: string;
@@ -245,7 +245,8 @@ export type DeletePlatformShopResult = {
     referenceCounts: PlatformShopReferenceCounts;
 };
 export interface PlatformShopRepository {
-    listShops: () => Promise<PlatformShopListRecord[]>;
+    listShops: () => Promise<PlatformShopRecord[]>;
+    getShopDeletionCheck: (shopId: string) => Promise<PlatformShopDeletionCheck | undefined>;
     listShopAliases: () => Promise<PlatformShopAliasRecord[]>;
     listWarehouseShopMappings: (warehouseId?: string) => Promise<WarehouseShopMappingRecord[]>;
     listWarehouseShopFieldValues: (warehouseId: string) => Promise<WarehouseShopFieldValueRecord[] | undefined>;

@@ -1,0 +1,18 @@
+{
+  "name": "cogentia-engineering",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "check": "bash scripts/check-all.sh",
+    "test": "node --test scripts/*.test.mjs"
+  },
+  "devDependencies": {
+    "nx": "23.2.0"
+  },
+  "overrides": {
+    "nx": {
+      "smol-toml": "1.7.1"
+    }
+  }
+}

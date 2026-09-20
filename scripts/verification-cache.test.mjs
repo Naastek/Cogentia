@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdtempSync, readFileSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { CACHE_VERSION, CHECK_TTL_MS, cacheMatches, environmentFingerprint, fresh, sourceFingerprint, treeDigest } from './verification-cache.mjs';
+import { CACHE_VERSION, CHECK_TTL_MS, cacheMatches, cleanTaskBuildOutputs, environmentFingerprint, executionIdentity, fresh, sourceFingerprint, treeDigest } from './verification-cache.mjs';
 
 function directory(t) {
   const root = mkdtempSync(join(tmpdir(), 'cogentia-verification-cache-'));
@@ -98,4 +98,101 @@ test('environment identity tracks execution settings without storing plaintext s
   assert.notEqual(environmentFingerprint({ PATH: '/two', AUTH_SECRET: 'synthetic' }), before);
   assert.notEqual(environmentFingerprint({ PATH: '/one', AUTH_SECRET: 'changed' }), before);
   assert.match(before, /^[a-f0-9]{64}$/);
+});
+
+
+test('ignored runtime databases and backups do not become source while tool-readable scripts remain inputs', t => {
+  const root = directory(t);
+  git(root, 'init', '--quiet');
+  writeFileSync(join(root, '.gitignore'), 'backend/data/\nbackend/backups/\n');
+  for (const folder of ['backend/data/owned-local', 'backend/backups']) mkdirSync(join(root, folder), { recursive: true });
+  const before = sourceFingerprint(root);
+  writeFileSync(join(root, 'backend/backups/pre-restore.dump'), 'synthetic pg_dump output');
+  writeFileSync(join(root, 'backend/data/owned-local/PG_VERSION'), '17');
+  assert.equal(sourceFingerprint(root), before);
+  writeFileSync(join(root, 'backend/backups/check.mjs'), 'export const checked = true;');
+  assert.notEqual(sourceFingerprint(root), before, 'ESLint still sees ignored scripts in runtime directories');
+});
+
+test('execution identity binds receipts to this checkout while unchanged commits keep identity', t => {
+  const root = directory(t);
+  const other = directory(t);
+  for (const candidate of [root, other]) {
+    git(candidate, 'init', '--quiet');
+    git(candidate, 'config', 'user.email', 'verification@example.invalid');
+    git(candidate, 'config', 'user.name', 'Verification Test');
+    writeFileSync(join(candidate, 'same.txt'), 'same');
+    git(candidate, 'add', '.');
+    git(candidate, 'commit', '--quiet', '-m', 'initial');
+  }
+  const before = executionIdentity(root);
+  git(root, 'commit', '--allow-empty', '--quiet', '-m', 'unchanged');
+  assert.equal(executionIdentity(root), before);
+  assert.notEqual(executionIdentity(other), before, 'different checkout inode/path must reject a local receipt');
+});
+
+test('environment fingerprint removes only verification control values', () => {
+  const base = {
+    PATH: '/one', COGENTIA_LOCAL_PREVIEW_CONFIG: '/safe/local-preview.json',
+    COGENTIA_NX_RUN_DIRECTORY: '/run/a', COGENTIA_TASK_CACHE_PLAN: '/plan/a',
+    COGENTIA_VERIFICATION_TASK_ABC: 'token-a', COGENTIA_TEST_TIMINGS_DIRECTORY: '/timing/a'
+  };
+  const fingerprint = environmentFingerprint(base);
+  assert.equal(environmentFingerprint({
+    ...base, COGENTIA_NX_RUN_DIRECTORY: '/run/b', COGENTIA_TASK_CACHE_PLAN: '/plan/b',
+    COGENTIA_VERIFICATION_TASK_ABC: 'token-b', COGENTIA_TEST_TIMINGS_DIRECTORY: '/timing/b'
+  }), fingerprint);
+  assert.notEqual(environmentFingerprint({ ...base, COGENTIA_LOCAL_PREVIEW_CONFIG: '/safe/other.json' }), fingerprint);
+});
+
+test('build cleanup removes only canonical compiler outputs and preserves business/runtime data', t => {
+  const root = directory(t);
+  for (const folder of ['frontend/dist', 'frontend/public/geo', 'backend/dist', 'backend/data/owned', 'backend/backups', 'output/unrelated']) {
+    mkdirSync(join(root, folder), { recursive: true });
+  }
+  writeFileSync(join(root, 'frontend/dist/app.js'), 'build');
+  writeFileSync(join(root, 'frontend/public/geo/map.json'), 'geo');
+  writeFileSync(join(root, 'backend/dist/server.js'), 'build');
+  writeFileSync(join(root, 'backend/data/owned/PG_VERSION'), 'business data');
+  writeFileSync(join(root, 'backend/backups/pre-build.dump'), 'backup');
+  writeFileSync(join(root, 'output/unrelated/keep.txt'), 'keep');
+
+  cleanTaskBuildOutputs(root, { id: 'frontend-build', kind: 'build', outputs: ['frontend/dist', 'frontend/public/geo'] });
+  assert.equal(exists(join(root, 'frontend/dist')), false);
+  assert.equal(exists(join(root, 'frontend/public/geo')), false);
+  assert.equal(exists(join(root, 'backend/dist')), true);
+  cleanTaskBuildOutputs(root, { id: 'backend-build', kind: 'build', outputs: ['backend/dist'] });
+  assert.equal(exists(join(root, 'backend/dist')), false);
+  assert.equal(readFileSync(join(root, 'backend/data/owned/PG_VERSION'), 'utf8'), 'business data');
+  assert.equal(readFileSync(join(root, 'backend/backups/pre-build.dump'), 'utf8'), 'backup');
+  assert.equal(readFileSync(join(root, 'output/unrelated/keep.txt'), 'utf8'), 'keep');
+});
+
+test('build cleanup rejects parent paths, output contract changes and symbolic links', t => {
+  const root = directory(t);
+  assert.throws(() => cleanTaskBuildOutputs(root, { id: 'frontend-build', kind: 'build', outputs: ['frontend'] }), /cleanup contract/);
+
+  const outside = directory(t);
+  mkdirSync(join(root, 'frontend'), { recursive: true });
+  symlinkSync(outside, join(root, 'frontend', 'dist'));
+  assert.throws(() => cleanTaskBuildOutputs(root, { id: 'frontend-build', kind: 'build', outputs: ['frontend/dist', 'frontend/public/geo'] }), /unsafe/);
+
+  const linkedRoot = directory(t);
+  symlinkSync(outside, join(linkedRoot, 'frontend'));
+  assert.throws(() => cleanTaskBuildOutputs(linkedRoot, { id: 'frontend-build', kind: 'build', outputs: ['frontend/dist', 'frontend/public/geo'] }), /unsafe/);
+});
+function exists(path) {
+  try { readFileSync(path); return true; } catch {
+    try { return Boolean(lstatSync(path)); } catch { return false; }
+  }
+}
+
+test('build cleanup also rejects dangling output symlinks before cleanup', t => {
+  const root = directory(t);
+  const outside = directory(t);
+  mkdirSync(join(root, 'frontend'), { recursive: true });
+  symlinkSync(join(outside, 'missing-target'), join(root, 'frontend', 'dist'));
+  assert.throws(() => cleanTaskBuildOutputs(root, {
+    id: 'frontend-build', kind: 'build', outputs: ['frontend/dist', 'frontend/public/geo']
+  }), /unsafe/);
 });

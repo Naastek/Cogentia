@@ -23,3 +23,5 @@ backend/data/local-mcp-*/
 backend/backups/
 .worktree-backups/
 .cogentia-releases/
+
+.nx/

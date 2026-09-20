@@ -86,7 +86,11 @@ export interface PlatformShopOwnerOptionRecord {
 }
 
 export function listPlatformShops(): Promise<ApiResponse<PlatformShopRecord[]>> {
-  return apiGet('/platform-shops');
+  return apiGet('/platform-shops', { dedupeInFlight: true });
+}
+
+export function getPlatformShopDeletionCheck(shopId: string): Promise<ApiResponse<PlatformShopRecord & { canHardDelete: boolean; hasReferences: boolean }>> {
+  return apiGet(`/platform-shops/${encodeURIComponent(shopId)}/deletion-check`, { dedupeInFlight: true });
 }
 
 export function listPlatformShopOwnerOptions(): Promise<ApiResponse<PlatformShopOwnerOptionRecord[]>> {

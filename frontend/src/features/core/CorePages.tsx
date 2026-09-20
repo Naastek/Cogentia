@@ -49,6 +49,8 @@ import { RegionMap, useProvideAiInsightsContext } from '@bc';
 import type { ChartTheme, Column, SortState } from '@ds';
 import { RolePermissionsEditor, type RolePermissionDraft } from './RolePermissionsEditor';
 import { RoleAccessSummary } from './RoleAccessSummary';
+import { IntegrationScopePicker, IntegrationScopeSummary } from './IntegrationScopePicker';
+import { PlatformShopDeleteDialog } from './PlatformShopDeleteDialog';
 import type { PermissionDto } from '../../api/types';
 import { getRuntimeUser, hasAnyPermission, setRuntimeUser, usePermission, type RuntimeUser } from '@lib/permission';
 import { useMonthCloseLock } from '@lib/month-close';
@@ -78,7 +80,7 @@ import {
 } from '../../api/services/users';
 import { getAuthenticatedUser } from '../../api/services/auth';
 import {
-  buildIntegrationMcpAccessInstructions,
+  buildIntegrationMcpConfiguration,
   createIntegrationApiKey,
   deleteIntegrationApiKey,
   integrationMcpEndpoint,
@@ -94,7 +96,6 @@ import {
 } from '../../api/services/integrationApiKeys';
 import {
   createPlatformShop,
-  deletePlatformShop,
   listPlatformShopAliases,
   listPlatformShopOwnerOptions,
   listPlatformShops,
@@ -5046,15 +5047,6 @@ function validPlatformShopCategory(value: string) {
   return value === '自营' || value === '渠道';
 }
 
-function isArchivedPlatformShop(row: CoreRow | null | undefined) {
-  const status = String(row?.status ?? '');
-  return status === '已归档' || status === 'archived';
-}
-
-function canHardDeletePlatformShop(row: CoreRow | null | undefined) {
-  return isArchivedPlatformShop(row) && row?.canHardDelete === true;
-}
-
 function shopOwnerOptionsBlockedMessage(state: ShopOwnerOptionsState) {
   if (state.status === 'loading') {
     return '店铺负责人候选加载中，加载完成前不能新增或保存店铺。';
@@ -5120,7 +5112,7 @@ function ShopEditorContent({
   const selectedSection = shopEditSections.find((item) => item.key === section) ?? shopEditSections[0];
   const directoryRows = rows.map((row) => ({ ...row, __selected: String(row.id) === selectedShopId }));
   return (
-    <div className="core-page__management-editor">
+    <div className="core-page__management-editor ds-scrollarea">
       <SectionNav
         active={section}
         ariaLabel="店铺资料类型"
@@ -5299,9 +5291,6 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
   });
   const selectedShop = shopsState.find((row) => String(row.id) === selectedShopId) ?? shopsState[0];
   const shopActionMenuRow = shopActionMenu ? shopsState.find((row) => String(row.id) === shopActionMenu.shopId) : undefined;
-  const shopActionMenuDeleteBlocked = isArchivedPlatformShop(shopActionMenuRow) && !canHardDeletePlatformShop(shopActionMenuRow);
-  const shopDeleteTargetIsArchived = isArchivedPlatformShop(shopDeleteTarget);
-  const shopDeleteTargetCanHardDelete = canHardDeletePlatformShop(shopDeleteTarget);
   const canViewShopList = hasAnyPermission(['sales.view', 'salesData.view', 'dealerPrice.manage', 'platformShop.manage', 'inventory.view', 'inventory.manage']);
   const canManageShopProfiles = usePermission('platformShop.manage');
   const canManageDealerPrices = usePermission('dealerPrice.manage');
@@ -5550,29 +5539,20 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
     }
   }
 
-  async function deleteShop(row: CoreRow, hard = false) {
-    const shopName = String(row.shop ?? '');
-    const shopId = String(row.id ?? row.shopCode ?? '');
+  async function handleShopDeleted(shop: PlatformShopRecord) {
     setShopDeleteTarget(null);
+    setShopDrawerMode(null);
+    const hardDeleted = shop.deleteMode === 'hard_deleted';
+    const successMessage = hardDeleted ? `已永久删除店铺 ${shop.shop}` : `已归档店铺 ${shop.shop}，不会被物理删除。`;
+    setMessage(successMessage);
+    notification.success(successMessage);
     try {
-      const response = await deletePlatformShop(shopId, { hard });
       await Promise.all([
-        refreshPlatformShops(response.data.deleteMode === 'hard_deleted' ? undefined : shopId),
+        refreshPlatformShops(hardDeleted ? undefined : shop.id),
         refreshPlatformShopAliases()
       ]);
-      setShopDrawerMode(null);
-      if (response.data.deleteMode === 'hard_deleted') {
-        setSelectedShopId((currentId) => (currentId === shopId ? '' : currentId));
-        setMessage(`已永久删除店铺 ${shopName}`);
-        notification.success(`已永久删除店铺 ${shopName}`);
-        return;
-      }
-      setMessage(`已归档店铺 ${shopName}，不会被物理删除。`);
-      notification.success(`已归档店铺 ${shopName}`);
     } catch {
-      const errorMessage = `店铺 ${shopName} 删除失败，请检查后重试。`;
-      setMessage(errorMessage);
-      notification.error(errorMessage);
+      setShopsError({ message: '操作已完成，但店铺列表刷新失败，请重试。', code: 'PLATFORM_SHOPS_REFRESH_FAILED' });
     }
   }
 
@@ -5718,14 +5698,16 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
                   </button>
                   <button
                     className="core-page__row-action-menu-danger"
-                    disabled={shopActionMenuDeleteBlocked}
                     role="menuitem"
-                    title={shopActionMenuDeleteBlocked ? '存在业务引用，仅可保持归档。' : '删除店铺'}
+                    title="删除店铺"
                     type="button"
-                    onClick={() => runShopMenuAction(() => setShopDeleteTarget(shopActionMenuRow))}
+                    onClick={() => {
+                      closeShopActionMenu({ restoreFocus: true });
+                      setShopDeleteTarget(shopActionMenuRow);
+                    }}
                   >
                     <Icons.Trash2 aria-hidden="true" size={15} />
-                    {shopActionMenuDeleteBlocked ? '存在引用，仅可保持归档' : '删除店铺'}
+                    删除店铺
                   </button>
                 </>
               ) : null}
@@ -5770,7 +5752,8 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
         open={shopDrawerMode === 'create' || shopDrawerMode === 'edit'}
         subtitle="店铺用于销售导入、历史货品映射和店铺报价归属"
         title={shopDrawerMode === 'edit' ? '编辑店铺' : '新增店铺'}
-        width="lg"
+        width="xl"
+        layout="workspace"
       >
         <ShopEditorContent
           canManageShopSettlement={canManageShopSettlement}
@@ -5866,35 +5849,24 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
           </div>
         </div>
       </DetailDrawer>
-      <ConfirmDialog
-        confirmText={shopDeleteTargetIsArchived && shopDeleteTargetCanHardDelete ? '永久删除店铺' : '归档店铺'}
-        description={
-          shopDeleteTargetIsArchived && shopDeleteTargetCanHardDelete
-            ? `二次确认后将永久删除 ${String(shopDeleteTarget?.shop ?? '')} 及其店铺匹配编码；仅已归档且无业务引用的店铺允许执行此操作。`
-            : `归档后 ${String(shopDeleteTarget?.shop ?? '')} 会保留历史资料和业务引用，不会物理删除，也不再参与新的销售导入和历史货品映射。`
-        }
-        onCancel={() => setShopDeleteTarget(null)}
-        onConfirm={() => {
-          if (shopDeleteTarget) {
-            void deleteShop(shopDeleteTarget, shopDeleteTargetIsArchived && shopDeleteTargetCanHardDelete);
-          }
-        }}
-        open={Boolean(shopDeleteTarget) && (!shopDeleteTargetIsArchived || shopDeleteTargetCanHardDelete)}
-        risk="danger"
-        title={shopDeleteTargetIsArchived && shopDeleteTargetCanHardDelete ? '永久删除店铺' : '归档店铺'}
-      />
+      {shopDeleteTarget ? (
+        <PlatformShopDeleteDialog
+          key={String(shopDeleteTarget.id)}
+          shop={{ id: String(shopDeleteTarget.id), shop: String(shopDeleteTarget.shop), status: String(shopDeleteTarget.status) }}
+          onClose={() => setShopDeleteTarget(null)}
+          onDeleted={(shop) => void handleShopDeleted(shop)}
+        />
+      ) : null}
     </PageFrame>
   );
 }
 
-function McpPromptPreview({ instructions, manualCopyRequired }: { instructions: string; manualCopyRequired: boolean }) {
+function McpConfigurationPreview({ configuration }: { configuration: string }) {
   return (
-    <Disclosure defaultOpen={manualCopyRequired} key={String(manualCopyRequired)} title="查看完整 prompt 与数据规则">
-      <label className="core-page__write-field">
-        <span>非秘密 MCP 接入说明</span>
-        <Textarea aria-label="非秘密 MCP 接入说明" className="ds-scrollarea" readOnly rows={12} value={instructions} />
-      </label>
-    </Disclosure>
+    <label className="core-page__write-field">
+      <span>JSON 配置</span>
+      <Textarea aria-label="MCP JSON 配置" className="ds-scrollarea" readOnly rows={12} value={configuration} />
+    </label>
   );
 }
 
@@ -6046,17 +6018,24 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
 
   async function submitCreate() {
     if (!canManageApiKeys || creating) return;
+    const pendingCopy = prearmClipboardWrite();
     setCreating(true);
     setMessage('');
     try {
       const apiKey = await createIntegrationApiKey({ name: keyName.trim(), expiresInDays: Number(expiresInDays), purpose, scopes: selectedScopes });
       const { secret, ...apiKeyRecord } = apiKey;
-      void secret;
       setCreatedKey(apiKey);
       setCreateOpen(false);
       setApiKeys((current) => [apiKeyRecord, ...current]);
-      setMessage(`${apiKey.name} 已创建；请立即复制并保存密钥。`);
+      const configuration = buildIntegrationMcpConfiguration({ endpoint: integrationMcpEndpoint(), secret });
+      const copied = pendingCopy
+        ? (await pendingCopy.complete(configuration)) || (await writeClipboardText(configuration))
+        : await writeClipboardText(configuration);
+      setMessage(copied
+        ? '凭证已创建，完整 MCP 配置已复制，包含密钥。'
+        : '凭证已创建；浏览器未允许自动复制，请点击“复制完整配置（含密钥）”。');
     } catch (error) {
+      pendingCopy?.cancel();
       setMessage(getApiErrorMessage(error, 'API 密钥创建失败，请检查名称和权限。'));
     } finally {
       setCreating(false);
@@ -6119,42 +6098,43 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
     }
   }
 
-  function createdAccessPrompt() {
-    return createdKey ? accessInstructions : '';
+  const [accessSetupOpen, setAccessSetupOpen] = useState(false);
+  const [existingSecret, setExistingSecret] = useState('');
+  const accessEndpoint = integrationMcpEndpoint();
+  const accessConfiguration = buildIntegrationMcpConfiguration({ endpoint: accessEndpoint, secret: existingSecret.trim() });
+  const createdConfiguration = createdKey
+    ? buildIntegrationMcpConfiguration({ endpoint: accessEndpoint, secret: createdKey.secret })
+    : '';
+
+  function changeAccessSetupOpen(open: boolean) {
+    setAccessSetupOpen(open);
+    if (!open) setExistingSecret('');
   }
 
-  const [accessSetupOpen, setAccessSetupOpen] = useState(false);
-  const [manualCopyRequired, setManualCopyRequired] = useState(false);
-  const accessEndpoint = integrationMcpEndpoint();
-  const accessInstructions = buildIntegrationMcpAccessInstructions({ endpoint: accessEndpoint });
-
-  async function copyAccessInstructions() {
-    const copied = await writeClipboardText(accessInstructions);
-    setManualCopyRequired(!copied);
+  async function copyAccessConfiguration() {
+    const copied = await writeClipboardText(accessConfiguration);
     if (!copied) setAccessSetupOpen(true);
-    setMessage(copied ? 'OpenClaw 配置 prompt 已复制，含完整数据规则，不含密钥。' : '浏览器未允许复制，已展开完整 prompt，请手动选择并复制。');
+    setMessage(copied
+      ? existingSecret.trim() ? '完整 MCP 配置已复制，包含密钥。' : 'MCP 配置模板已复制，请替换 <API_KEY>。'
+      : '浏览器未允许复制，请手动选择并复制 JSON 配置。');
   }
 
   async function copyCreatedSecret() {
     if (!createdKey) return;
     const copied = await writeClipboardText(createdKey.secret);
-    setMessage(copied
-      ? '一次性密钥已复制；请立即存入调用端的安全凭证库。'
-      : '浏览器未允许复制，请手动选择一次性密钥。');
+    setMessage(copied ? '密钥已复制。' : '浏览器未允许复制，请手动选择一次性密钥。');
   }
 
-  async function copyCreatedAccessPrompt() {
+  async function copyCreatedConfiguration() {
     if (!createdKey) return;
-    const copied = await writeClipboardText(createdAccessPrompt());
-    setManualCopyRequired(!copied);
+    const copied = await writeClipboardText(createdConfiguration);
     setMessage(copied
-      ? 'OpenClaw 配置 prompt 已复制，含完整数据规则，不含密钥。'
-      : '浏览器未允许复制，已展开完整 prompt，请手动选择并复制。');
+      ? '完整 MCP 配置已复制，包含密钥。'
+      : '浏览器未允许复制，请手动选择并复制 JSON 配置。');
   }
 
   function openSetup() {
     if (!canManageApiKeys) return;
-    setManualCopyRequired(false);
     setSetupStep(1);
     setKeyName(defaultKeyName);
     setExpiresInDays(isInternalAi ? '90' : '365');
@@ -6185,16 +6165,6 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
     });
   }
 
-  function scopeDescription(scope: IntegrationApiKeyScopeOption, editing = false) {
-    const labels = new Map(scopeOptions.map((option) => [option.id, option.label]));
-    const requiredScopes = scope.requiresScopes ?? [];
-    const dependency = requiredScopes.length > 0
-      ? ` · 同时选择${requiredScopes.map((id) => labels.get(id) ?? id).join('、')}`
-      : '';
-    const unavailable = !scope.grantable && (!editing || !selectedScopes.includes(scope.id)) ? ' · 当前账号无权新增授权' : '';
-    return `${scope.description}${scope.sensitive ? ' · 敏感数据' : ''}${dependency}${unavailable}`;
-  }
-
   function openRolePermissions() {
     window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href: '/system/roles' } }));
   }
@@ -6202,7 +6172,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
   const setupSteps = [
     { title: '确认数据范围', description: '按需授权出库日报、库存或其他数据。' },
     { title: '创建接入凭证', description: '设置名称与有效期，密钥仅显示一次。' },
-    { title: '复核并创建', description: `生成 ${accessLabel} 说明，在调用端连接后验证。` }
+    { title: '创建并复制', description: `生成含密钥的 ${accessLabel} 配置。` }
   ];
 
   return (
@@ -6231,19 +6201,14 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
         )}
         title={setupTitle}
       >
-        <p>让 OpenClaw 或其他 MCP 客户端读取已授权的数据。已有有效凭证可直接使用，无需重新创建。</p>
-        <ol className="core-page__integration-steps core-page__integration-steps--plain" aria-label="MCP 接入步骤">
-          <li className="core-page__integration-step"><span className="core-page__integration-step-index" aria-hidden>1</span><span><strong>准备凭证</strong><small>新建或使用已有凭证，将密钥独立存入客户端安全凭证库。</small></span></li>
-          <li className="core-page__integration-step"><span className="core-page__integration-step-index" aria-hidden>2</span><span><strong>交给 OpenClaw 配置</strong><small>复制下方 prompt，发送给已授权的客户端；其中不含密钥。</small></span></li>
-          <li className="core-page__integration-step"><span className="core-page__integration-step-index" aria-hidden>3</span><span><strong>返回核对结果</strong><small>在客户端完成一次真实查询，再刷新本页的验证与访问记录。</small></span></li>
-        </ol>
+        <p>通过 MCP 只读访问已授权的数据。添加以下地址并配置密钥即可接入，无需额外提示词。</p>
         <label className="core-page__write-field">
           <span>MCP 地址</span>
           <Input aria-label="MCP 地址" readOnly value={accessEndpoint} />
+          <small>Streamable HTTP · Bearer Token 认证</small>
         </label>
         <div className="core-page__row-actions">
-          <Button leadingIcon={<Icons.Copy aria-hidden size={16} />} onClick={() => void copyAccessInstructions()} variant="primary">复制给 OpenClaw</Button>
-          <Button onClick={() => { setManualCopyRequired(false); setAccessSetupOpen(true); }} variant="secondary">查看接入步骤</Button>
+          <Button onClick={() => changeAccessSetupOpen(true)} leadingIcon={<Icons.Copy aria-hidden size={16} />} variant="secondary">复制接入配置</Button>
         </div>
       </Section>
       <Section
@@ -6309,7 +6274,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
       >
         <Disclosure title="连接与验证">
           <p>保存配置不代表连接成功。客户端读取能力说明后，通过工具参数确认版本并完成一次业务查询，凭证才显示已连接；无需动态修改请求头。历史 HTTP 调用记录仍保留。</p>
-          <p>待验证：请先在客户端完成接入步骤。待升级：重新复制 prompt，让客户端刷新能力说明并查询。已连接：曾通过服务端验证，最近验证时间见凭证列表。</p>
+          <p>待验证：完成接入并查询数据。待升级：刷新工具目录后重新查询。已连接：曾通过服务端验证，最近验证时间见凭证列表。</p>
         <ol className="core-page__integration-steps" aria-label="连接验证步骤">
           <li className="core-page__integration-step"><span className="core-page__integration-step-index" aria-hidden>1</span><span><strong>在调用端配置</strong><small>按接入说明填写地址，并从安全凭证库注入 API Key。</small></span></li>
           <li className="core-page__integration-step"><span className="core-page__integration-step-index" aria-hidden>2</span><span><strong>发现并查询</strong><small>刷新工具目录并读取能力说明，回传契约版本后完成一次已授权查询；检查工具结果，不能只看 HTTP 200。</small></span></li>
@@ -6365,19 +6330,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
             {setupStep === 1 ? (
               <div className="core-page__integration-review">
                 <FeedbackNotice tone="info">该接入固定为只读，不会创建、修改或删除 Cogentia 业务数据。</FeedbackNotice>
-                <div className="core-page__integration-scope-list" aria-label="选择可读取数据">
-                  {scopeOptions.map((scope) => (
-                    <Checkbox
-                      checked={selectedScopes.includes(scope.id)}
-                      description={scopeDescription(scope)}
-                      disabled={!scope.grantable && !selectedScopes.includes(scope.id)}
-                      id={`integration-create-scope-${scope.id}`}
-                      key={scope.id}
-                      label={scope.label}
-                      onChange={(event) => toggleScope(scope.id, event.target.checked)}
-                    />
-                  ))}
-                </div>
+                <IntegrationScopePicker scopes={scopeOptions} selected={selectedScopes} onToggle={toggleScope} idPrefix="integration-create-scope" />
               </div>
             ) : null}
             {setupStep === 2 ? (
@@ -6413,15 +6366,15 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
             ) : null}
             {setupStep === 3 ? (
               <div className="core-page__integration-review">
-                <FeedbackNotice tone="warning">创建后完整密钥只显示一次，请准备好立即保存到安全凭证配置。</FeedbackNotice>
+                <FeedbackNotice tone="warning">点击“创建并复制配置”后，会生成密钥并复制完整 MCP 配置；密钥只在创建后显示一次。</FeedbackNotice>
                 <dl>
                   <div><dt>用途</dt><dd>{isInternalAi ? 'AI 数据分析（内部）' : '外部系统'}</dd></div>
                   <div><dt>接入方式</dt><dd>{accessLabel}</dd></div>
                   <div><dt>调用方</dt><dd>{callerName}</dd></div>
                   <div><dt>名称</dt><dd>{keyName.trim()}</dd></div>
                   <div><dt>有效期</dt><dd>{expiresInDays} 天</dd></div>
-                  <div><dt>可读取数据</dt><dd>{displayApiKeyScopes(selectedScopes)}</dd></div>
                 </dl>
+                <IntegrationScopeSummary scopes={scopeOptions.filter((scope) => selectedScopes.includes(scope.id))} />
               </div>
             ) : null}
           </div>
@@ -6438,7 +6391,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
                 下一步
               </Button>
             ) : (
-              <Button loading={creating} loadingLabel="正在创建" onClick={() => void submitCreate()} variant="primary">创建凭证</Button>
+              <Button loading={creating} loadingLabel="正在创建" leadingIcon={<Icons.Copy aria-hidden size={16} />} onClick={() => void submitCreate()} variant="primary">创建并复制配置</Button>
             )}
           </div>
         </div>
@@ -6459,19 +6412,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
               <p id={`mcp-${purpose}-scope-description`}>{scopeTarget?.name ?? '该密钥'} · {scopeTarget?.keyPrefix ?? ''}…</p>
             </div>
             <FeedbackNotice tone="info">保存后无需重新生成密钥；服务器会从下一次请求开始按新权限执行。</FeedbackNotice>
-            <div className="core-page__integration-scope-list" aria-label="修改可读取数据">
-              {scopeOptions.map((scope) => (
-                <Checkbox
-                  checked={selectedScopes.includes(scope.id)}
-                  description={scopeDescription(scope, true)}
-                  disabled={!scope.grantable && !selectedScopes.includes(scope.id)}
-                  id={`integration-edit-scope-${scope.id}`}
-                  key={scope.id}
-                  label={scope.label}
-                  onChange={(event) => toggleScope(scope.id, event.target.checked)}
-                />
-              ))}
-            </div>
+            <IntegrationScopePicker scopes={scopeOptions} selected={selectedScopes} onToggle={toggleScope} idPrefix="integration-edit-scope" disabled={savingScopes} />
             {selectedScopes.length === 0 ? <FeedbackNotice tone="warning">至少保留一个数据模块；如需停止全部访问，请撤销密钥。</FeedbackNotice> : null}
           </div>
           <div className="core-page__modal-footer">
@@ -6482,27 +6423,29 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
       </Modal>
       <Modal
         ariaDescribedBy={`mcp-${purpose}-instructions-description`}
-        onOpenChange={setAccessSetupOpen}
+        onOpenChange={changeAccessSetupOpen}
         open={accessSetupOpen}
         size="lg"
-        title="交给 OpenClaw 配置"
+        title="MCP 接入配置"
       >
         <div className="core-page__modal-shell core-page__integration-modal-shell">
           <div className="core-page__modal-body ds-scrollarea">
             <div className="core-page__modal-header">
-              <h2>交给 OpenClaw 配置</h2>
-              <p id={`mcp-${purpose}-instructions-description`}>已有有效凭证可直接配置；prompt 包含完整规则，不含密钥。</p>
+              <h2>MCP 接入配置</h2>
+              <p id={`mcp-${purpose}-instructions-description`}>选择 Streamable HTTP，填写 MCP 地址，并使用 Bearer Token 认证。</p>
             </div>
-            <div className="core-page__integration-review">
-              <p><strong>1. 独立保存密钥</strong><br />在客户端安全凭证库中保存为 COGENTIA_API_KEY，不要发送到聊天中。已有配置无需重复保存。</p>
-              <p><strong>2. 复制并发送 prompt</strong><br />让 OpenClaw 先检查当前版本的 MCP 支持，再配置地址、发现授权工具并执行一次业务查询。其他 MCP 客户端也可参考这份说明。</p>
-              <p><strong>3. 返回 Cogentia 核对</strong><br />刷新验证与访问记录，确认凭证显示已连接。旧 HTTP 调用和定时任务需要另行迁移。</p>
-              <McpPromptPreview instructions={accessInstructions} manualCopyRequired={manualCopyRequired} />
-            </div>
+            <label className="core-page__write-field">
+              <span>已有密钥</span>
+              <Input aria-label="已有密钥" autoComplete="off" type="password" onChange={(event) => setExistingSecret(event.target.value)} value={existingSecret} placeholder="粘贴已保存的密钥" />
+              <small>密钥仅在创建时显示；粘贴已保存的密钥后，可一起复制完整配置。</small>
+            </label>
+            <McpConfigurationPreview configuration={accessConfiguration} />
+            <p>这是常见的 JSON 配置格式，配置字段以接入端要求为准。也可使用 X-API-Key 认证。</p>
+            <p>{existingSecret.trim() ? '完整配置含密钥，请妥善保存，仅用于授权接入。' : '模板中的 <API_KEY> 需要替换为有效密钥。'}</p>
           </div>
           <div className="core-page__modal-footer">
-            <Button onClick={() => setAccessSetupOpen(false)} variant="secondary">关闭</Button>
-            <Button leadingIcon={<Icons.Copy aria-hidden size={16} />} onClick={() => void copyAccessInstructions()} variant="primary">复制给 OpenClaw</Button>
+            <Button onClick={() => changeAccessSetupOpen(false)} variant="secondary">关闭</Button>
+            <Button leadingIcon={<Icons.Copy aria-hidden size={16} />} onClick={() => void copyAccessConfiguration()} variant="primary">{existingSecret.trim() ? '复制完整配置（含密钥）' : '复制配置模板'}</Button>
           </div>
         </div>
       </Modal>
@@ -6513,34 +6456,27 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
         onOpenChange={(open) => !open && setCreatedKey(null)}
         open={createdKey !== null}
         size="lg"
-        title="凭证已创建，继续配置客户端"
+        title="接入凭证已创建"
       >
         <div className="core-page__modal-shell core-page__integration-modal-shell">
           <div className="core-page__modal-body ds-scrollarea">
             <div className="core-page__modal-header">
-              <h2>凭证已创建，继续配置客户端</h2>
-              <p id={`mcp-${purpose}-created-description`}>先安全保存密钥，再将配置 prompt 发送给客户端。</p>
+              <h2>接入凭证已创建</h2>
+              <p id={`mcp-${purpose}-created-description`}>复制完整配置，即可一并保存 MCP 地址和密钥。</p>
             </div>
-            <h3>1. 保存一次性密钥</h3>
-            <FeedbackNotice tone="warning">关闭后无法再次查看密钥。只复制到调用端的安全凭证库，不要粘贴到飞书对话、群聊、普通文档、AI Prompt、日志或代码仓库。</FeedbackNotice>
+            <FeedbackNotice tone="warning">配置包含密钥，关闭后无法再次查看。请妥善保存，仅用于授权接入。</FeedbackNotice>
             <label className="core-page__write-field">
-              <span>一次性 API 密钥（机密）</span>
+              <span>一次性 API 密钥</span>
               <Input aria-label="一次性 API 密钥" readOnly value={createdKey?.secret ?? ''} />
-              <small>在接入端将它保存为 COGENTIA_API_KEY；如果接入端没有独立的安全凭证存储，请不要接入。</small>
             </label>
-            <div className="core-page__row-actions">
-              <Button leadingIcon={<Icons.Copy aria-hidden size={16} />} onClick={() => void copyCreatedSecret()} variant="primary">复制一次性密钥</Button>
-            </div>
-            <h3>2. 交给 OpenClaw 配置</h3>
-            <p>将 prompt 发送给已授权的客户端或配置负责人。复制内容包含地址与完整数据规则，不包含上方密钥。</p>
-            <div className="core-page__row-actions">
-              <Button leadingIcon={<Icons.Copy aria-hidden size={16} />} onClick={() => void copyCreatedAccessPrompt()} variant="secondary">复制给 OpenClaw</Button>
-            </div>
-            <McpPromptPreview instructions={createdAccessPrompt()} manualCopyRequired={manualCopyRequired} />
-            <p>客户端完成一次真实业务查询后，刷新本页的验证与访问记录。创建凭证和复制 prompt 都不会将状态改为已连接。</p>
+            <McpConfigurationPreview configuration={createdConfiguration} />
+            <p>传输方式为 Streamable HTTP。JSON 使用常见配置格式，字段以接入端要求为准。</p>
+            <p>完成数据查询后，可刷新本页查看凭证验证与访问记录。</p>
           </div>
           <div className="core-page__modal-footer">
-            <Button onClick={() => setCreatedKey(null)} variant="primary">我已安全保存密钥</Button>
+            <Button onClick={() => setCreatedKey(null)} variant="secondary">完成</Button>
+            <Button leadingIcon={<Icons.Copy aria-hidden size={16} />} onClick={() => void copyCreatedSecret()} variant="secondary">仅复制密钥</Button>
+            <Button leadingIcon={<Icons.Copy aria-hidden size={16} />} onClick={() => void copyCreatedConfiguration()} variant="primary">复制完整配置（含密钥）</Button>
           </div>
         </div>
       </Modal>

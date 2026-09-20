@@ -2666,7 +2666,7 @@ describe('design-system foundation', () => {
     const designSystemCss = readFileSync('src/design-system/styles.css', 'utf8');
     const productCss = readFileSync('src/features/product/ProductDetailPage.css', 'utf8');
 
-    expect(modalRule).toContain('width: min(1120px, calc(100vw - var(--space-8)))');
+    expect(modalRule).toContain('width: min(1280px, calc(100vw - var(--space-8)))');
     expect(modalRule).toContain('height: min(82vh, 840px)');
     expect(modalRule).toContain('max-width: calc(100vw - var(--space-8))');
     expect(modalRule).toContain('max-height: calc(100vh - var(--space-8))');

@@ -6,9 +6,16 @@ Cogentia 的对外只读接入统一使用 MCP。原来的 12 个 HTTP 数据入
 
 ## 集成中心前端
 
-“AI 集成”和“MCP 集成”均展示 MCP 接入地址、配置向导与非秘密接入说明，不再提供 HTTP API 切换。
+“AI 集成”和“MCP 集成”均展示 MCP 接入地址、凭证向导与 JSON 配置，不再提供 HTTP API 切换。
 MCP 新凭证默认勾选出库日报与库存所需的 `sales.metrics.read`、`inventory.read`，仅包含当前账号可授予的范围；其他模块按需选择。
-已有有效凭证可继续使用，无需重新创建；密钥仍只在创建时单独显示一次。
+权限按销售与库存、产品与货品、内容报表、人员信息分组，先显示用途摘要，完整服务端字段说明按需展开；敏感标记、授权限制和依赖关系仍保留。
+“创建并复制配置”在创建成功后尝试将地址与含密钥的 Bearer 认证头一起复制；若浏览器阻止自动复制，成功窗口保留密钥、完整配置和手动复制按钮，不会再次创建凭证。
+已有有效凭证可继续使用，无需重新创建；密钥仍只在创建时显示一次。
+已有凭证可粘贴已保存的密钥生成完整配置，未填写时复制的是带 `<API_KEY>` 占位符的模板。
+密钥仅保留在当前页面的易失状态，关闭对应弹窗后清空，不写入浏览器持久存储。
+接入使用 Streamable HTTP，无需为某个智能体另配 Prompt。服务通过 MCP 初始化、工具描述和能力发现返回使用规则。
+JSON 使用常见的 `mcpServers` / `type: "http"` / `url` / `headers` 格式；这不是 MCP 协议统一规定的配置文件格式，
+接入端若采用不同字段，可按同一地址、传输方式和认证信息填写。
 
 凭证验证只统计 MCP 的成功能力发现和业务调用，两者都回传当前数据契约版本后才显示已连接。
 旧 HTTP 成功记录不能代替 MCP 验证；最近访问继续区分 MCP 与历史 HTTP API，保留原审计记录。
@@ -55,30 +62,13 @@ SDK 可能自动探测 GET，405 表示此服务没有独立 SSE 流，客户端
 - `Authorization: Bearer <credential-vault reference>`（优先；支持客户端的专用 Bearer Token 设置）
 - `X-API-Key: <credential-vault reference>`（兼容原配置）
 
-不要把 API Key 写入提示词、项目配置、普通记忆、日志或 shell 命令。配置保存不等于连接
+含密钥的完整配置仅用于授权接入，应保存在接入端受保护的配置或凭证库中；不要提交到代码仓库、公开文档或日志。配置保存不等于连接
 或密钥已验证，必须由服务端成功完成 MCP 调用。
 
 缺失、无效、过期或撤销的凭证返回 HTTP 401 / `INVALID_API_KEY`，附带
 `WWW-Authenticate: Bearer realm="Cogentia MCP"`；它不代表此服务提供 OAuth。
 HTTP 404 需核对真实响应和完整部署路径，工具内 `MCP_TOOL_NOT_FOUND` / 404 则刷新工具目录；
 客户端自有错误码不能直接归因于密钥。分享诊断信息前先移除密钥和认证头的值。
-
-### OpenClaw 与 aily 的配置边界
-
-OpenClaw 官方文档提供 `mcp.servers`、`transport: "streamable-http"` 和 `headers`
-配置；省略 transport 可能走 SSE，启用 `auth: "oauth"` 会忽略静态认证头。
-使用 mcporter 的运行环境有独立配置，不能将其与 OpenClaw 注册表混用。
-参考 [OpenClaw MCP 配置](https://docs.openclaw.ai/cli/mcp)。
-
-托管 aily 是否开放这些能力必须以当前会话的真实工具定义和执行记录为准：已有
-Cogentia 工具时直接验证，不重复安装；只有实际提供终端时才读取命令帮助。不得从聊天界面、
-单条 `command not found` 或未经执行的命令推断平台能力，也不假设存在 `aily-mcp` 或 Secrets 页面。
-仅支持 URL 且没有认证配置的入口目前不能完成受保护接入；不得将密钥塞进 URL 或工具参数。
-
-OpenClaw 的字段随版本演进。远程 Streamable HTTP 与认证头以当前官方
-[MCP CLI 文档](https://docs.openclaw.ai/cli/mcp) 和
-[网关配置参考](https://docs.openclaw.ai/gateway/configuration-reference) 为准；本文不提供会过期的
-客户端配置片段。
 
 ## 每个报告和新会话的发现规则
 
@@ -99,8 +89,7 @@ OpenClaw 的字段随版本演进。远程 Streamable HTTP 与认证头以当前
 `meta.apiContract` 保留历史字段名称以兼容数据读取代码，其中 `discoveryPath` 指向 MCP 地址，`discoveryTool` 指向能力发现工具。能力响应的 `data.mcp` 只描述 MCP 目录和推荐工作流，不能以参数含义自动改写
 调用方的筛选条件或业务意图。
 
-OpenClaw 支持服务器发出 `notifications/tools/list_changed` 时使该会话的工具缓存失效；当前
-Cogentia MCP **不会**发出该通知。因此不能等待推送：必须遵守上述每报告、每新会话的
+Cogentia MCP 当前**不会**发出 `notifications/tools/list_changed` 通知。因此不能等待推送：必须遵守上述每报告、每新会话的
 `tools/list` 加能力发现规则；缓存异常时也应刷新或重新连接。
 
 ## 推荐的出库与库存工作流

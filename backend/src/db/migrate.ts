@@ -1,3 +1,4 @@
+import { measureTestPhase } from '../observability/testTiming.js';
 import { pathToFileURL } from 'node:url';
 import { loadConfig } from '../config.js';
 import { openStagingDatabase, queryOne, queryRows, type PostgresExecutor, type StagingDatabase } from './connection.js';
@@ -1745,6 +1746,10 @@ async function ensureAdditiveSchema(db: PostgresExecutor) {
 }
 
 export async function runMigrations(db: StagingDatabase) {
+  return measureTestPhase('database.migrate', () => runMigrationsInternal(db));
+}
+
+async function runMigrationsInternal(db: StagingDatabase) {
   const client = await db.pool.connect();
   let locked = false;
   try {

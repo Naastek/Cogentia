@@ -2394,7 +2394,7 @@ button.ds-status-badge:focus-visible:not(:disabled) {
 }
 
 .ds-modal--lg {
-  --modal-max-width: 840px;
+  --modal-max-width: 960px;
   --modal-min-width: 520px;
 }
 
@@ -2404,7 +2404,7 @@ button.ds-status-badge:focus-visible:not(:disabled) {
 }
 
 .ds-modal--workspace {
-  width: min(1120px, calc(100vw - var(--space-8)));
+  width: min(1280px, calc(100vw - var(--space-8)));
   height: min(82vh, 840px);
   max-width: calc(100vw - var(--space-8));
   max-height: calc(100vh - var(--space-8));
@@ -2449,6 +2449,11 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   min-width: 0;
   overflow: auto;
   padding: var(--space-5);
+}
+
+.ds-modal[data-overlay-surface='detail-drawer'] > .ds-modal__content {
+  container-type: inline-size;
+  container-name: detail-drawer;
 }
 
 .ds-modal__content--workspace {

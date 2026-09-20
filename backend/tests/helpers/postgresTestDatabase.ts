@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 import { afterAll } from 'vitest';
+import { measureTestPhase } from './testTiming.js';
 
 const databases = new Map<string, Promise<string>>();
 const testDatabaseNamePattern = /^test_[a-f0-9]{24}$/;
@@ -35,7 +36,7 @@ export function testDatabaseUrl(logicalName: string = randomUUID()) {
   const databaseName = `test_${createHash('sha256').update(logicalName).digest('hex').slice(0, 24)}`;
   const existing = databases.get(databaseName);
   if (existing) return existing;
-  const creation = (async () => {
+  const creation = measureTestPhase('database.create', async () => {
     const client = new Client({ connectionString: adminUrl });
     await client.connect();
     try {
@@ -48,7 +49,7 @@ export function testDatabaseUrl(logicalName: string = randomUUID()) {
     const url = new URL(adminUrl);
     url.pathname = `/${databaseName}`;
     return url.toString();
-  })();
+  });
   databases.set(databaseName, creation);
   return creation;
 }

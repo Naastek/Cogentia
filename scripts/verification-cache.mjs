@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync } from 'node:fs';
+import { homedir, hostname } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
-export const CACHE_VERSION = 1;
+export const CACHE_VERSION = 2;
 export const CHECK_TTL_MS = 4 * 60 * 60 * 1000;
 export const LIVE_TTL_MS = 15 * 60 * 1000;
 const transientDependencyDirectories = new Set(['.tmp', '.vite', '.vite-temp']);
@@ -59,35 +59,44 @@ function fileEntry(root, name) {
   return [name, Boolean(stat.mode & 0o111), digest(readFileSync(path))];
 }
 
-export function sourceFingerprint(root) {
+export function sourceManifest(root) {
   const names = new Set(command('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], root).split('\0').filter(Boolean));
-  // Compiler, lint and contract scans can consume ignored files beneath these
-  // directories; Git's exclusion rules are not an execution-input boundary.
-  function addDirectory(folder) {
+  // ESLint, compilers and test discovery read ignored source/config files too.
+  // Only exclude outputs that these tools explicitly exclude, or dependencies
+  // whose complete contents are verified independently. Ignored runtime databases
+  // and backup files are data, not source; still discover any script ESLint can
+  // read there. Explicitly imported data is captured by the compiler closure.
+  const excluded = new Set(['frontend/node_modules', 'backend/node_modules', 'frontend/dist', 'backend/dist', 'frontend/coverage', 'frontend/public/geo']);
+  const runtimeData = new Set(['backend/data', 'backend/backups']);
+  function addDirectory(folder, sourceOnly = false) {
     const directory = join(root, folder);
     if (!existsSync(directory)) return;
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
       const name = `${folder}/${entry.name}`;
-      if (name === 'frontend/public/geo') continue; // generated from pinned dependency; hashed with artifacts
-      if (entry.isDirectory()) addDirectory(name);
-      else names.add(name);
+      if (excluded.has(name)) continue;
+      const toolSourceOnly = sourceOnly || runtimeData.has(name);
+      if (entry.isDirectory()) addDirectory(name, toolSourceOnly);
+      else if (!sourceOnly || /\.[cm]?[jt]sx?$/.test(entry.name)) names.add(name);
     }
   }
-  for (const folder of ['scripts', 'frontend/src', 'frontend/scripts', 'frontend/e2e', 'frontend/public', 'backend/src', 'backend/scripts', 'backend/tests']) addDirectory(folder);
-  // Vite/dotenv and npm read ignored local configuration too. Store only hashes.
-  for (const folder of ['', 'frontend', 'backend']) {
-    const directory = join(root, folder);
-    if (!existsSync(directory)) continue;
-    for (const name of readdirSync(directory)) {
-      if (/^\.env(?:\.|$)/.test(name) || name === '.npmrc') names.add(folder ? `${folder}/${name}` : name);
-    }
+  for (const folder of ['scripts', 'frontend', 'backend']) addDirectory(folder);
+  for (const name of readdirSync(root)) {
+    if (/^\.env(?:\.|$)/.test(name) || /^tsconfig.*\.json$/.test(name)
+      || ['.npmrc', 'nx.json', 'nx-projects.json', 'package.json', 'package-lock.json'].includes(name)) names.add(name);
   }
-  return digest(JSON.stringify([...names].filter(name => existsSync(resolve(root, name))).sort().map(name => fileEntry(root, name))));
+  return Object.fromEntries([...names].filter(name => existsSync(resolve(root, name))).sort().map(name => {
+    const [, executable, hash] = fileEntry(root, name);
+    return [name, { executable, hash }];
+  }));
+}
+
+export function sourceFingerprint(root) {
+  return digest(JSON.stringify(sourceManifest(root)));
 }
 
 export function environmentFingerprint(env = process.env) {
   const volatile = new Set(['PWD', 'OLDPWD', 'SHLVL', '_', 'TERM', 'COLORTERM', 'TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'TERM_SESSION_ID', 'LC_TERMINAL', 'LC_TERMINAL_VERSION']);
-  return digest(JSON.stringify(Object.entries(env).filter(([key]) => !volatile.has(key)).sort(([a], [b]) => a.localeCompare(b))));
+  return digest(JSON.stringify(Object.entries(env).filter(([key]) => !volatile.has(key) && !/^COGENTIA_(?:NX_|TASK_CACHE_|VERIFICATION_TASK_)/.test(key) && key !== 'COGENTIA_TEST_TIMINGS_DIRECTORY').sort(([a], [b]) => a.localeCompare(b))));
 }
 
 export function toolchain(root) {
@@ -98,14 +107,15 @@ export function toolchain(root) {
     nodeExecutable: digest(readFileSync(process.execPath)),
     npmConfig: configs.map(path => existsSync(path) ? digest(readFileSync(path)) : null),
     environment: environmentFingerprint(),
-    host: digest(homedir())
+    host: executionIdentity(root)
   };
 }
 
 export function dependencyKey(root, side, runtime) {
-  return digest(JSON.stringify([CACHE_VERSION, runtime, ['', side].flatMap(folder =>
-    ['package.json', 'package-lock.json', '.npmrc'].map(name => fileEntry(root, folder ? `${folder}/${name}` : name))
-  )]));
+  return digest(JSON.stringify([CACHE_VERSION, runtime,
+    ...['package.json', 'package-lock.json', '.npmrc'].map(name => fileEntry(root, side ? `${side}/${name}` : name)),
+    ...(side ? [fileEntry(root, '.npmrc')] : [])
+  ]));
 }
 
 export function dockerIdentity(root) {
@@ -146,4 +156,35 @@ export function repositoryRoot(value) {
     throw new Error('Run verification at the repository root.');
   }
   return root;
+}
+
+// Bind local evidence to the OS installation and this checkout inode. Only
+// hashes leave this function; machine identifiers and environment stay private.
+export function executionIdentity(root) {
+  let machine;
+  if (process.platform === 'darwin') machine = command('ioreg', ['-rd1', '-c', 'IOPlatformExpertDevice'], root).match(/"IOPlatformUUID" = "([^"]+)"/)?.[1];
+  else if (existsSync('/etc/machine-id')) machine = readFileSync('/etc/machine-id', 'utf8').trim();
+  if (!machine) throw new Error('Stable local machine identity unavailable.');
+  const canonical = realpathSync(root);
+  const stat = lstatSync(canonical);
+  return digest(JSON.stringify([machine, hostname(), homedir(), canonical, stat.dev, stat.ino]));
+}
+
+// These are reproducible compiler outputs, never runtime databases or backups.
+// Cleaning before actual builds prevents corrupt/extra files becoming a baseline.
+export function cleanTaskBuildOutputs(root, task) {
+  if (task.kind !== 'build') return;
+  const allowed = task.id === 'frontend-build' ? ['frontend/dist', 'frontend/public/geo']
+    : task.id === 'backend-build' ? ['backend/dist'] : [];
+  if (JSON.stringify(task.outputs) !== JSON.stringify(allowed)) throw new Error('Unknown build output cleanup contract.');
+  for (const name of allowed) {
+    let path = root;
+    for (const part of name.split('/')) {
+      path = join(path, part);
+      let stat;
+      try { stat = lstatSync(path); } catch (error) { if (error.code === 'ENOENT') continue; throw error; }
+      if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error('Build output path is unsafe.');
+    }
+  }
+  for (const name of allowed) rmSync(join(root, name), { recursive: true, force: true });
 }

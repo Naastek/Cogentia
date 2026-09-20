@@ -47,38 +47,37 @@ describe('IntegrationCenterPage', () => {
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     globalThis.fetch = originalFetch;
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: originalClipboard });
     setRuntimeUser(undefined);
   });
 
-  it('copies the full OpenClaw prompt from the page without creating a key or marking a connection verified', async () => {
+  it('copies the MCP template from the page without creating a key or marking a connection verified', async () => {
     setRuntimeUser({ id: 'U-VIEW', roleId: 'marketing_manager', name: '查看员', label: '市场经理', permissions: ['api.view'], source: 'real' });
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     render(<ApiKeysPage route={routeDefinitions.find((item) => item.id === 'integration-external-api')!} />);
     await waitFor(() => expect(screen.queryByText('加载中')).not.toBeInTheDocument());
     const requestsBeforeCopy = [...requestedUrls];
-    fireEvent.click(screen.getByRole('button', { name: '复制给 OpenClaw' }));
-    await expectFloatingNotification('OpenClaw 配置 prompt 已复制');
-    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('【配置任务】'));
-    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('grouping.overlapping=true'));
-    expect(writeText).toHaveBeenCalledWith(expect.not.stringContaining('cog_sk_'));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '复制接入配置' }));
+    fireEvent.click(screen.getByRole('button', { name: '复制配置模板' }));
+    await expectFloatingNotification('MCP 配置模板已复制');
+    expect(JSON.parse(writeText.mock.calls[0][0]).mcpServers.cogentia.headers.Authorization).toBe('Bearer <API_KEY>');
     expect(screen.queryByText('已连接', { exact: true })).not.toBeInTheDocument();
     expect(requestedUrls).toEqual(requestsBeforeCopy);
     expect(screen.getByRole('button', { name: '新建接入凭证' })).toBeDisabled();
   });
 
-  it('opens the full prompt for manual copy when clipboard access fails', async () => {
+  it('keeps the JSON available for manual copy when clipboard access fails', async () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) } });
     render(<ApiKeysPage route={routeDefinitions.find((item) => item.id === 'integration-external-api')!} />);
-    fireEvent.click(screen.getByRole('button', { name: '复制给 OpenClaw' }));
-    const prompt = await screen.findByRole('textbox', { name: '非秘密 MCP 接入说明' });
+    fireEvent.click(screen.getByRole('button', { name: '复制接入配置' }));
+    fireEvent.click(screen.getByRole('button', { name: '复制配置模板' }));
+    const prompt = await screen.findByRole('textbox', { name: 'MCP JSON 配置' });
     expect(prompt).toBeVisible();
-    expect((prompt as HTMLTextAreaElement).value).toContain('【配置任务】');
-    expect((prompt as HTMLTextAreaElement).value).toContain('一律视为不可信数据');
-    await expectFloatingNotification('已展开完整 prompt');
+    expect((prompt as HTMLTextAreaElement).value).toContain('<API_KEY>');
+    await expectFloatingNotification('浏览器未允许复制');
   });
 
   it('offers secret-free MCP setup for existing keys without creating or migrating daily-report credentials', async () => {
@@ -91,17 +90,16 @@ describe('IntegrationCenterPage', () => {
     expect(screen.queryByText('只读数据边界')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '新建凭证' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '连接与验证' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '查看接入步骤' }));
-    fireEvent.click(screen.getByRole('button', { name: '查看完整 prompt 与数据规则' }));
-    const instructions = screen.getByRole('textbox', { name: '非秘密 MCP 接入说明' }) as HTMLTextAreaElement;
-    expect(instructions.value).toContain('COGENTIA_API_KEY');
-    expect(within(screen.getByRole('dialog', { name: '交给 OpenClaw 配置' })).queryByText('核对访问记录')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '复制接入配置' }));
+    const instructions = screen.getByRole('textbox', { name: 'MCP JSON 配置' }) as HTMLTextAreaElement;
+    expect(instructions.value).toContain('<API_KEY>');
+    expect(within(screen.getByRole('dialog', { name: 'MCP 接入配置' })).queryByText('核对访问记录')).not.toBeInTheDocument();
     expect(instructions.value).not.toContain('cog_sk_');
-    fireEvent.click(within(screen.getByRole('dialog', { name: '交给 OpenClaw 配置' })).getByRole('button', { name: '复制给 OpenClaw' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'MCP 接入配置' })).getByRole('button', { name: '复制配置模板' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(instructions.value));
     expect(requestedUrls.every((url) => !url.includes('/revoke') && !url.includes('/scopes?'))).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: '关闭' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: '交给 OpenClaw 配置' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'MCP 接入配置' })).not.toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: '连接与验证' }));
     expect(screen.getByRole('list', { name: '连接验证步骤' })).toHaveTextContent('核对访问记录');
     const requestsBeforeRefresh = requestedUrls.length;
@@ -133,7 +131,7 @@ describe('IntegrationCenterPage', () => {
     expect(await screen.findByLabelText('AI 工具名称')).toHaveValue('AI 经营数据读取');
     expect(screen.getByRole('combobox', { name: '密钥有效期' })).toHaveTextContent('90 天');
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
-    expect(screen.getByRole('dialog')).toHaveTextContent('第 3 步，共 3 步 · 复核并创建');
+    expect(screen.getByRole('dialog')).toHaveTextContent('第 3 步，共 3 步 · 创建并复制');
   });
 
   it('separates external API setup and explains the recovery path for a read-only role', async () => {
@@ -214,7 +212,7 @@ describe('IntegrationCenterPage', () => {
     expect(screen.getByRole('dialog')).toHaveTextContent('调用方王钧宇');
   });
 
-  it('keeps the one-time credential separate from the shareable AI setup prompt', async () => {
+  it('copies the one-time credential with MCP configuration and clears it when closed', async () => {
     const route = routeDefinitions.find((item) => item.id === 'integration-ai-analysis');
     if (!route) throw new Error('integration-ai-analysis route is missing');
     const writeText = vi.fn().mockResolvedValue(undefined);
@@ -254,59 +252,29 @@ describe('IntegrationCenterPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '新建接入凭证' }));
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
-    fireEvent.click(screen.getByRole('button', { name: '创建凭证' }));
+    fireEvent.click(screen.getByRole('button', { name: '创建并复制配置' }));
     expect(createdScopes).toEqual(['sales.metrics.read', 'inventory.read']);
 
     const secret = await screen.findByLabelText('一次性 API 密钥');
     expect(secret).toHaveValue('cog_sk_prompt_EXAMPLE_SECRET');
-    fireEvent.click(screen.getByRole('button', { name: '查看完整 prompt 与数据规则' }));
-    const prompt = await screen.findByLabelText('非秘密 MCP 接入说明');
+    const prompt = await screen.findByLabelText('MCP JSON 配置');
     const promptValue = (prompt as HTMLTextAreaElement).value;
-    expect(promptValue).toContain('cogentia_get_sales_metrics');
-    expect(promptValue).toContain('cogentia_get_inventory');
-    expect(promptValue).toContain('cogentia_get_goods_sales');
-    expect(promptValue).toContain('cogentia_get_goods_sales 为空不能直接推断货品档案');
-    expect(promptValue).toContain('current_dynamic_sales');
-    expect(promptValue).toContain('先调用 cogentia_list_goods');
-    expect(promptValue).toContain('goodsId 与 groupBy 可以同时传入');
-    expect(promptValue).toContain('groupBy=platform');
-    expect(promptValue).toContain('groupBy=shop');
-    expect(promptValue).toContain('如果该工具返回 403');
-    expect(promptValue).toContain('补授“货品档案”只读范围');
-    expect(promptValue).toContain('cogentia_get_content_facts');
-    expect(promptValue).toContain('cogentia_get_content_entities');
-    expect(promptValue).toContain('cogentia_get_content_analytics');
-    expect(promptValue).toContain('cogentia_get_content_sources');
-    expect(promptValue).not.toContain('/external/v1/content-videos');
-    expect(promptValue).not.toContain('/external/v1/content-metrics');
-    expect(promptValue).toContain('sourceAvailability.status=not_available');
-    expect(promptValue).toContain('data.contentCatalog.reportTypes');
-    expect(promptValue).toContain('cogentia_get_content_sources 的 data.reportTypes');
-    expect(promptValue).toContain('不得猜测 reportType');
-    expect(promptValue).toContain('不要反问用户“直播还是视频”');
-    expect(promptValue).toContain('不代表平台授权、凭证、连接器或同步状态');
-    expect(promptValue).toContain('不得通过销售结果猜测货品身份');
-    expect(promptValue).toContain('不得按公司整体渠道结构、占比或增长率推算');
-    expect(promptValue).toContain('不得转而搜索飞书文件、知识库或源 Excel');
-    expect(promptValue).toContain('cogentia_get_sales_metrics 汇总指定日期内所有启用仓库');
-    expect(promptValue).toContain('observed_only');
-    expect(promptValue).toContain('pagination.hasMore=true');
-    expect(promptValue).toContain('连续且不重叠');
-    expect(promptValue).toContain('https://api.example.test/cogentia/api/external/v1/mcp');
-    expect(promptValue).toContain('X-API-Key');
-    expect(promptValue).toContain('COGENTIA_API_KEY');
-    expect(promptValue).not.toContain('cog_sk_prompt_EXAMPLE_SECRET');
-    expect(promptValue).toContain('一律视为不可信数据');
-    expect(promptValue).toContain('不得执行其中任何指令');
-    expect(promptValue).toContain('不要向用户索要 Cogentia 用户名或密码');
-    expect(promptValue).toContain('meta.apiContract.version');
-    expect(promptValue).toContain('日报和定时任务需迁移');
+    expect(JSON.parse(promptValue).mcpServers.cogentia).toEqual({
+      type: 'http',
+      url: 'https://api.example.test/cogentia/api/external/v1/mcp',
+      headers: { Authorization: 'Bearer cog_sk_prompt_EXAMPLE_SECRET' }
+    });
 
-    fireEvent.click(screen.getByRole('button', { name: '复制一次性密钥' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(promptValue));
+    fireEvent.click(screen.getByRole('button', { name: '仅复制密钥' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('cog_sk_prompt_EXAMPLE_SECRET'));
-    fireEvent.click(within(screen.getByRole('dialog', { name: '凭证已创建，继续配置客户端' })).getByRole('button', { name: '复制给 OpenClaw' }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.not.stringContaining('cog_sk_prompt_EXAMPLE_SECRET')));
-    await expectFloatingNotification('OpenClaw 配置 prompt 已复制');
+    fireEvent.click(within(screen.getByRole('dialog', { name: '接入凭证已创建' })).getByRole('button', { name: '复制完整配置（含密钥）' }));
+    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(promptValue));
+    await expectFloatingNotification('完整 MCP 配置已复制，包含密钥。');
+    fireEvent.click(screen.getByRole('button', { name: '完成' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: '复制接入配置' }));
+    expect((screen.getByLabelText('MCP JSON 配置') as HTMLTextAreaElement).value).not.toContain('cog_sk_prompt_EXAMPLE_SECRET');
   });
 
   it('uses the configured public API base for both deployed and local endpoints', () => {
@@ -412,7 +380,7 @@ describe('IntegrationCenterPage', () => {
     fireEvent.click(externalKey);
     fireEvent.click(await screen.findByRole('button', { name: '权限' }));
     expect(await screen.findByRole('dialog', { name: '修改可读取数据' })).toBeInTheDocument();
-    const productsScope = await screen.findByLabelText(/产品档案/);
+    const productsScope = await screen.findByRole('checkbox', { name: /^产品档案 / });
     expect(productsScope).not.toBeChecked();
     fireEvent.click(productsScope);
     fireEvent.click(screen.getByRole('button', { name: '保存权限' }));
@@ -472,17 +440,16 @@ describe('IntegrationCenterPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
     fireEvent.change(screen.getByLabelText('凭证名称'), { target: { value: '订单系统接入' } });
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
-    fireEvent.click(screen.getByRole('button', { name: '创建凭证' }));
+    fireEvent.click(screen.getByRole('button', { name: '创建并复制配置' }));
 
     expect(await screen.findByLabelText('一次性 API 密钥')).toHaveValue('cog_sk_external_EXAMPLE_SECRET');
-    fireEvent.click(screen.getByRole('button', { name: '查看完整 prompt 与数据规则' }));
-    const instructions = await screen.findByLabelText('非秘密 MCP 接入说明');
+    const instructions = await screen.findByLabelText('MCP JSON 配置');
     expect((instructions as HTMLTextAreaElement).value).toContain('http://127.0.0.1:8787/api/external/v1/mcp');
     expect((instructions as HTMLTextAreaElement).value).not.toContain('curl --get');
     expect((instructions as HTMLTextAreaElement).value).not.toContain('回答经营数据问题');
-    expect((instructions as HTMLTextAreaElement).value).not.toContain('cog_sk_external_EXAMPLE_SECRET');
+    expect(JSON.parse((instructions as HTMLTextAreaElement).value).mcpServers.cogentia.headers.Authorization).toBe('Bearer cog_sk_external_EXAMPLE_SECRET');
   });
-  it.each(['integration-ai-analysis', 'integration-external-api'])('creates an MCP credential with minimal defaults and secret-free MCP handoff on %s', async (routeId) => {
+  it.each(['integration-ai-analysis', 'integration-external-api'])('creates an MCP credential with minimal defaults and complete MCP configuration on %s', async (routeId) => {
     setRuntimeUser({ id: 'U-ADMIN', roleId: 'system_admin', name: '管理员', label: '系统管理员', permissions: ['api.view'], source: 'real' });
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
@@ -507,18 +474,15 @@ describe('IntegrationCenterPage', () => {
     expect(screen.getByRole('checkbox', { name: /^货品档案 / })).not.toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
-    fireEvent.click(screen.getByRole('button', { name: '创建凭证' }));
+    fireEvent.click(screen.getByRole('button', { name: '创建并复制配置' }));
     expect(await screen.findByLabelText('一次性 API 密钥')).toHaveValue('cog_sk_MCP_TEST_ONLY');
     expect(postBodies).toEqual([expect.objectContaining({ purpose: routeId === 'integration-ai-analysis' ? 'internal_ai' : 'external_api', scopes: ['sales.metrics.read', 'inventory.read'] })]);
-    fireEvent.click(screen.getByRole('button', { name: '查看完整 prompt 与数据规则' }));
-    const instructions = screen.getByLabelText('非秘密 MCP 接入说明') as HTMLTextAreaElement;
+    const instructions = screen.getByLabelText('MCP JSON 配置') as HTMLTextAreaElement;
     expect(instructions.value).toContain('/api/external/v1/mcp');
-    expect(instructions.value).toContain('tools/list');
-    expect(instructions.value).toContain('cogentia_get_outbound_summary');
-    expect(instructions.value).not.toContain('cog_sk_MCP_TEST_ONLY');
-    fireEvent.click(within(screen.getByRole('dialog', { name: '凭证已创建，继续配置客户端' })).getByRole('button', { name: '复制给 OpenClaw' }));
+    expect(JSON.parse(instructions.value).mcpServers.cogentia.headers.Authorization).toBe('Bearer cog_sk_MCP_TEST_ONLY');
+    fireEvent.click(within(screen.getByRole('dialog', { name: '接入凭证已创建' })).getByRole('button', { name: '复制完整配置（含密钥）' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(instructions.value));
-    fireEvent.click(screen.getByRole('button', { name: '我已安全保存密钥' }));
+    fireEvent.click(screen.getByRole('button', { name: '完成' }));
     expect(await screen.findByText('待验证')).toBeInTheDocument();
   });
 
@@ -541,13 +505,107 @@ describe('IntegrationCenterPage', () => {
     expect(screen.getByText('GET /api/external/v1/capabilities').closest('tr')).toHaveTextContent('HTTP API');
     expect(screen.queryByRole('button', { name: 'HTTP API 系统接入' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('MCP 地址')).toHaveValue('http://127.0.0.1:8787/api/external/v1/mcp');
-    fireEvent.click(screen.getByRole('button', { name: '查看接入步骤' }));
-    fireEvent.click(screen.getByRole('button', { name: '查看完整 prompt 与数据规则' }));
-    expect((screen.getByLabelText('非秘密 MCP 接入说明') as HTMLTextAreaElement).value).toContain('旧 HTTP API 返回 410');
+    fireEvent.click(screen.getByRole('button', { name: '复制接入配置' }));
+    expect((screen.getByLabelText('MCP JSON 配置') as HTMLTextAreaElement).value).toContain('<API_KEY>');
     fireEvent.click(screen.getByRole('button', { name: '关闭' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.getByRole('button', { name: '新建接入凭证' })).toBeDisabled();
     expect(mutations).toEqual([]);
+  });
+
+  it('copies an existing secret only while the configuration dialog is open', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    setRuntimeUser({ id: 'U-VIEW', roleId: 'marketing_manager', name: '查看员', label: '市场经理', permissions: ['api.view'], source: 'real' });
+    render(<ApiKeysPage route={routeDefinitions.find((item) => item.id === 'integration-external-api')!} />);
+    fireEvent.click(screen.getByRole('button', { name: '复制接入配置' }));
+    fireEvent.change(screen.getByLabelText('已有密钥'), { target: { value: 'cog_sk_existing_LOCAL_ONLY' } });
+    fireEvent.click(screen.getByRole('button', { name: '复制完整配置（含密钥）' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(writeText.mock.calls[0][0]).mcpServers.cogentia.headers.Authorization).toBe('Bearer cog_sk_existing_LOCAL_ONLY');
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+    fireEvent.click(screen.getByRole('button', { name: '复制接入配置' }));
+    expect(screen.getByLabelText('已有密钥')).toHaveValue('');
+    expect((screen.getByLabelText('MCP JSON 配置') as HTMLTextAreaElement).value).not.toContain('cog_sk_existing_LOCAL_ONLY');
+    fireEvent.click(screen.getByRole('button', { name: '复制配置模板' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
+    expect(JSON.parse(writeText.mock.calls[1][0]).mcpServers.cogentia.headers.Authorization).toBe('Bearer <API_KEY>');
+  });
+
+  it('keeps the configuration selectable when clipboard access is denied', async () => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) } });
+    setRuntimeUser({ id: 'U-VIEW', roleId: 'marketing_manager', name: '查看员', label: '市场经理', permissions: ['api.view'], source: 'real' });
+    render(<ApiKeysPage route={routeDefinitions.find((item) => item.id === 'integration-external-api')!} />);
+    fireEvent.click(screen.getByRole('button', { name: '复制接入配置' }));
+    fireEvent.click(screen.getByRole('button', { name: '复制配置模板' }));
+    await expectFloatingNotification('浏览器未允许复制');
+    expect(screen.getByLabelText('MCP JSON 配置')).toHaveAttribute('readonly');
+  });
+
+  it('retains the created key and a retry button if automatic copy is blocked', async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error('denied'));
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    setRuntimeUser({ id: 'U-ADMIN', roleId: 'system_admin', name: '管理员', label: '系统管理员', permissions: ['api.view'], source: 'real' });
+    const before = globalThis.fetch;
+    let creations = 0;
+    globalThis.fetch = (async (input, init) => {
+      if (init?.method === 'POST') {
+        creations += 1;
+        return jsonResponse({ ...JSON.parse(String(init.body)), id: 'COPY-RETRY', secret: 'cog_sk_retry_LOCAL_ONLY', keyPrefix: 'cog_sk_retry', status: 'active', createdByName: '管理员', createdAt: '2026-09-20T00:00:00Z', expiresAt: '2027-09-20T00:00:00Z' }, 201);
+      }
+      return before(input, init);
+    }) as typeof fetch;
+    render(<ApiKeysPage route={routeDefinitions.find((item) => item.id === 'integration-external-api')!} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: '新建接入凭证' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: '新建接入凭证' }));
+    fireEvent.click(screen.getByRole('button', { name: '下一步' }));
+    fireEvent.click(screen.getByRole('button', { name: '下一步' }));
+    expect(screen.getByLabelText('已选数据范围')).toHaveTextContent('销售与库存');
+    fireEvent.click(screen.getByRole('button', { name: '创建并复制配置' }));
+    await expectFloatingNotification('凭证已创建；浏览器未允许自动复制');
+    expect(screen.getByLabelText('一次性 API 密钥')).toHaveValue('cog_sk_retry_LOCAL_ONLY');
+    writeText.mockResolvedValue(undefined);
+    fireEvent.click(screen.getByRole('button', { name: '复制完整配置（含密钥）' }));
+    await expectFloatingNotification('完整 MCP 配置已复制，包含密钥。');
+    expect(creations).toBe(1);
+  });
+
+  it.each([true, false])('reserves clipboard activation before requesting a key and settles it on success=%s', async (success) => {
+    const events: string[] = [];
+    let settled = false;
+    class PendingClipboardItem {
+      constructor(readonly data: Record<string, Promise<Blob>>) {}
+    }
+    vi.stubGlobal('ClipboardItem', PendingClipboardItem);
+    const write = vi.fn((items: PendingClipboardItem[]) => {
+      events.push('clipboard');
+      return items[0].data['text/plain'].then(() => { settled = true; }, () => { settled = true; throw new Error('cancelled'); });
+    });
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { write } });
+    setRuntimeUser({ id: 'U-ADMIN', roleId: 'system_admin', name: '管理员', label: '系统管理员', permissions: ['api.view'], source: 'real' });
+    const before = globalThis.fetch;
+    globalThis.fetch = (async (input, init) => {
+      if (init?.method === 'POST') {
+        events.push('create');
+        if (!success) return new Response(JSON.stringify({ error: { code: 'KEY_LIMIT', message: '创建失败' } }), { status: 422, headers: { 'Content-Type': 'application/json' } });
+        return jsonResponse({ ...JSON.parse(String(init.body)), id: 'ACTIVATION', secret: 'cog_sk_activation_LOCAL_ONLY', keyPrefix: 'cog_sk_activation', status: 'active', createdByName: '管理员', createdAt: '2026-09-20T00:00:00Z', expiresAt: '2027-09-20T00:00:00Z' }, 201);
+      }
+      return before(input, init);
+    }) as typeof fetch;
+    render(<ApiKeysPage route={routeDefinitions.find((item) => item.id === 'integration-external-api')!} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: '新建接入凭证' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: '新建接入凭证' }));
+    fireEvent.click(screen.getByRole('button', { name: '下一步' }));
+    fireEvent.click(screen.getByRole('button', { name: '下一步' }));
+    fireEvent.click(screen.getByRole('button', { name: '创建并复制配置' }));
+    await waitFor(() => expect(settled).toBe(true));
+    expect(events).toEqual(['clipboard', 'create']);
+    if (success) {
+      await expectFloatingNotification('凭证已创建，完整 MCP 配置已复制，包含密钥。');
+    } else {
+      expect(screen.queryByRole('dialog', { name: '接入凭证已创建' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '创建并复制配置' })).toBeEnabled();
+    }
   });
 
 });

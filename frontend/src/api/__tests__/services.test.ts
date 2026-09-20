@@ -14,7 +14,7 @@ import {
   updateSalesUnit,
   withProductDetailDefaults
 } from '../services/products';
-import { createPlatformShopAlias, createWarehouseShopMapping, deletePlatformShop, deletePlatformShopAlias, deleteWarehouseShopMapping, listPlatformShopAliases, listPlatformShops, listWarehouseShopFieldValues, listWarehouseShopMappings, saveWarehouseShopFieldMappings, updatePlatformShop } from '../services/platformShops';
+import { createPlatformShopAlias, createWarehouseShopMapping, deletePlatformShop, deletePlatformShopAlias, deleteWarehouseShopMapping, getPlatformShopDeletionCheck, listPlatformShopAliases, listPlatformShops, listWarehouseShopFieldValues, listWarehouseShopMappings, saveWarehouseShopFieldMappings, updatePlatformShop } from '../services/platformShops';
 import { createAccountUser, deleteAccountUser, filterOwnerOptionsByRole, listAccountUsers } from '../services/users';
 import {
   archiveWarehouse,
@@ -517,6 +517,7 @@ describe('API services', () => {
     );
 
     await listPlatformShops();
+    await getPlatformShopDeletionCheck('SHOP/待检查');
     await updatePlatformShop('SHOP-DOUYIN', { shopCode: 'SHOP-DY-FZGH', shop: '馥植广荟官方旗舰店' });
     await listPlatformShopAliases();
     await createPlatformShopAlias({ shopId: 'SHOP-DY-FZGH', rawShopName: '原始店铺名' });
@@ -531,6 +532,7 @@ describe('API services', () => {
     await deletePlatformShop('SHOP-DOUYIN', { hard: true });
 
     expect(calls).toContainEqual(['http://127.0.0.1:8787/api/platform-shops', expect.objectContaining({ method: 'GET' })]);
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/platform-shops/SHOP%2F%E5%BE%85%E6%A3%80%E6%9F%A5/deletion-check', expect.objectContaining({ method: 'GET' })]);
     expect(calls).toContainEqual([
       'http://127.0.0.1:8787/api/platform-shops/SHOP-DOUYIN',
       expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ shopCode: 'SHOP-DY-FZGH', shop: '馥植广荟官方旗舰店' }) })

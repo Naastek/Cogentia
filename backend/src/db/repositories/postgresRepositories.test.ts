@@ -1,5 +1,5 @@
 import { testDatabaseUrl } from "../../../tests/helpers/postgresTestDatabase.js";
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { openStagingDatabase, type StagingDatabase } from '../connection.js';
 import { runMigrations } from '../migrate.js';
 import { seedStagingDatabase } from '../seed.js';
@@ -26,6 +26,60 @@ afterEach(async () => {
     }
 });
 describe('PostgreSQL inventory repositories', () => {
+    it('never hard deletes when another connection archives a shop between preflight and the transaction lock', async () => {
+        const { database, repositories } = await openSeededRepositories();
+        const created = await repositories.platformShops.createShop({ shopCode: 'SHOP-ARCHIVE-RACE', shop: '并发归档验收店铺', category: '渠道', platform: '手工渠道', channel: 'manual', status: '启用' }, 'tester');
+        expect(created.status).toBe('created');
+        await repositories.platformShops.createShopAlias({ shopId: 'SHOP-ARCHIVE-RACE', rawShopName: '并发归档别名' }, 'tester');
+        const concurrent = await secondRepository(database);
+        let concurrentArchives = 0;
+        const interleaved: StagingDatabase = {
+            ...database,
+            async transaction(work) {
+                // The first request has completed its active-shop preflight but has not locked it yet.
+                concurrentArchives += 1;
+                expect(await concurrent.platformShops.deleteShop('SHOP-ARCHIVE-RACE', 'concurrent')).toMatchObject({ status: 'archived' });
+                return database.transaction(work);
+            }
+        };
+        const result = await createPostgresRepositories(interleaved).platformShops.deleteShop('SHOP-ARCHIVE-RACE', 'first');
+        expect(concurrentArchives).toBe(1);
+        expect(result).toMatchObject({ status: 'archived', shop: { id: 'SHOP-ARCHIVE-RACE', status: '已归档', deleteMode: 'archived' }, deletedAliases: 0 });
+        expect(await database.database.prepare('SELECT status FROM platform_shops WHERE id = ?').get('SHOP-ARCHIVE-RACE')).toEqual({ status: '已归档' });
+        expect(await database.database.prepare('SELECT status FROM platform_shop_aliases WHERE shop_id = ?').get('SHOP-ARCHIVE-RACE')).toEqual({ status: '已归档' });
+        const audits = await database.database.prepare("SELECT action FROM audit_logs WHERE target = ? AND action IN ('归档店铺档案', '删除店铺档案')").all('并发归档验收店铺');
+        expect(audits).toEqual([{ action: '归档店铺档案' }]);
+    });
+    it('loads active and archived shop profiles in one query without computing or persisting deletion eligibility', async () => {
+        const { database, repositories } = await openSeededRepositories();
+        for (const size of [1, 100]) {
+            await database.query(`INSERT INTO platform_shops (id, channel, platform, shop, status, data_json)
+                SELECT 'SHOP-PERF-' || n, 'manual', '本地验收', '性能样例' || n,
+                    CASE WHEN n % 2 = 0 THEN '已归档' ELSE '启用' END,
+                    jsonb_build_object('id', 'SHOP-PERF-' || n, 'shopCode', 'SHOP-PERF-' || n,
+                        'channel', 'manual', 'platform', '本地验收', 'shop', '性能样例' || n,
+                        'status', CASE WHEN n % 2 = 0 THEN '已归档' ELSE '启用' END,
+                        'canHardDelete', true, 'hasReferences', false, 'deleteMode', 'archived')
+                FROM generate_series(1, $1::int) n ON CONFLICT DO NOTHING`, [size]);
+            const queries = vi.spyOn(database.pool, 'query');
+            try {
+                const rows = await repositories.platformShops.listShops();
+                expect(queries).toHaveBeenCalledTimes(1);
+                const samples = rows.filter((row) => row.id.startsWith('SHOP-PERF-'));
+                expect(samples).toHaveLength(size);
+                for (const row of samples) {
+                    expect(row.createdAt).toEqual(expect.any(String));
+                    expect(row).not.toHaveProperty('canHardDelete');
+                    expect(row).not.toHaveProperty('hasReferences');
+                    expect(row).not.toHaveProperty('deleteMode');
+                }
+            } finally {
+                queries.mockRestore();
+            }
+        }
+        const stored = await database.query("SELECT data_json ->> 'canHardDelete' AS value FROM platform_shops WHERE id = 'SHOP-PERF-1'");
+        expect(stored.rows[0].value).toBe('true');
+    });
     it('normalizes legacy empty composition summaries without rewriting stored goods data', async () => {
         const { database, repositories } = await openSeededRepositories();
         const legacyRow = {

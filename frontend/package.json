@@ -12,7 +12,9 @@
     "test": "vitest run",
     "e2e:install": "playwright install chromium",
     "e2e": "node scripts/run-playwright.mjs",
-    "lint": "eslint . --max-warnings=0"
+    "lint": "eslint . --max-warnings=0",
+    "prebundle": "node scripts/prepare-china-geo.mjs",
+    "bundle": "vite build"
   },
   "dependencies": {
     "@phosphor-icons/react": "2.1.10",

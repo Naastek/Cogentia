@@ -1,3 +1,4 @@
+import { measureTestPhase } from '../observability/testTiming.js';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { canonicalPermissions, roles, type RoleRecord } from '../data/seed.js';
@@ -176,6 +177,10 @@ async function seedWarehouseMasterData(db: PostgresExecutor) {
 }
 
 export async function seedStagingDatabase(db: StagingDatabase) {
+  return measureTestPhase('database.seed', () => seedStagingDatabaseInternal(db));
+}
+
+async function seedStagingDatabaseInternal(db: StagingDatabase) {
   await db.transaction(async (transaction) => {
     // Serialize startup seeders so the empty-table decision and inserts remain one atomic decision.
     await transaction.query("SELECT pg_advisory_xact_lock(hashtext('cogentia-foundation-seed'))");

@@ -458,6 +458,11 @@ Callers may move to a denser size when the workflow reveals a mapping grid or pr
 must not reserve a fixed workspace for a compact summary, and must not squeeze a multi-field import
 setup into `md`. The same workflow state uses the same size across entry points.
 
+`DetailDrawer` follows the same `lg` and workspace geometry. A form with section navigation
+and a directory table uses workspace layout. Its content is the named `detail-drawer` inline-size
+container: nested layouts must adapt to the available content width, not only viewport breakpoints.
+Keep the header and footer visible and place long workspace content in a bounded `ds-scrollarea`.
+
 Overlay state shape:
 
 ```ts

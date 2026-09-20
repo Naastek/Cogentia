@@ -1484,7 +1484,7 @@ describe('OutboundDashboardPage', () => {
     fireEvent.click(await screen.findByRole('combobox', { name: '选择表格视图' }));
     fireEvent.click(screen.getByRole('option', { name: /金额待核对 · 内置/ }));
     await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/lines', { amountIssue: 'missing' })).toBe(true));
-    expect(screen.getByRole('combobox', { name: '选择表格视图' })).toHaveValue('task.amount-review');
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '选择表格视图' })).toHaveValue('task.amount-review'));
     expect(screen.queryByRole('button', { name: '订单号筛选' })).not.toBeInTheDocument();
     expect(save).not.toHaveBeenCalled();
   });

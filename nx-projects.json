@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "projects": {
+    "frontend": { "root": "frontend" },
+    "backend": { "root": "backend" },
+    "verification": { "root": "scripts" }
+  }
+}

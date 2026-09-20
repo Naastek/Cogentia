@@ -2786,9 +2786,12 @@ describe('backend API foundation', () => {
         }).count).toBe(1);
         expect(await app.locals.stagingDatabase.database.prepare("SELECT action, target FROM audit_logs WHERE action = '归档店铺档案' AND target = ?").get('可删除店铺')).toEqual({ action: '归档店铺档案', target: '可删除店铺' });
         const listedAfterArchive = await request(app).get('/api/platform-shops').set('Authorization', `Bearer ${token}`).expect(200);
-        expect(listedAfterArchive.body.data.find((row: {
-            id: string;
-        }) => row.id === 'SHOP-DELETE-OK')).toMatchObject({
+        const listedShop = listedAfterArchive.body.data.find((row: { id: string }) => row.id === 'SHOP-DELETE-OK');
+        expect(listedShop).toMatchObject({ status: '已归档' });
+        expect(listedShop).not.toHaveProperty('canHardDelete');
+        expect(listedShop).not.toHaveProperty('hasReferences');
+        const deletionCheck = await request(app).get('/api/platform-shops/SHOP-DELETE-OK/deletion-check').set('Authorization', `Bearer ${token}`).expect(200);
+        expect(deletionCheck.body.data).toMatchObject({
             status: '已归档',
             canHardDelete: true,
             hasReferences: false
@@ -2883,9 +2886,12 @@ describe('backend API foundation', () => {
         expect(archived.body.meta.deletedAliases).toBe(0);
         expect(await db.prepare('SELECT id, status FROM platform_shops WHERE id = ?').get('SHOP-DELETE-REF')).toEqual({ id: 'SHOP-DELETE-REF', status: '已归档' });
         const listedAfterArchive = await request(app).get('/api/platform-shops').set('Authorization', `Bearer ${token}`).expect(200);
-        expect(listedAfterArchive.body.data.find((row: {
-            id: string;
-        }) => row.id === 'SHOP-DELETE-REF')).toMatchObject({
+        const listedShop = listedAfterArchive.body.data.find((row: { id: string }) => row.id === 'SHOP-DELETE-REF');
+        expect(listedShop).toMatchObject({ status: '已归档' });
+        expect(listedShop).not.toHaveProperty('canHardDelete');
+        expect(listedShop).not.toHaveProperty('hasReferences');
+        const deletionCheck = await request(app).get('/api/platform-shops/SHOP-DELETE-REF/deletion-check').set('Authorization', `Bearer ${token}`).expect(200);
+        expect(deletionCheck.body.data).toMatchObject({
             status: '已归档',
             canHardDelete: false,
             hasReferences: true
@@ -2978,6 +2984,23 @@ describe('backend API foundation', () => {
         });
         expect(await db.prepare('SELECT id, status FROM platform_shops WHERE id = ?').get('SHOP-HISTORY-NEW')).toEqual({ id: 'SHOP-HISTORY-NEW', status: '已归档' });
     });
+    it('rechecks references when deletion follows a successful on-demand check', async () => {
+        const app = await appForTest('rbos-shop-deletion-check-stale-');
+        const token = await adminToken(app);
+        const created = await request(app).post('/api/platform-shops').set('Authorization', `Bearer ${token}`)
+            .send({ shopCode: 'SHOP-CHECK-STALE', shop: '引用变化验收店铺', category: '渠道', shopType: 'dealer', platform: '手工渠道', channel: 'manual', status: '启用' }).expect(201);
+        const path = `/api/platform-shops/${created.body.data.id}`;
+        await request(app).delete(path).set('Authorization', `Bearer ${token}`).expect(200);
+        const checked = await request(app).get(`${path}/deletion-check`).set('Authorization', `Bearer ${token}`).expect(200);
+        expect(checked.body.data).toMatchObject({ canHardDelete: true, hasReferences: false });
+        await app.locals.stagingDatabase.database.prepare(`INSERT INTO channel_quotes
+            (id, channel, channel_label, sales_unit_code, status, data_json) VALUES (?, ?, ?, ?, ?, ?)`)
+            .run('QUOTE-CHECK-STALE', 'manual', '手工渠道', 'SU-CHECK-STALE', '启用', JSON.stringify({ shopCode: created.body.data.shopCode }));
+        const refused = await request(app).delete(`${path}?hard=true`).set('Authorization', `Bearer ${token}`).expect(409);
+        expect(refused.body.error.code).toBe('PLATFORM_SHOP_HAS_REFERENCES');
+        const checkedAgain = await request(app).get(`${path}/deletion-check`).set('Authorization', `Bearer ${token}`).expect(200);
+        expect(checkedAgain.body.data).toMatchObject({ status: '已归档', canHardDelete: false, hasReferences: true });
+    });
     it('requires platform shop management permission to delete shops', async () => {
         const app = await appForTest('rbos-api-platform-shop-delete-permission-');
         const admin = await adminToken(app);
@@ -2992,6 +3015,11 @@ describe('backend API foundation', () => {
             .set('Authorization', `Bearer ${admin}`)
             .send({ shopCode: 'SHOP-DELETE-DENIED', shop: '权限测试店铺', category: '渠道', shopType: 'dealer', platform: '手工渠道', channel: 'manual', status: '启用' })
             .expect(201);
+        await request(app).get('/api/platform-shops/SHOP-DELETE-DENIED/deletion-check').expect(401);
+        await request(app).get('/api/platform-shops/SHOP-DELETE-DENIED/deletion-check').set('Authorization', `Bearer ${user.token}`).expect(403);
+        await request(app).get('/api/platform-shops/missing/deletion-check').set('Authorization', `Bearer ${admin}`).expect(404);
+        const activeCheck = await request(app).get('/api/platform-shops/SHOP-DELETE-DENIED/deletion-check').set('Authorization', `Bearer ${admin}`).expect(200);
+        expect(activeCheck.body.data).toMatchObject({ status: '启用', canHardDelete: false, hasReferences: false });
         await request(app)
             .delete('/api/platform-shops/SHOP-DELETE-DENIED')
             .set('Authorization', `Bearer ${user.token}`)

@@ -3640,9 +3640,11 @@ describe('warehouse outbound import stage 1 backend', () => {
             });
         });
         const listed = await request(app).get('/api/platform-shops').set('Authorization', `Bearer ${token}`).expect(200);
-        expect(listed.body.data.find((row: {
-            id: string;
-        }) => row.id === 'SHOP-TEST')).toMatchObject({
+        const listedShop = listed.body.data.find((row: { id: string }) => row.id === 'SHOP-TEST');
+        expect(listedShop).toMatchObject({ status: '已归档' });
+        expect(listedShop).not.toHaveProperty('canHardDelete');
+        const deletionCheck = await request(app).get('/api/platform-shops/SHOP-TEST/deletion-check').set('Authorization', `Bearer ${token}`).expect(200);
+        expect(deletionCheck.body.data).toMatchObject({
             status: '已归档',
             canHardDelete: false,
             hasReferences: true

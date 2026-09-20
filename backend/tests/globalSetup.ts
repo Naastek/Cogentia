@@ -1,4 +1,5 @@
 import { createPostgresTestHarness } from './helpers/postgresTestHarness.js';
+import { measureTestPhaseSync } from './helpers/testTiming.js';
 
 export default function setup() {
   const harness = createPostgresTestHarness();
@@ -8,7 +9,7 @@ export default function setup() {
     process.removeListener('SIGTERM', onTerminate);
   }
   const removeHarness = () => {
-    harness.cleanup();
+    measureTestPhaseSync('test-container.cleanup', () => harness.cleanup());
     removeHooks();
   };
   function onExit() {
@@ -32,10 +33,10 @@ export default function setup() {
   process.prependOnceListener('exit', onExit);
   process.prependOnceListener('SIGINT', onInterrupt);
   process.prependOnceListener('SIGTERM', onTerminate);
+  process.env.NODE_ENV = 'test';
   try {
-    process.env.TEST_POSTGRES_ADMIN_URL = harness.start();
+    process.env.TEST_POSTGRES_ADMIN_URL = measureTestPhaseSync('test-container.start', () => harness.start());
     process.env.DATABASE_URL = process.env.TEST_POSTGRES_ADMIN_URL;
-    process.env.NODE_ENV = 'test';
   } catch (error) {
     try {
       removeHarness();

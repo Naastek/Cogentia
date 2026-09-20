@@ -303,8 +303,7 @@ describe('platform shop row action menu', () => {
         importTemplate: '手工渠道订单模板',
         salesReportScope: '手工渠道销售报表',
         settlementEntity: '手工渠道',
-        status: '已归档',
-        canHardDelete: true
+        status: '已归档'
       }
     ];
     globalThis.fetch = (async (input, init) => {
@@ -313,6 +312,9 @@ describe('platform shop row action menu', () => {
       calls.push({ method, url });
       if (url.endsWith('/platform-shops') && method === 'GET') {
         return jsonResponse({ data: shops });
+      }
+      if (url.endsWith('/platform-shops/SHOP-DELETE-ARCHIVED/deletion-check')) {
+        return jsonResponse({ data: { ...shops[0], canHardDelete: true, hasReferences: false } });
       }
       if (url.endsWith('/platform-shops/SHOP-DELETE-ARCHIVED?hard=true') && method === 'DELETE') {
         const [deleted] = shops;
@@ -339,6 +341,7 @@ describe('platform shop row action menu', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: '删除店铺' }));
     const dialog = screen.getByRole('dialog', { name: '永久删除店铺' });
     expect(within(dialog).getByText(/将永久删除/)).toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: '永久删除店铺' })).toBeEnabled());
     fireEvent.click(within(dialog).getByRole('button', { name: '永久删除店铺' }));
 
     await waitFor(() =>
@@ -351,7 +354,7 @@ describe('platform shop row action menu', () => {
     await waitFor(() => expect(screen.queryByText('SHOP-DELETE-ARCHIVED')).not.toBeInTheDocument());
   });
 
-  it('disables hard deletion for archived platform shops that still have references', async () => {
+  it('checks references only when requesting deletion and blocks referenced archived shops', async () => {
     const route = routeDefinitions.find((item) => item.id === 'sales-shops');
     if (!route) {
       throw new Error('sales-shops route is missing');
@@ -361,6 +364,9 @@ describe('platform shop row action menu', () => {
       const url = String(input);
       const method = init?.method ?? 'GET';
       calls.push({ method, url });
+      if (url.endsWith('/platform-shops/SHOP-DELETE-ARCHIVED-BLOCKED/deletion-check')) {
+        return jsonResponse({ data: { id: 'SHOP-DELETE-ARCHIVED-BLOCKED', status: '已归档', canHardDelete: false, hasReferences: true } });
+      }
       if (url.endsWith('/platform-shops') && method === 'GET') {
         return jsonResponse({
           data: [
@@ -376,9 +382,7 @@ describe('platform shop row action menu', () => {
               importTemplate: '手工渠道订单模板',
               salesReportScope: '手工渠道销售报表',
               settlementEntity: '手工渠道',
-              status: '已归档',
-              canHardDelete: false,
-              hasReferences: true
+              status: '已归档'
             }
           ]
         });
@@ -400,12 +404,13 @@ describe('platform shop row action menu', () => {
 
     const shopRow = await screen.findByRole('row', { name: /已归档有关联店铺.*手工渠道.*SHOP-DELETE-ARCHIVED-BLOCKED/ });
     fireEvent.click(shopRow);
-    const blockedAction = screen.getByRole('menuitem', { name: '存在引用，仅可保持归档' });
-    expect(blockedAction).toBeDisabled();
-    fireEvent.click(blockedAction);
-
-    expect(screen.queryByRole('dialog', { name: '永久删除店铺' })).not.toBeInTheDocument();
-    expect(calls.some((call) => call.method === 'DELETE' && call.url.endsWith('/platform-shops/SHOP-DELETE-ARCHIVED-BLOCKED'))).toBe(false);
+    expect(calls.some((call) => call.url.endsWith('/deletion-check'))).toBe(false);
+    fireEvent.click(screen.getByRole('menuitem', { name: '删除店铺' }));
+    const dialog = screen.getByRole('dialog', { name: '永久删除店铺' });
+    expect(await within(dialog).findByText(/该店铺仍有业务引用/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: '永久删除店铺' })).toBeDisabled();
+    expect(calls.filter((call) => call.url.endsWith('/deletion-check'))).toHaveLength(1);
+    expect(calls.some((call) => call.method === 'DELETE')).toBe(false);
   });
 
   it('surfaces backend 409 messages when platform shop deletion is blocked', async () => {
@@ -468,7 +473,6 @@ describe('platform shop row action menu', () => {
     const dialog = screen.getByRole('dialog', { name: '归档店铺' });
     fireEvent.click(within(dialog).getByRole('button', { name: '归档店铺' }));
 
-    expect(await screen.findAllByText(/删除失败，请检查后重试。/)).not.toHaveLength(0);
-    expect(screen.queryByText(/建议改为停用状态/)).not.toBeInTheDocument();
+    expect(await within(dialog).findByText(/该店铺仍有业务引用/)).toBeInTheDocument();
   });
 });

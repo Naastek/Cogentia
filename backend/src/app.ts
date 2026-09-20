@@ -3422,6 +3422,15 @@ export async function createApp(options: CreateAppOptions = {}) {
         }
         sendData(response, mapping);
     });
+    app.get('/api/platform-shops/:shopId/deletion-check', requirePermission('platformShop.manage'), async (request, response) => {
+        const shop = await repositories.platformShops.getShopDeletionCheck(request.params.shopId);
+        if (!shop) {
+            sendError(response, 404, 'NOT_FOUND', '店铺不存在。');
+            return;
+        }
+        // Advisory only: DELETE still rereads status and references under its transaction lock.
+        sendData(response, shop);
+    });
     app.delete('/api/platform-shops/:shopId', requirePermission('platformShop.manage'), async (request, response) => {
         const result = await repositories.platformShops.deleteShop(request.params.shopId, operatorName(response), { hard: request.query.hard === 'true' });
         if (result.status === 'not_found') {

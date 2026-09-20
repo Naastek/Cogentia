@@ -12,7 +12,7 @@ import { normalizeLookupValue, resolveWarehouseShopValues } from '../../workflow
 import { businessDateInShanghai } from '../../workflows/salesData/businessDate.js';
 import { acquireAdvisoryTransactionLocks, type StagingDatabase } from '../connection.js';
 import { isUniqueViolation, SettlementMonthLockedError } from '../postgresErrors.js';
-import type { AuthenticatedUser, AuditListOptions, AuditLogRecord, AuditPageSummary, CreatePlatformShopAliasResult, CreateWarehouseShopMappingResult, LoginRecord, ManagementAuthorization, PlatformShopAliasRecord, PlatformShopListRecord, PlatformShopRecord, PlatformShopType, ProductCatalogKind, ProductCatalogOption, ProductListProjection, ProductListRecord, RepositoryBundle, SalesUnitWarehouseCodeMapping, SalesUnitWarehouseCodePreview, SalesUnitWarehouseCodePreviewRow, WarehouseSalesAmountGranularity, WarehouseSalesRuleRecord, WarehouseSalesRuleStatus, WarehouseShopFieldValueRecord, WarehouseShopMappingRecord, TablePreferenceValue, UserWithPassword } from '../types.js';
+import type { AuthenticatedUser, AuditListOptions, AuditLogRecord, AuditPageSummary, CreatePlatformShopAliasResult, CreateWarehouseShopMappingResult, LoginRecord, ManagementAuthorization, PlatformShopAliasRecord, PlatformShopDeletionCheck, PlatformShopRecord, PlatformShopType, ProductCatalogKind, ProductCatalogOption, ProductListProjection, ProductListRecord, RepositoryBundle, SalesUnitWarehouseCodeMapping, SalesUnitWarehouseCodePreview, SalesUnitWarehouseCodePreviewRow, WarehouseSalesAmountGranularity, WarehouseSalesRuleRecord, WarehouseSalesRuleStatus, WarehouseShopFieldValueRecord, WarehouseShopMappingRecord, TablePreferenceValue, UserWithPassword } from '../types.js';
 type JsonRow = {
     data_json: unknown;
 };
@@ -654,7 +654,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
     }
     async function listPlatformShopRows() {
         return listJson<PlatformShopRecord>(await db.database
-            .prepare(`SELECT data_json::jsonb || jsonb_build_object('createdAt',
+            .prepare(`SELECT (data_json::jsonb - 'canHardDelete' - 'hasReferences' - 'deleteMode') || jsonb_build_object('createdAt',
               to_char(created_at::timestamptz AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) AS data_json
               FROM platform_shops ORDER BY channel, shop`)
             .all() as JsonRow[]).map(normalizePlatformShopRecord);
@@ -1399,7 +1399,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
     function hasPlatformShopReferences(referenceCounts: Awaited<ReturnType<typeof countPlatformShopReferences>>) {
         return Object.values(referenceCounts).some((count) => count > 0);
     }
-    async function platformShopWithDeletionMetadata(shop: PlatformShopRecord): Promise<PlatformShopListRecord> {
+    async function platformShopWithDeletionMetadata(shop: PlatformShopRecord): Promise<PlatformShopDeletionCheck> {
         const referenceCounts = await countPlatformShopReferences(shop);
         const hasReferences = hasPlatformShopReferences(referenceCounts);
         return {
@@ -5257,7 +5257,11 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
         },
         platformShops: {
             async listShops() {
-                return Promise.all((await listPlatformShopRows()).map(platformShopWithDeletionMetadata));
+                return listPlatformShopRows();
+            },
+            async getShopDeletionCheck(shopId: string) {
+                const row = parseJson<PlatformShopRecord>(await db.database.prepare('SELECT data_json FROM platform_shops WHERE id = ?').get(shopId) as JsonRow | undefined);
+                return row ? platformShopWithDeletionMetadata(normalizePlatformShopRecord(row)) : undefined;
             },
             async listShopAliases() {
                 return await listPlatformShopAliasRows();
@@ -5663,6 +5667,16 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     }
                     if (isArchivedStatus(lockedPrevious.status) && lockedHasReferences && hardDelete) {
                         return { status: 'referenced' as const, shop: lockedPrevious, referenceCounts: lockedReferenceCounts };
+                    }
+                    if (isArchivedStatus(lockedPrevious.status) && !hardDelete) {
+                        // Another request may have archived the shop after our preflight.
+                        // An archive request never gains permission to physically delete it.
+                        return {
+                            status: 'archived' as const,
+                            shop: { ...lockedPrevious, deleteMode: 'archived' as const, canHardDelete: !lockedHasReferences, hasReferences: lockedHasReferences },
+                            deletedAliases: 0,
+                            referenceCounts: lockedReferenceCounts
+                        };
                     }
                     if (isArchivedStatus(lockedPrevious.status)) {
                         const aliasResult = await db.database.prepare('DELETE FROM platform_shop_aliases WHERE shop_id = ?').run(lockedPrevious.id) as {

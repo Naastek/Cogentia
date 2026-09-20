@@ -1,6 +1,7 @@
 import { hashPassword } from '../../src/auth/password.js';
 import { roles } from '../../src/data/seed.js';
 import type { StagingDatabase } from '../../src/db/connection.js';
+import { measureTestPhase } from './testTiming.js';
 function json(value: unknown) {
     return JSON.stringify(value);
 }
@@ -17,44 +18,46 @@ export const defaultTestUsers = [
     { id: 'U-FIN-01', loginAccount: 'tina', legacyEmail: 'finance@example.com', name: 'Tina', password: 'Demo123!', roleId: 'finance', passwordResetRequired: true }
 ] as const;
 export async function seedDefaultTestUsers(db: StagingDatabase) {
-    const insertRole = db.database.prepare(`INSERT INTO roles (id, label, name, permissions_json, data_json, updated_at)
-     VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP) ON CONFLICT (id) DO NOTHING`);
-    const insertPermission = db.database.prepare('INSERT INTO permissions (id, description) VALUES (?, ?) ON CONFLICT (id) DO NOTHING');
-    const upsertUser = db.database.prepare(`INSERT INTO users (id, email, name, role_id, password_hash, status, data_json, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-     ON CONFLICT(id) DO UPDATE SET
-       email = excluded.email,
-       name = excluded.name,
-       role_id = excluded.role_id,
-       password_hash = excluded.password_hash,
-       status = excluded.status,
-       data_json = excluded.data_json,
-       updated_at = CURRENT_TIMESTAMP`);
-    const rolesById = new Map(roles.map((role) => [role.id, role]));
-    for (const role of roles) {
-        await insertRole.run(role.id, role.label, role.name, json(role.permissions), json(role));
-        for (const permission of role.permissions) {
-            await insertPermission.run(permission, null);
+    return measureTestPhase('test-users.prepare', async () => {
+        const insertRole = db.database.prepare(`INSERT INTO roles (id, label, name, permissions_json, data_json, updated_at)
+         VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP) ON CONFLICT (id) DO NOTHING`);
+        const insertPermission = db.database.prepare('INSERT INTO permissions (id, description) VALUES (?, ?) ON CONFLICT (id) DO NOTHING');
+        const upsertUser = db.database.prepare(`INSERT INTO users (id, email, name, role_id, password_hash, status, data_json, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+         ON CONFLICT(id) DO UPDATE SET
+           email = excluded.email,
+           name = excluded.name,
+           role_id = excluded.role_id,
+           password_hash = excluded.password_hash,
+           status = excluded.status,
+           data_json = excluded.data_json,
+           updated_at = CURRENT_TIMESTAMP`);
+        const rolesById = new Map(roles.map((role) => [role.id, role]));
+        for (const role of roles) {
+            await insertRole.run(role.id, role.label, role.name, json(role.permissions), json(role));
+            for (const permission of role.permissions) {
+                await insertPermission.run(permission, null);
+            }
         }
-    }
-    for (const user of defaultTestUsers) {
-        const role = rolesById.get(user.roleId);
-        if (!role) {
-            throw new Error(`Missing test role ${user.roleId}`);
+        for (const user of defaultTestUsers) {
+            const role = rolesById.get(user.roleId);
+            if (!role) {
+                throw new Error(`Missing test role ${user.roleId}`);
+            }
+            await upsertUser.run(user.id, user.loginAccount, user.name, role.id, hashPassword(user.password), '启用', json({
+                id: user.id,
+                loginAccount: user.loginAccount,
+                email: user.loginAccount,
+                legacyEmail: user.legacyEmail,
+                name: user.name,
+                roleId: role.id,
+                role: role.label,
+                roleLabel: role.label,
+                roleCode: role.code,
+                tokenVersion: 0,
+                passwordResetRequired: user.passwordResetRequired,
+                status: '启用'
+            }));
         }
-        await upsertUser.run(user.id, user.loginAccount, user.name, role.id, hashPassword(user.password), '启用', json({
-            id: user.id,
-            loginAccount: user.loginAccount,
-            email: user.loginAccount,
-            legacyEmail: user.legacyEmail,
-            name: user.name,
-            roleId: role.id,
-            role: role.label,
-            roleLabel: role.label,
-            roleCode: role.code,
-            tokenVersion: 0,
-            passwordResetRequired: user.passwordResetRequired,
-            status: '启用'
-        }));
-    }
+    });
 }
