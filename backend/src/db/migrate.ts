@@ -598,6 +598,20 @@ const migrations = [
     data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
+  `CREATE TABLE IF NOT EXISTS warehouse_shop_mapping_jobs (
+    id TEXT PRIMARY KEY,
+    warehouse_id TEXT NOT NULL REFERENCES warehouses(id),
+    status TEXT NOT NULL CHECK (status IN ('pending', 'running', 'succeeded', 'failed')),
+    request_hash TEXT NOT NULL,
+    assignments_json TEXT NOT NULL,
+    result_json TEXT NOT NULL DEFAULT '{}',
+    error_status INTEGER,
+    error_code TEXT,
+    operator TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    completed_at TEXT
+  )`,
   `CREATE TABLE IF NOT EXISTS warehouse_shop_mappings (
     id TEXT PRIMARY KEY,
     warehouse_id TEXT NOT NULL,
@@ -1217,6 +1231,7 @@ const migrations = [
   'CREATE INDEX IF NOT EXISTS idx_platform_shop_aliases_shop ON platform_shop_aliases(shop_id)',
   'CREATE UNIQUE INDEX IF NOT EXISTS idx_warehouse_shop_mappings_identity ON warehouse_shop_mappings(warehouse_id, normalized_matching_code)',
   'CREATE INDEX IF NOT EXISTS idx_warehouse_shop_mappings_shop ON warehouse_shop_mappings(shop_id)',
+  'CREATE INDEX IF NOT EXISTS idx_warehouse_shop_mapping_jobs_status_created ON warehouse_shop_mapping_jobs(status, created_at)',
   'CREATE INDEX IF NOT EXISTS idx_warehouse_shop_field_history_warehouse_seen ON warehouse_shop_field_history(warehouse_id, last_seen_at)',
   'CREATE INDEX IF NOT EXISTS idx_sales_orders_order_no ON sales_orders(order_no)',
   'CREATE INDEX IF NOT EXISTS idx_sales_orders_platform_channel ON sales_orders(platform, channel)',

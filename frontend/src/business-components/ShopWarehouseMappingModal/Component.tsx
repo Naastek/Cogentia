@@ -5,7 +5,7 @@ import type { Column } from '@ds';
 import { MappingCell } from './MappingCell';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import { type WarehouseRecord } from '../../api/services/inventory';
-import { listShopMappingWarehouses, listPlatformShops, listWarehouseShopFieldValues, saveWarehouseShopFieldMappings, type PlatformShopRecord, type WarehouseShopFieldValueRecord } from '../../api/services/platformShops';
+import { isWarehouseShopMappingOutcomeUnknown, listShopMappingWarehouses, listPlatformShops, listWarehouseShopFieldValues, saveWarehouseShopFieldMappings, type PlatformShopRecord, type WarehouseShopFieldValueRecord } from '../../api/services/platformShops';
 
 export type ShopMappingContext = { warehouseId: string; sourceValues: string[] };
 type Props = { open: boolean; onClose: () => void; canManage: boolean; context?: ShopMappingContext; recheckAfterSave?: boolean; onSaved?: () => void | Promise<void> };
@@ -88,7 +88,8 @@ export function ShopWarehouseMappingModal({ open, onClose, canManage, context, r
       await onSaved?.();
     } catch (saveError) {
       if (generation.current !== requestGeneration) return;
-      acknowledgement.error(`${saved.length ? `${saved.join('、')}已保存；其余修改尚未保存。` : ''}${getApiErrorMessage(saveError, '匹配保存失败，请重试。')}`, { title: '匹配未全部保存' });
+      const outcomeUnknown = isWarehouseShopMappingOutcomeUnknown(saveError);
+      acknowledgement.error(`${saved.length ? `${saved.join('、')}已保存；其余修改${outcomeUnknown ? '尚待确认' : '尚未保存'}。` : ''}${getApiErrorMessage(saveError, '匹配保存失败，请重试。')}`, { title: outcomeUnknown ? '保存结果待确认' : '匹配未全部保存' });
     } finally {
       savingRef.current = false;
       setSaving(false);

@@ -151,5 +151,14 @@ describe('management permissions can read implied resources', () => {
             .set('Authorization', `Bearer ${salesDataImporter}`)
             .send({ assignments: [] })
             .expect(403);
+        await request(app)
+            .post(`/api/inventory/warehouses/${warehouseId}/shop-field-mapping-jobs`)
+            .set('Authorization', `Bearer ${salesDataImporter}`)
+            .send({ id: 'WSMJ-00000000-0000-4000-8000-000000000000', assignments: [] })
+            .expect(403);
+        await request(app)
+            .get(`/api/inventory/warehouses/${warehouseId}/shop-field-mapping-jobs/WSMJ-00000000-0000-4000-8000-000000000000`)
+            .set('Authorization', `Bearer ${salesDataImporter}`)
+            .expect(403);
     });
 });

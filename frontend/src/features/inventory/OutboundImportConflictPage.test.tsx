@@ -128,11 +128,11 @@ function installFetch(options: FetchOptions = {}) {
     if (url.endsWith('/shop-field-values') && method === 'GET') {
       return jsonResponse({ data: url.includes('WH-AH-CZ') ? options.fieldValues ?? [] : [] });
     }
-    if (url.endsWith('/shop-field-mappings') && method === 'PUT') {
-      if (options.shopMappingFailure) return jsonResponse({ error: { code: 'WAREHOUSE_SHOP_MAPPING_FAILED', message: options.shopMappingFailure.message } }, options.shopMappingFailure.status);
+    if (url.endsWith('/shop-field-mapping-jobs') && method === 'POST') {
+      if (options.shopMappingFailure) return jsonResponse({ data: { id: body.id, warehouseId: 'WH-AH-CZ', status: 'failed', error: { statusCode: options.shopMappingFailure.status, code: 'WAREHOUSE_SHOP_MAPPING_FAILED' } } });
       const data = (options.fieldValues ?? []).map((row) => ({ ...row, shopId: body.assignments.find((item: Record<string, string>) => item.sourceShopValue === row.sourceShopValue)?.shopId ?? row.shopId }));
       options.fieldValues = data;
-      return jsonResponse({ data });
+      return jsonResponse({ data: { id: body.id, warehouseId: 'WH-AH-CZ', status: 'succeeded', rows: data } });
     }
     if (url.endsWith('/warehouse-shop-mappings') && method === 'POST') {
       return options.shopMappingFailure
@@ -433,14 +433,14 @@ describe('OutboundImportConflictPage', () => {
     fireEvent.click(select);
     fireEvent.click(await screen.findByRole('button', { name: '添加 润佳旗舰店' }));
     fireEvent.click(screen.getByRole('button', { name: '完成' }));
-    expect(calls.some((call) => call.method === 'PUT')).toBe(false);
+    expect(calls.some((call) => call.url.endsWith('/shop-field-mapping-jobs'))).toBe(false);
     fireEvent.click(within(dialog).getByRole('button', { name: '保存匹配（1）' }));
     const confirmation = await screen.findByRole('dialog', { name: '确认保存店铺匹配' });
     expect(within(confirmation).getByText(/包括已锁定月份/)).toBeInTheDocument();
-    expect(calls.some((call) => call.method === 'PUT')).toBe(false);
+    expect(calls.some((call) => call.url.endsWith('/shop-field-mapping-jobs'))).toBe(false);
     fireEvent.click(within(confirmation).getByRole('button', { name: '确认保存' }));
     await waitFor(() => expect(navigate).toHaveBeenCalled());
-    expect(calls).toContainEqual({ method: 'PUT', url: 'http://127.0.0.1:8787/api/inventory/warehouses/WH-AH-CZ/shop-field-mappings', body: { assignments: [{ sourceShopValue: '润佳旗舰店', shopId: 'SHOP-FZGH', expectedShopId: null }] } });
+    expect(calls).toContainEqual(expect.objectContaining({ method: 'POST', url: 'http://127.0.0.1:8787/api/inventory/warehouses/WH-AH-CZ/shop-field-mapping-jobs', body: expect.objectContaining({ id: expect.stringMatching(/^WSMJ-/), assignments: [{ sourceShopValue: '润佳旗舰店', shopId: 'SHOP-FZGH', expectedShopId: null }] }) }));
     expect(calls.some((call) => call.url.endsWith('/OBI-123/recheck') && call.method === 'POST')).toBe(true);
     expect(navigate.mock.calls[0][0].detail.href).toContain('batchId=OBI-123');
     window.removeEventListener('rbos:navigate', navigate);
@@ -456,7 +456,7 @@ describe('OutboundImportConflictPage', () => {
     expect(screen.queryByRole('dialog', { name: '仓库店铺匹配' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '仓库店铺匹配 润佳旗舰店' }));
     expect(await screen.findByRole('dialog', { name: '仓库店铺匹配' })).toBeInTheDocument();
-    expect(calls.some((call) => call.method === 'PUT' || call.url.endsWith('/recheck'))).toBe(false);
+    expect(calls.some((call) => call.url.endsWith('/shop-field-mapping-jobs') || call.url.endsWith('/recheck'))).toBe(false);
   });
 
   it('does not automatically open for an already mapped source', async () => {
@@ -487,7 +487,7 @@ describe('OutboundImportConflictPage', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: '保存匹配（1）' }));
     await confirmShopMappingSave();
     expect(await screen.findByText('店铺匹配已保存。当前账号没有导入权限，请由有导入权限的账号重新检查这次导入。')).toBeInTheDocument();
-    expect(calls.some((call) => call.method === 'PUT')).toBe(true);
+    expect(calls.some((call) => call.method === 'POST' && call.url.endsWith('/shop-field-mapping-jobs'))).toBe(true);
     expect(calls.some((call) => call.url.endsWith('/recheck'))).toBe(false);
     expect(screen.queryByRole('button', { name: '重新检查' })).not.toBeInTheDocument();
   });
@@ -754,7 +754,7 @@ describe('OutboundImportConflictPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '完成' }));
     fireEvent.click(within(dialog).getByRole('button', { name: '保存匹配（1）' }));
     await confirmShopMappingSave();
-    await waitFor(() => expect(calls.some((call) => call.method === 'PUT')).toBe(true));
+    await waitFor(() => expect(calls.some((call) => call.method === 'POST' && call.url.endsWith('/shop-field-mapping-jobs'))).toBe(true));
     expect(calls.some((call) => call.url.endsWith('/recheck'))).toBe(false);
     expect(screen.getByRole('dialog', { name: '仓库店铺匹配' })).toBeInTheDocument();
   });

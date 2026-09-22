@@ -98,7 +98,18 @@ const BUSINESS_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   REGION_CORRECTION_REASON_REQUIRED: '请填写地域修正原因。',
   REGION_CORRECTION_REASON_TOO_LONG: '地域修正原因不能超过 500 个字符。',
   REGION_CORRECTION_INVALID: '请选择匹配的有效省、市和区县。',
-  AI_ANALYSIS_RATE_LIMITED: 'AI 分析请求过于频繁，请稍后重试。'
+  AI_ANALYSIS_RATE_LIMITED: 'AI 分析请求过于频繁，请稍后重试。',
+  WAREHOUSE_SHOP_MAPPING_STALE: '店铺匹配已被其他操作修改，请刷新后重新核对。',
+  WAREHOUSE_SHOP_FIELD_VALUE_STALE: '来源店铺字段值已变化，请刷新后重新核对。',
+  WAREHOUSE_ARCHIVED: '仓库已归档，不能修改店铺字段匹配。',
+  SHOP_ARCHIVED: '所选系统店铺已归档，请重新选择。',
+  SHOP_CORRECTION_ATTRIBUTION_CONFLICT: '目标店铺同一订单已有不同的销售归属，请先核对订单归属。',
+  SHOP_MAPPING_CORRECTION_REFUND_CONFLICT: '受影响的销售订单已有退款关联，不能自动改配店铺。请先处理退款关联。',
+  SHOP_MAPPING_CORRECTION_LEDGER_INVALID: '历史归属纠正依据已变化，请刷新后重新保存。',
+  SHOP_MAPPING_CORRECTION_SHOP_TYPE_CHANGED: '受影响订单的店铺结算类型已变化，请先核对结算类型和价格。',
+  WAREHOUSE_SHOP_MAPPING_PROCESSING_FAILED: '店铺匹配后台处理失败，请刷新后重新核对。',
+  WAREHOUSE_SHOP_MAPPING_PROCESSING_TIMEOUT: '店铺匹配仍在后台处理中，请稍后刷新核对最终结果。',
+  WAREHOUSE_SHOP_MAPPING_STATUS_UNAVAILABLE: '暂时无法确认店铺匹配任务状态，请稍后刷新核对最终结果。'
 };
 
 function isPermissionError(error: ApiError) {

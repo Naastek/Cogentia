@@ -103,6 +103,7 @@ import { checkContentImportFile, confirmContentImport, ContentImportError, getCo
 import { ContentAnalysisError, getContentAnalysisCatalog, getContentAnalysisSummary, listContentAnalysisFacts, listContentCanonicalEntities } from './workflows/contentAnalysis.js';
 import { ContentObjectClassificationError, updateContentObjectClassification } from './workflows/contentObjectClassification.js';
 import { ContentProductWorkbenchError, getContentProductWorkbench, updateContentShopProductMap } from './workflows/contentProductWorkbench.js';
+import { getWarehouseShopMappingJob, queueWarehouseShopMappingJob, resumeWarehouseShopMappingJobs, scheduleWarehouseShopMappingJob } from './workflows/warehouseShopMappingJobs.js';
 interface CreateAppOptions {
     repositories?: RepositoryBundle;
     database?: StagingDatabase;
@@ -1237,6 +1238,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         : await createDefaultRepositories(options.databaseUrl ?? options.database?.databaseUrl ?? config.databaseUrl);
     const repositories = initialized.repositories;
     const app = express();
+    const saveWarehouseShopMappingJob = repositories.platformShops.saveWarehouseShopFieldMappings;
     const reconcileConfirmedOutboundImport = async (batchId: string, operator: string) => {
         if (!initialized.database) throw new Error('Outbound confirmation database is unavailable.');
         await reaggregateAffectedOrders(initialized.database, { type: 'outbound_batch', batchId }, { name: operator });
@@ -3323,6 +3325,38 @@ export async function createApp(options: CreateAppOptions = {}) {
             return;
         }
         sendData(response, rows, { total: rows.length });
+    });
+    app.post('/api/inventory/warehouses/:warehouseId/shop-field-mapping-jobs', requireAnyPermission(['platformShop.manage', 'inventory.manage']), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        try {
+            const job = await queueWarehouseShopMappingJob(database, {
+                id: (request.body as Record<string, unknown> | undefined)?.id,
+                warehouseId: request.params.warehouseId,
+                assignments: (request.body as Record<string, unknown> | undefined)?.assignments
+            }, operatorName(response));
+            if (job.status === 'pending' || job.status === 'running') {
+                scheduleWarehouseShopMappingJob(database, job.id, saveWarehouseShopMappingJob);
+                response.status(202);
+            }
+            sendData(response, job);
+        } catch (error) {
+            if (sendWorkflowError(response, error)) return;
+            throw error;
+        }
+    });
+    app.get('/api/inventory/warehouses/:warehouseId/shop-field-mapping-jobs/:jobId', requireAnyPermission(['platformShop.manage', 'inventory.manage']), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        const job = await getWarehouseShopMappingJob(database, request.params.jobId);
+        if (!job || job.warehouseId !== request.params.warehouseId) {
+            sendError(response, 404, 'WAREHOUSE_SHOP_MAPPING_JOB_NOT_FOUND', '找不到本次店铺匹配任务。');
+            return;
+        }
+        if (job.status === 'pending' || job.status === 'running') {
+            scheduleWarehouseShopMappingJob(database, job.id, saveWarehouseShopMappingJob);
+        }
+        sendData(response, job);
     });
     app.put('/api/inventory/warehouses/:warehouseId/shop-field-mappings', requireAnyPermission(['platformShop.manage', 'inventory.manage']), async (request, response) => {
         const assignments = Array.isArray((request.body as Record<string, unknown> | undefined)?.assignments)
@@ -5901,6 +5935,9 @@ export async function createApp(options: CreateAppOptions = {}) {
     });
     if (initialized.database) void resumeOutboundImportConfirmations(initialized.database, reconcileConfirmedOutboundImport).catch((error) => {
         backendLogger.error({ event: 'outbound_import_resume_failed', phase: 'confirmation', error: safeErrorMetadata(error) });
+    });
+    if (initialized.database) void resumeWarehouseShopMappingJobs(initialized.database, saveWarehouseShopMappingJob).catch((error) => {
+        backendLogger.error({ event: 'warehouse_shop_mapping_jobs_resume_failed', error: safeErrorMetadata(error) });
     });
     return app;
 }

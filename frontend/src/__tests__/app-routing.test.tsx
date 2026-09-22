@@ -2857,12 +2857,12 @@ describe('app routing', () => {
       if (url.endsWith('/inventory/warehouses/WH-AH-CZ/shop-field-values') && method === 'GET') {
         return jsonResponse({ data: shopFieldRows });
       }
-      if (url.endsWith('/inventory/warehouses/WH-AH-CZ/shop-field-mappings') && method === 'PUT') {
+      if (url.endsWith('/inventory/warehouses/WH-AH-CZ/shop-field-mapping-jobs') && method === 'POST') {
         const assignment = (body as { assignments?: Array<{ sourceShopValue: string; shopId: string }> } | undefined)?.assignments?.[0];
         shopFieldRows = shopFieldRows.map((row) => row.sourceShopValue === assignment?.sourceShopValue
           ? { ...row, mappingId: 'WH-SHOP-NEW', shopId: assignment.shopId, shopCode: 'SHOP-DY-FZGH', platform: '抖音', shop: '馥植广荟官方旗舰店' }
           : row);
-        return jsonResponse({ data: shopFieldRows });
+        return jsonResponse({ data: { id: body.id, warehouseId: 'WH-AH-CZ', status: 'succeeded', rows: shopFieldRows } });
       }
       if (url.endsWith('/platform-shops') && method === 'GET') {
         return jsonResponse({
@@ -2970,13 +2970,13 @@ describe('app routing', () => {
     fireEvent.click(within(shopMappingDialog).getByRole('button', { name: '保存匹配（1）' }));
     const shopMappingConfirmation = await screen.findByRole('dialog', { name: '确认保存店铺匹配' });
     expect(within(shopMappingConfirmation).getByText(/包括已锁定月份/)).toBeInTheDocument();
-    expect(requests.some((request) => request.method === 'PUT' && request.url.endsWith('/shop-field-mappings'))).toBe(false);
+    expect(requests.some((request) => request.method === 'POST' && request.url.endsWith('/shop-field-mapping-jobs'))).toBe(false);
     fireEvent.click(within(shopMappingConfirmation).getByRole('button', { name: '确认保存' }));
-    await waitFor(() => expect(requests).toContainEqual({
-      method: 'PUT',
-      url: 'http://127.0.0.1:8787/api/inventory/warehouses/WH-AH-CZ/shop-field-mappings',
-      body: { assignments: [{ sourceShopValue: '润佳旗舰店-库存字段', shopId: 'SHOP-DY-FZGH', expectedShopId: null }] }
-    }));
+    await waitFor(() => expect(requests).toContainEqual(expect.objectContaining({
+      method: 'POST',
+      url: 'http://127.0.0.1:8787/api/inventory/warehouses/WH-AH-CZ/shop-field-mapping-jobs',
+      body: expect.objectContaining({ id: expect.stringMatching(/^WSMJ-/), assignments: [{ sourceShopValue: '润佳旗舰店-库存字段', shopId: 'SHOP-DY-FZGH', expectedShopId: null }] })
+    })));
     const savedAcknowledgement = await screen.findByRole('alertdialog', { name: '店铺字段匹配已保存' });
     expect(savedAcknowledgement).toHaveTextContent('已保存 1 个店铺字段匹配。');
     fireEvent.click(within(savedAcknowledgement).getByRole('button', { name: '知道了' }));

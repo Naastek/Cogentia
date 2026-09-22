@@ -1,4 +1,4 @@
-import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from '../client';
+import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from '../client';
 import type { ApiResponse } from '../types';
 
 export interface PlatformShopRecord extends Record<string, unknown> {
@@ -78,6 +78,14 @@ export interface WarehouseShopFieldValueRecord extends Record<string, unknown> {
   shop: string | null;
 }
 
+interface WarehouseShopMappingJob extends Record<string, unknown> {
+  id: string;
+  warehouseId: string;
+  status: 'pending' | 'running' | 'succeeded' | 'failed';
+  rows?: WarehouseShopFieldValueRecord[];
+  error?: { statusCode: number; code: string };
+}
+
 export interface PlatformShopOwnerOptionRecord {
   id: string;
   name: string;
@@ -131,11 +139,46 @@ export function listWarehouseShopFieldValues(warehouseId: string): Promise<ApiRe
   return apiGet(`/inventory/warehouses/${encodeURIComponent(warehouseId)}/shop-field-values`);
 }
 
-export function saveWarehouseShopFieldMappings(
+export async function saveWarehouseShopFieldMappings(
   warehouseId: string,
   assignments: Array<{ sourceShopValue: string; shopId: string; expectedShopId?: string | null }>
 ): Promise<ApiResponse<WarehouseShopFieldValueRecord[]>> {
-  return apiPut(`/inventory/warehouses/${encodeURIComponent(warehouseId)}/shop-field-mappings`, { assignments });
+  const operationId = `WSMJ-${globalThis.crypto.randomUUID()}`;
+  const path = `/inventory/warehouses/${encodeURIComponent(warehouseId)}/shop-field-mapping-jobs`;
+  let job: WarehouseShopMappingJob = { id: operationId, warehouseId, status: 'pending' };
+  let submissionUncertain = false;
+  let missingAfterSubmission = 0;
+  try {
+    job = (await apiPost<WarehouseShopMappingJob>(path, { id: operationId, assignments })).data;
+  } catch (error) {
+    if (error instanceof ApiError && error.status < 500) throw error;
+    // The queue write may have committed even when its response was interrupted.
+    // Continue with the client-generated id instead of submitting a second task.
+    submissionUncertain = true;
+  }
+  for (let attempt = 0; attempt < 1_600; attempt += 1) {
+    if (job.status === 'succeeded' && job.rows) return { data: job.rows };
+    if (job.status === 'failed') {
+      throw new ApiError(job.error?.statusCode ?? 500, job.error?.code ?? 'WAREHOUSE_SHOP_MAPPING_PROCESSING_FAILED', '店铺匹配后台处理失败。');
+    }
+    if (attempt > 0) await new Promise((resolve) => globalThis.setTimeout(resolve, 750));
+    try {
+      job = (await apiGet<WarehouseShopMappingJob>(`${path}/${encodeURIComponent(operationId)}`)).data;
+    } catch (error) {
+      if (error instanceof ApiError && [401, 403].includes(error.status)) throw error;
+      if (submissionUncertain && error instanceof ApiError && error.status === 404) {
+        missingAfterSubmission += 1;
+        if (missingAfterSubmission >= 5) {
+          throw new ApiError(503, 'WAREHOUSE_SHOP_MAPPING_STATUS_UNAVAILABLE', '暂时无法确认店铺匹配任务是否已提交。');
+        }
+      }
+    }
+  }
+  throw new ApiError(504, 'WAREHOUSE_SHOP_MAPPING_PROCESSING_TIMEOUT', '店铺匹配仍在后台处理中。');
+}
+
+export function isWarehouseShopMappingOutcomeUnknown(error: unknown) {
+  return error instanceof ApiError && ['WAREHOUSE_SHOP_MAPPING_PROCESSING_TIMEOUT', 'WAREHOUSE_SHOP_MAPPING_STATUS_UNAVAILABLE'].includes(error.code);
 }
 
 export function deletePlatformShop(shopId: string, options: { hard?: boolean } = {}): Promise<ApiResponse<PlatformShopRecord>> {

@@ -512,9 +512,18 @@ describe('API services', () => {
   });
 
   it('calls platform shop endpoints through the normalized API envelope', async () => {
-    const calls = installFetch(() =>
-      jsonResponse({ data: { id: 'SHOP-DY-FZGH', shopCode: 'SHOP-DY-FZGH', channel: 'douyin_shop', platform: '抖音店铺', shop: '馥植广荟官方旗舰店', status: '启用' } })
-    );
+    let mappingJobId = '';
+    const calls = installFetch((input, init) => {
+      const url = String(input);
+      if (url.endsWith('/shop-field-mapping-jobs') && init?.method === 'POST') {
+        mappingJobId = String((JSON.parse(String(init.body)) as { id: string }).id);
+        return jsonResponse({ data: { id: mappingJobId, warehouseId: 'WH-RUNJIA', status: 'pending' } }, 202);
+      }
+      if (url.endsWith(`/shop-field-mapping-jobs/${mappingJobId}`) && init?.method === 'GET') {
+        return jsonResponse({ data: { id: mappingJobId, warehouseId: 'WH-RUNJIA', status: 'succeeded', rows: [] } });
+      }
+      return jsonResponse({ data: { id: 'SHOP-DY-FZGH', shopCode: 'SHOP-DY-FZGH', channel: 'douyin_shop', platform: '抖音店铺', shop: '馥植广荟官方旗舰店', status: '启用' } });
+    });
 
     await listPlatformShops();
     await getPlatformShopDeletionCheck('SHOP/待检查');
@@ -546,9 +555,14 @@ describe('API services', () => {
     expect(calls).toContainEqual(['http://127.0.0.1:8787/api/warehouse-shop-mappings', expect.objectContaining({ method: 'GET' })]);
     expect(calls).toContainEqual(['http://127.0.0.1:8787/api/warehouse-shop-mappings?warehouseId=WH-RUNJIA', expect.objectContaining({ method: 'GET' })]);
     expect(calls).toContainEqual(['http://127.0.0.1:8787/api/inventory/warehouses/WH-RUNJIA/shop-field-values', expect.objectContaining({ method: 'GET' })]);
+    expect(mappingJobId).toMatch(/^WSMJ-/);
     expect(calls).toContainEqual([
-      'http://127.0.0.1:8787/api/inventory/warehouses/WH-RUNJIA/shop-field-mappings',
-      expect.objectContaining({ method: 'PUT', body: JSON.stringify({ assignments: [{ sourceShopValue: '润佳旗舰店', shopId: 'SHOP-DY-FZGH' }] }) })
+      'http://127.0.0.1:8787/api/inventory/warehouses/WH-RUNJIA/shop-field-mapping-jobs',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ id: mappingJobId, assignments: [{ sourceShopValue: '润佳旗舰店', shopId: 'SHOP-DY-FZGH' }] }) })
+    ]);
+    expect(calls).toContainEqual([
+      `http://127.0.0.1:8787/api/inventory/warehouses/WH-RUNJIA/shop-field-mapping-jobs/${mappingJobId}`,
+      expect.objectContaining({ method: 'GET' })
     ]);
     expect(calls).toContainEqual([
       'http://127.0.0.1:8787/api/warehouse-shop-mappings',
@@ -557,6 +571,28 @@ describe('API services', () => {
     expect(calls).toContainEqual(['http://127.0.0.1:8787/api/warehouse-shop-mappings/WH-SHOP-001', expect.objectContaining({ method: 'DELETE' })]);
     expect(calls).toContainEqual(['http://127.0.0.1:8787/api/platform-shops/SHOP-DOUYIN', expect.objectContaining({ method: 'DELETE' })]);
     expect(calls).toContainEqual(['http://127.0.0.1:8787/api/platform-shops/SHOP-DOUYIN?hard=true', expect.objectContaining({ method: 'DELETE' })]);
+  });
+
+  it('recovers a shop-mapping result by operation id when the queue response is interrupted', async () => {
+    let operationId = '';
+    const calls = installFetch((input, init) => {
+      const url = String(input);
+      if (init?.method === 'POST') {
+        operationId = String((JSON.parse(String(init.body)) as { id: string }).id);
+        throw new TypeError('connection closed after request');
+      }
+      expect(url).toContain(`/shop-field-mapping-jobs/${operationId}`);
+      return jsonResponse({ data: {
+        id: operationId,
+        warehouseId: 'WH-RUNJIA',
+        status: 'succeeded',
+        rows: [{ sourceShopValue: '润佳旗舰店', normalizedSourceShopValue: '润佳旗舰店', sourceVariants: ['润佳旗舰店'], occurrenceCount: 1, firstSeenAt: null, lastSeenAt: null, mappingId: 'M1', shopId: 'SHOP-DY-FZGH', shopCode: 'SHOP-DY-FZGH', platform: '抖音店铺', shop: '馥植旗舰店' }]
+      } });
+    });
+
+    const response = await saveWarehouseShopFieldMappings('WH-RUNJIA', [{ sourceShopValue: '润佳旗舰店', shopId: 'SHOP-DY-FZGH', expectedShopId: null }]);
+    expect(response.data).toContainEqual(expect.objectContaining({ shopId: 'SHOP-DY-FZGH' }));
+    expect(calls.map((call) => call[1]?.method)).toEqual(['POST', 'GET']);
   });
 
   it('calls inventory warehouse and snapshot endpoints through normalized envelopes', async () => {

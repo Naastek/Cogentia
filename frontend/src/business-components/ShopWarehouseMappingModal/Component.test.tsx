@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, expect, it, vi } from 'vitest';
 import { ShopWarehouseMappingModal } from './Component';
 
-const api = vi.hoisted(() => ({ listPlatformShops: vi.fn(), listShopMappingWarehouses: vi.fn(), listWarehouseShopFieldValues: vi.fn(), saveWarehouseShopFieldMappings: vi.fn(), error: vi.fn() }));
+const api = vi.hoisted(() => ({ listPlatformShops: vi.fn(), listShopMappingWarehouses: vi.fn(), listWarehouseShopFieldValues: vi.fn(), saveWarehouseShopFieldMappings: vi.fn(), isWarehouseShopMappingOutcomeUnknown: vi.fn(() => false), error: vi.fn() }));
 vi.mock('../../api/services/platformShops', () => api);
 vi.mock('@ds', async (original) => ({ ...await original<typeof import('@ds')>(), acknowledgement: { error: api.error } }));
 const field = (source: string, shopId: string | null = null) => ({ sourceShopValue: source, normalizedSourceShopValue: source, sourceVariants: [source], occurrenceCount: 1, firstSeenAt: null, lastSeenAt: null, mappingId: shopId ? source : null, shopId, shopCode: shopId, platform: null, shop: shopId === 'A' ? '甲店' : null });

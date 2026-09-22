@@ -50,6 +50,14 @@ describe('getApiErrorGuidance', () => {
     );
   });
 
+  it.each([
+    ['WAREHOUSE_SHOP_MAPPING_STALE', '店铺匹配已被其他操作修改，请刷新后重新核对。'],
+    ['SHOP_MAPPING_CORRECTION_REFUND_CONFLICT', '受影响的销售订单已有退款关联，不能自动改配店铺。请先处理退款关联。'],
+    ['WAREHOUSE_SHOP_MAPPING_PROCESSING_TIMEOUT', '店铺匹配仍在后台处理中，请稍后刷新核对最终结果。']
+  ])('keeps actionable warehouse shop mapping recovery for %s', (code, expected) => {
+    expect(getApiErrorMessage(new ApiError(409, code, '内部任务和订单信息'), '匹配保存失败，请重试。')).toBe(expected);
+  });
+
   it('explains account-switch role and permission ceilings', () => {
     expect(getApiErrorGuidance(new ApiError(409, 'TARGET_ROLE_DISABLED', 'disabled')).message).toBe(
       '目标用户所属角色已停用，不能切换或分配。'

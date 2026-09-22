@@ -5,6 +5,7 @@ import { getApiErrorMessage } from '../../api/errorGuidance';
 import {
   listPlatformShops,
   listWarehouseShopFieldValues,
+  isWarehouseShopMappingOutcomeUnknown,
   saveWarehouseShopFieldMappings,
   type PlatformShopRecord,
   type WarehouseShopFieldValueRecord
@@ -92,7 +93,7 @@ export function WarehouseShopMappingModal({ canManage, onClose, readOnlyReason, 
     } catch (saveError) {
       acknowledgement.error(getApiErrorMessage(saveError, '店铺字段匹配保存失败，请刷新后重试。'), {
         dedupeKey: `warehouse-shop-mappings-save-error:${warehouse.id}`,
-        title: '店铺字段匹配未能保存'
+        title: isWarehouseShopMappingOutcomeUnknown(saveError) ? '保存结果待确认' : '店铺字段匹配未能保存'
       });
     } finally {
       setSaving(false);

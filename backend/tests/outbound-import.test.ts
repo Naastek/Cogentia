@@ -3237,18 +3237,35 @@ describe('warehouse outbound import stage 1 backend', () => {
             occurrenceCount: rows.length
         }));
 
-        const saved = await request(app)
-            .put('/api/inventory/warehouses/WH-RUNJIA/shop-field-mappings')
+        const operationId = `WSMJ-${randomUUID()}`;
+        await request(app)
+            .post('/api/inventory/warehouses/WH-RUNJIA/shop-field-mapping-jobs')
             .set('Authorization', `Bearer ${token}`)
-            .send({ assignments: [{ sourceShopValue: historicalValue, shopId: 'SHOP-TEST' }] })
-            .expect(200);
-        expect(saved.body.data).toContainEqual(expect.objectContaining({
+            .send({ id: operationId, assignments: [{ sourceShopValue: historicalValue, shopId: 'SHOP-TEST', expectedShopId: null }] })
+            .expect(202);
+        let savedJob;
+        for (let attempt = 0; attempt < 100; attempt += 1) {
+            savedJob = await request(app)
+                .get(`/api/inventory/warehouses/WH-RUNJIA/shop-field-mapping-jobs/${operationId}`)
+                .set('Authorization', `Bearer ${token}`)
+                .expect(200);
+            if (['succeeded', 'failed'].includes(savedJob.body.data.status)) break;
+            await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        expect(savedJob?.body.data.status).toBe('succeeded');
+        expect(savedJob?.body.data.rows).toContainEqual(expect.objectContaining({
             normalizedSourceShopValue: normalizeLookupValue(historicalValue),
             sourceVariants: expect.arrayContaining([historicalValue, historicalVariant]),
             occurrenceCount: rows.length,
             shopId: 'SHOP-TEST',
             shop: '测试旗舰店'
         }));
+        const duplicate = await request(app)
+            .post('/api/inventory/warehouses/WH-RUNJIA/shop-field-mapping-jobs')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ id: operationId, assignments: [{ sourceShopValue: historicalValue, shopId: 'SHOP-TEST', expectedShopId: null }] })
+            .expect(200);
+        expect(duplicate.body.data.status).toBe('succeeded');
 
         const changed = await request(app)
             .put('/api/inventory/warehouses/WH-RUNJIA/shop-field-mappings')
