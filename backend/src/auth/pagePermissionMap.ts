@@ -1,4 +1,8 @@
 export const pagePermissionMap = {
+  'assessment.view': ['assessment.documents'],
+  'assessment.viewAll': ['assessment.documents'],
+  'assessment.manage': ['assessment.documents'],
+  'assessment.export': ['assessment.documents'],
   'reconciliation.view': ['sales.sales-reconciliation'],
   'reconciliation.amount.field.view': ['sales.sales-reconciliation'],
   'reconciliation.source.field.view': ['sales.sales-reconciliation'],
@@ -14,9 +18,9 @@ export const pagePermissionMap = {
   'api.manage': ['integration.ai-data-analysis', 'integration.external-api'],
   'api.salesAmount.field.view': ['integration.ai-data-analysis', 'integration.external-api'],
   'api.inventoryValue.field.view': ['integration.ai-data-analysis', 'integration.external-api'],
-  'integration.view': ['integration.integration-connectors'],
-  'integration.manage': ['integration.integration-connectors'],
-  'integration.credentials.manage': ['integration.integration-connectors'],
+  'integration.view': ['integration.integration-connectors', 'integration.feishu'],
+  'integration.manage': ['integration.integration-connectors', 'integration.feishu'],
+  'integration.credentials.manage': ['integration.integration-connectors', 'integration.feishu'],
   'audit.view': ['system.system-audit-logs'],
   'commission.preview': ['workbench.performance'],
   'cost.field.view': ['product.products', 'inventory.inventory'],
@@ -104,6 +108,10 @@ export type PermissionMetadata = {
 };
 
 export const permissionMetadata = {
+  'assessment.view': { label: '考核文档 · 查看本人', description: '查看已绑定账号的月度目标与考核文档。' },
+  'assessment.viewAll': { label: '考核文档 · 查看全员', description: '查看所有已拉取人员的考核文档。' },
+  'assessment.manage': { label: '考核文档 · 管理账号绑定', description: '将系统账号绑定到明确的来源人员。' },
+  'assessment.export': { label: '考核文档 · 导出归档', description: '导出可访问且评分完整的文档供签字归档。' },
   'reconciliation.source.field.view': { label: '月度出库对账 · 查看原表字段与搜索', description: '允许查看、搜索和导出已授权原表字段；金额字段另行校验。' },
   'reconciliation.view': { label: '月度出库对账 · 查看明细', description: '月度出库对账的查看明细权限。' },
   'reconciliation.amount.field.view': { label: '月度出库对账 · 查看金额', description: '月度出库对账的查看金额权限。' },
@@ -356,6 +364,9 @@ export type PermissionDependencyViolation = {
 };
 
 export const permissionDependencies = {
+  'assessment.viewAll': ['assessment.view'],
+  'assessment.manage': ['assessment.view', 'assessment.viewAll'],
+  'assessment.export': ['assessment.view'],
   'reconciliation.source.field.view': ['reconciliation.view'],
   'reconciliation.amount.field.view': ['reconciliation.view'],
   'reconciliation.edit': ['reconciliation.view'],

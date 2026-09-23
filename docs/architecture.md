@@ -203,3 +203,7 @@ docker compose -f docker-compose.staging.yml config --quiet
   `backend/src/app.ts`、权限测试和 workflow 测试交叉确认。
 - `docs/reports`、`docs/superpowers`、`.superpowers`：历史报告、计划和执行证据，
   可能描述当时的 SQLite 或旧路由，不作为当前运行事实。
+
+## 考核文档与飞书读取
+
+`backend/src/workflows/assessment` 承担飞书只读适配、字段规范化、快照同步与打印文档生成；`backend/src/http/assessmentRoutes.ts` 在应用身份中强制考核与集成权限。账号绑定在后端限制员工可见人员，来源ID不按名字合并。`server.ts` 启动每日拉取调度，数据库租约协调手动与自动任务。前端考核中心和飞书集成使用公共 Design System，文档在无脚本的 iframe 中预览。接入步骤、来源契约和上线授权见 [考核中心与飞书集成](assessment-center.md)。

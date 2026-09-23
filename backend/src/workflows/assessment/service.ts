@@ -1,0 +1,172 @@
+import { createDecipheriv, createHash, randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { queryOne, queryRows, type PostgresExecutor, type StagingDatabase } from '../../db/connection.js';
+import { encryptCredentialPayload, type EncryptedCredentialEnvelope } from '../integrations/credentialVault.js';
+import { createFeishuClient, FeishuClientError, parseFeishuSource } from './feishuClient.js';
+import { pullAssessmentDocuments, AssessmentSourceMappingError, type AssessmentDocument } from './sourceMapping.js';
+import { renderAssessmentDocument } from './renderDocument.js';
+
+const id = z.string().regex(/^[A-Za-z0-9_-]{3,120}$/);
+const configSchema = z.object({
+  expectedRevision: z.number().int().nonnegative(), enabled: z.boolean(),
+  appId: z.string().regex(/^cli_[a-zA-Z0-9]+$/), appSecret: z.string().min(8).max(512).optional(),
+  sourceUrl: z.string().url().max(500).refine(value => {
+    const u = new URL(value);
+    return u.protocol === 'https:' && /^[a-zA-Z0-9-]+\.feishu\.cn$/.test(u.hostname) && /^\/(wiki|base)\/[a-zA-Z0-9]+\/?$/.test(u.pathname) && !u.username && !u.password && !u.port;
+  }), peopleTableId: id, periodTableId: id, summaryTableId: id,
+  bindings: z.array(z.object({ personRecordId: id, detailTableId: id, summaryRecordIds: z.array(id).max(240).optional(), periodRecordIds: z.array(id).max(240).optional() })).min(1).max(200)
+}).strict();
+type Config = Omit<z.infer<typeof configSchema>, 'expectedRevision' | 'appSecret'>;
+type IntegrationRow = { config_json: string; secret: string; revision: number; last_synced_at: string | null; last_status: string; last_message: string | null; lease_until: string | null; sync_token: string | null; last_attempt_at: string | null; last_success_scope: string | null };
+export class AssessmentError extends Error {
+  constructor(readonly status: number, readonly code: string, message: string) { super(message); }
+}
+function decode<T>(value: unknown): T { return (typeof value === 'string' ? JSON.parse(value) : value) as T; }
+function sourceScope(config: Config, baseToken: string) {
+  const tables = { peopleTableId: config.peopleTableId, periodTableId: config.periodTableId, summaryTableId: config.summaryTableId, bindings: config.bindings.map(b => ({ ...b, summaryRecordIds: [...new Set(b.summaryRecordIds ?? [])].sort(), periodRecordIds: [...new Set(b.periodRecordIds ?? [])].sort() })).sort((a,b) => a.personRecordId.localeCompare(b.personRecordId)) };
+  return { configured: hash(JSON.stringify({ source: parseFeishuSource(config.sourceUrl), ...tables })), resolved: hash(JSON.stringify({ baseToken, ...tables })) };
+}
+function scopeWasExplicitlyChanged(previous: string | null, next: ReturnType<typeof sourceScope>) {
+  if (!previous) return false;
+  try {
+    const old = JSON.parse(previous) as ReturnType<typeof sourceScope>;
+    return Boolean(old.configured && old.resolved && old.configured !== next.configured && old.resolved !== next.resolved);
+  } catch { return false; }
+}
+function hash(value: string) { return createHash('sha256').update(value).digest('hex'); }
+function decrypt(value: string, key: Uint8Array) {
+  const envelope = decode<EncryptedCredentialEnvelope>(value);
+  if (envelope.version !== 'v1' || envelope.algorithm !== 'aes-256-gcm') throw new AssessmentError(503, 'FEISHU_CREDENTIAL_INVALID', '飞书凭据无法读取，请重新保存凭据。');
+  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(envelope.iv, 'base64url'));
+  decipher.setAAD(Buffer.from('cogentia:feishu-assessment:v1'));
+  decipher.setAuthTag(Buffer.from(envelope.tag, 'base64url'));
+  return decode<{ appSecret: string }>(Buffer.concat([decipher.update(Buffer.from(envelope.ciphertext, 'base64url')), decipher.final()]).toString());
+}
+async function integration(db: StagingDatabase) { return queryOne<IntegrationRow>(db, "SELECT * FROM assessment_integrations WHERE id='feishu'"); }
+
+export async function getFeishuIntegration(db: StagingDatabase, writesEnabled: boolean) {
+  const row = await integration(db);
+  const c = row ? decode<Config>(row.config_json) : null;
+  return { configured: Boolean(c), enabled: c?.enabled ?? false, appId: c?.appId ?? '', appSecretConfigured: Boolean(row?.secret), sourceUrl: c?.sourceUrl ?? '', peopleTableId: c?.peopleTableId ?? '', periodTableId: c?.periodTableId ?? '', summaryTableId: c?.summaryTableId ?? '', bindings: c?.bindings ?? [], revision: row?.revision ?? 0, lastSyncedAt: row?.last_synced_at ?? null, lastSyncStatus: row?.last_status === 'running' && (!row.lease_until || Date.parse(row.lease_until) < Date.now()) ? 'failed' : row?.last_status ?? 'idle', lastSyncMessage: row?.last_status === 'running' && (!row.lease_until || Date.parse(row.lease_until) < Date.now()) ? '上次拉取中断，可重新拉取。' : row?.last_message ?? null, writesEnabled, syncIntervalMinutes: 1440 };
+}
+export async function saveFeishuIntegration(db: StagingDatabase, input: unknown, key: Uint8Array, actorId: string) {
+  const parsed = configSchema.safeParse(input);
+  if (!parsed.success) throw new AssessmentError(400, 'INVALID_FEISHU_CONFIG', '请填写有效的飞书应用、表格地址和人员对应表。');
+  const { expectedRevision, appSecret, ...config } = parsed.data;
+  if (new Set(config.bindings.map(b => b.personRecordId)).size !== config.bindings.length || new Set(config.bindings.map(b => b.detailTableId)).size !== config.bindings.length) throw new AssessmentError(400, 'DUPLICATE_SOURCE_BINDING', '每位人员和明细表只能配置一次。');
+  await db.transaction(async tx => {
+    await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('assessment-config',0))");
+    const row = await queryOne<IntegrationRow>(tx, "SELECT * FROM assessment_integrations WHERE id='feishu' FOR UPDATE");
+    if ((row?.revision ?? 0) !== expectedRevision) throw new AssessmentError(409, 'CONFIG_CHANGED', '配置已被修改，请刷新后重试。');
+    if ((!row || decode<Config>(row.config_json).appId !== config.appId) && !appSecret) throw new AssessmentError(400, 'SECRET_REQUIRED', '首次配置或更换应用时，请填写应用密钥。');
+    const secret = appSecret ? encryptCredentialPayload({ appSecret }, key, 'feishu-assessment').encryptedPayload : row!.secret;
+    await tx.query(`INSERT INTO assessment_integrations (id,config_json,secret,revision,last_status) VALUES ('feishu',$1::jsonb,$2,1,'idle') ON CONFLICT (id) DO UPDATE SET config_json=$1::jsonb,secret=$2,revision=assessment_integrations.revision+1,last_status='idle',last_message=NULL,lease_until=NULL,sync_token=NULL,last_attempt_at=NULL`, [JSON.stringify(config), secret]);
+    await tx.query('INSERT INTO assessment_events (id,actor_id,action) VALUES ($1,$2,$3)', [randomUUID(), actorId, 'configuration.saved']);
+  });
+}
+
+export type SourceLoader = (config: Config, secret: string) => Promise<{ baseToken: string; documents: AssessmentDocument[] }>;
+const defaultLoader: SourceLoader = (config, secret) => pullAssessmentDocuments(createFeishuClient({ appId: config.appId, appSecret: secret }), config);
+export async function syncAssessments(db: StagingDatabase, key: Uint8Array, actorId: string, loader: SourceLoader = defaultLoader, dueOnly = false) {
+  const token = randomUUID();
+  const snapshot = await db.transaction(async tx => {
+    const row = await queryOne<IntegrationRow>(tx, "SELECT * FROM assessment_integrations WHERE id='feishu' FOR UPDATE");
+    if (!row || !decode<Config>(row.config_json).enabled) throw new AssessmentError(409, 'FEISHU_DISABLED', '请先配置并启用飞书拉取。');
+    if (row.lease_until && Date.parse(row.lease_until) > Date.now()) throw new AssessmentError(409, 'SYNC_RUNNING', '正在拉取，请稍后查看结果。');
+    if (dueOnly && row.last_attempt_at && Date.now() - Date.parse(row.last_attempt_at) < 24 * 60 * 60_000) return null;
+    await tx.query("UPDATE assessment_integrations SET last_status='running',last_message=NULL,sync_token=$1,lease_until=$2,last_attempt_at=$3 WHERE id='feishu'", [token, new Date(Date.now() + 15 * 60_000).toISOString(), new Date().toISOString()]);
+    return row;
+  });
+  if (!snapshot) return null;
+  try {
+    const config = decode<Config>(snapshot.config_json);
+    const pulled = await loader(config, decrypt(snapshot.secret, key).appSecret);
+    const syncedAt = new Date().toISOString();
+    await db.transaction(async tx => {
+      const current = await queryOne<IntegrationRow>(tx, "SELECT * FROM assessment_integrations WHERE id='feishu' FOR UPDATE");
+      if (current?.revision !== snapshot.revision || current.sync_token !== token) throw new AssessmentError(409, 'CONFIG_CHANGED', '配置已变化，请重新拉取。');
+      if (!pulled.documents.length) throw new AssessmentError(422, 'EMPTY_SOURCE', '来源没有返回考核记录，已保留上次成功数据。');
+      const scope = sourceScope(config, pulled.baseToken);
+      const previous = scopeWasExplicitlyChanged(current.last_success_scope, scope) ? [] : await queryRows<{id:string}>(tx, 'SELECT id FROM assessment_documents WHERE is_current');
+      const incomingIds = new Set(pulled.documents.map(doc => hash(`${hash(`${pulled.baseToken}:${doc.personRecordId}`)}:${doc.month}`)));
+      if (previous.some(doc => !incomingIds.has(doc.id))) throw new AssessmentError(422, 'SOURCE_RECORDS_REMOVED', '来源返回的人员或月份减少，已保留上次成功数据。请核对来源后重新保存明确的范围配置。');
+      await tx.query('UPDATE assessment_documents SET is_current=false WHERE is_current=true');
+      const seen = new Set<string>();
+      for (const doc of pulled.documents) {
+        const employeeId = hash(`${pulled.baseToken}:${doc.personRecordId}`);
+        const documentId = hash(`${employeeId}:${doc.month}`);
+        if (seen.has(documentId)) throw new AssessmentError(422, 'DUPLICATE_MONTH', '同一人员月份存在重复记录，请检查飞书来源。');
+        seen.add(documentId);
+        const json = JSON.stringify(doc);
+        await tx.query(`INSERT INTO assessment_documents (id,employee_id,month,data_json,fingerprint,config_revision,synced_at,is_current) VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7,true) ON CONFLICT (id) DO UPDATE SET data_json=EXCLUDED.data_json,fingerprint=EXCLUDED.fingerprint,config_revision=EXCLUDED.config_revision,synced_at=EXCLUDED.synced_at,is_current=true`, [documentId, employeeId, doc.month, json, hash(json), snapshot.revision, syncedAt]);
+      }
+      await tx.query("UPDATE assessment_integrations SET last_status='success',last_synced_at=$1,last_success_scope=$2,last_message=NULL,lease_until=NULL,sync_token=NULL WHERE id='feishu'", [syncedAt, JSON.stringify(scope)]);
+      await tx.query('INSERT INTO assessment_events (id,actor_id,action) VALUES ($1,$2,$3)', [randomUUID(), actorId, 'source.synced']);
+    });
+    return { syncedAt, employeeCount: new Set(pulled.documents.map(d => d.personRecordId)).size, documentCount: pulled.documents.length, warnings: [] };
+  } catch (error) {
+    const message = error instanceof AssessmentError ? error.message : error instanceof AssessmentSourceMappingError || error instanceof FeishuClientError ? error.publicMessage : '飞书拉取失败，请检查应用凭据、只读权限、表格授权和字段配置。';
+    await db.query("UPDATE assessment_integrations SET last_status='failed',last_message=$1,lease_until=NULL,sync_token=NULL WHERE id='feishu' AND sync_token=$2", [message, token]);
+    if (error instanceof AssessmentError) throw error;
+    throw new AssessmentError(502, 'FEISHU_SYNC_FAILED', message);
+  }
+}
+export interface AssessmentViewer { id: string; permissions: string[] }
+type DocumentRow = { id: string; employee_id: string; month: string; data_json: string; fingerprint: string; synced_at: string; archive_version?: number | null; config_revision: number; current_revision: number };
+function allAccess(user: AssessmentViewer) { return user.permissions.includes('assessment.viewAll'); }
+function metadata(row: DocumentRow, user: AssessmentViewer) {
+  const doc = decode<AssessmentDocument>(row.data_json);
+  return { id: row.id, employeeId: row.employee_id, employeeName: doc.employee.name, month: doc.month, department: doc.employee.department, position: doc.employee.position, status: doc.readyToArchive ? 'ready' : 'draft', score: doc.finalScore, qualified: doc.finalScore == null ? null : doc.finalScore >= 90, updatedAt: row.synced_at, archiveVersion: row.archive_version ?? null, canExport: doc.readyToArchive && row.config_revision === row.current_revision && user.permissions.includes('assessment.export') };
+}
+export async function listAssessmentDocuments(db: StagingDatabase, user: AssessmentViewer) {
+  const rows = await queryRows<DocumentRow>(db, `SELECT d.*, i.revision AS current_revision, (SELECT MAX(version) FROM assessment_exports e WHERE e.document_id=d.id) AS archive_version FROM assessment_documents d JOIN assessment_integrations i ON i.id='feishu' WHERE d.is_current AND ($1 OR EXISTS (SELECT 1 FROM assessment_bindings b WHERE b.employee_id=d.employee_id AND b.user_id=$2 AND b.active)) ORDER BY d.month DESC,d.employee_id`, [allAccess(user), user.id]);
+  return rows.map(row => metadata(row, user));
+}
+async function getVisibleDocument(db: PostgresExecutor, documentId: string, user: AssessmentViewer) {
+  const row = await queryOne<DocumentRow>(db, `SELECT d.*, i.revision AS current_revision, (SELECT MAX(version) FROM assessment_exports e WHERE e.document_id=d.id) AS archive_version FROM assessment_documents d JOIN assessment_integrations i ON i.id='feishu' WHERE d.id=$1 AND d.is_current AND ($2 OR EXISTS (SELECT 1 FROM assessment_bindings b WHERE b.employee_id=d.employee_id AND b.user_id=$3 AND b.active))`, [documentId, allAccess(user), user.id]);
+  if (!row) throw new AssessmentError(404, 'DOCUMENT_NOT_FOUND', '未找到可访问的考核文档。');
+  return row;
+}
+export async function getAssessmentDocument(db: StagingDatabase, documentId: string, user: AssessmentViewer) {
+  const row = await getVisibleDocument(db, documentId, user); const doc = decode<AssessmentDocument>(row.data_json);
+  return { ...metadata(row, user), employeeNo: doc.employee.employeeNo, hireDate: doc.employee.hireDate, readinessMessage: row.config_revision !== row.current_revision ? '来源配置已变化，请先完成一次成功拉取。' : doc.issues.join('；'), previewHtml: renderAssessmentDocument(doc), sourceUpdatedAt: row.synced_at };
+}
+export async function exportAssessmentDocument(db: StagingDatabase, documentId: string, user: AssessmentViewer) {
+  if (!user.permissions.includes('assessment.export')) throw new AssessmentError(403, 'FORBIDDEN', '没有归档导出权限。');
+  return db.transaction(async tx => {
+    await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`assessment-export:${documentId}`]);
+    // Lock in the same order as synchronization: integration, then document.
+    await tx.query("SELECT id FROM assessment_integrations WHERE id='feishu' FOR UPDATE");
+    await tx.query('SELECT id FROM assessment_documents WHERE id=$1 FOR UPDATE', [documentId]);
+    const row = await getVisibleDocument(tx, documentId, user); const doc = decode<AssessmentDocument>(row.data_json);
+    if (row.config_revision !== row.current_revision) throw new AssessmentError(409, 'SOURCE_CONFIG_CHANGED', '来源配置已变化，请先成功拉取后再导出归档。');
+    if (!doc.readyToArchive) throw new AssessmentError(409, 'ASSESSMENT_INCOMPLETE', '评分尚未完成，不能导出签字归档。');
+    const html = renderAssessmentDocument(doc);
+    const exportFingerprint = hash(`${row.fingerprint}:${html}`);
+    const old = await queryOne<{ version: number }>(tx, 'SELECT version FROM assessment_exports WHERE document_id=$1 AND fingerprint=$2', [documentId, exportFingerprint]);
+    if (!old) {
+      await tx.query(`INSERT INTO assessment_exports (id,document_id,fingerprint,version,html,actor_id) SELECT $1,$2,$3,COALESCE(MAX(version),0)+1,$4,$5 FROM assessment_exports WHERE document_id=$2`, [randomUUID(), documentId, exportFingerprint, html, user.id]);
+    }
+    const saved = await queryOne<{version:number}>(tx, 'SELECT version FROM assessment_exports WHERE document_id=$1 AND fingerprint=$2', [documentId, exportFingerprint]);
+    return { html, fileName: `${doc.month}-${(doc.employee.employeeNo || doc.employee.name).replace(/[^\p{L}\p{N}_-]/gu, '_')}-V${saved!.version}-考核归档.html`, version: saved!.version };
+  });
+}
+export async function getAssessmentBindings(db: StagingDatabase) {
+  const documents = await queryRows<DocumentRow>(db, "SELECT d.*, i.revision AS current_revision FROM assessment_documents d JOIN assessment_integrations i ON i.id='feishu' WHERE d.is_current ORDER BY d.month DESC");
+  const employees = [...new Map(documents.map(row => { const d = decode<AssessmentDocument>(row.data_json); return [row.employee_id, { id: row.employee_id, name: d.employee.name, employeeNo: d.employee.employeeNo }] as const; })).values()];
+  const rows = await queryRows<{ user_id: string; employee_id: string; active: boolean }>(db, 'SELECT user_id,employee_id,active FROM assessment_bindings');
+  const accounts = await queryRows<{ id: string; name: string; active: boolean }>(db, "SELECT id,name,(status='启用') AS active FROM users ORDER BY name,id");
+  return { employees, accounts: accounts.map(a => ({ ...a, loginAccount: '' })), bindings: rows.map(b => ({ id: b.user_id, accountUserId: b.user_id, employeeId: b.employee_id, employeeName: employees.find(e => e.id === b.employee_id)?.name ?? '来源已变更', employeeNo: employees.find(e => e.id === b.employee_id)?.employeeNo ?? null, active: b.active })) };
+}
+export async function saveAssessmentBinding(db: StagingDatabase, input: unknown, actorId: string) {
+  const parsed = z.object({ accountUserId: z.string().min(1).max(120), employeeId: z.string().regex(/^[a-f0-9]{64}$/), active: z.boolean() }).strict().safeParse(input);
+  if (!parsed.success) throw new AssessmentError(400, 'INVALID_BINDING', '请选择账号和来源人员。');
+  const b = parsed.data;
+  await db.transaction(async tx => {
+    const person = await queryOne(tx, "SELECT d.id FROM assessment_documents d JOIN assessment_integrations i ON i.id='feishu' WHERE d.employee_id=$1 AND d.is_current LIMIT 1", [b.employeeId]);
+    const user = await queryOne(tx, 'SELECT id FROM users WHERE id=$1', [b.accountUserId]);
+    if (!person || !user) throw new AssessmentError(400, 'INVALID_BINDING', '人员或账号已变化，请刷新后选择。');
+    await tx.query('INSERT INTO assessment_bindings (user_id,employee_id,active) VALUES ($1,$2,$3) ON CONFLICT (user_id) DO UPDATE SET employee_id=$2,active=$3', [b.accountUserId, b.employeeId, b.active]);
+    await tx.query('INSERT INTO assessment_events (id,actor_id,action) VALUES ($1,$2,$3)', [randomUUID(), actorId, 'binding.saved']);
+  });
+}

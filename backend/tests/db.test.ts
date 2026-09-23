@@ -202,6 +202,7 @@ describe('SQLite staging persistence', () => {
                  ORDER BY table_name, column_name`)).rows;
             expect(columns.length).toBeGreaterThan(0);
             const nativeJsonbColumns = new Set([
+                'assessment_integrations.config_json',
                 'data_json',
                 'content_analysis_facts.dimensions_json',
                 'content_analysis_facts.metrics_json',

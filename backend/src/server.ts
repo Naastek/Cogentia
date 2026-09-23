@@ -1,3 +1,5 @@
+import { startAssessmentScheduler } from './workflows/assessment/scheduler.js';
+import type { StagingDatabase } from './db/connection.js';
 import { pathToFileURL } from 'node:url';
 import type { Server } from 'node:http';
 import { createApp } from './app.js';
@@ -57,6 +59,12 @@ export async function startServer(options: StartServerOptions = {}) {
   try {
     const server = app.listen(port);
     await waitForListening(server);
+    const config = loadConfig();
+    const db = app.locals.stagingDatabase as StagingDatabase | undefined;
+    if (db && config.integrationWritesEnabled) {
+      const stop = startAssessmentScheduler(db, config.integrationCredentialsKey);
+      server.once('close', stop);
+    }
     backendLogger.info({ event: 'backend_listening', port });
     return server;
   } catch {

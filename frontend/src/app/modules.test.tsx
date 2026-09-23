@@ -14,6 +14,7 @@ import {
 describe('Cogentia module registry', () => {
   it('defines the current top-level centers without legacy or nested centers', () => {
     expect(cogentiaModules.map((module) => module.center.id)).toEqual([
+      'assessment',
       'workbench',
       'product',
       'goods',
@@ -26,7 +27,7 @@ describe('Cogentia module registry', () => {
     ]);
 
     // Product and goods are separate top-level centers with independent role gates.
-    expect(appNavCenters).toHaveLength(9);
+    expect(appNavCenters).toHaveLength(10);
     expect(appNavCenters.map((center) => center.id)).toEqual([
       'workbench',
       'product',
@@ -35,6 +36,7 @@ describe('Cogentia module registry', () => {
       'content',
       'inventory',
       'month-close',
+      'assessment',
       'integration',
       'system'
     ]);

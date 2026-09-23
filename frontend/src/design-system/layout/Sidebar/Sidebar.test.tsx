@@ -6,6 +6,8 @@ import { reservedCenters } from './reservedCenters';
 import type { NavCenter, SidebarProps } from './types';
 
 const adminPermissions = [
+  'integration.view',
+  'assessment.view',
   'dashboard.view',
   'product.view',
   'salesUnit.view',
@@ -89,6 +91,7 @@ describe('Sidebar', () => {
 
     expect(container.querySelectorAll('.ds-nav__stage-title')).toHaveLength(0);
     expect(Array.from(container.querySelectorAll('.ds-nav__label')).map((element) => element.textContent?.trim())).toEqual([
+      '考核中心',
       '经营工作台',
       '产品中心',
       '货品中心',
@@ -287,7 +290,7 @@ describe('Sidebar', () => {
       />
     );
 
-    expect(container.querySelectorAll('.ds-nav__icon')).toHaveLength(8);
+    expect(container.querySelectorAll('.ds-nav__icon')).toHaveLength(9);
     expect(container.querySelectorAll('.ds-nav__icon[data-ds-icon^="Sidebar"]')).toHaveLength(8);
     expect(container.querySelectorAll('.ds-sidebar__account-actions svg')).toHaveLength(3);
     expect(container.querySelectorAll('.ds-sidebar__account-actions [data-ds-icon]')).toHaveLength(3);

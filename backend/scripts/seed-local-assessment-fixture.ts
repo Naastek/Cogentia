@@ -1,0 +1,77 @@
+import { randomBytes } from 'node:crypto';
+import { writeFile, readFile } from 'node:fs/promises';
+import { createApp } from '../src/app.js';
+import { loadConfig } from '../src/config.js';
+import { bootstrapInitialAdmin } from '../src/db/bootstrapAdmin.js';
+import { syncAssessments } from '../src/workflows/assessment/service.js';
+import { normalizeAssessmentDocuments, type AssessmentSourceTable, type FeishuAssessmentSourceConfig } from '../src/workflows/assessment/sourceMapping.js';
+
+if (process.env.CONFIRM_LOCAL_ASSESSMENT_FIXTURE !== 'YES' || process.env.NODE_ENV !== 'development' || process.env.COMPOSE_PROJECT_NAME !== 'cogentia-local' || process.env.PGDATABASE !== 'cogentia-assessment-local' || process.env.PGHOST !== '127.0.0.1' || process.env.DATABASE_URL) throw new Error('Refusing non-local or unconfirmed assessment fixture.');
+const origin = new URL(process.env.API_BASE_URL ?? '');
+if (origin.protocol !== 'http:' || origin.hostname !== '127.0.0.1' || !origin.port || origin.username || origin.password || origin.pathname !== '/') throw new Error('Loopback API_BASE_URL required.');
+const out = process.env.LOCAL_ASSESSMENT_FIXTURE_OUTPUT ?? '/tmp/cogentia-assessment-preview.json';
+if (!out.startsWith('/tmp/')) throw new Error('Private output must be in /tmp.');
+const app = await createApp();
+const db = app.locals.stagingDatabase;
+try {
+  let previousAccounts: Array<{id:string;label:string;loginAccount:string;password:string}> = [];
+  let password = randomBytes(20).toString('base64url');
+  const account = 'local-assessment-admin';
+  const count = (await db.query('SELECT COUNT(*) AS n FROM users')).rows[0].n;
+  if (Number(count) === 0) await bootstrapInitialAdmin(db,{loginAccount:account,name:'本地验收·考核管理员',initialPassword:password,roleId:'system_admin'});
+  else {
+    const existing = JSON.parse(await readFile(out,'utf8'));
+    password = existing.accounts[0].password;
+    previousAccounts = existing.accounts;
+  }
+  let token = '';
+  const api = async (path: string, method = 'GET', body?: unknown) => {
+    const res = await fetch(`${origin.origin}/api${path}`,{method,headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{})},body:body === undefined ? undefined : JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(15000)});
+    const json = await res.json() as {data: Record<string,unknown>;error?:unknown};
+    if (!res.ok) throw new Error(`Fixture request failed: ${path} ${res.status}`);
+    return json.data;
+  };
+  let session=await api('/auth/login','POST',{loginAccount:account,password});token=String(session.token);
+  if ((session.user as {passwordResetRequired:boolean}).passwordResetRequired) {
+    const next=randomBytes(20).toString('base64url'); await api('/auth/password','POST',{currentPassword:password,newPassword:next});password=next;
+    session=await api('/auth/login','POST',{loginAccount:account,password});token=String(session.token);
+  }
+  const paginationFixture = process.env.LOCAL_ASSESSMENT_PAGINATION_FIXTURE === 'YES';
+  const fixtureMonths = paginationFixture ? ['09','10','11'] : ['09','10'];
+  const config: FeishuAssessmentSourceConfig = {sourceUrl:'https://example.feishu.cn/wiki/LocalFixtureWiki',peopleTableId:'tblPeople',summaryTableId:'tblSummary',periodTableId:'tblPeriod',bindings:['A','B'].map((letter) => ({
+    personRecordId:`recDemo${letter}`,detailTableId:`tblDetail${letter}`,
+    summaryRecordIds:fixtureMonths.map((month) => `rec${month === '09' ? 'Sep' : month === '10' ? 'Oct' : 'Nov'}${letter}`),
+    periodRecordIds:fixtureMonths.map((month) => `recPeriod${letter}${month}`)
+  }))};
+  const current=await api('/integration/feishu');
+  await api('/integration/feishu','PUT',{...config,expectedRevision:current.revision,enabled:true,appId:'cli_localfixture',appSecret:'SYNTHETIC_LOCAL_FIXTURE_ONLY'});
+  function table(tableId:string,records:AssessmentSourceTable['records']):AssessmentSourceTable {return {tableId,records,fields:[...new Set(records.flatMap(r=>Object.keys(r.fields)))].map((field_name,i)=>({field_id:`fld${i}`,field_name,type:1}))};}
+  const fixtureMonth = (month:string) => `2026-${month}`;
+  const longRule = `【分页规则开始】${'逐项核验本地验收分页时规则文本在纸张高度内续行，完整保留目标、口径与评分依据。'.repeat(55)}【分页规则结束】`;
+  const longNote = `【分页注释开始】${'本地验收分页注释用于核验超长内容跨页后仍完整呈现，且不会遮挡页眉、表头、页脚与签字区域。'.repeat(120)}【分页注释结束】`;
+  const summaryMonthName = (month:string) => month === '09' ? 'Sep' : month === '10' ? 'Oct' : 'Nov';
+  const detailRecords = (letter:string,month:string) => {
+    if (paginationFixture && month === '11') {
+      const businessCount = letter === 'A' ? 30 : 1;
+      const businessWeight = letter === 'A' ? .02 : .5;
+      const abilityWeight = letter === 'A' ? .08 : .1;
+      return Array.from({length:businessCount + 5},(_,i)=>{
+        const business=i<businessCount;
+        const weight=business?businessWeight:abilityWeight;
+        return {record_id:`rec${letter}${month}${i}`,fields:{员工编号:`DEMO-${letter}`,月份:fixtureMonth(month),评价维度:business?'业务考核':'能力与态度',考核项目:`本地验收·11月${business?'业务目标':'能力项目'}${business?i+1:i-businessCount+1}`,目标与评分规则:business&&i===0?longRule:(business?'完成当月约定任务，按来源记录的完成情况评价。':'依据当月工作事实评价，并记录具体反馈。'),满分:100,权重:weight,考核目标:business?100:null,考核结果:business?100:null,数据类计算结果:business?1:null,主管评分:business?null:100,总评价分:100,加权得分:100*weight,评分注释:business&&i===0?longNote:null}};
+      });
+    }
+    return Array.from({length:10},(_,i)=>({record_id:`rec${letter}${month}${i}`,fields:{月份:fixtureMonth(month),评价维度:i<5?'业务考核':'能力与态度',考核项目:`本地验收·${i<5?'业务目标':'能力项目'}${i%5+1}`,目标与评分规则:i<5?'完成当月约定任务，按来源记录的完成情况评价。':'依据当月工作事实评价，并记录具体反馈。',满分:120,权重:.1,考核目标:i<5?100:null,考核结果:i<5&&month==='09'?100:null,数据类计算结果:i<5&&month==='09'?1:null,主管评分:i>=5&&month==='09'?100:null,总评价分:month==='09'?100:null,加权得分:month==='09'?10:null,评分注释:i===0?'本地验收合成数据，不代表真实员工考核。':null}}));
+  };
+  const tables:AssessmentSourceTable[]=[
+    table('tblPeople',['A','B'].map(letter=>({record_id:`recDemo${letter}`,fields:{姓名:`本地验收·员工${letter}`,员工编号:`DEMO-${letter}`,部门:'本地验收组织',岗位:'示例岗位'}}))),
+    table('tblSummary',['A','B'].flatMap(letter=>fixtureMonths.map(month=>{const complete=month==='09'||(paginationFixture&&month==='11');const count=month==='11'?(letter==='A'?35:6):10;return {record_id:`rec${summaryMonthName(month)}${letter}`,fields:{员工编号:`DEMO-${letter}`,月份:fixtureMonth(month),最终加权分数:complete?100:null,权重合计:1,考核项目数:count,已评分项目数:complete?count:null}}}))),
+    table('tblPeriod',['A','B'].flatMap(letter=>fixtureMonths.map(month=>({record_id:`recPeriod${letter}${month}`,fields:{员工编号:`DEMO-${letter}`,考核月份:fixtureMonth(month),业务得分:month==='09'?50:paginationFixture&&month==='11'?(letter==='A'?60:50):null,能力态度得分:month==='09'?50:paginationFixture&&month==='11'?(letter==='A'?40:50):null,权重合计:1}}))))
+  ];
+  for(const letter of ['A','B']) tables.push(table(`tblDetail${letter}`,fixtureMonths.flatMap(month=>detailRecords(letter,month))));
+  await syncAssessments(db,loadConfig().integrationCredentialsKey,'local-fixture',async()=>({baseToken:'LocalFixtureBase',documents:normalizeAssessmentDocuments({config,tables})}));
+  // Stop automatic network requests for this explicitly synthetic example; preserve the successful snapshot.
+  await db.query("UPDATE assessment_integrations SET config_json=jsonb_set(config_json,'{enabled}','false'::jsonb),last_message='本地验收合成数据，尚未连接真实飞书。' WHERE id='feishu'");
+  await writeFile(out,JSON.stringify({backendUrl:origin.origin,databaseName:'cogentia-assessment-local',accounts:[{id:'admin',label:'本地验收·考核管理员',loginAccount:account,password},...previousAccounts.filter(a=>a.id!=='admin')]},null,2),{mode:0o600});
+  console.log(`Local assessment fixture ready: 2 synthetic employees, ${fixtureMonths.length} months${paginationFixture ? ' (including pagination cases)' : ''}; credentials saved privately.`);
+} finally {await db.close();}

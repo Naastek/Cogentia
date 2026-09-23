@@ -1,0 +1,127 @@
+.feishu-integration {
+  display: grid;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.feishu-integration__status {
+  align-items: stretch;
+  background: var(--color-surface-card);
+  border-radius: var(--radius-lg);
+  display: grid;
+  gap: 1px;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  overflow: hidden;
+}
+
+.feishu-integration__status > div,
+.feishu-integration__status > .ds-status-badge {
+  align-content: center;
+  background: var(--color-surface-subtle);
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-5);
+}
+
+.feishu-integration__status > span.ds-status-badge {
+  align-self: center;
+  justify-self: center;
+  margin: var(--space-5);
+}
+
+.feishu-integration__status-label {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+.feishu-integration__status-value {
+  font-family: var(--font-family-numeric);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+}
+
+.feishu-integration__section {
+  background: var(--color-surface-card);
+  border-radius: var(--radius-lg);
+  display: grid;
+  gap: var(--space-5);
+  padding: var(--space-5);
+}
+
+.feishu-integration__guide {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.feishu-integration__guide article {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: 30px minmax(0, 1fr);
+}
+
+.feishu-integration__guide article > span {
+  align-items: center;
+  background: var(--color-surface-subtle);
+  border-radius: var(--radius-pill);
+  color: var(--color-brand-primary);
+  display: inline-flex;
+  font-family: var(--font-family-numeric);
+  font-size: var(--font-size-xs);
+  height: 30px;
+  justify-content: center;
+}
+
+.feishu-integration__guide article > div {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.feishu-integration__guide p {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-relaxed);
+  margin: 0;
+}
+
+.feishu-integration__form-grid {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.feishu-integration__form-grid--three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.feishu-integration__source-binding {
+  background: var(--color-surface-subtle);
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-4);
+}
+
+.feishu-integration__binding-list {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.feishu-integration__binding-heading {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+}
+
+.feishu-integration__footer-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+@media (max-width: 900px) {
+  .feishu-integration__status,
+  .feishu-integration__guide,
+  .feishu-integration__form-grid,
+  .feishu-integration__form-grid--three {
+    grid-template-columns: 1fr;
+  }
+}

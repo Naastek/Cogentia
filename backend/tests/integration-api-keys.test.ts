@@ -858,7 +858,7 @@ describe('integration API keys and external sales metrics', () => {
       .expect((response) => expect(response.body.error.code).toBe('API_KEY_SCOPE_GRANT_FORBIDDEN'));
   });
 
-  it('defaults keys to one year and enforces three active keys per user under concurrent creation', async () => {
+  it('uses purpose-specific default expiry and enforces three active keys per user under concurrent creation', async () => {
     const app = await setup();
     const db = app.locals.stagingDatabase as StagingDatabase;
     const admin = await login(app, 'junyu', 'Admin123321');
@@ -886,9 +886,13 @@ describe('integration API keys and external sales metrics', () => {
 
     const created = successful[0];
     expect(created).toBeDefined();
-    const lifetimeDays = (new Date(created!.body.data.expiresAt).getTime() - Date.now()) / (24 * 60 * 60 * 1000);
-    expect(lifetimeDays).toBeGreaterThan(364.9);
-    expect(lifetimeDays).toBeLessThanOrEqual(365);
+    // Concurrent requests can acquire the per-user lock in any order.
+    for (const response of successful) {
+      const expectedDays = response.body.data.purpose === 'internal_ai' ? 90 : 365;
+      const lifetimeDays = (new Date(response.body.data.expiresAt).getTime() - Date.now()) / (24 * 60 * 60 * 1000);
+      expect(lifetimeDays).toBeGreaterThan(expectedDays - 0.1);
+      expect(lifetimeDays).toBeLessThanOrEqual(expectedDays);
+    }
 
     await request(app)
       .post(`/api/integration/api-keys/${created!.body.data.id}/revoke`)

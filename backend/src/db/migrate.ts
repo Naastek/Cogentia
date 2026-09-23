@@ -7,6 +7,32 @@ import { ensureExternalApiDataRevisionSchema } from './externalApiDataRevision.j
 const productVersionNumericOrderSql = "CASE WHEN version_no ~ '^[Vv][0-9]+$' THEN CAST(SUBSTR(version_no, 2) AS NUMERIC) ELSE -1 END";
 
 const migrations = [
+  `CREATE TABLE IF NOT EXISTS assessment_integrations (
+    id TEXT PRIMARY KEY, config_json JSONB NOT NULL, secret TEXT NOT NULL, revision INTEGER NOT NULL,
+    last_status TEXT NOT NULL DEFAULT 'idle', last_message TEXT, last_synced_at TEXT,
+    last_attempt_at TEXT, lease_until TEXT, sync_token TEXT
+  )`,
+  `ALTER TABLE assessment_integrations ADD COLUMN IF NOT EXISTS last_success_scope TEXT`,
+  `CREATE TABLE IF NOT EXISTS assessment_documents (
+    id TEXT PRIMARY KEY, employee_id TEXT NOT NULL, month TEXT NOT NULL,
+    data_json JSONB NOT NULL, fingerprint TEXT NOT NULL, config_revision INTEGER NOT NULL,
+    synced_at TEXT NOT NULL, is_current BOOLEAN NOT NULL DEFAULT true,
+    UNIQUE(employee_id,month)
+  )`,
+  `CREATE TABLE IF NOT EXISTS assessment_bindings (
+    user_id TEXT PRIMARY KEY, employee_id TEXT NOT NULL, active BOOLEAN NOT NULL DEFAULT true
+  )`,
+  `CREATE TABLE IF NOT EXISTS assessment_exports (
+    id TEXT PRIMARY KEY, document_id TEXT NOT NULL REFERENCES assessment_documents(id),
+    fingerprint TEXT NOT NULL, version INTEGER NOT NULL, html TEXT NOT NULL, actor_id TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(document_id,fingerprint), UNIQUE(document_id,version)
+  )`,
+  `CREATE TABLE IF NOT EXISTS assessment_events (
+    id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, action TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+
   `CREATE TABLE IF NOT EXISTS roles (
     id TEXT PRIMARY KEY,
     label TEXT NOT NULL,

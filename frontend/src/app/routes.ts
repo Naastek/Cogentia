@@ -40,6 +40,9 @@ function center(id: string) {
 }
 
 export const cogentiaModules: CogentiaModule[] = [
+  { center: center('assessment'), permissions: ['assessment.view', 'assessment.viewAll', 'assessment.manage', 'assessment.export'], pages: [
+    { id: 'assessment-documents', path: '/assessment/documents', title: '月度考核文档', centerId: 'assessment', pageId: 'documents', type: 'workflow', permission: 'assessment.view', releaseStatus: 'released' }
+  ] },
   {
     center: center('workbench'),
     permissions: ['dashboard.view', 'profit.view', 'performance.view'],
@@ -141,6 +144,7 @@ export const cogentiaModules: CogentiaModule[] = [
     center: center('integration'),
     permissions: ['integration.view', 'integration.manage', 'integration.credentials.manage', 'api.view', 'api.manage', 'api.salesAmount.field.view', 'api.inventoryValue.field.view', 'system.view'],
     pages: [
+      { id: 'integration-feishu', path: '/integration/feishu', title: '飞书集成', centerId: 'integration', pageId: 'feishu', type: 'settings', permission: 'integration.view', releaseStatus: 'released' },
       { id: 'integration-connectors', path: '/integration/connectors', title: zhCN.nav.connectors, centerId: 'integration', pageId: 'integration-connectors', type: 'settings', permission: 'integration.view', releaseStatus: 'reserved' },
       { id: 'integration-ai-analysis', path: '/integration/ai-analysis', title: zhCN.nav.aiDataAnalysis, centerId: 'integration', pageId: 'ai-data-analysis', type: 'settings', permission: 'api.view', releaseStatus: 'released' },
       { id: 'integration-external-api', path: '/integration/external-api', title: zhCN.nav.externalApi, centerId: 'integration', pageId: 'external-api', type: 'settings', permission: 'api.view', releaseStatus: 'released' },
@@ -183,7 +187,7 @@ export const appNavCenters: NavCenter[] = cogentiaModules.map((module) => ({
     return (groupOrder[left.groupLabel ?? ''] ?? 0) - (groupOrder[right.groupLabel ?? ''] ?? 0);
   })
 })).sort((left, right) => {
-  const order: Record<string, number> = { workbench: 1, product: 2, goods: 3, sales: 4, content: 5, inventory: 6, 'month-close': 7, integration: 8, system: 9 };
+  const order: Record<string, number> = { workbench: 1, product: 2, goods: 3, sales: 4, content: 5, inventory: 6, 'month-close': 7, assessment: 8, integration: 9, system: 10 };
   return (order[left.id] ?? 99) - (order[right.id] ?? 99);
 });
 

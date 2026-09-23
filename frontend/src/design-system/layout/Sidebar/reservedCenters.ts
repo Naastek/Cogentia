@@ -5,6 +5,9 @@ const sourceCenterRoleIds = ['sales', 'marketing_manager', 'sales_assistant', 's
 const productCenterRoleIds = ['product_manager', 'supply_chain', 'system_admin'];
 
 export const reservedCenters: NavCenter[] = [
+  { id: 'assessment', label: '考核中心', description: '按月查看目标与考核文档，打印签字归档', developmentStage: '1.0', developmentOrder: 8, permission: 'assessment.view', pages: [
+    { id: 'documents', label: '月度考核文档', href: '/assessment/documents', permission: 'assessment.view', releaseStatus: 'released' }
+  ] },
   {
     id: 'workbench',
     label: zhCN.nav.workbench,
@@ -102,6 +105,7 @@ export const reservedCenters: NavCenter[] = [
     developmentStage: '3.0',
     developmentOrder: 8,
     pages: [
+      { id: 'feishu', label: '飞书集成', href: '/integration/feishu', permission: 'integration.view', releaseStatus: 'released' },
       { id: 'integration-connectors', label: zhCN.nav.connectors, href: '/integration/connectors', permission: 'integration.view', releaseStatus: 'reserved' },
       { id: 'ai-data-analysis', label: zhCN.nav.aiDataAnalysis, href: '/integration/ai-analysis', permission: 'api.view', releaseStatus: 'released' },
       { id: 'external-api', label: zhCN.nav.externalApi, href: '/integration/external-api', permission: 'api.view', releaseStatus: 'released' },

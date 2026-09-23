@@ -1,3 +1,5 @@
+import { AssessmentCenterPage } from './features/assessment/AssessmentCenterPage';
+import { FeishuIntegrationPage } from './features/integration/FeishuIntegrationPage';
 import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from 'react';
 import { AuthenticatedShell } from './app/AuthenticatedShell';
 import { stripAppBasePath, toAppHistoryPath, withAppBasePath } from './app/basePath';
@@ -1029,6 +1031,9 @@ function AppContent() {
   if (route?.id === 'sales-shops') {
     return renderAuthenticatedPage(<PlatformBrandPage futureWriteApis={capabilities.status === 'ready' && capabilities.futureWriteApis} route={route} />);
   }
+
+  if (route?.id === 'assessment-documents') return renderAuthenticatedPage(<AssessmentCenterPage route={route} />);
+  if (route?.id === 'integration-feishu') return renderAuthenticatedPage(<FeishuIntegrationPage route={route} />);
 
   if (route?.id === 'integration-connectors') {
     return renderAuthenticatedPage(<PausedIntegrationPage route={route} />);
