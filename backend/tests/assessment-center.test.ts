@@ -6,7 +6,7 @@ import { createApp } from '../src/app.js';
 import request from './helpers/request.js';
 import { testDatabaseUrl } from './helpers/postgresTestDatabase.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
-import { exportAssessmentDocument, getAssessmentDocument, listAssessmentDocuments, saveAssessmentBinding, syncAssessments } from '../src/workflows/assessment/service.js';
+import { exportAssessmentDocument, getAssessmentBindings, getAssessmentDocument, listAssessmentDocuments, saveAssessmentBinding, syncAssessments } from '../src/workflows/assessment/service.js';
 import type { PostgresTransaction } from '../src/db/connection.js';
 import type { AssessmentDocument } from '../src/workflows/assessment/sourceMapping.js';
 
@@ -49,7 +49,7 @@ describe('assessment center and Feishu integration', () => {
     await expect(getAssessmentDocument(db,rows[0].id,restricted)).rejects.toMatchObject({status:404});
     await expect(exportAssessmentDocument(db,rows[0].id,restricted)).rejects.toMatchObject({status:404});
     const users=await db.query('SELECT id FROM users LIMIT 1');
-    await saveAssessmentBinding(db,{accountUserId:users.rows[0].id,employeeId:rows[0].employeeId,active:true},'admin');
+    await saveAssessmentBinding(db,{accountUserId:users.rows[0].id,employeeId:rows[0].employeeId,active:true,expectedBinding:null},'admin');
     expect(await listAssessmentDocuments(db,{...restricted,id:users.rows[0].id})).toHaveLength(1);
     const exported=await exportAssessmentDocument(db,rows[0].id,admin);expect(exported.html).toContain('本地验收甲');
     await exportAssessmentDocument(db,rows[0].id,admin);
@@ -62,6 +62,78 @@ describe('assessment center and Feishu integration', () => {
     await syncAssessments(db,key,'test',async()=>({baseToken:'BaseToken123',documents:[{...document,finalScore:null,readyToArchive:false}]}));
     await expect(exportAssessmentDocument(db,rows[0].id,admin)).rejects.toMatchObject({status:409});
     expect((await db.query('SELECT html FROM assessment_exports')).rows[0].html).toBe(exported.html);
+  });
+  it('reports account access using effective role permissions and uses the newest employee details', async () => {
+    const { app, db, auth } = await setup();
+    await request(app).put('/api/integration/feishu').set('Authorization', auth).send(source).expect(200);
+    await syncAssessments(db, key, 'test', async () => ({ baseToken: 'BaseToken123', documents: [
+      document,
+      { ...document, month: '2026-10', employee: { ...document.employee, department: '新部门', position: '新岗位' } }
+    ] }));
+    await db.query("UPDATE roles SET permissions_json=$1,data_json=jsonb_set(data_json,'{visiblePages}',$2::jsonb) WHERE id='sales'", [JSON.stringify(['assessment.view']), JSON.stringify(['assessment.documents'])]);
+    await db.query("UPDATE roles SET permissions_json=$1,data_json=jsonb_set(data_json,'{visiblePages}',$2::jsonb) WHERE id='finance'", [JSON.stringify(['assessment.view', 'assessment.viewAll']), JSON.stringify(['assessment.documents'])]);
+    await db.query("UPDATE roles SET permissions_json=$1,data_json=jsonb_set(data_json,'{visiblePages}',$2::jsonb) WHERE id='product_manager'", [JSON.stringify(['assessment.view', 'assessment.viewAll']), JSON.stringify(['products.products'])]);
+    await db.query("UPDATE roles SET permissions_json=$1,data_json=jsonb_set(data_json,'{visiblePages}',$2::jsonb) WHERE id='supervisor'", [JSON.stringify(['assessment.viewAll']), JSON.stringify(['assessment.documents'])]);
+    const result = await getAssessmentBindings(db);
+    expect(result.employees).toEqual([{ id: result.employees[0].id, name: '本地验收甲', employeeNo: 'DEMO001', department: '新部门', position: '新岗位' }]);
+    expect(result.accounts.find(account => account.id === 'U-SALES-01')).toMatchObject({ active: true, canViewAssessment: true, canViewAll: false });
+    expect(result.accounts.find(account => account.id === 'U-FIN-01')).toMatchObject({ active: true, canViewAssessment: true, canViewAll: true });
+    expect(result.accounts.find(account => account.id === 'U-PM-01')).toMatchObject({ active: true, canViewAssessment: false, canViewAll: false });
+    expect(result.accounts.find(account => account.id === 'U-SUP-01')).toMatchObject({ active: true, canViewAssessment: false, canViewAll: false });
+    expect(JSON.stringify(result.accounts)).not.toContain('loginAccount');
+  });
+  it('limits a regular account to its assigned person even when another person is current', async () => {
+    const { app, db, auth } = await setup();
+    await request(app).put('/api/integration/feishu').set('Authorization', auth).send(source).expect(200);
+    await syncAssessments(db, key, 'test', async () => ({ baseToken: 'BaseToken123', documents: [document, { ...document, personRecordId: 'recBob', employee: { ...document.employee, name: '本地验收乙', employeeNo: 'DEMO002' } }] }));
+    const all = await listAssessmentDocuments(db, { id: 'admin', permissions: ['assessment.view', 'assessment.viewAll'] });
+    const alice = all.find(row => row.employeeName === '本地验收甲')!;
+    const bob = all.find(row => row.employeeName === '本地验收乙')!;
+    await saveAssessmentBinding(db, { accountUserId: 'U-SALES-01', employeeId: alice.employeeId, active: true, expectedBinding: null }, 'admin');
+    const viewer = { id: 'U-SALES-01', permissions: ['assessment.view'] };
+    expect((await listAssessmentDocuments(db, viewer)).map(row => row.id)).toEqual([alice.id]);
+    await expect(getAssessmentDocument(db, bob.id, viewer)).rejects.toMatchObject({ status: 404 });
+  });
+  it('can disable only the existing assignment after its source person is no longer current', async () => {
+    const { app, db, auth } = await setup();
+    await request(app).put('/api/integration/feishu').set('Authorization', auth).send(source).expect(200);
+    await syncAssessments(db, key, 'test', async () => ({ baseToken: 'BaseToken123', documents: [document] }));
+    const [alice] = await listAssessmentDocuments(db, { id: 'admin', permissions: ['assessment.view', 'assessment.viewAll'] });
+    await saveAssessmentBinding(db, { accountUserId: 'U-SALES-01', employeeId: alice.employeeId, active: true, expectedBinding: null }, 'admin');
+    await request(app).put('/api/integration/feishu').set('Authorization', auth).send({ ...source, expectedRevision: 1, bindings: [{ personRecordId: 'recBob', detailTableId: 'tblBob' }] }).expect(200);
+    await syncAssessments(db, key, 'test', async () => ({ baseToken: 'BaseToken123', documents: [{ ...document, personRecordId: 'recBob', employee: { ...document.employee, name: '本地验收乙', employeeNo: 'DEMO002' } }] }));
+    const [bob] = await listAssessmentDocuments(db, { id: 'admin', permissions: ['assessment.view', 'assessment.viewAll'] });
+    const previous = { employeeId: alice.employeeId, active: true };
+    await expect(saveAssessmentBinding(db, { accountUserId: 'U-SALES-01', employeeId: bob.employeeId, active: false, expectedBinding: previous }, 'admin')).rejects.toMatchObject({ code: 'INVALID_BINDING' });
+    await expect(saveAssessmentBinding(db, { accountUserId: 'U-FIN-01', employeeId: alice.employeeId, active: false, expectedBinding: null }, 'admin')).rejects.toMatchObject({ code: 'INVALID_BINDING' });
+    await expect(saveAssessmentBinding(db, { accountUserId: 'U-SALES-01', employeeId: alice.employeeId, active: true, expectedBinding: previous }, 'admin')).rejects.toMatchObject({ code: 'INVALID_BINDING' });
+    await saveAssessmentBinding(db, { accountUserId: 'U-SALES-01', employeeId: alice.employeeId, active: false, expectedBinding: previous }, 'admin');
+    expect((await getAssessmentBindings(db)).bindings.find(row => row.accountUserId === 'U-SALES-01')).toMatchObject({ employeeId: alice.employeeId, active: false });
+  });
+  it('rejects stale snapshots for concurrent first assignment and later changes', async () => {
+    const { app, db, auth } = await setup();
+    await request(app).put('/api/integration/feishu').set('Authorization', auth).send(source).expect(200);
+    await syncAssessments(db, key, 'test', async () => ({ baseToken: 'BaseToken123', documents: [document, { ...document, personRecordId: 'recBob', employee: { ...document.employee, name: '本地验收乙', employeeNo: 'DEMO002' } }] }));
+    const all = await listAssessmentDocuments(db, { id: 'admin', permissions: ['assessment.view', 'assessment.viewAll'] });
+    const alice = all.find(row => row.employeeName === '本地验收甲')!;
+    const bob = all.find(row => row.employeeName === '本地验收乙')!;
+    const accountUserId = 'U-SALES-01';
+    await expect(saveAssessmentBinding(db, { accountUserId, employeeId: alice.employeeId, active: true }, 'admin')).rejects.toMatchObject({ status: 400, code: 'INVALID_BINDING' });
+    const first = await Promise.allSettled([
+      saveAssessmentBinding(db, { accountUserId, employeeId: alice.employeeId, active: true, expectedBinding: null }, 'admin-a'),
+      saveAssessmentBinding(db, { accountUserId, employeeId: bob.employeeId, active: true, expectedBinding: null }, 'admin-b')
+    ]);
+    expect(first.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+    expect(first.filter(result => result.status === 'rejected').map(result => result.reason)).toMatchObject([{ status: 409, code: 'BINDING_CHANGED' }]);
+    const original = (await getAssessmentBindings(db)).bindings.find(row => row.accountUserId === accountUserId)!;
+    const changedEmployeeId = original.employeeId === alice.employeeId ? bob.employeeId : alice.employeeId;
+    const expectedBinding = { employeeId: original.employeeId, active: true };
+    const second = await Promise.allSettled([
+      saveAssessmentBinding(db, { accountUserId, employeeId: original.employeeId, active: false, expectedBinding }, 'admin-a'),
+      saveAssessmentBinding(db, { accountUserId, employeeId: changedEmployeeId, active: true, expectedBinding }, 'admin-b')
+    ]);
+    expect(second.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+    expect(second.filter(result => result.status === 'rejected').map(result => result.reason)).toMatchObject([{ status: 409, code: 'BINDING_CHANGED' }]);
   });
   it('retains successful data across config edits and failed or shrinking pulls', async () => {
     const {app,db,auth}=await setup();

@@ -1,0 +1,73 @@
+import { fireEvent, render, screen, within, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AssessmentAccessDrawer } from './AssessmentAccessDrawer';
+import { getAssessmentBindings, saveAssessmentBinding } from '../../api/services/assessment';
+vi.mock('../../api/services/assessment', () => ({ getAssessmentBindings: vi.fn(), saveAssessmentBinding: vi.fn() }));
+const a = 'a'.repeat(64), b = 'b'.repeat(64);
+const accounts = [
+  { id: 'user-a', name: '员工甲', active: true, canViewAssessment: true, canViewAll: false },
+  { id: 'user-b', name: '员工乙', active: true, canViewAssessment: true, canViewAll: false },
+  { id: 'hr', name: '人事', active: true, canViewAssessment: true, canViewAll: true }
+];
+const employees = [{ id: a, name: '考核甲', employeeNo: 'A001', department: '市场部', position: '运营' }, { id: b, name: '考核乙', employeeNo: 'B002', department: '销售部', position: '销售' }];
+const bindings = [{ id: 'user-b', accountUserId: 'user-b', employeeId: b, employeeName: '考核乙', employeeNo: 'B002', active: true }];
+const data = { accounts, employees, bindings };
+function mount() { return render(<AssessmentAccessDrawer open onClose={vi.fn()} />); }
+async function editUser(name: string) {
+  fireEvent.click(await screen.findByText(name));
+  fireEvent.click(await screen.findByRole('button', { name: /分配.*的考核表|修改.*的考核表/ }));
+  await waitFor(() => expect(screen.getByRole('dialog', { name: /^(修改考核表分配|分配考核表)$/ })).toHaveAttribute('data-state', 'open'));
+}
+async function choose(name: string, option: RegExp) {
+  fireEvent.click(screen.getByRole('combobox', { name }));
+  fireEvent.click(await screen.findByRole('option', { name: option }));
+  await waitFor(() => expect(screen.getByRole('combobox', { name })).toHaveTextContent(option));
+  await waitFor(() => expect(screen.getByRole('button', { name: '保存分配' })).toBeEnabled());
+}
+beforeEach(() => { vi.resetAllMocks(); vi.mocked(getAssessmentBindings).mockResolvedValue({ data }); });
+describe('考核表访问分配', () => {
+  it('lists unassigned users and full-access HR without requiring an employee assignment', async () => {
+    mount();
+    expect(await screen.findByText('未分配')).toBeInTheDocument();
+    expect(screen.getByText('全员可见')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '分配 人事 的考核表' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索用户或考核表' }), { target: { value: 'user-a' } });
+    expect(screen.getByText('员工甲')).toBeInTheDocument();
+    expect(screen.queryByText('员工乙')).not.toBeInTheDocument();
+    await editUser('员工甲');
+    expect(screen.getByRole('button', { name: '保存分配' })).toBeDisabled();
+    expect(screen.getByRole('combobox', { name: '对应考核表' })).toHaveTextContent('请选择');
+  });
+  it('loads an existing assignment and confirms replacing its access scope', async () => {
+    vi.mocked(saveAssessmentBinding).mockResolvedValue({ data });
+    mount(); await editUser('员工乙');
+    expect(screen.getByRole('combobox', { name: '对应考核表' })).toHaveTextContent('考核乙');
+    expect(screen.getByRole('button', { name: '保存分配' })).toBeDisabled();
+    await choose('对应考核表', /考核甲/);
+    fireEvent.click(screen.getByRole('button', { name: '保存分配' }));
+    expect(saveAssessmentBinding).not.toHaveBeenCalled();
+    expect(await screen.findByText(/原考核表将不再可见/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '确认保存' }));
+    await waitFor(() => expect(saveAssessmentBinding).toHaveBeenCalledWith(expect.objectContaining({ accountUserId: 'user-b', employeeId: a, active: true })));
+  });
+  it('retains a failed save draft and permits retry', async () => {
+    vi.mocked(saveAssessmentBinding).mockRejectedValueOnce(new Error('临时网络错误')).mockResolvedValueOnce({ data });
+    mount(); await editUser('员工甲');
+    await choose('对应考核表', /考核甲/);
+    fireEvent.click(screen.getByRole('button', { name: '保存分配' }));
+    expect(await screen.findByText('未能保存')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: '对应考核表' })).toHaveTextContent('考核甲');
+    fireEvent.click(screen.getByRole('button', { name: '保存分配' }));
+    await waitFor(() => expect(saveAssessmentBinding).toHaveBeenCalledTimes(2));
+  });
+  it('allows disabling a stale source assignment without choosing a replacement', async () => {
+    vi.mocked(getAssessmentBindings).mockResolvedValue({ data: { ...data, employees: [] } });
+    vi.mocked(saveAssessmentBinding).mockResolvedValue({ data });
+    mount(); await editUser('员工乙');
+    await choose('分配状态', /停用/);
+    fireEvent.click(screen.getByRole('button', { name: '保存分配' }));
+    const confirmation = await screen.findByRole('dialog', { name: '确认停用分配' });
+    fireEvent.click(within(confirmation).getByRole('button', { name: '确认保存' }));
+    await waitFor(() => expect(saveAssessmentBinding).toHaveBeenCalledWith(expect.objectContaining({ accountUserId: 'user-b', employeeId: b, active: false })));
+  });
+});

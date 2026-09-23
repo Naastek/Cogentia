@@ -1,6 +1,7 @@
 import { createDecipheriv, createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { queryOne, queryRows, type PostgresExecutor, type StagingDatabase } from '../../db/connection.js';
+import { effectivePermissionsForPages } from '../../auth/pagePermissionMap.js';
 import { encryptCredentialPayload, type EncryptedCredentialEnvelope } from '../integrations/credentialVault.js';
 import { createFeishuClient, FeishuClientError, parseFeishuSource } from './feishuClient.js';
 import { pullAssessmentDocuments, AssessmentSourceMappingError, type AssessmentDocument } from './sourceMapping.js';
@@ -152,20 +153,44 @@ export async function exportAssessmentDocument(db: StagingDatabase, documentId: 
   });
 }
 export async function getAssessmentBindings(db: StagingDatabase) {
-  const documents = await queryRows<DocumentRow>(db, "SELECT d.*, i.revision AS current_revision FROM assessment_documents d JOIN assessment_integrations i ON i.id='feishu' WHERE d.is_current ORDER BY d.month DESC");
-  const employees = [...new Map(documents.map(row => { const d = decode<AssessmentDocument>(row.data_json); return [row.employee_id, { id: row.employee_id, name: d.employee.name, employeeNo: d.employee.employeeNo }] as const; })).values()];
+  const documents = await queryRows<DocumentRow>(db, "SELECT d.*, i.revision AS current_revision FROM assessment_documents d JOIN assessment_integrations i ON i.id='feishu' WHERE d.is_current ORDER BY d.month DESC,d.id");
+  const employeesById = new Map<string, { id: string; name: string; employeeNo: string | null; department: string; position: string }>();
+  for (const row of documents) {
+    if (employeesById.has(row.employee_id)) continue;
+    const doc = decode<AssessmentDocument>(row.data_json);
+    employeesById.set(row.employee_id, { id: row.employee_id, name: doc.employee.name, employeeNo: doc.employee.employeeNo, department: doc.employee.department, position: doc.employee.position });
+  }
+  const employees = [...employeesById.values()];
   const rows = await queryRows<{ user_id: string; employee_id: string; active: boolean }>(db, 'SELECT user_id,employee_id,active FROM assessment_bindings');
-  const accounts = await queryRows<{ id: string; name: string; active: boolean }>(db, "SELECT id,name,(status='启用') AS active FROM users ORDER BY name,id");
-  return { employees, accounts: accounts.map(a => ({ ...a, loginAccount: '' })), bindings: rows.map(b => ({ id: b.user_id, accountUserId: b.user_id, employeeId: b.employee_id, employeeName: employees.find(e => e.id === b.employee_id)?.name ?? '来源已变更', employeeNo: employees.find(e => e.id === b.employee_id)?.employeeNo ?? null, active: b.active })) };
+  const accounts = await queryRows<{ id: string; name: string; user_status: string; permissions_json: string; role_data_json: string }>(db, 'SELECT u.id,u.name,u.status AS user_status,r.permissions_json,r.data_json AS role_data_json FROM users u JOIN roles r ON r.id=u.role_id ORDER BY u.name,u.id');
+  return { employees, accounts: accounts.map(account => {
+    const role = decode<{ status?: string; visiblePages?: string[] | null }>(account.role_data_json);
+    const active = account.user_status === '启用' && (role.status ?? '启用') === '启用';
+    const permissions = active ? effectivePermissionsForPages(decode<string[]>(account.permissions_json), role.visiblePages) : [];
+    const canViewAssessment = permissions.includes('assessment.view');
+    return { id: account.id, name: account.name, active, canViewAssessment, canViewAll: canViewAssessment && permissions.includes('assessment.viewAll') };
+  }), bindings: rows.map(b => ({ id: b.user_id, accountUserId: b.user_id, employeeId: b.employee_id, employeeName: employees.find(e => e.id === b.employee_id)?.name ?? '来源已变更', employeeNo: employees.find(e => e.id === b.employee_id)?.employeeNo ?? null, active: b.active })) };
 }
 export async function saveAssessmentBinding(db: StagingDatabase, input: unknown, actorId: string) {
-  const parsed = z.object({ accountUserId: z.string().min(1).max(120), employeeId: z.string().regex(/^[a-f0-9]{64}$/), active: z.boolean() }).strict().safeParse(input);
+  const employeeId = z.string().regex(/^[a-f0-9]{64}$/);
+  const parsed = z.object({ accountUserId: z.string().min(1).max(120), employeeId, active: z.boolean(), expectedBinding: z.object({ employeeId, active: z.boolean() }).strict().nullable() }).strict().safeParse(input);
   if (!parsed.success) throw new AssessmentError(400, 'INVALID_BINDING', '请选择账号和来源人员。');
   const b = parsed.data;
   await db.transaction(async tx => {
-    const person = await queryOne(tx, "SELECT d.id FROM assessment_documents d JOIN assessment_integrations i ON i.id='feishu' WHERE d.employee_id=$1 AND d.is_current LIMIT 1", [b.employeeId]);
-    const user = await queryOne(tx, 'SELECT id FROM users WHERE id=$1', [b.accountUserId]);
-    if (!person || !user) throw new AssessmentError(400, 'INVALID_BINDING', '人员或账号已变化，请刷新后选择。');
+    // Lock the parent account first: it also serializes the initial insert when no binding row exists yet.
+    const user = await queryOne<{ status: string; role_data_json: string }>(tx, 'SELECT u.status,r.data_json AS role_data_json FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=$1 FOR UPDATE OF u', [b.accountUserId]);
+    if (!user) throw new AssessmentError(400, 'INVALID_BINDING', '人员或账号已变化，请刷新后选择。');
+    const existing = await queryOne<{ employee_id: string; active: boolean }>(tx, 'SELECT employee_id,active FROM assessment_bindings WHERE user_id=$1 FOR UPDATE', [b.accountUserId]);
+    if (b.expectedBinding === null ? Boolean(existing) : !existing || existing.employee_id !== b.expectedBinding.employeeId || existing.active !== b.expectedBinding.active) {
+      throw new AssessmentError(409, 'BINDING_CHANGED', '访问分配已被修改，请刷新后重试。');
+    }
+    if (!b.active) {
+      if (!existing || existing.employee_id !== b.employeeId) throw new AssessmentError(400, 'INVALID_BINDING', '原有分配已变化，请刷新后重试。');
+    } else {
+      const person = await queryOne(tx, "SELECT d.id FROM assessment_documents d JOIN assessment_integrations i ON i.id='feishu' WHERE d.employee_id=$1 AND d.is_current LIMIT 1", [b.employeeId]);
+      const role = decode<{ status?: string }>(user.role_data_json);
+      if (!person || user.status !== '启用' || (role.status ?? '启用') !== '启用') throw new AssessmentError(400, 'INVALID_BINDING', '人员或账号已变化，请刷新后选择。');
+    }
     await tx.query('INSERT INTO assessment_bindings (user_id,employee_id,active) VALUES ($1,$2,$3) ON CONFLICT (user_id) DO UPDATE SET employee_id=$2,active=$3', [b.accountUserId, b.employeeId, b.active]);
     await tx.query('INSERT INTO assessment_events (id,actor_id,action) VALUES ($1,$2,$3)', [randomUUID(), actorId, 'binding.saved']);
   });

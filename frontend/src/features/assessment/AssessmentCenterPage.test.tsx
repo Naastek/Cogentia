@@ -52,7 +52,7 @@ describe('AssessmentCenterPage', () => {
     installFetch([]);
     render(<AssessmentCenterPage route={route} />);
     expect(await screen.findByText('尚无可查看的考核文档')).toBeInTheDocument();
-    expect(screen.getByText(/请先在飞书集成中保存来源并完成同步/)).toBeInTheDocument();
+    expect(screen.getByText(/请联系管理员或 HR 确认考核表已同步/)).toBeInTheDocument();
   });
 
   it('lets the user retry a failed document read', async () => {

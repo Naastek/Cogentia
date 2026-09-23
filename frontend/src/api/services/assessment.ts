@@ -85,14 +85,17 @@ export interface AssessmentBinding {
 export interface AssessmentBindingAccount {
   id: string;
   name: string;
-  loginAccount: string;
   active: boolean;
+  canViewAssessment: boolean;
+  canViewAll: boolean;
 }
 
 export interface AssessmentBindingEmployee {
   id: string;
   name: string;
   employeeNo: string | null;
+  department: string | null;
+  position: string | null;
 }
 
 export interface AssessmentBindingsDto {
@@ -105,6 +108,7 @@ export interface SaveAssessmentBindingInput extends Record<string, unknown> {
   accountUserId: string;
   employeeId: string;
   active: boolean;
+  expectedBinding: { employeeId: string; active: boolean } | null;
 }
 
 export interface AssessmentExportDto {

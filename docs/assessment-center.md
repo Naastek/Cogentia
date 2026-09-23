@@ -12,7 +12,7 @@
 - `assessment.export`：打印可访问且符合归档条件的文档，依赖 `assessment.view`。
 - 飞书配置保存需要 `integration.view`、`integration.manage`、`integration.credentials.manage`；立即拉取需要前两项。
 
-新增权限不会覆盖既有角色。首次部署到已有库时，先校验 PostgreSQL custom-format 备份，再预演 `node backend/scripts/grant-assessment-roles.mjs`；确认范围后以 `CONFIRM_ASSESSMENT_PERMISSION_GRANT=YES`、`VERIFIED_POSTGRES_BACKUP` 和 `--apply` 执行。该脚本只为 `system_admin` 追加考核与飞书配置权限和相应页面，保留其他角色。管理员随后在角色页面明确授权 HR、员工角色，并绑定账号；不按姓名自动匹配账号。
+新增权限不会覆盖既有角色。首次部署到已有库时，先校验 PostgreSQL custom-format 备份，再预演 `node backend/scripts/grant-assessment-roles.mjs`；确认范围后以 `CONFIRM_ASSESSMENT_PERMISSION_GRANT=YES`、`VERIFIED_POSTGRES_BACKUP` 和 `--apply` 执行。该脚本只为 `system_admin` 追加考核与飞书配置权限和相应页面，保留其他角色。管理员随后在角色页面明确授权 HR、员工角色。HR 配置全员查看及导出权限；普通员工获得查看权限后，在考核中心“考核表访问分配”中选择 Cogentia 用户及对应考核表。此处不绑定个人飞书账号，也不按姓名自动匹配。分配覆盖该人的已同步历史月份及后续月份，停用分配不删除文档。列表区分未分配、已分配、已停用、全员可见及账号/页面未开放状态；全员查看权限由角色决定，管理员和 HR 无需逐人分配。
 
 ## 首次配置飞书
 
