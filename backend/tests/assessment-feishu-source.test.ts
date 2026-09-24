@@ -172,6 +172,54 @@ describe('Feishu assessment source client', () => {
 });
 
 describe('Feishu assessment source mapping', () => {
+  function tablesWithoutEmployeeNumbers() {
+    const tables = sourceTables();
+    for (const table of tables) {
+      for (const record of table.records) delete record.fields['员工编号'];
+    }
+    return tables;
+  }
+
+  it.each([undefined, null, '', '   '])('preserves a missing employee number (%s) with explicit record bindings', (employeeNo) => {
+    const tables = tablesWithoutEmployeeNumbers();
+    tables[0]!.records[0]!.fields['员工编号'] = employeeNo;
+    const [document] = normalizeAssessmentDocuments({ config, tables });
+    expect(document).toMatchObject({ personRecordId: 'recPerson', employee: { employeeNo: '' }, readyToArchive: false });
+    expect(document!.issues).toContain('月度汇总缺少人员关联或员工编号，不能正式归档');
+  });
+
+  it('uses stable person links without an employee number and does not treat the blank as an identity', () => {
+    const tables = tablesWithoutEmployeeNumbers();
+    tables[1]!.records[0]!.fields['人员'] = [{ record_id: 'recPerson' }];
+    tables[1]!.records[0]!.fields['最终加权分数'] = '100';
+    tables[2]!.records[0]!.fields['人员'] = [{ record_id: 'recPerson' }];
+    tables[2]!.records.push(record('recOtherPeriod', { 员工编号: '', 人员: [{ record_id: 'recOther' }], 考核月份: '2026-10' }));
+    const linkedConfig = { ...config, bindings: [{ personRecordId: 'recPerson', detailTableId: 'tblDetail' }] };
+    const [document] = normalizeAssessmentDocuments({ config: linkedConfig, tables });
+    expect(document).toMatchObject({ employee: { employeeNo: '' }, readyToArchive: true, issues: [] });
+    delete tables[2]!.records[0]!.fields['人员'];
+    expect(() => normalizeAssessmentDocuments({ config: linkedConfig, tables }))
+      .toThrowError(expect.objectContaining({ code: 'ASSESSMENT_SOURCE_PERSON_LINK_MISSING' }));
+  });
+
+  it('rejects an explicitly bound period linked to another person even when both numbers are blank', () => {
+    const tables = tablesWithoutEmployeeNumbers();
+    tables[2]!.records[0]!.fields['人员'] = [{ record_id: 'recOther' }];
+    expect(() => normalizeAssessmentDocuments({ config, tables }))
+      .toThrowError(expect.objectContaining({ code: 'ASSESSMENT_SOURCE_PERIOD_PERSON_MISMATCH' }));
+  });
+
+  it.each([
+    ['tblSummary', 'ASSESSMENT_SOURCE_SUMMARY_PERSON_MISMATCH'],
+    ['tblPeriod', 'ASSESSMENT_SOURCE_PERIOD_PERSON_MISMATCH'],
+    ['tblDetail', 'ASSESSMENT_SOURCE_DETAIL_PERSON_MISMATCH']
+  ])('still rejects conflicting employee numbers in %s when the person number is blank', (tableId, code) => {
+    const tables = tablesWithoutEmployeeNumbers();
+    tables.find(table => table.tableId === tableId)!.records[0]!.fields['员工编号'] = 'OTHER-001';
+    expect(() => normalizeAssessmentDocuments({ config, tables }))
+      .toThrowError(expect.objectContaining({ code }));
+  });
+
   it('preserves empty values and reads total and final scores directly from their source fields', () => {
     const [document] = normalizeAssessmentDocuments({ config, tables: sourceTables() });
     expect(document).toMatchObject({

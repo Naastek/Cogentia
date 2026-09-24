@@ -63,6 +63,26 @@ describe('assessment center and Feishu integration', () => {
     await expect(exportAssessmentDocument(db,rows[0].id,admin)).rejects.toMatchObject({status:409});
     expect((await db.query('SELECT html FROM assessment_exports')).rows[0].html).toBe(exported.html);
   });
+  it('keeps blank-number employees separate and preserves assignment when a number is supplied later', async () => {
+    const { app, db, auth } = await setup();
+    await request(app).put('/api/integration/feishu').set('Authorization', auth).send(source).expect(200);
+    const blank = { ...document, employee: { ...document.employee, employeeNo: '' } };
+    const other = { ...blank, personRecordId: 'recBob', employee: { ...blank.employee, name: '本地验收乙' } };
+    await syncAssessments(db, key, 'test', async () => ({ baseToken: 'BaseToken123', documents: [blank, other] }));
+    const admin = { id: 'admin', permissions: ['assessment.view', 'assessment.viewAll'] };
+    const before = await listAssessmentDocuments(db, admin);
+    expect(before).toHaveLength(2);
+    expect(new Set(before.map(row => row.employeeId)).size).toBe(2);
+    const alice = before.find(row => row.employeeName === blank.employee.name)!;
+    await saveAssessmentBinding(db, { accountUserId: 'U-SALES-01', employeeId: alice.employeeId, active: true, expectedBinding: null }, 'admin');
+    const viewer = { id: 'U-SALES-01', permissions: ['assessment.view'] };
+    expect((await getAssessmentDocument(db, alice.id, viewer)).employeeNo).toBe('');
+    expect((await listAssessmentDocuments(db, viewer)).map(row => row.id)).toEqual([alice.id]);
+    await syncAssessments(db, key, 'test', async () => ({ baseToken: 'BaseToken123', documents: [document, other] }));
+    expect((await listAssessmentDocuments(db, viewer)).map(row => row.id)).toEqual([alice.id]);
+    expect((await getAssessmentDocument(db, alice.id, viewer)).employeeNo).toBe('DEMO001');
+  });
+
   it('reports account access using effective role permissions and uses the newest employee details', async () => {
     const { app, db, auth } = await setup();
     await request(app).put('/api/integration/feishu').set('Authorization', auth).send(source).expect(200);

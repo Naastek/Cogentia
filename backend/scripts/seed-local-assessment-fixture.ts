@@ -69,6 +69,18 @@ try {
     table('tblPeriod',['A','B'].flatMap(letter=>fixtureMonths.map(month=>({record_id:`recPeriod${letter}${month}`,fields:{员工编号:`DEMO-${letter}`,考核月份:fixtureMonth(month),业务得分:month==='09'?50:paginationFixture&&month==='11'?(letter==='A'?60:50):null,能力态度得分:month==='09'?50:paginationFixture&&month==='11'?(letter==='A'?40:50):null,权重合计:1}}))))
   ];
   for(const letter of ['A','B']) tables.push(table(`tblDetail${letter}`,fixtureMonths.flatMap(month=>detailRecords(letter,month))));
+  if (process.env.LOCAL_ASSESSMENT_MISSING_NUMBER_FIXTURE === 'YES') {
+    for (const sourceTable of tables) {
+      for (const record of sourceTable.records) {
+        if (record.fields['员工编号'] !== 'DEMO-B') continue;
+        record.fields['员工编号'] = '';
+        if (sourceTable.tableId === 'tblSummary' || sourceTable.tableId === 'tblPeriod') {
+          record.fields['人员'] = [{ record_id: 'recDemoB' }];
+        }
+      }
+      sourceTable.fields = table(sourceTable.tableId, sourceTable.records).fields;
+    }
+  }
   await syncAssessments(db,loadConfig().integrationCredentialsKey,'local-fixture',async()=>({baseToken:'LocalFixtureBase',documents:normalizeAssessmentDocuments({config,tables})}));
   // Stop automatic network requests for this explicitly synthetic example; preserve the successful snapshot.
   await db.query("UPDATE assessment_integrations SET config_json=jsonb_set(config_json,'{enabled}','false'::jsonb),last_message='本地验收合成数据，尚未连接真实飞书。' WHERE id='feishu'");

@@ -347,7 +347,7 @@ export function normalizeAssessmentDocuments(input: {
     if (!person) mappingError('ASSESSMENT_SOURCE_PERSON_MISSING', `人员记录 ${binding.personRecordId} 不存在。`);
     const employee: AssessmentEmployee = {
       name: requiredText(person.fields['姓名'], `人员 ${binding.personRecordId} 的姓名`),
-      employeeNo: requiredText(person.fields['员工编号'], `人员 ${binding.personRecordId} 的员工编号`),
+      employeeNo: text(person.fields['员工编号']),
       department: requiredText(person.fields['部门'], `人员 ${binding.personRecordId} 的部门`),
       position: requiredText(person.fields['岗位'], `人员 ${binding.personRecordId} 的岗位`),
       hireDate: dateOrNull(person.fields['入职日期'], `人员 ${binding.personRecordId} 的入职日期`)
@@ -359,6 +359,10 @@ export function normalizeAssessmentDocuments(input: {
       periodTable.records, binding.personRecordId, binding.periodRecordIds, '绩效周期表', claimedPeriodIds, employee.employeeNo
     );
     for (const period of periods) {
+      const periodPersonLinks = PERSON_LINK_FIELDS.flatMap((field) => linkedRecordIds(period.fields[field]));
+      if (periodPersonLinks.length > 0 && !periodPersonLinks.includes(binding.personRecordId)) {
+        mappingError('ASSESSMENT_SOURCE_PERIOD_PERSON_MISMATCH', `绩效周期记录 ${period.record_id} 的人员关联与绑定人员不一致。`);
+      }
       if (text(period.fields['员工编号']) !== employee.employeeNo) {
         mappingError('ASSESSMENT_SOURCE_PERIOD_PERSON_MISMATCH', `绩效周期记录 ${period.record_id} 的员工编号与绑定人员不一致。`);
       }

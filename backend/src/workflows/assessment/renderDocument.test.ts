@@ -23,6 +23,13 @@ const document: AssessmentDocument = {
 };
 
 describe('renderAssessmentDocument', () => {
+  it('leaves the employee number blank in every printed section without exposing the record ID', () => {
+    const html = renderAssessmentDocument({ ...document, employee: { ...document.employee, employeeNo: '' } });
+    expect(html.match(/<th>员工编号<\/th><td><\/td>/g)).toHaveLength(3);
+    expect(html).not.toContain(document.personRecordId);
+    expect(html).not.toContain('DEMO001');
+  });
+
   it('builds a self-contained three-section print document and preserves source score semantics', () => {
     const html = renderAssessmentDocument(document);
     expect(html).toContain('@page { size: A4 landscape');
