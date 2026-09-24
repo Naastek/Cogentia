@@ -1,6 +1,8 @@
 export const pagePermissionMap = {
   'assessment.view': ['assessment.documents'],
   'assessment.viewAll': ['assessment.documents'],
+  'assessment.viewDirectReports': ['assessment.documents'],
+  'assessment.viewAllReports': ['assessment.documents'],
   'assessment.manage': ['assessment.documents'],
   'assessment.export': ['assessment.documents'],
   'reconciliation.view': ['sales.sales-reconciliation'],
@@ -109,6 +111,8 @@ export type PermissionMetadata = {
 
 export const permissionMetadata = {
   'assessment.view': { label: '考核文档 · 查看本人', description: '查看已绑定账号的月度目标与考核文档。' },
+  'assessment.viewDirectReports': { label: '考核文档 · 查看直属下属', description: '查看当前直属下属绑定的全部月份考核文档，包含历史月份。' },
+  'assessment.viewAllReports': { label: '考核文档 · 查看全部下属', description: '查看当前直属及各级间接下属绑定的全部月份考核文档。' },
   'assessment.viewAll': { label: '考核文档 · 查看全员', description: '查看所有已拉取人员的考核文档。' },
   'assessment.manage': { label: '考核文档 · 管理账号绑定', description: '将系统账号绑定到明确的来源人员。' },
   'assessment.export': { label: '考核文档 · 导出归档', description: '导出可访问且评分完整的文档供签字归档。' },
@@ -365,6 +369,8 @@ export type PermissionDependencyViolation = {
 
 export const permissionDependencies = {
   'assessment.viewAll': ['assessment.view'],
+  'assessment.viewDirectReports': ['assessment.view'],
+  'assessment.viewAllReports': ['assessment.view'],
   'assessment.manage': ['assessment.view', 'assessment.viewAll'],
   'assessment.export': ['assessment.view'],
   'reconciliation.source.field.view': ['reconciliation.view'],

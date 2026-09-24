@@ -6,6 +6,8 @@
 export const canonicalPermissions: string[] = [
   'assessment.view',
   'assessment.viewAll',
+  'assessment.viewDirectReports',
+  'assessment.viewAllReports',
   'assessment.manage',
   'assessment.export',
   'api.inventoryValue.field.view',

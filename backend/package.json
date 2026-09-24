@@ -26,6 +26,7 @@
     "maintenance:update-runjia-amount-mapping": "node scripts/update-runjia-amount-mapping.mjs",
     "maintenance:grant-integration-roles": "node scripts/grant-integration-roles.mjs",
     "maintenance:grant-content-roles": "node scripts/grant-content-roles.mjs",
+    "maintenance:grant-assessment-roles": "node scripts/grant-assessment-roles.mjs",
     "maintenance:grant-sales-monthly-stats-roles": "node scripts/grant-sales-monthly-stats-roles.mjs",
     "typecheck": "tsc -p tsconfig.json --pretty false",
     "test": "vitest run --no-file-parallelism",

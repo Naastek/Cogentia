@@ -5,11 +5,13 @@ import { isApplyRequested, requireApplySafety } from './maintenance-safety.mjs';
 
 const { Client } = pg;
 const apply = isApplyRequested();
-const managePermissions = ['assessment.view', 'assessment.viewAll', 'assessment.manage', 'assessment.export', 'integration.view', 'integration.manage', 'integration.credentials.manage'];
-const contentPages = ['assessment.documents', 'integration.feishu'];
-// Only bootstrap administrators. HR and employee roles require explicit grants in the role UI.
-const permissionGrants = new Map([['system_admin', managePermissions]]);
-const targetRoleIds = Array.from(permissionGrants.keys()).sort();
+const ownAssessmentPermission = 'assessment.view';
+const allAssessmentPermission = 'assessment.viewAll';
+const administratorPermissions = [ownAssessmentPermission, allAssessmentPermission, 'assessment.manage', 'assessment.export', 'integration.view', 'integration.manage', 'integration.credentials.manage'];
+const assessmentPage = 'assessment.documents';
+const integrationPage = 'integration.feishu';
+const humanResourcesRoleIds = new Set(['hr', 'human_resources', 'human-resource', 'human_resources_manager', 'personnel']);
+const humanResourcesLabels = new Set(['hr', 'human resources', '人事', '人力资源', '人力资源部']);
 const databaseUrl = process.env.DATABASE_URL;
 const discreteKeys = ['PGHOST', 'PGPORT', 'PGUSER', 'PGPASSWORD', 'PGDATABASE'];
 const missingDiscreteKeys = discreteKeys.filter((key) => !process.env[key]);
@@ -30,12 +32,9 @@ function jsonValue(value, label, array) {
   return parsed;
 }
 
-async function snapshotOtherRoles(client) {
-  const rows = (await client.query(
-    'SELECT id, permissions_json, data_json FROM roles WHERE id <> ALL($1::text[]) ORDER BY id',
-    [targetRoleIds]
-  )).rows;
-  return JSON.stringify(rows);
+function isHumanResourcesRole(role) {
+  return humanResourcesRoleIds.has(String(role.id).trim().toLowerCase())
+    || humanResourcesLabels.has(String(role.label ?? '').trim().toLowerCase());
 }
 
 const client = new Client(databaseUrl
@@ -51,33 +50,36 @@ const client = new Client(databaseUrl
 await client.connect();
 try {
   await client.query('BEGIN');
-  await client.query('SELECT id FROM roles WHERE id = ANY($1::text[]) ORDER BY id FOR UPDATE', [targetRoleIds]);
-  const beforeOtherRoles = await snapshotOtherRoles(client);
+  const roles = (await client.query('SELECT id, label, permissions_json, data_json FROM roles ORDER BY id FOR UPDATE')).rows;
+  if (roles.length === 0) throw new Error('No roles found; refusing to infer an authorization migration target.');
   if (apply) {
-    for (const permission of managePermissions) {
+    for (const permission of administratorPermissions) {
       await client.query('INSERT INTO permissions (id, description) VALUES ($1, NULL) ON CONFLICT (id) DO NOTHING', [permission]);
     }
   }
   let updateCount = 0;
-  for (const roleId of targetRoleIds) {
-    const row = (await client.query('SELECT id, label, permissions_json, data_json FROM roles WHERE id = $1', [roleId])).rows[0];
-    if (!row) throw new Error(`Target role not found: ${roleId}`);
-    const before = jsonValue(row.permissions_json, `${roleId}.permissions_json`, true);
-    const scopedPermissions = permissionGrants.get(roleId);
+  for (const row of roles) {
+    const before = jsonValue(row.permissions_json, `${row.id}.permissions_json`, true);
+    const scopedPermissions = row.id === 'system_admin'
+      ? administratorPermissions
+      : isHumanResourcesRole(row)
+        ? [ownAssessmentPermission, allAssessmentPermission]
+        : [ownAssessmentPermission];
     const addedPermissions = scopedPermissions.filter((permission) => !before.includes(permission));
     const after = Array.from(new Set([...before, ...scopedPermissions])).sort();
-    const roleData = jsonValue(row.data_json, `${roleId}.data_json`, false);
+    const roleData = jsonValue(row.data_json, `${row.id}.data_json`, false);
     const beforePages = Array.isArray(roleData.visiblePages) ? roleData.visiblePages.filter((page) => typeof page === 'string') : null;
-    const afterPages = beforePages ? Array.from(new Set([...beforePages, ...contentPages])).sort() : null;
+    const pagesToAdd = row.id === 'system_admin' ? [assessmentPage, integrationPage] : [assessmentPage];
+    const afterPages = beforePages ? Array.from(new Set([...beforePages, ...pagesToAdd])).sort() : null;
     const changed = JSON.stringify([...before].sort()) !== JSON.stringify(after)
       || JSON.stringify(beforePages) !== JSON.stringify(afterPages)
       || JSON.stringify(roleData.permissions) !== JSON.stringify(after);
-    console.log(`${roleId}: ${changed ? (apply ? 'updated' : 'would update') : 'already granted'}`);
+    console.log(JSON.stringify({ roleId: row.id, label: row.label, mode: apply ? 'apply' : 'dry-run', changed, scope: row.id === 'system_admin' ? 'administrator' : isHumanResourcesRole(row) ? 'all-employees' : 'own-bound-employee', addedPermissions, addedPages: beforePages ? pagesToAdd.filter(page => !beforePages.includes(page)) : [] }));
     if (!changed) continue;
     if (apply) {
       await client.query(
         'UPDATE roles SET permissions_json = $1, data_json = $2::jsonb, updated_at = CURRENT_TIMESTAMP WHERE id = $3',
-        [JSON.stringify(after), JSON.stringify({ ...roleData, permissions: after, ...(afterPages ? { visiblePages: afterPages } : {}) }), roleId]
+        [JSON.stringify(after), JSON.stringify({ ...roleData, permissions: after, ...(afterPages ? { visiblePages: afterPages } : {}) }), row.id]
       );
       await client.query(
         `INSERT INTO audit_logs (id, at, operator, action, target, data_json, session_jti)
@@ -85,20 +87,18 @@ try {
         [
           `AUDIT-${randomUUID()}`,
           'system-maintenance',
-          '授予考核与飞书集成权限',
+          '应用考核文档查看权限',
           row.label,
-          JSON.stringify({ roleId, addedPermissions, beforeVisiblePages: beforePages, afterVisiblePages: afterPages })
+          JSON.stringify({ roleId: row.id, accessScope: row.id === 'system_admin' ? 'administrator' : isHumanResourcesRole(row) ? 'all-employees' : 'own-bound-employee', addedPermissions, beforeVisiblePages: beforePages, afterVisiblePages: afterPages })
         ]
       );
     }
     updateCount += 1;
   }
-  if (await snapshotOtherRoles(client) !== beforeOtherRoles) throw new Error('Non-target roles changed; rolling back.');
   await client.query(apply ? 'COMMIT' : 'ROLLBACK');
   console.log(`mode: ${apply ? 'apply' : 'dry-run'}`);
-  console.log(`target roles before: ${targetRoleIds.length}`);
+  console.log(`target roles before: ${roles.length}`);
   console.log(`target roles requiring update after: ${apply ? 0 : updateCount}`);
-  console.log('other roles unchanged: ok');
   console.log(updateCount === 0 ? 'already granted; no updates needed' : `${apply ? 'updated target roles' : 'target roles requiring update'}: ${updateCount}`);
 } catch (error) {
   await client.query('ROLLBACK').catch(() => undefined);

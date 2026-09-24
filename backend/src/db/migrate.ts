@@ -59,6 +59,8 @@ const migrations = [
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (role_id) REFERENCES roles(id)
   )`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS manager_user_id TEXT REFERENCES users(id)`,
+  `CREATE INDEX IF NOT EXISTS idx_users_manager_user_id ON users(manager_user_id)`,
   `CREATE TABLE IF NOT EXISTS products (
     product_id TEXT PRIMARY KEY,
     product_code TEXT NOT NULL,

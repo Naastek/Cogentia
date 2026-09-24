@@ -5,6 +5,9 @@ export type AssessmentDocumentStatus = 'draft' | 'ready';
 export type FeishuSyncStatus = 'idle' | 'success' | 'failed' | 'running';
 
 export interface AssessmentDocumentListItem {
+  scopes?: string[];
+  reportDepth?: number | null;
+  reportPath?: string[];
   id: string;
   employeeId: string;
   employeeName: string;
@@ -88,6 +91,8 @@ export interface AssessmentBindingAccount {
   active: boolean;
   canViewAssessment: boolean;
   canViewAll: boolean;
+  canViewDirectReports?: boolean;
+  canViewAllReports?: boolean;
 }
 
 export interface AssessmentBindingEmployee {

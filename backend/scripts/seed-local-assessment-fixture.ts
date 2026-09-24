@@ -81,6 +81,18 @@ try {
       sourceTable.fields = table(sourceTable.tableId, sourceTable.records).fields;
     }
   }
+  if (process.env.LOCAL_ASSESSMENT_CURRENT_FIELDS_FIXTURE === 'YES') {
+    for (const sourceTable of tables.filter(source => source.tableId.startsWith('tblDetail'))) {
+      for (const record of sourceTable.records) {
+        for (const field of ['考核目标', '考核结果']) {
+          record.fields[`${field}（数值）`] = record.fields[field];
+          delete record.fields[field];
+        }
+        record.fields['结果产出'] = '本地验收·被考核人填写：已提交项目说明与成果清单。';
+      }
+      sourceTable.fields = table(sourceTable.tableId, sourceTable.records).fields;
+    }
+  }
   await syncAssessments(db,loadConfig().integrationCredentialsKey,'local-fixture',async()=>({baseToken:'LocalFixtureBase',documents:normalizeAssessmentDocuments({config,tables})}));
   // Stop automatic network requests for this explicitly synthetic example; preserve the successful snapshot.
   await db.query("UPDATE assessment_integrations SET config_json=jsonb_set(config_json,'{enabled}','false'::jsonb),last_message='本地验收合成数据，尚未连接真实飞书。' WHERE id='feishu'");

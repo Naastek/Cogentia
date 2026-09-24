@@ -226,12 +226,12 @@ describe('Feishu assessment source mapping', () => {
       personRecordId: 'recPerson',
       month: '2026-10',
       employee: { name: '黄诗敏', employeeNo: 'GH00029', hireDate: '2026-09-02' },
-      finalScore: null,
+      finalScore: 0,
       businessScore: null,
       abilityScore: null,
       weightTotal: 1,
-      readyToArchive: false,
-      issues: ['最终加权分数尚未生成']
+      readyToArchive: true,
+      issues: []
     });
     expect(document!.items[0]).toMatchObject({
       recordId: 'recData', dimension: '业务考核', dataScore: 48, evaluationScore: null,
@@ -241,6 +241,53 @@ describe('Feishu assessment source mapping', () => {
       recordId: 'recAbility', dimension: '能力与态度', dataScore: null, evaluationScore: 120,
       totalScore: 120, weightedScore: 12, target: null, actual: null
     });
+  });
+
+  it.each([null, '', undefined, 0])('treats blank and zero totals as earned zero (%s)', (value) => {
+    const tables = sourceTables();
+    const summary = tables[1]!.records[0]!.fields;
+    summary['最终加权分数'] = value;
+    summary['已评分项目数'] = value === 0 ? 2 : 0;
+    for (const record of tables[3]!.records) {
+      record.fields['总评价分'] = value;
+      record.fields['加权得分'] = value;
+    }
+    const [document] = normalizeAssessmentDocuments({ config, tables });
+    expect(document).toMatchObject({ finalScore: 0, readyToArchive: true, issues: [] });
+    expect(document!.items.every(item => item.totalScore === 0 && item.weightedScore === 0)).toBe(true);
+  });
+
+  it('reads renamed numeric fields and employee output without mixing supervisor notes', () => {
+    const tables = sourceTables();
+    const detail = tables[3]!;
+    for (const field of detail.fields) {
+      if (['考核目标', '考核结果'].includes(field.field_name)) field.field_name += '（数值）';
+    }
+    for (const record of detail.records) {
+      record.fields['考核目标（数值）'] = record.fields['考核目标'];
+      record.fields['考核结果（数值）'] = record.fields['考核结果'];
+      delete record.fields['考核目标']; delete record.fields['考核结果'];
+    }
+    detail.records[0]!.fields['结果产出'] = '已交付方案 <script>alert(1)</script>';
+    const [document] = normalizeAssessmentDocuments({ config, tables });
+    expect(document!.items[0]).toMatchObject({ target: 100, actual: 40, output: '已交付方案 <script>alert(1)</script>', note: null });
+  });
+
+  it('preserves a blocker for an empty total with a nonzero source weighted score', () => {
+    const tables = sourceTables();
+    tables[3]!.records[0]!.fields['总评价分'] = null;
+    tables[1]!.records[0]!.fields['已评分项目数'] = 1;
+    const [document] = normalizeAssessmentDocuments({ config, tables });
+    expect(document!.readyToArchive).toBe(false);
+    expect(document!.issues).toContain('“短视频发布”总分与加权分不一致');
+    expect(document!.items[0]!.weightedScore).toBe(10);
+  });
+
+  it('counts explicit source scores with wrapped numeric weights', () => {
+    const tables = sourceTables();
+    for (const record of tables[3]!.records) record.fields['权重'] = { value: record.fields['权重'] };
+    const [document] = normalizeAssessmentDocuments({ config, tables });
+    expect(document!.readyToArchive).toBe(true);
   });
 
   it('fails closed when a shared table has neither explicit record bindings nor person record links', () => {

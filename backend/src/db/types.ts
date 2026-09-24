@@ -20,6 +20,7 @@ export interface ProductReadinessRecord {
 }
 export interface AuthenticatedUser {
     id: string;
+    managerUserId?: string | null;
     loginAccount: string;
     email?: string;
     name: string;

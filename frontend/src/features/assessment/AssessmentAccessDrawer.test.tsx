@@ -14,8 +14,7 @@ const bindings = [{ id: 'user-b', accountUserId: 'user-b', employeeId: b, employ
 const data = { accounts, employees, bindings };
 function mount() { return render(<AssessmentAccessDrawer open onClose={vi.fn()} />); }
 async function editUser(name: string) {
-  fireEvent.click(await screen.findByText(name));
-  fireEvent.click(await screen.findByRole('button', { name: /分配.*的考核表|修改.*的考核表/ }));
+  fireEvent.click(await screen.findByRole('button', { name: new RegExp(`(分配|修改) ${name} 的考核表`) }));
   await waitFor(() => expect(screen.getByRole('dialog', { name: /^(修改考核表分配|分配考核表)$/ })).toHaveAttribute('data-state', 'open'));
 }
 async function choose(name: string, option: RegExp) {
@@ -26,6 +25,34 @@ async function choose(name: string, option: RegExp) {
 }
 beforeEach(() => { vi.resetAllMocks(); vi.mocked(getAssessmentBindings).mockResolvedValue({ data }); });
 describe('考核表访问分配', () => {
+  it('assigns a person before the account has assessment access without implying access was granted', async () => {
+    const pendingAccounts = [{ ...accounts[0], canViewAssessment: false }];
+    vi.mocked(getAssessmentBindings).mockResolvedValue({ data: { accounts: pendingAccounts, employees, bindings: [] } });
+    vi.mocked(saveAssessmentBinding).mockResolvedValue({ data: { accounts: pendingAccounts, employees, bindings: [{ id: 'user-a', accountUserId: 'user-a', employeeId: a, employeeName: '考核甲', employeeNo: 'A001', active: true }] } });
+    mount();
+    expect(await screen.findByRole('button', { name: '分配 员工甲 的考核表' })).toBeEnabled();
+    await editUser('员工甲');
+    expect(screen.getByText('待开放查看')).toBeInTheDocument();
+    await choose('对应考核表', /考核甲/);
+    fireEvent.click(screen.getByRole('button', { name: '保存分配' }));
+    await waitFor(() => expect(saveAssessmentBinding).toHaveBeenCalledWith({ accountUserId: 'user-a', employeeId: a, active: true, expectedBinding: null }));
+    expect(await screen.findByText('已分配 · 待开放查看')).toBeInTheDocument();
+  });
+
+  it('keeps a disabled account unassignable and explains the restriction', async () => {
+    vi.mocked(getAssessmentBindings).mockResolvedValue({ data: { accounts: [{ ...accounts[0], active: false }], employees, bindings: [] } });
+    mount();
+    const button = await screen.findByRole('button', { name: '分配 员工甲 的考核表' });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription('账号或角色已停用，请先在用户或角色管理中启用');
+  });
+
+  it('keeps stale-source status visible even while account view permission is missing', async () => {
+    vi.mocked(getAssessmentBindings).mockResolvedValue({ data: { accounts: [{ ...accounts[1], canViewAssessment: false }], employees: [], bindings } });
+    mount();
+    expect(await screen.findByText('来源已失效')).toBeInTheDocument();
+    expect(screen.queryByText('已分配 · 待开放查看')).not.toBeInTheDocument();
+  });
   it('lists unassigned users and full-access HR without requiring an employee assignment', async () => {
     mount();
     expect(await screen.findByText('未分配')).toBeInTheDocument();

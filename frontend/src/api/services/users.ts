@@ -3,6 +3,7 @@ import type { ApiResponse, CurrentUserDto, PermissionDto, RoleDto } from '../typ
 
 export interface AccountUserDto {
   id: string;
+  managerUserId?: string | null;
   name: string;
   loginAccount?: string;
   email?: string;

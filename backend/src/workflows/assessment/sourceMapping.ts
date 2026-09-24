@@ -46,6 +46,7 @@ export interface AssessmentItem {
   totalScore: number | null;
   weightedScore: number | null;
   note: string | null;
+  output?: string | null;
 }
 
 export interface AssessmentDocument {
@@ -76,7 +77,7 @@ export class AssessmentSourceMappingError extends Error {
 const ID_PATTERN = /^[A-Za-z0-9_-]{3,128}$/;
 const PERSON_LINK_FIELDS = ['人员', '人员配置', '员工'];
 const DETAIL_FIELDS = [
-  '月份', '评价维度', '考核项目', '目标与评分规则', '满分', '权重', '考核目标', '考核结果',
+  '月份', '评价维度', '考核项目', '目标与评分规则', '满分', '权重',
   '数据类计算结果', '主管评分', '总评价分', '加权得分', '评分注释'
 ];
 const PEOPLE_FIELDS = ['姓名', '员工编号', '部门', '岗位'];
@@ -112,6 +113,11 @@ function text(value: unknown): string {
   if (typeof unwrapped === 'string') return unwrapped.trim();
   if (typeof unwrapped === 'number' && Number.isFinite(unwrapped)) return String(unwrapped);
   return '';
+}
+
+function outputText(value: unknown): string {
+  if (Array.isArray(value)) return value.map(outputText).join('');
+  return text(value);
 }
 
 function requiredText(value: unknown, label: string) {
@@ -281,10 +287,10 @@ function uniqueByMonth(records: FeishuRecord[], label: string) {
   return result;
 }
 
-function mapItem(record: FeishuRecord): AssessmentItem {
+function mapItem(record: FeishuRecord, targetField: string, actualField: string): AssessmentItem {
   const weight = numberOrNull(record.fields['权重'], `考核项目 ${record.record_id} 的权重`);
   if (weight === null || weight < 0 || weight > 1) mappingError('ASSESSMENT_SOURCE_VALUE_INVALID', `考核项目 ${record.record_id} 的权重无效。`);
-  const totalScore = nonNegativeNumberOrNull(record.fields['总评价分'], `考核项目 ${record.record_id} 的总评价分`);
+  const totalScore = nonNegativeNumberOrNull(record.fields['总评价分'], `考核项目 ${record.record_id} 的总评价分`) ?? 0;
   const dataCalculationPresent = scalar(record.fields['数据类计算结果']) !== null;
   return {
     recordId: record.record_id,
@@ -293,13 +299,14 @@ function mapItem(record: FeishuRecord): AssessmentItem {
     rule: requiredText(record.fields['目标与评分规则'], `考核项目 ${record.record_id} 的目标与评分规则`),
     maxScore: nonNegativeNumberOrNull(record.fields['满分'], `考核项目 ${record.record_id} 的满分`),
     weight,
-    target: scalar(record.fields['考核目标']),
-    actual: scalar(record.fields['考核结果']),
+    target: scalar(record.fields[targetField]),
+    actual: scalar(record.fields[actualField]),
     dataScore: dataCalculationPresent ? totalScore : null,
     evaluationScore: dataCalculationPresent ? null : nonNegativeNumberOrNull(record.fields['主管评分'], `考核项目 ${record.record_id} 的评价分`),
     totalScore,
-    weightedScore: nonNegativeNumberOrNull(record.fields['加权得分'], `考核项目 ${record.record_id} 的加权分`),
-    note: text(record.fields['评分注释']) || null
+    weightedScore: nonNegativeNumberOrNull(record.fields['加权得分'], `考核项目 ${record.record_id} 的加权分`) ?? (totalScore === 0 ? 0 : null),
+    note: text(record.fields['评分注释']) || null,
+    output: outputText(record.fields['结果产出']) || null
   };
 }
 
@@ -343,6 +350,8 @@ export function normalizeAssessmentDocuments(input: {
   for (const binding of config.bindings) {
     const detailTable = requiredTable(tables, binding.detailTableId, `人员 ${binding.personRecordId} 的明细表`);
     assertFields(detailTable, DETAIL_FIELDS, `人员 ${binding.personRecordId} 的明细表`);
+    assertFields(detailTable, [], '数值目标', ['考核目标（数值）', '考核目标']);
+    assertFields(detailTable, [], '数值结果', ['考核结果（数值）', '考核结果']);
     const person = peopleTable.records.find((record) => record.record_id === binding.personRecordId);
     if (!person) mappingError('ASSESSMENT_SOURCE_PERSON_MISSING', `人员记录 ${binding.personRecordId} 不存在。`);
     const employee: AssessmentEmployee = {
@@ -391,8 +400,9 @@ export function normalizeAssessmentDocuments(input: {
       if (!summary) mappingError('ASSESSMENT_SOURCE_SUMMARY_MISSING', `${employee.name} ${month} 缺少月度汇总记录。`);
       const period = periodByMonth.get(month);
       if (!period) mappingError('ASSESSMENT_SOURCE_PERIOD_MISSING', `${employee.name} ${month} 缺少绩效周期记录。`);
-      const items = detailRecords.map(mapItem);
-      const finalScore = nonNegativeNumberOrNull(summary.fields['最终加权分数'], `${employee.name} ${month} 的最终加权分数`);
+      const fieldNames = new Set(detailTable.fields.map(field => field.field_name));
+      const items = detailRecords.map(record => mapItem(record, fieldNames.has('考核目标（数值）') ? '考核目标（数值）' : '考核目标', fieldNames.has('考核结果（数值）') ? '考核结果（数值）' : '考核结果'));
+      const finalScore = nonNegativeNumberOrNull(summary.fields['最终加权分数'], `${employee.name} ${month} 的最终加权分数`) ?? 0;
       const weightTotal = weightOrNull(summary.fields['权重合计'], `${employee.name} ${month} 的权重合计`)
         ?? weightOrNull(period.fields['权重合计'], `${employee.name} ${month} 的周期权重合计`);
       const issues: string[] = [];
@@ -411,9 +421,8 @@ export function normalizeAssessmentDocuments(input: {
         }
         issues.push('月度汇总缺少人员关联或员工编号，不能正式归档');
       }
-      if (finalScore === null) issues.push('最终加权分数尚未生成');
       for (const item of items) {
-        if (item.weight > 0 && item.totalScore === null) issues.push(`“${item.name}”尚未评分`);
+        if (item.totalScore === 0 && item.weightedScore !== null && item.weightedScore !== 0) issues.push(`“${item.name}”总分与加权分不一致`);
         if (item.weight > 0 && item.weightedScore === null) issues.push(`“${item.name}”缺少加权分`);
       }
       if (weightTotal === null) issues.push('权重合计缺失');
@@ -424,7 +433,8 @@ export function normalizeAssessmentDocuments(input: {
       const positiveItems = items.filter((item) => item.weight > 0);
       const sourceItemCount = numberOrNull(summary.fields['考核项目数'], `${employee.name} ${month} 的考核项目数`);
       const sourceScoredCount = numberOrNull(summary.fields['已评分项目数'], `${employee.name} ${month} 的已评分项目数`);
-      const actualScoredCount = positiveItems.filter((item) => item.totalScore !== null).length;
+      // The source count describes explicitly entered scores, not the zero-default projection.
+      const actualScoredCount = detailRecords.filter((record, index) => items[index]!.weight > 0 && scalar(record.fields['总评价分']) !== null).length;
       if (sourceItemCount !== null && sourceItemCount !== positiveItems.length) issues.push('月度汇总的考核项目数与明细不一致');
       if (sourceScoredCount !== null && sourceScoredCount !== actualScoredCount) issues.push('月度汇总的已评分项目数与明细不一致');
       documents.push({

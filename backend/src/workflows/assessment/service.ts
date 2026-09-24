@@ -1,3 +1,4 @@
+import { withAssessmentZeroScores } from './scoreCompatibility.js';
 import { createDecipheriv, createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { queryOne, queryRows, type PostgresExecutor, type StagingDatabase } from '../../db/connection.js';
@@ -113,23 +114,39 @@ export async function syncAssessments(db: StagingDatabase, key: Uint8Array, acto
   }
 }
 export interface AssessmentViewer { id: string; permissions: string[] }
-type DocumentRow = { id: string; employee_id: string; month: string; data_json: string; fingerprint: string; synced_at: string; archive_version?: number | null; config_revision: number; current_revision: number };
+type DocumentRow = { is_self?: boolean; is_direct?: boolean; is_report?: boolean; report_depth?: number | null; report_path?: string[] | null; id: string; employee_id: string; month: string; data_json: string; fingerprint: string; synced_at: string; archive_version?: number | null; config_revision: number; current_revision: number };
 function allAccess(user: AssessmentViewer) { return user.permissions.includes('assessment.viewAll'); }
 function metadata(row: DocumentRow, user: AssessmentViewer) {
-  const doc = decode<AssessmentDocument>(row.data_json);
-  return { id: row.id, employeeId: row.employee_id, employeeName: doc.employee.name, month: doc.month, department: doc.employee.department, position: doc.employee.position, status: doc.readyToArchive ? 'ready' : 'draft', score: doc.finalScore, qualified: doc.finalScore == null ? null : doc.finalScore >= 90, updatedAt: row.synced_at, archiveVersion: row.archive_version ?? null, canExport: doc.readyToArchive && row.config_revision === row.current_revision && user.permissions.includes('assessment.export') };
+  const doc = withAssessmentZeroScores(decode<AssessmentDocument>(row.data_json));
+  return { scopes: [row.is_self ? 'self' : null, row.is_direct ? 'direct' : null, row.is_report ? 'reports' : null].filter((scope): scope is string => scope !== null), reportDepth: row.report_depth ?? null, reportPath: row.report_path ?? [], id: row.id, employeeId: row.employee_id, employeeName: doc.employee.name, month: doc.month, department: doc.employee.department, position: doc.employee.position, status: doc.readyToArchive ? 'ready' : 'draft', score: doc.finalScore, qualified: doc.finalScore == null ? null : doc.finalScore >= 90, updatedAt: row.synced_at, archiveVersion: row.archive_version ?? null, canExport: doc.readyToArchive && row.config_revision === row.current_revision && user.permissions.includes('assessment.export') };
+}
+// One SQL snapshot resolves the current reporting tree and bindings for every read/export.
+// Disabled accounts retain their place in the tree; active bindings identify the documents.
+const visibleUsersCte = `WITH RECURSIVE visible_users AS (
+  SELECT $1::text AS id, 0 AS depth, ARRAY[$1::text] AS path, ARRAY[]::text[] AS names
+  UNION ALL
+  SELECT u.id, v.depth + 1, v.path || u.id, v.names || u.name
+  FROM users u JOIN visible_users v ON u.manager_user_id = v.id
+  WHERE (($2::boolean AND v.depth = 0) OR $3::boolean) AND NOT u.id = ANY(v.path)
+)`;
+const documentVisibilityJoin = `LEFT JOIN LATERAL (
+  SELECT v.depth, v.names, bool_or(v.depth = 0) OVER () AS is_self, bool_or(v.depth = 1) OVER () AS is_direct, bool_or(v.depth > 0) OVER () AS is_report FROM assessment_bindings b JOIN visible_users v ON v.id=b.user_id
+  WHERE b.employee_id=d.employee_id AND b.active ORDER BY v.depth, v.id LIMIT 1
+) access ON true`;
+function visibilityParameters(user: AssessmentViewer) {
+  return [user.id, allAccess(user) || user.permissions.includes('assessment.viewDirectReports'), allAccess(user) || user.permissions.includes('assessment.viewAllReports'), allAccess(user)];
 }
 export async function listAssessmentDocuments(db: StagingDatabase, user: AssessmentViewer) {
-  const rows = await queryRows<DocumentRow>(db, `SELECT d.*, i.revision AS current_revision, (SELECT MAX(version) FROM assessment_exports e WHERE e.document_id=d.id) AS archive_version FROM assessment_documents d JOIN assessment_integrations i ON i.id='feishu' WHERE d.is_current AND ($1 OR EXISTS (SELECT 1 FROM assessment_bindings b WHERE b.employee_id=d.employee_id AND b.user_id=$2 AND b.active)) ORDER BY d.month DESC,d.employee_id`, [allAccess(user), user.id]);
+  const rows = await queryRows<DocumentRow>(db, `${visibleUsersCte} SELECT d.*, access.is_self, access.is_direct, access.is_report, access.depth AS report_depth, access.names AS report_path, i.revision AS current_revision, (SELECT MAX(version) FROM assessment_exports e WHERE e.document_id=d.id) AS archive_version FROM assessment_documents d JOIN assessment_integrations i ON i.id='feishu' ${documentVisibilityJoin} WHERE d.is_current AND ($4::boolean OR access.depth IS NOT NULL) ORDER BY d.month DESC,d.employee_id`, visibilityParameters(user));
   return rows.map(row => metadata(row, user));
 }
 async function getVisibleDocument(db: PostgresExecutor, documentId: string, user: AssessmentViewer) {
-  const row = await queryOne<DocumentRow>(db, `SELECT d.*, i.revision AS current_revision, (SELECT MAX(version) FROM assessment_exports e WHERE e.document_id=d.id) AS archive_version FROM assessment_documents d JOIN assessment_integrations i ON i.id='feishu' WHERE d.id=$1 AND d.is_current AND ($2 OR EXISTS (SELECT 1 FROM assessment_bindings b WHERE b.employee_id=d.employee_id AND b.user_id=$3 AND b.active))`, [documentId, allAccess(user), user.id]);
+  const row = await queryOne<DocumentRow>(db, `${visibleUsersCte} SELECT d.*, access.is_self, access.is_direct, access.is_report, access.depth AS report_depth, access.names AS report_path, i.revision AS current_revision, (SELECT MAX(version) FROM assessment_exports e WHERE e.document_id=d.id) AS archive_version FROM assessment_documents d JOIN assessment_integrations i ON i.id='feishu' ${documentVisibilityJoin} WHERE d.id=$5 AND d.is_current AND ($4::boolean OR access.depth IS NOT NULL)`, [...visibilityParameters(user), documentId]);
   if (!row) throw new AssessmentError(404, 'DOCUMENT_NOT_FOUND', '未找到可访问的考核文档。');
   return row;
 }
 export async function getAssessmentDocument(db: StagingDatabase, documentId: string, user: AssessmentViewer) {
-  const row = await getVisibleDocument(db, documentId, user); const doc = decode<AssessmentDocument>(row.data_json);
+  const row = await getVisibleDocument(db, documentId, user); const doc = withAssessmentZeroScores(decode<AssessmentDocument>(row.data_json));
   return { ...metadata(row, user), employeeNo: doc.employee.employeeNo, hireDate: doc.employee.hireDate, readinessMessage: row.config_revision !== row.current_revision ? '来源配置已变化，请先完成一次成功拉取。' : doc.issues.join('；'), previewHtml: renderAssessmentDocument(doc), sourceUpdatedAt: row.synced_at };
 }
 export async function exportAssessmentDocument(db: StagingDatabase, documentId: string, user: AssessmentViewer) {
@@ -139,7 +156,7 @@ export async function exportAssessmentDocument(db: StagingDatabase, documentId: 
     // Lock in the same order as synchronization: integration, then document.
     await tx.query("SELECT id FROM assessment_integrations WHERE id='feishu' FOR UPDATE");
     await tx.query('SELECT id FROM assessment_documents WHERE id=$1 FOR UPDATE', [documentId]);
-    const row = await getVisibleDocument(tx, documentId, user); const doc = decode<AssessmentDocument>(row.data_json);
+    const row = await getVisibleDocument(tx, documentId, user); const doc = withAssessmentZeroScores(decode<AssessmentDocument>(row.data_json));
     if (row.config_revision !== row.current_revision) throw new AssessmentError(409, 'SOURCE_CONFIG_CHANGED', '来源配置已变化，请先成功拉取后再导出归档。');
     if (!doc.readyToArchive) throw new AssessmentError(409, 'ASSESSMENT_INCOMPLETE', '评分尚未完成，不能导出签字归档。');
     const html = renderAssessmentDocument(doc);
@@ -157,7 +174,7 @@ export async function getAssessmentBindings(db: StagingDatabase) {
   const employeesById = new Map<string, { id: string; name: string; employeeNo: string | null; department: string; position: string }>();
   for (const row of documents) {
     if (employeesById.has(row.employee_id)) continue;
-    const doc = decode<AssessmentDocument>(row.data_json);
+    const doc = withAssessmentZeroScores(decode<AssessmentDocument>(row.data_json));
     employeesById.set(row.employee_id, { id: row.employee_id, name: doc.employee.name, employeeNo: doc.employee.employeeNo, department: doc.employee.department, position: doc.employee.position });
   }
   const employees = [...employeesById.values()];
@@ -168,7 +185,7 @@ export async function getAssessmentBindings(db: StagingDatabase) {
     const active = account.user_status === '启用' && (role.status ?? '启用') === '启用';
     const permissions = active ? effectivePermissionsForPages(decode<string[]>(account.permissions_json), role.visiblePages) : [];
     const canViewAssessment = permissions.includes('assessment.view');
-    return { id: account.id, name: account.name, active, canViewAssessment, canViewAll: canViewAssessment && permissions.includes('assessment.viewAll') };
+    return { id: account.id, name: account.name, active, canViewAssessment, canViewAll: canViewAssessment && permissions.includes('assessment.viewAll'), canViewDirectReports: canViewAssessment && permissions.includes('assessment.viewDirectReports'), canViewAllReports: canViewAssessment && permissions.includes('assessment.viewAllReports') };
   }), bindings: rows.map(b => ({ id: b.user_id, accountUserId: b.user_id, employeeId: b.employee_id, employeeName: employees.find(e => e.id === b.employee_id)?.name ?? '来源已变更', employeeNo: employees.find(e => e.id === b.employee_id)?.employeeNo ?? null, active: b.active })) };
 }
 export async function saveAssessmentBinding(db: StagingDatabase, input: unknown, actorId: string) {

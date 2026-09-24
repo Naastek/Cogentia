@@ -22,6 +22,7 @@ type ProductRecordWithCatalogOptionIds = ProductRecord & {
 };
 type UserAuthRow = {
     id: string;
+    manager_user_id: string | null;
     email: string;
     name: string;
     role_id: string;
@@ -288,6 +289,7 @@ function toUser(row: UserAuthRow | undefined): UserWithPassword | undefined {
     const visiblePages = Array.isArray(roleData.visiblePages) ? roleData.visiblePages.filter((page): page is string => typeof page === 'string') : null;
     return {
         id: row.id,
+        managerUserId: row.manager_user_id ?? null,
         loginAccount,
         email,
         name: row.name,
@@ -309,6 +311,7 @@ function withoutPassword(user: UserWithPassword | undefined): AuthenticatedUser 
     }
     return {
         id: user.id,
+        managerUserId: user.managerUserId ?? null,
         loginAccount: user.loginAccount,
         email: user.email,
         name: user.name,
@@ -328,6 +331,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
     const legacyUnconfiguredComponentsSummary = ['未配置', '组件'].join('');
     const userSelect = `SELECT
     users.id,
+    users.manager_user_id,
     users.email,
     users.name,
     users.role_id,
@@ -1688,6 +1692,25 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             return match ? Math.max(max, Number(match[1])) : max;
         }, 0) + 1;
         return `${prefix}${String(nextNumber).padStart(2, '0')}`;
+    }
+    // Called only while holding the global user/role management transaction lock.
+    async function validateManagerChange(input: Record<string, unknown>, userId: string, previous: string | null, authorization?: ManagementAuthorization, creating = false) {
+        if (!Object.prototype.hasOwnProperty.call(input, 'managerUserId')) return previous;
+        const next = input.managerUserId;
+        if (next !== null && (typeof next !== 'string' || !next.trim() || next !== next.trim())) throw new Error('INVALID_USER_MANAGER');
+        if (!creating && input.expectedManagerUserId !== previous) throw new Error('USER_MANAGER_CHANGED');
+        if (next === previous) return previous;
+        const actor = await requireManagementActor(authorization, 'user.manage', 'USER_MANAGEMENT_FORBIDDEN');
+        if (actor && actor.roleId !== 'system_admin' && !actor.effectivePermissions.includes('assessment.viewAll')) throw new Error('USER_HIERARCHY_FORBIDDEN');
+        if (next === null) return null;
+        const ancestry = await db.query<{ id: string }>(`WITH RECURSIVE ancestors AS (
+            SELECT id, manager_user_id FROM users WHERE id = $1
+            UNION
+            SELECT u.id, u.manager_user_id FROM users u JOIN ancestors a ON u.id = a.manager_user_id
+        ) SELECT id FROM ancestors`, [next]);
+        if (!ancestry.rows.length) throw new Error('INVALID_USER_MANAGER');
+        if (next === userId || ancestry.rows.some(row => row.id === userId)) throw new Error('USER_HIERARCHY_CYCLE');
+        return next;
     }
     async function userPayload(input: Record<string, unknown>, previous?: Record<string, unknown>) {
         const role = await roleForUserInput(input, previous);
@@ -6124,15 +6147,16 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     await acquireAdvisoryTransactionLocks(db, [`user-id-role:${requestedRole.id}`, `user-login:${requestedLogin}`]);
                     const user = await userPayload(input);
                     await authorizeUserCreate(authorization, user);
+                    const managerUserId = await validateManagerChange(input, user.id, null, authorization, true);
                     if (await loginAccountExists(user.loginAccount)) throw new Error('DUPLICATE_LOGIN_ACCOUNT');
                     const password = text(input.initialPassword);
                     const passwordHash = password ? hashPassword(password) : null;
                     await db.database
-                        .prepare(`INSERT INTO users (id, email, name, role_id, password_hash, status, data_json, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`)
-                        .run(user.id, user.email, user.name, user.roleId, passwordHash, user.status, json(user));
-                    await audit(db, operator, '创建用户', `用户 ${user.name}`, { user });
-                    return { ...user, passwordSet: Boolean(passwordHash) };
+                        .prepare(`INSERT INTO users (id, email, name, role_id, password_hash, status, data_json, manager_user_id, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`)
+                        .run(user.id, user.email, user.name, user.roleId, passwordHash, user.status, json(user), managerUserId);
+                    await audit(db, operator, '创建用户', `用户 ${user.name}`, { user: { ...user, managerUserId } });
+                    return { ...user, managerUserId, passwordSet: Boolean(passwordHash) };
                 });
                 }
                 catch (error) {
@@ -6150,12 +6174,13 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     // Serialize administrator membership changes before reading the latest target row.
                     await lockSystemAdminMembership();
                     // User PATCH and password change share one row-lock discipline so neither hash nor tokenVersion can move backward.
-                    const lockedRow = await db.database.prepare('SELECT role_id, status, data_json, password_hash FROM users WHERE id = ? FOR UPDATE').get(userId) as (JsonRow & { role_id: string; status: string; password_hash: string | null }) | undefined;
+                    const lockedRow = await db.database.prepare('SELECT role_id, status, data_json, password_hash, manager_user_id FROM users WHERE id = ? FOR UPDATE').get(userId) as (JsonRow & { role_id: string; status: string; password_hash: string | null; manager_user_id: string | null }) | undefined;
                     const storedExisting = parseJson<Record<string, unknown>>(lockedRow);
                     if (!storedExisting || !lockedRow) return undefined;
-                    const existing = { ...storedExisting, roleId: lockedRow.role_id, status: lockedRow.status };
+                    const existing = { ...storedExisting, roleId: lockedRow.role_id, status: lockedRow.status, managerUserId: lockedRow.manager_user_id };
                     const user = await userPayload(input, existing);
                     await authorizeUserUpdate(authorization, userId, input, existing, user);
+                    const managerUserId = await validateManagerChange(input, userId, lockedRow.manager_user_id, authorization);
                     await assertActiveSystemAdminRemains(existing, user);
                     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`user-login:${user.loginAccount.toLocaleLowerCase()}`]);
                     if (await loginAccountExists(user.loginAccount, userId)) throw new Error('DUPLICATE_LOGIN_ACCOUNT');
@@ -6163,11 +6188,11 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     const passwordHash = password ? hashPassword(password) : lockedRow?.password_hash ?? null;
                     await db.database
                         .prepare(`UPDATE users
-               SET email = ?, name = ?, role_id = ?, password_hash = ?, status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP
+               SET email = ?, name = ?, role_id = ?, password_hash = ?, status = ?, data_json = ?, manager_user_id = ?, updated_at = CURRENT_TIMESTAMP
                WHERE id = ?`)
-                        .run(user.email, user.name, user.roleId, passwordHash, user.status, json(user), userId);
-                    await audit(db, operator, '编辑用户', `用户 ${user.name}`, { before: existing, after: user });
-                    return { ...user, passwordSet: Boolean(passwordHash) };
+                        .run(user.email, user.name, user.roleId, passwordHash, user.status, json(user), managerUserId, userId);
+                    await audit(db, operator, '编辑用户', `用户 ${user.name}`, { before: existing, after: { ...user, managerUserId } });
+                    return { ...user, managerUserId, passwordSet: Boolean(passwordHash) };
                 });
                 }
                 catch (error) {
@@ -6219,6 +6244,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     const lockedExisting = { ...storedExisting, roleId: lockedRow.role_id, status: lockedRow.status };
                     await authorizeUserDelete(authorization, userId, lockedRow.role_id);
                     await assertActiveSystemAdminRemains(lockedExisting);
+                    if ((await db.query('SELECT id FROM users WHERE manager_user_id = $1 LIMIT 1', [userId])).rows.length) throw new Error('USER_HAS_REPORTS');
                     await db.database.prepare('DELETE FROM users WHERE id = ?').run(userId);
                     await audit(db, operator, '删除用户', `用户 ${String(storedExisting.name ?? userId)}`, { user: lockedExisting });
                     return lockedExisting;

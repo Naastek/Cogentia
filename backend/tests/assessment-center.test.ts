@@ -60,7 +60,8 @@ describe('assessment center and Feishu integration', () => {
     const status=await request(app).get('/api/integration/feishu').set('Authorization',auth).expect(200);
     expect(status.body.data.lastSyncStatus).toBe('failed');expect(JSON.stringify(status.body)).not.toContain('secret-token');
     await syncAssessments(db,key,'test',async()=>({baseToken:'BaseToken123',documents:[{...document,finalScore:null,readyToArchive:false}]}));
-    await expect(exportAssessmentDocument(db,rows[0].id,admin)).rejects.toMatchObject({status:409});
+    expect((await getAssessmentDocument(db,rows[0].id,admin))).toMatchObject({score:0,qualified:false,status:'ready'});
+    expect((await exportAssessmentDocument(db,rows[0].id,admin)).html).toContain('>不合格</strong>');
     expect((await db.query('SELECT html FROM assessment_exports')).rows[0].html).toBe(exported.html);
   });
   it('keeps blank-number employees separate and preserves assignment when a number is supplied later', async () => {
@@ -101,6 +102,36 @@ describe('assessment center and Feishu integration', () => {
     expect(result.accounts.find(account => account.id === 'U-PM-01')).toMatchObject({ active: true, canViewAssessment: false, canViewAll: false });
     expect(result.accounts.find(account => account.id === 'U-SUP-01')).toMatchObject({ active: true, canViewAssessment: false, canViewAll: false });
     expect(JSON.stringify(result.accounts)).not.toContain('loginAccount');
+  });
+  it('lets an administrator preassign a person without granting the recipient assessment access', async () => {
+    const { app, db, auth } = await setup();
+    // Explicitly restricted role: default employee roles now include self assessment access.
+    await db.query("UPDATE roles SET permissions_json='[]'::jsonb WHERE id='product_manager'");
+    await request(app).put('/api/integration/feishu').set('Authorization', auth).send(source).expect(200);
+    await syncAssessments(db, key, 'test', async () => ({ baseToken: 'BaseToken123', documents: [document,
+      { ...document, personRecordId: 'recBob', employee: { ...document.employee, name: '本地验收乙' } }
+    ] }));
+    const rows = await listAssessmentDocuments(db, { id: 'admin', permissions: ['assessment.view', 'assessment.viewAll'] });
+    const alice = rows.find(row => row.employeeName === document.employee.name)!;
+    const bob = rows.find(row => row.id !== alice.id)!;
+    const rolesBefore = (await db.query("SELECT permissions_json,data_json FROM roles WHERE id='product_manager'")).rows;
+    const assigned = await request(app).put('/api/assessment/bindings').set('Authorization', auth)
+      .send({ accountUserId: 'U-PM-01', employeeId: alice.employeeId, active: true, expectedBinding: null }).expect(200);
+    expect(assigned.body.data.accounts.find((account: {id: string}) => account.id === 'U-PM-01').canViewAssessment).toBe(false);
+    expect(assigned.body.data.bindings).toContainEqual(expect.objectContaining({ accountUserId: 'U-PM-01', employeeId: alice.employeeId, active: true }));
+    expect((await db.query("SELECT permissions_json,data_json FROM roles WHERE id='product_manager'")).rows).toEqual(rolesBefore);
+    const login = await request(app).post('/api/auth/login').send({ loginAccount: 'caiyan', password: 'Demo123!' }).expect(200);
+    const changed = await request(app).post('/api/auth/password').set('Authorization', `Bearer ${login.body.data.token}`)
+      .send({ currentPassword: 'Demo123!', newPassword: 'LocalAssessment123!' }).expect(200);
+    const viewerAuth = `Bearer ${changed.body.data.token}`;
+    await request(app).get('/api/assessment/documents').set('Authorization', viewerAuth).expect(403);
+    await request(app).get(`/api/assessment/documents/${alice.id}`).set('Authorization', viewerAuth).expect(403);
+    await request(app).put('/api/assessment/bindings').set('Authorization', viewerAuth)
+      .send({ accountUserId: 'U-PM-01', employeeId: bob.employeeId, active: true, expectedBinding: { employeeId: alice.employeeId, active: true } }).expect(403);
+    await db.query("UPDATE roles SET permissions_json=$1,data_json=jsonb_set(data_json,'{visiblePages}',$2::jsonb) WHERE id='product_manager'", [JSON.stringify(['assessment.view']), JSON.stringify(['assessment.documents'])]);
+    const visible = await request(app).get('/api/assessment/documents').set('Authorization', viewerAuth).expect(200);
+    expect(visible.body.data.map((row: {id: string}) => row.id)).toEqual([alice.id]);
+    await request(app).get(`/api/assessment/documents/${bob.id}`).set('Authorization', viewerAuth).expect(404);
   });
   it('limits a regular account to its assigned person even when another person is current', async () => {
     const { app, db, auth } = await setup();

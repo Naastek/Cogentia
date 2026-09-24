@@ -10,7 +10,7 @@ const document: AssessmentDocument = {
   month: '2026-10',
   employee: { name: '示例员工 <img>', employeeNo: 'DEMO001', department: '市场部', position: '市场运营', hireDate: null },
   items: [
-    { recordId: 'business-1', dimension: '业务考核', name: '短视频发布', rule: '完成 < 100 & 100% >', maxScore: 120, weight: 0.2, target: 100, actual: 40, dataScore: 48, evaluationScore: 72, totalScore: 48, weightedScore: 9.6, note: '以来源规则为准' },
+    { recordId: 'business-1', dimension: '业务考核', name: '短视频发布', rule: '完成 < 100 & 100% >', maxScore: 120, weight: 0.2, target: 100, actual: 40, dataScore: 48, evaluationScore: 72, totalScore: 48, weightedScore: 9.6, note: '以来源规则为准', output: '被考核人交付 <script>成果</script>' },
     { recordId: 'business-2', dimension: '业务考核', name: '试行指标', rule: '暂不计入', maxScore: 120, weight: 0, target: null, actual: null, dataScore: null, evaluationScore: null, totalScore: null, weightedScore: null, note: null },
     { recordId: 'ability-1', dimension: '能力与态度', name: '学习能力', rule: '主管评分', maxScore: 120, weight: 0.1, target: null, actual: null, dataScore: null, evaluationScore: 0, totalScore: 0, weightedScore: 0, note: null }
   ],
@@ -49,26 +49,32 @@ describe('renderAssessmentDocument', () => {
     expect((html.match(/class="signature"><span>员工确认/g) ?? [])).toHaveLength(3);
     expect((html.match(/class="signature"><span>公司签字/g) ?? [])).toHaveLength(3);
     expect(html).toContain('2026年10月');
-    expect(html).toContain('>48</td><td class="number">/</td><td class="number total">48</td><td class="number weighted">9.6</td>');
-    expect(html).toContain('<td class="number">/</td><td class="number total">48</td>');
+    expect(html).toContain('<td class="output">被考核人交付 &lt;script&gt;成果&lt;/script&gt;</td><td class="number total">48</td><td class="number weighted">9.6</td>');
     expect(html).toContain('<td class="number">0</td><td class="number total">0</td>');
     expect(html).toContain('<td class="number">20%</td>');
     expect(html).toContain('<td class="number">0%</td>');
-    expect(html).toContain('<strong>20%</strong>');
+    expect(html).toContain('<tr class="total-row business-total"><td colspan="4">Total</td><td class="number">20%</td><td colspan="4">业务考核总得分</td><td class="number weighted">48</td></tr>');
     expect(html).toContain('<strong>10%</strong>');
-    expect(html).toContain('<td>业务考核</td><td>48</td><td>20%</td>');
-    expect(html).toContain('<td>能力与态度</td><td>0</td><td>10%</td>');
+    expect(html).toContain('<td>业务考核总得分</td><td>48</td><td>20%</td>');
+    expect(html).toContain('<td>能力与态度评估得分</td><td>0</td><td>10%</td>');
     expect(html).toContain('>合格</strong>');
     expect(html).not.toContain('待补评分');
+    const business = html.match(/<article class="print-page business-page">([\s\S]*?)<\/article>/)![1];
+    expect(business).toContain('<th>结果产出</th><th>单项总分</th>');
+    expect(business).not.toContain('<th>评价分</th>');
+    expect(business).not.toContain('数据类');
+    expect(business).not.toContain('<th>总分</th>');
+    expect(business.match(/被考核人交付/g)).toHaveLength(1);
   });
 
-  it('escapes all supplied strings and leaves an unfinished final outcome blank', () => {
+  it('escapes all supplied strings and displays an empty total as an earned zero', () => {
     const html = renderAssessmentDocument({ ...document, finalScore: null, readyToArchive: false });
     expect(html).toContain('示例员工 &lt;img&gt;');
     expect(html).toContain('完成 &lt; 100 &amp; 100% &gt;');
     expect(html).not.toContain('<img>');
     expect(html).not.toContain('>合格</strong>');
-    expect(html).not.toContain('>不合格</strong>');
+    expect(html).toContain('>不合格</strong>');
+    expect(html).toContain('<span>最终加权总分</span><strong>0</strong>');
   });
 
   it('uses page-safe print rules without fixed-height clipping', () => {
@@ -76,8 +82,10 @@ describe('renderAssessmentDocument', () => {
     expect(html).toContain('break-inside: avoid; page-break-inside: avoid;');
     expect(html).toContain('.signatures { display: grid;');
     const pageRule = html.match(/\.print-page \{([^}]+)\}/)?.[1] ?? '';
-    expect(pageRule).toContain('height: 190mm');
-    expect(pageRule).toContain('width: 273mm');
+    expect(pageRule).toContain('height: 210mm');
+    expect(pageRule).toContain('width: 297mm');
+    expect(pageRule).toContain('padding: 10mm 12mm');
+    expect(html).toContain('.print-page { width: 273mm; height: 190mm; padding: 0;');
     expect(html).toContain('<template id="assessment-source">');
     expect(html).toContain('document.fonts.ready.then(paginate)');
     expect(html).not.toMatch(/overflow:\s*hidden/);

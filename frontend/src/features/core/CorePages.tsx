@@ -1,3 +1,4 @@
+import { UserOrganizationChart } from './UserOrganizationChart';
 import { tableTaskView } from '../../business-components/tableTaskViews';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { Icons } from '@ds';
@@ -23,6 +24,7 @@ import { Textarea,
   KpiCard,
   KpiGroup,
   LoadingState,
+  FormField,
   Modal,
   MoneyText,
   NoPermissionState,
@@ -357,6 +359,7 @@ function accountUsersToRows(users: AccountUserDto[]): CoreRow[] {
   return users.map((user) => ({
     id: user.id,
     name: user.name,
+    managerUserId: user.managerUserId ?? null,
     loginAccount: user.loginAccount ?? user.email ?? '',
     passwordSet: Boolean(user.passwordSet),
     passwordResetRequired: Boolean(user.passwordResetRequired),
@@ -3579,6 +3582,8 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
   const canManageUsers = usePermission('user.manage');
   const [message, setMessage] = useState<string | null>(null);
   const [filters, setFilters] = useState<Record<string, unknown>>({});
+  const [userView, setUserView] = useState('list');
+  const [confirmManagerChange, setConfirmManagerChange] = useState(false);
   const [userSort, setUserSort] = useState<SortState>({ field: 'name', direction: 'asc' });
   const [usersState, setUsersState] = useState<CoreRow[]>([]);
   const [rolesState, setRolesState] = useState<CoreRow[]>([]);
@@ -3595,8 +3600,8 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
   const [initialPasswordDraft, setInitialPasswordDraft] = useState('');
   const [userActionMenu, setUserActionMenu] = useState<UserActionMenuState | null>(null);
   const userActionMenuTriggerRef = useRef<HTMLElement | null>(null);
-  const [newUserForm, setNewUserForm] = useState({ name: '新成员', loginAccount: '', initialPassword: generateNumericInitialPassword(), roleId: String(roleRows[0]?.id ?? '') });
-  const [userForm, setUserForm] = useState({ name: '', loginAccount: '', roleId: String(roleRows[0]?.id ?? ''), status: '启用' });
+  const [newUserForm, setNewUserForm] = useState({ name: '新成员', loginAccount: '', initialPassword: generateNumericInitialPassword(), managerUserId: '', roleId: String(roleRows[0]?.id ?? '') });
+  const [userForm, setUserForm] = useState({ name: '', loginAccount: '', managerUserId: '', expectedManagerUserId: null as string | null, roleId: String(roleRows[0]?.id ?? ''), status: '启用' });
   const runtimeUser = getRuntimeUser();
   const assignableRoleRows = rolesState.filter(
     (role) => String(role.status ?? '启用') === '启用' && roleWithinRuntimeUserCeiling(role, runtimeUser)
@@ -3616,6 +3621,22 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
   );
   const selectedUser = usersState.find((row) => String(row.id) === selectedUserId) ?? usersState[0];
   const selectedUserRole = rolesState.find((role) => String(role.id) === String(selectedUser?.roleId ?? ''));
+  const canManageHierarchy = canManageUsers && (runtimeUser?.roleId === 'system_admin' || runtimeUser?.permissions.includes('assessment.viewAll'));
+  const managerName = (id: unknown) => usersState.find(user => user.id === id)?.name as string | undefined;
+  const descendantIds = (userId: string) => {
+    const ids = new Set<string>([userId]);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const user of usersState) if (ids.has(String(user.managerUserId)) && !ids.has(String(user.id))) { ids.add(String(user.id)); changed = true; }
+    }
+    return ids;
+  };
+  const managerOptions = (userId?: string) => {
+    const excluded = userId ? descendantIds(userId) : new Set<string>();
+    return [{ value: '', label: '未设置上级' }, ...usersState.filter(user => !excluded.has(String(user.id))).map(user => ({ value: String(user.id), label: `${String(user.name)} · ${String(user.id)}${user.status === '启用' ? '' : ' · 已停用'}` }))];
+  };
+
   const roleSummary = (role: CoreRow | undefined, defaultOpen = true) => role ? <RoleAccessSummary defaultOpen={defaultOpen} roleId={String(role.id)} status={String(role.status)} permissions={permissionsForRole(role)}
     effectivePermissions={Array.isArray(role.effectivePermissions) ? role.effectivePermissions as string[] : undefined}
     visiblePages={Array.isArray(role.visiblePages) ? role.visiblePages as string[] : null} catalog={userPermissionCatalog}
@@ -3791,7 +3812,8 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
       initialPassword,
       role: String(selectedRoleForUser.role),
       roleId: String(selectedRoleForUser.id),
-      status: '启用'
+      status: '启用',
+      ...(canManageHierarchy ? { managerUserId: newUserForm.managerUserId || null } : {})
     };
     const pendingCopy = initialPassword ? prearmClipboardWrite() : null;
     setUserSaving(true);
@@ -3804,7 +3826,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
       setUsersState((rows) => [nextUser, ...rows]);
       setSelectedUserId(String(nextUser.id));
       rememberInitialPassword(nextUser, initialPassword);
-      setNewUserForm((form) => ({ ...form, name: '新成员', loginAccount: '', initialPassword: generateNumericInitialPassword() }));
+      setNewUserForm((form) => ({ ...form, name: '新成员', loginAccount: '', managerUserId: '', initialPassword: generateNumericInitialPassword() }));
       setCreateUserDrawerOpen(false);
       if (initialPassword) {
         await copyInitialPasswordCredential(
@@ -3843,7 +3865,9 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
       name: String(row.name ?? ''),
       loginAccount: String(row.loginAccount ?? ''),
       roleId: String(currentRole?.id ?? ''),
-      status: String(row.status ?? '启用')
+      status: String(row.status ?? '启用'),
+      managerUserId: String(row.managerUserId ?? ''),
+      expectedManagerUserId: typeof row.managerUserId === 'string' ? row.managerUserId : null
     });
     setUserDrawerMode('edit');
   }
@@ -3864,7 +3888,8 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
       loginAccount: userForm.loginAccount,
       role: String(selectedRoleForUser.role),
       roleId: String(selectedRoleForUser.id),
-      status: userForm.status
+      status: userForm.status,
+      ...(canManageHierarchy && (userForm.managerUserId || null) !== userForm.expectedManagerUserId ? { managerUserId: userForm.managerUserId || null, expectedManagerUserId: userForm.expectedManagerUserId } : {})
     };
     setUserSaving(true);
     try {
@@ -4048,13 +4073,17 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
         title="用户管理"
         description="人员离职或暂停使用时，请优先停用账号。"
       >
+        <SegmentedControl ariaLabel="用户管理视图" value={userView} onValueChange={setUserView} options={[{ value: 'list', label: '用户列表' }, { value: 'organization', label: '组织架构' }]} />
         {usersError ? (
           <ErrorState description="用户列表暂时无法加载，请稍后重试。" errorCode={usersError.code} onRetry={() => void reloadAccountUsersAndRoles()} />
+        ) : userView === 'organization' ? usersLoading ? <LoadingState label="正在加载组织架构" /> : (
+          <UserOrganizationChart users={usersState.map(user => ({ id: String(user.id), name: String(user.name), loginAccount: String(user.loginAccount ?? ''), role: displayRoleLabel(user.role), status: String(user.status), managerUserId: typeof user.managerUserId === 'string' ? user.managerUserId : null }))} onSelectUser={id => { const user = usersState.find(row => row.id === id); if (user) openViewUser(user); }} />
         ) : (
           <DataTable<CoreRow>
             columns={[
               { key: 'name', title: '姓名', sortable: true },
               { key: 'loginAccount', title: '登录账号', sortable: true, width: 220 },
+              { key: 'managerUserId', title: '直属上级', render: row => managerName(row.managerUserId) ?? '未设置上级' },
               { key: 'role', title: '角色', sortable: true, render: (row) => displayRoleLabel(row.role) },
               {
                 key: 'passwordSet',
@@ -4190,6 +4219,9 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
               value={newUserForm.roleId}
             />
           </label>
+          <FormField label="直属上级" hint={canManageHierarchy ? '汇报关系用于组织架构和考核查看范围。' : '调整关系需要用户管理及考核全员查看权限。'}>
+            <Select ariaLabel="直属上级" options={managerOptions()} value={newUserForm.managerUserId} disabled={!canManageHierarchy || userSaving} onValueChange={managerUserId => setNewUserForm(form => ({ ...form, managerUserId }))} />
+          </FormField>
           <div className="core-page__write-field--wide">{roleSummary(rolesState.find((role) => String(role.id) === newUserForm.roleId))}</div>
         </div>
       </DetailDrawer>
@@ -4211,6 +4243,11 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">姓名</span>
             <strong>{String(selectedUser?.name ?? '')}</strong>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">直属上级</span>
+            <strong>{managerName(selectedUser?.managerUserId) ?? '未设置上级'}</strong>
+            <span>直属下属 {usersState.filter(user => user.managerUserId === selectedUser?.id).length} 人 · 全部下属 {selectedUser ? descendantIds(String(selectedUser.id)).size - 1 : 0} 人</span>
           </div>
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">用户编码</span>
@@ -4245,7 +4282,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
       <DetailDrawer
         footerActions={[
           { key: 'cancel', label: '取消', onClick: () => setUserDrawerMode(null) },
-          { key: 'save', label: '保存用户', disabled: userSaving, loading: userSaving, onClick: () => void saveUser(), variant: 'primary' }
+          { key: 'save', label: '保存用户', disabled: userSaving, loading: userSaving, onClick: () => { if ((userForm.managerUserId || null) !== userForm.expectedManagerUserId) setConfirmManagerChange(true); else void saveUser(); }, variant: 'primary' }
         ]}
         onClose={() => { if (!userSaving) setUserDrawerMode(null); }}
         open={canManageUsers && userDrawerMode === 'edit'}
@@ -4280,6 +4317,9 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
               value={userForm.roleId}
             />
           </label>
+          <FormField label="直属上级" hint={canManageHierarchy ? '变更后，主管对当前下属全部月份（含历史月份）的查看范围同步更新。' : '调整关系需要用户管理及考核全员查看权限。'}>
+            <Select ariaLabel="直属上级" options={managerOptions(selectedUserId)} value={userForm.managerUserId} disabled={!canManageHierarchy || userSaving} onValueChange={managerUserId => setUserForm(form => ({ ...form, managerUserId }))} />
+          </FormField>
           <div className="core-page__write-field--wide">{roleSummary(rolesState.find((role) => String(role.id) === userForm.roleId))}</div>
           <label className="core-page__write-field">
             <span>状态</span>
@@ -4296,6 +4336,9 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
           </label>
         </div>
       </DetailDrawer>
+      <ConfirmDialog open={confirmManagerChange} onCancel={() => setConfirmManagerChange(false)} title="确认调整汇报关系"
+        description={`${userForm.name} 的直属上级将由「${managerName(userForm.expectedManagerUserId) ?? '未设置上级'}」改为「${managerName(userForm.managerUserId) ?? '未设置上级'}」。该用户及其 ${Math.max(0, descendantIds(selectedUserId).size - 1)} 位下属的主管查看范围会同步更新，覆盖历史及后续考核月份；原上级如无其他授权将失去相应访问权限。`}
+        confirmText="确认调整" onConfirm={() => { setConfirmManagerChange(false); void saveUser(); }} />
       <DetailDrawer
         footerActions={[
           { key: 'cancel', label: '取消', onClick: closeInitialPasswordReset },

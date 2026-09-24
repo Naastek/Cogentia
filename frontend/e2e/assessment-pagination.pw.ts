@@ -14,6 +14,7 @@ function fixture(count: number, long: boolean): AssessmentDocument {
       rule: long && i === 0 ? '超长规则开始' + '逐项核验真实完成情况，保留所有目标说明。'.repeat(130) + '规则结束' : '按来源记录的目标与规则进行评价。',
       maxScore: 120, weight: 1 / (count + 5), target: i < count ? 100 : null, actual: i < count ? 100 : null,
       dataScore: i < count ? 100 : null, evaluationScore: i < count ? null : 100, totalScore: 100, weightedScore: 100 / (count + 5),
+      output: i === 0 ? (long ? '产出开始' + '已交付成果，逐项核验。'.repeat(300) + '产出结束' : '已交付月度成果') : null,
       note: long && i === 0 ? '长注释开始' + '这是保留完整信息的本地验收注释。'.repeat(330) + '注释结束' : null
     })),
     finalScore: 100, businessScore: 50, abilityScore: 50, weightTotal: 1, readyToArchive: true, issues: []
@@ -47,13 +48,21 @@ for (const scenario of [{ name: 'normal', count: 5, long: false }, { name: 'many
       const bounds = await item.evaluate(p => {
         const body = p.querySelector('.page-body')!;
         const footer = p.querySelector('.signatures')!;
-        return { overflow: body.scrollHeight - body.clientHeight, bottom: footer.getBoundingClientRect().bottom - p.getBoundingClientRect().bottom, horizontal: p.scrollWidth - p.clientWidth };
+        const style = getComputedStyle(p);
+        return { overflow: body.scrollHeight - body.clientHeight, bottom: footer.getBoundingClientRect().bottom - p.getBoundingClientRect().bottom, horizontal: p.scrollWidth - p.clientWidth, insetX: parseFloat(style.paddingLeft), insetY: parseFloat(style.paddingTop) };
       });
+      // Screen paper includes the same margins supplied by @page when printing.
+      expect(bounds.insetX).toBeCloseTo(12 * 96 / 25.4, 1);
+      expect(bounds.insetY).toBeCloseTo(10 * 96 / 25.4, 1);
       expect(bounds.overflow).toBeLessThanOrEqual(0);
       expect(bounds.bottom).toBeLessThanOrEqual(1);
       expect(bounds.horizontal).toBeLessThanOrEqual(1);
       if (await item.getAttribute('data-section') !== '考核结果') await expect(item.locator('thead')).toHaveCount(1);
     }
+    await expect(frame.locator('#assessment-pages .business-total')).toHaveCount(1);
+    await expect(frame.locator('#assessment-pages .business-total .weighted')).toHaveText('50');
+    await expect(frame.locator('#assessment-pages .result-table')).toContainText('业务考核总得分');
+    await expect(frame.locator('#assessment-pages .result-table')).toContainText('能力与态度评估得分');
     for (const source of doc.items) {
       const parts = await frame.locator(`#assessment-pages tr[data-record-id="${source.recordId}"]`).evaluateAll(rows => rows.map(row => Array.from(row.querySelectorAll('td'), c => c.textContent)));
       expect(parts.map(cells => cells[2]).join('')).toBe(source.rule);
@@ -64,9 +73,9 @@ for (const scenario of [{ name: 'normal', count: 5, long: false }, { name: 'many
       expect(sourceCells.map((_,index) => parts.map(cells => cells[index]).join(''))).toEqual(sourceCells);
     }
     if (scenario.long) {
-      expect((await frame.locator('#assessment-pages .note-text').allTextContents()).join('')).toBe(doc.items[0].note);
+      expect((await frame.locator('#assessment-pages .note-text').allTextContents()).join('')).toBe(`评分注释：${doc.items[0].note}`);
       const business = frame.locator('#assessment-pages .business-page');
-      await expect(business.last().locator('.score-summary')).toHaveCount(1);
+      await expect(business.locator('.business-total')).toHaveCount(1);
       expect(await frame.locator('#assessment-pages tr[data-continuation]').count()).toBeGreaterThan(0);
     }
     // The real exported blob inherits the app's CSP too. Exercise that boundary.
