@@ -6,7 +6,7 @@ import { createApp } from '../src/app.js';
 import request from './helpers/request.js';
 import { testDatabaseUrl } from './helpers/postgresTestDatabase.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
-import { exportAssessmentDocument, getAssessmentBindings, getAssessmentDocument, listAssessmentDocuments, saveAssessmentBinding, syncAssessments } from '../src/workflows/assessment/service.js';
+import { confirmAssessmentOwnership, exportAssessmentDocument, getAssessmentBindings, getAssessmentDocument, listAssessmentDocuments, saveAssessmentBinding, syncAssessments } from '../src/workflows/assessment/service.js';
 import type { PostgresTransaction } from '../src/db/connection.js';
 import type { AssessmentDocument } from '../src/workflows/assessment/sourceMapping.js';
 
@@ -163,6 +163,75 @@ describe('assessment center and Feishu integration', () => {
     const viewer = { id: 'U-SALES-01', permissions: ['assessment.view'] };
     expect((await listAssessmentDocuments(db, viewer)).map(row => row.id)).toEqual([alice.id]);
     await expect(getAssessmentDocument(db, bob.id, viewer)).rejects.toMatchObject({ status: 404 });
+  });
+  it('confirms a current source person locally without changing the source document or prior exports', async () => {
+    const { app, db, auth } = await setup();
+    await request(app).put('/api/integration/feishu').set('Authorization', auth).send(source).expect(200);
+    const missingOwnership = { ...document, issues: ['月度汇总缺少人员关联或员工编号，不能正式归档'], readyToArchive: false };
+    await syncAssessments(db, key, 'test', async () => ({ baseToken: 'BaseToken123', documents: [missingOwnership] }));
+    const manager = { id: 'admin', permissions: ['assessment.view', 'assessment.viewAll', 'assessment.manage', 'assessment.export'] };
+    const [row] = await listAssessmentDocuments(db, manager);
+    const before = await getAssessmentDocument(db, row.id, manager);
+    expect(before).toMatchObject({ status: 'draft', canExport: false, ownershipConfirmed: false,
+      ownershipConfirmation: { employeeId: row.employeeId, employeeName: '本地验收甲', month: '2026-09', expectedRevision: 1 } });
+    const confirmation = before.ownershipConfirmation!;
+    const input = { employeeId: confirmation.employeeId, expectedFingerprint: confirmation.expectedFingerprint, expectedRevision: confirmation.expectedRevision };
+    expect(JSON.parse((await db.query('SELECT data_json FROM assessment_documents WHERE id=$1', [row.id])).rows[0].data_json)).toMatchObject({ issues: missingOwnership.issues });
+    await request(app).post(`/api/assessment/documents/${row.id}/confirm-ownership`).send(input).expect(401);
+    await request(app).post(`/api/assessment/documents/${'0'.repeat(64)}/confirm-ownership`).set('Authorization', auth).send(input).expect(404);
+    await request(app).post(`/api/assessment/documents/${row.id}/confirm-ownership`).set('Authorization', auth)
+      .send({ ...input, expectedFingerprint: '0'.repeat(64) }).expect(409);
+    await request(app).post(`/api/assessment/documents/${row.id}/confirm-ownership`).set('Authorization', auth)
+      .send({ ...input, employeeId: '0'.repeat(64) }).expect(409);
+    await request(app).post(`/api/assessment/documents/${row.id}/confirm-ownership`).set('Authorization', auth)
+      .send({ ...input, expectedRevision: 0 }).expect(409);
+    const response = await request(app).post(`/api/assessment/documents/${row.id}/confirm-ownership`).set('Authorization', auth).send(input).expect(200);
+    expect(response.body.data).toMatchObject({ status: 'ready', canExport: true, ownershipConfirmed: true, ownershipConfirmation: null, readinessMessage: '' });
+    await request(app).post(`/api/assessment/documents/${row.id}/confirm-ownership`).set('Authorization', auth).send(input).expect(409);
+    expect(JSON.parse((await db.query('SELECT data_json FROM assessment_documents WHERE id=$1', [row.id])).rows[0].data_json)).toMatchObject({ issues: missingOwnership.issues });
+    expect((await db.query('SELECT employee_id,fingerprint,config_revision,actor_id FROM assessment_ownership_confirmations')).rows).toMatchObject([{ employee_id: row.employeeId, fingerprint: confirmation.expectedFingerprint, config_revision: 1, actor_id: 'U-ADMIN-01' }]);
+    const exported = await exportAssessmentDocument(db, row.id, manager);
+    await syncAssessments(db, key, 'test', async () => ({ baseToken: 'BaseToken123', documents: [missingOwnership] }));
+    expect((await getAssessmentDocument(db, row.id, manager)).status).toBe('ready');
+    expect((await exportAssessmentDocument(db, row.id, manager)).version).toBe(exported.version);
+    const changed = { ...missingOwnership, employee: { ...missingOwnership.employee, position: '更新岗位' } };
+    await syncAssessments(db, key, 'test', async () => ({ baseToken: 'BaseToken123', documents: [changed] }));
+    expect((await getAssessmentDocument(db, row.id, manager))).toMatchObject({ status: 'draft', ownershipConfirmed: false });
+    await expect(exportAssessmentDocument(db, row.id, manager)).rejects.toMatchObject({ code: 'ASSESSMENT_INCOMPLETE' });
+    expect((await db.query('SELECT html FROM assessment_exports')).rows[0].html).toBe(exported.html);
+    expect((await db.query('SELECT id FROM assessment_ownership_confirmations')).rows).toHaveLength(1);
+    const refreshed = (await getAssessmentDocument(db, row.id, manager)).ownershipConfirmation!;
+    await request(app).post(`/api/assessment/documents/${row.id}/confirm-ownership`).set('Authorization', auth).send(input).expect(409);
+    await confirmAssessmentOwnership(db, row.id, { employeeId: refreshed.employeeId, expectedFingerprint: refreshed.expectedFingerprint, expectedRevision: refreshed.expectedRevision }, manager);
+    await request(app).put('/api/integration/feishu').set('Authorization', auth).send({ ...source, expectedRevision: 1 }).expect(200);
+    expect((await getAssessmentDocument(db, row.id, manager))).toMatchObject({ status: 'draft', canExport: false, ownershipConfirmed: false, ownershipConfirmation: null });
+    await syncAssessments(db, key, 'test', async () => ({ baseToken: 'BaseToken123', documents: [changed] }));
+    expect((await getAssessmentDocument(db, row.id, manager)).ownershipConfirmation).toMatchObject({ expectedRevision: 2 });
+    expect((await db.query('SELECT id FROM assessment_ownership_confirmations')).rows).toHaveLength(2);
+  });
+
+  it('keeps other archive issues and isolates ownership confirmation from ordinary viewers', async () => {
+    const { app, db, auth } = await setup();
+    await request(app).put('/api/integration/feishu').set('Authorization', auth).send(source).expect(200);
+    const issues = ['月度汇总缺少人员关联或员工编号，不能正式归档', '权重合计不是 100%'];
+    await syncAssessments(db, key, 'test', async () => ({ baseToken: 'BaseToken123', documents: [{ ...document, issues, readyToArchive: false }] }));
+    const manager = { id: 'admin', permissions: ['assessment.view', 'assessment.viewAll', 'assessment.manage', 'assessment.export'] };
+    const [row] = await listAssessmentDocuments(db, manager);
+    await saveAssessmentBinding(db, { accountUserId: 'U-SALES-01', employeeId: row.employeeId, active: true, expectedBinding: null }, 'admin');
+    const ordinary = { id: 'U-SALES-01', permissions: ['assessment.view'] };
+    expect((await getAssessmentDocument(db, row.id, ordinary)).ownershipConfirmation).toBeNull();
+    await expect(confirmAssessmentOwnership(db, row.id, {}, ordinary)).rejects.toMatchObject({ status: 403 });
+    const login = await request(app).post('/api/auth/login').send({ loginAccount: 'chenbinghong', password: 'Demo123!' }).expect(200);
+    const changed = await request(app).post('/api/auth/password').set('Authorization', `Bearer ${login.body.data.token}`)
+      .send({ currentPassword: 'Demo123!', newPassword: 'LocalAssessment123!' }).expect(200);
+    const confirmation = (await getAssessmentDocument(db, row.id, manager)).ownershipConfirmation!;
+    const input = { employeeId: confirmation.employeeId, expectedFingerprint: confirmation.expectedFingerprint, expectedRevision: confirmation.expectedRevision };
+    await request(app).post(`/api/assessment/documents/${row.id}/confirm-ownership`).set('Authorization', `Bearer ${changed.body.data.token}`)
+      .send(input).expect(403);
+    await confirmAssessmentOwnership(db, row.id, input, manager);
+    expect((await getAssessmentDocument(db, row.id, ordinary))).toMatchObject({ status: 'draft', ownershipConfirmed: true, ownershipConfirmation: null, readinessMessage: '权重合计不是 100%' });
+    expect((await listAssessmentDocuments(db, manager))[0]).toMatchObject({ status: 'draft', canExport: false });
+    await expect(exportAssessmentDocument(db, row.id, manager)).rejects.toMatchObject({ code: 'ASSESSMENT_INCOMPLETE' });
   });
   it('can disable only the existing assignment after its source person is no longer current', async () => {
     const { app, db, auth } = await setup();

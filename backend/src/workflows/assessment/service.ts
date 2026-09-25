@@ -114,11 +114,18 @@ export async function syncAssessments(db: StagingDatabase, key: Uint8Array, acto
   }
 }
 export interface AssessmentViewer { id: string; permissions: string[] }
-type DocumentRow = { source_config?: Config; is_self?: boolean; is_direct?: boolean; is_report?: boolean; report_depth?: number | null; report_path?: string[] | null; id: string; employee_id: string; month: string; data_json: string; fingerprint: string; synced_at: string; archive_version?: number | null; config_revision: number; current_revision: number };
+type DocumentRow = { source_config?: Config; is_self?: boolean; is_direct?: boolean; is_report?: boolean; report_depth?: number | null; report_path?: string[] | null; id: string; employee_id: string; month: string; data_json: string; fingerprint: string; synced_at: string; archive_version?: number | null; config_revision: number; current_revision: number; ownership_confirmed: boolean };
+const missingOwnershipIssue = '月度汇总缺少人员关联或员工编号，不能正式归档';
 function allAccess(user: AssessmentViewer) { return user.permissions.includes('assessment.viewAll'); }
-function metadata(row: DocumentRow, user: AssessmentViewer) {
+function effectiveDocument(row: DocumentRow) {
   const doc = withAssessmentZeroScores(decode<AssessmentDocument>(row.data_json));
-  return { scopes: [row.is_self ? 'self' : null, row.is_direct ? 'direct' : null, row.is_report ? 'reports' : null].filter((scope): scope is string => scope !== null), reportDepth: row.report_depth ?? null, reportPath: row.report_path ?? [], id: row.id, employeeId: row.employee_id, employeeName: doc.employee.name, month: doc.month, department: doc.employee.department, position: doc.employee.position, status: doc.readyToArchive ? 'ready' : 'draft', score: doc.finalScore, qualified: doc.finalScore == null ? null : doc.finalScore >= 90, updatedAt: row.synced_at, archiveVersion: row.archive_version ?? null, canExport: doc.readyToArchive && row.config_revision === row.current_revision && user.permissions.includes('assessment.export') };
+  if (!row.ownership_confirmed || row.config_revision !== row.current_revision || !doc.issues.includes(missingOwnershipIssue)) return doc;
+  const issues = doc.issues.filter(issue => issue !== missingOwnershipIssue);
+  return { ...doc, issues, readyToArchive: issues.length === 0 };
+}
+function metadata(row: DocumentRow, user: AssessmentViewer) {
+  const doc = effectiveDocument(row);
+  return { scopes: [row.is_self ? 'self' : null, row.is_direct ? 'direct' : null, row.is_report ? 'reports' : null].filter((scope): scope is string => scope !== null), reportDepth: row.report_depth ?? null, reportPath: row.report_path ?? [], id: row.id, employeeId: row.employee_id, employeeName: doc.employee.name, month: doc.month, department: doc.employee.department, position: doc.employee.position, status: doc.readyToArchive ? 'ready' : 'draft', score: doc.finalScore, qualified: doc.finalScore == null ? null : doc.finalScore >= 90, updatedAt: row.synced_at, archiveVersion: row.archive_version ?? null, canExport: doc.readyToArchive && row.config_revision === row.current_revision && user.permissions.includes('assessment.export'), ownershipConfirmed: row.ownership_confirmed && row.config_revision === row.current_revision && decode<AssessmentDocument>(row.data_json).issues.includes(missingOwnershipIssue) };
 }
 // One SQL snapshot resolves the current reporting tree and bindings for every read/export.
 // Disabled accounts retain their place in the tree; active bindings identify the documents.
@@ -133,15 +140,20 @@ const documentVisibilityJoin = `LEFT JOIN LATERAL (
   SELECT v.depth, v.names, bool_or(v.depth = 0) OVER () AS is_self, bool_or(v.depth = 1) OVER () AS is_direct, bool_or(v.depth > 0) OVER () AS is_report FROM assessment_bindings b JOIN visible_users v ON v.id=b.user_id
   WHERE b.employee_id=d.employee_id AND b.active ORDER BY v.depth, v.id LIMIT 1
 ) access ON true`;
+const ownershipConfirmationProjection = `EXISTS (
+  SELECT 1 FROM assessment_ownership_confirmations c
+  WHERE c.document_id=d.id AND c.employee_id=d.employee_id
+    AND c.fingerprint=d.fingerprint AND c.config_revision=d.config_revision
+) AS ownership_confirmed`;
 function visibilityParameters(user: AssessmentViewer) {
   return [user.id, allAccess(user) || user.permissions.includes('assessment.viewDirectReports'), allAccess(user) || user.permissions.includes('assessment.viewAllReports'), allAccess(user)];
 }
 export async function listAssessmentDocuments(db: StagingDatabase, user: AssessmentViewer) {
-  const rows = await queryRows<DocumentRow>(db, `${visibleUsersCte} SELECT d.*, access.is_self, access.is_direct, access.is_report, access.depth AS report_depth, access.names AS report_path, i.revision AS current_revision, (SELECT MAX(version) FROM assessment_exports e WHERE e.document_id=d.id) AS archive_version FROM assessment_documents d JOIN assessment_integrations i ON i.id='feishu' ${documentVisibilityJoin} WHERE d.is_current AND ($4::boolean OR access.depth IS NOT NULL) ORDER BY d.month DESC,d.employee_id`, visibilityParameters(user));
+  const rows = await queryRows<DocumentRow>(db, `${visibleUsersCte} SELECT d.*, access.is_self, access.is_direct, access.is_report, access.depth AS report_depth, access.names AS report_path, i.revision AS current_revision, ${ownershipConfirmationProjection}, (SELECT MAX(version) FROM assessment_exports e WHERE e.document_id=d.id) AS archive_version FROM assessment_documents d JOIN assessment_integrations i ON i.id='feishu' ${documentVisibilityJoin} WHERE d.is_current AND ($4::boolean OR access.depth IS NOT NULL) ORDER BY d.month DESC,d.employee_id`, visibilityParameters(user));
   return rows.map(row => metadata(row, user));
 }
 async function getVisibleDocument(db: PostgresExecutor, documentId: string, user: AssessmentViewer) {
-  const row = await queryOne<DocumentRow>(db, `${visibleUsersCte} SELECT d.*, access.is_self, access.is_direct, access.is_report, access.depth AS report_depth, access.names AS report_path, i.revision AS current_revision, i.config_json AS source_config, (SELECT MAX(version) FROM assessment_exports e WHERE e.document_id=d.id) AS archive_version FROM assessment_documents d JOIN assessment_integrations i ON i.id='feishu' ${documentVisibilityJoin} WHERE d.id=$5 AND d.is_current AND ($4::boolean OR access.depth IS NOT NULL)`, [...visibilityParameters(user), documentId]);
+  const row = await queryOne<DocumentRow>(db, `${visibleUsersCte} SELECT d.*, access.is_self, access.is_direct, access.is_report, access.depth AS report_depth, access.names AS report_path, i.revision AS current_revision, i.config_json AS source_config, ${ownershipConfirmationProjection}, (SELECT MAX(version) FROM assessment_exports e WHERE e.document_id=d.id) AS archive_version FROM assessment_documents d JOIN assessment_integrations i ON i.id='feishu' ${documentVisibilityJoin} WHERE d.id=$5 AND d.is_current AND ($4::boolean OR access.depth IS NOT NULL)`, [...visibilityParameters(user), documentId]);
   if (!row) throw new AssessmentError(404, 'DOCUMENT_NOT_FOUND', '未找到可访问的考核文档。');
   return row;
 }
@@ -159,8 +171,35 @@ function summarySourceUrl(row: DocumentRow, user: AssessmentViewer) {
 }
 
 export async function getAssessmentDocument(db: StagingDatabase, documentId: string, user: AssessmentViewer) {
-  const row = await getVisibleDocument(db, documentId, user); const doc = withAssessmentZeroScores(decode<AssessmentDocument>(row.data_json));
-  return { ...metadata(row, user), sourceUrl: summarySourceUrl(row, user), employeeNo: doc.employee.employeeNo, hireDate: doc.employee.hireDate, readinessMessage: row.config_revision !== row.current_revision ? '来源配置已变化，请先完成一次成功拉取。' : doc.issues.join('；'), previewHtml: renderAssessmentDocument(doc), sourceUpdatedAt: row.synced_at };
+  const row = await getVisibleDocument(db, documentId, user);
+  return detail(row, user);
+}
+function detail(row: DocumentRow, user: AssessmentViewer) {
+  const doc = effectiveDocument(row);
+  const ownershipConfirmation = user.permissions.includes('assessment.manage') && row.config_revision === row.current_revision && !row.ownership_confirmed && doc.issues.includes(missingOwnershipIssue)
+    ? { employeeId: row.employee_id, employeeName: doc.employee.name, month: doc.month, expectedFingerprint: row.fingerprint, expectedRevision: row.config_revision }
+    : null;
+  return { ...metadata(row, user), sourceUrl: summarySourceUrl(row, user), employeeNo: doc.employee.employeeNo, hireDate: doc.employee.hireDate, readinessMessage: row.config_revision !== row.current_revision ? '来源配置已变化，请先完成一次成功拉取。' : doc.issues.join('；'), previewHtml: renderAssessmentDocument(doc), sourceUpdatedAt: row.synced_at, ownershipConfirmation };
+}
+
+export async function confirmAssessmentOwnership(db: StagingDatabase, documentId: string, input: unknown, user: AssessmentViewer) {
+  if (!user.permissions.includes('assessment.manage')) throw new AssessmentError(403, 'FORBIDDEN', '没有考核归属确认权限。');
+  const parsed = z.object({ employeeId: z.string().regex(/^[a-f0-9]{64}$/), expectedFingerprint: z.string().regex(/^[a-f0-9]{64}$/), expectedRevision: z.number().int().nonnegative() }).strict().safeParse(input);
+  if (!parsed.success) throw new AssessmentError(400, 'INVALID_OWNERSHIP_CONFIRMATION', '确认信息不完整，请刷新考核表后重试。');
+  return db.transaction(async tx => {
+    // Match synchronization and export lock order: integration, then document.
+    await tx.query("SELECT id FROM assessment_integrations WHERE id='feishu' FOR UPDATE");
+    await tx.query('SELECT id FROM assessment_documents WHERE id=$1 FOR UPDATE', [documentId]);
+    const row = await getVisibleDocument(tx, documentId, user);
+    if (row.config_revision !== row.current_revision || row.config_revision !== parsed.data.expectedRevision || row.fingerprint !== parsed.data.expectedFingerprint || row.employee_id !== parsed.data.employeeId) {
+      throw new AssessmentError(409, 'ASSESSMENT_SOURCE_CHANGED', '考核表来源已变化，请刷新后重新核对人员归属。');
+    }
+    if (row.ownership_confirmed) throw new AssessmentError(409, 'OWNERSHIP_ALREADY_CONFIRMED', '当前考核表归属已确认，请刷新后查看。');
+    if (!effectiveDocument(row).issues.includes(missingOwnershipIssue)) throw new AssessmentError(409, 'OWNERSHIP_NOT_REQUIRED', '当前考核表无需本地归属确认，请刷新后查看。');
+    await tx.query('INSERT INTO assessment_ownership_confirmations (id,document_id,employee_id,fingerprint,config_revision,actor_id) VALUES ($1,$2,$3,$4,$5,$6)', [randomUUID(), documentId, row.employee_id, row.fingerprint, row.config_revision, user.id]);
+    await tx.query('INSERT INTO assessment_events (id,actor_id,action) VALUES ($1,$2,$3)', [randomUUID(), user.id, 'ownership.confirmed']);
+    return detail({ ...row, ownership_confirmed: true }, user);
+  });
 }
 export async function exportAssessmentDocument(db: StagingDatabase, documentId: string, user: AssessmentViewer) {
   if (!user.permissions.includes('assessment.export')) throw new AssessmentError(403, 'FORBIDDEN', '没有归档导出权限。');
@@ -169,7 +208,7 @@ export async function exportAssessmentDocument(db: StagingDatabase, documentId: 
     // Lock in the same order as synchronization: integration, then document.
     await tx.query("SELECT id FROM assessment_integrations WHERE id='feishu' FOR UPDATE");
     await tx.query('SELECT id FROM assessment_documents WHERE id=$1 FOR UPDATE', [documentId]);
-    const row = await getVisibleDocument(tx, documentId, user); const doc = withAssessmentZeroScores(decode<AssessmentDocument>(row.data_json));
+    const row = await getVisibleDocument(tx, documentId, user); const doc = effectiveDocument(row);
     if (row.config_revision !== row.current_revision) throw new AssessmentError(409, 'SOURCE_CONFIG_CHANGED', '来源配置已变化，请先成功拉取后再导出归档。');
     if (!doc.readyToArchive) throw new AssessmentError(409, 'ASSESSMENT_INCOMPLETE', '评分尚未完成，不能导出签字归档。');
     const html = renderAssessmentDocument(doc);

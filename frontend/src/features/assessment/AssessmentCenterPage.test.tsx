@@ -184,10 +184,9 @@ describe('AssessmentCenterPage', () => {
     const reason = '月度汇总缺少人员关联或员工编号，不能正式归档';
     installFetch([documentRow], { ...documentDetail(), readinessMessage: reason, sourceUrl: 'https://example.feishu.cn/base/Demo?table=tblSummary' });
     render(<AssessmentCenterPage route={route} />);
-    const link = await screen.findByRole('link', { name: '前往飞书月度汇总' });
-    expect(link).toHaveAttribute('href', 'https://example.feishu.cn/base/Demo?table=tblSummary');
-    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-    expect(screen.getByText(/请前往飞书「月度汇总」，为当前月份关联对应人员/)).toBeVisible();
+    expect(await screen.findByText(/本月数据尚未确认人员归属/)).toBeVisible();
+    expect(screen.queryByRole('link', { name: '前往飞书月度汇总' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '确认本月归属' })).not.toBeInTheDocument();
     expect(screen.queryByText('待完善')).not.toBeInTheDocument();
     expect(screen.queryByText('待处理')).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '黄诗敏 · 2026-10' })).not.toBeInTheDocument();

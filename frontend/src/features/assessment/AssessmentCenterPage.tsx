@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActionGroup, AppShell, Button, ButtonLink, ContextNote, Disclosure, EmptyState, ErrorState, FeedbackNotice, FormField, Icons, LoadingState, PageHeader, Select } from '@ds';
+import { ActionGroup, AppShell, Button, ButtonLink, ContextNote, EmptyState, ErrorState, FormField, Icons, LoadingState, PageHeader, Select } from '@ds';
 import type { RouteDefinition } from '../../app/routes';
 import { appNavCenters } from '../../app/routes';
 import { getApiErrorMessage } from '../../api/errorGuidance';
@@ -15,6 +15,7 @@ import { getRuntimePermissions, usePermission } from '@lib/permission';
 import './AssessmentCenterPage.css';
 
 import { AssessmentAccessDrawer } from './AssessmentAccessDrawer';
+import { AssessmentOwnershipNotice } from './AssessmentOwnershipNotice';
 
 function monthValue(value: string) {
   const match = value.match(/^\d{4}-\d{2}/);
@@ -44,13 +45,6 @@ function latestDocument(documents: AssessmentDocumentListItem[]) {
 
 function scoreLabel(score: number | null) {
   return `${score ?? 0} 分`;
-}
-
-function readinessGuidance(message: string) {
-  return message.replace(
-    '月度汇总缺少人员关联或员工编号，不能正式归档',
-    '请前往飞书「月度汇总」，为当前月份关联对应人员，或填写与人员配置一致的员工编号。补充后请联系管理员同步，再打印归档。'
-  );
 }
 
 export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
@@ -188,7 +182,7 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
     <AppShell activeCenter={route.centerId} activePage={route.pageId} navModel={appNavCenters} permissions={getRuntimePermissions()}>
       <div className="assessment-center">
         <PageHeader
-          primaryAction={canManage ? { key: 'bindings', label: '考核表访问分配', icon: <Icons.UsersRound size={16} />, onClick: () => setBindingsOpen(true) } : undefined}
+          primaryAction={canManage ? { key: 'bindings', label: '考核员工匹配', icon: <Icons.UsersRound size={16} />, onClick: () => setBindingsOpen(true) } : undefined}
           title={route.title}
         />
 
@@ -227,11 +221,7 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
                       </div>
                       {detail.reportDepth === 0 && detail.scopes?.includes('reports') && viewScope !== 'self' ? <ContextNote title="多重访问关系">这份考核文档同时通过本人和下属的人员绑定可见。</ContextNote> : null}
                       {detail.reportDepth != null && detail.reportDepth > 0 ? <ContextNote title={detail.reportDepth === 1 ? '直属下属' : `间接下属 · 第 ${detail.reportDepth} 级`}>汇报路径：本人 → {detail.reportPath?.join(' → ')}。按当前关系查看，包含历史月份。</ContextNote> : null}
-                      {detail.readinessMessage ? <FeedbackNotice tone="warning">
-                        {detail.readinessMessage.length > 100 ? <Disclosure key={detail.id} title="查看归档受阻原因">{readinessGuidance(detail.readinessMessage)}</Disclosure> : readinessGuidance(detail.readinessMessage)}
-                        {!detail.readinessMessage.includes('月度汇总缺少人员关联或员工编号') && !detail.readinessMessage.includes('来源配置已变化') ? <p>请在飞书补充上述资料，再联系管理员同步。</p> : null}
-                        {detail.sourceUrl ? <ButtonLink href={detail.sourceUrl} leadingIcon={<Icons.ExternalLink size={16} />} target="_blank" variant="ghost">前往飞书月度汇总</ButtonLink> : null}
-                      </FeedbackNotice> : null}
+                      <AssessmentOwnershipNotice key={detail.id} detail={detail} canManage={canManage} onConfirmed={updated => { setDetail(current => current?.id === updated.id ? updated : current); setDocuments(current => current.map(item => item.id === updated.id ? updated : item)); setPreparedExport(null); }} />
                       <div className="assessment-center__preview-frame ds-scrollarea">
                         <iframe aria-label={previewTitle(detail)} sandbox="allow-scripts" srcDoc={detail.previewHtml} title={previewTitle(detail)} />
                       </div>
@@ -244,7 +234,7 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
         )}
       </div>
 
-      <AssessmentAccessDrawer open={bindingsOpen} onClose={() => setBindingsOpen(false)} />
+      <AssessmentAccessDrawer open={bindingsOpen} onClose={() => { setBindingsOpen(false); void loadDocuments(); }} />
     </AppShell>
   );
 }

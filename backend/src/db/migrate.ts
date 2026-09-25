@@ -19,6 +19,12 @@ const migrations = [
     synced_at TEXT NOT NULL, is_current BOOLEAN NOT NULL DEFAULT true,
     UNIQUE(employee_id,month)
   )`,
+  `CREATE TABLE IF NOT EXISTS assessment_ownership_confirmations (
+    id TEXT PRIMARY KEY, document_id TEXT NOT NULL REFERENCES assessment_documents(id),
+    employee_id TEXT NOT NULL, fingerprint TEXT NOT NULL, config_revision INTEGER NOT NULL,
+    actor_id TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(document_id,fingerprint,config_revision)
+  )`,
   `CREATE TABLE IF NOT EXISTS assessment_bindings (
     user_id TEXT PRIMARY KEY, employee_id TEXT NOT NULL, active BOOLEAN NOT NULL DEFAULT true
   )`,
