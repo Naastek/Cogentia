@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearApiGetCache, configureApiClient } from '../../api/client';
 import { setRuntimePermissions, setRuntimeUser } from '../../lib/permission';
@@ -89,11 +90,11 @@ describe('AssessmentCenterPage', () => {
     render(<AssessmentCenterPage route={route} />);
 
     const recordSelect = await screen.findByRole('combobox', { name: '选择考核月份' });
-    expect(recordSelect).toHaveTextContent('2026-10 · 待完善 · 0 分');
+    expect(recordSelect).toHaveTextContent('2026-10');
     fireEvent.click(recordSelect);
-    fireEvent.click(screen.getByRole('option', { name: '2026-09 · 待完善 · 0 分' }));
+    fireEvent.click(screen.getByRole('option', { name: '2026-09' }));
 
-    expect(await screen.findByRole('heading', { name: '黄诗敏 · 2026-09' })).toBeInTheDocument();
+    expect(await screen.findByTitle('黄诗敏 · 2026-09 月度绩效考核表')).toBeInTheDocument();
     expect(screen.getByText('总分').parentElement).toHaveTextContent('0 分');
   });
 
@@ -107,7 +108,7 @@ describe('AssessmentCenterPage', () => {
     fireEvent.click(employeeSelect);
     fireEvent.click(screen.getByRole('option', { name: '蔡燕 · 人事部 · 人事专员' }));
 
-    expect(await screen.findByRole('heading', { name: '蔡燕 · 2026-09' })).toBeInTheDocument();
+    expect(await screen.findByTitle('蔡燕 · 2026-09 月度绩效考核表')).toBeInTheDocument();
   });
 
   it('lets managers filter direct and indirect reports without dropping a person bound to both self and a report', async () => {
@@ -128,7 +129,7 @@ describe('AssessmentCenterPage', () => {
     fireEvent.click(screen.getByRole('option', { name: '全部下属（含间接下属）' }));
     fireEvent.click(employee);
     fireEvent.click(screen.getByRole('option', { name: /间接成员/ }));
-    expect(await screen.findByRole('heading', { name: '间接成员 · 2026-10' })).toBeInTheDocument();
+    expect(await screen.findByTitle('间接成员 · 2026-10 月度绩效考核表')).toBeInTheDocument();
     expect(screen.getByText('间接下属 · 第 2 级')).toBeInTheDocument();
   });
 
@@ -149,7 +150,7 @@ describe('AssessmentCenterPage', () => {
     const button = await screen.findByRole('button', { name: '打印归档 / 另存 PDF' });
     expect(button).toBeDisabled();
     expect(button).toHaveAccessibleDescription('当前账号无打印归档权限');
-    expect(screen.getByText('评分完成')).toBeInTheDocument();
+    expect(screen.queryByText('评分完成')).not.toBeInTheDocument();
     expect(screen.queryByText('可归档')).not.toBeInTheDocument();
   });
 
@@ -161,7 +162,8 @@ describe('AssessmentCenterPage', () => {
     const button = await screen.findByRole('button', { name: '打印归档 / 另存 PDF' });
     expect(button).toBeDisabled();
     expect(button).toHaveAccessibleDescription(reason);
-    expect(screen.getByText('待处理')).toBeInTheDocument();
+    expect(screen.getByText(reason)).toBeInTheDocument();
+    expect(screen.queryByText('待处理')).not.toBeInTheDocument();
     expect(screen.queryByText('可归档')).not.toBeInTheDocument();
   });
 
@@ -169,12 +171,104 @@ describe('AssessmentCenterPage', () => {
     const reason = '项目尚未评分；'.repeat(30);
     installFetch([documentRow], { ...documentDetail(), readinessMessage: reason });
     render(<AssessmentCenterPage route={route} />);
-    const disclosure = await screen.findByRole('button', { name: '查看待处理事项' });
+    const disclosure = await screen.findByRole('button', { name: '查看归档受阻原因' });
     expect(disclosure).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByText(reason)).not.toBeInTheDocument();
     fireEvent.click(disclosure);
     expect(screen.getByText(reason)).toBeVisible();
     fireEvent.click(disclosure);
     expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('places facts before the preview, removes repeated headings, and guides source correction', async () => {
+    const reason = '月度汇总缺少人员关联或员工编号，不能正式归档';
+    installFetch([documentRow], { ...documentDetail(), readinessMessage: reason, sourceUrl: 'https://example.feishu.cn/base/Demo?table=tblSummary' });
+    render(<AssessmentCenterPage route={route} />);
+    const link = await screen.findByRole('link', { name: '前往飞书月度汇总' });
+    expect(link).toHaveAttribute('href', 'https://example.feishu.cn/base/Demo?table=tblSummary');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(screen.getByText(/请前往飞书「月度汇总」，为当前月份关联对应人员/)).toBeVisible();
+    expect(screen.queryByText('待完善')).not.toBeInTheDocument();
+    expect(screen.queryByText('待处理')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '黄诗敏 · 2026-10' })).not.toBeInTheDocument();
+    const facts = screen.getByLabelText('文档信息');
+    expect(facts.compareDocumentPosition(screen.getByTitle('黄诗敏 · 2026-10 月度绩效考核表')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole('button', { name: '刷新' }).querySelector('.ds-button__icon')).not.toBeNull();
+  });
+
+  it('rereads the selected document after refresh even when its ID is unchanged', async () => {
+    const detail = documentDetail();
+    installFetch([documentRow], detail);
+    render(<AssessmentCenterPage route={route} />);
+    await screen.findByText('未归档');
+    Object.assign(detail, { score: 95, archiveVersion: 2 });
+    fireEvent.click(screen.getByRole('button', { name: '刷新' }));
+    expect(await screen.findByText('V2')).toBeInTheDocument();
+    expect(screen.getByText('总分').parentElement).toHaveTextContent('95 分');
+  });
+
+  it('reports refresh failure instead of silently presenting old data as fresh', async () => {
+    let calls = 0;
+    installFetch(() => ++calls === 1 ? jsonResponse([documentRow]) : new Response(JSON.stringify({ error: { code: 'TEMPORARY', message: '暂时无法读取' } }), { status: 503, headers: { 'content-type': 'application/json' } }));
+    render(<AssessmentCenterPage route={route} />);
+    await screen.findByText('未归档');
+    fireEvent.click(screen.getByRole('button', { name: '刷新' }));
+    expect(await screen.findByText('刷新失败，当前显示上次读取的文档')).toBeVisible();
+    expect(screen.getByTitle('黄诗敏 · 2026-10 月度绩效考核表')).toBeInTheDocument();
+  });
+
+  it('updates the displayed archive version after preparing an export', async () => {
+    setRuntimePermissions(['assessment.view', 'assessment.export']);
+    installFetch([documentRow], { ...documentDetail(), status: 'ready', canExport: true });
+    const readFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn((input, init) => String(input).endsWith('/export') ? Promise.resolve(jsonResponse({ html: '<main>归档</main>', fileName: 'demo.html', version: 3 })) : readFetch(input, init));
+    const originalCreate = URL.createObjectURL;
+    const originalRevoke = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => 'blob:assessment-export');
+    URL.revokeObjectURL = vi.fn();
+    try {
+      render(<AssessmentCenterPage route={route} />);
+      fireEvent.click(await screen.findByRole('button', { name: '打印归档 / 另存 PDF' }));
+      await waitFor(() => expect(screen.getByText('归档版本').parentElement).toHaveTextContent('V3'));
+      expect(screen.getByRole('link', { name: '打开打印页' })).toHaveAttribute('href', 'blob:assessment-export');
+    } finally {
+      URL.createObjectURL = originalCreate;
+      URL.revokeObjectURL = originalRevoke;
+    }
+  });
+
+  it('ignores an earlier list request that resolves after a newer request', async () => {
+    let resolveOld!: (response: Response) => void;
+    let calls = 0;
+    installFetch(() => ++calls === 1 ? new Response() : jsonResponse([documentRow]));
+    const readFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn((input, init) => {
+      if (String(input).endsWith('/assessment/documents') && calls++ === 0) return new Promise<Response>((resolve) => { resolveOld = resolve; });
+      return readFetch(input, init);
+    });
+    render(<StrictMode><AssessmentCenterPage route={route} /></StrictMode>);
+    await screen.findByText('未归档');
+    resolveOld(jsonResponse([]));
+    await waitFor(() => expect(screen.getByTitle('黄诗敏 · 2026-10 月度绩效考核表')).toBeInTheDocument());
+    expect(screen.queryByText('尚无可查看的考核文档')).not.toBeInTheDocument();
+  });
+
+  it('does not attach an old export to the next selected month', async () => {
+    setRuntimePermissions(['assessment.view', 'assessment.export']);
+    const prior = { ...documentRow, id: 'DOC-2', month: '2026-09' };
+    installFetch([documentRow, prior], { ...documentDetail(), status: 'ready', canExport: true });
+    const readFetch = globalThis.fetch;
+    let resolveExport!: (response: Response) => void;
+    globalThis.fetch = vi.fn((input, init) => String(input).endsWith('/export') ? new Promise<Response>((resolve) => { resolveExport = resolve; }) : readFetch(input, init));
+    render(<AssessmentCenterPage route={route} />);
+    fireEvent.click(await screen.findByRole('button', { name: '打印归档 / 另存 PDF' }));
+    fireEvent.click(screen.getByRole('combobox', { name: '选择考核月份' }));
+    fireEvent.click(screen.getByRole('option', { name: '2026-09' }));
+    await screen.findByTitle('黄诗敏 · 2026-09 月度绩效考核表');
+    expect(screen.getByRole('button', { name: '打印归档 / 另存 PDF' })).not.toHaveAttribute('aria-busy');
+    resolveExport(jsonResponse({ html: '<main>十月归档</main>', fileName: 'october.html', version: 5 }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '打印归档 / 另存 PDF' })).not.toHaveAttribute('aria-busy'));
+    expect(screen.queryByRole('link', { name: '打开打印页' })).not.toBeInTheDocument();
+    expect(screen.getByText('归档版本').parentElement).toHaveTextContent('未归档');
   });
 });

@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { Button } from '../primitives/Button/Component';
+import { Button, ButtonLink } from '../primitives/Button/Component';
 import { Checkbox } from '../primitives/Checkbox/Component';
 import { Chip } from '../primitives/Chip/Component';
 import { FormField } from '../primitives/FormField/Component';
@@ -37,6 +37,31 @@ describe('design-system primitives', () => {
     expect(screen.getByPlaceholderText('输入 SKU')).toHaveAttribute('aria-invalid', 'true');
     expect(screen.getByText('用于库存同步')).toHaveAttribute('id', 'sku-hint');
     expect(screen.getByText('SKU 必填')).toHaveAttribute('id', 'sku-error');
+  });
+
+  it('uses shared button icon spacing and safe new-tab navigation for links', () => {
+    render(<ButtonLink href="https://example.feishu.cn/base/Demo" target="_blank" leadingIcon={<svg data-testid="link-icon" />}>前往飞书</ButtonLink>);
+    const link = screen.getByRole('link', { name: '前往飞书' });
+    expect(link).toHaveClass('ds-button');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(screen.getByTestId('link-icon').parentElement).toHaveClass('ds-button__icon');
+  });
+
+  it('keeps stacked field labels associated with the shared select', () => {
+    render(<FormField layout="stacked" label="考核月份" hint="选择已有文档"><Select options={[{ value: '2026-10', label: '2026-10' }]} value="2026-10" /></FormField>);
+    const select = screen.getByRole('combobox', { name: '考核月份' });
+    expect(select).toHaveAccessibleDescription('选择已有文档');
+    expect(select.closest('.ds-field')).toHaveClass('ds-field--stacked');
+  });
+
+  it('passes error associations to both select triggers', () => {
+    render(<><FormField label="单选" error="请选择一项"><Select /></FormField><FormField label="多选" error="请选择多项"><MultiSelect value={[]} onValueChange={() => undefined} /></FormField></>);
+    for (const name of ['单选', '多选']) {
+      const control = screen.getByRole('combobox', { name });
+      expect(control).toHaveAttribute('aria-invalid', 'true');
+      expect(control).toHaveAttribute('aria-errormessage', control.getAttribute('aria-describedby'));
+      expect(control).toHaveAccessibleDescription(name === '单选' ? '请选择一项' : '请选择多项');
+    }
   });
 
   it('renders select options through the shared custom listbox', () => {

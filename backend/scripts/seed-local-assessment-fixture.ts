@@ -93,6 +93,14 @@ try {
       sourceTable.fields = table(sourceTable.tableId, sourceTable.records).fields;
     }
   }
+  if (process.env.LOCAL_ASSESSMENT_UNLINKED_SUMMARY_FIXTURE === 'YES') {
+    // An explicit summary record can be previewed, but cannot be archived without verified ownership.
+    const summary = tables.find(source => source.tableId === 'tblSummary')!;
+    const unlinked = summary.records.find(record => record.record_id === 'recOctA')!;
+    delete unlinked.fields['员工编号'];
+    delete unlinked.fields['人员'];
+    summary.fields = table(summary.tableId, summary.records).fields;
+  }
   await syncAssessments(db,loadConfig().integrationCredentialsKey,'local-fixture',async()=>({baseToken:'LocalFixtureBase',documents:normalizeAssessmentDocuments({config,tables})}));
   // Stop automatic network requests for this explicitly synthetic example; preserve the successful snapshot.
   await db.query("UPDATE assessment_integrations SET config_json=jsonb_set(config_json,'{enabled}','false'::jsonb),last_message='本地验收合成数据，尚未连接真实飞书。' WHERE id='feishu'");

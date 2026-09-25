@@ -24,6 +24,7 @@ export interface AssessmentDocumentListItem {
 
 export interface AssessmentDocumentDto extends AssessmentDocumentListItem {
   readinessMessage?: string;
+  sourceUrl?: string | null;
   employeeNo: string | null;
   hireDate: string | null;
   previewHtml: string;
@@ -119,6 +120,7 @@ export interface SaveAssessmentBindingInput extends Record<string, unknown> {
 export interface AssessmentExportDto {
   html: string;
   fileName: string;
+  version: number;
 }
 
 export function listAssessmentDocuments(): Promise<ApiResponse<AssessmentDocumentListItem[]>> {

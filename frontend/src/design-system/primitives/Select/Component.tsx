@@ -159,6 +159,9 @@ function HiddenInput({ disabled, name, value }: { disabled?: boolean; name?: str
 
 export function Select({
   ariaLabel,
+  'aria-describedby': ariaDescribedBy,
+  'aria-errormessage': ariaErrorMessage,
+  'aria-invalid': ariaInvalid,
   className,
   defaultValue = '',
   defaultOpen = false,
@@ -387,6 +390,9 @@ export function Select({
         aria-expanded={expanded}
         aria-haspopup="listbox"
         aria-label={ariaLabel}
+        aria-describedby={ariaDescribedBy}
+        aria-errormessage={ariaErrorMessage}
+        aria-invalid={ariaInvalid}
         className={classNames('ds-select', !hasValue && !loading && 'ds-select--placeholder', className)}
         disabled={disabled || loading}
         id={id}
@@ -414,6 +420,9 @@ export function Select({
 
 export function MultiSelect({
   ariaLabel,
+  'aria-describedby': ariaDescribedBy,
+  'aria-errormessage': ariaErrorMessage,
+  'aria-invalid': ariaInvalid,
   className,
   defaultOpen = false,
   disabled,
@@ -563,6 +572,9 @@ export function MultiSelect({
         aria-expanded={expanded}
         aria-haspopup="listbox"
         aria-label={ariaLabel}
+        aria-describedby={ariaDescribedBy}
+        aria-errormessage={ariaErrorMessage}
+        aria-invalid={ariaInvalid}
         className={classNames('ds-select', 'ds-select--multiple', selectedLabels.length === 0 && 'ds-select--placeholder', className)}
         disabled={disabled}
         id={id}

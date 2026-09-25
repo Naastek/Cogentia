@@ -6,6 +6,8 @@ export interface FormFieldProps {
   error?: ReactNode;
   htmlFor?: string;
   required?: boolean;
+  /** Stacked labels keep compact toolbars aligned without page-owned label styling. */
+  layout?: 'inline' | 'stacked';
   className?: string;
   children: ReactElement;
 }

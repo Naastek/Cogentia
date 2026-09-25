@@ -391,6 +391,7 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   padding: var(--space-2) var(--space-4);
   font-size: var(--font-size-sm);
   text-align: center;
+  text-decoration: none;
   transition:
     background-color var(--motion-duration-fast) var(--motion-easing-standard),
     border-color var(--motion-duration-fast) var(--motion-easing-standard),
@@ -1584,6 +1585,20 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   min-width: 0;
   gap: var(--space-2);
   min-height: var(--control-height);
+}
+
+.ds-field.ds-field--stacked {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  align-content: start;
+  gap: var(--space-1);
+}
+
+.ds-field--stacked > label {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
 }
 
 .ds-segmented-control {

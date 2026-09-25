@@ -1,9 +1,20 @@
 import { LoaderCircle } from '../../icons';
 import type { MouseEvent } from 'react';
-import type { ButtonProps } from './types';
+import type { ButtonLinkProps, ButtonProps } from './types';
 
 function classNames(...values: Array<string | false | null | undefined>) {
   return values.filter(Boolean).join(' ');
+}
+
+/** Navigation with the same spacing, icons and focus treatment as an action button. */
+export function ButtonLink({ variant = 'secondary', leadingIcon, trailingIcon, children, className, target, rel, ...props }: ButtonLinkProps) {
+  return (
+    <a {...props} target={target} rel={target === '_blank' ? Array.from(new Set([...(rel?.split(/\s+/) ?? []), 'noopener', 'noreferrer'])).join(' ') : rel} className={classNames('ds-button', variant !== 'secondary' && `ds-button--${variant}`, className)}>
+      {leadingIcon ? <span aria-hidden="true" className="ds-button__icon">{leadingIcon}</span> : null}
+      <span>{children}</span>
+      {trailingIcon ? <span aria-hidden="true" className="ds-button__icon">{trailingIcon}</span> : null}
+    </a>
+  );
 }
 
 export function Button({

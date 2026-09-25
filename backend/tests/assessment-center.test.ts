@@ -84,6 +84,25 @@ describe('assessment center and Feishu integration', () => {
     expect((await getAssessmentDocument(db, alice.id, viewer)).employeeNo).toBe('DEMO001');
   });
 
+  it('only links a current snapshot to its summary source for integration readers', async () => {
+    const { app, db, auth } = await setup();
+    await request(app).put('/api/integration/feishu').set('Authorization', auth)
+      .send({ ...source, sourceUrl: `${source.sourceUrl}?view=old&table=tblOther#old` }).expect(200);
+    await syncAssessments(db, key, 'test', async () => ({ baseToken: 'BaseToken123', documents: [document] }));
+    const viewer = { id: 'admin', permissions: ['assessment.view', 'assessment.viewAll'] };
+    const [row] = await listAssessmentDocuments(db, viewer);
+    expect((await getAssessmentDocument(db, row.id, viewer)).sourceUrl).toBeNull();
+    const reader = { ...viewer, permissions: [...viewer.permissions, 'integration.view'] };
+    const detail = await getAssessmentDocument(db, row.id, reader);
+    expect(detail.sourceUrl).toBe(`${source.sourceUrl}?table=tblSummary`);
+    expect(detail).not.toHaveProperty('source_config');
+    expect(JSON.stringify(detail)).not.toContain(source.appSecret);
+    await expect(getAssessmentDocument(db, row.id, { id: 'unbound', permissions: ['assessment.view', 'integration.view'] })).rejects.toMatchObject({ status: 404 });
+    await request(app).put('/api/integration/feishu').set('Authorization', auth)
+      .send({ ...source, expectedRevision: 1, sourceUrl: 'https://example.feishu.cn/base/NewBase' }).expect(200);
+    expect((await getAssessmentDocument(db, row.id, reader)).sourceUrl).toBeNull();
+  });
+
   it('reports account access using effective role permissions and uses the newest employee details', async () => {
     const { app, db, auth } = await setup();
     await request(app).put('/api/integration/feishu').set('Authorization', auth).send(source).expect(200);

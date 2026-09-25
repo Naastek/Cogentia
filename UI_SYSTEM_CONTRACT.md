@@ -213,6 +213,12 @@ Filter bars and toolbars compose controls, they do not stretch them:
 Alignment is owned by the shared component:
 
 - Buttons, button icons, tabs and segmented options center their content without page-local fixes.
+- Use `Button.leadingIcon` / `trailingIcon` for icons beside action labels, and `ButtonLink` for
+  navigation with the same appearance and spacing. `ButtonLink` preserves anchor semantics and
+  secures new-tab links with `noopener noreferrer`; feature code must not recreate button links.
+- Use `FormField layout="stacked"` for labels above toolbar controls; the shared component owns
+  label typography and alignment. Select and MultiSelect forward field hint/error associations
+  to their focusable triggers.
 - Section and panel title rows use the public `SectionHeader`; feature code must not recreate
   `*__section-header`, `*__panel-header` or `.ds-heading-with-help` markup. `description` is exposed
   through the shared accessible help trigger, while `meta` is reserved for concise current context

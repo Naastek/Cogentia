@@ -114,7 +114,7 @@ export async function syncAssessments(db: StagingDatabase, key: Uint8Array, acto
   }
 }
 export interface AssessmentViewer { id: string; permissions: string[] }
-type DocumentRow = { is_self?: boolean; is_direct?: boolean; is_report?: boolean; report_depth?: number | null; report_path?: string[] | null; id: string; employee_id: string; month: string; data_json: string; fingerprint: string; synced_at: string; archive_version?: number | null; config_revision: number; current_revision: number };
+type DocumentRow = { source_config?: Config; is_self?: boolean; is_direct?: boolean; is_report?: boolean; report_depth?: number | null; report_path?: string[] | null; id: string; employee_id: string; month: string; data_json: string; fingerprint: string; synced_at: string; archive_version?: number | null; config_revision: number; current_revision: number };
 function allAccess(user: AssessmentViewer) { return user.permissions.includes('assessment.viewAll'); }
 function metadata(row: DocumentRow, user: AssessmentViewer) {
   const doc = withAssessmentZeroScores(decode<AssessmentDocument>(row.data_json));
@@ -141,13 +141,26 @@ export async function listAssessmentDocuments(db: StagingDatabase, user: Assessm
   return rows.map(row => metadata(row, user));
 }
 async function getVisibleDocument(db: PostgresExecutor, documentId: string, user: AssessmentViewer) {
-  const row = await queryOne<DocumentRow>(db, `${visibleUsersCte} SELECT d.*, access.is_self, access.is_direct, access.is_report, access.depth AS report_depth, access.names AS report_path, i.revision AS current_revision, (SELECT MAX(version) FROM assessment_exports e WHERE e.document_id=d.id) AS archive_version FROM assessment_documents d JOIN assessment_integrations i ON i.id='feishu' ${documentVisibilityJoin} WHERE d.id=$5 AND d.is_current AND ($4::boolean OR access.depth IS NOT NULL)`, [...visibilityParameters(user), documentId]);
+  const row = await queryOne<DocumentRow>(db, `${visibleUsersCte} SELECT d.*, access.is_self, access.is_direct, access.is_report, access.depth AS report_depth, access.names AS report_path, i.revision AS current_revision, i.config_json AS source_config, (SELECT MAX(version) FROM assessment_exports e WHERE e.document_id=d.id) AS archive_version FROM assessment_documents d JOIN assessment_integrations i ON i.id='feishu' ${documentVisibilityJoin} WHERE d.id=$5 AND d.is_current AND ($4::boolean OR access.depth IS NOT NULL)`, [...visibilityParameters(user), documentId]);
   if (!row) throw new AssessmentError(404, 'DOCUMENT_NOT_FOUND', '未找到可访问的考核文档。');
   return row;
 }
+function summarySourceUrl(row: DocumentRow, user: AssessmentViewer) {
+  // Source configuration is visible only to integration readers, and must match this snapshot.
+  if (!user.permissions.includes('integration.view') || row.config_revision !== row.current_revision || !row.source_config) return null;
+  const config = decode<Config>(row.source_config);
+  const parsed = configSchema.shape.sourceUrl.safeParse(config.sourceUrl);
+  if (!parsed.success || !id.safeParse(config.summaryTableId).success) return null;
+  const url = new URL(parsed.data);
+  url.search = '';
+  url.hash = '';
+  url.searchParams.set('table', config.summaryTableId);
+  return url.toString();
+}
+
 export async function getAssessmentDocument(db: StagingDatabase, documentId: string, user: AssessmentViewer) {
   const row = await getVisibleDocument(db, documentId, user); const doc = withAssessmentZeroScores(decode<AssessmentDocument>(row.data_json));
-  return { ...metadata(row, user), employeeNo: doc.employee.employeeNo, hireDate: doc.employee.hireDate, readinessMessage: row.config_revision !== row.current_revision ? '来源配置已变化，请先完成一次成功拉取。' : doc.issues.join('；'), previewHtml: renderAssessmentDocument(doc), sourceUpdatedAt: row.synced_at };
+  return { ...metadata(row, user), sourceUrl: summarySourceUrl(row, user), employeeNo: doc.employee.employeeNo, hireDate: doc.employee.hireDate, readinessMessage: row.config_revision !== row.current_revision ? '来源配置已变化，请先完成一次成功拉取。' : doc.issues.join('；'), previewHtml: renderAssessmentDocument(doc), sourceUpdatedAt: row.synced_at };
 }
 export async function exportAssessmentDocument(db: StagingDatabase, documentId: string, user: AssessmentViewer) {
   if (!user.permissions.includes('assessment.export')) throw new AssessmentError(403, 'FORBIDDEN', '没有归档导出权限。');

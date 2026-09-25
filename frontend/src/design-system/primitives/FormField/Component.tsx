@@ -9,7 +9,7 @@ function joinIds(...values: Array<string | undefined>) {
   return values.filter(Boolean).join(' ') || undefined;
 }
 
-export function FormField({ label, hint, error, htmlFor, required = false, className, children }: FormFieldProps) {
+export function FormField({ label, hint, error, htmlFor, required = false, layout = 'inline', className, children }: FormFieldProps) {
   const generatedId = useId();
   const childProps = isValidElement<Record<string, unknown>>(children) ? children.props : undefined;
   const controlId = htmlFor ?? (childProps?.id as string | undefined) ?? generatedId;
@@ -33,7 +33,7 @@ export function FormField({ label, hint, error, htmlFor, required = false, class
       : children;
 
   return (
-    <div className={classNames('ds-field', className)}>
+    <div className={classNames('ds-field', layout === 'stacked' && 'ds-field--stacked', className)}>
       {label ? (
         <label htmlFor={controlId}>
           {label}

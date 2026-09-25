@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react';
+import type { AriaAttributes, CSSProperties, ReactNode } from 'react';
 
 export interface SelectOption {
   label: ReactNode;
@@ -6,7 +6,9 @@ export interface SelectOption {
   disabled?: boolean;
 }
 
-export interface SelectProps {
+type FieldAriaProps = Pick<AriaAttributes, 'aria-describedby' | 'aria-errormessage' | 'aria-invalid'>;
+
+export interface SelectProps extends FieldAriaProps {
   ariaLabel?: string;
   className?: string;
   defaultValue?: string;
@@ -27,7 +29,7 @@ export interface SelectProps {
   value?: string;
 }
 
-export interface MultiSelectProps {
+export interface MultiSelectProps extends FieldAriaProps {
   ariaLabel?: string;
   className?: string;
   defaultOpen?: boolean;
