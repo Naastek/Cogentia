@@ -23,14 +23,6 @@ export interface AssessmentDocumentListItem {
 }
 
 export interface AssessmentDocumentDto extends AssessmentDocumentListItem {
-  ownershipConfirmation?: {
-    employeeId: string;
-    employeeName: string;
-    month: string;
-    expectedFingerprint: string;
-    expectedRevision: number;
-  } | null;
-  ownershipConfirmed?: boolean;
   readinessMessage?: string;
   sourceUrl?: string | null;
   employeeNo: string | null;
@@ -161,12 +153,4 @@ export function getAssessmentBindings(): Promise<ApiResponse<AssessmentBindingsD
 
 export function saveAssessmentBinding(input: SaveAssessmentBindingInput): Promise<ApiResponse<AssessmentBindingsDto>> {
   return apiPut('/assessment/bindings', input);
-}
-
-export function confirmAssessmentOwnership(documentId: string, input: {
-  employeeId: string;
-  expectedFingerprint: string;
-  expectedRevision: number;
-}): Promise<ApiResponse<AssessmentDocumentDto>> {
-  return apiPost(`/assessment/documents/${encodeURIComponent(documentId)}/confirm-ownership`, input);
 }

@@ -184,7 +184,7 @@ describe('AssessmentCenterPage', () => {
     const reason = '月度汇总缺少人员关联或员工编号，不能正式归档';
     installFetch([documentRow], { ...documentDetail(), readinessMessage: reason, sourceUrl: 'https://example.feishu.cn/base/Demo?table=tblSummary' });
     render(<AssessmentCenterPage route={route} />);
-    expect(await screen.findByText(/考核员工待核对/)).toBeVisible();
+    expect(await screen.findByText(/考核来源对应关系缺失/)).toBeVisible();
     expect(screen.queryByRole('link', { name: '前往飞书月度汇总' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '核对员工' })).not.toBeInTheDocument();
     expect(screen.queryByText('待完善')).not.toBeInTheDocument();

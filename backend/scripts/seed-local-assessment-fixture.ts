@@ -94,14 +94,23 @@ try {
     }
   }
   if (process.env.LOCAL_ASSESSMENT_UNLINKED_SUMMARY_FIXTURE === 'YES') {
-    // An explicit summary record can be previewed, but cannot be archived without verified ownership.
+    // Verify that an explicit summary mapping needs no duplicate employee confirmation.
     const summary = tables.find(source => source.tableId === 'tblSummary')!;
     const unlinked = summary.records.find(record => record.record_id === 'recOctA')!;
     delete unlinked.fields['员工编号'];
     delete unlinked.fields['人员'];
     summary.fields = table(summary.tableId, summary.records).fields;
   }
-  await syncAssessments(db,loadConfig().integrationCredentialsKey,'local-fixture',async()=>({baseToken:'LocalFixtureBase',documents:normalizeAssessmentDocuments({config,tables})}));
+  await syncAssessments(db,loadConfig().integrationCredentialsKey,'local-fixture',async()=>{
+    const documents=normalizeAssessmentDocuments({config,tables});
+    if(process.env.LOCAL_ASSESSMENT_LEGACY_OWNERSHIP_FIXTURE==='YES') {
+      const legacy=documents.find(doc=>doc.personRecordId==='recDemoA'&&doc.month==='2026-10')!;
+      delete legacy.summaryRecordId;
+      legacy.issues.push('月度汇总缺少人员关联或员工编号，不能正式归档');
+      legacy.readyToArchive=false;
+    }
+    return {baseToken:'LocalFixtureBase',documents};
+  });
   // Stop automatic network requests for this explicitly synthetic example; preserve the successful snapshot.
   await db.query("UPDATE assessment_integrations SET config_json=jsonb_set(config_json,'{enabled}','false'::jsonb),last_message='本地验收合成数据，尚未连接真实飞书。' WHERE id='feishu'");
   await writeFile(out,JSON.stringify({backendUrl:origin.origin,databaseName:'cogentia-assessment-local',accounts:[{id:'admin',label:'本地验收·考核管理员',loginAccount:account,password},...previousAccounts.filter(a=>a.id!=='admin')]},null,2),{mode:0o600});

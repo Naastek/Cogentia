@@ -15,7 +15,7 @@ import { getRuntimePermissions, usePermission } from '@lib/permission';
 import './AssessmentCenterPage.css';
 
 import { AssessmentAccessDrawer } from './AssessmentAccessDrawer';
-import { AssessmentOwnershipNotice } from './AssessmentOwnershipNotice';
+import { AssessmentReadinessNotice } from './AssessmentReadinessNotice';
 
 function monthValue(value: string) {
   const match = value.match(/^\d{4}-\d{2}/);
@@ -221,7 +221,7 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
                       </div>
                       {detail.reportDepth === 0 && detail.scopes?.includes('reports') && viewScope !== 'self' ? <ContextNote title="多重访问关系">这份考核文档同时通过本人和下属的人员绑定可见。</ContextNote> : null}
                       {detail.reportDepth != null && detail.reportDepth > 0 ? <ContextNote title={detail.reportDepth === 1 ? '直属下属' : `间接下属 · 第 ${detail.reportDepth} 级`}>汇报路径：本人 → {detail.reportPath?.join(' → ')}。按当前关系查看，包含历史月份。</ContextNote> : null}
-                      <AssessmentOwnershipNotice key={detail.id} detail={detail} canManage={canManage} onConfirmed={updated => { setDetail(current => current?.id === updated.id ? updated : current); setDocuments(current => current.map(item => item.id === updated.id ? updated : item)); setPreparedExport(null); }} />
+                      <AssessmentReadinessNotice detail={detail} />
                       <div className="assessment-center__preview-frame ds-scrollarea">
                         <iframe aria-label={previewTitle(detail)} sandbox="allow-scripts" srcDoc={detail.previewHtml} title={previewTitle(detail)} />
                       </div>
