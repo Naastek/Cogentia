@@ -21,13 +21,9 @@
   padding: var(--space-4);
 }
 
-.sales-exception-page__filters label {
-  display: grid;
+.sales-exception-page__filters > .ds-field {
   flex: 0 1 200px;
-  min-width: 160px;
-  gap: var(--space-1);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
+  min-width: min(160px, 100%);
 }
 
 .sales-exception-page__filters-actions {
@@ -76,7 +72,7 @@
 }
 
 @media (max-width: 720px) {
-  .sales-exception-page__filters label,
+  .sales-exception-page__filters > .ds-field,
   .sales-exception-page__filters-actions {
     flex: 1 1 100%;
     min-width: 0;

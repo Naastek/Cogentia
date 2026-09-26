@@ -6,7 +6,6 @@
 .sales-attribution__heading p { margin-top: var(--space-1); color: var(--color-text-secondary); font-size: var(--font-size-sm); }
 .sales-attribution__workflow { display: grid; gap: var(--space-4); width: 100%; max-width: 560px; }
 .sales-attribution__form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-items: start; }
-.sales-attribution__form .ds-field { display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; gap: var(--space-2); width: 100%; }
 .sales-attribution__form :is(.ds-datepicker, .ds-select, .ds-input) { width: 100%; }
 .sales-attribution__textarea { width: 100%; min-height: 260px; resize: vertical; }
 .sales-attribution__actions, .sales-attribution__chips { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }

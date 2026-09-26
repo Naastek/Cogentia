@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { acknowledgement, Button, ButtonLink, ConfirmDialog, ContextNote, Disclosure, FeedbackNotice, Icons } from '@ds';
+import { acknowledgement, Button, ButtonLink, ConfirmDialog, Disclosure, FeedbackNotice, Icons } from '@ds';
 import { confirmAssessmentOwnership, type AssessmentDocumentDto } from '../../api/services/assessment';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import { beginAppOperation } from '../../app/feedbackAdapter';
@@ -46,15 +46,14 @@ export function AssessmentOwnershipNotice({ detail, canManage, onConfirmed }: {
 
   return <>
     {needsOwnership ? <FeedbackNotice tone="warning">
-      {mayConfirm ? '本月数据已按来源配置对应到当前员工，请核对预览后确认归属。' : '本月数据尚未确认人员归属，请联系管理员在考核中心确认。'}
-      {mayConfirm ? <Button variant="secondary" onClick={() => setConfirmation(detail)}>确认本月归属</Button> : null}
+      {mayConfirm ? '请核对本月考核员工。' : '考核员工待核对，请联系管理员。'}
+      {mayConfirm ? <Button variant="secondary" onClick={() => setConfirmation(detail)}>核对员工</Button> : null}
     </FeedbackNotice> : null}
     {otherIssues ? <FeedbackNotice tone="warning">
       {otherIssues.length > 100 ? <Disclosure key={detail.id} title="查看归档受阻原因">{otherIssues}</Disclosure> : otherIssues}
       {!otherIssues.includes('来源配置已变化') ? <p>请在飞书补充上述资料，再联系管理员同步。</p> : null}
       {detail.sourceUrl ? <ButtonLink href={detail.sourceUrl} leadingIcon={<Icons.ExternalLink size={16} />} target="_blank" variant="ghost">查看飞书来源</ButtonLink> : null}
     </FeedbackNotice> : null}
-    {detail.ownershipConfirmed ? <ContextNote title="本月归属已确认">{detail.employeeName} · {detail.month}。确认记录已保留；来源数据更新后需重新核对。</ContextNote> : null}
-    <ConfirmDialog open={!!confirmation} title="确认本月考核归属" description={confirmation ? `请确认预览中的 ${confirmation.month} 考核数据属于「${confirmation.employeeName}」${confirmation.employeeNo ? `（员工编号 ${confirmation.employeeNo}）` : ''}。此次确认仅核实本月数据归属；账号匹配在“考核员工匹配”中设置，评分和权重仍需满足归档条件。` : ''} confirmText="确认归属" loading={saving} cancelDisabled={saving} onConfirm={() => void saveOwnership()} onCancel={() => { if (!savingRef.current) setConfirmation(null); }} />
+    <ConfirmDialog open={!!confirmation} title="核对考核员工" description={confirmation ? `${confirmation.month} 的考核员工是「${confirmation.employeeName}」${confirmation.employeeNo ? `（${confirmation.employeeNo}）` : ''}？` : ''} confirmText="确认" loading={saving} cancelDisabled={saving} onConfirm={() => void saveOwnership()} onCancel={() => { if (!savingRef.current) setConfirmation(null); }} />
   </>;
 }

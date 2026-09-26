@@ -51,7 +51,6 @@
 .content-drawer, .content-drawer section { display: grid; gap: var(--space-4); }
 .content-drawer dl, .content-full-detail dl { display: grid; grid-template-columns: 7.5rem 1fr; gap: var(--space-2) var(--space-4); margin: 0; }
 .content-drawer dd, .content-full-detail dd { margin: 0; }
-.content-drawer label { display: grid; gap: var(--space-2); }
 .content-detail-metrics { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--space-2); }
 .content-detail-metrics span { display: grid; gap: var(--space-1); padding: var(--space-3); border-radius: var(--radius-md); background: var(--color-surface-subtle); }
 .content-pagination { justify-content: space-between; }

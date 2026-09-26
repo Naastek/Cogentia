@@ -216,9 +216,14 @@ Alignment is owned by the shared component:
 - Use `Button.leadingIcon` / `trailingIcon` for icons beside action labels, and `ButtonLink` for
   navigation with the same appearance and spacing. `ButtonLink` preserves anchor semantics and
   secures new-tab links with `noopener noreferrer`; feature code must not recreate button links.
-- Use `FormField layout="stacked"` for labels above toolbar controls; the shared component owns
-  label typography and alignment. Select and MultiSelect forward field hint/error associations
-  to their focusable triggers.
+- `FormField` defaults to stacked: a quiet label above a full-width control, followed by hint or
+  validation only when needed. Forms, drawers and toolbars share this hierarchy. An intentional
+  compact single-row field must opt into `layout="inline"`; pages may not recreate label order,
+  font size or spacing in CSS (`feature-field-label-override`). Select and MultiSelect forward
+  field hint/error associations to their focusable triggers.
+- Select an existing entity with `Select`. Do not split one selection into a separate search input
+  and dropdown. If a real option volume requires search, extend the shared selection component;
+  free-text entry is a different contract and must not impersonate an entity identifier.
 - Section and panel title rows use the public `SectionHeader`; feature code must not recreate
   `*__section-header`, `*__panel-header` or `.ds-heading-with-help` markup. `description` is exposed
   through the shared accessible help trigger, while `meta` is reserved for concise current context
@@ -364,6 +369,41 @@ Alignment is owned by the shared component:
   it must open on both hover and keyboard focus. Required warnings, destructive consequences,
   validation errors, and information needed to choose safely must remain visible and must never
   be hidden only in a tooltip.
+- A completed deterministic match does not need a second acknowledgement. `ConfirmDialog` is for
+  a real unresolved choice or a material consequence (replacing access scope, disabling, deleting),
+  not a recap of implementation details. Its copy names the object and consequence once. Keep
+  source conflicts and authorization checks in the backend; removing redundant confirmation UI
+  must never bypass unresolved ownership or validation.
+- Do not leave successful-operation explanations in permanent panels. Use transient feedback;
+  persistent state belongs beside the object only when it changes the user's next decision.
+
+### Shared-control change ownership
+
+| Concern | Owner | Required proof |
+|---|---|---|
+| Label/control order, text hierarchy, spacing, focus, error association | Design System component and tokens | Shared regression plus desktop/narrow and light/dark browser acceptance |
+| Which employee, month, permission or source is valid | Backend workflow; Feature assembles the result | API regression for invalid, stale and unauthorized cases |
+| Field labels, empty states, recovery and confirmation copy | Feature within this contract | Reviewer checks each persistent sentence and each confirmation for decision value |
+| Container width, responsive arrangement | Feature through public component props | No label/foreground overrides; UI contract scan passes |
+
+Changes to a shared default must inspect its callers and remove redundant local implementations.
+Native `<label>` wrappers around shared text/selection controls are rejected by
+`feature-owned-field-wrapper`, including import aliases and nested controls. Existing wrappers
+are frozen in `scripts/ui-field-legacy-baseline.json` by repository path, owning JSX/function
+surface and exact normalized fragment, with multiplicity checked. This is a migration inventory,
+not a new-component exemption: never add entries; migrate changed fragments to `FormField` and
+remove retired entries. Reordering identical fragments within the same surface is not treated as
+new debt. The scan reports remaining debt separately from violations.
+
+This change migrates assessment, sales-exception filters and content-detail editing, and removes
+field styling replicas in integration and sales attribution. Other legacy field wrappers remain
+tracked; it does not claim every historical form has been migrated. The baseline enumerates their
+files and fragments. Module owners migrate them when changing those forms, with the same field
+validation and responsive acceptance requirements.
+The gate checks mechanical ownership; reviewers must also reject duplicated search/selection,
+redundant instructions and confirmations with no new decision. Do not claim the scan judges prose
+quality or business meaning. New shared controls require a public `@ds` export, states/accessibility
+tests and a real caller; do not add unused abstractions or page-specific variants to the catalog.
 - Date ranges with complete-period shortcuts use the shared `DatePicker` range contract. A workflow
   may expose its relevant period set; supported complete periods include month, quarter, half-year
   and year, and every selection resolves to the exact first and last calendar day. Exact-range mode

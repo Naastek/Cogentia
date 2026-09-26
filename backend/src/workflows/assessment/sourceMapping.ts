@@ -51,6 +51,8 @@ export interface AssessmentItem {
 
 export interface AssessmentDocument {
   personRecordId: string;
+  // Absent from snapshots written before source-record provenance was retained.
+  summaryRecordId?: string;
   month: string;
   employee: AssessmentEmployee;
   items: AssessmentItem[];
@@ -364,12 +366,13 @@ export function normalizeAssessmentDocuments(input: {
     const summaries = recordsForBinding(
       summaryTable.records, binding.personRecordId, binding.summaryRecordIds, '月度汇总表', claimedSummaryIds
     );
+    const explicitSummaryIds = new Set((binding.summaryRecordIds ?? []).map((id) => requireId(id, '月度汇总表记录 ID')));
     const periods = recordsForBinding(
       periodTable.records, binding.personRecordId, binding.periodRecordIds, '绩效周期表', claimedPeriodIds, employee.employeeNo
     );
     for (const period of periods) {
       const periodPersonLinks = PERSON_LINK_FIELDS.flatMap((field) => linkedRecordIds(period.fields[field]));
-      if (periodPersonLinks.length > 0 && !periodPersonLinks.includes(binding.personRecordId)) {
+      if (periodPersonLinks.some((id) => id !== binding.personRecordId)) {
         mappingError('ASSESSMENT_SOURCE_PERIOD_PERSON_MISMATCH', `绩效周期记录 ${period.record_id} 的人员关联与绑定人员不一致。`);
       }
       if (text(period.fields['员工编号']) !== employee.employeeNo) {
@@ -409,7 +412,7 @@ export function normalizeAssessmentDocuments(input: {
       const summaryPersonLinks = PERSON_LINK_FIELDS.flatMap((field) => linkedRecordIds(summary.fields[field]));
       const summaryEmployeeNo = text(summary.fields['员工编号']);
       const summaryName = text(summary.fields['姓名']);
-      if (summaryPersonLinks.length > 0 && !summaryPersonLinks.includes(binding.personRecordId)) {
+      if (summaryPersonLinks.some((id) => id !== binding.personRecordId)) {
         mappingError('ASSESSMENT_SOURCE_SUMMARY_PERSON_MISMATCH', `月度汇总记录 ${summary.record_id} 的人员关联与绑定人员不一致。`);
       }
       if (summaryEmployeeNo && summaryEmployeeNo !== employee.employeeNo) {
@@ -419,7 +422,9 @@ export function normalizeAssessmentDocuments(input: {
         if (summaryName && summaryName !== employee.name) {
           mappingError('ASSESSMENT_SOURCE_SUMMARY_PERSON_MISMATCH', `月度汇总记录 ${summary.record_id} 的姓名与绑定人员不一致。`);
         }
-        issues.push('月度汇总缺少人员关联或员工编号，不能正式归档');
+        // The explicit record ID binds this exact summary to the configured person.
+        // Do not require a second, manual ownership assertion for the same fact.
+        if (!explicitSummaryIds.has(summary.record_id)) issues.push('月度汇总缺少人员关联或员工编号，不能正式归档');
       }
       for (const item of items) {
         if (item.totalScore === 0 && item.weightedScore !== null && item.weightedScore !== 0) issues.push(`“${item.name}”总分与加权分不一致`);
@@ -439,6 +444,7 @@ export function normalizeAssessmentDocuments(input: {
       if (sourceScoredCount !== null && sourceScoredCount !== actualScoredCount) issues.push('月度汇总的已评分项目数与明细不一致');
       documents.push({
         personRecordId: binding.personRecordId,
+        summaryRecordId: summary.record_id,
         month,
         employee,
         items,

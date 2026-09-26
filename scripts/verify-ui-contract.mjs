@@ -2,6 +2,7 @@
 
 import { readdir, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -19,6 +20,63 @@ const tableAllowances = new Map([
 const pageLocalOperationFeedbackAllowances = new Map();
 const requireFromFrontend = createRequire(new URL('../frontend/package.json', import.meta.url));
 const ts = requireFromFrontend('typescript');
+const fieldControls = new Set(['Select', 'MultiSelect', 'Input', 'Textarea', 'DatePicker', 'Combobox', 'FilePicker']);
+
+export function fieldWrapperInventory(relativePath, source) {
+  const ast = ts.createSourceFile(relativePath, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const controls = new Set(fieldControls);
+  for (const statement of ast.statements) {
+    if (ts.isImportDeclaration(statement) && statement.moduleSpecifier.text === '@ds') {
+      const bindings = statement.importClause?.namedBindings;
+      if (bindings && ts.isNamespaceImport(bindings)) {
+        for (const control of fieldControls) controls.add(`${bindings.name.text}.${control}`);
+      }
+      for (const binding of statement.importClause?.namedBindings?.elements ?? []) {
+        if (fieldControls.has((binding.propertyName ?? binding.name).text)) controls.add(binding.name.text);
+      }
+    }
+  }
+  const entries = [];
+  function visit(node) {
+    if (ts.isJsxElement(node) && node.openingElement.tagName.getText(ast) === 'label') {
+      let ownsControl = false;
+      function findControl(child) {
+        if ((ts.isJsxOpeningElement(child) || ts.isJsxSelfClosingElement(child)) && controls.has(child.tagName.getText(ast))) ownsControl = true;
+        ts.forEachChild(child, findControl);
+      }
+      findControl(node);
+      if (ownsControl) {
+        const context = [];
+        for (let parent = node.parent; parent; parent = parent.parent) {
+          if (ts.isFunctionDeclaration(parent) || ts.isVariableDeclaration(parent)) context.push(parent.name?.getText(ast) ?? 'anonymous');
+          if (ts.isJsxElement(parent)) context.push(parent.openingElement.getText(ast));
+        }
+        const hash = (text) => createHash('sha256').update(text.replace(/\s+/g, ' ').trim()).digest('hex');
+        entries.push({ line: lineNumber(source, node.getStart(ast)), anchor: hash(context.join('|')), fragment: hash(node.getText(ast)) });
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(ast);
+  return entries;
+}
+
+async function scanFieldWrappers({ root, relativePath, source, violations, trackedDebt }) {
+  let baseline = {};
+  try { baseline = JSON.parse(await readFile(path.join(root, 'scripts/ui-field-legacy-baseline.json'), 'utf8')); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  const remaining = [...(baseline[relativePath] ?? [])];
+  for (const entry of fieldWrapperInventory(relativePath, source)) {
+    const key = `${entry.anchor}:${entry.fragment}`;
+    const index = remaining.indexOf(key);
+    if (index >= 0) {
+      remaining.splice(index, 1);
+      trackedDebt.push({ file: relativePath, line: entry.line, rule: 'legacy-field-wrapper', reason: 'Frozen existing field wrapper; migrate to FormField when this fragment or its owning surface changes.' });
+    } else {
+      violations.push({ file: relativePath, line: entry.line, rule: 'feature-owned-field-wrapper', message: 'Use FormField around shared controls. New, changed or copied-to-another-surface native label wrappers may not expand the frozen legacy inventory.' });
+    }
+  }
+}
 
 // Read JSX syntax, not text up to the next `>`: event callbacks, multiple classes
 // and conditional class names must not bypass the shared-control boundary.
@@ -164,6 +222,15 @@ function containsHardCodedRadius(value) {
 
 function scanStylesheet({ relativePath, source, customProperties, designSystemRootClasses, violations }) {
   const css = stripCssComments(source);
+  if (relativePath.startsWith('frontend/src/features/') || relativePath.startsWith('frontend/src/business-components/')) {
+    for (const match of matches(css, /([^{}]+)\{([^{}]*)\}/g)) {
+      const [, selectors, declarations] = match;
+      if (/\.ds-field(?:--[\w-]+)?\s*>?\s*label\b/.test(selectors)
+        && /(?:^|;)\s*(?:font(?:-[\w-]+)?|line-height|display|position|order|align-[\w-]+|margin(?:-[\w-]+)?|padding(?:-[\w-]+)?)\s*:/.test(declarations)) {
+        violations.push({ file: relativePath, line: lineNumber(css, match.index ?? 0), rule: 'feature-field-label-override', message: 'FormField owns label typography, order and spacing. Use its shared layout API instead of feature-owned label styles.' });
+      }
+    }
+  }
   const sharedScrollbarStyles = relativePath === 'frontend/src/design-system/styles.css';
   for (const match of matches(css, /::-(?:webkit|ms)-scrollbar[\w-]*|\bscrollbar-(?:width|color|gutter)\s*:\s*[^;{}]+/g)) {
     const allowed = sharedScrollbarStyles
@@ -435,6 +502,7 @@ export async function scanUiContract({ root }) {  const files = (await listFiles
       continue;
     }
     scanSharedControls({ relativePath, source, violations });
+    await scanFieldWrappers({ root, relativePath, source, violations, trackedDebt });
 
     const rules = [
       {

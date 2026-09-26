@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AppShell, Button, DataTable, DatePicker, DetailDrawer, ErrorState, FeedbackNotice, Input, KpiCard, LoadingState, PageHeader, Select, StatusBadge } from '@ds';
+import { AppShell, Button, DataTable, DatePicker, DetailDrawer, ErrorState, FeedbackNotice, FormField, Input, KpiCard, LoadingState, PageHeader, Select, StatusBadge } from '@ds';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
 import type { Column } from '@ds';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
@@ -174,14 +174,14 @@ export function SalesExceptionPage({ route, futureWriteApis = false }: { route?:
         </section>
 
         <section aria-label="异常筛选" className="sales-exception-page__filters">
-          <label>级别<Select ariaLabel="级别筛选" value={draft.severity ?? ''} onValueChange={(value) => setDraftField('severity', value)} options={[{ label: '全部', value: '' }, { label: '阻断', value: 'blocking' }, { label: '提示', value: 'warning' }]} /></label>
-          <label>状态<Select ariaLabel="状态筛选" loading={filterOptionsLoading} value={draft.state ?? ''} onValueChange={(value) => setDraftField('state', value)} options={filterOptions.states} placeholder="全部状态" /></label>
-          <label>平台<Select ariaLabel="平台条件" loading={filterOptionsLoading} value={draft.platform ?? ''} onValueChange={(value) => setDraft((current) => ({ ...current, platform: value, shopId: '' }))} options={filterOptions.platforms} placeholder="全部平台" /></label>
-          <label>店铺<Select ariaLabel="店铺筛选" loading={filterOptionsLoading} value={draft.shopId ?? ''} onValueChange={(value) => setDraftField('shopId', value)} options={draft.platform ? filterOptions.shops.filter((option) => option.platform === draft.platform) : filterOptions.shops} placeholder="全部店铺" /></label>
-          <label>订单<Input aria-label="订单筛选" value={draft.orderNo ?? ''} onChange={(event) => setDraftField('orderNo', event.target.value)} /></label>
-          <label>货品编号<Select ariaLabel="货品编号筛选" loading={filterOptionsLoading} value={draft.sku ?? ''} onValueChange={(value) => setDraftField('sku', value)} options={filterOptions.salesUnits} placeholder="全部货品" /></label>
-          <label>仓库<Select ariaLabel="仓库筛选" loading={filterOptionsLoading} value={draft.warehouse ?? ''} onValueChange={(value) => setDraftField('warehouse', value)} options={filterOptions.warehouses} placeholder="全部仓库" /></label>
-          <label>月份<DatePicker ariaLabel="月份筛选" mode="month" value={draft.month ?? ''} onValueChange={(value) => setDraftField('month', value)} /></label>
+          <FormField label="级别"><Select ariaLabel="级别筛选" value={draft.severity ?? ''} onValueChange={(value) => setDraftField('severity', value)} options={[{ label: '全部', value: '' }, { label: '阻断', value: 'blocking' }, { label: '提示', value: 'warning' }]} /></FormField>
+          <FormField label="状态"><Select ariaLabel="状态筛选" loading={filterOptionsLoading} value={draft.state ?? ''} onValueChange={(value) => setDraftField('state', value)} options={filterOptions.states} placeholder="全部状态" /></FormField>
+          <FormField label="平台"><Select ariaLabel="平台条件" loading={filterOptionsLoading} value={draft.platform ?? ''} onValueChange={(value) => setDraft((current) => ({ ...current, platform: value, shopId: '' }))} options={filterOptions.platforms} placeholder="全部平台" /></FormField>
+          <FormField label="店铺"><Select ariaLabel="店铺筛选" loading={filterOptionsLoading} value={draft.shopId ?? ''} onValueChange={(value) => setDraftField('shopId', value)} options={draft.platform ? filterOptions.shops.filter((option) => option.platform === draft.platform) : filterOptions.shops} placeholder="全部店铺" /></FormField>
+          <FormField label="订单"><Input aria-label="订单筛选" value={draft.orderNo ?? ''} onChange={(event) => setDraftField('orderNo', event.target.value)} /></FormField>
+          <FormField label="货品编号"><Select ariaLabel="货品编号筛选" loading={filterOptionsLoading} value={draft.sku ?? ''} onValueChange={(value) => setDraftField('sku', value)} options={filterOptions.salesUnits} placeholder="全部货品" /></FormField>
+          <FormField label="仓库"><Select ariaLabel="仓库筛选" loading={filterOptionsLoading} value={draft.warehouse ?? ''} onValueChange={(value) => setDraftField('warehouse', value)} options={filterOptions.warehouses} placeholder="全部仓库" /></FormField>
+          <FormField label="月份"><DatePicker ariaLabel="月份筛选" mode="month" value={draft.month ?? ''} onValueChange={(value) => setDraftField('month', value)} /></FormField>
           <div className="sales-exception-page__filters-actions">
             <Button onClick={applyFilters} variant="primary">查询</Button>
             {hasActiveFilters ? <Button onClick={clearFilters} variant="ghost">清空筛选</Button> : null}

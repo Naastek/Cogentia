@@ -338,16 +338,6 @@
   gap: var(--space-5);
 }
 
-.platform-connectors__form .ds-field {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.platform-connectors__form .ds-field > label {
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
-}
-
 .platform-connectors__profile-overview {
   background: var(--color-surface-card);
   border-radius: var(--radius-lg);
@@ -851,16 +841,6 @@
 .platform-connectors__credential-form {
   display: grid;
   gap: var(--space-4);
-}
-
-.platform-connectors__credential-form .ds-field {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.platform-connectors__credential-form .ds-field > label {
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
 }
 
 .platform-connectors__credential-form .ds-field .ds-value:not(.ds-value--danger) {

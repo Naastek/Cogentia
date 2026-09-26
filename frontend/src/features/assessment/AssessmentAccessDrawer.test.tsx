@@ -65,7 +65,13 @@ describe('考核员工访问匹配', () => {
     expect(screen.queryByText('员工乙')).not.toBeInTheDocument();
     await editUser('员工甲');
     expect(screen.getByRole('button', { name: '保存匹配' })).toBeDisabled();
-    expect(screen.getByRole('combobox', { name: '考核员工' })).toHaveTextContent('请选择');
+    expect(screen.getByRole('combobox', { name: '考核员工' })).toHaveTextContent('选择员工');
+    expect(screen.queryByRole('searchbox', { name: '查找考核员工' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: '匹配状态' })).not.toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: '考核员工' }).closest('.ds-field')).toHaveClass('ds-field--stacked');
+    fireEvent.click(screen.getByRole('combobox', { name: '考核员工' }));
+    expect(await screen.findByRole('option', { name: /考核甲.*A001/ })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /考核乙.*B002/ })).toBeInTheDocument();
   });
   it('loads an existing assignment and confirms replacing its access scope', async () => {
     vi.mocked(saveAssessmentBinding).mockResolvedValue({ data });
@@ -75,7 +81,7 @@ describe('考核员工访问匹配', () => {
     await choose('考核员工', /考核甲/);
     fireEvent.click(screen.getByRole('button', { name: '保存匹配' }));
     expect(saveAssessmentBinding).not.toHaveBeenCalled();
-    expect(await screen.findByText(/原员工的考核文档将不再通过此匹配可见/)).toBeInTheDocument();
+    expect(await screen.findByText(/由「考核乙」改为「考核甲」，适用于全部月份/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '确认保存' }));
     await waitFor(() => expect(saveAssessmentBinding).toHaveBeenCalledWith(expect.objectContaining({ accountUserId: 'user-b', employeeId: a, active: true })));
   });

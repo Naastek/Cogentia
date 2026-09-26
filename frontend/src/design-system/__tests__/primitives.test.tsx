@@ -48,10 +48,17 @@ describe('design-system primitives', () => {
   });
 
   it('keeps stacked field labels associated with the shared select', () => {
-    render(<FormField layout="stacked" label="考核月份" hint="选择已有文档"><Select options={[{ value: '2026-10', label: '2026-10' }]} value="2026-10" /></FormField>);
+    render(<FormField label="考核月份" hint="选择已有文档"><Select options={[{ value: '2026-10', label: '2026-10' }]} value="2026-10" /></FormField>);
     const select = screen.getByRole('combobox', { name: '考核月份' });
     expect(select).toHaveAccessibleDescription('选择已有文档');
     expect(select.closest('.ds-field')).toHaveClass('ds-field--stacked');
+  });
+
+  it('requires an explicit inline layout while keeping label and error associations', () => {
+    render(<FormField layout="inline" label="编号" error="编号必填"><Input /></FormField>);
+    const input = screen.getByRole('textbox', { name: '编号' });
+    expect(input.closest('.ds-field')).not.toHaveClass('ds-field--stacked');
+    expect(input).toHaveAccessibleDescription('编号必填');
   });
 
   it('passes error associations to both select triggers', () => {

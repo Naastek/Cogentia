@@ -184,8 +184,7 @@ describe('Feishu assessment source mapping', () => {
     const tables = tablesWithoutEmployeeNumbers();
     tables[0]!.records[0]!.fields['员工编号'] = employeeNo;
     const [document] = normalizeAssessmentDocuments({ config, tables });
-    expect(document).toMatchObject({ personRecordId: 'recPerson', employee: { employeeNo: '' }, readyToArchive: false });
-    expect(document!.issues).toContain('月度汇总缺少人员关联或员工编号，不能正式归档');
+    expect(document).toMatchObject({ personRecordId: 'recPerson', summaryRecordId: 'recSummary', employee: { employeeNo: '' }, readyToArchive: true, issues: [] });
   });
 
   it('uses stable person links without an employee number and does not treat the blank as an identity', () => {
@@ -296,14 +295,27 @@ describe('Feishu assessment source mapping', () => {
       .toThrowError(expect.objectContaining<Partial<AssessmentSourceMappingError>>({ code: 'ASSESSMENT_SOURCE_PERSON_LINK_MISSING' }));
   });
 
-  it('keeps a preview but blocks archive when an explicitly bound summary lacks a stable person identity', () => {
+  it('accepts an explicitly bound summary without redundant person fields', () => {
     const tables = sourceTables();
     const summary = tables.find((table) => table.tableId === 'tblSummary')!.records[0]!;
     delete summary.fields['员工编号'];
     summary.fields['最终加权分数'] = '100';
     const [document] = normalizeAssessmentDocuments({ config, tables });
-    expect(document!.readyToArchive).toBe(false);
-    expect(document!.issues).toContain('月度汇总缺少人员关联或员工编号，不能正式归档');
+    expect(document).toMatchObject({ summaryRecordId: 'recSummary', readyToArchive: true, issues: [] });
+  });
+
+  it('rejects a summary with both the configured person and a conflicting person link', () => {
+    const tables = sourceTables();
+    tables[1]!.records[0]!.fields['人员'] = [{ record_id: 'recPerson' }, { record_id: 'recOther' }];
+    expect(() => normalizeAssessmentDocuments({ config, tables }))
+      .toThrowError(expect.objectContaining({ code: 'ASSESSMENT_SOURCE_SUMMARY_PERSON_MISMATCH' }));
+  });
+
+  it('rejects a period with both the configured person and a conflicting person link', () => {
+    const tables = sourceTables();
+    tables[2]!.records[0]!.fields['人员'] = [{ record_id: 'recPerson' }, { record_id: 'recOther' }];
+    expect(() => normalizeAssessmentDocuments({ config, tables }))
+      .toThrowError(expect.objectContaining({ code: 'ASSESSMENT_SOURCE_PERIOD_PERSON_MISMATCH' }));
   });
 
   it('blocks archive when a positive-weight item has no weighted score', () => {

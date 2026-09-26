@@ -1,5 +1,6 @@
 import { withAssessmentZeroScores } from './scoreCompatibility.js';
 import { createDecipheriv, createHash, randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { queryOne, queryRows, type PostgresExecutor, type StagingDatabase } from '../../db/connection.js';
 import { effectivePermissionsForPages } from '../../auth/pagePermissionMap.js';
@@ -36,6 +37,11 @@ function scopeWasExplicitlyChanged(previous: string | null, next: ReturnType<typ
   } catch { return false; }
 }
 function hash(value: string) { return createHash('sha256').update(value).digest('hex'); }
+function withoutSummaryRecordId(doc: AssessmentDocument) {
+  const comparable = { ...doc };
+  delete comparable.summaryRecordId;
+  return comparable;
+}
 function decrypt(value: string, key: Uint8Array) {
   const envelope = decode<EncryptedCredentialEnvelope>(value);
   if (envelope.version !== 'v1' || envelope.algorithm !== 'aes-256-gcm') throw new AssessmentError(503, 'FEISHU_CREDENTIAL_INVALID', '飞书凭据无法读取，请重新保存凭据。');
@@ -100,7 +106,17 @@ export async function syncAssessments(db: StagingDatabase, key: Uint8Array, acto
         if (seen.has(documentId)) throw new AssessmentError(422, 'DUPLICATE_MONTH', '同一人员月份存在重复记录，请检查飞书来源。');
         seen.add(documentId);
         const json = JSON.stringify(doc);
-        await tx.query(`INSERT INTO assessment_documents (id,employee_id,month,data_json,fingerprint,config_revision,synced_at,is_current) VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7,true) ON CONFLICT (id) DO UPDATE SET data_json=EXCLUDED.data_json,fingerprint=EXCLUDED.fingerprint,config_revision=EXCLUDED.config_revision,synced_at=EXCLUDED.synced_at,is_current=true`, [documentId, employeeId, doc.month, json, hash(json), snapshot.revision, syncedAt]);
+        const prior = await queryOne<{ data_json: string; fingerprint: string; config_revision: number }>(tx,
+          'SELECT data_json,fingerprint,config_revision FROM assessment_documents WHERE id=$1', [documentId]);
+        const priorDoc = prior && decode<AssessmentDocument>(prior.data_json);
+        const onlyProvenanceAdded = prior && priorDoc && priorDoc.summaryRecordId === undefined && Boolean(doc.summaryRecordId)
+          && isDeepStrictEqual(priorDoc, withoutSummaryRecordId(doc));
+        // An old export's fingerprint remains valid when the only change is the
+        // first saved source record ID. All business/source changes get a new token.
+        const fingerprint = prior && prior.config_revision === snapshot.revision
+          && (isDeepStrictEqual(priorDoc, doc) || onlyProvenanceAdded) ? prior.fingerprint
+          : hash(prior && prior.config_revision !== snapshot.revision ? `${snapshot.revision}:${json}` : json);
+        await tx.query(`INSERT INTO assessment_documents (id,employee_id,month,data_json,fingerprint,config_revision,synced_at,is_current) VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7,true) ON CONFLICT (id) DO UPDATE SET data_json=EXCLUDED.data_json,fingerprint=EXCLUDED.fingerprint,config_revision=EXCLUDED.config_revision,synced_at=EXCLUDED.synced_at,is_current=true`, [documentId, employeeId, doc.month, json, fingerprint, snapshot.revision, syncedAt]);
       }
       await tx.query("UPDATE assessment_integrations SET last_status='success',last_synced_at=$1,last_success_scope=$2,last_message=NULL,lease_until=NULL,sync_token=NULL WHERE id='feishu'", [syncedAt, JSON.stringify(scope)]);
       await tx.query('INSERT INTO assessment_events (id,actor_id,action) VALUES ($1,$2,$3)', [randomUUID(), actorId, 'source.synced']);
@@ -117,9 +133,20 @@ export interface AssessmentViewer { id: string; permissions: string[] }
 type DocumentRow = { source_config?: Config; is_self?: boolean; is_direct?: boolean; is_report?: boolean; report_depth?: number | null; report_path?: string[] | null; id: string; employee_id: string; month: string; data_json: string; fingerprint: string; synced_at: string; archive_version?: number | null; config_revision: number; current_revision: number; ownership_confirmed: boolean };
 const missingOwnershipIssue = '月度汇总缺少人员关联或员工编号，不能正式归档';
 function allAccess(user: AssessmentViewer) { return user.permissions.includes('assessment.viewAll'); }
+function hasSavedSummaryBinding(row: DocumentRow, doc: AssessmentDocument) {
+  // Older snapshots may carry the old issue. Only an exact saved summary record ID
+  // plus its matching, current configuration can clear it without another sync.
+  const summaryRecordId = doc.summaryRecordId;
+  if (row.config_revision !== row.current_revision || row.month !== doc.month || row.id !== hash(`${row.employee_id}:${doc.month}`)
+    || !row.source_config || !summaryRecordId || !/^[A-Za-z0-9_-]{3,128}$/.test(summaryRecordId)) return false;
+  const config = decode<Config>(row.source_config);
+  if (!Array.isArray(config?.bindings)) return false;
+  const owners = config.bindings.filter((binding) => (binding.summaryRecordIds ?? []).includes(summaryRecordId));
+  return owners.length === 1 && owners[0]?.personRecordId === doc.personRecordId;
+}
 function effectiveDocument(row: DocumentRow) {
   const doc = withAssessmentZeroScores(decode<AssessmentDocument>(row.data_json));
-  if (!row.ownership_confirmed || row.config_revision !== row.current_revision || !doc.issues.includes(missingOwnershipIssue)) return doc;
+  if (row.config_revision !== row.current_revision || !doc.issues.includes(missingOwnershipIssue) || (!row.ownership_confirmed && !hasSavedSummaryBinding(row, doc))) return doc;
   const issues = doc.issues.filter(issue => issue !== missingOwnershipIssue);
   return { ...doc, issues, readyToArchive: issues.length === 0 };
 }
@@ -149,7 +176,7 @@ function visibilityParameters(user: AssessmentViewer) {
   return [user.id, allAccess(user) || user.permissions.includes('assessment.viewDirectReports'), allAccess(user) || user.permissions.includes('assessment.viewAllReports'), allAccess(user)];
 }
 export async function listAssessmentDocuments(db: StagingDatabase, user: AssessmentViewer) {
-  const rows = await queryRows<DocumentRow>(db, `${visibleUsersCte} SELECT d.*, access.is_self, access.is_direct, access.is_report, access.depth AS report_depth, access.names AS report_path, i.revision AS current_revision, ${ownershipConfirmationProjection}, (SELECT MAX(version) FROM assessment_exports e WHERE e.document_id=d.id) AS archive_version FROM assessment_documents d JOIN assessment_integrations i ON i.id='feishu' ${documentVisibilityJoin} WHERE d.is_current AND ($4::boolean OR access.depth IS NOT NULL) ORDER BY d.month DESC,d.employee_id`, visibilityParameters(user));
+  const rows = await queryRows<DocumentRow>(db, `${visibleUsersCte} SELECT d.*, access.is_self, access.is_direct, access.is_report, access.depth AS report_depth, access.names AS report_path, i.revision AS current_revision, i.config_json AS source_config, ${ownershipConfirmationProjection}, (SELECT MAX(version) FROM assessment_exports e WHERE e.document_id=d.id) AS archive_version FROM assessment_documents d JOIN assessment_integrations i ON i.id='feishu' ${documentVisibilityJoin} WHERE d.is_current AND ($4::boolean OR access.depth IS NOT NULL) ORDER BY d.month DESC,d.employee_id`, visibilityParameters(user));
   return rows.map(row => metadata(row, user));
 }
 async function getVisibleDocument(db: PostgresExecutor, documentId: string, user: AssessmentViewer) {

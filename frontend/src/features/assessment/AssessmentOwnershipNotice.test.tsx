@@ -14,16 +14,20 @@ const detail: AssessmentDocumentDto = {
 
 beforeEach(() => vi.resetAllMocks());
 describe('本月归属确认', () => {
+  it('renders no notice or extra action for an already verified document', () => {
+    const { container } = render(<AssessmentOwnershipNotice detail={{ ...detail, readinessMessage: '', ownershipConfirmation: null, ownershipConfirmed: true }} canManage onConfirmed={vi.fn()} />);
+    expect(container).toBeEmptyDOMElement();
+  });
   it('requires explicit review of employee/month and prevents duplicate writes while preserving other issues', async () => {
     let finish!: (value: { data: AssessmentDocumentDto }) => void;
     vi.mocked(confirmAssessmentOwnership).mockReturnValue(new Promise(resolve => { finish = resolve; }));
     const onConfirmed = vi.fn();
     render(<AssessmentOwnershipNotice detail={detail} canManage onConfirmed={onConfirmed} />);
-    fireEvent.click(screen.getByRole('button', { name: '确认本月归属' }));
+    fireEvent.click(screen.getByRole('button', { name: '核对员工' }));
     expect(screen.getByRole('dialog')).toHaveTextContent('2026-09');
     expect(screen.getByRole('dialog')).toHaveTextContent('考核员工甲');
     expect(confirmAssessmentOwnership).not.toHaveBeenCalled();
-    const save = screen.getByRole('button', { name: '确认归属' });
+    const save = screen.getByRole('button', { name: '确认' });
     fireEvent.click(save);
     fireEvent.click(save);
     expect(confirmAssessmentOwnership).toHaveBeenCalledTimes(1);
@@ -35,18 +39,18 @@ describe('本月归属确认', () => {
 
   it('keeps normal employees out of the confirmation action even if the payload contains a candidate', () => {
     render(<AssessmentOwnershipNotice detail={detail} canManage={false} onConfirmed={vi.fn()} />);
-    expect(screen.queryByRole('button', { name: '确认本月归属' })).not.toBeInTheDocument();
-    expect(screen.getByText(/请联系管理员在考核中心确认/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '核对员工' })).not.toBeInTheDocument();
+    expect(screen.getByText(/请联系管理员/)).toBeInTheDocument();
   });
 
   it('does not refresh or imply success after a stale confirmation is rejected', async () => {
     vi.mocked(confirmAssessmentOwnership).mockRejectedValue(new Error('数据已变化，请刷新'));
     const onConfirmed = vi.fn();
     render(<AssessmentOwnershipNotice detail={detail} canManage onConfirmed={onConfirmed} />);
-    fireEvent.click(screen.getByRole('button', { name: '确认本月归属' }));
-    fireEvent.click(screen.getByRole('button', { name: '确认归属' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: '确认本月考核归属' })).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: '核对员工' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '核对考核员工' })).not.toBeInTheDocument());
     expect(onConfirmed).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: '确认本月归属' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: '核对员工' })).toBeEnabled();
   });
 });

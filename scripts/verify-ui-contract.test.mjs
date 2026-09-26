@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { scanUiContract } from './verify-ui-contract.mjs';
+import { fieldWrapperInventory, scanUiContract } from './verify-ui-contract.mjs';
 
 async function fixture(files) {
   const root = await mkdtemp(path.join(tmpdir(), 'cogentia-ui-contract-'));
@@ -482,4 +482,46 @@ test('rejects feature overrides of Design System rounded geometry', async (t) =>
   assert.deepEqual(result.violations.map((violation) => violation.rule), [
     'feature-design-system-radius-override'
   ]);
+});
+
+
+test('keeps field label hierarchy in the shared component while allowing field container sizing', async (t) => {
+  const root = await fixture({
+    'frontend/src/design-system/styles.css': '.ds-field > label { font-size: 12px; }',
+    'frontend/src/features/orders/Page.css': '.orders > .ds-field { max-width: 100%; }',
+    'frontend/src/business-components/Editor.css': '.editor .ds-field > label { font-size: var(--font-size-sm, 12px); order: 2; }'
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const result = await scanUiContract({ root });
+  assert.deepEqual(result.violations.map(item => item.rule), ['feature-field-label-override']);
+});
+
+test('rejects native field wrappers, including aliased and nested shared controls', async (t) => {
+  const root = await fixture({
+    'frontend/src/features/orders/Page.tsx': `import { Input as TextInput } from '@ds'; import * as DS from '@ds';
+      export const Page = () => <><label>姓名<span><TextInput /></span></label><label>日期<DS.DatePicker /></label><FormField label="员工"><Select /></FormField></>`
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+  assert.equal((await scanUiContract({ root })).violations.filter(v => v.rule === 'feature-owned-field-wrapper').length, 2);
+});
+
+test('freezes legacy field fragments per path, owning surface and multiplicity without allowing new debt', async (t) => {
+  const file = 'frontend/src/features/orders/Page.tsx';
+  const original = 'export function Page() { return <section className="old"><label>姓名<Input /></label></section>; }';
+  const baseline = { [file]: fieldWrapperInventory(file, original).map(e => `${e.anchor}:${e.fragment}`) };
+  const root = await fixture({ [file]: original, 'scripts/ui-field-legacy-baseline.json': JSON.stringify(baseline) });
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const inspect = async source => {
+    await writeFile(path.join(root, file), source);
+    return scanUiContract({ root });
+  };
+  const unchanged = await inspect(original);
+  assert.deepEqual(unchanged.violations, []);
+  assert.equal(unchanged.trackedDebt.length, 1);
+  assert.equal((await inspect(original.replace('姓名', '账号'))).violations.filter(v => v.rule === 'feature-owned-field-wrapper').length, 1);
+  assert.equal((await inspect(original.replace('</label>', '</label><label>姓名<Input /></label>'))).violations.filter(v => v.rule === 'feature-owned-field-wrapper').length, 1);
+  assert.equal((await inspect(original.replace('className="old"', 'className="new"'))).violations.filter(v => v.rule === 'feature-owned-field-wrapper').length, 1);
+  assert.equal((await inspect(original.replace('<label>姓名<Input /></label>', '<FormField label="姓名"><Input /></FormField>'))).trackedDebt.length, 0);
+  await writeFile(path.join(root, 'frontend/src/features/orders/Copied.tsx'), original);
+  assert.equal((await scanUiContract({ root })).violations.filter(v => v.rule === 'feature-owned-field-wrapper').length, 1);
 });
