@@ -44,18 +44,40 @@ describe('Stage 2 shared foundations', () => {
 
   it('uses a labelled native file input, announces its selection, and supports reset', () => {
     const onFilesChange = vi.fn();
-    render(<FilePicker accept=".xlsx" description="仅支持已导出的报表文件" label="选择报表" onFilesChange={onFilesChange} />);
+    const setInputValue = vi.spyOn(HTMLInputElement.prototype, 'value', 'set');
+    render(<FilePicker accept=".xlsx" description="仅支持已导出的报表文件" label="选择报表" onFilesChange={onFilesChange} required />);
 
     const input = screen.getByLabelText('选择报表') as HTMLInputElement;
     const file = new File(['report'], 'sales.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     expect(input).toHaveAttribute('accept', '.xlsx');
+    expect(input).toBeRequired();
     fireEvent.change(input, { target: { files: [file] } });
 
     expect(onFilesChange).toHaveBeenLastCalledWith([file]);
+    expect(setInputValue).not.toHaveBeenCalled();
     expect(screen.getByText('sales.xlsx')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '移除文件' }));
     expect(onFilesChange).toHaveBeenLastCalledWith([]);
     expect(screen.getByText('尚未选择文件')).toBeInTheDocument();
+  });
+
+  it('can immediately consume a file without rendering a selection summary or blocking a same-file reselect', () => {
+    const onFilesChange = vi.fn();
+    const { rerender } = render(<FilePicker label="上传凭证" onFilesChange={onFilesChange} selectionDisplay="none" />);
+
+    const input = screen.getByLabelText('上传凭证') as HTMLInputElement;
+    const file = new File(['image'], '凭证.png', { type: 'image/png' });
+    fireEvent.change(input, { target: { files: [file] } });
+
+    expect(onFilesChange).toHaveBeenCalledWith([file]);
+    expect(input.value).toBe('');
+    expect(screen.queryByText('凭证.png')).not.toBeInTheDocument();
+    expect(input).not.toBeVisible();
+    rerender(<FilePicker label="上传凭证" loading loadingLabel="正在上传" onFilesChange={onFilesChange} selectionDisplay="none" />);
+    expect(input).toBeDisabled();
+    expect(screen.getByRole('button', { name: '上传凭证' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '上传凭证' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByText('正在上传')).toBeVisible();
   });
 
   it('renders semantic breadcrumbs using the app-provided base-path resolver', () => {

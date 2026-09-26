@@ -7,11 +7,13 @@ import {
   EmptyState,
   ErrorState,
   FeedbackNotice,
+  FilePicker,
   FormField,
   Input,
   LoadingState,
   Modal,
   MoneyText,
+  SectionHeader,
   Select,
   StatusBadge,
   notification
@@ -353,19 +355,14 @@ export function DealerPricePanel({ shopId, shopType, futureWriteApis = false }: 
         title="导入经销商价格表"
       >
         <div className="dealer-price-panel__import-modal">
-          <div className="dealer-price-panel__import-heading">
-            <div>
-              <h2>导入经销商价格表</h2>
-              <p>仅接受货品编号、经销商单价、生效日期、失效日期、修改原因五列。</p>
-            </div>
-            <Button aria-label="关闭导入经销商价格表" disabled={importing} onClick={() => setImportOpen(false)}>关闭</Button>
-          </div>
+          <SectionHeader title="导入经销商价格表" meta="仅接受货品编号、经销商单价、生效日期、失效日期、修改原因五列。"
+            action={<Button aria-label="关闭导入经销商价格表" disabled={importing} onClick={() => setImportOpen(false)} variant="ghost">关闭</Button>} />
           <FormField className="dealer-price-panel__file" error={importFileError} label="选择价格表" required>
-            <Input accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-label="选择价格表" disabled={importing} onChange={(event) => {
-              setImportFile(event.target.files?.[0] ?? null);
+            <FilePicker accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" ariaLabel="选择价格表" disabled={importing} files={importFile ? [importFile] : []} label="选择价格表" onFilesChange={(files) => {
+              setImportFile(files[0] ?? null);
               setImportFileError(undefined);
               setImportResult(null);
-            }} type="file" />
+            }} />
           </FormField>
           {importResult ? (
             <div className="dealer-price-panel__import-result">

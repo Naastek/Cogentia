@@ -244,11 +244,6 @@
   min-width: 0;
 }
 
-.warehouse-inventory-import__field > span {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-}
-
 .warehouse-inventory-import__file-control {
   display: flex;
   align-items: center;
@@ -581,7 +576,7 @@
 }
 
 .core-page__write,
-.core-page__write-field {
+.core-page__write-field:not(.ds-field) {
   display: grid;
   gap: var(--space-3);
 }
@@ -1819,7 +1814,6 @@
   font-size: var(--font-size-xs);
 }
 
-label.core-page__write-field > span,
 .core-page__write-field-label {
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);

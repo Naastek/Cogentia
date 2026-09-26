@@ -80,13 +80,6 @@
   gap: var(--space-3);
 }
 
-.sales-data-import-page__platform-fields label {
-  display: grid;
-  gap: var(--space-2);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-}
-
 .sales-data-import-page__platform-fields .sales-data-import-page__file-field {
   grid-column: 1 / -1;
 }

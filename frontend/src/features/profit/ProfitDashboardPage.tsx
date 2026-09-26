@@ -11,6 +11,7 @@ import { Input,
   EmptyState,
   ErrorState,
   FeedbackNotice,
+  FormField,
   KpiCard,
   KpiGroup,
   LoadingState,
@@ -255,12 +256,10 @@ function ExpenseWritePanel({ canEdit, onSaved }: { canEdit: boolean; onSaved: ()
   return (
     <div className="profit-dashboard__write">
       <div className="profit-dashboard__write-grid">
-        <label className="profit-dashboard__write-field">
-          <span>费用日期</span>
+        <FormField className="profit-dashboard__write-field" label="费用日期">
           <DatePicker ariaLabel="费用日期" onValueChange={(value) => updateField('expenseDate', value)} value={form.expenseDate} />
-        </label>
-        <label className="profit-dashboard__write-field">
-          <span>费用类型</span>
+        </FormField>
+        <FormField className="profit-dashboard__write-field" label="费用类型">
           <Select
             ariaLabel="费用类型"
             onValueChange={(nextValue) => updateField('category', nextValue)}
@@ -273,19 +272,16 @@ function ExpenseWritePanel({ canEdit, onSaved }: { canEdit: boolean; onSaved: ()
             ]}
             value={form.category}
           />
-        </label>
-        <label className="profit-dashboard__write-field">
-          <span>金额</span>
+        </FormField>
+        <FormField className="profit-dashboard__write-field" label="金额">
           <Input value={form.amount} onChange={(event) => updateField('amount', event.target.value)} />
-        </label>
-        <label className="profit-dashboard__write-field">
-          <span>归属月份</span>
+        </FormField>
+        <FormField className="profit-dashboard__write-field" label="归属月份">
           <DatePicker ariaLabel="归属月份" mode="month" onValueChange={(value) => updateField('settlementMonth', value)} value={form.settlementMonth} />
-        </label>
-        <label className="profit-dashboard__write-field">
-          <span>来源</span>
+        </FormField>
+        <FormField className="profit-dashboard__write-field" label="来源">
           <Input value={form.source} onChange={(event) => updateField('source', event.target.value)} />
-        </label>
+        </FormField>
       </div>
       <div className="profit-dashboard__inline">
         <Button loading={saving} loadingLabel="正在保存" onClick={() => void saveExpense()} variant="primary">

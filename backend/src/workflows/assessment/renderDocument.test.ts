@@ -34,7 +34,6 @@ describe('renderAssessmentDocument', () => {
     const html = renderAssessmentDocument(document);
     expect(html).toContain('@page { size: A4 landscape');
     expect(html).toContain('page-break-before: always');
-    expect(html).toContain('.assessment-table th.weighted { background: #fff3cd; color: #173a56; }');
     expect(html).toContain('font-size: 8.5pt');
     expect(html).toContain('font-size: 9pt');
     expect(html.match(/<script>/g)).toHaveLength(1);

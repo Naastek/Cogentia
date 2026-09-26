@@ -3,6 +3,7 @@ import { Icons } from '@ds';
 import { Input,
   AppShell,
   Button,
+  Checkbox,
   DataTable,
   DetailDrawer,
   ErrorState,
@@ -1202,15 +1203,14 @@ export function PlatformConnectorsPage({
         width="md"
       >
         <div className="platform-connectors__form">
-          <label>
-            <span>平台</span>
+          <FormField label="平台">
             <Select
               ariaLabel="平台"
               onValueChange={(value) => changeCreatePlatform(value as PlatformCode)}
               options={platformOptions}
               value={platform}
             />
-          </label>
+          </FormField>
           {createPlatform ? <ProfileOverview profile={createPlatform.setupProfile} /> : null}
           {createPlatform ? (
             <RequirementList
@@ -1506,11 +1506,10 @@ export function PlatformConnectorsPage({
                           <legend>完成前核对</legend>
                           {focusedSetupStep.checklist.map((item) => (
                             <label key={item.id}>
-                              <input
+                              <Checkbox
                                 checked={authorization.setupDraft.checkedItemIds.includes(item.id)}
                                 disabled={!canManage || !integrationWrites || focusedSetupStep.status === 'completed'}
                                 onChange={() => toggleChecklistItem(item.id)}
-                                type="checkbox"
                               />
                               <span>{item.label}{item.required ? '（必需）' : '（可选）'}</span>
                             </label>
@@ -1520,8 +1519,7 @@ export function PlatformConnectorsPage({
                           ) : null}
                         </fieldset>
                       ) : null}
-                      <label className="platform-connectors__step-status-select">
-                        <span>当前进度</span>
+                      <FormField className="platform-connectors__step-status-select" label="当前进度">
                         <Select
                           ariaLabel="当前进度"
                           disabled={!canManage || !integrationWrites}
@@ -1534,7 +1532,7 @@ export function PlatformConnectorsPage({
                           ]}
                           value={authorization.setupDraft.stepStatuses[focusedSetupStep.key] ?? 'not_started'}
                         />
-                      </label>
+                      </FormField>
                       {focusedSetupStep.blocker && focusedSetupStep.status !== 'completed' ? (
                         <span className="platform-connectors__step-blocker"><Icons.Clock3 aria-hidden size={14} />{focusedSetupStep.blocker}</span>
                       ) : null}

@@ -149,6 +149,16 @@ describe('DealerPricePanel', () => {
     expect(await screen.findByText('仅经销商店铺维护货品价格')).toBeInTheDocument();
   });
 
+  it('keeps a visible title and close action before a price file is selected', async () => {
+    globalThis.fetch = (async () => jsonResponse({ data: [] })) as typeof fetch;
+    render(<DealerPricePanel futureWriteApis shopId="SHOP-DEALER" shopType="dealer" />);
+    fireEvent.click(await screen.findByRole('button', { name: '导入价格表' }));
+    const dialog = screen.getByRole('dialog', { name: '导入经销商价格表' });
+    expect(within(dialog).getByRole('heading', { name: '导入经销商价格表' })).toBeVisible();
+    fireEvent.click(within(dialog).getByRole('button', { name: '关闭导入经销商价格表' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '导入经销商价格表' })).not.toBeInTheDocument());
+  });
+
   it('checks a workbook in an import drawer and keeps conflict confirmation disabled', async () => {
     const calls: Array<{ method: string; url: string }> = [];
     globalThis.fetch = (async (input, init) => {

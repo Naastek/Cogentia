@@ -53,10 +53,6 @@
   justify-self: start;
 }
 
-.outbound-page__file-input {
-  display: none;
-}
-
 .outbound-page__preview {
   position: relative;
   display: grid;
@@ -289,13 +285,6 @@
   margin-top: var(--space-4);
 }
 
-.outbound-conflict-page__shop-field {
-  display: grid;
-  gap: var(--space-2);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-}
-
 @media (max-width: 720px) {
   .outbound-page__check-details {
     grid-template-columns: 1fr;
@@ -344,14 +333,7 @@
 }
 
 .outbound-page__mapping-search {
-  display: grid;
-  gap: var(--space-2);
   min-width: min(100%, 280px);
-}
-
-.outbound-page__mapping-search > span {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
 }
 
 .outbound-page__mapping-section {
@@ -440,14 +422,7 @@
 }
 
 .outbound-page__field {
-  display: grid;
-  gap: var(--space-2);
   min-width: 0;
-}
-
-.outbound-page__field > span {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
 }
 
 .outbound-page__import-flow,

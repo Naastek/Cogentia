@@ -135,7 +135,7 @@ export function renderAssessmentDocument(input: AssessmentDocument): string {
 @page { size: A4 landscape; margin: 10mm 12mm; }
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; background: #f4f7f9; color: #172b3a; font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", Arial, sans-serif; font-size: 10pt; line-height: 1.5; }
-.print-page { width: 297mm; height: 210mm; margin: 0 auto 24px; padding: 10mm 12mm; background: #fff; outline: 1px solid #c8d2da; box-shadow: 0 3px 12px #172b3a1a; display: flex; flex-direction: column; break-before: page; page-break-before: always; }
+.print-page { width: 297mm; height: 210mm; margin: 0 auto 24px; padding: 10mm 12mm; background: #fff; outline: 1px solid #c8d2da; display: flex; flex-direction: column; break-before: page; page-break-before: always; }
 .page-body { flex: 1; min-height: 0; }
 .print-page > .page-header, .print-page > .metadata, .print-page > .signatures { flex-shrink: 0; }
 #print-document { font: inherit; padding: 8px 16px; cursor: pointer; }
@@ -145,36 +145,39 @@ html, body { margin: 0; padding: 0; background: #f4f7f9; color: #172b3a; font-fa
 .notes[data-continuation] b::after { content: "（续）"; }
 tr[data-continuation] .ordinal::after { content: attr(data-item-number) "续"; font-size: 8pt; color: #4b6478; }
 .print-page:first-of-type { break-before: auto; page-break-before: auto; }
-.page-header { display: flex; justify-content: space-between; align-items: end; border-bottom: 2px solid #173a56; padding-bottom: 9px; margin-bottom: 10px; }
-.eyebrow { margin: 0 0 2px; font-size: 9pt; font-weight: 700; letter-spacing: .08em; color: #4b6478; }
-h1 { overflow-wrap: anywhere; margin: 0; font-size: 23pt; line-height: 1.15; letter-spacing: .02em; }
-.folio { margin: 0; white-space: nowrap; color: #4b6478; font-size: 11pt; font-weight: 700; }
+.page-header { display: flex; justify-content: space-between; align-items: end; border-bottom: .6pt solid #708896; padding-bottom: 10px; margin-bottom: 12px; }
+.eyebrow { margin: 0 0 2px; font-size: 9pt; font-weight: 500; color: #4b6478; }
+h1 { overflow-wrap: anywhere; margin: 0; font-size: 23pt; line-height: 1.25; }
+.folio { margin: 0; white-space: nowrap; color: #4b6478; font-size: 9pt; font-weight: 500; }
 table { width: 100%; border-collapse: collapse; }
-.metadata { margin-bottom: 14px; border-top: .6pt solid #aebec8; border-bottom: .6pt solid #aebec8; font-size: 9.2pt; }
+.metadata { margin-bottom: 16px; border-bottom: .4pt solid #aebec8; font-size: 9.5pt; }
 .metadata th, .metadata td { padding: 5px 8px; text-align: left; vertical-align: top; }
-.metadata th { width: 10%; white-space: nowrap; color: #456072; font-weight: 700; background: #edf3f6; }
-.metadata td { overflow-wrap: anywhere; width: 23.33%; min-height: 18px; border-right: .4pt solid #d3dde3; }
-.metadata tr + tr { border-top: .4pt solid #d3dde3; }
-.assessment-table { table-layout: fixed; border-top: .6pt solid #173a56; border-bottom: .6pt solid #173a56; font-size: 9pt; }
-.assessment-table thead { display: table-header-group; background: #173a56; color: #fff; }
-.assessment-table th { padding: 7px 4px; font-size: 8.5pt; line-height: 1.25; font-weight: 700; text-align: center; }
-.assessment-table td { padding: 8px 5px; vertical-align: top; border-top: .4pt solid #d7e0e6; overflow-wrap: anywhere; }
+.metadata th { width: 10%; white-space: nowrap; color: #456072; font-weight: 500; }
+.metadata td { overflow-wrap: anywhere; width: 23.33%; min-height: 18px; }
+.metadata tr:last-child > * { padding-bottom: 9px; }
+.assessment-table { table-layout: fixed; border-top: .6pt solid #173a56; border-bottom: .6pt solid #173a56; font-size: 9.5pt; line-height: 1.5; }
+.assessment-table thead { display: table-header-group; background: #edf1f4; color: #172b3a; }
+.assessment-table th { padding: 8px 6px; font-size: 9pt; line-height: 1.4; font-weight: 700; text-align: left; border-bottom: .6pt solid #aebec8; }
+.assessment-table td { padding: 8px 6px; vertical-align: top; border-top: .4pt solid #d7e0e6; overflow-wrap: anywhere; }
 .assessment-table tr { break-inside: avoid; page-break-inside: avoid; }
 .assessment-table .ordinal, .assessment-table .number { text-align: right; white-space: normal; }
 .assessment-table .item-name { font-weight: 700; }
 .assessment-table .rule { color: #324c5e; }
-.assessment-table td.weighted { background: #fff3cd; }
-.assessment-table th.weighted { background: #fff3cd; color: #173a56; }
+.assessment-table th:nth-child(n+4), .result-table th:nth-child(n+2) { text-align: right; }
+.business-table th:nth-child(8) { text-align: left; }
+.assessment-table th:first-child { text-align: right; }
+.assessment-table td.weighted { font-weight: 700; }
+.number, .result-table td:nth-child(n+2), .score-summary strong, .result-overview strong { font-variant-numeric: tabular-nums; }
 .assessment-table .output { white-space: pre-wrap; }
 .business-table th:nth-child(1) { width: 4%; }.business-table th:nth-child(2) { width: 13%; }.business-table th:nth-child(3) { width: 23%; }.business-table th:nth-child(4) { width: 5%; }.business-table th:nth-child(5) { width: 6%; }.business-table th:nth-child(6), .business-table th:nth-child(7) { width: 7%; }.business-table th:nth-child(8) { width: 19%; }.business-table th:nth-child(9), .business-table th:nth-child(10) { width: 8%; }
 .ability-table th:nth-child(1) { width: 5%; }.ability-table th:nth-child(2) { width: 15%; }.ability-table th:nth-child(3) { width: 45%; }.ability-table th:nth-child(4), .ability-table th:nth-child(5), .ability-table th:nth-child(6), .ability-table th:nth-child(7), .ability-table th:nth-child(8) { width: 7%; }
-.score-summary { display: grid; grid-template-columns: 1.7fr .8fr .55fr .9fr .75fr; align-items: center; min-height: 35px; border-bottom: .6pt solid #aebec8; background: #edf3f6; font-size: 9pt; }
-.score-summary > * { padding: 7px 9px; }.score-summary span { font-weight: 700; }.score-summary b { color: #456072; font-size: 8.4pt; }.score-summary strong { text-align: right; font-size: 11pt; }
-.notes { margin-top: 12px; border-left: 3px solid #8aa5b5; padding-left: 10px; }.notes h2, .distribution h2 { margin: 0 0 5px; font-size: 10pt; }.notes ol { margin: 0; padding-left: 0; list-style: none; }.notes li { margin: 2px 0; }.notes b { margin-right: 6px; }
+.score-summary { display: grid; grid-template-columns: 1.7fr .8fr .55fr .9fr .75fr; align-items: center; min-height: 35px; border-bottom: .6pt solid #aebec8; background: #edf1f4; font-size: 9.5pt; }
+.score-summary > * { padding: 7px 9px; }.score-summary span { font-weight: 700; }.score-summary b { color: #456072; font-size: 9pt; }.score-summary strong { text-align: right; font-size: 11pt; }
+.notes { margin-top: 16px; font-size: 9.5pt; }.notes h2, .distribution h2 { margin: 0 0 5px; font-size: 10pt; }.notes ol { margin: 0; padding-left: 0; list-style: none; }.notes li { margin: 6px 0; }.notes b { margin-right: 6px; }
 .rule-note, .archive-note { margin: 10px 0 0; color: #4b6478; font-size: 8.5pt; }
 .signatures { display: grid; grid-template-columns: 1fr 1fr; gap: 18mm; margin-top: 18px; break-inside: avoid; page-break-inside: avoid; }.signature { display: grid; grid-template-columns: 28mm 1fr; align-items: end; border-bottom: .6pt solid #708896; min-height: 34px; }.signature span { color: #456072; font-weight: 700; }.signature i { display: block; height: 30px; }
-.result-overview { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }.result-overview > div { min-height: 85px; padding: 13px 18px; border: .6pt solid #9fb1bc; background: #edf3f6; }.result-overview span { display: block; color: #456072; font-size: 10pt; font-weight: 700; }.result-overview strong { display: block; margin-top: 4px; font-size: 30pt; line-height: 1.1; }
-.result-table, .distribution table { border-top: .6pt solid #173a56; border-bottom: .6pt solid #173a56; }.result-table th, .distribution th { padding: 8px; background: #173a56; color: #fff; text-align: left; font-size: 9pt; }.result-table td, .distribution td { padding: 9px; border-top: .4pt solid #d7e0e6; }.result-table td:nth-child(n+2) { text-align: right; }.total-row { background: #fff3cd; font-weight: 700; }.distribution { margin-top: 22px; }.distribution h2 { font-size: 12pt; }.distribution td:nth-child(2), .distribution td:nth-child(3) { text-align: center; }
+.result-overview { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin: 4px 0 20px; }.result-overview > div { padding: 8px 0 12px; border-bottom: .6pt solid #aebec8; }.result-overview span { display: block; color: #456072; font-size: 10pt; font-weight: 700; }.result-overview strong { display: block; margin-top: 4px; font-size: 30pt; line-height: 1.1; }
+.result-table, .distribution table { border-top: .6pt solid #173a56; border-bottom: .6pt solid #173a56; }.result-table th, .distribution th { padding: 8px; background: #edf1f4; color: #172b3a; text-align: left; font-size: 9pt; }.result-table td, .distribution td { padding: 9px; border-top: .4pt solid #d7e0e6; }.result-table td:nth-child(n+2) { text-align: right; }.total-row { background: #edf1f4; font-weight: 700; }.total-row td { border-top: .6pt solid #708896; }.distribution { margin-top: 22px; }.distribution h2 { font-size: 12pt; }.distribution th, .distribution td { text-align: left; }
 @media print { html, body { background: #fff; } #assessment-pages { padding: 0; min-width: 0; width: auto; } .print-page { width: 273mm; height: 190mm; padding: 0; margin: 0; outline: none; box-shadow: none; } .print-toolbar { display: none; } }
 </style></head><body><div class="print-toolbar" hidden><button id="print-document" disabled>打印 / 另存为 PDF</button></div><p id="pagination-status" role="status">正在排版，请稍候。</p><noscript>需要启用 JavaScript 才能完成分页并打印文档。</noscript><main id="assessment-pages"></main><template id="assessment-source">${businessSection(document)}${abilitySection(document)}${resultSection(document)}</template><script>${assessmentPaginationScript}</script></body></html>`;
 }

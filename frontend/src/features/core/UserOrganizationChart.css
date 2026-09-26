@@ -42,9 +42,10 @@
   border-radius: var(--radius-md);
   cursor: grab;
   height: clamp(360px, 64vh, 720px);
-  overflow: auto;
+  overflow: hidden;
   position: relative;
   touch-action: none;
+  user-select: none;
 }
 
 .user-organization-chart__viewport:active {
@@ -55,7 +56,6 @@
   min-height: 100%;
   position: relative;
   transform-origin: top left;
-  transition: transform var(--motion-duration-fast) var(--motion-easing-standard);
 }
 
 .user-organization-chart__connectors {
@@ -84,7 +84,10 @@
 }
 
 .user-organization-chart__node {
-  height: 94px;
+  display: grid;
+  gap: var(--space-2);
+  grid-template-rows: minmax(0, 1fr) auto;
+  height: 118px;
   position: absolute;
   width: 208px;
 }
@@ -96,8 +99,8 @@
   color: var(--color-text-primary);
   cursor: pointer;
   display: grid;
-  gap: var(--space-2);
-  height: 100%;
+  gap: var(--space-1);
+  min-height: 0;
   padding: var(--space-3);
   text-align: left;
   width: 100%;
@@ -107,6 +110,10 @@
   background: var(--color-surface-hover);
 }
 
+.user-organization-chart__card--draggable {
+  cursor: grab;
+}
+
 .user-organization-chart__card:focus-visible,
 .user-organization-chart__disclosure:focus-visible,
 .user-organization-chart__viewport:focus-visible {
@@ -114,12 +121,19 @@
   outline-offset: 2px;
 }
 
-.user-organization-chart__node--path .user-organization-chart__card {
+.user-organization-chart__node--path .user-organization-chart__card,
+.user-organization-chart__node--drop-target .user-organization-chart__card {
   background: var(--color-surface-selected);
 }
 
-.user-organization-chart__node--match .user-organization-chart__card {
+.user-organization-chart__node--match .user-organization-chart__card,
+.user-organization-chart__node--drop-target .user-organization-chart__card {
   border-color: var(--color-brand-primary);
+}
+
+.user-organization-chart__node--dragging .user-organization-chart__card {
+  cursor: grabbing;
+  opacity: 0.72;
 }
 
 .user-organization-chart__identity,
@@ -129,6 +143,16 @@
   gap: var(--space-2);
   justify-content: space-between;
   min-width: 0;
+}
+
+.user-organization-chart__identity {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 0;
+}
+
+.user-organization-chart__meta {
+  justify-content: flex-start;
 }
 
 .user-organization-chart__identity > strong,
@@ -149,16 +173,10 @@
   font-size: var(--font-size-xs);
 }
 
-.user-organization-chart__meta .ds-status-badge {
-  flex: 0 0 auto;
-}
-
-.user-organization-chart__reports {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.user-organization-chart__manage {
+  justify-content: center;
+  min-height: var(--control-height);
+  width: 100%;
 }
 
 .user-organization-chart__disclosure {
@@ -166,15 +184,15 @@
   background: var(--color-surface-card);
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-pill);
-  bottom: calc(-1 * var(--space-3));
   color: var(--color-text-secondary);
   cursor: pointer;
   display: inline-flex;
   height: 24px;
   justify-content: center;
-  left: calc(50% - 12px);
   padding: 0;
   position: absolute;
+  right: calc(-1 * var(--space-2));
+  top: 62px;
   width: 24px;
   z-index: 1;
 }
@@ -202,11 +220,5 @@
 
   .user-organization-chart__viewport {
     height: clamp(320px, 58vh, 520px);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .user-organization-chart__canvas {
-    transition: none;
   }
 }

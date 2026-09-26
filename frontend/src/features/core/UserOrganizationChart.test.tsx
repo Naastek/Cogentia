@@ -17,6 +17,18 @@ const multiBranchUsers: AccountUserDto[] = [
   { id: 'second-specialist', name: '孙专员', role: '专员', status: '启用', managerUserId: 'second-manager' }
 ];
 
+function installElementFromPoint(value: Element | null) {
+  const elementFromPoint = vi.fn(() => value);
+  Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: elementFromPoint });
+  return elementFromPoint;
+}
+
+function firePointer(target: Element, type: string, values: Record<string, number | string>) {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  for (const [key, value] of Object.entries(values)) Object.defineProperty(event, key, { configurable: true, value });
+  fireEvent(target, event);
+}
+
 describe('UserOrganizationChart', () => {
   it('renders every user in the reporting hierarchy and selects a card', () => {
     const onSelectUser = vi.fn();
@@ -24,7 +36,9 @@ describe('UserOrganizationChart', () => {
     expect(screen.getByText('未设置上级')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '查看用户 张总' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '查看用户 王专员' })).toBeInTheDocument();
-    expect(screen.getByText('直属 1 人 · 全部 2 人')).toBeInTheDocument();
+    expect(screen.queryByText(/直属 \d+ 人/)).not.toBeInTheDocument();
+    expect(screen.queryByText('暂无下属')).not.toBeInTheDocument();
+    expect(screen.queryByText('停用')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '查看用户 李经理' }));
     expect(onSelectUser).toHaveBeenCalledWith('manager');
   });
@@ -55,6 +69,108 @@ describe('UserOrganizationChart', () => {
     fireEvent.pointerDown(card, { button: 0, clientX: 24, clientY: 24 });
     fireEvent.click(card);
     expect(onSelectUser).toHaveBeenCalledWith('manager');
+  });
+
+  it('keeps a single touch on a card available to its click action', () => {
+    const onSelectUser = vi.fn();
+    render(<UserOrganizationChart onSelectUser={onSelectUser} users={users} />);
+    const viewport = screen.getByRole('region', { name: /用户组织架构图/ });
+    const setPointerCapture = vi.fn();
+    Object.defineProperty(viewport, 'setPointerCapture', { configurable: true, value: setPointerCapture });
+    const card = screen.getByRole('button', { name: '查看用户 李经理' });
+    firePointer(card, 'pointerdown', { clientX: 24, clientY: 24, pointerId: 1, pointerType: 'touch' });
+    expect(setPointerCapture).not.toHaveBeenCalled();
+    fireEvent.click(card);
+    expect(onSelectUser).toHaveBeenCalledWith('manager');
+  });
+
+  it('exposes a focusable manager action only for users the parent permits', () => {
+    const onManageUser = vi.fn();
+    render(<UserOrganizationChart canManageUser={(id) => id === 'manager'} onManageUser={onManageUser} onSelectUser={vi.fn()} users={users} />);
+    const action = screen.getByRole('button', { name: '调整 李经理 的直属上级' });
+    action.focus();
+    expect(action).toHaveFocus();
+    fireEvent.click(action);
+    expect(onManageUser).toHaveBeenCalledWith('manager');
+    expect(screen.queryByRole('button', { name: '调整 张总 的直属上级' })).not.toBeInTheDocument();
+  });
+
+  it('requests a valid drag-to-manager change and rejects the original manager or a descendant', () => {
+    const onMoveUser = vi.fn();
+    render(<UserOrganizationChart canManageUser={() => true} onMoveUser={onMoveUser} onSelectUser={vi.fn()} users={users} />);
+    const specialist = screen.getByRole('button', { name: '查看用户 王专员' });
+    const managerNode = screen.getByRole('button', { name: '查看用户 李经理' }).closest('article')!;
+    const ceoNode = screen.getByRole('button', { name: '查看用户 张总' }).closest('article')!;
+    const elementFromPoint = installElementFromPoint(managerNode);
+    firePointer(specialist, 'pointerdown', { button: 0, clientX: 10, clientY: 10, pointerId: 1, pointerType: 'mouse' });
+    firePointer(specialist, 'pointermove', { clientX: 24, clientY: 24, pointerId: 1, pointerType: 'mouse' });
+    firePointer(specialist, 'pointerup', { clientX: 24, clientY: 24, pointerId: 1, pointerType: 'mouse' });
+    expect(onMoveUser).not.toHaveBeenCalled();
+
+    elementFromPoint.mockImplementation(() => ceoNode);
+    firePointer(specialist, 'pointerdown', { button: 0, clientX: 10, clientY: 10, pointerId: 2, pointerType: 'mouse' });
+    firePointer(specialist, 'pointermove', { clientX: 24, clientY: 24, pointerId: 2, pointerType: 'mouse' });
+    firePointer(specialist, 'pointerup', { clientX: 24, clientY: 24, pointerId: 2, pointerType: 'mouse' });
+    expect(onMoveUser).toHaveBeenCalledWith('specialist', 'ceo');
+
+    const manager = screen.getByRole('button', { name: '查看用户 李经理' });
+    const specialistNode = specialist.closest('article')!;
+    elementFromPoint.mockImplementation(() => specialistNode);
+    firePointer(manager, 'pointerdown', { button: 0, clientX: 10, clientY: 10, pointerId: 3, pointerType: 'mouse' });
+    firePointer(manager, 'pointermove', { clientX: 24, clientY: 24, pointerId: 3, pointerType: 'mouse' });
+    firePointer(manager, 'pointerup', { clientX: 24, clientY: 24, pointerId: 3, pointerType: 'mouse' });
+    expect(onMoveUser).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not request a relationship change when a card drag is cancelled', () => {
+    const onMoveUser = vi.fn();
+    render(<UserOrganizationChart canManageUser={() => true} onMoveUser={onMoveUser} onSelectUser={vi.fn()} users={users} />);
+    const specialist = screen.getByRole('button', { name: '查看用户 王专员' });
+    const ceoNode = screen.getByRole('button', { name: '查看用户 张总' }).closest('article')!;
+    installElementFromPoint(ceoNode);
+    firePointer(specialist, 'pointerdown', { button: 0, clientX: 10, clientY: 10, pointerId: 1, pointerType: 'mouse' });
+    firePointer(specialist, 'pointermove', { clientX: 24, clientY: 24, pointerId: 1, pointerType: 'mouse' });
+    firePointer(specialist, 'pointercancel', { clientX: 24, clientY: 24, pointerId: 1, pointerType: 'mouse' });
+    expect(onMoveUser).not.toHaveBeenCalled();
+  });
+
+  it('keeps chart navigation focused in the viewport and prevents page wheel zoom', () => {
+    render(<UserOrganizationChart onSelectUser={vi.fn()} users={users} />);
+    const viewport = screen.getByRole('region', { name: /用户组织架构图/ });
+    const canvas = viewport.querySelector('.user-organization-chart__canvas') as HTMLDivElement;
+    vi.spyOn(viewport, 'getBoundingClientRect').mockReturnValue({ bottom: 200, height: 200, left: 0, right: 300, toJSON: () => ({}), top: 0, width: 300, x: 0, y: 0 });
+    viewport.focus();
+    expect(viewport).toHaveFocus();
+    const key = createEvent.keyDown(viewport, { key: 'ArrowRight', cancelable: true });
+    fireEvent(viewport, key);
+    expect(key.defaultPrevented).toBe(true);
+    expect(canvas.style.transform).toContain('translate(-32px, 0px)');
+
+    const wheel = createEvent.wheel(viewport, { clientX: 150, clientY: 100, ctrlKey: true, deltaY: -120, cancelable: true });
+    fireEvent(viewport, wheel);
+    expect(wheel.defaultPrevented).toBe(true);
+    expect(canvas.style.transform).toContain('scale(1.271)');
+  });
+
+  it('pans the canvas when dragging blank viewport space', () => {
+    render(<UserOrganizationChart onSelectUser={vi.fn()} users={users} />);
+    const viewport = screen.getByRole('region', { name: /用户组织架构图/ });
+    const canvas = viewport.querySelector('.user-organization-chart__canvas') as HTMLDivElement;
+    firePointer(viewport, 'pointerdown', { button: 0, clientX: 40, clientY: 40, pointerId: 7, pointerType: 'mouse' });
+    firePointer(viewport, 'pointermove', { clientX: 76, clientY: 58, pointerId: 7, pointerType: 'mouse' });
+    firePointer(viewport, 'pointerup', { clientX: 76, clientY: 58, pointerId: 7, pointerType: 'mouse' });
+    expect(canvas.style.transform).toContain('translate(36px, 18px)');
+  });
+
+  it('zooms the chart from a two-finger touch gesture', () => {
+    render(<UserOrganizationChart onSelectUser={vi.fn()} users={users} />);
+    const viewport = screen.getByRole('region', { name: /用户组织架构图/ });
+    const canvas = viewport.querySelector('.user-organization-chart__canvas') as HTMLDivElement;
+    vi.spyOn(viewport, 'getBoundingClientRect').mockReturnValue({ bottom: 220, height: 200, left: 100, right: 400, toJSON: () => ({}), top: 20, width: 300, x: 100, y: 20 });
+    firePointer(viewport, 'pointerdown', { clientX: 120, clientY: 40, pointerId: 1, pointerType: 'touch' });
+    firePointer(viewport, 'pointerdown', { clientX: 170, clientY: 40, pointerId: 2, pointerType: 'touch' });
+    firePointer(viewport, 'pointermove', { clientX: 220, clientY: 40, pointerId: 2, pointerType: 'touch' });
+    expect(canvas.style.transform).toContain('scale(1.5)');
   });
 
   it('keeps malformed circular relationships visible without recursive rendering', () => {

@@ -63,6 +63,22 @@ export const assessmentPaginationScript = String.raw`(() => {
           currentTable.tBodies[0].append(row);
           if (fits()) return;
           row.remove(); removeEmptyTable();
+          // Keep a trailing Total with the preceding item when both fit on a
+          // fresh page. Do not strand the summary after a full table page.
+          if (original.classList.contains('business-total') && currentTable?.tBodies[0].rows.length > 1) {
+            const previous = currentTable.tBodies[0].lastElementChild;
+            const previousPage = page, previousBody = body, previousTable = currentTable;
+            previous.remove();
+            newPage();
+            currentTable.tBodies[0].append(previous, row);
+            if (fits()) return;
+            // A tall item and summary cannot share a page. Restore the item
+            // instead of introducing an extra page with no layout benefit.
+            page.remove(); sectionPage--;
+            page = previousPage; body = previousBody; currentTable = previousTable;
+            currentTable.tBodies[0].append(previous);
+            row.remove();
+          }
           if (hasContent()) { newPage(); attachTable(); }
           else attachTable();
           currentTable.tBodies[0].append(row);

@@ -161,7 +161,7 @@ describe('SalesDataImportPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: '确认导入' }));
     await waitFor(() => expect(getNotifications().some((item) => item.message === '平台订单批次已确认。' && item.tone === 'success')).toBe(true));
     fireEvent.click(screen.getByRole('button', { name: '返回导入' }));
-    expect(await screen.findByText('六月平台订单.xlsx')).toBeInTheDocument();
+    expect(await screen.findByRole('row', { name: /六月平台订单.xlsx.*抖音 · 自营旗舰店/ })).toBeInTheDocument();
     expect(screen.getByText('抖音 · 自营旗舰店')).toBeInTheDocument();
     expect(calls.some((call) => call.includes('amountField=%E4%B9%B0%E5%AE%B6%E5%AE%9E%E4%BB%98'))).toBe(true);
   });

@@ -8,8 +8,40 @@ import { Panel } from '../primitives/Panel/Component';
 import { SegmentedControl } from '../primitives/SegmentedControl/Component';
 import { MultiSelect, Select } from '../primitives/Select/Component';
 import { Switch } from '../primitives/Switch/Component';
+import { DatePicker } from '../primitives/DatePicker/Component';
+import { Combobox } from '../components/Combobox/Component';
+import { FilePicker } from '../components/FilePicker/Component';
 
 describe('design-system primitives', () => {
+  it('keeps explicit field identity authoritative when a child has a different id', () => {
+    render(<FormField htmlFor="product-code" label="产品编码" error="编码必填"><Input id="old-code" /></FormField>);
+    const input = screen.getByRole('textbox', { name: '产品编码' });
+    expect(input).toHaveAttribute('id', 'product-code');
+    expect(input).toHaveAccessibleErrorMessage('编码必填');
+  });
+
+  it('associates composite controls with field labels, existing help and errors', () => {
+    render(<>
+      <span id="existing-help">现有说明</span>
+      <FormField label="产品分类" hint="可选择或输入" error="分类必填"><Combobox aria-describedby="existing-help" options={[]} value="" onChange={() => undefined} /></FormField>
+      <FormField label="生效日期" hint="按此日期生效" error="日期必填"><DatePicker value="" /></FormField>
+      <FormField label="价格附件" hint="保留至提交" error="文件必填"><FilePicker label="选择附件" description="仅支持表格" /></FormField>
+      <FormField label="立即上传" hint="选择后核对" error="文件不符合模板"><FilePicker label="上传附件" selectionDisplay="none" /></FormField>
+    </>);
+    const controls = [
+      [screen.getByRole('combobox', { name: '产品分类' }), '现有说明 可选择或输入 分类必填', '分类必填'],
+      [screen.getByRole('button', { name: '生效日期' }), '按此日期生效 日期必填', '日期必填'],
+      [screen.getByLabelText('价格附件'), '保留至提交 文件必填 仅支持表格', '文件必填'],
+      [screen.getByRole('button', { name: '立即上传' }), '选择后核对 文件不符合模板', '文件不符合模板']
+    ] as const;
+    for (const [control, description, error] of controls) {
+      expect(control).toHaveAccessibleDescription(description);
+      expect(control).toHaveAccessibleErrorMessage(error);
+      expect(control).toHaveAttribute('aria-invalid', 'true');
+    }
+    expect(screen.getByRole('button', { name: '选择附件' })).toHaveAccessibleErrorMessage('文件必填');
+  });
+
   it('renders button variants and loading state with className escape hatches', () => {
     render(
       <Button className="qa-button" loading variant="primary">

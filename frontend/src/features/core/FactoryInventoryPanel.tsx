@@ -7,6 +7,7 @@ import {
   ConfirmDialog,
   DataTable,
   DatePicker,
+  FormField,
   Input,
   MoneyText,
   Modal,
@@ -408,11 +409,11 @@ export function FactoryInventoryPanel({ products }: { products: ProductListRecor
       <Modal onOpenChange={(open) => { if (!open && !saving) setFormMode(null); }} open={Boolean(formMode)} title={formMode === 'create' ? '新增工厂仓库' : '编辑工厂仓库'}>
         <div className="factory-inventory__modal-shell">
           <div className="factory-inventory__form ds-scrollarea">
-            <label><span>工厂仓库名称</span><Input aria-label="工厂仓库名称" onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} value={form.name} /></label>
-            <label><span>仓库编号</span><Input aria-label="工厂仓库编号" disabled={formMode === 'edit'} onChange={(event) => setForm((current) => ({ ...current, code: event.target.value }))} value={form.code ?? ''} /></label>
-            <label><span>区域</span><Input aria-label="工厂区域" onChange={(event) => setForm((current) => ({ ...current, region: event.target.value }))} value={form.region ?? ''} /></label>
-            <label><span>库存范围</span><Input aria-label="工厂库存范围" onChange={(event) => setForm((current) => ({ ...current, materialScope: event.target.value }))} value={form.materialScope ?? ''} /></label>
-            <label><span>状态</span><Select ariaLabel="工厂状态" onValueChange={(value) => setForm((current) => ({ ...current, status: value as '启用' | '停用' }))} options={[{ label: '启用', value: '启用' }, { label: '停用', value: '停用' }]} value={String(form.status ?? '启用')} /></label>
+            <FormField label="工厂仓库名称"><Input aria-label="工厂仓库名称" onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} value={form.name} /></FormField>
+            <FormField label="仓库编号"><Input aria-label="工厂仓库编号" disabled={formMode === 'edit'} onChange={(event) => setForm((current) => ({ ...current, code: event.target.value }))} value={form.code ?? ''} /></FormField>
+            <FormField label="区域"><Input aria-label="工厂区域" onChange={(event) => setForm((current) => ({ ...current, region: event.target.value }))} value={form.region ?? ''} /></FormField>
+            <FormField label="库存范围"><Input aria-label="工厂库存范围" onChange={(event) => setForm((current) => ({ ...current, materialScope: event.target.value }))} value={form.materialScope ?? ''} /></FormField>
+            <FormField label="状态"><Select ariaLabel="工厂状态" onValueChange={(value) => setForm((current) => ({ ...current, status: value as '启用' | '停用' }))} options={[{ label: '启用', value: '启用' }, { label: '停用', value: '停用' }]} value={String(form.status ?? '启用')} /></FormField>
           </div>
           <div className="factory-inventory__modal-footer"><Button disabled={saving} onClick={() => setFormMode(null)} variant="secondary">取消</Button><Button disabled={!form.name.trim()} loading={saving} onClick={() => void saveFactory()} variant="primary">保存工厂仓库</Button></div>
         </div>

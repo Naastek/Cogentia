@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
+import type { ComponentProps } from 'react';
 import { NotificationProvider } from '../overlays/NotificationProvider';
 import { acknowledgement, resetAcknowledgementsForTests } from '../overlays/AcknowledgementStore';
 import { getNotifications, notification, notify, resetNotificationsForTests } from '../overlays/NotificationStore';
@@ -226,15 +227,17 @@ describe('unified feedback notifications', () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
-  it('uses one accessible inline notice component for all feedback tones', () => {
+  it('keeps persistent recovery conditions accessible and separate from operation progress', () => {
+    expectTypeOf<ComponentProps<typeof FeedbackNotice>['tone']>().toEqualTypeOf<'info' | 'warning' | 'error' | undefined>();
+    expectTypeOf<'progress'>().not.toExtend<keyof ComponentProps<typeof FeedbackNotice>>();
     const { rerender } = render(
-      <FeedbackNotice action={{ label: '查看详情', onClick: () => undefined }} progress={60} title="同步中" tone="warning">
-        已同步 3 / 5 个渠道
+      <FeedbackNotice action={{ label: '查看详情', onClick: () => undefined }} title="部分渠道未同步" tone="warning">
+        2 个渠道需要重新授权。
       </FeedbackNotice>
     );
 
     expect(screen.getByRole('status')).toHaveAttribute('aria-live', 'polite');
-    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '60');
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '查看详情' })).toBeInTheDocument();
 
     rerender(<FeedbackNotice tone="error">服务暂不可用</FeedbackNotice>);

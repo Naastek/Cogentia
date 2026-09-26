@@ -19,6 +19,7 @@ function fileSummary(files: readonly File[]) {
  */
 export function FilePicker({
   accept,
+  ariaLabel,
   className,
   description,
   disabled = false,
@@ -26,12 +27,21 @@ export function FilePicker({
   files,
   id,
   label = '选择文件',
+  leadingIcon,
+  loading = false,
+  loadingLabel,
   multiple = false,
   name,
   onFilesChange,
   onReset,
   required = false,
-  resetLabel = '移除文件'
+  resetLabel = '移除文件',
+  selectionDisplay = 'summary',
+  showReset = selectionDisplay === 'summary',
+  variant,
+  'aria-describedby': describedBy,
+  'aria-errormessage': errorMessage,
+  'aria-invalid': invalid
 }: FilePickerProps) {
   const generatedId = useId();
   const inputId = id ?? `file-picker-${generatedId}`;
@@ -52,31 +62,41 @@ export function FilePicker({
     onReset?.();
   }
 
+  const displaysSummary = selectionDisplay === 'summary';
+  const descriptionIds = [describedBy, description ? descriptionId : undefined, displaysSummary && selectedFiles.length > 0 ? summaryId : undefined].filter(Boolean).join(' ') || undefined;
+
   return (
     <div className={classNames('ds-file-picker', className)}>
       <input
         accept={accept}
-        aria-label={typeof label === 'string' ? label : '选择文件'}
-        aria-describedby={description || selectedFiles.length > 0 ? `${description ? descriptionId : ''} ${selectedFiles.length > 0 ? summaryId : ''}`.trim() : undefined}
+        aria-label={ariaLabel ?? (typeof label === 'string' ? label : '选择文件')}
+        aria-describedby={descriptionIds}
+        aria-errormessage={errorMessage}
+        aria-invalid={invalid}
         className="ds-file-picker__input"
-        disabled={disabled}
-        id={inputId}
+        disabled={disabled || loading}
+        hidden={selectionDisplay === 'none'}
+        id={selectionDisplay === 'none' ? `${inputId}-input` : inputId}
         multiple={multiple}
         name={name}
-        onChange={(event) => handleFiles(Array.from(event.currentTarget.files ?? []))}
+        onChange={(event) => {
+          const nextFiles = Array.from(event.currentTarget.files ?? []);
+          if (selectionDisplay === 'none') event.currentTarget.value = '';
+          handleFiles(nextFiles);
+        }}
         ref={inputRef}
         required={required}
         tabIndex={-1}
         type="file"
       />
       <div className="ds-file-picker__actions">
-        <Button disabled={disabled} disabledReason={disabledReason} onClick={() => inputRef.current?.click()}>
+        <Button aria-describedby={descriptionIds} aria-errormessage={errorMessage} aria-invalid={invalid} id={selectionDisplay === 'none' ? inputId : undefined} disabled={disabled || loading} disabledReason={disabledReason} leadingIcon={leadingIcon} loading={loading} loadingLabel={loadingLabel} onClick={() => inputRef.current?.click()} variant={variant}>
           {label}
         </Button>
-        {selectedFiles.length > 0 ? <Button disabled={disabled} disabledReason={disabledReason} onClick={reset} variant="ghost">{resetLabel}</Button> : null}
+        {showReset && selectedFiles.length > 0 ? <Button disabled={disabled || loading} disabledReason={disabledReason} onClick={reset} variant="ghost">{resetLabel}</Button> : null}
       </div>
       {description ? <div className="ds-file-picker__description" id={descriptionId}>{description}</div> : null}
-      <div aria-live="polite" className="ds-file-picker__summary" id={summaryId}>{fileSummary(selectedFiles)}</div>
+      {displaysSummary ? <div aria-live="polite" className="ds-file-picker__summary" id={summaryId}>{fileSummary(selectedFiles)}</div> : null}
     </div>
   );
 }

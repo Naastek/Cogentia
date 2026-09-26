@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react';
-import type { NotificationAction, NotificationTone } from '../../overlays/NotificationStore';
+import type { NotificationAction } from '../../overlays/NotificationStore';
 
 export type FeedbackNoticeProps = {
-  tone?: Exclude<NotificationTone, 'loading'> | 'loading';
+  /** A current condition or recovery path. Operation results use notifications; progress uses LoadingState. */
+  tone?: 'info' | 'warning' | 'error';
   title?: ReactNode;
   children: ReactNode;
   action?: NotificationAction;
-  progress?: number;
   className?: string;
 };

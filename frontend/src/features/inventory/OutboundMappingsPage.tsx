@@ -7,6 +7,7 @@ import {
   EmptyState,
   ErrorState,
   FeedbackNotice,
+  FormField,
   Input,
   KpiCard,
   LoadingState,
@@ -275,16 +276,13 @@ export function OutboundMappingsPage({ route }: { route?: RouteDefinition }) {
           title="已导入货品的匹配关系"
         />
         <div className="outbound-mappings__filters" aria-label="匹配筛选">
-          <label className="ds-field">
-            <span>搜索</span>
+          <FormField label="搜索">
             <Input aria-label="搜索货品匹配" onChange={(event) => setKeyword(event.target.value)} placeholder="货品编号、名称、批次" type="search" value={keyword} />
-          </label>
-          <label className="ds-field">
-            <span>仓库</span>
+          </FormField>
+          <FormField label="仓库">
             <Select ariaLabel="筛选仓库" onValueChange={setWarehouseId} options={warehouses.map(([value, label]) => ({ value, label }))} placeholder="全部仓库" value={warehouseId} />
-          </label>
-          <label className="ds-field">
-            <span>状态</span>
+          </FormField>
+          <FormField label="状态">
             <Select
               ariaLabel="筛选匹配状态"
               onValueChange={(value) => setStatusFilter(value as MappingFilter)}
@@ -296,7 +294,7 @@ export function OutboundMappingsPage({ route }: { route?: RouteDefinition }) {
               ]}
               value={statusFilter}
             />
-          </label>
+          </FormField>
         </div>
         {filteredRows.length === 0 ? (
           <EmptyState title="没有符合条件的匹配" description={rows.length === 0 ? '完成一次出库导入后，货品编号匹配会显示在这里。' : '请调整搜索、仓库或状态筛选。'} />
@@ -327,8 +325,7 @@ export function OutboundMappingsPage({ route }: { route?: RouteDefinition }) {
               <strong>{editing.salesUnitName}</strong>
               <small>{editing.goodsCode || '尚未关联货品编号'} · 当前销量 {editing.activeRecordCount} 行</small>
             </div>
-            <label className="ds-field">
-              <span>改为货品中心货品</span>
+            <FormField label="改为货品中心货品">
               <Select
                 ariaLabel="选择新的匹配货品"
                 disabled={saving}
@@ -337,7 +334,7 @@ export function OutboundMappingsPage({ route }: { route?: RouteDefinition }) {
                 placeholder="选择货品"
                 value={selectedGoodsId}
               />
-            </label>
+            </FormField>
             <FeedbackNotice tone="warning" title="此次保存不会改写历史销量">
               保存后只更新后续导入识别规则。历史绑定不同的记录仍按原确认结果统计；如需更正锁账或历史数据，应走独立的审核更正流程。
             </FeedbackNotice>

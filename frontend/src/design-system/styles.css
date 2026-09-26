@@ -712,7 +712,6 @@ button.ds-status-badge:focus-visible:not(:disabled) {
 :root[data-reduce-motion='true'] .ds-progress__bar::before,
 :root[data-reduce-motion='true'] .ds-progress--indeterminate::after,
 :root[data-reduce-motion='true'] .ds-button__spinner,
-:root[data-reduce-motion='true'] .ds-feedback-notice--loading .ds-feedback-notice__icon,
 :root[data-reduce-motion='true'] .ds-toast--loading .ds-toast__icon {
   animation: none;
 }
@@ -722,7 +721,6 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   .ds-progress__bar::before,
   .ds-progress--indeterminate::after,
   .ds-button__spinner,
-  .ds-feedback-notice--loading .ds-feedback-notice__icon,
   .ds-toast--loading .ds-toast__icon {
     animation: none;
   }
@@ -4161,8 +4159,7 @@ button.ds-status-badge:focus-visible:not(:disabled) {
 }
 
 .auth-panel__header,
-.auth-form,
-.auth-field {
+.auth-form {
   display: grid;
   gap: var(--space-3);
 }
@@ -4174,8 +4171,7 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   line-height: var(--line-height-tight);
 }
 
-.auth-panel__header p,
-.auth-field span {
+.auth-panel__header p {
   margin: 0;
   color: var(--color-text-secondary);
 }
@@ -4310,8 +4306,7 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   color: var(--color-brand-primary);
 }
 
-.ds-toast--loading .ds-toast__icon,
-.ds-feedback-notice--loading .ds-feedback-notice__icon {
+.ds-toast--loading .ds-toast__icon {
   animation: ds-loading-spin var(--motion-duration-loading) var(--motion-easing-linear) infinite;
 }
 
@@ -4348,8 +4343,7 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   background: var(--color-surface-hover);
 }
 
-.ds-toast__progress,
-.ds-feedback-notice__progress {
+.ds-toast__progress {
   position: relative;
   height: var(--space-2);
   overflow: hidden;
@@ -4475,10 +4469,6 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   background: var(--color-surface-card);
   color: var(--color-text-primary);
   padding: var(--space-3) var(--space-4);
-}
-
-.ds-feedback-notice--success {
-  --feedback-accent: var(--color-status-success-fg);
 }
 
 .ds-feedback-notice--error {

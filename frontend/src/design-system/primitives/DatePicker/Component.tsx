@@ -988,7 +988,9 @@ export function DatePicker(props: DatePickerProps) {
         aria-controls={open ? dialogId : undefined}
         aria-expanded={open}
         aria-haspopup="dialog"
-        aria-invalid={invalid || undefined}
+        aria-describedby={props['aria-describedby']}
+        aria-errormessage={props['aria-errormessage']}
+        aria-invalid={props['aria-invalid'] ?? (invalid || undefined)}
         aria-label={triggerAriaLabel}
         aria-readonly={readOnly || undefined}
         className={classNames('ds-datepicker', !hasValue && 'ds-datepicker--placeholder', invalid && 'ds-datepicker--invalid', className)}

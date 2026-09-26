@@ -486,7 +486,8 @@ describe('OutboundImportConflictPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '完成' }));
     fireEvent.click(within(dialog).getByRole('button', { name: '保存匹配（1）' }));
     await confirmShopMappingSave();
-    expect(await screen.findByText('店铺匹配已保存。当前账号没有导入权限，请由有导入权限的账号重新检查这次导入。')).toBeInTheDocument();
+    expect(await screen.findByText('当前账号没有导入权限，请由有导入权限的账号重新检查这次导入。')).toBeInTheDocument();
+    expect(screen.getByText('需要重新检查导入')).toBeInTheDocument();
     expect(calls.some((call) => call.method === 'POST' && call.url.endsWith('/shop-field-mapping-jobs'))).toBe(true);
     expect(calls.some((call) => call.url.endsWith('/recheck'))).toBe(false);
     expect(screen.queryByRole('button', { name: '重新检查' })).not.toBeInTheDocument();

@@ -157,6 +157,7 @@ import {
 } from '../../api/services/outbound';
 import type { CurrentUserDto } from '../../api/types';
 import { getApiErrorMessage } from '../../api/errorGuidance';
+import { ApiError } from '../../api/client';
 import { createProductCreationRequest } from '../../api/services/masterDataCorrections';
 import { displayRoleLabel } from '@lib/displayRoleLabel';
 import { normalizeProductCodeInput } from '@lib/productCodeValidation';
@@ -2174,10 +2175,10 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
         }
         title={skuWorkspace === 'pending' ? '待校正货品' : skuWorkspace === 'archived' ? '已归档货品' : '全部货品'}
       >
-        {canEditSku && productRowsState !== 'ready' ? (
-          <FeedbackNotice title={productRowsState === 'loading' ? '可关联产品正在加载' : '可关联产品加载失败'} tone={productRowsState === 'loading' ? 'info' : 'warning'}>
-            {productRowsState === 'loading' ? '货品列表已可查看；待产品选项就绪后开放新增与编辑。' : '当前已暂停货品新增与编辑，请重试产品资料加载。'}
-            {productRowsState === 'error' ? <Button onClick={() => setSkuLoadVersion((version) => version + 1)} variant="secondary">重试产品资料</Button> : null}
+        {canEditSku && productRowsState === 'loading' ? <LoadingState label="可关联产品正在加载" description="货品列表已可查看；待产品选项就绪后开放新增与编辑。" /> : null}
+        {canEditSku && productRowsState === 'error' ? (
+          <FeedbackNotice title="可关联产品加载失败" tone="warning" action={{ label: '重试产品资料', onClick: () => setSkuLoadVersion((version) => version + 1) }}>
+            当前已暂停货品新增与编辑，请重试产品资料加载。
           </FeedbackNotice>
         ) : null}
         <Tabs
@@ -2340,14 +2341,12 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
         width="lg"
       >
         <div className="core-page__write-grid">
-          <label className="core-page__write-field">
-            <span>货品名称</span>
+          <FormField label="货品名称">
             <Input value={skuForm.name} onChange={(event) => setSkuForm((form) => ({ ...form, name: event.target.value }))} />
-          </label>
-          <label className="core-page__write-field">
-            <span>货品编号</span>
+          </FormField>
+          <FormField label="货品编号">
             <Input value={skuForm.salesUnitId} onChange={(event) => setSkuForm((form) => ({ ...form, salesUnitId: event.target.value }))} />
-          </label>
+          </FormField>
           <div className="core-page__write-field core-page__write-field--wide">
             <span>组成产品</span>
             {skuDrawerMode === 'edit' ? <FeedbackNotice title="找不到对应产品？" tone="info">
@@ -2361,11 +2360,10 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
                 return (
                   <div className="core-page__component-row" key={product.productId}>
                     <label className="core-page__component-choice">
-                      <input
+                      <Checkbox
                         aria-label={`${product.productName} ${product.productCode}`}
                         checked={checked}
                         onChange={(event) => toggleSkuProductComponent(product, event.target.checked)}
-                        type="checkbox"
                       />
                       <span>
                         <strong>{product.productName}</strong>
@@ -2373,10 +2371,9 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
                       </span>
                     </label>
                     {checked && component ? (
-                      <label className="core-page__write-field">
-                        <span>件数</span>
+                      <FormField label="件数">
                         <QuantityStepper value={component.quantity} onChange={(value) => updateSkuProductQuantity(product.productId, value)} />
-                      </label>
+                      </FormField>
                     ) : (
                       <span className="ds-value ds-value--muted">未选择</span>
                     )}
@@ -2385,22 +2382,20 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
               })}
               {skuDrawerMode === 'edit' && skuProductRequest ? (
                 <div className="core-page__temporary-product-row">
-                  <label className="core-page__write-field">
-                    <span>临时产品名称</span>
+                  <FormField label="临时产品名称">
                     <Input
                       aria-label="临时产品名称"
 
                       value={skuProductRequest.requestedName}
                       onChange={(event) => setSkuProductRequest((current) => current ? { ...current, requestedName: event.target.value } : current)}
                     />
-                  </label>
-                  <label className="core-page__write-field">
-                    <span>组成数量</span>
+                  </FormField>
+                  <FormField label="组成数量">
                     <QuantityStepper
                       value={skuProductRequest.quantity}
                       onChange={(quantity) => setSkuProductRequest((current) => current ? { ...current, quantity } : current)}
                     />
-                  </label>
+                  </FormField>
                   <Button leadingIcon={<Icons.Trash2 aria-hidden size={15} />} onClick={() => setSkuProductRequest(null)} variant="ghost">移除临时产品</Button>
                 </div>
               ) : skuDrawerMode === 'edit' ? (
@@ -2408,12 +2403,10 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
               ) : null}
             </div>
           </div>
-          <label className="core-page__write-field">
-            <span>维护负责人</span>
+          <FormField label="维护负责人">
             <OwnerSelect options={skuOwnerSelectOptions} value={skuForm.owner} onChange={(value) => setSkuForm((form) => ({ ...form, owner: value }))} />
-          </label>
-          <label className="core-page__write-field">
-            <span>销售状态</span>
+          </FormField>
+          <FormField label="销售状态">
             <Select
               ariaLabel="销售状态"
               onValueChange={(listingStatus) => {
@@ -2431,7 +2424,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
               ]}
               value={skuForm.listingStatus}
             />
-          </label>
+          </FormField>
         </div>
       </DetailDrawer>
       <ConfirmDialog
@@ -2844,7 +2837,9 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
       {inventoryWorkspace === 'overview' ? (
       <>
       <Section title="库存状态总览" action={<ActionGroup>
-        <label className="core-page__inline-control"><span className="ds-value ds-value--muted">截止日期</span><DatePicker ariaLabel="截止日期" onValueChange={setCutoffDate} value={cutoffDate} /></label>
+        <FormField label="截止日期">
+          <DatePicker ariaLabel="截止日期" onValueChange={setCutoffDate} value={cutoffDate} />
+        </FormField>
         <Select ariaLabel="仓库" onValueChange={setWarehouseId} options={warehouseOptions} value={warehouseId} />
         {canManageInventory ? <Button leadingIcon={<Icons.CirclePlus aria-hidden size={16} />} onClick={() => setInventoryImportOpen(true)} variant="primary">导入库存</Button> : null}
       </ActionGroup>}>
@@ -3095,12 +3090,10 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
           </div>
           <div className="core-page__modal-body ds-scrollarea">
             <div className="core-page__write-grid">
-              <label className="core-page__write-field">
-                <span>仓库名称</span>
+              <FormField label="仓库名称">
                 <Input onChange={(event) => updateWarehouseForm('name', event.target.value)} value={warehouseForm.name ?? ''} />
-              </label>
-              <label className="core-page__write-field">
-                <span>仓库编号</span>
+              </FormField>
+              <FormField label="仓库编号">
                 <Input
 
                   disabled={warehouseFormMode === 'edit'}
@@ -3108,18 +3101,16 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
                   placeholder="可选"
                   value={warehouseForm.code ?? ''}
                 />
-              </label>
-              <label className="core-page__write-field">
-                <span>区域</span>
+              </FormField>
+              <FormField label="区域">
                 <Input
 
                   onChange={(event) => updateWarehouseForm('region', event.target.value)}
                   placeholder="可选"
                   value={warehouseForm.region ?? ''}
                 />
-              </label>
-              <label className="core-page__write-field">
-                <span>类型</span>
+              </FormField>
+              <FormField label="类型">
                 <Select
                   ariaLabel="类型"
                   onValueChange={(value) => updateWarehouseForm('type', value)}
@@ -3131,9 +3122,8 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
                   placeholder="请选择仓库类型"
                   value={warehouseForm.type ?? ''}
                 />
-              </label>
-              <label className="core-page__write-field">
-                <span>状态</span>
+              </FormField>
+              <FormField label="状态">
                 <Select
                   ariaLabel="状态"
                   onValueChange={(nextValue) => updateWarehouseForm('status', nextValue)}
@@ -3143,7 +3133,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
                   ]}
                   value={warehouseForm.status ?? '启用'}
                 />
-              </label>
+              </FormField>
             </div>
             <OperationNotification message={warehouseMessage} tone={feedbackToneForText(warehouseMessage ?? '')} />
           </div>
@@ -3255,10 +3245,9 @@ export function MonthClosePage({ route, initialSettlementMonth }: { route: Route
     <PageFrame route={route}>
       <Section title="月结">
         <div className="core-page__write-grid">
-          <label className="core-page__write-field">
-            <span>月份</span>
+          <FormField label="月份">
             <DatePicker ariaLabel="月份" mode="month" onValueChange={setSettlementMonth} value={settlementMonth} />
-          </label>
+          </FormField>
           <Button disabled={!canLockMonth || lockSaving || preflightLoading || !preflight?.canClose} loading={lockSaving} loadingLabel="正在月结" onClick={() => setLockConfirmOpen(true)} variant="primary">
             确认月结
           </Button>
@@ -3272,7 +3261,7 @@ export function MonthClosePage({ route, initialSettlementMonth }: { route: Route
         <OperationNotification message={message} tone={feedbackToneForText(message ?? '')} />
       </Section>
       <Section title="月结前检查">
-        {preflightLoading ? <FeedbackNotice tone="loading">正在检查本月销售数据和销售归属…</FeedbackNotice> : preflight ? (
+        {preflightLoading ? <LoadingState label="正在检查本月销售数据和销售归属…" /> : preflight ? (
           <div className="core-page__stack">
             <div className="core-page__inline">
               <StatusBadge status={preflight.locked ? '已锁账' : preflight.canClose ? '校验通过' : '待复核'} />
@@ -3290,7 +3279,7 @@ export function MonthClosePage({ route, initialSettlementMonth }: { route: Route
       <Section title="锁账状态">
         <div className="core-page__inline">
           {monthLock.loading ? (
-            <FeedbackNotice tone="loading">正在查询 {settlementMonth} 锁账状态…</FeedbackNotice>
+            <LoadingState label={`正在查询 ${settlementMonth} 锁账状态…`} />
           ) : (
             <>
               <StatusBadge status={lockedForView ? '已锁账' : '待锁账'} />
@@ -3360,10 +3349,18 @@ export function PerformanceCommissionPage({ route }: { route: RouteDefinition })
     <PageFrame route={route}>
       <Section title="业绩归因试运行">
         <div className="core-page__write-grid">
-          <label className="core-page__write-field"><span>归因人</span><Input value={attribution.owner} onChange={(event) => setAttribution((form) => ({ ...form, owner: event.target.value }))} /></label>
-          <label className="core-page__write-field"><span>销售金额</span><Input value={attribution.salesAmount} onChange={(event) => setAttribution((form) => ({ ...form, salesAmount: event.target.value }))} /></label>
-          <label className="core-page__write-field"><span>归因比例</span><Input value={attribution.ratio} onChange={(event) => setAttribution((form) => ({ ...form, ratio: event.target.value }))} /></label>
-          <label className="core-page__write-field"><span>归属月份</span><DatePicker ariaLabel="归属月份" mode="month" value={attribution.settlementMonth} onValueChange={(value) => setAttribution((form) => ({ ...form, settlementMonth: value }))} /></label>
+          <FormField label="归因人">
+            <Input value={attribution.owner} onChange={(event) => setAttribution((form) => ({ ...form, owner: event.target.value }))} />
+          </FormField>
+          <FormField label="销售金额">
+            <Input value={attribution.salesAmount} onChange={(event) => setAttribution((form) => ({ ...form, salesAmount: event.target.value }))} />
+          </FormField>
+          <FormField label="归因比例">
+            <Input value={attribution.ratio} onChange={(event) => setAttribution((form) => ({ ...form, ratio: event.target.value }))} />
+          </FormField>
+          <FormField label="归属月份">
+            <DatePicker ariaLabel="归属月份" mode="month" value={attribution.settlementMonth} onValueChange={(value) => setAttribution((form) => ({ ...form, settlementMonth: value }))} />
+          </FormField>
         </div>
         <Button disabled={!canEditPerformance} loading={attributionSaving} loadingLabel="正在保存" onClick={saveAttribution} variant="primary">保存归因</Button>
       </Section>
@@ -3490,18 +3487,15 @@ export function MyAccountPage({
       </Section>
       <Section title="密码安全">
         <form className="core-page__account-form" onSubmit={(event) => void savePassword(event)}>
-          <label className="core-page__write-field">
-            <span>当前密码</span>
+          <FormField label="当前密码">
             <Input onChange={(event) => setCurrentPassword(event.target.value)} type="password" value={currentPassword} />
-          </label>
-          <label className="core-page__write-field">
-            <span>新密码</span>
+          </FormField>
+          <FormField label="新密码">
             <Input onChange={(event) => setNewPassword(event.target.value)} type="password" value={newPassword} />
-          </label>
-          <label className="core-page__write-field">
-            <span>确认新密码</span>
+          </FormField>
+          <FormField label="确认新密码">
             <Input onChange={(event) => setConfirmPassword(event.target.value)} type="password" value={confirmPassword} />
-          </label>
+          </FormField>
           <div className="core-page__account-form-actions">
             <Button
               leadingIcon={<Icons.KeyRound aria-hidden="true" size={14} />}
@@ -3584,6 +3578,9 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [userView, setUserView] = useState('list');
   const [confirmManagerChange, setConfirmManagerChange] = useState(false);
+  const [hierarchyDraft, setHierarchyDraft] = useState<{ userId: string; managerUserId: string; expectedManagerUserId: string | null } | null>(null);
+  const [hierarchyError, setHierarchyError] = useState<string | null>(null);
+  const [hierarchyStale, setHierarchyStale] = useState(false);
   const [userSort, setUserSort] = useState<SortState>({ field: 'name', direction: 'asc' });
   const [usersState, setUsersState] = useState<CoreRow[]>([]);
   const [rolesState, setRolesState] = useState<CoreRow[]>([]);
@@ -3636,6 +3633,45 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
     const excluded = userId ? descendantIds(userId) : new Set<string>();
     return [{ value: '', label: '未设置上级' }, ...usersState.filter(user => !excluded.has(String(user.id))).map(user => ({ value: String(user.id), label: `${String(user.name)} · ${String(user.id)}${user.status === '启用' ? '' : ' · 已停用'}` }))];
   };
+
+  const canManageChartUser = (id: string) => {
+    const user = usersState.find(row => String(row.id) === id);
+    return Boolean(canManageHierarchy && !userSaving && user && roleWithinRuntimeUserCeiling(rolesState.find(role => String(role.id) === String(user.roleId)), runtimeUser));
+  };
+  function openHierarchyEditor(userId: string, managerUserId?: string) {
+    if (!canManageChartUser(userId)) return;
+    const user = usersState.find(row => String(row.id) === userId)!;
+    if (managerUserId && (descendantIds(userId).has(managerUserId) || !usersState.some(row => row.id === managerUserId))) return;
+    const currentManager = typeof user.managerUserId === 'string' ? user.managerUserId : null;
+    setHierarchyError(null);
+    setHierarchyStale(false);
+    setHierarchyDraft({ userId, managerUserId: managerUserId ?? currentManager ?? '', expectedManagerUserId: currentManager });
+  }
+  async function saveHierarchy() {
+    if (!hierarchyDraft || hierarchyStale || !canManageChartUser(hierarchyDraft.userId)) return;
+    const draft = hierarchyDraft;
+    if ((draft.managerUserId || null) === draft.expectedManagerUserId) return;
+    if (draft.managerUserId && descendantIds(draft.userId).has(draft.managerUserId)) return;
+    setUserSaving(true);
+    setHierarchyError(null);
+    try {
+      const updated = accountUsersToRows([(await updateAccountUser(draft.userId, {
+        managerUserId: draft.managerUserId || null,
+        expectedManagerUserId: draft.expectedManagerUserId
+      })).data])[0];
+      setUsersState(rows => rows.map(row => String(row.id) === draft.userId ? updated : row));
+      setHierarchyDraft(null);
+      setMessage('汇报关系已更新，考核查看范围同步生效。');
+    } catch (error) {
+      const stale = error instanceof ApiError && error.status === 409;
+      setHierarchyStale(stale);
+      setHierarchyError(stale ? '汇报关系已变化，请关闭面板后重新调整，以核对最新关系。' : getApiErrorMessage(error, '汇报关系保存失败，请稍后重试。'));
+      // Never silently overwrite a concurrent edit: a stale draft must be reopened.
+      await reloadAccountUsersAndRoles();
+    } finally {
+      setUserSaving(false);
+    }
+  }
 
   const roleSummary = (role: CoreRow | undefined, defaultOpen = true) => role ? <RoleAccessSummary defaultOpen={defaultOpen} roleId={String(role.id)} status={String(role.status)} permissions={permissionsForRole(role)}
     effectivePermissions={Array.isArray(role.effectivePermissions) ? role.effectivePermissions as string[] : undefined}
@@ -4077,7 +4113,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
         {usersError ? (
           <ErrorState description="用户列表暂时无法加载，请稍后重试。" errorCode={usersError.code} onRetry={() => void reloadAccountUsersAndRoles()} />
         ) : userView === 'organization' ? usersLoading ? <LoadingState label="正在加载组织架构" /> : (
-          <UserOrganizationChart users={usersState.map(user => ({ id: String(user.id), name: String(user.name), loginAccount: String(user.loginAccount ?? ''), role: displayRoleLabel(user.role), status: String(user.status), managerUserId: typeof user.managerUserId === 'string' ? user.managerUserId : null }))} onSelectUser={id => { const user = usersState.find(row => row.id === id); if (user) openViewUser(user); }} />
+          <UserOrganizationChart users={usersState.map(user => ({ id: String(user.id), name: String(user.name), loginAccount: String(user.loginAccount ?? ''), role: displayRoleLabel(user.role), status: String(user.status), managerUserId: typeof user.managerUserId === 'string' ? user.managerUserId : null }))} canManageUser={canManageChartUser} onManageUser={id => openHierarchyEditor(id)} onMoveUser={(id, managerId) => openHierarchyEditor(id, managerId)} onSelectUser={id => { const user = usersState.find(row => row.id === id); if (user) openViewUser(user); }} />
         ) : (
           <DataTable<CoreRow>
             columns={[
@@ -4188,27 +4224,24 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
         width="md"
       >
         <div className="core-page__write-grid">
-          <label className="core-page__write-field">
-            <span>姓名</span>
+          <FormField label="姓名">
             <Input value={newUserForm.name} onChange={(event) => setNewUserForm((form) => ({ ...form, name: event.target.value }))} />
-          </label>
-          <label className="core-page__write-field">
-            <span>登录账号</span>
+          </FormField>
+          <FormField label="登录账号">
             <Input
 
               type="text"
               value={newUserForm.loginAccount}
               onChange={(event) => setNewUserForm((form) => ({ ...form, loginAccount: event.target.value }))}
             />
-          </label>
+          </FormField>
           <div className="core-page__write-field">
             <span className="core-page__write-field-label">初始密码</span>
             <div className="core-page__initial-password">
               <code>{newUserForm.initialPassword}</code>
             </div>
           </div>
-          <label className="core-page__write-field">
-            <span>角色</span>
+          <FormField label="角色">
             <Select
               ariaLabel="角色"
               onValueChange={(nextValue) => setNewUserForm((form) => ({ ...form, roleId: nextValue }))}
@@ -4218,7 +4251,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
               }))}
               value={newUserForm.roleId}
             />
-          </label>
+          </FormField>
           <FormField label="直属上级" hint={canManageHierarchy ? '汇报关系用于组织架构和考核查看范围。' : '调整关系需要用户管理及考核全员查看权限。'}>
             <Select ariaLabel="直属上级" options={managerOptions()} value={newUserForm.managerUserId} disabled={!canManageHierarchy || userSaving} onValueChange={managerUserId => setNewUserForm(form => ({ ...form, managerUserId }))} />
           </FormField>
@@ -4291,21 +4324,18 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
         width="md"
       >
         <div className="core-page__write-grid">
-          <label className="core-page__write-field">
-            <span>姓名</span>
+          <FormField label="姓名">
             <Input value={userForm.name} onChange={(event) => setUserForm((form) => ({ ...form, name: event.target.value }))} />
-          </label>
-          <label className="core-page__write-field">
-            <span>登录账号</span>
+          </FormField>
+          <FormField label="登录账号">
             <Input
 
               type="text"
               value={userForm.loginAccount}
               onChange={(event) => setUserForm((form) => ({ ...form, loginAccount: event.target.value }))}
             />
-          </label>
-          <label className="core-page__write-field">
-            <span>角色</span>
+          </FormField>
+          <FormField label="角色">
             <Select
               ariaLabel="角色"
               onValueChange={(nextValue) => setUserForm((form) => ({ ...form, roleId: nextValue }))}
@@ -4316,13 +4346,12 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
               disabled={userSaving || selectedUserId === runtimeUser?.id}
               value={userForm.roleId}
             />
-          </label>
+          </FormField>
           <FormField label="直属上级" hint={canManageHierarchy ? '变更后，主管对当前下属全部月份（含历史月份）的查看范围同步更新。' : '调整关系需要用户管理及考核全员查看权限。'}>
             <Select ariaLabel="直属上级" options={managerOptions(selectedUserId)} value={userForm.managerUserId} disabled={!canManageHierarchy || userSaving} onValueChange={managerUserId => setUserForm(form => ({ ...form, managerUserId }))} />
           </FormField>
           <div className="core-page__write-field--wide">{roleSummary(rolesState.find((role) => String(role.id) === userForm.roleId))}</div>
-          <label className="core-page__write-field">
-            <span>状态</span>
+          <FormField label="状态">
             <Select
               ariaLabel="状态"
               onValueChange={(nextValue) => setUserForm((form) => ({ ...form, status: nextValue }))}
@@ -4333,8 +4362,26 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
               disabled={userSaving || selectedUserId === runtimeUser?.id}
               value={userForm.status}
             />
-          </label>
+          </FormField>
         </div>
+      </DetailDrawer>
+      <DetailDrawer open={Boolean(hierarchyDraft)} title="调整直属上级" width="md"
+        subtitle={hierarchyDraft ? String(usersState.find(user => user.id === hierarchyDraft.userId)?.name ?? '') : undefined}
+        onClose={() => { if (!userSaving) setHierarchyDraft(null); }}
+        footerActions={[
+          { key: 'cancel', label: '取消', disabled: userSaving, onClick: () => setHierarchyDraft(null) },
+          { key: 'save', label: '确认调整', variant: 'primary', loading: userSaving,
+            disabled: hierarchyStale || !hierarchyDraft || !canManageChartUser(hierarchyDraft.userId) || (hierarchyDraft.managerUserId || null) === hierarchyDraft.expectedManagerUserId,
+            onClick: () => void saveHierarchy() }
+        ]}>
+        {hierarchyDraft && <div className="core-page__write-grid">
+          <FormField label="直属上级" hint={`原上级：${managerName(hierarchyDraft.expectedManagerUserId) ?? '未设置上级'}`}>
+            <Select ariaLabel="新的直属上级" options={managerOptions(hierarchyDraft.userId)} value={hierarchyDraft.managerUserId}
+              disabled={userSaving} onValueChange={managerUserId => setHierarchyDraft(draft => draft ? { ...draft, managerUserId } : draft)} />
+          </FormField>
+          <p className="core-page__write-field--wide">确认后，该用户及其下属的主管查看范围同步更新，覆盖历史及后续考核月份；原上级如无其他授权将失去相应访问权限。</p>
+          {hierarchyError && <p role="alert" className="core-page__write-field--wide">{hierarchyError}</p>}
+        </div>}
       </DetailDrawer>
       <ConfirmDialog open={confirmManagerChange} onCancel={() => setConfirmManagerChange(false)} title="确认调整汇报关系"
         description={`${userForm.name} 的直属上级将由「${managerName(userForm.expectedManagerUserId) ?? '未设置上级'}」改为「${managerName(userForm.managerUserId) ?? '未设置上级'}」。该用户及其 ${Math.max(0, descendantIds(selectedUserId).size - 1)} 位下属的主管查看范围会同步更新，覆盖历史及后续考核月份；原上级如无其他授权将失去相应访问权限。`}
@@ -4827,8 +4874,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
         width="md"
       >
         <div className="core-page__write-grid">
-          <label className="core-page__write-field">
-            <span>角色名称</span>
+          <FormField label="角色名称">
             <Input
 
               value={newRoleForm.role}
@@ -4844,11 +4890,10 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
                 })
               }
             />
-          </label>
-          <label className="core-page__write-field">
-            <span>角色编码</span>
+          </FormField>
+          <FormField label="角色编码">
             <Input value={newRoleForm.code} onChange={(event) => setNewRoleForm((form) => ({ ...form, code: normalizeRoleCode(event.target.value) }))} />
-          </label>
+          </FormField>
         </div>
       </DetailDrawer>
       <DetailDrawer
@@ -4863,16 +4908,13 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
         width="md"
       >
         <div className="core-page__write-grid">
-          <label className="core-page__write-field">
-            <span>角色名称</span>
+          <FormField label="角色名称">
             <Input value={displayRoleLabel(roleForm.role)} onChange={(event) => setRoleForm((form) => ({ ...form, role: event.target.value }))} />
-          </label>
-          <label className="core-page__write-field">
-            <span>角色编码</span>
+          </FormField>
+          <FormField label="角色编码">
             <Input value={roleForm.code} onChange={(event) => setRoleForm((form) => ({ ...form, code: normalizeRoleCode(event.target.value) }))} />
-          </label>
-          <label className="core-page__write-field">
-            <span>状态</span>
+          </FormField>
+          <FormField label="状态" hint={isEditingOwnRole ? <span className="ds-value ds-value--muted">当前角色不能修改自身；内置系统管理员角色不可修改或删除。</span> : null}>
             <Select
               ariaLabel="状态"
               disabled={isEditingOwnRole}
@@ -4883,8 +4925,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
               ]}
               value={roleForm.status}
             />
-            {isEditingOwnRole ? <span className="ds-value ds-value--muted">当前角色不能修改自身；内置系统管理员角色不可修改或删除。</span> : null}
-          </label>
+          </FormField>
         </div>
       </DetailDrawer>
       <DetailDrawer
@@ -5107,12 +5148,15 @@ function ShopOwnerOptionsNotice({ state }: { state: ShopOwnerOptionsState }) {
   if (state.status === 'idle' || state.status === 'ready') {
     return null;
   }
-  const title = state.status === 'loading' ? '负责人候选加载中' : state.status === 'empty' ? '暂无可用店铺负责人' : '负责人候选加载失败';
+  if (state.status === 'loading') {
+    return <LoadingState label="负责人候选加载中" description="加载完成后可新增或保存店铺。" />;
+  }
+  const title = state.status === 'empty' ? '暂无可用店铺负责人' : '负责人候选加载失败';
   return (
     <FeedbackNotice
       className="core-page__visibility-impact"
       title={title}
-      tone={state.status === 'error' ? 'error' : state.status === 'loading' ? 'loading' : 'warning'}
+      tone={state.status === 'error' ? 'error' : 'warning'}
     >
       <span>{shopOwnerOptionsBlockedMessage(state)}</span>
     </FeedbackNotice>
@@ -5176,16 +5220,13 @@ function ShopEditorContent({
           <ShopOwnerOptionsNotice state={ownerOptionsState} />
           {section === 'profile' ? (
             <div className="core-page__catalog-form">
-              <label className="core-page__write-field">
-                <span>店铺编码</span>
+              <FormField label="店铺编码">
                 <Input value={form.shopCode} onChange={(event) => onFormChange((current) => ({ ...current, shopCode: event.target.value.toUpperCase() }))} />
-              </label>
-              <label className="core-page__write-field">
-                <span>店铺名称</span>
+              </FormField>
+              <FormField label="店铺名称">
                 <Input value={form.shop} onChange={(event) => onFormChange((current) => ({ ...current, shop: event.target.value }))} />
-              </label>
-              <label className="core-page__write-field">
-                <span>负责人</span>
+              </FormField>
+              <FormField label="负责人">
                 <Select
                   ariaLabel="负责人"
                   disabled={!ownerOptionsReady}
@@ -5196,9 +5237,8 @@ function ShopEditorContent({
                   placeholder={ownerOptionsState.status === 'empty' ? '暂无可用负责人' : '负责人候选不可用'}
                   value={ownerOptionsReady ? form.owner || (mode === 'create' ? defaultOwner : '') : ''}
                 />
-              </label>
-              <label className="core-page__write-field">
-                <span>店铺类型</span>
+              </FormField>
+              <FormField label="店铺类型">
                 <Select
                   ariaLabel="店铺类型"
                   disabled={!canManageShopSettlement}
@@ -5206,9 +5246,8 @@ function ShopEditorContent({
                   options={platformShopTypeOptions}
                   value={form.shopType}
                 />
-              </label>
-              <label className="core-page__write-field">
-                <span>状态</span>
+              </FormField>
+              <FormField label="状态">
                 <Select
                   ariaLabel="状态"
                   onValueChange={(nextValue) => onFormChange((current) => ({ ...current, status: nextValue }))}
@@ -5218,39 +5257,33 @@ function ShopEditorContent({
                   ]}
                   value={form.status}
                 />
-              </label>
+              </FormField>
             </div>
           ) : null}
           {section === 'frontStore' ? (
             <div className="core-page__catalog-form">
-              <label className="core-page__write-field">
-                <span>平台</span>
+              <FormField label="平台">
                 <Input value={form.platform} onChange={(event) => onFormChange((current) => ({ ...current, platform: event.target.value }))} />
-              </label>
-              <label className="core-page__write-field">
-                <span>平台标识</span>
+              </FormField>
+              <FormField label="平台标识">
                 <Input value={form.channel} onChange={(event) => onFormChange((current) => ({ ...current, channel: event.target.value }))} />
-              </label>
-              <label className="core-page__write-field core-page__write-field--wide">
-                <span>前台店铺链接</span>
+              </FormField>
+              <FormField className="core-page__write-field--wide" label="前台店铺链接">
                 <Input value={form.frontStoreUrl} onChange={(event) => onFormChange((current) => ({ ...current, frontStoreUrl: event.target.value }))} />
-              </label>
+              </FormField>
             </div>
           ) : null}
           {section === 'sync' ? (
             <div className="core-page__catalog-form">
-              <label className="core-page__write-field">
-                <span>数据导入设置</span>
+              <FormField label="数据导入设置">
                 <Input value={form.importTemplate} onChange={(event) => onFormChange((current) => ({ ...current, importTemplate: event.target.value }))} />
-              </label>
-              <label className="core-page__write-field">
-                <span>报表口径</span>
+              </FormField>
+              <FormField label="报表口径">
                 <Input value={form.salesReportScope} onChange={(event) => onFormChange((current) => ({ ...current, salesReportScope: event.target.value }))} />
-              </label>
-              <label className="core-page__write-field">
-                <span>结算主体</span>
+              </FormField>
+              <FormField label="结算主体">
                 <Input value={form.settlementEntity} onChange={(event) => onFormChange((current) => ({ ...current, settlementEntity: event.target.value }))} />
-              </label>
+              </FormField>
             </div>
           ) : null}
           <div className="core-page__catalog-actions">
@@ -5877,15 +5910,14 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
         width="md"
       >
         <div className="core-page__catalog-form">
-          <label className="core-page__write-field">
-            <span>店铺类型</span>
+          <FormField label="店铺类型">
             <Select
               ariaLabel="店铺类型"
               onValueChange={(nextValue) => setSettlementShopType(nextValue as PlatformShopType)}
               options={platformShopTypeOptions}
               value={settlementShopType}
             />
-          </label>
+          </FormField>
           <div className="core-page__visibility-impact" role="note">
             <strong>结算口径</strong>
             <span>自营店铺读取仓库销售额字段；经销商店铺按店铺专属货品价目表结算；待确认类型不会进入正式销售入账。</span>
@@ -5906,10 +5938,9 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
 
 function McpConfigurationPreview({ configuration }: { configuration: string }) {
   return (
-    <label className="core-page__write-field">
-      <span>JSON 配置</span>
+    <FormField label="JSON 配置">
       <Textarea aria-label="MCP JSON 配置" className="ds-scrollarea" readOnly rows={12} value={configuration} />
-    </label>
+    </FormField>
   );
 }
 
@@ -6245,11 +6276,9 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
         title={setupTitle}
       >
         <p>通过 MCP 只读访问已授权的数据。添加以下地址并配置密钥即可接入，无需额外提示词。</p>
-        <label className="core-page__write-field">
-          <span>MCP 地址</span>
+        <FormField label="MCP 地址" hint={<>Streamable HTTP · X-API-Key 认证</>}>
           <Input aria-label="MCP 地址" readOnly value={accessEndpoint} />
-          <small>Streamable HTTP · X-API-Key 认证</small>
-        </label>
+        </FormField>
         <div className="core-page__row-actions">
           <Button onClick={() => changeAccessSetupOpen(true)} leadingIcon={<Icons.Copy aria-hidden size={16} />} variant="secondary">复制接入配置</Button>
         </div>
@@ -6378,8 +6407,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
             ) : null}
             {setupStep === 2 ? (
               <div className="core-page__write-grid">
-                <label className="core-page__write-field" htmlFor="integration-key-name">
-                  <span>{isInternalAi ? 'AI 工具名称' : '凭证名称'}</span>
+                <FormField htmlFor="integration-key-name" label={isInternalAi ? 'AI 工具名称' : '凭证名称'}>
                   <Input
                     id="integration-key-name"
                     aria-label={isInternalAi ? 'AI 工具名称' : '凭证名称'}
@@ -6389,9 +6417,8 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
                     onChange={(event) => setKeyName(event.target.value)}
                     value={keyName}
                   />
-                </label>
-                <label className="core-page__write-field">
-                  <span>有效期</span>
+                </FormField>
+                <FormField label="有效期" hint={<>{isInternalAi ? '内部 AI 默认 90 天；确认仍在使用后再轮换续期。' : 'MCP 接入凭证默认一年。'}每个用户最多同时保留 3 个有效 API 密钥。</>}>
                   <Select
                     ariaLabel="密钥有效期"
                     onValueChange={setExpiresInDays}
@@ -6403,8 +6430,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
                     ]}
                     value={expiresInDays}
                   />
-                  <small>{isInternalAi ? '内部 AI 默认 90 天；确认仍在使用后再轮换续期。' : 'MCP 接入凭证默认一年。'}每个用户最多同时保留 3 个有效 API 密钥。</small>
-                </label>
+                </FormField>
               </div>
             ) : null}
             {setupStep === 3 ? (
@@ -6477,11 +6503,9 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
               <h2>MCP 接入配置</h2>
               <p id={`mcp-${purpose}-instructions-description`}>选择 Streamable HTTP，填写 MCP 地址，并在 X-API-Key 请求头中填入完整密钥，无需加 Bearer 前缀。</p>
             </div>
-            <label className="core-page__write-field">
-              <span>已有密钥</span>
+            <FormField label="已有密钥" hint={<>密钥仅在创建时显示；粘贴已保存的密钥后，可一起复制完整配置。</>}>
               <Input aria-label="已有密钥" autoComplete="off" type="password" onChange={(event) => setExistingSecret(event.target.value)} value={existingSecret} placeholder="粘贴已保存的密钥" />
-              <small>密钥仅在创建时显示；粘贴已保存的密钥后，可一起复制完整配置。</small>
-            </label>
+            </FormField>
             <McpConfigurationPreview configuration={accessConfiguration} />
             <p>这是常见的 JSON 配置格式，配置字段以接入端要求为准。仅提供 Bearer Token 设置的接入端，也可使用 Authorization: Bearer &lt;密钥&gt;。</p>
             <p>{existingSecret.trim() ? '完整配置含密钥，请妥善保存，仅用于授权接入。' : '模板中的 <API_KEY> 需要替换为有效密钥。'}</p>
@@ -6508,10 +6532,9 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
               <p id={`mcp-${purpose}-created-description`}>复制完整配置，即可一并保存 MCP 地址和密钥。</p>
             </div>
             <FeedbackNotice tone="warning">配置包含密钥，关闭后无法再次查看。请妥善保存，仅用于授权接入。</FeedbackNotice>
-            <label className="core-page__write-field">
-              <span>一次性 API 密钥</span>
+            <FormField label="一次性 API 密钥">
               <Input aria-label="一次性 API 密钥" readOnly value={createdKey?.secret ?? ''} />
-            </label>
+            </FormField>
             <McpConfigurationPreview configuration={createdConfiguration} />
             <p>传输方式为 Streamable HTTP。JSON 使用常见配置格式，字段以接入端要求为准。</p>
             <p>完成数据查询后，可刷新本页查看凭证验证与访问记录。</p>

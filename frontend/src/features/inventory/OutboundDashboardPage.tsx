@@ -12,6 +12,7 @@ import {
   EChart,
   ErrorState,
   FeedbackNotice,
+  FormField,
   Input,
   InfoTooltip,
   LoadingState,
@@ -612,8 +613,7 @@ function FilterPanel({
       <div className="sales-volume__scope-section">
         <div className="sales-volume__section-heading"><strong>统计范围</strong></div>
         <div className="sales-volume__scope-controls">
-          <label className="outbound-page__field outbound-page__field--date-range">
-            <span className="ds-visually-hidden">统计日期</span>
+          <FormField className="outbound-page__field outbound-page__field--date-range" label="统计日期">
             <DatePicker
               ariaLabel="统计日期"
               defaultView="period"
@@ -626,7 +626,7 @@ function FilterPanel({
               precisionSelection
               value={{ from: filters.dateFrom ?? '', to: filters.dateTo ?? '' }}
             />
-          </label>
+          </FormField>
           <Select ariaLabel="仓库" onValueChange={(value) => onChange('warehouseId', value)} options={options.warehouses.map((item) => ({ label: item.name, value: item.id }))} placeholder="全部仓库" value={filters.warehouseId ?? ''} />
           <Select ariaLabel="店铺" onValueChange={(value) => onChange('shopId', value)} options={options.shops.map((item) => ({ label: shopDisplayName(item.name, item.platform), value: item.id }))} placeholder="全部店铺" value={filters.shopId ?? ''} />
           {canClear ? <Button onClick={onClear} variant="ghost">恢复本月默认</Button> : null}

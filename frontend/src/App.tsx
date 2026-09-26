@@ -12,6 +12,7 @@ import { Input,
   EmptyState,
   ErrorState,
   FeedbackNotice,
+  FormField,
   LoadingState,
   NoPermissionState,
   PageHeader,
@@ -197,14 +198,12 @@ function LoginPage({
           <h1 id="login-title">登录 {zhCN.appName}</h1>
         </div>
         <form className="auth-form" onSubmit={submit}>
-          <label className="auth-field">
-            <span>登录账号</span>
+          <FormField label="登录账号">
             <Input autoComplete="username" name="loginAccount" onChange={(event) => setLoginAccount(event.target.value)} type="text" value={loginAccount} />
-          </label>
-          <label className="auth-field">
-            <span>密码</span>
+          </FormField>
+          <FormField label="密码">
             <Input autoComplete="current-password" name="password" onChange={(event) => setPassword(event.target.value)} type="password" value={password} />
-          </label>
+          </FormField>
           {error ? <FeedbackNotice tone="error">{error}</FeedbackNotice> : null}
           <Button loading={loading} loadingLabel="正在登录" type="submit" variant="primary">
             登录
@@ -281,18 +280,15 @@ function InitialPasswordResetDialog({
       width="md"
     >
       <div className="core-page__write-grid">
-        <label className="core-page__write-field">
-          <span>当前密码</span>
+        <FormField label="当前密码">
           <Input autoComplete="current-password" onChange={(event) => setCurrentPassword(event.target.value)} type="password" value={currentPassword} />
-        </label>
-        <label className="core-page__write-field">
-          <span>新密码</span>
+        </FormField>
+        <FormField label="新密码">
           <Input autoComplete="new-password" onChange={(event) => setNewPassword(event.target.value)} type="password" value={newPassword} />
-        </label>
-        <label className="core-page__write-field">
-          <span>确认新密码</span>
+        </FormField>
+        <FormField label="确认新密码">
           <Input autoComplete="new-password" onChange={(event) => setConfirmPassword(event.target.value)} type="password" value={confirmPassword} />
-        </label>
+        </FormField>
         {error ? <FeedbackNotice tone="error">{error}</FeedbackNotice> : null}
       </div>
     </DetailDrawer>

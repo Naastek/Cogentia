@@ -1,9 +1,10 @@
 import { Icons } from '@ds';
-import { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Button,
   ConfirmDialog,
   FeedbackNotice,
+  FilePicker,
   FormField,
   LoadingState,
   Modal,
@@ -42,7 +43,6 @@ export function SalesMonthlyStatsImportModal({
   month,
   onSuccess
 }: SalesMonthlyStatsImportModalProps) {
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const [users, setUsers] = useState<SalesMonthlyStatsSalesperson[]>([]);
   // 需求 1(b): 默认销售人员设为“未选择/不选”，避免误操作导错
   const [userId, setUserId] = useState<string>('');
@@ -190,10 +190,8 @@ export function SalesMonthlyStatsImportModal({
     };
   }, [file, month, open, userId]);
 
-  function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
+  function handleFileChange(nextFile: File | null) {
     if (resumingPreviewId || saving) return;
-    const nextFile = event.target.files?.[0] ?? null;
-    event.target.value = '';
     lifecycleGenerationRef.current += 1;
     setFile(nextFile);
     setPreview(null);
@@ -306,35 +304,28 @@ export function SalesMonthlyStatsImportModal({
           </FormField>
 
           <div className="sales-monthly-stats__file-section">
-            <span className="ds-form-field__label">2. 销量附件 (.xlsx)</span>
-            <div className="sales-monthly-stats__file-card">
-              <Button
-                disabled={saving || Boolean(resumingPreviewId)}
-                onClick={() => fileInputRef.current?.click()}
-                variant="secondary"
-              >
-                <Icons.FileUp size={16} /> {file ? '重新选择附件' : '选择销量附件 xlsx'}
-              </Button>
-              <input
+            <FormField hint="支持常规包含多 Sheet 的月度销量表格（.xlsx）" label="2. 销量附件 (.xlsx)">
+              <FilePicker
                 accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                aria-label="上传销量附件 xlsx 文件"
-                className="sales-monthly-stats__file-input"
+                ariaLabel="上传销量附件 xlsx 文件"
                 disabled={saving || Boolean(resumingPreviewId)}
-                onChange={handleFileChange}
-                ref={fileInputRef}
-                type="file"
+                files={file ? [file] : []}
+                label={file ? '重新选择附件' : '选择销量附件 xlsx'}
+                leadingIcon={<Icons.FileUp aria-hidden size={16} />}
+                onFilesChange={(files) => handleFileChange(files[0] ?? null)}
+                resetLabel="移除销量附件"
+                selectionDisplay="none"
+                variant="secondary"
               />
-              {file ? (
+            </FormField>
+            {file ? (
+              <div className="sales-monthly-stats__file-card">
                 <div className="sales-monthly-stats__file-info">
                   <span className="sales-monthly-stats__file-name">{file.name}</span>
                   <span className="sales-monthly-stats__file-size">({(file.size / 1024).toFixed(1)} KB)</span>
                 </div>
-              ) : (
-                <span className="sales-monthly-stats__file-hint">
-                  支持常规包含多 Sheet 的月度销量表格（.xlsx）
-                </span>
-              )}
-            </div>
+              </div>
+            ) : null}
           </div>
         </div>
 

@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Icons } from '@ds';
 import { Input,
   Button,
   Checkbox,
   DataTable,
   DatePicker,
+  FilePicker,
+  FormField,
   Modal,
   OperationNotification,
   Select,
@@ -72,7 +74,6 @@ function matchLabel(row: GoodsInventorySnapshotRecord) {
 }
 
 export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaultWarehouseId, goods, onConfirmed, onGoodsChanged, onOpenChange, open, warehouses }: Props) {
-  const inputRef = useRef<HTMLInputElement>(null);
   const [warehouseId, setWarehouseId] = useState(defaultWarehouseId === 'all' ? '' : defaultWarehouseId);
   const [inventoryDate, setInventoryDate] = useState(cutoffDate);
   const [fileName, setFileName] = useState('');
@@ -431,27 +432,13 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
     >
       <div className={`warehouse-inventory-import${previewRows.length === 0 ? ' warehouse-inventory-import--empty' : ''}`}>
         <div className="warehouse-inventory-import__controls">
-          <label className="warehouse-inventory-import__field"><span>仓库</span><Select ariaLabel="库存所属仓库" onValueChange={(value) => { setWarehouseId(value); setFileName(''); setFileHeaders([]); setSourceRows([]); setPreviewRows([]); setMessage(null); }} options={warehouseOptions} placeholder="请选择仓库" value={warehouseId} /></label>
-          <label className="warehouse-inventory-import__field"><span>库存日期</span><DatePicker ariaLabel="库存日期" onValueChange={(value) => { setInventoryDate(value); setPreviewRows([]); }} value={inventoryDate} /></label>
+          <FormField className="warehouse-inventory-import__field" label="仓库"><Select ariaLabel="库存所属仓库" onValueChange={(value) => { setWarehouseId(value); setFileName(''); setFileHeaders([]); setSourceRows([]); setPreviewRows([]); setMessage(null); }} options={warehouseOptions} placeholder="请选择仓库" value={warehouseId} /></FormField>
+          <FormField className="warehouse-inventory-import__field" label="库存日期"><DatePicker ariaLabel="库存日期" onValueChange={(value) => { setInventoryDate(value); setPreviewRows([]); }} value={inventoryDate} /></FormField>
           <div className="warehouse-inventory-import__field warehouse-inventory-import__file-field"><span>当前模板</span><div className="warehouse-inventory-import__file-control"><span className="ds-value">{selectedTemplate ? `${selectedTemplate.name} · V${selectedTemplate.version}` : templateLoading ? '加载中' : '尚未设置'}</span></div></div>
-          <input
-            accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-            aria-label="选择库存文件"
-            className="core-page__file-input"
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              if (file) void readFile(file);
-              event.target.value = '';
-            }}
-            ref={inputRef}
-            type="file"
-          />
           <div className="warehouse-inventory-import__field warehouse-inventory-import__file-field">
             <span>库存文件</span>
             <div className="warehouse-inventory-import__file-control">
-              <Button disabled={!warehouseId || !selectedTemplateId || templateLoading} leadingIcon={<Icons.FileUp aria-hidden size={16} />} loading={busy === 'preview'} loadingLabel="正在检查" onClick={() => inputRef.current?.click()} variant="primary">
-                选择 CSV / XLSX
-              </Button>
+              <FilePicker accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" ariaLabel="选择库存文件" disabled={!warehouseId || !selectedTemplateId || templateLoading} disabledReason={!warehouseId ? '请先选择仓库。' : !selectedTemplateId ? '当前仓库尚未设置库存模板。' : templateLoading ? '正在读取当前模板。' : undefined} label="选择 CSV / XLSX" leadingIcon={<Icons.FileUp aria-hidden size={16} />} loading={busy === 'preview'} loadingLabel="正在检查" onFilesChange={(files) => { if (files[0]) void readFile(files[0]); }} selectionDisplay="none" variant="primary" />
               <span className="ds-value ds-value--muted">{fileName || '尚未选择文件'}</span>
             </div>
           </div>
@@ -462,9 +449,9 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
               <strong>库存文件字段对应</strong>
               <span>按当前仓库模板识别；如需调整请前往仓库设置更新。</span>
             </div>
-            <label className="warehouse-inventory-import__field"><span>货品编号</span><Select ariaLabel="货品编号对应列" disabled options={fieldOptions} value={fieldMapping.goodsCode} /></label>
-            <label className="warehouse-inventory-import__field"><span>货品名称</span><Select ariaLabel="货品名称对应列" disabled options={fieldOptions} value={fieldMapping.goodsName} /></label>
-            <label className="warehouse-inventory-import__field"><span>库存数量</span><Select ariaLabel="库存数量对应列" disabled options={fieldOptions} value={fieldMapping.quantity} /></label>
+            <FormField className="warehouse-inventory-import__field" label="货品编号"><Select ariaLabel="货品编号对应列" disabled options={fieldOptions} value={fieldMapping.goodsCode} /></FormField>
+            <FormField className="warehouse-inventory-import__field" label="货品名称"><Select ariaLabel="货品名称对应列" disabled options={fieldOptions} value={fieldMapping.goodsName} /></FormField>
+            <FormField className="warehouse-inventory-import__field" label="库存数量"><Select ariaLabel="库存数量对应列" disabled options={fieldOptions} value={fieldMapping.quantity} /></FormField>
           </section>
         ) : null}
         <div className="warehouse-inventory-import__notice">
@@ -492,8 +479,8 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
       >
         {goodsEditor ? (
           <div className="warehouse-inventory-import__goods-editor">
-            <label><span>货品编号</span><Input disabled value={goodsEditor.goodsCode} /></label>
-            <label><span>货品名称</span><Input aria-label="Cogentia 货品名称" autoFocus  onChange={(event) => setGoodsEditor((current) => current ? { ...current, goodsName: event.target.value } : current)} value={goodsEditor.goodsName} /></label>
+            <FormField label="货品编号"><Input disabled value={goodsEditor.goodsCode} /></FormField>
+            <FormField label="货品名称"><Input aria-label="Cogentia 货品名称" autoFocus  onChange={(event) => setGoodsEditor((current) => current ? { ...current, goodsName: event.target.value } : current)} value={goodsEditor.goodsName} /></FormField>
             <div className="warehouse-inventory-import__goods-editor-actions">
               <Button disabled={goodsSaving} onClick={() => setGoodsEditor(null)} variant="secondary">取消</Button>
               <Button loading={goodsSaving} loadingLabel="正在保存" onClick={() => void saveGoodsEditor()} variant="primary">{goodsEditor.mode === 'create' ? '创建并匹配' : '保存名称'}</Button>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Icons } from '@ds';
-import { ActionGroup, AppShell, Button, DataTable, ErrorState, FeedbackNotice, Input, KpiCard, LoadingState, PageHeader, SectionHeader, StatusBadge, writePermissionDisabledReason } from '@ds';
+import { ActionGroup, AppShell, Button, DataTable, ErrorState, FeedbackNotice, FilePicker, FormField, Input, KpiCard, LoadingState, PageHeader, SectionHeader, StatusBadge, writePermissionDisabledReason } from '@ds';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import type { Column } from '@ds';
@@ -318,11 +318,11 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
                 title="平台订单导入"
               />
               <div className="sales-data-import-page__platform-fields">
-                <label>平台<Input aria-label="平台" disabled={platformOperation !== null} onChange={(event) => { invalidatePlatformCheck(); setPlatform(event.target.value); }} value={platform} /></label>
-                <label>店铺 ID<Input aria-label="店铺 ID" disabled={platformOperation !== null} onChange={(event) => { invalidatePlatformCheck(); setShopId(event.target.value); }} value={shopId} /></label>
-                <label>数据月份<Input aria-label="数据月份" disabled={platformOperation !== null} onChange={(event) => { invalidatePlatformCheck(); setSettlementMonth(event.target.value); }} placeholder="YYYY-MM" value={settlementMonth} /></label>
-                <label>订单金额字段<Input aria-label="订单金额字段" disabled={platformOperation !== null} onChange={(event) => { invalidatePlatformCheck(); setAmountField(event.target.value); }} placeholder="例如：买家实付" value={amountField} /></label>
-                <label className="sales-data-import-page__file-field">平台订单文件<input accept=".xlsx" aria-label="平台订单文件" disabled={platformOperation !== null} onChange={(event) => { invalidatePlatformCheck(); setPlatformFile(event.target.files?.[0] ?? null); }} type="file" /></label>
+                <FormField label="平台"><Input aria-label="平台" disabled={platformOperation !== null} onChange={(event) => { invalidatePlatformCheck(); setPlatform(event.target.value); }} value={platform} /></FormField>
+                <FormField label="店铺 ID"><Input aria-label="店铺 ID" disabled={platformOperation !== null} onChange={(event) => { invalidatePlatformCheck(); setShopId(event.target.value); }} value={shopId} /></FormField>
+                <FormField label="数据月份"><Input aria-label="数据月份" disabled={platformOperation !== null} onChange={(event) => { invalidatePlatformCheck(); setSettlementMonth(event.target.value); }} placeholder="YYYY-MM" value={settlementMonth} /></FormField>
+                <FormField label="订单金额字段"><Input aria-label="订单金额字段" disabled={platformOperation !== null} onChange={(event) => { invalidatePlatformCheck(); setAmountField(event.target.value); }} placeholder="例如：买家实付" value={amountField} /></FormField>
+                <FormField className="sales-data-import-page__file-field" label="平台订单文件"><FilePicker accept=".xlsx" ariaLabel="平台订单文件" disabled={platformOperation !== null} files={platformFile ? [platformFile] : []} label={platformFile ? '更换平台订单文件' : '选择平台订单文件'} onFilesChange={(files) => { invalidatePlatformCheck(); setPlatformFile(files[0] ?? null); }} resetLabel="移除平台订单文件" variant="secondary" /></FormField>
               </div>
               {!futureWriteApis ? <FeedbackNotice tone="info">平台订单写入功能尚未开放。</FeedbackNotice> : null}
               {platformCheckDirty ? <FeedbackNotice tone="warning">范围或文件已变化，请重新检查文件。</FeedbackNotice> : null}

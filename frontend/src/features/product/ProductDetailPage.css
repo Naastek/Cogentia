@@ -87,10 +87,6 @@
   font-size: var(--font-size-sm);
 }
 
-.product-detail__file-input {
-  display: none;
-}
-
 .product-correction-requests {
   display: grid;
   gap: var(--space-4);
@@ -434,19 +430,12 @@
 }
 
 .product-detail__sheet-header-popover-title > span,
-.product-detail__sheet-header-hint,
-.product-detail__sheet-header-formula-field > span {
+.product-detail__sheet-header-hint {
   color: var(--color-text-tertiary);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-regular);
   line-height: var(--line-height-normal);
   white-space: normal;
-}
-
-.product-detail__sheet-header-formula-field {
-  display: grid;
-  gap: var(--space-1);
-  min-width: 0;
 }
 
 .product-detail__sheet-cell-action-row {
@@ -986,33 +975,6 @@
   overflow-wrap: anywhere;
 }
 
-.product-detail__field-error {
-  color: var(--color-status-danger-fg);
-  display: block;
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-regular);
-  line-height: 1.45;
-  margin-top: var(--space-1);
-}
-
-.product-detail__code-suggestion {
-  background: none;
-  border: none;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  display: block;
-  font-size: var(--font-size-xs);
-  line-height: 1.45;
-  margin-top: var(--space-1);
-  padding: 0;
-  text-align: left;
-}
-
-.product-detail__code-suggestion:hover {
-  color: var(--color-text-primary);
-  text-decoration: underline;
-}
-
 .product-detail__overview {
   display: grid;
   gap: var(--space-4);
@@ -1151,10 +1113,6 @@
   grid-column: 1 / -1;
 }
 
-.product-detail__compact-grid--editor .product-detail__field-value {
-  font-weight: var(--font-weight-regular);
-}
-
 .product-detail__compact-grid--editor .ds-input,
 .product-detail__compact-grid--editor .ds-select {
   width: 100%;
@@ -1258,11 +1216,6 @@
 .product-detail__write-field {
   display: grid;
   gap: var(--space-3);
-}
-
-.product-detail__write-field > span {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
 }
 
 .product-detail__write-actions {
@@ -1645,8 +1598,7 @@
   font-size: var(--font-size-xs);
 }
 
-.product-detail__component-product,
-.product-detail__component-quantity {
+.product-detail__component-product {
   display: grid;
   gap: var(--space-2);
 }

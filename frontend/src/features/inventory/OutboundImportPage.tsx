@@ -1,7 +1,7 @@
-import { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icons } from '@ds';
 import { useProvideAiInsightsContext } from '@bc';
-import { ActionGroup, AppShell, Button, Checkbox, ConfirmDialog, DataTable, DatePicker, DetailDrawer, EmptyState, ErrorState, FeedbackNotice, Input, LoadingState, NoPermissionState, OperationNotification, PageHeader, SectionHeader, Select, SegmentedControl, StatusBadge, notification } from '@ds';
+import { ActionGroup, AppShell, Button, Checkbox, ConfirmDialog, DataTable, DatePicker, DetailDrawer, EmptyState, ErrorState, FeedbackNotice, FilePicker, FormField, Input, LoadingState, NoPermissionState, OperationNotification, PageHeader, SectionHeader, Select, SegmentedControl, StatusBadge, notification } from '@ds';
 import type { Column } from '@ds';
 import { getRuntimePermissions, hasAnyPermission } from '@lib/permission';
 import { businessDateInShanghai } from '@lib/businessDate';
@@ -532,10 +532,9 @@ function MatchedMappingsDrawer({ open, onClose }: { open: boolean; onClose: () =
       ) : <div className="outbound-page__mapping-drawer">
         <div className="outbound-page__mapping-toolbar">
           <SegmentedControl ariaLabel="映射分区" onValueChange={(value) => setActiveTab(value as MappingTabKey)} options={mappingTabOptions} value={activeTab} />
-          <label className="outbound-page__mapping-search">
-            <span>关键字过滤</span>
+          <FormField className="outbound-page__mapping-search" label="关键字过滤">
             <Input aria-label="关键字过滤" onChange={(event) => setKeyword(event.target.value)} placeholder="输入编号、店铺、仓库或平台" value={keyword} />
-          </label>
+          </FormField>
         </div>
 
         {activeTab === 'sku' ? (
@@ -614,7 +613,6 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', restoreSou
   const canImport = hasAnyPermission(['outbound.import', 'inventory.manage', 'salesData.import']);
   const canView = canImport || hasAnyPermission(['outbound.view', 'inventory.view', 'salesData.view']);
   const canManageTemplate = hasAnyPermission(['inventory.manage']);
-  const inputRef = useRef<HTMLInputElement>(null);
   const requestRevision = useRef(0);
   const templateRequestRevision = useRef(0);
   const inspectWorkbookRef = useRef<((filename: string, warehouseId: string, templateId: string, template: WarehouseImportTemplateBinding['template'] | undefined, sourceFileId: string) => Promise<void>) | null>(null);
@@ -1005,11 +1003,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', restoreSou
     };
   }, [canImport, canView, importRoot, restoreBatchId]);
 
-  async function readWorkbook(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    if (!file) {
-      return;
-    }
+  async function readWorkbook(file: File) {
     if (file === sourceFile && sourceFileId) {
       setSourceArchiveError(null);
       setMessage(warehouseId ? '正在重新按当前模板读取已归档的原始文件。' : '原始文件已归档；选择导入仓库后即可重新读取。');
@@ -1040,9 +1034,6 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', restoreSou
     setSourceFileRetired(false);
     setArchivingSource(true);
     setMessage('正在保存原始文件；保存后才会读取和检查工作簿。');
-    if (inputRef.current) {
-      inputRef.current.value = '';
-    }
     let archivedSourceFileId = '';
     try {
       const archived = await archiveOutboundImportSourceFile({ sourceFilename: file.name, warehouseId: warehouseId || undefined, file });
@@ -1470,10 +1461,10 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', restoreSou
       )}
       <OperationNotification message={message} tone={loading || confirming ? 'loading' : 'info'} />
       <OperationNotification message={warehouseError} title="仓库列表暂不可用" tone="warning" />
-      {sourceArchiveError ? <FeedbackNotice tone="error" title="原始文件尚未归档">{sourceArchiveError}<Button disabled={!sourceFile || archivingSource || Boolean(sourceFileId)} onClick={() => void retrySourceArchive()}>重试保存原始文件</Button></FeedbackNotice> : null}
+      {sourceArchiveError ? <ErrorState actions={<Button disabled={!sourceFile || archivingSource || Boolean(sourceFileId)} onClick={() => void retrySourceArchive()}>重试保存原始文件</Button>} description={sourceArchiveError} title="原始文件尚未归档" /> : null}
       {sourceFileRetired ? <FeedbackNotice tone="warning" title="原始文件已替换">该原始文件已被新上传替换，可查看已确认月度数据或重新选择文件。</FeedbackNotice> : null}
       {sourceWarehouseChangeBlocked ? <FeedbackNotice tone="warning" title="原始文件仍归属原仓库">当前原始文件已归档到原仓库；请重新选择文件后再切换仓库。</FeedbackNotice> : null}
-      {previewError ? <FeedbackNotice tone="error" title="自动检查未完成">{previewError}<Button disabled={!previewInput || loading || templateLoading || templateSaving} onClick={() => { if (previewInput) void runPreview(previewInput); }}>重新检查</Button></FeedbackNotice> : null}
+      {previewError ? <ErrorState actions={<Button disabled={!previewInput || loading || templateLoading || templateSaving} onClick={() => { if (previewInput) void runPreview(previewInput); }}>重新检查</Button>} description={previewError} title="自动检查未完成" /> : null}
       {preview && !previewOpen && !loading ? <FeedbackNotice tone={preview.status === 'previewed' && !completedElsewhere ? 'warning' : 'info'} title={completedElsewhere ? '此文件已有完成记录' : confirmationUncertain ? '导入结果尚未核实' : preview.status === 'previewed' ? '尚未确认导入' : '检查结果已收起'}>检查结果已保留。<Button onClick={() => setPreviewOpen(true)}>查看检查结果</Button></FeedbackNotice> : null}
       <ImportPreviewWindow
         canRepreview={Boolean(previewInput) && !confirming && !confirmationUncertain}
@@ -1500,15 +1491,14 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', restoreSou
               <div className="outbound-page__field"><span>导入日期范围</span><SegmentedControl ariaLabel="导入日期范围" onValueChange={changeScopeMode} options={[{ label: '按月份选择', value: 'month_range' }, { label: '精确日期', value: 'exact_date' }]} value={scopeMode} /></div>
               <div className="outbound-page__field"><span>写入方式</span><SegmentedControl ariaLabel="写入方式" onValueChange={changeWriteMode} options={[{ label: '增量导入', value: 'incremental' }, { disabled: !canReplaceScope, label: '覆盖数据', value: scopeMode === 'exact_date' ? 'replace_scope' : 'replace_month' }]} value={writeMode} /></div>
             </div>
-            {scopeMode === 'month_range' ? <div className="outbound-page__field"><span>月份范围</span><div className="outbound-page__upload-row"><DatePicker ariaLabel="数据月份" mode="month" onValueChange={(value) => { const wasSingleMonth = monthFrom === monthTo; setMonthFrom(value); if (wasSingleMonth || value > monthTo) setMonthTo(value); setSettlementMonth(wasSingleMonth ? value : value === monthTo ? value : ''); if (writeMode !== 'incremental' && !wasSingleMonth && value !== monthTo) setWriteMode('incremental'); invalidatePreview(); }} value={monthFrom} /><span>至</span><DatePicker ariaLabel="结束月份" min={monthFrom} mode="month" onValueChange={(value) => { setMonthTo(value); setSettlementMonth(value === monthFrom ? value : ''); if (writeMode !== 'incremental' && value !== monthFrom) setWriteMode('incremental'); invalidatePreview(); }} value={monthTo} /></div></div> : <label className="outbound-page__field"><span>精确日期</span><DatePicker ariaLabel="精确导入日期" defaultView="exact" mode="range" onValueChange={(value) => { setExactRange(value); invalidatePreview(); }} value={exactRange} /></label>}
-            <label className="outbound-page__field"><span>导入仓库</span><Select ariaLabel="导入仓库" loading={warehouseLoading} loadingLabel="加载仓库中" onValueChange={(value) => void changeWarehouse(value)} options={warehouseOptions} placeholder={warehouseError ? '仓库加载失败' : '选择导入仓库'} value={warehouseId} /></label>
+            {scopeMode === 'month_range' ? <><FormField className="outbound-page__field" label="起始月份"><DatePicker ariaLabel="数据月份" mode="month" onValueChange={(value) => { const wasSingleMonth = monthFrom === monthTo; setMonthFrom(value); if (wasSingleMonth || value > monthTo) setMonthTo(value); setSettlementMonth(wasSingleMonth ? value : value === monthTo ? value : ''); if (writeMode !== 'incremental' && !wasSingleMonth && value !== monthTo) setWriteMode('incremental'); invalidatePreview(); }} value={monthFrom} /></FormField><FormField className="outbound-page__field" label="结束月份"><DatePicker ariaLabel="结束月份" min={monthFrom} mode="month" onValueChange={(value) => { setMonthTo(value); setSettlementMonth(value === monthFrom ? value : ''); if (writeMode !== 'incremental' && value !== monthFrom) setWriteMode('incremental'); invalidatePreview(); }} value={monthTo} /></FormField></> : <FormField className="outbound-page__field" label="精确日期"><DatePicker ariaLabel="精确导入日期" defaultView="exact" mode="range" onValueChange={(value) => { setExactRange(value); invalidatePreview(); }} value={exactRange} /></FormField>}
+            <FormField className="outbound-page__field" label="导入仓库"><Select ariaLabel="导入仓库" loading={warehouseLoading} loadingLabel="加载仓库中" onValueChange={(value) => void changeWarehouse(value)} options={warehouseOptions} placeholder={warehouseError ? '仓库加载失败' : '选择导入仓库'} value={warehouseId} /></FormField>
             <div className="outbound-page__field"><span>当前模板</span><div className="outbound-page__upload-row">{templateBinding ? <strong>{templateBinding.template.name} · 第 {templateBinding.template.version} 版</strong> : null}<StatusBadge label={templateLoading ? '正在加载' : templateBinding ? '已锁定' : '尚未设置'} status={templateBinding ? 'locked' : 'warning'} size="sm" /></div></div>
           </div>
           <div className="outbound-page__file-card">
             <div><strong>{sourceFilename || '选择出库工作簿'}</strong><span>{sourceFilename ? archivingSource ? '正在保存原始文件。' : sourceFileId ? loading ? '正在按归档原件读取并检查工作簿。' : inspection ? '原始文件已归档，已按当前模板读取，检查结果请见上方。' : '原始文件已归档；等待选择导入仓库。' : sourceFileRetired ? '原始文件已被新上传替换，请重新选择文件。' : restoredConfirmableWithoutSource ? '此导入未保存原始文件，可继续处理已恢复的检查结果。' : '原始文件尚未归档，请重试。' : '支持 .xlsx，选择后会立即保存原件。'}</span></div>
             <div className="outbound-page__upload-row">
-              <Button disabled={archivingSource} leadingIcon={<Icons.FileUp aria-hidden size={16} />} onClick={() => inputRef.current?.click()}>{sourceFile ? '更换 xlsx 文件' : '选择 xlsx 文件'}</Button>
-              <input accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-label="选择仓库出库 xlsx 文件" className="outbound-page__file-input" onChange={(event) => void readWorkbook(event)} ref={inputRef} type="file" />
+              <FilePicker accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" ariaLabel="选择仓库出库 xlsx 文件" disabled={archivingSource} files={sourceFile ? [sourceFile] : []} label={sourceFile ? '更换 xlsx 文件' : '选择 xlsx 文件'} leadingIcon={<Icons.FileUp aria-hidden size={16} />} loading={archivingSource} loadingLabel="正在保存" onFilesChange={(files) => { if (files[0]) void readWorkbook(files[0]); }} resetLabel="移除 xlsx 文件" selectionDisplay="none" />
               {sourceFileId && warehouseId && !inspection && !loading && !archivingSource ? <Button leadingIcon={<Icons.Eye aria-hidden size={16} />} onClick={() => void inspectWorkbook(sourceFilename, warehouseId, selectedTemplateId, templateBinding?.template, sourceFileId)}>重新读取</Button> : null}
             </div>
           </div>
@@ -1539,8 +1529,8 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', restoreSou
             title="字段映射"
           />
           <div className="outbound-page__workbook-grid">
-            <label className="outbound-page__field"><span>工作表</span><Select ariaLabel="工作表" disabled={!templateUnlocked || templateSaving} onValueChange={selectSheet} options={inspection.sheets.map((sheet) => ({ label: sheet.name, value: sheet.name }))} value={sheetName} /></label>
-            <label className="outbound-page__field"><span>表头行</span><Select ariaLabel="表头行" disabled={!templateUnlocked || templateSaving} onValueChange={selectHeaderRow} options={(selectedSheet?.headerCandidates ?? []).map((candidate) => ({ label: `${selectedSheet?.name === templateBinding?.template.sheetName && candidate.rowNo === templateBinding?.template.headerRow ? '当前模板 · ' : '可选表头 · '}第 ${candidate.rowNo} 行：${candidate.columns.slice(0, 3).join(' / ')}`, value: String(candidate.rowNo) }))} placeholder="选择表头所在行" value={headerRow ? String(headerRow) : ''} /></label>
+            <FormField className="outbound-page__field" label="工作表"><Select ariaLabel="工作表" disabled={!templateUnlocked || templateSaving} onValueChange={selectSheet} options={inspection.sheets.map((sheet) => ({ label: sheet.name, value: sheet.name }))} value={sheetName} /></FormField>
+            <FormField className="outbound-page__field" label="表头行"><Select ariaLabel="表头行" disabled={!templateUnlocked || templateSaving} onValueChange={selectHeaderRow} options={(selectedSheet?.headerCandidates ?? []).map((candidate) => ({ label: `${selectedSheet?.name === templateBinding?.template.sheetName && candidate.rowNo === templateBinding?.template.headerRow ? '当前模板 · ' : '可选表头 · '}第 ${candidate.rowNo} 行：${candidate.columns.slice(0, 3).join(' / ')}`, value: String(candidate.rowNo) }))} placeholder="选择表头所在行" value={headerRow ? String(headerRow) : ''} /></FormField>
           </div>
           {selectedHeader ? <section aria-label="字段映射" className="outbound-page__mapping-section">
             <div className="outbound-page__field-mapping-list">

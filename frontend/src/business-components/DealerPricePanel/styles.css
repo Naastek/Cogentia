@@ -68,23 +68,6 @@
   width: 640px;
 }
 
-.dealer-price-panel__import-heading {
-  align-items: flex-start;
-  display: flex;
-  gap: 16px;
-  justify-content: space-between;
-}
-
-.dealer-price-panel__import-heading h3,
-.dealer-price-panel__import-heading p {
-  margin: 0;
-}
-
-.dealer-price-panel__import-heading p {
-  color: var(--color-text-tertiary);
-  margin-top: 6px;
-}
-
 .dealer-price-panel__file,
 .dealer-price-panel__import-result {
   display: grid;

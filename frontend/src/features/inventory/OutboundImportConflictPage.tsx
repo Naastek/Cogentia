@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AppShell, Button, ConfirmDialog, DataTable, ErrorState, FeedbackNotice, Input, KpiCard, LoadingState, Modal, NoPermissionState, OperationNotification, PageHeader, SectionHeader, SegmentedControl, Select, StatusBadge } from '@ds';
+import { AppShell, Button, ConfirmDialog, DataTable, ErrorState, FeedbackNotice, FormField, Input, KpiCard, LoadingState, Modal, NoPermissionState, OperationNotification, PageHeader, SectionHeader, SegmentedControl, Select, StatusBadge } from '@ds';
 import type { Column } from '@ds';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
@@ -560,7 +560,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
           </FeedbackNotice>
         ) : null}
         <OperationNotification message={dialog?.kind !== 'shop-create' ? actionError : null} title="需要处理" tone="warning" />
-        {mappingNeedsRecheck ? <FeedbackNotice tone="info">店铺匹配已保存。当前账号没有导入权限，请由有导入权限的账号重新检查这次导入。</FeedbackNotice> : null}
+        {mappingNeedsRecheck ? <FeedbackNotice title="需要重新检查导入" tone="info">当前账号没有导入权限，请由有导入权限的账号重新检查这次导入。</FeedbackNotice> : null}
         <div className="outbound-page__kpis">
           <KpiCard format="quantity" title="待处理冲突" unit="项" value={rows.length} />
           <KpiCard format="quantity" title="货品编号" unit="项" value={rows.filter((row) => row.kind === 'sku').length} />
@@ -645,31 +645,26 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
           </div>
           <OperationNotification message={actionError} title="无法创建店铺" tone="error" />
           <div className="outbound-conflict-page__shop-form">
-            <label className="outbound-conflict-page__shop-field">
-              <span>店铺编码</span>
+            <FormField className="outbound-conflict-page__shop-field" label="店铺编码">
               <Input aria-label="店铺编码" onChange={(event) => setShopCreateForm((current) => ({ ...current, shopCode: event.target.value.toUpperCase() }))} value={shopCreateForm.shopCode} />
-            </label>
-            <label className="outbound-conflict-page__shop-field">
-              <span>店铺名称</span>
+            </FormField>
+            <FormField className="outbound-conflict-page__shop-field" label="店铺名称">
               <Input aria-label="店铺名称" onChange={(event) => setShopCreateForm((current) => ({ ...current, shop: event.target.value }))} value={shopCreateForm.shop} />
-            </label>
-            <label className="outbound-conflict-page__shop-field">
-              <span>店铺类型</span>
+            </FormField>
+            <FormField className="outbound-conflict-page__shop-field" label="店铺类型">
               <Select
                 ariaLabel="店铺类型"
                 onValueChange={(value) => setShopCreateForm((current) => ({ ...current, shopType: value as ShopCreateForm['shopType'] }))}
                 options={[{ label: '自营店铺', value: 'self_operated' }, { label: '经销商店铺', value: 'dealer' }]}
                 value={shopCreateForm.shopType}
               />
-            </label>
-            <label className="outbound-conflict-page__shop-field">
-              <span>平台</span>
+            </FormField>
+            <FormField className="outbound-conflict-page__shop-field" label="平台">
               <Input aria-label="平台" onChange={(event) => setShopCreateForm((current) => ({ ...current, platform: event.target.value }))} value={shopCreateForm.platform} />
-            </label>
-            <label className="outbound-conflict-page__shop-field">
-              <span>平台标识</span>
+            </FormField>
+            <FormField className="outbound-conflict-page__shop-field" label="平台标识">
               <Input aria-label="平台标识" onChange={(event) => setShopCreateForm((current) => ({ ...current, channel: event.target.value }))} value={shopCreateForm.channel} />
-            </label>
+            </FormField>
           </div>
           <div className="ds-modal__footer">
             <Button onClick={() => { setActionError(null); setDialog(null); }}>取消</Button>

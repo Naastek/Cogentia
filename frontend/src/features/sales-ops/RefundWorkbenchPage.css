@@ -1,6 +1,5 @@
 .refund-workbench-page { display: grid; gap: var(--space-5); min-width: 0; }
 .refund-workbench-page__filters { display: grid; grid-template-columns: minmax(240px, 2fr) repeat(4, minmax(130px, 1fr)) auto; gap: var(--space-3); align-items: end; padding: var(--space-4); border: 0; border-radius: var(--radius-md); background: var(--color-surface-subtle); box-shadow: none; }
-.refund-workbench-page__filter-field, .refund-workbench-page__form-field { display: grid; gap: var(--space-1); font-size: var(--font-size-sm); }
 .refund-workbench-page input, .refund-workbench-page select, .refund-workbench-page textarea { min-height: var(--control-height); }
 .refund-workbench-page textarea { min-height: 84px; padding-block: var(--space-2); resize: vertical; }
 .refund-workbench-page__empty, .refund-workbench-page__read-only { margin: 0; padding: var(--space-4); color: var(--color-text-secondary); }

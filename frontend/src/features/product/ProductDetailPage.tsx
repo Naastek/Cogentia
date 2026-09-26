@@ -9,6 +9,8 @@ import {
   AppShell,
   AuditLogTimeline,
   Button,
+  Checkbox,
+  FilePicker,
   ChangeDiffPanel,
   Combobox,
   ConfirmDialog,
@@ -23,6 +25,7 @@ import {
   EmptyState,
   ErrorState,
   FeedbackNotice,
+  FormField,
   FilterBar,
   InfoTooltip,
   Input,
@@ -390,8 +393,7 @@ function SheetHeaderInspector({
           </div>
           {isFormulaColumn ? (
             <>
-              <label className="product-detail__sheet-header-formula-field">
-                <span>{editable ? '修改默认列公式' : '进入编辑模式后可修改'}</span>
+              <FormField label={editable ? '修改默认列公式' : '进入编辑模式后可修改'}>
                 <Input
                   aria-label={`${label}列公式`}
                   className="product-detail__sheet-param-input"
@@ -399,7 +401,7 @@ function SheetHeaderInspector({
                   onChange={(event) => onFormulaChange(event.target.value)}
                   value={formula}
                 />
-              </label>
+              </FormField>
               <span className="product-detail__sheet-header-hint">
                 默认按列公式计算；已单独修改的行会继续使用自己的公式。
               </span>
@@ -646,26 +648,23 @@ function CatalogManagerContent({
               {catalogEditId ? <span className="ds-chip">编辑中</span> : <span className="ds-chip">新增</span>}
             </div>
             <div className="product-detail__catalog-form">
-              <label className="product-detail__write-field">
-                <span>{details.nameLabel}</span>
+              <FormField label={details.nameLabel}>
                 <Input
                   disabled={busy}
                   onChange={(event) => onCatalogFormChange((form) => ({ ...form, name: event.target.value }))}
                   placeholder={details.namePlaceholder}
                   value={catalogForm.name}
                 />
-              </label>
-              <label className="product-detail__write-field">
-                <span>{details.codeLabel}</span>
+              </FormField>
+              <FormField label={details.codeLabel}>
                 <Input
                   disabled={busy}
                   onChange={(event) => onCatalogFormChange((form) => ({ ...form, code: catalogCodeKey(event.target.value) }))}
                   placeholder={details.codePlaceholder}
                   value={catalogForm.code}
                 />
-              </label>
-              <label className="product-detail__write-field">
-                <span>维护负责人</span>
+              </FormField>
+              <FormField label="维护负责人">
                 <Select
                   ariaLabel="维护负责人"
                   disabled={busy}
@@ -673,9 +672,8 @@ function CatalogManagerContent({
                   options={catalogOptions.owners.map((owner) => ({ label: owner.label, value: owner.label }))}
                   value={catalogForm.owner}
                 />
-              </label>
-              <label className="product-detail__write-field">
-                <span>状态</span>
+              </FormField>
+              <FormField label="状态">
                 <Select
                   ariaLabel="状态"
                   disabled={busy}
@@ -686,7 +684,7 @@ function CatalogManagerContent({
                   ]}
                   value={catalogForm.status}
                 />
-              </label>
+              </FormField>
             </div>
             <div className="product-detail__catalog-actions">
               <Button loading={busy} loadingLabel="正在保存目录项" onClick={onSave} variant="primary">
@@ -1216,9 +1214,8 @@ function SalesUnitComponentsEditor({
           return (
             <div className="product-detail__component-row" key={product.productId}>
               <label className="product-detail__component-choice">
-                <input
+                <Checkbox
                   checked={checked}
-                  type="checkbox"
                   onChange={(event) => toggleProductComponent(product, event.target.checked)}
                 />
                 <span>
@@ -1227,10 +1224,9 @@ function SalesUnitComponentsEditor({
                 </span>
               </label>
               {checked ? (
-                <label className="product-detail__component-quantity">
-                  <span>件数</span>
+                <FormField label="件数">
                   <QuantityStepper value={component?.quantity ?? '1'} onChange={(value) => updateComponentQuantity(product, value)} />
-                </label>
+                </FormField>
               ) : null}
             </div>
           );
@@ -1825,36 +1821,28 @@ function ProductWritePanel({
         width="lg"
       >
         <div className="product-detail__write-grid">
-            <label className="product-detail__write-field">
-              <span>货品名称</span>
+            <FormField label="货品名称">
               <Input value={productForm.productName} onChange={(event) => updateProductField('productName', event.target.value)} />
-            </label>
-            <label className="product-detail__write-field">
-              <span>产品编码</span>
+            </FormField>
+            <FormField label="产品编码">
               <Input readOnly value={productForm.productCode} />
-            </label>
-            <label className="product-detail__write-field">
-              <span>品牌</span>
+            </FormField>
+            <FormField label="品牌">
               <Combobox options={catalogComboboxOptions(catalogOptions.brands)} value={productForm.brandName} onChange={(value) => updateProductField('brandName', value)} />
-            </label>
-            <label className="product-detail__write-field">
-              <span>分类</span>
+            </FormField>
+            <FormField label="分类">
               <Combobox options={catalogComboboxOptions(catalogOptions.categories)} value={productForm.category} onChange={(value) => updateProductField('category', value)} />
-            </label>
-            <label className="product-detail__write-field">
-              <span>规格</span>
+            </FormField>
+            <FormField label="规格">
               <Combobox options={catalogComboboxOptions(catalogOptions.specifications)} value={productForm.specification} onChange={(value) => updateProductField('specification', value)} />
-            </label>
-            <label className="product-detail__write-field">
-              <span>维护负责人</span>
+            </FormField>
+            <FormField label="维护负责人">
               <OwnerSelect options={catalogOptions.owners} value={productForm.productOwner} onChange={(value) => updateProductField('productOwner', value)} />
-            </label>
-            <label className="product-detail__write-field">
-              <span>生命周期</span>
+            </FormField>
+            <FormField label="生命周期">
               <Combobox options={catalogComboboxOptions(lifecycleStageOptions(catalogOptions, [productForm.lifecycleStage]))} value={productForm.lifecycleStage} onChange={(value) => updateProductField('lifecycleStage', value)} />
-            </label>
-            <label className="product-detail__write-field">
-              <span>状态</span>
+            </FormField>
+            <FormField label="状态">
               <Select
                 ariaLabel="状态"
                 onValueChange={(nextValue) => updateProductField('status', nextValue)}
@@ -1864,11 +1852,10 @@ function ProductWritePanel({
                 ]}
                 value={productForm.status}
               />
-            </label>
-            <label className="product-detail__write-field product-detail__write-field--wide">
-              <span>核算备注</span>
+            </FormField>
+            <FormField className="product-detail__write-field--wide" label="核算备注">
               <Textarea value={productForm.productNote} onChange={(event) => updateProductField('productNote', event.target.value)} />
-            </label>
+            </FormField>
             <div className="product-detail__write-actions">
               <CatalogManagementButton onClick={() => openCatalogManager()} />
             </div>
@@ -1946,30 +1933,24 @@ function ProductWritePanel({
         width="lg"
       >
         <div className="product-detail__write-grid">
-            <label className="product-detail__write-field">
-              <span>生效日期</span>
+            <FormField label="生效日期">
               <DatePicker ariaLabel="生效日期" value={costForm.effectiveFrom} onValueChange={(value) => updateCostField('effectiveFrom', value)} />
-            </label>
-            <label className="product-detail__write-field">
-              <span>测算成本</span>
+            </FormField>
+            <FormField label="测算成本">
               <Input readOnly value={numberInputValue(writeCostFormTotal(costForm) ?? parseFinancialNumber(costForm.estimatedBomCost))} />
-            </label>
-            <label className="product-detail__write-field">
-              <span>原料成本</span>
+            </FormField>
+            <FormField label="原料成本">
               <Input value={costForm.materialCost} onChange={(event) => updateCostField('materialCost', event.target.value)} />
-            </label>
-            <label className="product-detail__write-field">
-              <span>包材成本</span>
+            </FormField>
+            <FormField label="包材成本">
               <Input value={costForm.packagingCost} onChange={(event) => updateCostField('packagingCost', event.target.value)} />
-            </label>
-            <label className="product-detail__write-field">
-              <span>加工成本</span>
+            </FormField>
+            <FormField label="加工成本">
               <Input value={costForm.processingCost} onChange={(event) => updateCostField('processingCost', event.target.value)} />
-            </label>
-            <label className="product-detail__write-field">
-              <span>损耗成本</span>
+            </FormField>
+            <FormField label="损耗成本">
               <Input value={costForm.lossCost} onChange={(event) => updateCostField('lossCost', event.target.value)} />
-            </label>
+            </FormField>
         </div>
       </DetailDrawer>
       <DetailDrawer
@@ -1995,30 +1976,24 @@ function ProductWritePanel({
         width="lg"
       >
         <div className="product-detail__write-grid">
-            <label className="product-detail__write-field">
-              <span>生效日期</span>
+            <FormField label="生效日期">
               <DatePicker ariaLabel="生效日期" value={priceForm.effectiveFrom} onValueChange={(value) => updatePriceField('effectiveFrom', value)} />
-            </label>
-            <label className="product-detail__write-field">
-              <span>建议零售价</span>
+            </FormField>
+            <FormField label="建议零售价">
               <Input value={priceForm.msrp} onChange={(event) => updatePriceField('msrp', event.target.value)} />
-            </label>
-            <label className="product-detail__write-field">
-              <span>标准售价</span>
+            </FormField>
+            <FormField label="标准售价">
               <Input value={priceForm.standardPrice} onChange={(event) => updatePriceField('standardPrice', event.target.value)} />
-            </label>
-            <label className="product-detail__write-field">
-              <span>供货价</span>
+            </FormField>
+            <FormField label="供货价">
               <Input value={priceForm.channelGuidancePrice} onChange={(event) => updatePriceField('channelGuidancePrice', event.target.value)} />
-            </label>
-            <label className="product-detail__write-field">
-              <span>最低允许价</span>
+            </FormField>
+            <FormField label="最低允许价">
               <Input value={priceForm.floorPrice} onChange={(event) => updatePriceField('floorPrice', event.target.value)} />
-            </label>
-            <label className="product-detail__write-field">
-              <span>内部参考价</span>
+            </FormField>
+            <FormField label="内部参考价">
               <Input value={priceForm.internalReferencePrice} onChange={(event) => updatePriceField('internalReferencePrice', event.target.value)} />
-            </label>
+            </FormField>
         </div>
       </DetailDrawer>
       <DetailDrawer
@@ -2044,16 +2019,13 @@ function ProductWritePanel({
         width="md"
       >
         <div className="product-detail__write-grid">
-            <label className="product-detail__write-field">
-              <span>货品名称</span>
+            <FormField label="货品名称">
               <Input value={salesUnitForm.name} onChange={(event) => { setSalesUnitFormDirty(true); setSalesUnitForm((form) => ({ ...form, name: event.target.value })); }} />
-            </label>
-            <label className="product-detail__write-field">
-              <span>货品编号</span>
+            </FormField>
+            <FormField label="货品编号">
               <Input value={salesUnitForm.salesUnitCode} onChange={(event) => { setSalesUnitFormDirty(true); setSalesUnitForm((form) => ({ ...form, salesUnitCode: event.target.value })); }} />
-            </label>
-            <label className="product-detail__write-field">
-              <span>维护负责人</span>
+            </FormField>
+            <FormField label="维护负责人">
               <OwnerSelect
                 options={skuOwnerOptions(catalogOptions)}
                 value={salesUnitForm.owner}
@@ -2062,9 +2034,8 @@ function ProductWritePanel({
                   setSalesUnitForm((form) => ({ ...form, owner: value }));
                 }}
               />
-            </label>
-            <label className="product-detail__write-field">
-              <span>销售状态</span>
+            </FormField>
+            <FormField label="销售状态">
               <Select
                 ariaLabel="销售状态"
                 onValueChange={(listingStatus) => {
@@ -2081,7 +2052,7 @@ function ProductWritePanel({
                 ]}
                 value={salesUnitForm.listingStatus}
               />
-            </label>
+            </FormField>
             <SalesUnitComponentsEditor
               components={salesUnitForm.components}
               products={salesUnitProducts}
@@ -2740,7 +2711,6 @@ export function ProductListPage() {
   const canExportProducts = usePermission('export.excel');
   const canBulkImportProducts = canCreateProduct && canEditProduct;
   const canMaintainProduct = canEditProduct || canManageCost || canManagePrice;
-  const productImportInputRef = useRef<HTMLInputElement | null>(null);
   const productActionMenuAnchorRef = useRef<HTMLElement | null>(null);
   const [selectedProductId, setSelectedProductId] = useState('');
   const [productActionMenu, setProductActionMenu] = useState<{
@@ -4019,7 +3989,7 @@ function formulaCellId(productId: string, key: string) {
               <div className="product-detail__sheet-note-popover" onMouseDown={(event) => event.stopPropagation()}>
                 {isNoteEditorActive ? (
                   <div className="product-detail__sheet-note-editor">
-                    <textarea
+                    <Textarea
                       aria-label={`${column.label}备注`}
                       autoFocus
                       className="product-detail__sheet-note-textarea"
@@ -4834,9 +4804,6 @@ function formulaCellId(productId: string, key: string) {
       setProductImportDetailErrors(productImportDetailMessages(error));
     } finally {
       setProductImporting(false);
-      if (productImportInputRef.current) {
-        productImportInputRef.current.value = '';
-      }
     }
   }
 
@@ -5038,19 +5005,6 @@ function formulaCellId(productId: string, key: string) {
 
   return (
     <ProductListStateLayout header={productListHeader}>
-        <input
-          ref={productImportInputRef}
-          accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-          aria-label="上传产品资料 XLSX"
-          className="product-detail__file-input"
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            if (file) {
-              void importProductWorkbook(file);
-            }
-          }}
-          type="file"
-        />
         <OperationNotification message={inlineMessage} tone={productFeedbackTone(inlineMessage ?? '')} />
         {productImportDetailErrors.length > 0 ? (
           <FeedbackNotice className="product-detail__import-errors ds-scrollarea" title="导入错误明细" tone="error">
@@ -5087,14 +5041,16 @@ function formulaCellId(productId: string, key: string) {
                   </Button>
                 ) : null}
                 {canBulkImportProducts ? (
-                  <Button
+                  <FilePicker
+                    accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                    ariaLabel="上传产品资料 XLSX"
+                    label="导入 XLSX"
                     leadingIcon={<Icons.FileUp aria-hidden className="ds-operation-button__icon" />}
                     loading={productImporting}
                     loadingLabel="正在上传"
-                    onClick={() => productImportInputRef.current?.click()}
-                  >
-                    导入 XLSX
-                  </Button>
+                    onFilesChange={(files) => { if (files[0]) void importProductWorkbook(files[0]); }}
+                    selectionDisplay="none"
+                  />
                 ) : null}
               </div>
             }
@@ -5437,50 +5393,38 @@ function formulaCellId(productId: string, key: string) {
                   <CatalogManagementButton onClick={() => openCatalogManager()} />
                 </div>
                 <div className="product-detail__compact-grid product-detail__compact-grid--editor">
-                  <Field label="产品名称">
+                  <FormField label="产品名称">
                     <Input aria-label="产品名称" value={newProductForm.productName} onChange={(event) => updateNewProductField('productName', event.target.value)} />
-                  </Field>
-                  <Field label="产品编码">
+                  </FormField>
+                  <FormField label="产品编码" error={newProductCodeError || undefined} hint={suggestedNewProductCode && suggestedNewProductCode !== newProductForm.productCode ? (
+                    <Button onClick={() => updateNewProductField('productCode', suggestedNewProductCode)} variant="ghost">
+                      建议编码：{suggestedNewProductCode}（点击填入）
+                    </Button>
+                  ) : undefined}>
                     <Input
-                      aria-describedby={newProductCodeError ? 'new-product-code-error' : undefined}
-                      aria-invalid={Boolean(newProductCodeError)}
                       aria-label="产品编码"
                       value={newProductForm.productCode}
                       onChange={(event) => updateNewProductField('productCode', event.target.value)}
                     />
-                    {newProductCodeError ? (
-                      <span className="product-detail__field-error" id="new-product-code-error" role="alert">
-                        {newProductCodeError}
-                      </span>
-                    ) : null}
-                    {suggestedNewProductCode && suggestedNewProductCode !== newProductForm.productCode ? (
-                      <button
-                        className="product-detail__code-suggestion"
-                        onClick={() => updateNewProductField('productCode', suggestedNewProductCode)}
-                        type="button"
-                      >
-                        建议编码：{suggestedNewProductCode}（点击填入）
-                      </button>
-                    ) : null}
-                  </Field>
-                  <Field label="品牌">
+                  </FormField>
+                  <FormField label="品牌">
                     <Combobox ariaLabel="品牌" options={catalogComboboxOptions(catalogOptions.brands)} value={newProductForm.brandName} onChange={(value) => updateNewProductField('brandName', value)} />
-                  </Field>
-                  <Field label="分类">
+                  </FormField>
+                  <FormField label="分类">
                     <Combobox ariaLabel="分类" options={catalogComboboxOptions(catalogOptions.categories)} value={newProductForm.category} onChange={(value) => updateNewProductField('category', value)} />
-                  </Field>
-                  <Field label="规格">
+                  </FormField>
+                  <FormField label="规格">
                     <Combobox ariaLabel="规格" options={catalogComboboxOptions(catalogOptions.specifications)} value={newProductForm.specification} onChange={(value) => updateNewProductField('specification', value)} />
-                  </Field>
-                  <Field label="维护负责人">
+                  </FormField>
+                  <FormField label="维护负责人">
                     <OwnerSelect includeEmpty options={catalogOptions.owners} value={newProductForm.productOwner} onChange={(value) => updateNewProductField('productOwner', value)} />
-                  </Field>
-                  <Field label="生命周期">
+                  </FormField>
+                  <FormField label="生命周期">
                     <Combobox ariaLabel="生命周期" options={catalogComboboxOptions(lifecycleStageOptions(catalogOptions, [newProductForm.lifecycleStage]))} value={newProductForm.lifecycleStage} onChange={(value) => updateNewProductField('lifecycleStage', value)} />
-                  </Field>
-                  <Field label="核算备注" className="product-detail__field--wide">
+                  </FormField>
+                  <FormField label="核算备注" className="product-detail__field--wide">
                     <Textarea aria-label="核算备注" value={newProductForm.productNote} onChange={(event) => updateNewProductField('productNote', event.target.value)} />
-                  </Field>
+                  </FormField>
                 </div>
               </section>
             ) : null}
@@ -5707,30 +5651,30 @@ function formulaCellId(productId: string, key: string) {
                   <CatalogManagementButton onClick={() => openCatalogManager()} />
                 </div>
                 <div className="product-detail__compact-grid product-detail__compact-grid--editor">
-                  <Field label="产品名称">
+                  <FormField label="产品名称">
                     <Input aria-label="产品名称" disabled={!canEditProduct} value={productEditForm.productName} onChange={(event) => updateEditProductField('productName', event.target.value)} />
-                  </Field>
-                  <Field label="产品编码">
+                  </FormField>
+                  <FormField label="产品编码">
                     <Input aria-label="产品编码" readOnly value={productEditForm.productCode} onChange={(event) => updateEditProductField('productCode', event.target.value)} />
-                  </Field>
-                  <Field label="品牌">
+                  </FormField>
+                  <FormField label="品牌">
                     <Combobox ariaLabel="品牌" disabled={!canEditProduct} options={catalogComboboxOptions(catalogOptions.brands)} value={productEditForm.brandName} onChange={(value) => updateEditProductField('brandName', value)} />
-                  </Field>
-                  <Field label="分类">
+                  </FormField>
+                  <FormField label="分类">
                     <Combobox ariaLabel="分类" disabled={!canEditProduct} options={catalogComboboxOptions(catalogOptions.categories)} value={productEditForm.category} onChange={(value) => updateEditProductField('category', value)} />
-                  </Field>
-                  <Field label="规格">
+                  </FormField>
+                  <FormField label="规格">
                     <Combobox ariaLabel="规格" disabled={!canEditProduct} options={catalogComboboxOptions(catalogOptions.specifications)} value={productEditForm.specification} onChange={(value) => updateEditProductField('specification', value)} />
-                  </Field>
-                  <Field label="维护负责人">
+                  </FormField>
+                  <FormField label="维护负责人">
                     <OwnerSelect disabled={!canEditProduct} options={catalogOptions.owners} value={productEditForm.productOwner} onChange={(value) => updateEditProductField('productOwner', value)} />
-                  </Field>
-                  <Field label="生命周期">
+                  </FormField>
+                  <FormField label="生命周期">
                     <Combobox ariaLabel="生命周期" disabled={!canEditProduct} options={catalogComboboxOptions(lifecycleStageOptions(catalogOptions, [productEditForm.lifecycleStage]))} value={productEditForm.lifecycleStage} onChange={(value) => updateEditProductField('lifecycleStage', value)} />
-                  </Field>
-                  <Field label="产品备注" className="product-detail__field--wide">
+                  </FormField>
+                  <FormField label="产品备注" className="product-detail__field--wide">
                     <Textarea aria-label="产品备注" disabled={!canEditProduct} value={productEditForm.productNote} onChange={(event) => updateEditProductField('productNote', event.target.value)} />
-                  </Field>
+                  </FormField>
                 </div>
               </section>
             ) : null}
@@ -5744,27 +5688,27 @@ function formulaCellId(productId: string, key: string) {
                   <span className="ds-chip">{canManageCost ? '可编辑' : '只读'}</span>
                 </div>
                 <div className="product-detail__compact-grid product-detail__compact-grid--editor">
-                  <Field label="生效日期">
+                  <FormField label="生效日期">
                     <DatePicker ariaLabel="生效日期" disabled={!canManageCost} value={productFinancialForm.costEffectiveFrom} onValueChange={(value) => updateProductFinancialField('costEffectiveFrom', value)} />
-                  </Field>
-                  <Field label="测算成本">
+                  </FormField>
+                  <FormField label="测算成本">
                     <Input aria-label="测算成本" readOnly value={numberInputValue(costModelTotalFromForm(productFinancialForm) ?? parseFinancialNumber(productFinancialForm.estimatedBomCost))} />
-                  </Field>
-                  <Field label="原料成本">
+                  </FormField>
+                  <FormField label="原料成本">
                     <Input aria-label="原料成本" disabled={!canManageCost} inputMode="decimal" value={productFinancialForm.materialCost} onChange={(event) => updateProductFinancialField('materialCost', event.target.value)} />
-                  </Field>
-                  <Field label="包材成本">
+                  </FormField>
+                  <FormField label="包材成本">
                     <Input aria-label="包材成本" disabled={!canManageCost} inputMode="decimal" value={productFinancialForm.packagingCost} onChange={(event) => updateProductFinancialField('packagingCost', event.target.value)} />
-                  </Field>
-                  <Field label="加工成本">
+                  </FormField>
+                  <FormField label="加工成本">
                     <Input aria-label="加工成本" disabled={!canManageCost} inputMode="decimal" value={productFinancialForm.processingCost} onChange={(event) => updateProductFinancialField('processingCost', event.target.value)} />
-                  </Field>
-                  <Field label="损耗成本">
+                  </FormField>
+                  <FormField label="损耗成本">
                     <Input aria-label="损耗成本" disabled={!canManageCost} inputMode="decimal" value={productFinancialForm.lossCost} onChange={(event) => updateProductFinancialField('lossCost', event.target.value)} />
-                  </Field>
-                  <Field label="变更原因" className="product-detail__field--wide">
+                  </FormField>
+                  <FormField label="变更原因" className="product-detail__field--wide">
                     <Input aria-label="变更原因" disabled={!canManageCost} value={productFinancialForm.costChangeReason} onChange={(event) => updateProductFinancialField('costChangeReason', event.target.value)} />
-                  </Field>
+                  </FormField>
                 </div>
               </section>
             ) : null}
@@ -5778,27 +5722,27 @@ function formulaCellId(productId: string, key: string) {
                   <span className="ds-chip">{canManagePrice ? '可编辑' : '只读'}</span>
                 </div>
                 <div className="product-detail__compact-grid product-detail__compact-grid--editor">
-                  <Field label="生效日期">
+                  <FormField label="生效日期">
                     <DatePicker ariaLabel="生效日期" disabled={!canManagePrice} value={productFinancialForm.priceEffectiveFrom} onValueChange={(value) => updateProductFinancialField('priceEffectiveFrom', value)} />
-                  </Field>
-                  <Field label="建议零售价">
+                  </FormField>
+                  <FormField label="建议零售价">
                     <Input aria-label="建议零售价" disabled={!canManagePrice} inputMode="decimal" value={productFinancialForm.msrp} onChange={(event) => updateProductFinancialField('msrp', event.target.value)} />
-                  </Field>
-                  <Field label="标准售价">
+                  </FormField>
+                  <FormField label="标准售价">
                     <Input aria-label="标准售价" disabled={!canManagePrice} inputMode="decimal" value={productFinancialForm.standardPrice} onChange={(event) => updateProductFinancialField('standardPrice', event.target.value)} />
-                  </Field>
-                  <Field label="供货价">
+                  </FormField>
+                  <FormField label="供货价">
                     <Input aria-label="供货价" disabled={!canManagePrice} inputMode="decimal" value={productFinancialForm.channelGuidancePrice} onChange={(event) => updateProductFinancialField('channelGuidancePrice', event.target.value)} />
-                  </Field>
-                  <Field label="最低允许价">
+                  </FormField>
+                  <FormField label="最低允许价">
                     <Input aria-label="最低允许价" disabled={!canManagePrice} inputMode="decimal" value={productFinancialForm.floorPrice} onChange={(event) => updateProductFinancialField('floorPrice', event.target.value)} />
-                  </Field>
-                  <Field label="内部参考价">
+                  </FormField>
+                  <FormField label="内部参考价">
                     <Input aria-label="内部参考价" disabled={!canManagePrice} inputMode="decimal" value={productFinancialForm.internalReferencePrice} onChange={(event) => updateProductFinancialField('internalReferencePrice', event.target.value)} />
-                  </Field>
-                  <Field label="变更原因" className="product-detail__field--wide">
+                  </FormField>
+                  <FormField label="变更原因" className="product-detail__field--wide">
                     <Input aria-label="变更原因" disabled={!canManagePrice} value={productFinancialForm.priceChangeReason} onChange={(event) => updateProductFinancialField('priceChangeReason', event.target.value)} />
-                  </Field>
+                  </FormField>
                 </div>
               </section>
             ) : null}
@@ -5906,28 +5850,24 @@ function formulaCellId(productId: string, key: string) {
         width="lg"
       >
         <div className="product-detail__write-grid">
-          <label className="product-detail__write-field">
-            <span>货品名称</span>
+          <FormField label="货品名称">
             <Input value={inlineSkuForm.name} onChange={(event) => setInlineSkuForm((form) => ({ ...form, name: event.target.value }))} />
-          </label>
-          <label className="product-detail__write-field">
-            <span>货品编号</span>
+          </FormField>
+          <FormField label="货品编号">
             <Input
               readOnly
               value={createDrawer === 'sku-edit' ? String(selectedInlineSku?.salesUnitId ?? '') : `${selectedProductProfile.productCode}-${inlineSkuRows.length + 1}`}
             />
-          </label>
+          </FormField>
           <SalesUnitComponentsEditor
             components={inlineSkuForm.components}
             products={productProfileRows}
             onChange={(components) => setInlineSkuForm((form) => ({ ...form, components }))}
           />
-          <label className="product-detail__write-field">
-            <span>维护负责人</span>
+          <FormField label="维护负责人">
             <OwnerSelect options={skuManagerOptions} value={inlineSkuForm.owner} onChange={(value) => setInlineSkuForm((form) => ({ ...form, owner: value }))} />
-          </label>
-          <label className="product-detail__write-field">
-            <span>销售状态</span>
+          </FormField>
+          <FormField label="销售状态">
             <Select
               ariaLabel="销售状态"
               onValueChange={(listingStatus) => {
@@ -5944,7 +5884,7 @@ function formulaCellId(productId: string, key: string) {
               ]}
               value={inlineSkuForm.listingStatus}
             />
-          </label>
+          </FormField>
         </div>
       </DetailDrawer>
       <ConfirmDialog
@@ -6133,8 +6073,7 @@ function OverviewTab({
         )}
         {canEditProduct ? (
           <div className="product-detail__write-grid">
-            <label className="product-detail__write-field">
-              <span>新增关联产品</span>
+            <FormField label="新增关联产品">
               <Select
                 ariaLabel="新增关联产品"
                 onValueChange={onRelationCandidateChange}
@@ -6142,7 +6081,7 @@ function OverviewTab({
                 placeholder={relationOptions.length > 0 ? '选择产品' : '暂无可选产品'}
                 value={relationCandidateId}
               />
-            </label>
+            </FormField>
             <div className="product-detail__write-actions">
               <Button disabled={!relationCandidateId} onClick={onAddRelation}>
                 添加关联
@@ -6378,7 +6317,7 @@ function PriceTab({
               {canExport ? (
                 <>
                   <label className="product-detail__checkbox">
-                    <input checked={hideCostOnExport} onChange={(event) => setHideCostOnExport(event.target.checked)} type="checkbox" />
+                    <Checkbox checked={hideCostOnExport} onChange={(event) => setHideCostOnExport(event.target.checked)} />
                     <span>导出时隐藏测算成本</span>
                   </label>
                   <Button loading={exporting} loadingLabel="正在导出价格体系" onClick={() => void exportPriceSystem()}>
@@ -6826,14 +6765,12 @@ function SalesUnitDrawerContent({
         />
         <OperationNotification message={message} tone={productFeedbackTone(message ?? '')} />
         <div className="product-detail__write-grid">
-          <label className="product-detail__write-field">
-            <span>货品名称</span>
+          <FormField label="货品名称">
             <Input value={form.name} onChange={(event) => updateField('name', event.target.value)} />
-          </label>
-          <label className="product-detail__write-field">
-            <span>货品编号</span>
+          </FormField>
+          <FormField label="货品编号">
             <Input readOnly value={String(row.salesUnitId)} />
-          </label>
+          </FormField>
           <SalesUnitComponentsEditor
             components={form.components}
             products={products}
@@ -6842,12 +6779,10 @@ function SalesUnitDrawerContent({
               setMessage(null);
             }}
           />
-          <label className="product-detail__write-field">
-            <span>维护负责人</span>
+          <FormField label="维护负责人">
             <OwnerSelect disabled={!canEdit} options={drawerOwnerOptions} value={form.owner} onChange={(value) => updateField('owner', value)} />
-          </label>
-          <label className="product-detail__write-field">
-            <span>销售状态</span>
+          </FormField>
+          <FormField label="销售状态">
             <Select
               ariaLabel="销售状态"
               disabled={!canEdit}
@@ -6866,7 +6801,7 @@ function SalesUnitDrawerContent({
               ]}
               value={form.listingStatus}
             />
-          </label>
+          </FormField>
         </div>
       </div>
       <div className="product-detail__grid">

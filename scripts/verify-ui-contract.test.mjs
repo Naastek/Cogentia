@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { fieldWrapperInventory, scanUiContract } from './verify-ui-contract.mjs';
+import { scanUiContract } from './verify-ui-contract.mjs';
 
 async function fixture(files) {
   const root = await mkdtemp(path.join(tmpdir(), 'cogentia-ui-contract-'));
@@ -84,8 +84,68 @@ test('rejects native controls styled as Design System primitives', async (t) => 
   const result = await scanUiContract({ root });
   assert.deepEqual(result.violations.map((violation) => violation.rule), [
     'native-design-system-class',
-    'native-design-system-class'
+    'native-design-system-class',
+    'native-form-control'
   ]);
+});
+
+test('rejects every business-native form control except a semantic hidden input', async (t) => {
+  const root = await fixture({
+    'frontend/src/features/orders/Page.tsx':
+      '<><input type="hidden" name="cursor" value="next" /><input type="file" /><input type="checkbox" /><select><option>全部</option></select><textarea /></>\n'
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.deepEqual(result.violations.map((violation) => violation.rule), [
+    'native-form-control',
+    'native-form-control',
+    'native-form-control',
+    'native-form-control'
+  ]);
+});
+
+test('rejects a hidden input when a following spread can restore a visible type', async (t) => {
+  const root = await fixture({
+    'frontend/src/features/orders/Page.tsx':
+      '<><input type="hidden" {...props} /><input {...props} type="hidden" /></>\n'
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.equal(result.violations.filter((violation) => violation.rule === 'native-form-control').length, 1);
+});
+
+test('rejects const aliases for native form tags while leaving dynamic component tags to type checking', async (t) => {
+  const root = await fixture({
+    'frontend/src/features/orders/Page.tsx':
+      "const Native = 'input'; const Dynamic = getTag(); export const Page = () => <><Native type=\"file\" /><Dynamic type=\"file\" /></>;\n"
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.deepEqual(result.violations.map((violation) => violation.rule), ['native-form-control']);
+});
+
+test('rejects file and checkbox types passed to public Input through direct, alias and namespace imports', async (t) => {
+  const root = await fixture({
+    'frontend/src/features/orders/Page.tsx':
+      "import { Input, Input as TextInput } from '@ds'; import * as DS from '@ds'; export const Page = () => <><Input type=\"file\" /><TextInput type={'checkbox'} /><DS.Input type=\"file\" /><DS.Input type=\"checkbox\" /></>;\n"
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.equal(result.violations.filter((violation) => violation.rule === 'design-system-input-native-type').length, 4);
+});
+
+test('allows ordinary Input types and leaves unrequested specialized types outside this narrow rule', async (t) => {
+  const root = await fixture({
+    'frontend/src/features/orders/Page.tsx':
+      "import { Input } from '@ds'; import * as DS from '@ds'; export const Page = () => <><Input type=\"text\" /><DS.Input type=\"radio\" /><DS.Input type=\"range\" /><DS.Input type=\"color\" /></>;\n"
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  assert.deepEqual((await scanUiContract({ root })).violations, []);
 });
 
 test('rejects generic page-local operation results rendered through FeedbackNotice', async (t) => {
@@ -145,6 +205,69 @@ test('rejects inline success feedback and mixed saving/saved FeedbackNotice stat
   );
 });
 
+test('rejects FeedbackNotice success and loading states through aliases, namespaces and expression values', async (t) => {
+  const root = await fixture({
+    'frontend/src/features/integration/Page.tsx':
+      "import { FeedbackNotice as Notice } from '@ds'; import * as DS from '@ds'; export const Page = ({ working }) => <><Notice tone={'success'}>{'已保存'}</Notice><DS.FeedbackNotice tone={working ? 'loading' : 'info'}>同步状态</DS.FeedbackNotice></>;\n"
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.deepEqual(result.violations.map((violation) => violation.rule), [
+    'inline-success-feedback',
+    'inline-loading-feedback'
+  ]);
+});
+
+test('rejects self-closing FeedbackNotice success and loading states through public aliases', async (t) => {
+  const root = await fixture({
+    'frontend/src/features/integration/Page.tsx':
+      "import { FeedbackNotice as Notice } from '@ds'; import * as DS from '@ds'; export const Page = ({ working }) => <><Notice tone=\"success\" /><DS.FeedbackNotice tone={working ? 'loading' : 'info'} /></>;\n"
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.deepEqual(result.violations.map((violation) => violation.rule), [
+    'inline-success-feedback',
+    'inline-loading-feedback'
+  ]);
+});
+
+test('rejects FeedbackNotice operation progress even when JSX props bypass TypeScript types', async (t) => {
+  const root = await fixture({
+    'frontend/src/features/integration/Page.tsx':
+      "import { FeedbackNotice } from '@ds'; export const Page = () => <FeedbackNotice progress={0.5} tone=\"info\">正在同步</FeedbackNotice>;\n"
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.deepEqual(result.violations.map((violation) => violation.rule).sort(), [
+    'feedback-notice-progress',
+    'inline-loading-feedback'
+  ]);
+});
+
+test('rejects full success results in FeedbackNotice titles and nested visible content', async (t) => {
+  const root = await fixture({
+    'frontend/src/features/integration/Page.tsx':
+      "import { FeedbackNotice } from '@ds'; export const Page = () => <><FeedbackNotice title=\"保存成功\"><span>请继续维护订单。</span></FeedbackNotice><FeedbackNotice tone=\"info\"><span>订单已保存</span></FeedbackNotice></>;\n"
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.equal(result.violations.filter((violation) => violation.rule === 'inline-success-feedback').length, 2);
+});
+
+test('allows FeedbackNotice copy that explains a lasting business consequence after a saved version', async (t) => {
+  const root = await fixture({
+    'frontend/src/features/integration/Page.tsx':
+      "import { FeedbackNotice } from '@ds'; export const Page = () => <FeedbackNotice title=\"覆盖历史版本\" tone=\"warning\"><span>已保存的版本将被覆盖，请确认后继续。</span></FeedbackNotice>;\n"
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  assert.deepEqual((await scanUiContract({ root })).violations, []);
+});
+
 test('accepts specifically named persistent conditions in FeedbackNotice', async (t) => {
   const root = await fixture({
     'frontend/src/features/inventory/Page.tsx':
@@ -154,6 +277,41 @@ test('accepts specifically named persistent conditions in FeedbackNotice', async
 
   const result = await scanUiContract({ root });
   assert.deepEqual(result.violations, []);
+});
+
+test('allows a persistent recovery error through FeedbackNotice when it exposes an action', async (t) => {
+  const root = await fixture({
+    'frontend/src/features/inventory/Page.tsx':
+      "import { FeedbackNotice } from '@ds'; export const Page = ({ sourceArchiveError, retry }) => <FeedbackNotice action={{ label: '重试', onClick: retry }} tone=\"error\">{sourceArchiveError}</FeedbackNotice>;\n"
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  assert.deepEqual((await scanUiContract({ root })).violations, []);
+});
+
+test('rejects explicit internal implementation copy without treating integration terminology as a banned keyword', async (t) => {
+  const root = await fixture({
+    'frontend/src/features/core/Page.tsx':
+      '<><p>敏感字段还需通过对应页面和接口校验。</p><FeedbackNotice title="敏感信息仍需要页面和接口验证">请检查权限配置。</FeedbackNotice><p>此接入使用接口授权范围决定可读取的数据。</p></>\n'
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.equal(result.violations.filter((violation) => violation.rule === 'internal-implementation-copy').length, 2);
+});
+
+test('rejects LoadingState and EmptyState descriptions that only repeat their titles', async (t) => {
+  const root = await fixture({
+    'frontend/src/features/orders/Page.tsx':
+      '<><LoadingState label="正在加载订单" description="正在加载订单" /><EmptyState title="暂无订单" description="暂无订单" /><EmptyState title="暂无订单" description="请调整筛选条件或先导入订单。" /></>\n'
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.deepEqual(result.violations.map((violation) => violation.rule), [
+    'redundant-state-description',
+    'redundant-state-description'
+  ]);
 });
 
 test('rejects summary copy that repeats the update label in its value and metadata', async (t) => {
@@ -250,7 +408,7 @@ test('rejects browser-native date pickers and Design System deep imports outside
   const result = await scanUiContract({ root });
   assert.deepEqual(
     result.violations.map((violation) => violation.rule).sort(),
-    ['design-system-deep-import', 'native-date-picker', 'native-date-picker', 'native-date-picker', 'native-date-picker']
+    ['design-system-deep-import', 'native-date-picker', 'native-date-picker', 'native-date-picker', 'native-date-picker', 'native-form-control', 'native-form-control']
   );
 });
 
@@ -342,7 +500,8 @@ test('rejects descendant colors on classes attached to FormField roots while all
   const result = await scanUiContract({ root });
   assert.deepEqual(result.violations.map((violation) => violation.rule), [
     'feature-design-system-root-color-override',
-    'feature-design-system-root-color-override'
+    'feature-design-system-root-color-override',
+    'native-form-control'
   ]);
 });
 
@@ -505,23 +664,14 @@ test('rejects native field wrappers, including aliased and nested shared control
   assert.equal((await scanUiContract({ root })).violations.filter(v => v.rule === 'feature-owned-field-wrapper').length, 2);
 });
 
-test('freezes legacy field fragments per path, owning surface and multiplicity without allowing new debt', async (t) => {
+test('rejects old field wrappers even if a legacy allowance file is supplied', async (t) => {
   const file = 'frontend/src/features/orders/Page.tsx';
-  const original = 'export function Page() { return <section className="old"><label>姓名<Input /></label></section>; }';
-  const baseline = { [file]: fieldWrapperInventory(file, original).map(e => `${e.anchor}:${e.fragment}`) };
-  const root = await fixture({ [file]: original, 'scripts/ui-field-legacy-baseline.json': JSON.stringify(baseline) });
+  const original = 'export function Page() { return <label>姓名<Input /></label>; }';
+  const root = await fixture({ [file]: original, 'scripts/ui-field-legacy-baseline.json': JSON.stringify({ [file]: ['legacy'] }) });
   t.after(() => rm(root, { recursive: true, force: true }));
-  const inspect = async source => {
-    await writeFile(path.join(root, file), source);
-    return scanUiContract({ root });
-  };
-  const unchanged = await inspect(original);
-  assert.deepEqual(unchanged.violations, []);
-  assert.equal(unchanged.trackedDebt.length, 1);
-  assert.equal((await inspect(original.replace('姓名', '账号'))).violations.filter(v => v.rule === 'feature-owned-field-wrapper').length, 1);
-  assert.equal((await inspect(original.replace('</label>', '</label><label>姓名<Input /></label>'))).violations.filter(v => v.rule === 'feature-owned-field-wrapper').length, 1);
-  assert.equal((await inspect(original.replace('className="old"', 'className="new"'))).violations.filter(v => v.rule === 'feature-owned-field-wrapper').length, 1);
-  assert.equal((await inspect(original.replace('<label>姓名<Input /></label>', '<FormField label="姓名"><Input /></FormField>'))).trackedDebt.length, 0);
-  await writeFile(path.join(root, 'frontend/src/features/orders/Copied.tsx'), original);
-  assert.equal((await scanUiContract({ root })).violations.filter(v => v.rule === 'feature-owned-field-wrapper').length, 1);
+  const result = await scanUiContract({ root });
+  assert.equal(result.violations.filter(v => v.rule === 'feature-owned-field-wrapper').length, 1);
+  assert.equal(result.trackedDebt.length, 0);
+  await writeFile(path.join(root, file), '<FormField label="姓名"><Input /></FormField>');
+  assert.deepEqual((await scanUiContract({ root })).violations, []);
 });

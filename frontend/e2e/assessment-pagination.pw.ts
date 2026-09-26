@@ -20,6 +20,27 @@ function fixture(count: number, long: boolean): AssessmentDocument {
     finalScore: 100, businessScore: 50, abilityScore: 50, weightTotal: 1, readyToArchive: true, issues: []
   };
 }
+
+test('a summary that cannot share a fresh page does not displace the preceding item', async ({ page }) => {
+  const doc = fixture(2, false);
+  // Constrain the body to three ordinary rows and make Total two rows tall.
+  // This isolates the capacity boundary from platform-specific font metrics.
+  const html = renderAssessmentDocument(doc).replace('</style>', `
+    .business-page .page-body { flex: none; height: 150px; }
+    .business-table th { height: 30px; padding: 0; line-height: 1; }
+    .business-table td { padding: 0; line-height: 1; }
+    .business-table tr[data-record-id] { height: 50px; }
+    .business-table .business-total { height: 110px; }
+  </style>`);
+  await page.route('**/assessment-capacity-fixture', route => route.fulfill({ contentType: 'text/html', body: html }));
+  await page.goto('/assessment-capacity-fixture');
+  await expect(page.locator('html')).toHaveAttribute('data-pagination', 'ready');
+  const tables = page.locator('#assessment-pages .business-table').filter({ has: page.locator('tbody tr') });
+  await expect(tables).toHaveCount(2);
+  await expect(tables.first().locator('tbody tr')).toHaveCount(2);
+  await expect(tables.last().locator('.business-total')).toHaveCount(1);
+  await expect(page.locator('#assessment-pages tr[data-record-id="recItem1"]')).toHaveCount(1);
+});
 for (const scenario of [{ name: 'normal', count: 5, long: false }, { name: 'many', count: 30, long: false }, { name: 'long', count: 1, long: true }]) {
   test(`assessment pagination: ${scenario.name}, production CSP, preview and PDF agree`, async ({ page }, testInfo) => {
     const doc = fixture(scenario.count, scenario.long);
@@ -61,6 +82,21 @@ for (const scenario of [{ name: 'normal', count: 5, long: false }, { name: 'many
     }
     await expect(frame.locator('#assessment-pages .business-total')).toHaveCount(1);
     await expect(frame.locator('#assessment-pages .business-total .weighted')).toHaveText('50');
+    const lastBusinessRow = frame.locator('#assessment-pages .business-table tbody tr').last();
+    await expect(lastBusinessRow).toHaveClass('total-row business-total');
+    if (scenario.name === 'many') {
+      const lastTable = frame.locator('#assessment-pages .business-table').last();
+      await expect(lastTable.locator('tbody tr')).toHaveCount(2);
+      await expect(lastTable.locator('tbody tr').first()).toHaveAttribute('data-record-id', 'recItem29');
+    }
+    // Compare real rendered alignment and type capacity, not CSS source strings.
+    const typography = await frame.locator('.business-table').first().evaluate(table => {
+      const headings = Array.from(table.querySelectorAll('th'), cell => getComputedStyle(cell).textAlign);
+      const cells = Array.from(table.querySelectorAll('tbody td'), cell => parseFloat(getComputedStyle(cell).fontSize));
+      return { headings, minimumCellSize: Math.min(...cells) };
+    });
+    expect(typography.headings).toEqual(['right', 'left', 'left', 'right', 'right', 'right', 'right', 'left', 'right', 'right']);
+    expect(typography.minimumCellSize).toBeGreaterThanOrEqual(9 * 96 / 72);
     await expect(frame.locator('#assessment-pages .result-table')).toContainText('业务考核总得分');
     await expect(frame.locator('#assessment-pages .result-table')).toContainText('能力与态度评估得分');
     for (const source of doc.items) {

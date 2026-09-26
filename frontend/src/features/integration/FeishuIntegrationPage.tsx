@@ -183,7 +183,7 @@ export function FeishuIntegrationPage({ route }: { route: RouteDefinition }) {
             {config.lastSyncStatus === 'failed' && config.lastSyncMessage ? <FeedbackNotice tone="error" title="最近一次同步失败">{config.lastSyncMessage}</FeedbackNotice> : null}
             {!canManageIntegration ? <ContextNote title="只读访问">当前账号可查看接入状态；手动同步需要集成管理权限，保存来源与密钥还需要凭证管理权限。</ContextNote> : null}
             {canManageIntegration && !canManageCredentials ? <ContextNote title="凭证权限受限">当前账号可立即拉取，不能查看、填写或替换应用密钥，也不能修改来源配置。</ContextNote> : null}
-            {!config.writesEnabled ? <ContextNote title="当前环境不允许写入">当前环境仅支持查看配置。启用安全凭证库与后端写入后，才能保存或同步。</ContextNote> : null}
+            {!config.writesEnabled ? <ContextNote title="当前环境仅支持查看">暂不能保存配置或同步数据，请联系系统管理员开通。</ContextNote> : null}
 
             <section aria-label="飞书应用配置" className="feishu-integration__section">
               <SectionHeader description="应用密钥只在保存时提交到后端安全凭证库，页面不会再次显示。" title="1. 企业自建应用与只读权限" />

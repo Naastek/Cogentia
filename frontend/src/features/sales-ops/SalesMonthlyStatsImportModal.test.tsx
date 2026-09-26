@@ -110,6 +110,12 @@ describe('SalesMonthlyStatsImportModal', () => {
     });
   });
 
+  it('associates the file selection button with its accepted-file hint', async () => {
+    renderModal();
+
+    expect(await screen.findByRole('button', { name: '2. 销量附件 (.xlsx)' })).toHaveAccessibleDescription('支持常规包含多 Sheet 的月度销量表格（.xlsx）');
+  });
+
   it('asks before closing a checked preview and preserves it only after explicit confirmation', async () => {
     const { onOpenChange } = renderModal();
     await resumePendingPreview();

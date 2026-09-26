@@ -19,7 +19,7 @@ export function FormField({ label, hint, error, htmlFor, required = false, layou
   const control =
     isValidElement<Record<string, unknown>>(children)
       ? cloneElement(children, {
-          id: childProps?.id ?? controlId,
+          id: controlId,
           'aria-describedby': joinIds(
             childProps?.['aria-describedby'] as string | undefined,
             hintId,

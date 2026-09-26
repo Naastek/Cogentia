@@ -1,4 +1,6 @@
 import { Input, Select } from '@ds';
+import type { AriaAttributes } from 'react';
+
 import {
   normalizedQuantityValue,
   ownerOptionsWithCurrentValue,
@@ -7,14 +9,17 @@ import {
 } from './helpers';
 import './styles.css';
 
+type FieldAssociationProps = Pick<AriaAttributes, 'aria-describedby' | 'aria-errormessage' | 'aria-invalid'> & { id?: string };
+
 export function OwnerSelect({
   ariaLabel = '维护负责人',
   disabled,
   includeEmpty = false,
   options,
   value,
-  onChange
-}: {
+  onChange,
+  ...fieldAssociation
+}: FieldAssociationProps & {
   ariaLabel?: string;
   disabled?: boolean;
   includeEmpty?: boolean;
@@ -26,6 +31,7 @@ export function OwnerSelect({
 
   return (
     <Select
+      {...fieldAssociation}
       ariaLabel={ariaLabel}
       disabled={disabled}
       onValueChange={onChange}
@@ -41,8 +47,9 @@ export function OwnerSelect({
 export function QuantityStepper({
   value,
   min = 1,
-  onChange
-}: {
+  onChange,
+  ...fieldAssociation
+}: FieldAssociationProps & {
   value: string;
   min?: number;
   onChange: (value: string) => void;
@@ -50,7 +57,11 @@ export function QuantityStepper({
   return (
     <div className="sales-unit-form-controls__quantity-stepper">
       <Input
-        aria-label="件数"
+        id={fieldAssociation.id}
+        aria-describedby={fieldAssociation['aria-describedby']}
+        aria-errormessage={fieldAssociation['aria-errormessage']}
+        aria-invalid={fieldAssociation['aria-invalid']}
+        aria-label={fieldAssociation.id ? undefined : '件数'}
         inputMode="numeric"
         min={String(min)}
         onChange={(event) => onChange(normalizedQuantityValue(event.target.value, min))}

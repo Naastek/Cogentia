@@ -329,10 +329,9 @@ export function SystemAuditLogsPage({ route }: { route: RouteDefinition }) {
       ) : (
         <section className="core-page__panel audit-page__section">
           <div className="audit-page__filters">
-            <label className="core-page__write-field">
-              <span>开始日期</span>
+            <FormField className="audit-page__filter-field" label="开始日期">
               <DatePicker ariaLabel="开始日期" max={filters.to || undefined} onValueChange={(value) => updateAuditFilter('from', value)} value={filters.from} />
-            </label>
+            </FormField>
             <FormField className="audit-page__filter-field" error={timeErrors.fromTime || undefined} label="开始时间">
               <Input
                 maxLength={5}
@@ -341,10 +340,9 @@ export function SystemAuditLogsPage({ route }: { route: RouteDefinition }) {
                 value={filters.fromTime}
               />
             </FormField>
-            <label className="core-page__write-field">
-              <span>结束日期</span>
+            <FormField className="audit-page__filter-field" label="结束日期">
               <DatePicker ariaLabel="结束日期" min={filters.from || undefined} onValueChange={(value) => updateAuditFilter('to', value)} value={filters.to} />
-            </label>
+            </FormField>
             <FormField className="audit-page__filter-field" error={timeErrors.toTime || undefined} label="结束时间">
               <Input
                 maxLength={5}

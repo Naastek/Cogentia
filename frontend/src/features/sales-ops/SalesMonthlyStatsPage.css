@@ -32,16 +32,13 @@
 
 /* 凭证图片控件样式 */
 .fee-attachment-uploader { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-height); }
-.fee-attachment-uploader__input { display: none; }
 .fee-attachment-uploader__btn-icon { margin-right: var(--space-1); }
 .fee-attachment-uploader__list { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .fee-attachment-uploader__item { position: relative; display: inline-flex; border-radius: var(--radius-xs); }
 .fee-attachment-uploader__thumb-btn { padding: 0; border: 1px solid var(--color-border-default); border-radius: var(--radius-xs); overflow: hidden; width: 38px; height: 38px; cursor: pointer; background: var(--color-surface-subtle); display: flex; align-items: center; justify-content: center; }
-.fee-attachment-uploader__thumb-btn:focus-visible, .fee-attachment-uploader__delete-btn:focus-visible, .fee-attachment-uploader__add-btn:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
+.fee-attachment-uploader__thumb-btn:focus-visible, .fee-attachment-uploader__delete-btn:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
 .fee-attachment-uploader__thumb { width: 100%; height: 100%; object-fit: cover; }
 .fee-attachment-uploader__delete-btn { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; border-radius: var(--radius-pill); background: var(--color-status-danger-dot); color: var(--color-text-inverse); border: 1px solid var(--color-text-inverse); display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
-.fee-attachment-uploader__add-btn { width: 38px; height: 38px; border: 1px dashed var(--color-border-default); border-radius: var(--radius-xs); background: transparent; color: var(--color-text-secondary); display: flex; align-items: center; justify-content: center; cursor: pointer; transition: border-color var(--motion-duration-fast) var(--motion-easing-standard), color var(--motion-duration-fast) var(--motion-easing-standard); }
-.fee-attachment-uploader__add-btn:hover { border-color: var(--color-brand-primary); color: var(--color-brand-primary); }
 .fee-attachment-uploader__preview-content { display: flex; justify-content: center; align-items: center; max-height: 70vh; overflow: auto; padding: var(--space-2); }
 .fee-attachment-uploader__preview-img { max-width: 100%; max-height: 65vh; object-fit: contain; border-radius: var(--radius-md); box-shadow: var(--shadow-md); }
 
@@ -72,9 +69,6 @@
 .sales-monthly-stats__file-info { display: inline-flex; align-items: baseline; gap: var(--space-2); font-size: var(--font-size-sm); }
 .sales-monthly-stats__file-size { color: var(--color-text-secondary); font-size: var(--font-size-xs); }
 .sales-monthly-stats__file-hint { color: var(--color-text-muted); font-size: var(--font-size-xs); }
-
-/* 原生文件输入框绝对隐藏（无障碍友好） */
-.sales-monthly-stats__file-input { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 .sales-monthly-stats__modal-footer { display: flex; justify-content: flex-end; gap: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--color-border-default); }
 .sales-monthly-stats__preview-section { display: grid; gap: var(--space-4); max-height: 50vh; overflow-y: auto; padding-right: var(--space-1); }

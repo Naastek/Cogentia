@@ -278,7 +278,8 @@ describe('SalesMonthlyStatsImportPage', () => {
       </NotificationProvider>
     );
 
-    expect(await screen.findByRole('button', { name: '选择销量附件' })).toBeInTheDocument();
+    const filePickerButton = await screen.findByRole('button', { name: '销量附件' });
+    expect(filePickerButton).toHaveAccessibleDescription('支持 .xlsx，选择后自动核对。');
     expect(screen.queryByRole('button', { name: '核对附件' })).not.toBeInTheDocument();
     const fileInput = screen.getByLabelText('销量附件文件');
     expect(fileInput).not.toBeVisible();

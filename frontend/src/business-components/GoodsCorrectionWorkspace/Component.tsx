@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Icons } from '@ds';
-import { Button, Combobox, DataTable, DetailDrawer, EmptyState, FeedbackNotice, Input, KpiCard, LoadingState, OperationNotification, StatusBadge } from '@ds';
+import { Button, Combobox, DataTable, DetailDrawer, EmptyState, FeedbackNotice, FormField, Input, KpiCard, LoadingState, OperationNotification, StatusBadge } from '@ds';
 import type { Column } from '@ds';
 import { QuantityStepper } from '../SalesUnitFormControls';
 import { beginAppOperation } from '../../app/feedbackAdapter';
@@ -245,10 +245,9 @@ export function GoodsCorrectionWorkspace({ onCompleted, onOpenGoodsCenter, surfa
         {selected ? (
           <div className="goods-correction__drawer">
             <FeedbackNotice title="销量不会丢失" tone="info">货品销量已按原编号统计；补齐组成关系后，将自动补充组成产品销量。</FeedbackNotice>
-            <label className="goods-correction__field">
-              <span>货品名称</span>
+            <FormField className="goods-correction__field" label="货品名称">
               <Input value={goodsName} onChange={(event) => setGoodsName(event.target.value)} />
-            </label>
+            </FormField>
             <section className="goods-correction__section">
               <div className="goods-correction__section-heading">
                 <div><h3>组成产品</h3><p>先从已有产品中选择；只有确实不存在时才申请创建产品。</p></div>
@@ -269,7 +268,7 @@ export function GoodsCorrectionWorkspace({ onCompleted, onOpenGoodsCenter, surfa
                         <span>{component.kind === 'product' ? component.productCode : component.requestId}</span>
                       </div>
                       {component.kind === 'product_request' ? <StatusBadge label={request?.status === 'rejected' ? '已退回货品中心' : '产品中心待校正'} status={request?.status === 'rejected' ? 'danger' : 'pending'} size="sm" /> : <StatusBadge label="已有产品" status="success" size="sm" />}
-                      <label><span>数量</span><QuantityStepper value={String(component.quantity)} onChange={(value) => updateQuantity(identity, value)} /></label>
+                      <FormField label="数量"><QuantityStepper value={String(component.quantity)} onChange={(value) => updateQuantity(identity, value)} /></FormField>
                       <Button onClick={() => setComponents((current) => current.filter((item) => componentIdentity(item) !== identity))} variant="ghost">移除</Button>
                     </div>
                   );
@@ -279,8 +278,8 @@ export function GoodsCorrectionWorkspace({ onCompleted, onOpenGoodsCenter, surfa
             <section className="goods-correction__section goods-correction__request">
               <div className="goods-correction__section-heading"><div><h3>找不到对应产品？</h3><p>这里只提交产品创建申请，不生成临时产品编码。</p></div></div>
               <div className="goods-correction__request-grid">
-                <label className="goods-correction__field"><span>拟创建产品名称</span><Input value={requestedName} onChange={(event) => setRequestedName(event.target.value)} /></label>
-                <label className="goods-correction__field"><span>组成数量</span><QuantityStepper value={requestedQuantity} onChange={setRequestedQuantity} /></label>
+                <FormField className="goods-correction__field" label="拟创建产品名称"><Input value={requestedName} onChange={(event) => setRequestedName(event.target.value)} /></FormField>
+                <FormField className="goods-correction__field" label="组成数量"><QuantityStepper value={requestedQuantity} onChange={setRequestedQuantity} /></FormField>
                 <Button leadingIcon={<Icons.Send aria-hidden size={16} />} loading={saving} loadingLabel="正在提交" onClick={() => void requestProduct()} variant="primary">提交产品中心</Button>
               </div>
             </section>

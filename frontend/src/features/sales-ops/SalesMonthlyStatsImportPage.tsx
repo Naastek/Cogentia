@@ -1,6 +1,6 @@
 import { Icons } from '@ds';
-import { type ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { AppShell, Button, DatePicker, FeedbackNotice, FormField, LoadingState, PageHeader, SectionHeader, Select, notification } from '@ds';
+import { useEffect, useMemo, useState } from 'react';
+import { AppShell, Button, DatePicker, FeedbackNotice, FilePicker, FormField, LoadingState, PageHeader, SectionHeader, Select, notification } from '@ds';
 import { notifyApiError } from '../../app/feedbackAdapter';
 import {
   confirmSalesMonthlyStatsPreview,
@@ -38,7 +38,6 @@ function monthlyStatsOverviewHref(month: string) {
 
 export function SalesMonthlyStatsImportPage() {
   const canManage = usePermission('salesMonthlyStats.manage');
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const [month, setMonth] = useState(() => {
     const month = queryValue('month');
     return month && /^\d{4}-\d{2}$/.test(month) ? month : currentMonth();
@@ -102,9 +101,7 @@ export function SalesMonthlyStatsImportPage() {
     ...users.map((user) => ({ value: user.id, label: `${user.name} · ${user.roleLabel}` }))
   ], [users]);
 
-  function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
-    const nextFile = event.target.files?.[0] ?? null;
-    event.target.value = '';
+  function handleFileChange(nextFile: File | null) {
     setFile(nextFile);
     setPreview(null);
   }
@@ -136,31 +133,19 @@ export function SalesMonthlyStatsImportPage() {
             <div className="sales-monthly-stats__import-grid">
               <FormField label="结算月份"><DatePicker ariaLabel="结算月份" mode="month" onValueChange={(value) => { setMonth(value); setPreview(null); }} value={month} /></FormField>
               <FormField label="销售"><Select ariaLabel="销售" onValueChange={(value) => { setUserId(value); setPreview(null); }} options={userOptions} value={userId} /></FormField>
-              <FormField className="sales-monthly-stats__file-field" hint="支持 .xlsx，选择后自动核对。" label="销量附件">
-                <div className="sales-monthly-stats__file">
-                  <input
-                    accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                    aria-label="销量附件文件"
-                    className="sales-monthly-stats__file-input"
-                    disabled={!canManage}
-                    hidden
-                    onChange={handleFileChange}
-                    ref={fileInputRef}
-                    type="file"
-                  />
-                  <div className="sales-monthly-stats__file-row">
-                    <Button disabled={!canManage} leadingIcon={<Icons.FileUp aria-hidden size={16} />} onClick={() => fileInputRef.current?.click()}>
-                      {file ? '更换销量附件' : '选择销量附件'}
+              <div className="sales-monthly-stats__file-field">
+                <FormField hint="支持 .xlsx，选择后自动核对。" label="销量附件">
+                  <FilePicker accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" ariaLabel="销量附件文件" disabled={!canManage} files={file ? [file] : []} label={file ? '更换销量附件' : '选择销量附件'} leadingIcon={<Icons.FileUp aria-hidden size={16} />} onFilesChange={(files) => handleFileChange(files[0] ?? null)} resetLabel="移除销量附件" selectionDisplay="none" />
+                </FormField>
+                <div className="sales-monthly-stats__file-row">
+                  {file ? (
+                    <Button disabled={!canManage || checking} loading={checking} loadingLabel="正在核对" onClick={() => setCheckNonce((value) => value + 1)} variant="ghost">
+                      重新核对
                     </Button>
-                    {file ? (
-                      <Button disabled={!canManage || checking} loading={checking} loadingLabel="正在核对" onClick={() => setCheckNonce((value) => value + 1)} variant="ghost">
-                        重新核对
-                      </Button>
-                    ) : null}
-                    <span className="sales-monthly-stats__file-name">{file ? file.name : '尚未选择附件'}</span>
-                  </div>
+                  ) : null}
+                  <span className="sales-monthly-stats__file-name">{file ? file.name : '尚未选择附件'}</span>
                 </div>
-              </FormField>
+              </div>
             </div>
           )}
         </section>

@@ -11,6 +11,7 @@ import { Input,
   EmptyState,
   ErrorState,
   FeedbackNotice,
+  FormField,
   InfoTooltip,
   LoadingState,
   MoneyText,
@@ -345,8 +346,7 @@ function QuoteWritePanel({
     <section className="channel-quotes__panel">
       <SectionHeader description="新增报价生效后将应用于对应店铺及货品，历史版本将自动归档备查。" title="新增报价" />
       <div className="channel-quotes__write-grid">
-        <label className="channel-quotes__write-field">
-          <span>平台</span>
+        <FormField className="channel-quotes__write-field" label="平台">
           <Select
             ariaLabel="平台"
             onValueChange={selectPlatform}
@@ -356,13 +356,11 @@ function QuoteWritePanel({
             }))}
             value={form.channelLabel}
           />
-        </label>
-        <label className="channel-quotes__write-field">
-          <span>店铺</span>
+        </FormField>
+        <FormField className="channel-quotes__write-field" label="店铺">
           <Input value={form.shop} onChange={(event) => updateField('shop', event.target.value)} />
-        </label>
-        <label className="channel-quotes__write-field">
-          <span>货品编号</span>
+        </FormField>
+        <FormField className="channel-quotes__write-field" label="货品编号">
           {salesUnitOptions.length > 0 ? (
             <Select
               ariaLabel="货品编号"
@@ -373,21 +371,17 @@ function QuoteWritePanel({
           ) : (
             <Input value={form.salesUnitCode} onChange={(event) => updateField('salesUnitCode', event.target.value)} />
           )}
-        </label>
-        <label className="channel-quotes__write-field">
-          <span>报价金额</span>
+        </FormField>
+        <FormField className="channel-quotes__write-field" label="报价金额">
           <Input value={form.quotePrice} onChange={(event) => updateField('quotePrice', event.target.value)} />
-        </label>
-        <label className="channel-quotes__write-field">
-          <span>最低允许价</span>
+        </FormField>
+        <FormField className="channel-quotes__write-field" label="最低允许价">
           <Input value={form.floorPrice} onChange={(event) => updateField('floorPrice', event.target.value)} />
-        </label>
-        <label className="channel-quotes__write-field">
-          <span>生效日期</span>
+        </FormField>
+        <FormField className="channel-quotes__write-field" label="生效日期">
           <DatePicker ariaLabel="生效日期" value={form.effectiveFrom} onValueChange={(value) => updateField('effectiveFrom', value)} />
-        </label>
-        <label className="channel-quotes__write-field">
-          <span>负责人</span>
+        </FormField>
+        <FormField className="channel-quotes__write-field" label="负责人">
           {ownerOptions.length > 0 ? (
             <Select
               ariaLabel="负责人"
@@ -398,7 +392,7 @@ function QuoteWritePanel({
           ) : (
             <Input value={form.ownerUser} onChange={(event) => updateField('ownerUser', event.target.value)} />
           )}
-        </label>
+        </FormField>
       </div>
       {belowFloor ? (
         <FeedbackNotice tone="warning" title="当前报价低于最低允许价">保存后会保留高风险标记。</FeedbackNotice>

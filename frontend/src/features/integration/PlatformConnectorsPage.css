@@ -1090,15 +1090,7 @@
 }
 
 .platform-connectors__step-status-select {
-  display: grid;
-  gap: var(--space-2);
   max-width: 250px;
-}
-
-.platform-connectors__step-status-select > span {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
 }
 
 .platform-connectors__focused-step-actions {

@@ -34,14 +34,7 @@
 }
 
 .goods-correction__field {
-  display: grid;
-  gap: var(--space-2);
   min-width: 0;
-}
-
-.goods-correction__field > span {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
 }
 
 .goods-correction__add-row {

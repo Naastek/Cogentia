@@ -446,14 +446,15 @@ describe('admin interaction shell', () => {
     render(<PlatformBrandPage route={route} />);
 
     expect(screen.getByRole('button', { name: '新增店铺' })).toBeDisabled();
-    expect(screen.getByText('店铺负责人候选加载中，加载完成前不能新增或保存店铺。').closest('[role="status"]')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: '负责人候选加载中' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByText('加载完成后可新增或保存店铺。')).toBeInTheDocument();
 
     resolveOwnerOptions?.(
       jsonResponse({ data: [{ id: 'U-ECM-01', name: '陈君权', role: '电商经理', roleId: 'ecommerce_manager', status: '启用' }] })
     );
 
     await waitFor(() => expect(screen.getByRole('button', { name: '新增店铺' })).toBeEnabled());
-    expect(screen.queryByText('店铺负责人候选加载中，加载完成前不能新增或保存店铺。')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: '负责人候选加载中' })).not.toBeInTheDocument();
   });
 
   it('blocks editing and saving when no approved shop owner candidate exists', async () => {

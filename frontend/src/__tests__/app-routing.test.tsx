@@ -1656,7 +1656,7 @@ describe('app routing', () => {
     expect(within(createDialog).queryByLabelText('资料状态')).not.toBeInTheDocument();
     fireEvent.change(within(createDialog).getByLabelText('货品名称'), { target: { value: '组合装商品' } });
     expect(
-      Array.from(createDialog.querySelectorAll('.core-page__write-grid > .core-page__write-field > span'))
+      Array.from(createDialog.querySelectorAll('.core-page__write-grid > .ds-field > label'))
         .map((label) => label.textContent)
         .slice(0, 2)
     ).toEqual(['货品名称', '货品编号']);
@@ -1755,7 +1755,7 @@ describe('app routing', () => {
     const temporaryProductName = within(editDialog).getByLabelText('临时产品名称');
     fireEvent.change(temporaryProductName, { target: { value: '新赠品' } });
     const temporaryProductRow = temporaryProductName.closest('.core-page__temporary-product-row');
-    fireEvent.change(within(temporaryProductRow as HTMLElement).getByRole('spinbutton', { name: '件数' }), { target: { value: '3' } });
+    fireEvent.change(within(temporaryProductRow as HTMLElement).getByRole('spinbutton', { name: '组成数量' }), { target: { value: '3' } });
     fireEvent.click(within(editDialog).getByRole('button', { name: '保存货品' }));
     await waitFor(() => expect(requests).toContainEqual(expect.objectContaining({
       method: 'POST',
@@ -2339,7 +2339,7 @@ describe('app routing', () => {
     fireEvent.click(editMenuItem);
     const editDialog = screen.getByRole('dialog', { name: '编辑货品' });
     expect(
-      Array.from(editDialog.querySelectorAll('.core-page__write-grid > .core-page__write-field > span'))
+      Array.from(editDialog.querySelectorAll('.core-page__write-grid > .ds-field > label'))
         .map((label) => label.textContent)
         .slice(0, 2)
     ).toEqual(['货品名称', '货品编号']);

@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import type { AriaAttributes, CSSProperties } from 'react';
 
 export type DatePickerMode = 'date' | 'month' | 'range';
 
@@ -9,7 +9,7 @@ export interface DateRangeValue {
   to: string;
 }
 
-interface DatePickerBaseProps {
+interface DatePickerBaseProps extends Pick<AriaAttributes, 'aria-describedby' | 'aria-errormessage' | 'aria-invalid'> {
   ariaLabel?: string;
   className?: string;
   clearable?: boolean;

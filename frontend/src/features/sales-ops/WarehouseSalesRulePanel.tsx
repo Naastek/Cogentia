@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Button, DataTable, DatePicker, ErrorState, FeedbackNotice, LoadingState, SectionHeader, Select, StatusBadge } from '@ds';
+import { Button, DataTable, DatePicker, ErrorState, FeedbackNotice, FormField, LoadingState, SectionHeader, Select, StatusBadge } from '@ds';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
 import type { Column } from '@ds';
 import { usePermission } from '@lib/permission';
@@ -180,8 +180,7 @@ export function WarehouseSalesRulePanel({ futureWriteApis = false }: { futureWri
 
       {editing ? (
         <div className="core-page__catalog-form">
-          <label className="core-page__write-field">
-            <span>仓库</span>
+          <FormField className="core-page__write-field" label="仓库">
             <Select
               ariaLabel="仓库"
               onValueChange={updateWarehouse}
@@ -189,24 +188,21 @@ export function WarehouseSalesRulePanel({ futureWriteApis = false }: { futureWri
               placeholder="请选择仓库"
               value={form.warehouseId}
             />
-          </label>
-          <label className="core-page__write-field">
-            <span>导入模板</span>
+          </FormField>
+          <FormField className="core-page__write-field" label="导入模板">
             <Select ariaLabel="导入模板" onValueChange={updateTemplate} options={templateOptions} value={form.templateType} />
-          </label>
-          <label className="core-page__write-field">
-            <span>销售额字段</span>
+          </FormField>
+          <FormField className="core-page__write-field" label="销售额字段">
             <Select
               ariaLabel="销售额字段"
               onValueChange={(amountField) => setForm((current) => ({ ...current, amountField }))}
               options={(amountFieldsByTemplate[form.templateType] ?? []).map((field) => ({ label: field, value: field }))}
               value={form.amountField}
             />
-          </label>
-          <label className="core-page__write-field">
-            <span>生效日期</span>
+          </FormField>
+          <FormField className="core-page__write-field" label="生效日期">
             <DatePicker ariaLabel="生效日期" onValueChange={(value) => setForm((current) => ({ ...current, effectiveFrom: value }))} value={form.effectiveFrom} />
-          </label>
+          </FormField>
           <div className="core-page__catalog-actions">
             <Button loading={saving} loadingLabel="正在保存" onClick={() => void saveRule()} variant="primary">保存仓库规则</Button>
             <Button disabled={saving} onClick={() => setEditing(false)}>取消</Button>

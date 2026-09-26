@@ -1,6 +1,6 @@
-import { useRef, useState, type ChangeEvent } from 'react';
+import { useState } from 'react';
 import { Icons } from '@ds';
-import { Button, Modal } from '@ds';
+import { FilePicker, Modal } from '@ds';
 import type { SalesMonthlyStatsFeeAttachment } from '../../api/services/salesMonthlyStats';
 
 interface FeeAttachmentUploaderProps {
@@ -52,13 +52,11 @@ export function FeeAttachmentUploader({
   onChange,
   disabled = false
 }: FeeAttachmentUploaderProps) {
-  const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [previewItem, setPreviewItem] = useState<SalesMonthlyStatsFeeAttachment | null>(null);
 
-  async function handleFiles(e: ChangeEvent<HTMLInputElement>) {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
+  async function handleFiles(files: File[]) {
+    if (files.length === 0) return;
     setUploading(true);
     try {
       const newItems: SalesMonthlyStatsFeeAttachment[] = [];
@@ -80,7 +78,6 @@ export function FeeAttachmentUploader({
       console.error('上传凭证失败:', err);
     } finally {
       setUploading(false);
-      if (inputRef.current) inputRef.current.value = '';
     }
   }
 
@@ -90,27 +87,20 @@ export function FeeAttachmentUploader({
 
   return (
     <div className="fee-attachment-uploader">
-      <input
-        accept="image/*"
-        aria-label="上传费用凭证图片"
-        className="fee-attachment-uploader__input"
-        disabled={disabled || uploading || attachments.length >= MAX_ATTACHMENTS}
-        multiple
-        onChange={(e) => void handleFiles(e)}
-        ref={inputRef}
-        type="file"
-      />
-
       {attachments.length === 0 ? (
-        <Button
+        <FilePicker
+          accept="image/*"
+          ariaLabel="上传费用凭证图片"
           disabled={disabled || uploading}
+          label="上传凭证图片"
           leadingIcon={<Icons.Image aria-hidden size={14} />}
-          onClick={() => inputRef.current?.click()}
-          type="button"
+          loading={uploading}
+          loadingLabel="正在处理"
+          multiple
+          onFilesChange={(files) => void handleFiles(files)}
+          selectionDisplay="none"
           variant="secondary"
-        >
-          {uploading ? '正在处理' : '上传凭证图片'}
-        </Button>
+        />
       ) : (
         <div className="fee-attachment-uploader__list">
           {attachments.map((item) => (
@@ -139,16 +129,19 @@ export function FeeAttachmentUploader({
           ))}
 
           {!disabled && attachments.length < MAX_ATTACHMENTS ? (
-            <button
-              aria-label="继续添加凭证图片"
-              className="fee-attachment-uploader__add-btn"
+            <FilePicker
+              accept="image/*"
+              ariaLabel="继续添加凭证图片"
+              className="fee-attachment-uploader__add-picker"
               disabled={uploading}
-              onClick={() => inputRef.current?.click()}
-              title="添加更多凭证"
-              type="button"
-            >
-              <Icons.Plus aria-hidden size={14} />
-            </button>
+              label="继续添加凭证图片"
+              loading={uploading}
+              loadingLabel="正在处理"
+              multiple
+              onFilesChange={(files) => void handleFiles(files)}
+              selectionDisplay="none"
+              variant="secondary"
+            />
           ) : null}
         </div>
       )}

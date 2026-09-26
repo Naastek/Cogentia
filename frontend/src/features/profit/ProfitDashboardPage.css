@@ -67,8 +67,7 @@
   gap: var(--space-4);
 }
 
-.profit-dashboard__write,
-.profit-dashboard__write-field {
+.profit-dashboard__write {
   display: grid;
   gap: var(--space-3);
 }
@@ -77,11 +76,6 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: var(--space-4);
-}
-
-.profit-dashboard__write-field > span {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
 }
 
 @media (max-width: 1280px) {

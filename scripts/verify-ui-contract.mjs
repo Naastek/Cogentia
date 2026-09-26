@@ -2,7 +2,6 @@
 
 import { readdir, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -17,7 +16,6 @@ const tableAllowances = new Map([
     }
   ]
 ]);
-const pageLocalOperationFeedbackAllowances = new Map();
 const requireFromFrontend = createRequire(new URL('../frontend/package.json', import.meta.url));
 const ts = requireFromFrontend('typescript');
 const fieldControls = new Set(['Select', 'MultiSelect', 'Input', 'Textarea', 'DatePicker', 'Combobox', 'FilePicker']);
@@ -46,13 +44,7 @@ export function fieldWrapperInventory(relativePath, source) {
       }
       findControl(node);
       if (ownsControl) {
-        const context = [];
-        for (let parent = node.parent; parent; parent = parent.parent) {
-          if (ts.isFunctionDeclaration(parent) || ts.isVariableDeclaration(parent)) context.push(parent.name?.getText(ast) ?? 'anonymous');
-          if (ts.isJsxElement(parent)) context.push(parent.openingElement.getText(ast));
-        }
-        const hash = (text) => createHash('sha256').update(text.replace(/\s+/g, ' ').trim()).digest('hex');
-        entries.push({ line: lineNumber(source, node.getStart(ast)), anchor: hash(context.join('|')), fragment: hash(node.getText(ast)) });
+        entries.push({ line: lineNumber(source, node.getStart(ast)) });
       }
     }
     ts.forEachChild(node, visit);
@@ -61,20 +53,9 @@ export function fieldWrapperInventory(relativePath, source) {
   return entries;
 }
 
-async function scanFieldWrappers({ root, relativePath, source, violations, trackedDebt }) {
-  let baseline = {};
-  try { baseline = JSON.parse(await readFile(path.join(root, 'scripts/ui-field-legacy-baseline.json'), 'utf8')); }
-  catch (error) { if (error.code !== 'ENOENT') throw error; }
-  const remaining = [...(baseline[relativePath] ?? [])];
+function scanFieldWrappers({ relativePath, source, violations }) {
   for (const entry of fieldWrapperInventory(relativePath, source)) {
-    const key = `${entry.anchor}:${entry.fragment}`;
-    const index = remaining.indexOf(key);
-    if (index >= 0) {
-      remaining.splice(index, 1);
-      trackedDebt.push({ file: relativePath, line: entry.line, rule: 'legacy-field-wrapper', reason: 'Frozen existing field wrapper; migrate to FormField when this fragment or its owning surface changes.' });
-    } else {
-      violations.push({ file: relativePath, line: entry.line, rule: 'feature-owned-field-wrapper', message: 'Use FormField around shared controls. New, changed or copied-to-another-surface native label wrappers may not expand the frozen legacy inventory.' });
-    }
+    violations.push({ file: relativePath, line: entry.line, rule: 'feature-owned-field-wrapper', message: 'Use FormField around shared controls. Native field wrappers have no legacy exemptions.' });
   }
 }
 
@@ -92,6 +73,236 @@ function scanSharedControls({ relativePath, source, violations }) {
         const attribute = node.attributes.properties.find((item) => ts.isJsxAttribute(item) && item.name.getText(ast) === 'className');
         if (attribute?.initializer && /\bds-(?:button|input|select|chip)(?:\b|--)/.test(attribute.initializer.getText(ast))) {
           violations.push({ file: relativePath, line: lineNumber(source, node.getStart(ast)), rule: 'native-design-system-class', message: 'Do not imitate a Design System control with ds-* classes; use the public Button, Input, Select, Textarea or Chip component.' });
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(ast);
+}
+
+function jsxAttribute(element, name) {
+  return element.attributes.properties.find((property) =>
+    ts.isJsxAttribute(property) && property.name.getText() === name
+  );
+}
+
+function staticJsxText(initializer) {
+  if (!initializer) return undefined;
+  if (ts.isStringLiteralLike(initializer) || ts.isNoSubstitutionTemplateLiteral(initializer)) return initializer.text;
+  if (ts.isJsxExpression(initializer) && initializer.expression) return staticExpressionText(initializer.expression);
+  return undefined;
+}
+
+function staticExpressionText(expression) {
+  if (ts.isStringLiteralLike(expression) || ts.isNoSubstitutionTemplateLiteral(expression)) return expression.text;
+  if (ts.isParenthesizedExpression(expression) || ts.isAsExpression(expression) || ts.isTypeAssertionExpression(expression)) {
+    return staticExpressionText(expression.expression);
+  }
+  return undefined;
+}
+
+function expressionStringValues(expression) {
+  const value = staticExpressionText(expression);
+  if (value !== undefined) return [value];
+  if (ts.isConditionalExpression(expression)) {
+    return [...expressionStringValues(expression.whenTrue), ...expressionStringValues(expression.whenFalse)];
+  }
+  if (ts.isBinaryExpression(expression) && [ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken].includes(expression.operatorToken.kind)) {
+    return [...expressionStringValues(expression.left), ...expressionStringValues(expression.right)];
+  }
+  return [];
+}
+
+function scanNativeFieldControls({ relativePath, source, violations }) {
+  const ast = ts.createSourceFile(relativePath, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const aliases = new Map();
+  function collectAliases(node) {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer && node.parent.flags & ts.NodeFlags.Const) {
+      const tag = staticExpressionText(node.initializer)?.toLowerCase();
+      if (tag === 'input' || tag === 'select' || tag === 'textarea') aliases.set(node.name.text, tag);
+    }
+    ts.forEachChild(node, collectAliases);
+  }
+  collectAliases(ast);
+  function visit(node) {
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const tag = aliases.get(node.tagName.getText(ast)) ?? node.tagName.getText(ast);
+      if (tag === 'input' || tag === 'select' || tag === 'textarea') {
+        const typeIndex = node.attributes.properties.findIndex((property) =>
+          ts.isJsxAttribute(property) && property.name.getText() === 'type'
+        );
+        const type = typeIndex >= 0 ? staticJsxText(node.attributes.properties[typeIndex].initializer)?.toLowerCase() : undefined;
+        const canOverrideType = typeIndex >= 0 && node.attributes.properties.slice(typeIndex + 1).some(ts.isJsxSpreadAttribute);
+        if (!(tag === 'input' && type === 'hidden' && !canOverrideType)) {
+          violations.push({
+            file: relativePath,
+            line: lineNumber(source, node.getStart(ast)),
+            rule: 'native-form-control',
+            message: 'Business surfaces must use the public Input, Select, Textarea, Checkbox or FilePicker component. Only a semantic input type="hidden" may remain as native markup.'
+          });
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(ast);
+}
+
+function designSystemInputBindings(ast) {
+  const direct = new Set();
+  const namespaces = new Set();
+  for (const statement of ast.statements) {
+    if (!ts.isImportDeclaration(statement) || statement.moduleSpecifier.text !== '@ds') continue;
+    const bindings = statement.importClause?.namedBindings;
+    if (bindings && ts.isNamespaceImport(bindings)) namespaces.add(bindings.name.text);
+    for (const binding of bindings?.elements ?? []) {
+      if ((binding.propertyName ?? binding.name).text === 'Input') direct.add(binding.name.text);
+    }
+  }
+  return { direct, namespaces };
+}
+
+function isDesignSystemInput(element, bindings) {
+  if (ts.isIdentifier(element.tagName)) return bindings.direct.has(element.tagName.text);
+  return ts.isPropertyAccessExpression(element.tagName) && ts.isIdentifier(element.tagName.expression)
+    && bindings.namespaces.has(element.tagName.expression.text) && element.tagName.name.text === 'Input';
+}
+
+function scanDesignSystemInputTypes({ relativePath, source, violations }) {
+  const ast = ts.createSourceFile(relativePath, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const bindings = designSystemInputBindings(ast);
+  function visit(node) {
+    if ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && isDesignSystemInput(node, bindings)) {
+      const type = staticJsxText(jsxAttribute(node, 'type')?.initializer)?.toLowerCase();
+      if (type === 'file' || type === 'checkbox') {
+        violations.push({
+          file: relativePath,
+          line: lineNumber(source, node.getStart(ast)),
+          rule: 'design-system-input-native-type',
+          message: `Use ${type === 'file' ? 'FilePicker' : 'Checkbox'} instead of Input type="${type}"; these browser-native control shapes require their dedicated public Design System component.`
+        });
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(ast);
+}
+
+function feedbackNoticeBindings(ast) {
+  const direct = new Set(['FeedbackNotice']);
+  const namespaces = new Set();
+  for (const statement of ast.statements) {
+    if (!ts.isImportDeclaration(statement) || statement.moduleSpecifier.text !== '@ds') continue;
+    const bindings = statement.importClause?.namedBindings;
+    if (bindings && ts.isNamespaceImport(bindings)) namespaces.add(bindings.name.text);
+    for (const binding of bindings?.elements ?? []) {
+      if ((binding.propertyName ?? binding.name).text === 'FeedbackNotice') direct.add(binding.name.text);
+    }
+  }
+  return { direct, namespaces };
+}
+
+function isFeedbackNotice(element, bindings, ast) {
+  const tag = element.tagName;
+  if (ts.isIdentifier(tag)) return bindings.direct.has(tag.text);
+  return ts.isPropertyAccessExpression(tag) && ts.isIdentifier(tag.expression)
+    && bindings.namespaces.has(tag.expression.text) && tag.name.text === 'FeedbackNotice';
+}
+
+function feedbackVisibleText(element) {
+  const result = [];
+  function visit(node) {
+    if (ts.isJsxText(node)) result.push(node.text);
+    if (ts.isJsxExpression(node) && node.expression) result.push(...expressionStringValues(node.expression));
+    ts.forEachChild(node, visit);
+  }
+  for (const child of element.children) visit(child);
+  return result;
+}
+
+function scanFeedbackNotice({ relativePath, source, violations }) {
+  const ast = ts.createSourceFile(relativePath, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const bindings = feedbackNoticeBindings(ast);
+  const operationSuccess = /(?:\b(?:saved|success|completed|done)(?=$|[.!;\s])|(?:^|[\s，。；：])(?:[\u4e00-\u9fa5]{0,12})?(?:已保存|已提交|已完成|保存成功|提交成功|操作成功|导入成功|同步成功)(?=$|[。；！\s]))/i;
+  const operationLoading = /(?:\b(?:saving|loading|submitting|syncing)\b|正在(?:保存|加载|提交|导入|同步)|(?:保存|加载|提交|导入|同步)中)/i;
+  const lifecycleState = /\b(?:saved|saving|success|completed|done|loading)\b/i;
+  function report(node, rule, message) {
+    violations.push({ file: relativePath, line: lineNumber(source, node.getStart(ast)), rule, message });
+  }
+  function visit(node) {
+    if ((ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) && isFeedbackNotice(ts.isJsxElement(node) ? node.openingElement : node, bindings, ast)) {
+      const openingElement = ts.isJsxElement(node) ? node.openingElement : node;
+      const tone = jsxAttribute(openingElement, 'tone');
+      if (jsxAttribute(openingElement, 'progress')) {
+        report(node, 'feedback-notice-progress', 'FeedbackNotice does not represent operation progress. Use LoadingState, Button loading state or floating notification progress instead.');
+      }
+      const tones = tone?.initializer && ts.isJsxExpression(tone.initializer) && tone.initializer.expression
+        ? expressionStringValues(tone.initializer.expression)
+        : [staticJsxText(tone?.initializer)].filter((value) => value !== undefined);
+      const children = ts.isJsxElement(node) ? feedbackVisibleText(node) : [];
+      const title = staticJsxText(jsxAttribute(openingElement, 'title')?.initializer);
+      const visibleCopy = title === undefined ? children : [title, ...children];
+      const expressionBodies = ts.isJsxElement(node)
+        ? node.children.filter((child) => ts.isJsxExpression(child) && child.expression).map((child) => child.expression)
+        : [];
+      const hasLifecycleExpression = expressionBodies.some((expression) => lifecycleState.test(expression.getText(ast)));
+      if (hasLifecycleExpression) {
+        report(node, 'mixed-operation-feedback-state', 'Do not switch a page-local FeedbackNotice between saving/saved/completed states. Drive one floating notification through its loading and terminal states, and keep only persistent recovery conditions inline.');
+      } else {
+        if (tones.includes('success') || visibleCopy.some((text) => operationSuccess.test(text))) {
+          report(node, 'inline-success-feedback', 'A successful operation belongs in the floating notification layer. If this is a lasting current state, use StatusBadge with ordinary content instead of a success FeedbackNotice.');
+        }
+        if (tones.includes('loading') || visibleCopy.some((text) => operationLoading.test(text))) {
+          report(node, 'inline-loading-feedback', 'Use LoadingState for in-place loading. FeedbackNotice is reserved for persistent business conditions, recovery guidance and permission limits.');
+        }
+      }
+      const hasGenericOperationMessage = expressionBodies.some((expression) => {
+        if (!ts.isIdentifier(expression)) return false;
+        const stateName = expression.text;
+        const genericName = stateName === 'message' || /(?:Message|Error|Notice|Feedback|Alert|Banner|Status|Result)$/.test(stateName);
+        const persistentName = /(?:persistent|condition|validation|readOnly|blocker|issue|reason)/i.test(stateName);
+        return genericName && !persistentName;
+      });
+      const hasRecoveryAction = jsxAttribute(openingElement, 'action') !== undefined;
+      if (hasGenericOperationMessage && !hasRecoveryAction) {
+        report(node, 'page-local-operation-feedback', 'Do not render generic operation message state through FeedbackNotice. Use notification for brief results, acknowledgement for must-read outcomes, or a specifically named persistent condition for inline recovery.');
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(ast);
+}
+
+function scanVisibleCopy({ relativePath, source, violations }) {
+  const ast = ts.createSourceFile(relativePath, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const internalImplementationCopy = /敏感(?:字段|信息).{0,40}(?:还需|仍需|需要).{0,24}页面.{0,16}接口.{0,16}(?:校验|验证)/;
+  const normalize = (text) => text.replace(/[\s，。；、：“”"'()（）]/g, '');
+  function report(node, rule, message) {
+    violations.push({ file: relativePath, line: lineNumber(source, node.getStart(ast)), rule, message });
+  }
+  function inspectCopy(node, text) {
+    if (internalImplementationCopy.test(text.replace(/\s+/g, ''))) {
+      report(node, 'internal-implementation-copy', 'Describe the user-visible access state and next action. Do not permanently explain that a field also depends on page and interface checks.');
+    }
+  }
+  function visit(node) {
+    if (ts.isJsxText(node)) inspectCopy(node, node.text);
+    if (ts.isJsxExpression(node) && node.expression && (ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent))) {
+      const text = staticExpressionText(node.expression);
+      if (text !== undefined) inspectCopy(node, text);
+    }
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      for (const name of ['title', 'description', 'label']) {
+        const text = staticJsxText(jsxAttribute(node, name)?.initializer);
+        if (text !== undefined) inspectCopy(node, text);
+      }
+      const tag = node.tagName.getText(ast);
+      if (tag === 'LoadingState' || tag === 'EmptyState') {
+        const title = staticJsxText(jsxAttribute(node, tag === 'LoadingState' ? 'label' : 'title')?.initializer);
+        const description = staticJsxText(jsxAttribute(node, 'description')?.initializer);
+        if (title && description && normalize(title) === normalize(description)) {
+          report(node, 'redundant-state-description', 'LoadingState and EmptyState descriptions must add a recovery step, scope or missing-data meaning instead of repeating the title.');
         }
       }
     }
@@ -502,7 +713,11 @@ export async function scanUiContract({ root }) {  const files = (await listFiles
       continue;
     }
     scanSharedControls({ relativePath, source, violations });
-    await scanFieldWrappers({ root, relativePath, source, violations, trackedDebt });
+    scanNativeFieldControls({ relativePath, source, violations });
+    scanDesignSystemInputTypes({ relativePath, source, violations });
+    scanFeedbackNotice({ relativePath, source, violations });
+    scanVisibleCopy({ relativePath, source, violations });
+    scanFieldWrappers({ relativePath, source, violations });
 
     const rules = [
       {
@@ -551,11 +766,6 @@ export async function scanUiContract({ root }) {  const files = (await listFiles
         message: 'Use SegmentedControl for adjacent mutually exclusive modes instead of changing paired Button primary/secondary variants from selection state.'
       },
       {
-        id: 'inline-success-feedback',
-        pattern: /<FeedbackNotice\b(?=[^>]*\btone\s*=\s*["']success["'])[^>]*>/g,
-        message: 'A successful operation belongs in the floating notification layer. If this is a lasting current state, use StatusBadge with ordinary content instead of a success FeedbackNotice.'
-      },
-      {
         id: 'redundant-update-summary-copy',
         pattern: /<(?:span|small)\b[^>]*>\s*更新状态\s*<\/(?:span|small)>\s*<(?:strong|span)\b[^>]*>[^<]{0,160}已更新至/g,
         message: 'State the update context once: pair a concise label with the date, then group timestamp and actor values without repeating update field prefixes.'
@@ -571,47 +781,6 @@ export async function scanUiContract({ root }) {  const files = (await listFiles
           rule: rule.id
         });
       }
-    }
-
-    const pageLocalOperationFeedback = matches(
-      source,
-      /<FeedbackNotice\b[^>]*>\s*\{([A-Za-z_$][A-Za-z0-9_$]*)\}\s*<\/FeedbackNotice>/g
-    ).filter((match) => {
-      const stateName = match[1];
-      const hasGenericFeedbackName = stateName === 'message'
-        || /(?:Message|Error|Notice|Feedback|Alert|Banner|Status|Result)$/.test(stateName);
-      const explicitlyPersistent = /(?:persistent|condition|validation|readOnly|blocker|issue|reason)/i.test(stateName);
-      return hasGenericFeedbackName && !explicitlyPersistent;
-    });
-    if (pageLocalOperationFeedback.length > 0) {
-      const allowance = pageLocalOperationFeedbackAllowances.get(relativePath) ?? 0;
-      if (allowance > 0) {
-        trackedDebt.push({
-          file: relativePath,
-          count: Math.min(pageLocalOperationFeedback.length, allowance),
-          maximum: allowance,
-          reason: 'Legacy mixed-purpose message state must be separated into notification, acknowledgement, or a named persistent condition.',
-          rule: 'page-local-operation-feedback'
-        });
-      }
-      for (const match of pageLocalOperationFeedback.slice(allowance)) {
-        violations.push({
-          file: relativePath,
-          line: lineNumber(source, match.index ?? 0),
-          message: 'Do not render generic operation message state through FeedbackNotice. Use notification for brief results, acknowledgement for must-read outcomes, or a specifically named persistent condition for inline recovery.',
-          rule: 'page-local-operation-feedback'
-        });
-      }
-    }
-
-    for (const match of matches(source, /<FeedbackNotice\b[^>]*>[\s\S]{0,1200}?<\/FeedbackNotice>/g)) {
-      if (!/===\s*["'](?:saved|saving|success|completed)["']/.test(match[0])) continue;
-      violations.push({
-        file: relativePath,
-        line: lineNumber(source, match.index ?? 0),
-        message: 'Do not switch a page-local FeedbackNotice between saving/saved/completed states. Drive one floating notification through its loading and terminal states, and keep only persistent recovery conditions inline.',
-        rule: 'mixed-operation-feedback-state'
-      });
     }
 
     const rawTables = matches(source, /<table(?:\s|>)/g);

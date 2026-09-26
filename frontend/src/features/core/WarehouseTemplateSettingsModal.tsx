@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Icons } from '@ds';
-import { Input, acknowledgement, Button, FeedbackNotice, Modal, notification, SegmentedControl, Select } from '@ds';
+import { Input, acknowledgement, Button, FeedbackNotice, FilePicker, FormField, Modal, notification, SegmentedControl, Select } from '@ds';
 import { appApiErrorMessage } from '../../app/feedbackAdapter';
 import {
   getWarehouseImportTemplateBinding,
@@ -71,7 +71,6 @@ export function WarehouseTemplateSettingsModal({
   onSaved: (warehouse: WarehouseRecord) => void;
   warehouse: WarehouseRecord | null;
 }) {
-  const fileRef = useRef<HTMLInputElement | null>(null);
   const [binding, setBinding] = useState<WarehouseImportTemplateBinding | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -342,12 +341,11 @@ export function WarehouseTemplateSettingsModal({
             </section>
             {creating ? <section className="core-page__template-section">
               <div className="core-page__template-section-header"><h3>{binding ? '编辑当前模板' : '设置当前模板'}</h3>{binding ? <span>保存后生成 V{binding.template.version + 1}，当前版本保留</span> : null}</div>
-              <input accept={kind === 'inventory' ? '.csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'} aria-label={`上传${titleForKind(kind)}空模板`} className="core-page__file-input" onChange={(event) => { const file = event.target.files?.[0]; if (file) void inspectFile(file); event.target.value = ''; }} ref={fileRef} type="file" />
-              <Button leadingIcon={<Icons.FileUp aria-hidden size={16} />} loading={saving && !inspection} loadingLabel="正在读取" onClick={() => fileRef.current?.click()} variant="secondary">{binding ? '更换空模板' : '选择空模板'}</Button>
+              <FilePicker accept={kind === 'inventory' ? '.csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'} ariaLabel={`上传${titleForKind(kind)}空模板`} disabled={!canManage || saving} disabledReason={!canManage ? '当前账号没有管理模板的权限。' : undefined} label={binding ? '更换空模板' : '选择空模板'} leadingIcon={<Icons.FileUp aria-hidden size={16} />} loading={saving && !inspection} loadingLabel="正在读取" onFilesChange={(files) => { if (files[0]) void inspectFile(files[0]); }} selectionDisplay="none" variant="secondary" />
               {inspection && selectedHeader ? <div className="core-page__template-meta-grid">
-                <label className="core-page__write-field"><span>模板名称</span><Input aria-label="模板名称"  onChange={(event) => setTemplateName(event.target.value)} value={templateName} /></label>
-                <label className="core-page__write-field"><span>工作表</span><Select ariaLabel="模板工作表" onValueChange={(value) => { const candidate = inspection.sheets.find((sheet) => sheet.name === value)?.headerCandidates[0]; if (candidate) applyCandidate(inspection, value, candidate.rowNo); }} options={inspection.sheets.filter((sheet) => sheet.headerCandidates.length > 0).map((sheet) => ({ label: sheet.name, value: sheet.name }))} value={sheetName} /></label>
-                <label className="core-page__write-field"><span>表头行</span><Select ariaLabel="模板表头行" onValueChange={(value) => applyCandidate(inspection, sheetName, Number(value))} options={(selectedSheet?.headerCandidates ?? []).map((candidate) => ({ label: `第 ${candidate.rowNo} 行 · ${candidate.columns.slice(0, 3).join(' / ')}`, value: String(candidate.rowNo) }))} value={String(headerRow ?? '')} /></label>
+                <FormField className="core-page__write-field" label="模板名称"><Input aria-label="模板名称"  onChange={(event) => setTemplateName(event.target.value)} value={templateName} /></FormField>
+                <FormField className="core-page__write-field" label="工作表"><Select ariaLabel="模板工作表" onValueChange={(value) => { const candidate = inspection.sheets.find((sheet) => sheet.name === value)?.headerCandidates[0]; if (candidate) applyCandidate(inspection, value, candidate.rowNo); }} options={inspection.sheets.filter((sheet) => sheet.headerCandidates.length > 0).map((sheet) => ({ label: sheet.name, value: sheet.name }))} value={sheetName} /></FormField>
+                <FormField className="core-page__write-field" label="表头行"><Select ariaLabel="模板表头行" onValueChange={(value) => applyCandidate(inspection, sheetName, Number(value))} options={(selectedSheet?.headerCandidates ?? []).map((candidate) => ({ label: `第 ${candidate.rowNo} 行 · ${candidate.columns.slice(0, 3).join(' / ')}`, value: String(candidate.rowNo) }))} value={String(headerRow ?? '')} /></FormField>
               </div> : null}
               {selectedHeader && kind === 'inventory' ? fieldMappingRows(inventoryFields) : null}
               {selectedHeader && kind === 'outbound' ? <>
@@ -359,13 +357,13 @@ export function WarehouseTemplateSettingsModal({
                   <div className="core-page__template-section-header"><h4>地区识别</h4><span>选填；原表列始终保留</span></div>
                   <SegmentedControl ariaLabel="地区识别方式" onValueChange={changeRegionMode} options={[{ label: '识别完整地址', value: 'combined' }, { label: '省 / 市 / 区分列', value: 'structured' }]} value={regionMode} />
                   {regionMode === 'combined' ? <div className="core-page__region-mapping-grid">
-                    <label className="core-page__write-field"><span>完整地址列</span><Select ariaLabel="包含省市区的完整地址列" onValueChange={(value) => setFields((current) => ({ ...current, shippingAddress: value }))} options={fieldOptions} placeholder="请选择" value={fields.shippingAddress ?? ''} /></label>
+                    <FormField className="core-page__write-field" label="完整地址列"><Select ariaLabel="包含省市区的完整地址列" onValueChange={(value) => setFields((current) => ({ ...current, shippingAddress: value }))} options={fieldOptions} placeholder="请选择" value={fields.shippingAddress ?? ''} /></FormField>
                   </div> : <div className="core-page__region-mapping-grid core-page__region-mapping-grid--structured">
                     {[
                       ['shippingProvince', '省'],
                       ['shippingCity', '市'],
                       ['shippingDistrict', '区']
-                    ].map(([key, label]) => <label className="core-page__write-field" key={key}><span>{label}</span><Select ariaLabel={`${label}对应的表格列`} onValueChange={(value) => setFields((current) => ({ ...current, [key]: value }))} options={fieldOptions} placeholder="请选择" value={fields[key] ?? ''} /></label>)}
+                    ].map(([key, label]) => <FormField className="core-page__write-field" key={key} label={label}><Select ariaLabel={`${label}对应的表格列`} onValueChange={(value) => setFields((current) => ({ ...current, [key]: value }))} options={fieldOptions} placeholder="请选择" value={fields[key] ?? ''} /></FormField>)}
                   </div>}
                 </div>
                 <div className="core-page__template-subsection">

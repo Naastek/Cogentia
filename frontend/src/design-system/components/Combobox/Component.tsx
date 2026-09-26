@@ -26,7 +26,7 @@ function uniqueOptions(options: ComboboxOption[]) {
   }, []);
 }
 
-export function Combobox({ ariaLabel, className, disabled, name, onChange, options, placeholder, value }: ComboboxProps) {
+export function Combobox({ ariaLabel, className, disabled, id, name, onChange, options, placeholder, value, ...fieldAria }: ComboboxProps) {
   const generatedId = useId();
   const listId = `${generatedId}-options`;
   const containerRef = useRef<HTMLDivElement>(null);
@@ -222,6 +222,8 @@ export function Combobox({ ariaLabel, className, disabled, name, onChange, optio
   return (
     <div ref={containerRef} className="ds-combobox-wrap" onBlur={closeWhenFocusLeaves}>
       <input
+        {...fieldAria}
+        id={id}
         aria-activedescendant={activeOptionId}
         aria-autocomplete="list"
         aria-controls={open ? listId : undefined}

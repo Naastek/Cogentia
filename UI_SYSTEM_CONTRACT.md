@@ -377,6 +377,34 @@ Alignment is owned by the shared component:
 - Do not leave successful-operation explanations in permanent panels. Use transient feedback;
   persistent state belongs beside the object only when it changes the user's next decision.
 
+### Content acceptance and automated boundaries
+
+Before adding persistent copy, identify the decision it supports. If removing a sentence would
+not change how the user interprets data, chooses safely or completes the next action, remove it.
+Do not add a subtitle simply because a component accepts `description`. Optional help belongs
+beside its control; warnings, permission limits and unknown data that affect a decision stay visible.
+
+- Internal assurances about API checks, frontend/backend boundaries or implementation progress
+  belong in engineering documentation. Show the actual access scope, failure or recovery action
+  in the product. Integration configuration may still name an API or record ID when the user needs
+  that information to configure it correctly.
+- A loading label or empty-state title carries the message once. A description must add a cause,
+  scope or next step, rather than repeat the same sentence.
+- The UI scanner checks native form controls, explicit internal implementation reminders, matching
+  literal title/description copy and misuse of persistent feedback. These are deterministic checks,
+  not proof that every sentence is useful. Reviewers still inspect the rendered affected journey.
+- Outside Design System, use `Input`, `Checkbox`, `Select`, `Textarea` and `FilePicker`; native
+  `input`, `select` and `textarea` are rejected except semantic `input[type=hidden]`. Upload triggers
+  cannot be recreated with `Input type="file"`; checkbox selection uses `Checkbox`, not `Input type="checkbox"`.
+  File selection actions
+  belong to `FilePicker`, not hidden page-local file inputs. Use `selectionDisplay="none"` for
+  immediate upload actions that need same-file retries; the default summary mode retains native
+  file selection for `required` validation and `FormData` and provides a reset action. Interactive
+  cards and chart legends are separate button semantics; this rule does not silently approve them
+  as general action buttons.
+- Historical field wrappers have been migrated. Native wrappers around shared controls have no
+  per-file allowance; new fields use `FormField` directly.
+
 ### Shared-control change ownership
 
 | Concern | Owner | Required proof |
@@ -388,18 +416,12 @@ Alignment is owned by the shared component:
 
 Changes to a shared default must inspect its callers and remove redundant local implementations.
 Native `<label>` wrappers around shared text/selection controls are rejected by
-`feature-owned-field-wrapper`, including import aliases and nested controls. Existing wrappers
-are frozen in `scripts/ui-field-legacy-baseline.json` by repository path, owning JSX/function
-surface and exact normalized fragment, with multiplicity checked. This is a migration inventory,
-not a new-component exemption: never add entries; migrate changed fragments to `FormField` and
-remove retired entries. Reordering identical fragments within the same surface is not treated as
-new debt. The scan reports remaining debt separately from violations.
+`feature-owned-field-wrapper`, including import aliases and nested controls. All 154 recorded
+legacy wrappers have been migrated, and the legacy allowance file and scanner bypass have been
+removed. Business wrappers such as owner selection and quantity entry forward field identity,
+hints and errors to their actual focusable control. Read-only facts remain presentation content;
+checkbox choice labels and the two product matrix grids retain their distinct semantics.
 
-This change migrates assessment, sales-exception filters and content-detail editing, and removes
-field styling replicas in integration and sales attribution. Other legacy field wrappers remain
-tracked; it does not claim every historical form has been migrated. The baseline enumerates their
-files and fragments. Module owners migrate them when changing those forms, with the same field
-validation and responsive acceptance requirements.
 The gate checks mechanical ownership; reviewers must also reject duplicated search/selection,
 redundant instructions and confirmations with no new decision. Do not claim the scan judges prose
 quality or business meaning. New shared controls require a public `@ds` export, states/accessibility
@@ -557,13 +579,15 @@ surface by how long the information must remain visible and where the user can r
 | Result or warning the user must explicitly know before continuing | `acknowledgement.*` / `AcknowledgementDialog` | Centered floating `alertdialog`; never auto-dismisses and closes only by confirm, close, Escape or backdrop |
 | Long operation that may complete after navigation | app `beginAppOperation(...)`, then handle `update` / `dismiss` | Persistent until updated or dismissed; one stable ID/dedupe key |
 | Static data scope, permissions or interpretation context | `ContextNote` | Inline and always visible; no notification semantics or decorative warning icon |
-| Page or workflow condition requiring attention, recovery or progress | `FeedbackNotice` | Inline and persistent; may include one contextual action; never used only to announce a completed operation |
+| Page or workflow condition requiring attention or recovery | `FeedbackNotice` | Inline while the condition holds; may include one contextual action; never used only to announce a completed operation |
 | Page, panel or resource loading | `LoadingState` | Visible loading label, `aria-busy`, skeleton or progress |
 | Page or resource loading failure | `ErrorState` | Inline error plus retry or recovery action |
 | Field validation | `FormField` | Adjacent error, `aria-invalid`, `aria-errormessage`; never Toast-only |
 | Button submission | `Button loading` | Disables duplicate submission and replaces the label with a spinner and loading label |
 
-The public feedback tones are `success`, `error`, `warning`, `info`, and `loading`.
+Notification tones are `success`, `error`, `warning`, `info`, and `loading`.
+`FeedbackNotice` accepts only `info`, `warning` and `error`; it has no progress API.
+Use `LoadingState` for region loading and the operation notification controller for long-running actions.
 
 Persistent FeedbackNotice surfaces use a neutral background with a semantic leading border and
 one small icon. A large tinted box is not the default way to distinguish a warning. ContextNote
