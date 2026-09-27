@@ -21,13 +21,14 @@ export const assessmentPaginationScript = String.raw`(() => {
         function newPage() {
           page = document.createElement('article');
           page.className = section.className;
-          page.dataset.section = section.querySelector('h1').textContent;
+          page.dataset.section = section.querySelector('.section-title').textContent;
           const header = section.querySelector('.page-header').cloneNode(true);
-          if (sectionPage++) header.querySelector('h1').append('（续）');
-          page.append(header, section.querySelector('.metadata').cloneNode(true));
+          const sectionTitle = section.querySelector('.section-title').cloneNode(true);
+          if (sectionPage++) sectionTitle.append('（续）');
+          page.append(header, section.querySelector('.metadata').cloneNode(true), sectionTitle);
           body = document.createElement('div');
           body.className = 'page-body';
-          page.append(body, section.querySelector('.signatures').cloneNode(true));
+          page.append(body, section.querySelector('.page-footer').cloneNode(true));
           pages.append(page);
           if (body.clientHeight < 100) throw new Error('人员信息过长，无法保留正文和签字空间。');
           currentTable = null;
@@ -38,8 +39,22 @@ export const assessmentPaginationScript = String.raw`(() => {
         function attachTable() {
           if (currentTable) return;
           currentTable = table.cloneNode(false);
-          currentTable.append(table.querySelector('thead').cloneNode(true), document.createElement('tbody'));
+          currentTable.append(table.querySelector('colgroup').cloneNode(true), table.querySelector('thead').cloneNode(true), document.createElement('tbody'));
           body.append(currentTable);
+        }
+        function fitItemName(row) {
+          const cell = row.querySelector('.item-name');
+          const label = cell?.querySelector('span');
+          if (!label) return;
+          const style = getComputedStyle(cell);
+          const available = cell.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+          if (available > 0 && label.scrollWidth > available) {
+            const scale = available / label.scrollWidth;
+            if (scale < 0.8) throw new Error('考核项目名称过长，无法以清晰的单行完整显示；请将详细说明移至目标与评价规则。');
+            label.style.transformOrigin = 'left center';
+            label.style.transform = 'scaleX(' + scale + ')';
+            label.style.width = available + 'px';
+          }
         }
         function removeEmptyTable() {
           if (currentTable && !currentTable.tBodies[0].rows.length) {
@@ -61,6 +76,7 @@ export const assessmentPaginationScript = String.raw`(() => {
           attachTable();
           const row = original.cloneNode(true);
           currentTable.tBodies[0].append(row);
+          fitItemName(row);
           if (fits()) return;
           row.remove(); removeEmptyTable();
           // Keep a trailing Total with the preceding item when both fit on a
@@ -82,6 +98,7 @@ export const assessmentPaginationScript = String.raw`(() => {
           if (hasContent()) { newPage(); attachTable(); }
           else attachTable();
           currentTable.tBodies[0].append(row);
+          fitItemName(row);
           if (fits()) return;
           // A single source row exceeds a whole page. Split cell text, never discard it.
           row.remove();
@@ -97,7 +114,7 @@ export const assessmentPaginationScript = String.raw`(() => {
             currentTable.tBodies[0].append(fragment);
             let consumed = 0;
             remaining.forEach((chars, index) => {
-              const count = fittingPrefix(chars, text => { fragment.cells[index].textContent = text; });
+              const count = fittingPrefix(chars, text => { const cell = fragment.cells[index]; if (cell.classList.contains('item-name')) { const label = document.createElement('span'); label.textContent = text; cell.replaceChildren(label); fitItemName(fragment); } else cell.textContent = text; });
               chars.splice(0, count); consumed += count;
             });
             if (!consumed || !fits()) throw new Error('单项内容无法在当前版式中分页。');
@@ -149,7 +166,7 @@ export const assessmentPaginationScript = String.raw`(() => {
         }
         newPage();
         for (const child of section.children) {
-          if (child.matches('.page-header,.metadata,.signatures')) continue;
+          if (child.matches('.page-header,.metadata,.section-title,.page-footer')) continue;
           if (child === table) for (const row of table.tBodies[0].rows) addRow(row);
           else addBlock(child);
         }

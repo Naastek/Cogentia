@@ -79,7 +79,7 @@ export class AssessmentSourceMappingError extends Error {
 const ID_PATTERN = /^[A-Za-z0-9_-]{3,128}$/;
 const PERSON_LINK_FIELDS = ['人员', '人员配置', '员工'];
 const DETAIL_FIELDS = [
-  '月份', '评价维度', '考核项目', '目标与评分规则', '满分', '权重',
+  '月份', '评价维度', '考核项目', '目标与评分规则', '权重',
   '数据类计算结果', '主管评分', '总评价分', '加权得分', '评分注释'
 ];
 const PEOPLE_FIELDS = ['姓名', '员工编号', '部门', '岗位'];
@@ -289,7 +289,7 @@ function uniqueByMonth(records: FeishuRecord[], label: string) {
   return result;
 }
 
-function mapItem(record: FeishuRecord, targetField: string, actualField: string): AssessmentItem {
+function mapItem(record: FeishuRecord, targetField: string, actualField: string, maxScoreField: string): AssessmentItem {
   const weight = numberOrNull(record.fields['权重'], `考核项目 ${record.record_id} 的权重`);
   if (weight === null || weight < 0 || weight > 1) mappingError('ASSESSMENT_SOURCE_VALUE_INVALID', `考核项目 ${record.record_id} 的权重无效。`);
   const totalScore = nonNegativeNumberOrNull(record.fields['总评价分'], `考核项目 ${record.record_id} 的总评价分`) ?? 0;
@@ -299,7 +299,7 @@ function mapItem(record: FeishuRecord, targetField: string, actualField: string)
     dimension: dimension(record.fields['评价维度']),
     name: requiredText(record.fields['考核项目'], `考核项目 ${record.record_id} 的名称`),
     rule: requiredText(record.fields['目标与评分规则'], `考核项目 ${record.record_id} 的目标与评分规则`),
-    maxScore: nonNegativeNumberOrNull(record.fields['满分'], `考核项目 ${record.record_id} 的满分`),
+    maxScore: nonNegativeNumberOrNull(record.fields[maxScoreField], `考核项目 ${record.record_id} 的满分`),
     weight,
     target: scalar(record.fields[targetField]),
     actual: scalar(record.fields[actualField]),
@@ -352,6 +352,7 @@ export function normalizeAssessmentDocuments(input: {
   for (const binding of config.bindings) {
     const detailTable = requiredTable(tables, binding.detailTableId, `人员 ${binding.personRecordId} 的明细表`);
     assertFields(detailTable, DETAIL_FIELDS, `人员 ${binding.personRecordId} 的明细表`);
+    assertFields(detailTable, [], '单项满分', ['单项满分', '满分']);
     assertFields(detailTable, [], '数值目标', ['考核目标（数值）', '考核目标']);
     assertFields(detailTable, [], '数值结果', ['考核结果（数值）', '考核结果']);
     const person = peopleTable.records.find((record) => record.record_id === binding.personRecordId);
@@ -404,7 +405,7 @@ export function normalizeAssessmentDocuments(input: {
       const period = periodByMonth.get(month);
       if (!period) mappingError('ASSESSMENT_SOURCE_PERIOD_MISSING', `${employee.name} ${month} 缺少绩效周期记录。`);
       const fieldNames = new Set(detailTable.fields.map(field => field.field_name));
-      const items = detailRecords.map(record => mapItem(record, fieldNames.has('考核目标（数值）') ? '考核目标（数值）' : '考核目标', fieldNames.has('考核结果（数值）') ? '考核结果（数值）' : '考核结果'));
+      const items = detailRecords.map(record => mapItem(record, fieldNames.has('考核目标（数值）') ? '考核目标（数值）' : '考核目标', fieldNames.has('考核结果（数值）') ? '考核结果（数值）' : '考核结果', fieldNames.has('单项满分') ? '单项满分' : '满分'));
       const finalScore = nonNegativeNumberOrNull(summary.fields['最终加权分数'], `${employee.name} ${month} 的最终加权分数`) ?? 0;
       const weightTotal = weightOrNull(summary.fields['权重合计'], `${employee.name} ${month} 的权重合计`)
         ?? weightOrNull(period.fields['权重合计'], `${employee.name} ${month} 的周期权重合计`);

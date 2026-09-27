@@ -256,6 +256,20 @@ describe('Feishu assessment source mapping', () => {
     expect(document!.items.every(item => item.totalScore === 0 && item.weightedScore === 0)).toBe(true);
   });
 
+  it('accepts 单项满分 and preserves missing values when both names exist', () => {
+    const tables = sourceTables();
+    const detail = tables.find(table => table.tableId === 'tblDetail')!;
+    detail.fields.push(...fields(['单项满分']));
+    detail.records[0].fields['单项满分'] = 100;
+    detail.records[1].fields['单项满分'] = null;
+    const [document] = normalizeAssessmentDocuments({ config, tables });
+    expect(document.items.map(item => item.maxScore)).toEqual([100, null]);
+    detail.fields = detail.fields.filter(field => field.field_name !== '满分');
+    expect(normalizeAssessmentDocuments({ config, tables })[0].items[0].maxScore).toBe(100);
+    detail.records[0].fields['单项满分'] = -1;
+    expect(() => normalizeAssessmentDocuments({ config, tables })).toThrow(AssessmentSourceMappingError);
+  });
+
   it('reads renamed numeric fields and employee output without mixing supervisor notes', () => {
     const tables = sourceTables();
     const detail = tables[3]!;

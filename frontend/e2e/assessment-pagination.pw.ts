@@ -27,6 +27,7 @@ test('a summary that cannot share a fresh page does not displace the preceding i
   // This isolates the capacity boundary from platform-specific font metrics.
   const html = renderAssessmentDocument(doc).replace('</style>', `
     .business-page .page-body { flex: none; height: 150px; }
+    .business-table .column-groups { display: none; }
     .business-table th { height: 30px; padding: 0; line-height: 1; }
     .business-table td { padding: 0; line-height: 1; }
     .business-table tr[data-record-id] { height: 50px; }
@@ -41,6 +42,50 @@ test('a summary that cannot share a fresh page does not displace the preceding i
   await expect(tables.last().locator('.business-total')).toHaveCount(1);
   await expect(page.locator('#assessment-pages tr[data-record-id="recItem1"]')).toHaveCount(1);
 });
+test('grouped assessment columns keep project names on one line and numeric columns compact', async ({ page }, testInfo) => {
+  const doc = fixture(9, false);
+  doc.items.forEach((item, index) => { item.weight = index < 9 ? (index === 7 ? 0.4 : index === 8 ? 0.1 : 0) : 0.1; item.weightedScore = item.weight * 100; });
+  doc.items[0].name = '8 月鹰嘴豆奶黑米奶销售目标';
+  doc.items[1].name = '较长项目名称完整显示且不遮挡评分规则';
+  const html = renderAssessmentDocument(doc);
+  await page.route('**/assessment-groups-fixture', route => route.fulfill({ contentType: 'text/html', body: html }));
+  await page.goto('/assessment-groups-fixture');
+  await expect(page.locator('html')).toHaveAttribute('data-pagination', 'ready');
+  const table = page.locator('#assessment-pages .business-table').first();
+  await expect(table.locator('.column-groups')).toHaveText('月初项目月末评价');
+  await expect(table.locator('.column-labels th').first()).toHaveText('');
+  const geometry = await table.evaluate(table => {
+    const row = table.querySelector('tbody tr')!;
+    const cells = row.querySelectorAll('td');
+    const names = Array.from(table.querySelectorAll('.item-name'), cell => {
+      const label = cell.querySelector('span')!;
+      const range = document.createRange(); range.selectNodeContents(label);
+      return { whitespace: getComputedStyle(cell).whiteSpace, right: range.getBoundingClientRect().right, cellRight: cell.getBoundingClientRect().right };
+    });
+    return { ordinal: cells[0].getBoundingClientRect().width, project: cells[1].getBoundingClientRect().width, max: cells[3].getBoundingClientRect().width, total: cells[8].getBoundingClientRect().width, names };
+  });
+  expect(geometry.ordinal).toBeCloseTo(7 * 96 / 25.4, 1);
+  expect(geometry.project).toBeGreaterThan(200);
+  expect(geometry.max).toBeLessThan(48);
+  expect(geometry.total).toBeLessThan(80);
+  for (const name of geometry.names) {
+    expect(name.whitespace).toBe('nowrap');
+    expect(name.right).toBeLessThanOrEqual(name.cellRight);
+  }
+  await page.locator('#assessment-pages > article').first().screenshot({ path: testInfo.outputPath('grouped-assessment.png') });
+});
+
+test('unreadably long project names block printing with an actionable explanation', async ({ page }) => {
+  const doc = fixture(1, false);
+  doc.items[0].name = '非常长的来源项目名称'.repeat(40);
+  await page.route('**/assessment-name-overflow-fixture', route => route.fulfill({ contentType: 'text/html', body: renderAssessmentDocument(doc) }));
+  await page.goto('/assessment-name-overflow-fixture');
+  await expect(page.locator('html')).toHaveAttribute('data-pagination', 'error');
+  await expect(page.locator('#pagination-status')).toContainText('考核项目名称过长');
+  await expect(page.locator('#print-document')).toBeDisabled();
+  await expect(page.locator('#assessment-pages > article')).toHaveCount(0);
+});
+
 for (const scenario of [{ name: 'normal', count: 5, long: false }, { name: 'many', count: 30, long: false }, { name: 'long', count: 1, long: true }]) {
   test(`assessment pagination: ${scenario.name}, production CSP, preview and PDF agree`, async ({ page }, testInfo) => {
     const doc = fixture(scenario.count, scenario.long);
@@ -63,12 +108,21 @@ for (const scenario of [{ name: 'normal', count: 5, long: false }, { name: 'many
       const item = pages.nth(i);
       await expect(item.locator('.metadata')).toContainText('2026年9月');
       await expect(item.locator('.metadata')).toContainText('DEMO-PAGES');
+      await expect(item.locator('h1')).toHaveText('月度绩效考核表');
+      await expect(item.locator('.employee-name')).toHaveText(doc.employee.name);
+      await expect(item.locator('.metadata')).not.toContainText(doc.employee.name);
+      await expect(item.locator('.section-title')).toContainText((await item.getAttribute('data-section'))!);
+      const sizes = await item.evaluate(p => Object.fromEntries(['h1', '.section-title', '.employee-name', '.metadata'].map(selector => [selector, parseFloat(getComputedStyle(p.querySelector(selector)!).fontSize) * 72 / 96])));
+      expect(sizes.h1).toBeCloseTo(18, 2);
+      expect(sizes['.section-title']).toBeCloseTo(12, 2);
+      expect(sizes['.employee-name']).toBeCloseTo(11, 2);
+      expect(sizes['.metadata']).toBeCloseTo(9, 2);
       await expect(item.locator('.signatures')).toContainText('员工确认');
       await expect(item.locator('.signatures')).toContainText('公司签字');
       await expect(item.locator('.folio')).toHaveText(`第 ${i + 1} 页 / 共 ${count} 页`);
       const bounds = await item.evaluate(p => {
         const body = p.querySelector('.page-body')!;
-        const footer = p.querySelector('.signatures')!;
+        const footer = p.querySelector('.page-footer')!;
         const style = getComputedStyle(p);
         return { overflow: body.scrollHeight - body.clientHeight, bottom: footer.getBoundingClientRect().bottom - p.getBoundingClientRect().bottom, horizontal: p.scrollWidth - p.clientWidth, insetX: parseFloat(style.paddingLeft), insetY: parseFloat(style.paddingTop) };
       });
@@ -86,17 +140,41 @@ for (const scenario of [{ name: 'normal', count: 5, long: false }, { name: 'many
     await expect(lastBusinessRow).toHaveClass('total-row business-total');
     if (scenario.name === 'many') {
       const lastTable = frame.locator('#assessment-pages .business-table').last();
-      await expect(lastTable.locator('tbody tr')).toHaveCount(2);
-      await expect(lastTable.locator('tbody tr').first()).toHaveAttribute('data-record-id', 'recItem29');
+      await expect(lastTable.locator('tr[data-record-id="recItem29"]')).toHaveCount(1);
+      await expect(lastTable.locator('.business-total')).toHaveCount(1);
     }
     // Compare real rendered alignment and type capacity, not CSS source strings.
     const typography = await frame.locator('.business-table').first().evaluate(table => {
-      const headings = Array.from(table.querySelectorAll('th'), cell => getComputedStyle(cell).textAlign);
+      const headings = Array.from(table.querySelectorAll('.column-labels th'), cell => getComputedStyle(cell).textAlign);
       const cells = Array.from(table.querySelectorAll('tbody td'), cell => parseFloat(getComputedStyle(cell).fontSize));
       return { headings, minimumCellSize: Math.min(...cells) };
     });
-    expect(typography.headings).toEqual(['right', 'left', 'left', 'right', 'right', 'right', 'right', 'left', 'right', 'right']);
+    expect(typography.headings).toEqual(Array(10).fill('center'));
     expect(typography.minimumCellSize).toBeGreaterThanOrEqual(9 * 96 / 72);
+    const alignments = await frame.locator('#assessment-pages').evaluate(root => ({
+      groups: Array.from(root.querySelectorAll('.column-groups th'), cell => getComputedStyle(cell).textAlign),
+      values: Array.from(root.querySelectorAll('th, td, .score-summary > *, .result-overview > div'), cell => getComputedStyle(cell).textAlign)
+    }));
+    expect(alignments.groups.length).toBeGreaterThan(0);
+    expect(alignments.values.length).toBeGreaterThan(0);
+    expect(alignments.groups.every(value => value === 'center')).toBe(true);
+    expect(alignments.values.every(value => value === 'center')).toBe(true);
+    const tones = await frame.locator('#assessment-pages').evaluate(root => {
+      const rows = Array.from(root.querySelectorAll('.assessment-table tr[data-record-id]'));
+      return {
+        rows: rows.map(row => ({ id: row.getAttribute('data-record-id'), tone: row.getAttribute('data-row-tone'), color: getComputedStyle(row).backgroundColor })),
+        group: getComputedStyle(root.querySelector('.column-groups th')!).backgroundColor,
+        heading: getComputedStyle(root.querySelector('.column-labels th')!).backgroundColor
+      };
+    });
+    expect(tones.group).not.toBe(tones.heading);
+    expect(new Set(tones.rows.map(row => row.color)).size).toBe(2);
+    for (const row of tones.rows) {
+      expect(row.color).not.toBe(tones.heading);
+      expect(row.color).not.toBe(tones.group);
+      expect(row.color).toBe(row.tone === 'alternate' ? 'rgb(243, 246, 248)' : 'rgb(255, 255, 255)');
+      expect(tones.rows.filter(other => other.id === row.id).every(other => other.tone === row.tone)).toBe(true);
+    }
     await expect(frame.locator('#assessment-pages .result-table')).toContainText('业务考核总得分');
     await expect(frame.locator('#assessment-pages .result-table')).toContainText('能力与态度评估得分');
     for (const source of doc.items) {

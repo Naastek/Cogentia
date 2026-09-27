@@ -66,6 +66,15 @@ describe('renderAssessmentDocument', () => {
     expect(business.match(/被考核人交付/g)).toHaveLength(1);
   });
 
+  it('groups columns for monthly planning and evaluation without a visible ordinal label', () => {
+    const html = renderAssessmentDocument(document);
+    expect(html).toContain('colspan="5" scope="colgroup">月初项目');
+    expect(html).toContain('colspan="4" scope="colgroup">月末评价');
+    expect(html).toContain('<th aria-label="计数"></th>');
+    expect(html).not.toContain('<th>序号</th>');
+    expect(html).toContain('<td class="item-name"><span>短视频发布</span></td>');
+  });
+
   it('escapes all supplied strings and displays an empty total as an earned zero', () => {
     const html = renderAssessmentDocument({ ...document, finalScore: null, readyToArchive: false });
     expect(html).toContain('示例员工 &lt;img&gt;');
