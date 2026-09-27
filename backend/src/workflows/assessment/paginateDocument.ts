@@ -126,7 +126,24 @@ export const assessmentPaginationScript = String.raw`(() => {
           body.append(block);
           if (fits()) return;
           block.remove();
-          if (hasContent()) newPage();
+          // Keep the final item, Total and its explanation together when the
+          // explanation alone would otherwise create an almost empty page.
+          if (original.classList.contains('rule-note') && body.lastElementChild === currentTable && currentTable?.tBodies[0].rows.length > 1) {
+            const rows = Array.from(currentTable.tBodies[0].rows);
+            const tail = rows.slice(rows.at(-1).classList.contains('business-total') ? -2 : -1);
+            const previousPage = page, previousBody = body, previousTable = currentTable;
+            tail.forEach(row => row.remove());
+            newPage();
+            currentTable.tBodies[0].append(...tail);
+            body.append(block);
+            if (fits()) return;
+            // A tall final item may prevent the group from fitting. Preserve
+            // its original placement and let the explanation flow normally.
+            block.remove(); page.remove(); sectionPage--;
+            page = previousPage; body = previousBody; currentTable = previousTable;
+            currentTable.tBodies[0].append(...tail);
+          }
+          if (hasContent()) { newPage(); removeEmptyTable(); }
           body.append(block);
           if (fits()) return;
           block.remove();
@@ -156,12 +173,12 @@ export const assessmentPaginationScript = String.raw`(() => {
             body.append(block);
             if (fits()) return;
             block.remove();
-            if (hasContent()) newPage();
+            if (hasContent()) { newPage(); removeEmptyTable(); }
             body.append(block);
             const count = fittingPrefix(remaining, text => { fragment.textContent = text; });
             if (!count) throw new Error('注释内容无法在当前版式中分页。');
             remaining.splice(0, count);
-            if (remaining.length) { newPage(); continuation = true; }
+            if (remaining.length) { newPage(); removeEmptyTable(); continuation = true; }
           }
         }
         newPage();

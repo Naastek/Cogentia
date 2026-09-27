@@ -42,6 +42,29 @@ test('a summary that cannot share a fresh page does not displace the preceding i
   await expect(tables.last().locator('.business-total')).toHaveCount(1);
   await expect(page.locator('#assessment-pages tr[data-record-id="recItem1"]')).toHaveCount(1);
 });
+test('a trailing explanation stays with the final item and Total instead of a header-only page', async ({ page }) => {
+  const html = renderAssessmentDocument(fixture(2, false)).replace('</style>', `
+    .business-page .page-body { flex: none; height: 175px; }
+    .business-table th { height: 20px; padding: 0; line-height: 1; }
+    .business-table td { height: 40px; padding: 0; line-height: 1; }
+    .business-page .rule-note { height: 40px; margin: 0; }
+  </style>`);
+  await page.route('**/assessment-tail-fixture', route => route.fulfill({ contentType: 'text/html', body: html }));
+  await page.goto('/assessment-tail-fixture');
+  await expect(page.locator('html')).toHaveAttribute('data-pagination', 'ready');
+  const pages = page.locator('#assessment-pages > .business-page');
+  await expect(pages).toHaveCount(2);
+  await expect(pages.first().locator('.business-table tbody tr')).toHaveCount(1);
+  await expect(pages.last().locator('tr[data-record-id="recItem1"]')).toHaveCount(1);
+  await expect(pages.last().locator('.business-total')).toHaveCount(1);
+  await expect(pages.last().locator('.rule-note')).toHaveCount(1);
+  for (const item of await pages.all()) {
+    expect(await item.locator('.page-body').evaluate(body => body.scrollHeight - body.clientHeight)).toBeLessThanOrEqual(0);
+  }
+  await expect(page.locator('#assessment-pages tr[data-record-id="recItem0"]')).toHaveCount(1);
+  await expect(page.locator('#assessment-pages .business-total')).toHaveCount(1);
+});
+
 test('grouped assessment columns keep project names on one line and numeric columns compact', async ({ page }, testInfo) => {
   const doc = fixture(9, false);
   doc.items.forEach((item, index) => { item.weight = index < 9 ? (index === 7 ? 0.4 : index === 8 ? 0.1 : 0) : 0.1; item.weightedScore = item.weight * 100; });
@@ -132,7 +155,8 @@ for (const scenario of [{ name: 'normal', count: 5, long: false }, { name: 'many
       expect(bounds.overflow).toBeLessThanOrEqual(0);
       expect(bounds.bottom).toBeLessThanOrEqual(1);
       expect(bounds.horizontal).toBeLessThanOrEqual(1);
-      if (await item.getAttribute('data-section') !== '考核结果') await expect(item.locator('thead')).toHaveCount(1);
+      if (await item.locator('.assessment-table tbody tr').count()) await expect(item.locator('.assessment-table thead')).toHaveCount(1);
+      else await expect(item.locator('.assessment-table')).toHaveCount(0);
     }
     await expect(frame.locator('#assessment-pages .business-total')).toHaveCount(1);
     await expect(frame.locator('#assessment-pages .business-total .weighted')).toHaveText('50');
