@@ -95,7 +95,11 @@ describe('renderAssessmentDocument', () => {
     expect(pageRule).toContain('padding: 10mm 12mm');
     expect(html).toContain('.print-page { width: 273mm; height: 190mm; padding: 0;');
     expect(html).toContain('<template id="assessment-source">');
-    expect(html).toContain('document.fonts.ready.then(paginate)');
+    expect(html).toContain("document.fonts.load('600 18pt \"Assessment Display\"'");
+    expect(html).toContain('.then(() => document.fonts.ready).then(paginate)');
+    expect(html).toContain('font-src data:');
+    expect(html).toContain('data:font/woff2;base64,');
+    expect(Buffer.byteLength(html)).toBeLessThan(1_500_000);
     expect(html).not.toMatch(/overflow:\s*hidden/);
   });
 });

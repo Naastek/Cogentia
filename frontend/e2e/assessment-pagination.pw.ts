@@ -98,6 +98,16 @@ test('grouped assessment columns keep project names on one line and numeric colu
   await page.locator('#assessment-pages > article').first().screenshot({ path: testInfo.outputPath('grouped-assessment.png') });
 });
 
+test('a failed embedded font blocks printing instead of paginating with fallback metrics', async ({ page }) => {
+  const html = renderAssessmentDocument(fixture(1, false)).replace(/data:font\/woff2;base64,[A-Za-z0-9+/=]+/g, 'data:font/woff2;base64,AAAA');
+  await page.route('**/assessment-font-failure', route => route.fulfill({ contentType: 'text/html', body: html }));
+  await page.goto('/assessment-font-failure');
+  await expect(page.locator('html')).toHaveAttribute('data-pagination', 'error');
+  await expect(page.locator('#pagination-status')).toHaveText('文档字体加载失败，请刷新后重试。');
+  await expect(page.locator('#print-document')).toBeDisabled();
+  await expect(page.locator('#assessment-pages > article')).toHaveCount(0);
+});
+
 test('unreadably long project names block printing with an actionable explanation', async ({ page }) => {
   const doc = fixture(1, false);
   doc.items[0].name = '非常长的来源项目名称'.repeat(40);
@@ -123,6 +133,17 @@ for (const scenario of [{ name: 'normal', count: 5, long: false }, { name: 'many
     const expectedScript = html.match(/<script>([\s\S]*?)<\/script>/)![1];
     expect(actualScript).toBe(expectedScript);
     await expect(frame.locator('html')).toHaveAttribute('data-pagination', 'ready');
+    const fontState = await frame.evaluate(() => ({
+      loaded: document.fonts.check('600 18pt "Assessment Display"', '月度绩效考核表示例员工'),
+      faces: Array.from(document.fonts).filter(font => font.family === 'Assessment Display').map(font => font.status),
+      titleFamily: getComputedStyle(document.querySelector('#assessment-pages h1')!).fontFamily,
+      titleWeight: getComputedStyle(document.querySelector('#assessment-pages h1')!).fontWeight
+    }));
+    expect(fontState.loaded).toBe(true);
+    expect(fontState.faces.length).toBeGreaterThan(1);
+    expect(fontState.faces.every(status => status === 'loaded')).toBe(true);
+    expect(fontState.titleFamily).toContain('Assessment Display');
+    expect(fontState.titleWeight).toBe('600');
     const pages = frame.locator('#assessment-pages > article');
     const count = await pages.count();
     if (scenario.name === 'normal') expect(count).toBe(3);
@@ -192,11 +213,13 @@ for (const scenario of [{ name: 'normal', count: 5, long: false }, { name: 'many
       };
     });
     expect(tones.group).not.toBe(tones.heading);
+    expect(tones.group).toBe('rgb(229, 214, 199)');
+    expect(tones.heading).toBe('rgb(242, 234, 225)');
     expect(new Set(tones.rows.map(row => row.color)).size).toBe(2);
     for (const row of tones.rows) {
       expect(row.color).not.toBe(tones.heading);
       expect(row.color).not.toBe(tones.group);
-      expect(row.color).toBe(row.tone === 'alternate' ? 'rgb(243, 246, 248)' : 'rgb(255, 255, 255)');
+      expect(row.color).toBe(row.tone === 'alternate' ? 'rgb(250, 246, 240)' : 'rgb(255, 255, 255)');
       expect(tones.rows.filter(other => other.id === row.id).every(other => other.tone === row.tone)).toBe(true);
     }
     await expect(frame.locator('#assessment-pages .result-table')).toContainText('业务考核总得分');

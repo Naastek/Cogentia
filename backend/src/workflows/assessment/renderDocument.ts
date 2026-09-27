@@ -1,5 +1,6 @@
 import { withAssessmentZeroScores } from './scoreCompatibility.js';
 import { createHash } from 'node:crypto';
+import { assessmentDisplayFontStyles } from './displayFonts.js';
 import { assessmentPaginationScript } from './paginateDocument.js';
 import type { AssessmentDocument } from './sourceMapping.js';
 
@@ -129,12 +130,13 @@ function resultSection(document: AssessmentDocument): string {
 export function renderAssessmentDocument(input: AssessmentDocument): string {
   const document = withAssessmentZeroScores(input);
   const scriptHash = createHash('sha256').update(assessmentPaginationScript).digest('base64');
-  const policy = `default-src 'none'; script-src 'sha256-${scriptHash}'; style-src 'unsafe-inline'; connect-src 'none'; img-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'`;
+  const policy = `default-src 'none'; script-src 'sha256-${scriptHash}'; style-src 'unsafe-inline'; font-src data:; connect-src 'none'; img-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'`;
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${escapeHtml(policy)}"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(document.employee.name)}${escapeHtml(monthLabel(document.month))}绩效考核表</title><style>
+${assessmentDisplayFontStyles(document.employee.name)}
 @page { size: A4 landscape; margin: 10mm 12mm; }
 * { box-sizing: border-box; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
-html, body { margin: 0; padding: 0; background: #f4f7f9; color: #27343c; font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", Arial, sans-serif; font-size: 10pt; line-height: 1.5; }
-.print-page { width: 297mm; height: 210mm; margin: 0 auto 24px; padding: 10mm 12mm; background: #fff; outline: 1px solid #c8d2da; display: flex; flex-direction: column; break-before: page; page-break-before: always; }
+html, body { margin: 0; padding: 0; background: #f5f0e9; color: #342d29; font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", Arial, sans-serif; font-size: 10pt; line-height: 1.5; }
+.print-page { width: 297mm; height: 210mm; margin: 0 auto 24px; padding: 10mm 12mm; background: #fff; outline: 1px solid #d9cfc4; display: flex; flex-direction: column; break-before: page; page-break-before: always; }
 .page-body { flex: 1; min-height: 0; }
 .print-page > .page-header, .print-page > .metadata, .print-page > .section-title, .print-page > .page-footer { flex-shrink: 0; }
 #print-document { font: inherit; padding: 8px 16px; cursor: pointer; }
@@ -142,46 +144,47 @@ html, body { margin: 0; padding: 0; background: #f4f7f9; color: #27343c; font-fa
 #pagination-status { padding: 16px; }
 #assessment-pages { padding: 16px; width: max-content; min-width: 100%; }
 .notes[data-continuation] b::after { content: "（续）"; }
-tr[data-continuation] .ordinal::after { content: attr(data-item-number) "续"; font-size: 8pt; color: #4b6478; }
+tr[data-continuation] .ordinal::after { content: attr(data-item-number) "续"; font-size: 8pt; color: #776b61; }
 .print-page:first-of-type { break-before: auto; page-break-before: auto; }
-.page-header { display: flex; justify-content: space-between; gap: 12mm; align-items: baseline; border-bottom: .6pt solid #c5cfd5; padding-bottom: 4mm; margin-bottom: 3mm; }
-h1 { overflow-wrap: anywhere; margin: 0; font-size: 18pt; line-height: 1.3; font-weight: 500; }
-.employee-name { margin: 0; min-width: 0; max-width: 45%; overflow-wrap: anywhere; text-align: right; font-size: 11pt; line-height: 1.4; font-weight: 500; }
-.section-title { margin: 0 0 3mm; font-size: 12pt; line-height: 1.4; font-weight: 500; }
-.folio { min-height: 9.6pt; margin: 3mm 0 0; text-align: right; color: #63727c; font-size: 8pt; line-height: 1.2; }
+.page-header { display: flex; justify-content: space-between; gap: 12mm; align-items: baseline; border-bottom: .6pt solid #d9cfc4; padding-bottom: 4mm; margin-bottom: 3mm; }
+h1, .section-title, .employee-name, .distribution h2 { font-family: "Assessment Display", "Noto Serif SC", "Songti SC", serif; }
+h1 { overflow-wrap: anywhere; margin: 0; font-size: 18pt; line-height: 1.3; font-weight: 600; }
+.employee-name { margin: 0; min-width: 0; max-width: 45%; overflow-wrap: anywhere; text-align: right; font-size: 11pt; line-height: 1.4; font-weight: 600; }
+.section-title { color: #8c4f38; margin: 0 0 3mm; font-size: 12pt; line-height: 1.4; font-weight: 600; }
+.folio { min-height: 9.6pt; margin: 3mm 0 0; text-align: right; color: #776b61; font-size: 8pt; line-height: 1.2; }
 table { width: 100%; border-collapse: collapse; }
 .metadata { table-layout: fixed; margin-bottom: 5mm; font-size: 9pt; }
 .metadata th, .metadata td { padding: 2pt; text-align: center; vertical-align: middle; overflow-wrap: anywhere; }
-.metadata th { width: 7%; color: #63727c; font-weight: 400; }
+.metadata th { width: 7%; color: #776b61; font-weight: 400; }
 .metadata td { width: 13%; }
-.assessment-table { table-layout: fixed; border-top: .6pt solid #173a56; border-bottom: .6pt solid #173a56; font-size: 9.5pt; line-height: 1.5; }
-.assessment-table thead { display: table-header-group; background: #edf1f4; color: #172b3a; }
-.assessment-table th { padding: 6pt 3pt; font-size: 9pt; line-height: 1.4; font-weight: 700; text-align: center; border-bottom: .6pt solid #aebec8; }
-.assessment-table td { padding: 6pt 3pt; text-align: center; vertical-align: middle; border-top: .4pt solid #d7e0e6; overflow-wrap: anywhere; }
+.assessment-table { table-layout: fixed; border-top: .6pt solid #8c4f38; border-bottom: .6pt solid #8c4f38; font-size: 9.5pt; line-height: 1.5; }
+.assessment-table thead { display: table-header-group; background: #f2eae1; color: #342d29; }
+.assessment-table th { padding: 6pt 3pt; font-size: 9pt; line-height: 1.4; font-weight: 700; text-align: center; border-bottom: .6pt solid #c4ad99; }
+.assessment-table td { padding: 6pt 3pt; text-align: center; vertical-align: middle; border-top: .4pt solid #e3d9ce; overflow-wrap: anywhere; }
 .assessment-table tr { break-inside: avoid; page-break-inside: avoid; }
 .assessment-table .ordinal, .assessment-table .number { text-align: center; white-space: normal; padding-left: 3px; padding-right: 3px; }
 .assessment-table .item-name { font-weight: 400; white-space: nowrap; }
 .assessment-table .item-name span { display: inline-block; white-space: nowrap; text-align: left; }
-.assessment-table .column-groups th { text-align: center; padding: 4pt 3pt; font-size: 9.5pt; font-weight: 500; background: #dce6ec; color: #27343c; border-bottom: .4pt solid #c5cfd5; }
-.assessment-table .column-labels th { white-space: nowrap; padding: 6pt 2pt; font-weight: 500; background: #eef2f5; border-bottom: .6pt solid #aebec8; }
+.assessment-table .column-groups th { text-align: center; padding: 4pt 3pt; font-size: 9.5pt; font-weight: 500; background: #e5d6c7; color: #342d29; border-bottom: .4pt solid #d9cfc4; }
+.assessment-table .column-labels th { white-space: nowrap; padding: 6pt 2pt; font-weight: 500; background: #f2eae1; border-bottom: .6pt solid #c4ad99; }
 .assessment-table tr[data-row-tone="base"] { background: #fff; }
-.assessment-table tr[data-row-tone="alternate"] { background: #f3f6f8; }
-.business-table .column-groups th:last-child, .business-table .column-labels th:nth-child(7), .business-table td:nth-child(7), .ability-table .column-groups th:last-child, .ability-table .column-labels th:nth-child(6), .ability-table td:nth-child(6) { border-left: .6pt solid #aebec8; }
-.assessment-table .rule { color: #324c5e; }
+.assessment-table tr[data-row-tone="alternate"] { background: #faf6f0; }
+.business-table .column-groups th:last-child, .business-table .column-labels th:nth-child(7), .business-table td:nth-child(7), .ability-table .column-groups th:last-child, .ability-table .column-labels th:nth-child(6), .ability-table td:nth-child(6) { border-left: .6pt solid #c4ad99; }
+.assessment-table .rule { color: #4b4038; }
 .assessment-table .column-labels th:nth-child(n+4), .result-table th:nth-child(n+2) { text-align: center; }
 .assessment-table .column-labels th:first-child { text-align: center; }
 .assessment-table td.weighted { font-weight: 700; }
 .number, .result-table td:nth-child(n+2), .score-summary strong, .result-overview strong { font-variant-numeric: tabular-nums; }
 .assessment-table .output { white-space: pre-wrap; }
-.score-summary { display: grid; grid-template-columns: 1.7fr .8fr .55fr .9fr .75fr; align-items: center; min-height: 35px; border-bottom: .6pt solid #aebec8; background: #edf1f4; font-size: 9.5pt; }
-.score-summary > * { padding: 7px 9px; text-align: center; }.score-summary span { font-weight: 700; }.score-summary b { text-align: center; color: #456072; font-size: 9pt; }.score-summary strong { text-align: center; font-size: 11pt; }
+.score-summary { display: grid; grid-template-columns: 1.7fr .8fr .55fr .9fr .75fr; align-items: center; min-height: 35px; border-bottom: .6pt solid #c4ad99; background: #f2eae1; font-size: 9.5pt; }
+.score-summary > * { padding: 7px 9px; text-align: center; }.score-summary span { font-weight: 700; }.score-summary b { text-align: center; color: #776b61; font-size: 9pt; }.score-summary strong { text-align: center; font-size: 11pt; }
 .notes { margin-top: 16px; font-size: 9.5pt; }.notes h2, .distribution h2 { margin: 0 0 5px; font-size: 10pt; }.notes ol { margin: 0; padding-left: 0; list-style: none; }.notes li { margin: 6px 0; }.notes b { margin-right: 6px; }
-.rule-note, .archive-note { margin: 10px 0 0; color: #4b6478; font-size: 8.5pt; }
+.rule-note, .archive-note { margin: 10px 0 0; color: #776b61; font-size: 8.5pt; }
 .page-footer { margin-top: 4mm; }
-.signatures { display: grid; grid-template-columns: 1fr 1fr; gap: 18mm; margin-top: 0; font-size: 9pt; break-inside: avoid; page-break-inside: avoid; }.signature { display: grid; grid-template-columns: 28mm 1fr; align-items: end; border-bottom: .6pt solid #708896; min-height: 34px; }.signature span { color: #456072; font-weight: 400; }.signature i { display: block; height: 30px; }
-.result-overview { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin: 4px 0 20px; }.result-overview > div { text-align: center; padding: 8px 0 12px; border-bottom: .6pt solid #aebec8; }.result-overview span { display: block; color: #456072; font-size: 10pt; font-weight: 700; }.result-overview strong { display: block; margin-top: 4px; font-size: 18pt; line-height: 1.3; font-weight: 500; }
-.result-table, .distribution table { border-top: .6pt solid #173a56; border-bottom: .6pt solid #173a56; }.result-table th, .distribution th { padding: 8px; background: #eef2f5; color: #172b3a; text-align: center; font-size: 9pt; }.result-table td, .distribution td { text-align: center; vertical-align: middle; padding: 9px; border-top: .4pt solid #d7e0e6; }.result-table td:nth-child(n+2) { text-align: center; }.total-row { background: #e3ebf0; font-weight: 700; }.total-row td { border-top: .6pt solid #aebec8; }.distribution { margin-top: 22px; }.distribution h2 { font-size: 12pt; }.distribution th, .distribution td { text-align: center; }
-.result-table tbody tr:nth-child(even):not(.total-row), .distribution tbody tr:nth-child(even) { background: #f3f6f8; }
+.signatures { display: grid; grid-template-columns: 1fr 1fr; gap: 18mm; margin-top: 0; font-size: 9pt; break-inside: avoid; page-break-inside: avoid; }.signature { display: grid; grid-template-columns: 28mm 1fr; align-items: end; border-bottom: .6pt solid #b49d89; min-height: 34px; }.signature span { color: #776b61; font-weight: 400; }.signature i { display: block; height: 30px; }
+.result-overview { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin: 4px 0 20px; }.result-overview > div { text-align: center; padding: 8px 0 12px; border-bottom: .6pt solid #c4ad99; }.result-overview span { display: block; color: #776b61; font-size: 10pt; font-weight: 700; }.result-overview strong { display: block; margin-top: 4px; font-size: 18pt; line-height: 1.3; font-weight: 500; }
+.result-table, .distribution table { border-top: .6pt solid #8c4f38; border-bottom: .6pt solid #8c4f38; }.result-table th, .distribution th { padding: 8px; background: #f2eae1; color: #342d29; text-align: center; font-size: 9pt; }.result-table td, .distribution td { text-align: center; vertical-align: middle; padding: 9px; border-top: .4pt solid #e3d9ce; }.result-table td:nth-child(n+2) { text-align: center; }.total-row { background: #ecdfd0; font-weight: 700; }.total-row td { border-top: .6pt solid #c4ad99; }.distribution { margin-top: 22px; }.distribution h2 { font-size: 12pt; font-weight: 600; color: #8c4f38; }.distribution th, .distribution td { text-align: center; }
+.result-table tbody tr:nth-child(even):not(.total-row), .distribution tbody tr:nth-child(even) { background: #faf6f0; }
 .distribution th:first-child, .distribution td:first-child, .distribution th:last-child, .distribution td:last-child { text-align: center; }
 @media print { html, body { background: #fff; } #assessment-pages { padding: 0; min-width: 0; width: auto; } .print-page { width: 273mm; height: 190mm; padding: 0; margin: 0; outline: none; box-shadow: none; } .print-toolbar { display: none; } }
 </style></head><body><div class="print-toolbar" hidden><button id="print-document" disabled>打印 / 另存为 PDF</button></div><p id="pagination-status" role="status">正在排版，请稍候。</p><noscript>需要启用 JavaScript 才能完成分页并打印文档。</noscript><main id="assessment-pages"></main><template id="assessment-source">${businessSection(document)}${abilitySection(document)}${resultSection(document)}</template><script>${assessmentPaginationScript}</script></body></html>`;

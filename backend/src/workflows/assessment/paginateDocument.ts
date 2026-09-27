@@ -210,5 +210,14 @@ export const assessmentPaginationScript = String.raw`(() => {
     if (document.documentElement.dataset.pagination === 'ready') window.print();
   });
   window.addEventListener('beforeprint', paginate);
-  document.fonts.ready.then(paginate);
+  // Headings are initially inside an inert template: fonts.ready alone would
+  // resolve before their fonts start loading, yielding fallback-font geometry.
+  const displayText = Array.from(source.content.querySelectorAll('.page-header, .section-title, .distribution h2'), node => node.textContent).join('');
+  document.fonts.load('600 18pt "Assessment Display"', displayText)
+    .then(() => document.fonts.ready).then(paginate).catch(() => {
+      document.documentElement.dataset.pagination = 'error';
+      status.hidden = false;
+      status.textContent = '文档字体加载失败，请刷新后重试。';
+      printButton.disabled = true;
+    });
 })();`;

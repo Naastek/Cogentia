@@ -1,0 +1,8 @@
+{
+  "generator": "fonttools 4.64.0; WOFF2 Unicode subsets; original glyph outlines retained",
+  "sources": {
+    "PDD-Serif-CJK-Bold.ttf": "7d6c0ddcf526184cf6fd9a2943f3da1ea8fee01d330cebe7aa3b2d5c86a753a0",
+    "PDD-Serif-Latin-Bold.ttf": "90f680aa9ba6ef9eeb8c569e4dc5d2b3b1040c15c18be69c90d0c507b6837a27"
+  },
+  "upstream": "5e35378e6bda803962ee6fd257e444a7d459660d"
+}
