@@ -75,6 +75,13 @@ export const defaultRoleTemplates: DefaultRoleTemplate[] = [
     permissions: ['dashboard.view', 'sales.view', 'sales.attribution.view', 'salesData.view', 'inventory.view', 'profit.view', 'profit.field.view', 'performance.view', 'monthClose.view', 'monthClose.lock', 'profit.expense.edit', 'commission.preview', 'export.excel', 'salesMonthlyStats.view', 'salesMonthlyStats.manage', 'reconciliation.view', 'reconciliation.amount.field.view', 'reconciliation.edit', 'reconciliation.export', 'salesRefund.manage', 'salesRefund.approve', ownAssessmentPermission]
   },
   {
+    id: 'human_resources',
+    label: '人事',
+    code: 'HR',
+    description: '仅查看全员考核文档并打印归档，不开放其他业务中心或考核维护、同步权限。',
+    permissions: ['assessment.view', 'assessment.viewAll', 'assessment.export']
+  },
+  {
     id: 'system_admin',
     label: '系统管理员',
     code: 'ADMIN',

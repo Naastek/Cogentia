@@ -24,6 +24,34 @@ describe('assessment center and Feishu integration', () => {
     const login = await request(app).post('/api/auth/login').send({loginAccount:'junyu',password:'Admin123321'}).expect(200);
     return {app, db:app.locals.stagingDatabase, auth:`Bearer ${login.body.data.token}`};
   }
+  it('lets the seeded HR role read and print all employees without access to other centers or maintenance', async () => {
+    const { app, db, auth } = await setup();
+    await request(app).put('/api/integration/feishu').set('Authorization', auth).send(source).expect(200);
+    await syncAssessments(db, key, 'test', async () => ({ baseToken: 'BaseToken123', documents: [
+      document, { ...document, personRecordId: 'recBob', employee: { ...document.employee, name: '本地验收乙', employeeNo: 'DEMO002' } }
+    ] }));
+    await request(app).post('/api/users').set('Authorization', auth).send({
+      loginAccount: 'local-hr', name: '本地验收·人事', roleId: 'human_resources', initialPassword: 'LocalHrPassword123!'
+    }).expect(201);
+    const login = await request(app).post('/api/auth/login').send({ loginAccount: 'local-hr', password: 'LocalHrPassword123!' }).expect(200);
+    const changed = await request(app).post('/api/auth/password').set('Authorization', `Bearer ${login.body.data.token}`)
+      .send({ currentPassword: 'LocalHrPassword123!', newPassword: 'LocalHrChangedPassword123!' }).expect(200);
+    const hrAuth = `Bearer ${changed.body.data.token}`;
+    const me = await request(app).get('/api/auth/me').set('Authorization', hrAuth).expect(200);
+    expect(me.body.data.permissions).toEqual(['assessment.view', 'assessment.viewAll', 'assessment.export']);
+    const list = await request(app).get('/api/assessment/documents').set('Authorization', hrAuth).expect(200);
+    expect(list.body.data).toHaveLength(2);
+    for (const row of list.body.data) {
+      await request(app).get(`/api/assessment/documents/${row.id}`).set('Authorization', hrAuth).expect(200);
+      const printed = await request(app).post(`/api/assessment/documents/${row.id}/export`).set('Authorization', hrAuth).expect(200);
+      expect(printed.body.data.html).toContain(row.employeeName);
+    }
+    for (const path of ['/api/products', '/api/sales-units', '/api/users', '/api/roles', '/api/integration/feishu', '/api/assessment/bindings']) {
+      await request(app).get(path).set('Authorization', hrAuth).expect(403);
+    }
+    await request(app).put('/api/assessment/bindings').set('Authorization', hrAuth).send({}).expect(403);
+    await request(app).post('/api/integration/feishu/sync').set('Authorization', hrAuth).expect(403);
+  });
   it('requires authorization, encrypts secrets, rejects stale configuration and unsafe source addresses', async () => {
     const {app,db,auth}=await setup();
     await request(app).get('/api/integration/feishu').expect(401);

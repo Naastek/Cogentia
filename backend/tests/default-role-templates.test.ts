@@ -15,6 +15,7 @@ describe('default role templates', () => {
       'supply_chain',
       'supervisor',
       'finance',
+      'human_resources',
       'system_admin'
     ]);
     expect(new Set(defaultRoleTemplates.map((template) => template.label)).size).toBe(defaultRoleTemplates.length);
@@ -59,5 +60,12 @@ describe('default role templates', () => {
       permissions
     })));
     expect(roles.find((role) => role.id === 'system_admin')?.permissions).toEqual([...canonicalPermissions]);
+  });
+
+  it('limits human resources to all-employee assessment viewing and printing', () => {
+    expect(roles.find((role) => role.id === 'human_resources')).toMatchObject({
+      label: '人事', code: 'HR',
+      permissions: ['assessment.view', 'assessment.viewAll', 'assessment.export']
+    });
   });
 });

@@ -18,11 +18,23 @@
 | 供应链经理 | 产品测算成本查看、货品、库存、仓库和出库查看 | 产品价格、销售金额、系统管理 |
 | 主管 | 业务总览、销售、出库、货品、报价、库存、业绩、内容、归属和月度统计只读 | 所有 `*.field.view`、导出、业务写入 |
 | 财务 | 利润费用、对账金额和导出、退款审批、月结与月度统计 | 平台订单入账接口、系统管理 |
+| 人事 | 仅考核中心：查看全员考核文档、打印归档或另存 PDF | 其他业务中心、系统管理、考核绑定维护、飞书配置与同步 |
 | 系统管理员 | 系统、用户、角色、审计和全部已发布权限 | 无；应仅限受信任的少数账号 |
 
 `sales.view` 可能呈现销售金额，不能把它当作“无金额”的权限。成本、价格、报价、利润、对账金额、原表字段、内容投流与支付指标以及外部 API 金额/货值，均由各自的 `*.field.view` 或专项权限独立控制。对这些字段有额外保密要求时，应在岗位模板之外按角色单独增减权限。
 
 历史 `apply-mvp-role-profiles` 维护脚本不应作为本次角色梳理的发布路径。请在角色页面对单个岗位显式选择模板、预览并保存；该操作不会自动隐藏或移除任何其他既有角色的权限。
+
+新增缺失的人事角色使用 `human_resources`，默认仅授予 `assessment.view`、`assessment.viewAll` 和 `assessment.export`。已有同 ID 角色仍保留原配置；如需收敛旧人事角色，先核对准确角色 ID 和所有绑定账号，再完成 `pg_dump -Fc` 备份及 `pg_restore --list` 校验。在目标后端环境运行以下定向工具（默认只预演，不按名称猜测角色）：
+
+```bash
+HR_ASSESSMENT_ROLE_ID=human_resources node scripts/apply-hr-assessment-role.mjs
+CONFIRM_HR_ASSESSMENT_ROLE_UPDATE=YES \
+VERIFIED_POSTGRES_BACKUP=/absolute/path/to/verified.dump \
+HR_ASSESSMENT_ROLE_ID=human_resources node scripts/apply-hr-assessment-role.mjs --apply
+```
+
+执行目录为 `backend`，需提供明确的数据库连接。应用会将指定角色的权限精确设为上述三项、页面范围设为 `assessment.documents`，影响该角色所有绑定账号；其他角色、用户绑定、启停状态和考核数据保持不变。修改与前后权限审计在同一事务中提交，重复应用不产生额外改写。正式环境执行仍需获得相应授权。
 
 ## 编辑与生效
 
