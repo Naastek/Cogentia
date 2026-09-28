@@ -39,6 +39,8 @@ try {
   }
   const paginationFixture = process.env.LOCAL_ASSESSMENT_PAGINATION_FIXTURE === 'YES';
   const peopleLinkFixture = process.env.LOCAL_ASSESSMENT_PEOPLE_LINK_FIXTURE === 'YES';
+  const recordDiagnosticFixture = process.env.LOCAL_ASSESSMENT_RECORD_DIAGNOSTIC_FIXTURE === 'YES';
+  if (recordDiagnosticFixture && !peopleLinkFixture) throw new Error('Record diagnostics require the people-link fixture.');
   const fixtureMonths = paginationFixture ? ['09','10','11'] : ['09','10'];
   const config: FeishuAssessmentSourceConfig = {sourceUrl:'https://example.feishu.cn/wiki/LocalFixtureWiki',peopleTableId:'tblPeople',summaryTableId:'tblSummary',periodTableId:'tblPeriod',bindings:['A','B'].map((letter) => ({
     personRecordId:`recDemo${letter}`,detailTableId:`tblDetail${letter}`,
@@ -153,6 +155,11 @@ try {
       总评价分: 100, 加权得分: 100, 姓名: '本地验收·员工B',
       人员: [{ record_id: 'recDemoC' }]
     } }]));
+    if (recordDiagnosticFixture) {
+      const detail = tables.find(source => source.tableId === 'tblDetailC')!;
+      Object.assign(detail.records[0]!.fields, { 姓名: '本地验收·员工C', 记录: '本地验收-202609-001', 考核项目: null, 权重: null });
+      detail.fields = table(detail.tableId, detail.records).fields;
+    }
   }
   const syntheticClient: FeishuClient = {
     resolveWikiToken: async () => ({ objToken: 'LocalFixtureBase', objType: 'bitable', nodeToken: 'LocalFixtureWiki' }),
@@ -178,5 +185,5 @@ try {
     mappingMode: sourceStatus.mappingMode, lastSyncStatus: sourceStatus.lastSyncStatus,
     sources: (sourceStatus.sources as Array<{personRecordId:string;status:string;documentCount:number;message:string|null}>).map(source => ({personRecordId:source.personRecordId,status:source.status,documentCount:source.documentCount,message:source.message}))
   }} : {})},null,2),{mode:0o600});
-  console.log(`Local assessment fixture ready: ${peopleLinkFixture ? '3 synthetic source people (2 valid, 1 identity conflict)' : '2 synthetic employees'}, ${fixtureMonths.length} months${paginationFixture ? ' (including pagination cases)' : ''}; credentials saved privately.`);
+  console.log(`Local assessment fixture ready: ${peopleLinkFixture ? `3 synthetic source people (2 valid, 1 ${recordDiagnosticFixture ? 'missing weight' : 'identity conflict'})` : '2 synthetic employees'}, ${fixtureMonths.length} months${paginationFixture ? ' (including pagination cases)' : ''}; credentials saved privately.`);
 } finally {await db.close();}

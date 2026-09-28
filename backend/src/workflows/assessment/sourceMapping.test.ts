@@ -42,6 +42,50 @@ function client(secondDetailName = '错写的人名', secondLink: unknown = pers
 }
 
 describe('assessment people table source mapping', () => {
+  it.each([
+    { weight: null, name: '', expected: '考核项目未填写：权重未填写，请在飞书补充。' },
+    { weight: -0.1, name: '销售目标', expected: '“销售目标”：权重须在 0%～100% 之间' },
+    { weight: 1.2, name: '销售目标', expected: '“销售目标”：权重须在 0%～100% 之间' },
+    { weight: '不是数字', name: '销售目标', expected: '“销售目标”的权重必须是有效数字' }
+  ])('locates invalid weight $weight using visible source values', async ({ weight, name, expected }) => {
+    const source = client('乙');
+    const original = source.listRecords;
+    source.listRecords = async (base, table) => (await original(base, table)).map(row => table === 'tblSecond'
+      ? { ...row, fields: { ...row.fields, 记录: [{ text: '20260922-001' }], 考核项目: name, 权重: weight } } : row);
+    const pulled = await pullAssessmentSource(source, config);
+    expect(pulled.documents.map(doc => doc.personRecordId)).toEqual(['recFirst']);
+    expect(pulled.sources[1]?.message).toContain('乙 · 2026-09 · 记录 20260922-001');
+    expect(pulled.sources[1]?.message).toContain(expected);
+    expect(pulled.sources[1]?.message).not.toContain('recDetail');
+    expect(pulled.sources[1]?.detailUrl).toBe(personLink('tblSecond'));
+  });
+
+  it('keeps zero weight valid and provides month/name context without a visible number', async () => {
+    const source = client('乙');
+    const original = source.listRecords;
+    source.listRecords = async (base, table) => (await original(base, table)).map(row => table === 'tblSecond'
+      ? { ...row, fields: { ...row.fields, 权重: 0 } } : row);
+    const zero = await pullAssessmentSource(source, config);
+    expect(zero.sources[1]?.status).toBe('ready');
+    source.listRecords = async (base, table) => (await original(base, table)).map(row => table === 'tblSecond'
+      ? { ...row, fields: { ...row.fields, 权重: null } } : row);
+    const missing = await pullAssessmentSource(source, config);
+    expect(missing.sources[1]?.message).toBe('乙 · 2026-09 · “销售”：权重未填写，请在飞书补充。');
+  });
+
+  it('uses the visible number for missing month and invalid dimension too', async () => {
+    for (const delta of [{ 月份: '' }, { 评价维度: '未知维度' }]) {
+      const source = client('乙');
+      const original = source.listRecords;
+      source.listRecords = async (base, table) => (await original(base, table)).map(row => table === 'tblSecond'
+        ? { ...row, fields: { ...row.fields, 记录: '20260922-002', ...delta } } : row);
+      const pulled = await pullAssessmentSource(source, config);
+      expect(pulled.sources[1]?.status).toBe('needs-attention');
+      expect(pulled.sources[1]?.message).toContain('记录 20260922-002');
+      expect(pulled.sources[1]?.message).not.toContain('recDetail');
+    }
+  });
+
   it('uses the person link, retains a valid colleague, and flags copied identity in the other detail table', async () => {
     const pulled = await pullAssessmentSource(client(), config);
     expect(pulled.mappingMode).toBe('people-table');
