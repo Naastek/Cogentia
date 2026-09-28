@@ -1,4 +1,5 @@
 import { measureTestPhase } from '../observability/testTiming.js';
+import { supplyChainSchemaSql } from '../workflows/supplyChain/schema.js';
 import { pathToFileURL } from 'node:url';
 import { loadConfig } from '../config.js';
 import { openStagingDatabase, queryOne, queryRows, type PostgresExecutor, type StagingDatabase } from './connection.js';
@@ -7,6 +8,7 @@ import { ensureExternalApiDataRevisionSchema } from './externalApiDataRevision.j
 const productVersionNumericOrderSql = "CASE WHEN version_no ~ '^[Vv][0-9]+$' THEN CAST(SUBSTR(version_no, 2) AS NUMERIC) ELSE -1 END";
 
 const migrations = [
+  ...supplyChainSchemaSql,
   `CREATE TABLE IF NOT EXISTS assessment_integrations (
     id TEXT PRIMARY KEY, config_json JSONB NOT NULL, secret TEXT NOT NULL, revision INTEGER NOT NULL,
     last_status TEXT NOT NULL DEFAULT 'idle', last_message TEXT, last_synced_at TEXT,

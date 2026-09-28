@@ -1,0 +1,61 @@
+.supply-chain {
+  min-width: 0;
+}
+
+.supply-chain__tabs,
+.supply-chain__content,
+.supply-chain__facts,
+.supply-chain__drawer-content,
+.supply-chain__evidence {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.supply-chain__tabs {
+  margin-block-end: var(--space-4);
+}
+
+.supply-chain__facts {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.supply-chain__fact {
+  background: var(--color-surface-subtle);
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+}
+
+.supply-chain__fact dt {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+.supply-chain__fact dd {
+  margin: 0;
+}
+
+.supply-chain__evidence {
+  margin: 0;
+}
+
+.supply-chain__evidence > div {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.supply-chain__evidence dt {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+.supply-chain__evidence dd {
+  margin: 0;
+}
+
+@media (max-width: 760px) {
+  .supply-chain__facts {
+    grid-template-columns: 1fr;
+  }
+}

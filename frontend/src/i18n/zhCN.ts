@@ -29,7 +29,7 @@ export const zhCN = {
     sources: '客户与业务来源',
     sourceAttribution: '业绩归属配置',
     businessSource: '业务来源配置',
-    inventory: '库存中心',
+    inventory: '供应链',
     outboundImport: '出库导入',
     outboundDashboard: '销售数据',
     salesReconciliation: '月度出库对账',

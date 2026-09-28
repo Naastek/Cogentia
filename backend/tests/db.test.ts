@@ -203,6 +203,10 @@ describe('SQLite staging persistence', () => {
             expect(columns.length).toBeGreaterThan(0);
             const nativeJsonbColumns = new Set([
                 'assessment_integrations.config_json',
+                'supply_chain_integrations.config_json',
+                'supply_chain_integrations.last_issues_json',
+                'supply_chain_versions.source_json',
+                'supply_chain_versions.result_json',
                 'data_json',
                 'content_analysis_facts.dimensions_json',
                 'content_analysis_facts.metrics_json',

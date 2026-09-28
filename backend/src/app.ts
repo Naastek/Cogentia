@@ -1,4 +1,5 @@
 import { registerAssessmentRoutes } from './http/assessmentRoutes.js';
+import { registerSupplyChainRoutes } from './http/supplyChainRoutes.js';
 import cors, { type CorsOptions } from 'cors';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import express from 'express';
@@ -1327,6 +1328,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         next();
     });
     registerAssessmentRoutes(app, initialized.database, integrationCredentialsKey, integrationWritesEnabled);
+    registerSupplyChainRoutes(app, initialized.database, integrationCredentialsKey, integrationWritesEnabled);
     app.get('/live', (_request, response) => {
         sendData(response, { status: 'ok', environment: config.environment });
     });

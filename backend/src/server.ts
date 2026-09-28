@@ -1,4 +1,5 @@
 import { startAssessmentScheduler } from './workflows/assessment/scheduler.js';
+import { startSupplyChainScheduler } from './workflows/supplyChain/scheduler.js';
 import type { StagingDatabase } from './db/connection.js';
 import { pathToFileURL } from 'node:url';
 import type { Server } from 'node:http';
@@ -64,6 +65,8 @@ export async function startServer(options: StartServerOptions = {}) {
     if (db && config.integrationWritesEnabled) {
       const stop = startAssessmentScheduler(db, config.integrationCredentialsKey);
       server.once('close', stop);
+      const stopSupplyChain = startSupplyChainScheduler(db, config.integrationCredentialsKey);
+      server.once('close', stopSupplyChain);
     }
     backendLogger.info({ event: 'backend_listening', port });
     return server;

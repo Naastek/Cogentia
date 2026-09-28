@@ -1,4 +1,5 @@
 import { AssessmentCenterPage } from './features/assessment/AssessmentCenterPage';
+import { SupplyChainPage } from './features/supply-chain/SupplyChainPage';
 import { FeishuIntegrationPage } from './features/integration/FeishuIntegrationPage';
 import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from 'react';
 import { AuthenticatedShell } from './app/AuthenticatedShell';
@@ -39,7 +40,6 @@ import type { CurrentUserDto } from './api/types';
 import {
   ApiKeysPage,
   DashboardPage as CoreDashboardPage,
-  InventoryFulfillmentPage,
   MonthClosePage,
   MyAccountPage,
   PlatformBrandPage,
@@ -968,7 +968,7 @@ function AppContent() {
   }
 
   if (route?.id === 'inventory') {
-    return renderAuthenticatedPage(<InventoryFulfillmentPage route={route} />);
+    return renderAuthenticatedPage(<SupplyChainPage route={route} />);
   }
 
   if (route?.id === 'outbound-import-conflicts') {

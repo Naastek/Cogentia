@@ -21,6 +21,7 @@ import { appNavCenters } from '../../app/routes';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import { beginAppOperation } from '../../app/feedbackAdapter';
 import { SourcePeopleTable } from '../../business-components/assessment/SourcePeopleTable';
+import { SupplyChainIntegrationSection } from './SupplyChainIntegrationSection';
 import {
   getAssessmentSourceStatus,
   getFeishuIntegration,
@@ -151,7 +152,7 @@ export function FeishuIntegrationPage({ route }: { route: RouteDefinition }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
-  const [section, setSection] = useState<'people' | 'sync'>('people');
+  const [section, setSection] = useState<'people' | 'sync' | 'supply-chain'>('people');
 
   const dirty = useMemo(
     () => !!config && !!draft && (
@@ -288,7 +289,8 @@ export function FeishuIntegrationPage({ route }: { route: RouteDefinition }) {
         </section>}
         navigation={[
           { key: 'people', label: '来源人员', current: section === 'people', onSelect: () => setSection('people') },
-          { key: 'sync', label: '同步状态', current: section === 'sync', onSelect: () => setSection('sync') }
+          { key: 'sync', label: '同步状态', current: section === 'sync', onSelect: () => setSection('sync') },
+          { key: 'supply-chain', label: '供应链', current: section === 'supply-chain', onSelect: () => setSection('supply-chain') }
         ]}
         sections={section === 'people' ? [{
           key: 'people', title: '来源人员', content: <>
@@ -296,7 +298,7 @@ export function FeishuIntegrationPage({ route }: { route: RouteDefinition }) {
             {status.mappingMode === 'legacy' ? <ContextNote title="正在使用兼容映射">当前仍按历史来源映射读取。请在人员配置中补齐绩效明细表链接后保存设置并同步。</ContextNote> : null}
             <SourcePeopleTable preferenceKey="feishu-integration.people" rows={status.sources} />
           </>
-        }] : [{
+        }] : section === 'sync' ? [{
           key: 'sync', title: '同步状态', content: <>
             {status.lastSyncStatus === 'failed' && status.lastSyncMessage ? <FeedbackNotice title="最近一次同步失败" tone="error">{status.lastSyncMessage}</FeedbackNotice> : null}
             {status.lastSyncStatus === 'partial' && status.lastSyncMessage ? <FeedbackNotice title="部分人员未完成同步" tone="warning">{status.lastSyncMessage}</FeedbackNotice> : null}
@@ -306,7 +308,7 @@ export function FeishuIntegrationPage({ route }: { route: RouteDefinition }) {
             </dl>
             {!canManageIntegration ? <ContextNote title="只读访问">当前账号可查看来源状态；同步需要考核或集成管理权限。</ContextNote> : null}
           </>
-        }]}
+        }] : [{ key: 'supply-chain', title: '供应链填报', content: <SupplyChainIntegrationSection /> }]}
       />}
     </div>
 

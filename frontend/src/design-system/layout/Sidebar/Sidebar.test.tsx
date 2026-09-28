@@ -96,7 +96,7 @@ describe('Sidebar', () => {
       '产品中心',
       '货品中心',
       '销售运营中心',
-      '库存中心',
+      '供应链',
       '内容数据',
       '集成中心',
       '系统管理'
@@ -463,7 +463,7 @@ describe('Sidebar', () => {
       />
     );
 
-    expect(screen.getByRole('link', { name: '库存中心' })).toHaveAttribute('href', '/inventory');
+    expect(screen.getByRole('link', { name: '供应链' })).toHaveAttribute('href', '/inventory');
     expect(screen.getByRole('button', { name: '销售运营中心' })).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(screen.getByRole('button', { name: '销售运营中心' }));
     expect(screen.queryByRole('link', { name: '出库导入' })).not.toBeInTheDocument();
@@ -665,7 +665,7 @@ describe('Sidebar', () => {
     );
 
     expect(screen.getByRole('link', { name: '销售运营中心' })).toHaveAttribute('href', '/sales/volume');
-    expect(screen.queryByRole('link', { name: '库存中心' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '供应链' })).not.toBeInTheDocument();
   });
 
   it('does not repeat expanded navigation labels with descriptive tooltips', () => {
