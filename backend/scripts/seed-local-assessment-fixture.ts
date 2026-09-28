@@ -69,6 +69,15 @@ try {
     table('tblPeriod',['A','B'].flatMap(letter=>fixtureMonths.map(month=>({record_id:`recPeriod${letter}${month}`,fields:{员工编号:`DEMO-${letter}`,考核月份:fixtureMonth(month),业务得分:month==='09'?50:paginationFixture&&month==='11'?(letter==='A'?60:50):null,能力态度得分:month==='09'?50:paginationFixture&&month==='11'?(letter==='A'?40:50):null,权重合计:1}}))))
   ];
   for(const letter of ['A','B']) tables.push(table(`tblDetail${letter}`,fixtureMonths.flatMap(month=>detailRecords(letter,month))));
+  if (process.env.LOCAL_ASSESSMENT_MULTILINE_NAME_FIXTURE === 'YES') {
+    for (const sourceTable of tables.filter(source => source.tableId.startsWith('tblDetail'))) {
+      for (const record of sourceTable.records) {
+        if (record.record_id.endsWith('090')) record.fields['考核项目'] = '本地验收·新项目设计与方案研究\n可利用示例研发与工厂资源；';
+        if (record.record_id.endsWith('095')) record.fields['考核项目'] = '本地验收·岗位知识\n结合示例任务评价';
+        if (record.record_id.endsWith('110')) record.fields['考核项目'] = '【长名称开始】\n' + '同一记录保留换行与完整说明😀。\n'.repeat(100) + '【长名称结束】';
+      }
+    }
+  }
   if (process.env.LOCAL_ASSESSMENT_MISSING_NUMBER_FIXTURE === 'YES') {
     for (const sourceTable of tables) {
       for (const record of sourceTable.records) {

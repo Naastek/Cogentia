@@ -42,20 +42,6 @@ export const assessmentPaginationScript = String.raw`(() => {
           currentTable.append(table.querySelector('colgroup').cloneNode(true), table.querySelector('thead').cloneNode(true), document.createElement('tbody'));
           body.append(currentTable);
         }
-        function fitItemName(row) {
-          const cell = row.querySelector('.item-name');
-          const label = cell?.querySelector('span');
-          if (!label) return;
-          const style = getComputedStyle(cell);
-          const available = cell.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-          if (available > 0 && label.scrollWidth > available) {
-            const scale = available / label.scrollWidth;
-            if (scale < 0.8) throw new Error('考核项目名称过长，无法以清晰的单行完整显示；请将详细说明移至目标与评价规则。');
-            label.style.transformOrigin = 'left center';
-            label.style.transform = 'scaleX(' + scale + ')';
-            label.style.width = available + 'px';
-          }
-        }
         function removeEmptyTable() {
           if (currentTable && !currentTable.tBodies[0].rows.length) {
             currentTable.remove(); currentTable = null;
@@ -76,7 +62,6 @@ export const assessmentPaginationScript = String.raw`(() => {
           attachTable();
           const row = original.cloneNode(true);
           currentTable.tBodies[0].append(row);
-          fitItemName(row);
           if (fits()) return;
           row.remove(); removeEmptyTable();
           // Keep a trailing Total with the preceding item when both fit on a
@@ -98,7 +83,6 @@ export const assessmentPaginationScript = String.raw`(() => {
           if (hasContent()) { newPage(); attachTable(); }
           else attachTable();
           currentTable.tBodies[0].append(row);
-          fitItemName(row);
           if (fits()) return;
           // A single source row exceeds a whole page. Split cell text, never discard it.
           row.remove();
@@ -114,7 +98,7 @@ export const assessmentPaginationScript = String.raw`(() => {
             currentTable.tBodies[0].append(fragment);
             let consumed = 0;
             remaining.forEach((chars, index) => {
-              const count = fittingPrefix(chars, text => { const cell = fragment.cells[index]; if (cell.classList.contains('item-name')) { const label = document.createElement('span'); label.textContent = text; cell.replaceChildren(label); fitItemName(fragment); } else cell.textContent = text; });
+              const count = fittingPrefix(chars, text => { const cell = fragment.cells[index]; if (cell.classList.contains('item-name')) { const label = document.createElement('span'); label.textContent = text; cell.replaceChildren(label); } else cell.textContent = text; });
               chars.splice(0, count); consumed += count;
             });
             if (!consumed || !fits()) throw new Error('单项内容无法在当前版式中分页。');
@@ -153,7 +137,7 @@ export const assessmentPaginationScript = String.raw`(() => {
               note.append(original.querySelector('h2').cloneNode(true));
               const list = document.createElement('ol');
               list.append(item.cloneNode(true)); note.append(list);
-              addTextBlock(note, '.note-text');
+              addTextBlock(note, '.note-name, .note-text');
             }
           } else if (original.children.length === 0) {
             addTextBlock(original, null);
@@ -162,25 +146,30 @@ export const assessmentPaginationScript = String.raw`(() => {
           }
         }
         function addTextBlock(original, selector) {
-          const target = selector ? original.querySelector(selector) : original;
-          const remaining = characters(target.textContent);
+          const targets = block => selector ? Array.from(block.querySelectorAll(selector)) : [block];
+          const remaining = targets(original).map(target => characters(target.textContent));
           let continuation = false;
-          while (remaining.length) {
+          while (remaining.some(chars => chars.length)) {
             const block = original.cloneNode(true);
             if (continuation) block.dataset.continuation = 'true';
-            const fragment = selector ? block.querySelector(selector) : block;
-            fragment.textContent = remaining.join('');
+            const fragments = targets(block);
+            fragments.forEach((fragment, index) => { fragment.textContent = remaining[index].join(''); });
             body.append(block);
             if (fits()) return;
             block.remove();
             if (hasContent()) { newPage(); removeEmptyTable(); }
+            fragments.forEach(fragment => { fragment.textContent = ''; });
             body.append(block);
-            const count = fittingPrefix(remaining, text => { fragment.textContent = text; });
-            if (!count) throw new Error('注释内容无法在当前版式中分页。');
-            remaining.splice(0, count);
-            if (remaining.length) { newPage(); removeEmptyTable(); continuation = true; }
+            let consumed = 0;
+            remaining.forEach((chars, index) => {
+              const count = fittingPrefix(chars, text => { fragments[index].textContent = text; });
+              chars.splice(0, count); consumed += count;
+            });
+            if (!consumed || !fits()) throw new Error('注释内容无法在当前版式中分页。');
+            if (remaining.some(chars => chars.length)) { newPage(); removeEmptyTable(); continuation = true; }
           }
         }
+
         newPage();
         for (const child of section.children) {
           if (child.matches('.page-header,.metadata,.section-title,.page-footer')) continue;

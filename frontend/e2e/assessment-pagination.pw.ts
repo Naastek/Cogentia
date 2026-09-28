@@ -65,7 +65,7 @@ test('a trailing explanation stays with the final item and Total instead of a he
   await expect(page.locator('#assessment-pages .business-total')).toHaveCount(1);
 });
 
-test('grouped assessment columns keep project names on one line and numeric columns compact', async ({ page }, testInfo) => {
+test('grouped assessment columns keep project names within their cells and numeric columns compact', async ({ page }, testInfo) => {
   const doc = fixture(9, false);
   doc.items.forEach((item, index) => { item.weight = index < 9 ? (index === 7 ? 0.4 : index === 8 ? 0.1 : 0) : 0.1; item.weightedScore = item.weight * 100; });
   doc.items[0].name = '8 月鹰嘴豆奶黑米奶销售目标';
@@ -92,7 +92,7 @@ test('grouped assessment columns keep project names on one line and numeric colu
   expect(geometry.max).toBeLessThan(48);
   expect(geometry.total).toBeLessThan(80);
   for (const name of geometry.names) {
-    expect(name.whitespace).toBe('nowrap');
+    expect(name.whitespace).toBe('pre-wrap');
     expect(name.right).toBeLessThanOrEqual(name.cellRight);
   }
   await page.locator('#assessment-pages > article').first().screenshot({ path: testInfo.outputPath('grouped-assessment.png') });
@@ -108,20 +108,35 @@ test('a failed embedded font blocks printing instead of paginating with fallback
   await expect(page.locator('#assessment-pages > article')).toHaveCount(0);
 });
 
-test('unreadably long project names block printing with an actionable explanation', async ({ page }) => {
+test('multiline names remain one source item with one score in both dimensions', async ({ page }) => {
   const doc = fixture(1, false);
-  doc.items[0].name = '非常长的来源项目名称'.repeat(40);
-  await page.route('**/assessment-name-overflow-fixture', route => route.fulfill({ contentType: 'text/html', body: renderAssessmentDocument(doc) }));
-  await page.goto('/assessment-name-overflow-fixture');
-  await expect(page.locator('html')).toHaveAttribute('data-pagination', 'error');
-  await expect(page.locator('#pagination-status')).toContainText('考核项目名称过长');
-  await expect(page.locator('#print-document')).toBeDisabled();
-  await expect(page.locator('#assessment-pages > article')).toHaveCount(0);
+  doc.items[0].name = '新项目设计与方案研究\n可利用示例研发与工厂资源；';
+  doc.items[1].name = '岗位知识\n结合示例任务评价';
+  await page.route('**/assessment-multiline-fixture', route => route.fulfill({ contentType: 'text/html', body: renderAssessmentDocument(doc) }));
+  await page.goto('/assessment-multiline-fixture');
+  await expect(page.locator('html')).toHaveAttribute('data-pagination', 'ready');
+  await expect(page.locator('#print-document')).toBeEnabled();
+  for (const item of doc.items.slice(0, 2)) {
+    const row = page.locator(`#assessment-pages tr[data-record-id="${item.recordId}"]`);
+    await expect(row).toHaveCount(1);
+    expect(await row.locator('.item-name').textContent()).toBe(item.name);
+    const geometry = await row.locator('.item-name span').evaluate(label => ({
+      height: label.getBoundingClientRect().height,
+      lineHeight: parseFloat(getComputedStyle(label).lineHeight)
+    }));
+    expect(geometry.height).toBeGreaterThanOrEqual(geometry.lineHeight * 2 - 1);
+    await expect(row.locator('.weighted')).toHaveCount(1);
+  }
+  await expect(page.locator('#assessment-pages tr[data-record-id]')).toHaveCount(doc.items.length);
 });
 
 for (const scenario of [{ name: 'normal', count: 5, long: false }, { name: 'many', count: 30, long: false }, { name: 'long', count: 1, long: true }]) {
   test(`assessment pagination: ${scenario.name}, production CSP, preview and PDF agree`, async ({ page }, testInfo) => {
     const doc = fixture(scenario.count, scenario.long);
+    if (scenario.long) {
+      doc.items[0].name = '长名称开始\n' + '同一记录保留换行与全部说明😀。\n'.repeat(180) + '长名称结束';
+      doc.items[1].name = '能力名称开始\n' + '同一能力项目保留完整说明。\n'.repeat(100) + '能力名称结束';
+    }
     const html = renderAssessmentDocument(doc);
     await page.route('**/assessment-layout-fixture', route => route.fulfill({
       contentType: 'text/html; charset=utf-8', headers: { 'Content-Security-Policy': productionCsp },
@@ -232,9 +247,16 @@ for (const scenario of [{ name: 'normal', count: 5, long: false }, { name: 'many
         return Array.from(template.content.querySelector(`tr[data-record-id="${id}"]`)!.querySelectorAll('td'), c => c.textContent);
       }, source.recordId);
       expect(sourceCells.map((_,index) => parts.map(cells => cells[index]).join(''))).toEqual(sourceCells);
+      const continued = frame.locator(`#assessment-pages tr[data-record-id="${source.recordId}"][data-continuation]`);
+      for (const row of await continued.all()) {
+        expect(await row.locator('.ordinal').textContent()).toBe('');
+        expect((await row.locator('.number').allTextContents()).every(text => text === '')).toBe(true);
+        expect(await row.locator('.ordinal').getAttribute('data-item-number')).toBe(sourceCells[0]);
+      }
     }
     if (scenario.long) {
       expect((await frame.locator('#assessment-pages .note-text').allTextContents()).join('')).toBe(`评分注释：${doc.items[0].note}`);
+      expect((await frame.locator('#assessment-pages .note-name').allTextContents()).join('')).toBe(doc.items[0].name);
       const business = frame.locator('#assessment-pages .business-page');
       await expect(business.locator('.business-total')).toHaveCount(1);
       expect(await frame.locator('#assessment-pages tr[data-continuation]').count()).toBeGreaterThan(0);
