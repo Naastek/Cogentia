@@ -21,7 +21,9 @@ try {
   const data = typeof row.data_json === 'string' ? JSON.parse(row.data_json) : row.data_json;
   const before = typeof row.permissions_json === 'string' ? JSON.parse(row.permissions_json) : row.permissions_json;
   if (!data || typeof data !== 'object' || Array.isArray(data) || !Array.isArray(before) || before.some(p => typeof p !== 'string')) throw new Error('Invalid stored role; refusing to update.');
-  if (!['assessment.view', 'assessment.viewAll', 'assessment.export'].every(permission => before.includes(permission)) || !Array.isArray(data.visiblePages) || !data.visiblePages.includes('assessment.documents')) throw new Error('Reviewed role must already have all-employee assessment viewing, printing and page access.');
+  // Match effectivePermissionsForPages: absent/null means unrestricted; an explicit array restricts pages.
+  const hasAssessmentPage = data.visiblePages == null || (Array.isArray(data.visiblePages) && data.visiblePages.includes('assessment.documents'));
+  if (!['assessment.view', 'assessment.viewAll', 'assessment.export'].every(permission => before.includes(permission)) || !hasAssessmentPage) throw new Error('Reviewed role must already have all-employee assessment viewing, printing and page access.');
   const permissions = [...new Set([...before, addedPermission])];
   const changed = !before.includes(addedPermission);
   const summary = { roleId, label: row.label, addedPermission, beforePermissions: before, afterPermissions: permissions };

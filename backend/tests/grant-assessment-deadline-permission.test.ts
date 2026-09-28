@@ -16,7 +16,11 @@ describe('targeted assessment deadline permission grant', () => {
     expect(result.status).toBe(2);
     expect(result.stderr).toContain('CONFIRM_ASSESSMENT_DEADLINE_PERMISSION_GRANT=YES');
   });
-  it('previews and only adds deadline permission to the exact reviewed role, preserving other permissions and pages', async () => {
+  it.each([
+    { name: 'explicit assessment page', pageData: { visiblePages: ['system.users', 'assessment.documents'] } },
+    { name: 'legacy omitted page scope', pageData: {} },
+    { name: 'unrestricted null page scope', pageData: { visiblePages: null } }
+  ])('preserves the exact reviewed role with $name', async ({ pageData }) => {
     const dir = mkdtempSync(join(tmpdir(), 'hr-role-test-'));
     const databaseUrl = await testDatabaseUrl(dir);
     const db = openStagingDatabase(databaseUrl);
@@ -24,7 +28,7 @@ describe('targeted assessment deadline permission grant', () => {
       await runMigrations(db);
       await seedStagingDatabase(db);
       const oldPermissions = ['system.view', 'assessment.view', 'assessment.viewAll', 'assessment.export'];
-      const legacy = { id: 'human_resources', label: '人事', permissions: oldPermissions, visiblePages: ['system.users', 'assessment.documents'], status: '启用', note: 'preserve' };
+      const legacy = { id: 'human_resources', label: '人事', permissions: oldPermissions, ...pageData, status: '启用', note: 'preserve' };
       await db.query('UPDATE roles SET permissions_json=$1, data_json=$2::jsonb WHERE id=$3', [JSON.stringify(oldPermissions), JSON.stringify(legacy), legacy.id]);
       const read = async () => (await db.query('SELECT permissions_json, data_json FROM roles WHERE id=$1', [legacy.id])).rows[0];
       const before = await read();
@@ -44,6 +48,15 @@ describe('targeted assessment deadline permission grant', () => {
       expect(execFileSync(process.execPath, [script, '--apply'], { env, encoding: 'utf8' })).toContain('"changed":false');
       expect((await db.query("SELECT COUNT(*)::int AS n FROM audit_logs WHERE action='授予考核确认截止管理权限'")).rows[0].n).toBe(1);
       expect(spawnSync(process.execPath, [script, '--apply'], { env: { ...env, HR_ASSESSMENT_ROLE_ID: 'system_admin' } }).status).not.toBe(0);
+      for (const visiblePages of [[], ['system.users'], 'invalid']) {
+        const blocked = { ...legacy, visiblePages };
+        await db.query('UPDATE roles SET permissions_json=$1,data_json=$2::jsonb WHERE id=$3', [JSON.stringify(oldPermissions), JSON.stringify(blocked), legacy.id]);
+        const deniedBefore = await read();
+        const result = spawnSync(process.execPath, [script, '--apply'], { env, encoding: 'utf8' });
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain('page access');
+        expect(await read()).toEqual(deniedBefore);
+      }
     } finally {
       await db.close();
       rmSync(dir, { recursive: true, force: true });
