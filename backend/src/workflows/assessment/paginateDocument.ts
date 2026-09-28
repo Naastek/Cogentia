@@ -127,6 +127,26 @@ export const assessmentPaginationScript = String.raw`(() => {
             page = previousPage; body = previousBody; currentTable = previousTable;
             currentTable.tBodies[0].append(...tail);
           }
+          // A rule following scoring notes must not become a page of its own.
+          // Move the last note with it, preserving its source ordinal and heading.
+          const previousNotes = body.lastElementChild;
+          if (original.classList.contains('rule-note') && previousNotes?.classList.contains('notes')) {
+            const previousPage = page, previousBody = body, previousTable = currentTable;
+            const list = previousNotes.querySelector('ol');
+            const item = list.lastElementChild;
+            const note = previousNotes.cloneNode(true);
+            note.querySelector('ol').replaceChildren(item);
+            const emptyNotes = !list.children.length;
+            if (emptyNotes) previousNotes.remove();
+            const previousHasContent = hasContent();
+            newPage(); removeEmptyTable();
+            body.append(note, block);
+            if (previousHasContent && fits()) return;
+            list.append(item);
+            if (emptyNotes) previousBody.append(previousNotes);
+            block.remove(); page.remove(); sectionPage--;
+            page = previousPage; body = previousBody; currentTable = previousTable;
+          }
           if (hasContent()) { newPage(); removeEmptyTable(); }
           body.append(block);
           if (fits()) return;
@@ -137,7 +157,7 @@ export const assessmentPaginationScript = String.raw`(() => {
               note.append(original.querySelector('h2').cloneNode(true));
               const list = document.createElement('ol');
               list.append(item.cloneNode(true)); note.append(list);
-              addTextBlock(note, '.note-name, .note-text');
+              addTextBlock(note, '.note-text');
             }
           } else if (original.children.length === 0) {
             addTextBlock(original, null);
@@ -175,6 +195,21 @@ export const assessmentPaginationScript = String.raw`(() => {
           if (child.matches('.page-header,.metadata,.section-title,.page-footer')) continue;
           if (child === table) for (const row of table.tBodies[0].rows) addRow(row);
           else addBlock(child);
+        }
+        // Rebalance a single trailing source row when a second complete item
+        // fits with the existing notes/summary. Never move a split-row fragment.
+        const sectionPages = Array.from(pages.children).filter(candidate => candidate.dataset.section === page.dataset.section);
+        for (let index = 1; index < sectionPages.length; index++) {
+          const previousRows = sectionPages[index - 1].querySelector('.assessment-table tbody');
+          const nextBody = sectionPages[index].querySelector('.page-body');
+          const nextRows = nextBody.querySelector('.assessment-table tbody');
+          if (!previousRows || !nextRows) continue;
+          const previousItems = previousRows.querySelectorAll('tr[data-record-id]');
+          const nextItems = nextRows.querySelectorAll('tr[data-record-id]');
+          const item = previousItems[previousItems.length - 1];
+          if (previousItems.length < 3 || nextItems.length !== 1 || item !== previousRows.lastElementChild || item.hasAttribute('data-continuation') || nextItems[0].hasAttribute('data-continuation')) continue;
+          nextRows.prepend(item);
+          if (nextBody.scrollHeight > nextBody.clientHeight) previousRows.append(item);
         }
       }
       const total = pages.children.length;

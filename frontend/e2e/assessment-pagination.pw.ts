@@ -65,6 +65,49 @@ test('a trailing explanation stays with the final item and Total instead of a he
   await expect(page.locator('#assessment-pages .business-total')).toHaveCount(1);
 });
 
+test('notes use source ordinals and keep the trailing explanation with the last note', async ({ page }) => {
+  const doc = fixture(2, false);
+  doc.items[1].note = '按实际完成情况给予评分';
+  doc.items[1].name = '不应在注释中重复的项目名称\n及补充说明';
+  const html = renderAssessmentDocument(doc).replace('</style>', `
+    .business-page .page-body { flex: none; height: 240px; }
+    .business-table th { height: 20px; padding: 0; line-height: 1; }
+    .business-table td { height: 40px; padding: 0; line-height: 1; }
+    .business-page .notes { margin: 0; height: 50px; }
+    .business-page .rule-note { height: 40px; margin: 0; }
+  </style>`);
+  await page.route('**/assessment-note-tail', route => route.fulfill({ contentType: 'text/html', body: html }));
+  await page.goto('/assessment-note-tail');
+  await expect(page.locator('html')).toHaveAttribute('data-pagination', 'ready');
+  const pages = page.locator('#assessment-pages > .business-page');
+  await expect(pages).toHaveCount(2);
+  await expect(pages.last().locator('.notes li')).toHaveText('2.按实际完成情况给予评分');
+  await expect(pages.last().locator('.rule-note')).toHaveCount(1);
+  await expect(page.locator('#assessment-pages .note-name')).toHaveCount(0);
+  await expect(pages.locator('.notes')).not.toContainText(doc.items[1].name!);
+  for (const item of await pages.all()) expect(await item.locator('.page-body').evaluate(body => body.scrollHeight - body.clientHeight)).toBeLessThanOrEqual(0);
+});
+
+test('a single final table item shares its continuation page with a preceding item', async ({ page }) => {
+  const doc = fixture(4, false);
+  const html = renderAssessmentDocument(doc).replace('</style>', `
+    .business-page .page-body { flex: none; height: 200px; }
+    .business-table th { height: 20px; padding: 0; line-height: 1; }
+    .business-table td { height: 40px; padding: 0; line-height: 1; }
+    .business-page .rule-note { height: 20px; margin: 0; font-size: 6px; }
+  </style>`);
+  await page.route('**/assessment-row-tail', route => route.fulfill({ contentType: 'text/html', body: html }));
+  await page.goto('/assessment-row-tail');
+  await expect(page.locator('html')).toHaveAttribute('data-pagination', 'ready');
+  const pages = page.locator('#assessment-pages > .business-page');
+  await expect(pages).toHaveCount(2);
+  for (const item of await pages.all()) {
+    await expect(item.locator('tr[data-record-id]')).toHaveCount(2);
+    expect(await item.locator('.page-body').evaluate(body => body.scrollHeight - body.clientHeight)).toBeLessThanOrEqual(0);
+  }
+  expect(await pages.locator('tr[data-record-id]').evaluateAll(rows => rows.map(row => row.getAttribute('data-record-id')))).toEqual(['recItem0', 'recItem1', 'recItem2', 'recItem3']);
+});
+
 test('grouped assessment columns keep project names within their cells and numeric columns compact', async ({ page }, testInfo) => {
   const doc = fixture(9, false);
   doc.items.forEach((item, index) => { item.weight = index < 9 ? (index === 7 ? 0.4 : index === 8 ? 0.1 : 0) : 0.1; item.weightedScore = item.weight * 100; });
@@ -255,8 +298,8 @@ for (const scenario of [{ name: 'normal', count: 5, long: false }, { name: 'many
       }
     }
     if (scenario.long) {
-      expect((await frame.locator('#assessment-pages .note-text').allTextContents()).join('')).toBe(`评分注释：${doc.items[0].note}`);
-      expect((await frame.locator('#assessment-pages .note-name').allTextContents()).join('')).toBe(doc.items[0].name);
+      expect((await frame.locator('#assessment-pages .note-text').allTextContents()).join('')).toBe(doc.items[0].note);
+      await expect(frame.locator('#assessment-pages .note-name')).toHaveCount(0);
       const business = frame.locator('#assessment-pages .business-page');
       await expect(business.locator('.business-total')).toHaveCount(1);
       expect(await frame.locator('#assessment-pages tr[data-continuation]').count()).toBeGreaterThan(0);

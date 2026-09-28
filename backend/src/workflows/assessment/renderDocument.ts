@@ -97,10 +97,10 @@ function itemRow(item: AssessmentItem, index: number, mode: 'business' | 'abilit
 
 function notes(items: AssessmentItem[], includeOutput = true): string {
   const entries = items
-    .map((item, index) => ({ index: index + 1, name: item.name, note: item.note, output: includeOutput ? item.output : null }))
+    .map((item, index) => ({ index: index + 1, note: item.note, output: includeOutput ? item.output : null }))
     .filter(({ note, output }) => hasValue(note) || hasValue(output));
   if (entries.length === 0) return '';
-  return `<section class="notes"><h2>${includeOutput ? '结果产出与评分注释' : '评分注释'}</h2><ol style="list-style:none;padding-left:0">${entries.map(({ index, name, note, output }) => `<li><b>${index}. <span class="note-name">${blankWhenMissing(name)}</span></b><span class="note-text">${hasValue(output) ? `结果产出：${blankWhenMissing(output)}` : ''}${hasValue(output) && hasValue(note) ? '<br>' : ''}${hasValue(note) ? `评分注释：${blankWhenMissing(note)}` : ''}</span></li>`).join('')}</ol></section>`;
+  return `<section class="notes"><h2>${includeOutput ? '结果产出与评分注释' : '评分注释'}</h2><ol style="list-style:none;padding-left:0">${entries.map(({ index, note, output }) => `<li><b>${index}.</b><span class="note-text">${hasValue(output) ? `结果产出：${blankWhenMissing(output)}` : ''}${hasValue(output) && hasValue(note) ? '；' : ''}${hasValue(note) ? `${hasValue(output) ? '评分注释：' : ''}${blankWhenMissing(note)}` : ''}</span></li>`).join('')}</ol></section>`;
 }
 
 function scoreSummary(label: string, weight: unknown, score: unknown): string {
@@ -178,7 +178,7 @@ table { width: 100%; border-collapse: collapse; }
 .assessment-table .output { white-space: pre-wrap; }
 .score-summary { display: grid; grid-template-columns: 1.7fr .8fr .55fr .9fr .75fr; align-items: center; min-height: 35px; border-bottom: .6pt solid #c4ad99; background: #f2eae1; font-size: 9.5pt; }
 .score-summary > * { padding: 7px 9px; text-align: center; }.score-summary span { font-weight: 700; }.score-summary b { text-align: center; color: #776b61; font-size: 9pt; }.score-summary strong { text-align: center; font-size: 11pt; }
-.notes { margin-top: 16px; font-size: 9.5pt; }.notes h2, .distribution h2 { margin: 0 0 5px; font-size: 10pt; }.notes ol { margin: 0; padding-left: 0; list-style: none; }.notes li { margin: 6px 0; }.notes b { margin-right: 6px; }.note-name { white-space: pre-wrap; overflow-wrap: anywhere; }
+.notes { margin-top: 16px; font-size: 9.5pt; }.notes h2, .distribution h2 { margin: 0 0 5px; font-size: 10pt; }.notes ol { margin: 0; padding-left: 0; list-style: none; }.notes li { margin: 6px 0; }.notes b { margin-right: 6px; }.note-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .rule-note, .archive-note { margin: 10px 0 0; color: #776b61; font-size: 8.5pt; }
 .page-footer { margin-top: 4mm; }
 .signatures { display: grid; grid-template-columns: 1fr 1fr; gap: 18mm; margin-top: 0; font-size: 9pt; break-inside: avoid; page-break-inside: avoid; }.signature { display: grid; grid-template-columns: 28mm 1fr; align-items: end; border-bottom: .6pt solid #b49d89; min-height: 34px; }.signature span { color: #776b61; font-weight: 400; }.signature i { display: block; height: 30px; }
