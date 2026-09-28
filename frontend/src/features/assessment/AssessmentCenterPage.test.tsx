@@ -1,10 +1,11 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearApiGetCache, configureApiClient } from '../../api/client';
 import { setRuntimePermissions, setRuntimeUser } from '../../lib/permission';
 import type { RouteDefinition } from '../../app/routes';
 import { AssessmentCenterPage } from './AssessmentCenterPage';
+import { isPastShanghaiDate } from './confirmationPresentation';
 
 const originalFetch = globalThis.fetch;
 const route: RouteDefinition = {
@@ -21,7 +22,14 @@ function jsonResponse(data: unknown, status = 200) {
 }
 
 function documentDetail() {
-  return { ...documentRow, employeeNo: 'GH00029', hireDate: null, previewHtml: '<main>三页文档</main>', sourceUpdatedAt: '2026-10-01T09:00:00.000Z' };
+  return {
+    ...documentRow,
+    employeeNo: 'GH00029',
+    hireDate: null,
+    previewHtml: '<main>三页文档</main>',
+    sourceUpdatedAt: '2026-10-01T09:00:00.000Z',
+    confirmation: { status: 'confirmed', deadline: '2026-10-15', version: 'current-v1', confirmedAt: '2026-10-02T09:00:00.000Z', confirmedVersion: 'confirmed-v1', canConfirm: false, canExportConfirmed: true }
+  };
 }
 
 function installFetch(documents: unknown[] | (() => Response), detail: unknown = documentDetail()) {
@@ -52,6 +60,12 @@ describe('AssessmentCenterPage', () => {
     setRuntimePermissions([]);
     setRuntimeUser(undefined);
     clearApiGetCache();
+  });
+
+  it('compares an immediate deadline with the Shanghai calendar day', () => {
+    const crossTimezoneMoment = new Date('2026-10-01T16:30:00.000Z');
+    expect(isPastShanghaiDate('2026-10-01', crossTimezoneMoment)).toBe(true);
+    expect(isPastShanghaiDate('2026-10-02', crossTimezoneMoment)).toBe(false);
   });
 
   it('shows the real empty state when the backend returns no accessible documents', async () => {
@@ -269,6 +283,85 @@ describe('AssessmentCenterPage', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '打印归档 / 另存 PDF' })).not.toHaveAttribute('aria-busy'));
     expect(screen.queryByRole('link', { name: '打开打印页' })).not.toBeInTheDocument();
     expect(screen.getByText('归档版本').parentElement).toHaveTextContent('未归档');
+  });
+
+  it('prioritizes an employee month that still needs confirmation and labels it in the month picker', async () => {
+    const pending = { ...documentRow, id: 'DOC-2', month: '2026-09', confirmation: { status: 'pending' as const, deadline: '2026-10-15', version: 'current-v2', confirmedAt: null, confirmedVersion: null, canConfirm: true, canExportConfirmed: false } };
+    installFetch([documentRow, pending]);
+    render(<AssessmentCenterPage route={route} />);
+
+    expect(await screen.findByTitle('黄诗敏 · 2026-09 月度绩效考核表')).toBeInTheDocument();
+    expect(screen.getByText('有 1 个月份待确认')).toBeVisible();
+    fireEvent.click(screen.getByRole('combobox', { name: '选择考核月份' }));
+    expect(screen.getByRole('option', { name: '2026-09 · 待确认' })).toBeInTheDocument();
+  });
+
+  it('lets only a server-authorized employee confirm the current version and refreshes the document', async () => {
+    let confirmed = false;
+    let confirmRequest: RequestInit | undefined;
+    const pendingConfirmation = { status: 'pending' as const, deadline: '2026-10-15', version: 'current-v2', confirmedAt: null, confirmedVersion: null, canConfirm: true, canExportConfirmed: false };
+    const confirmedConfirmation = { status: 'confirmed' as const, deadline: '2026-10-15', version: 'current-v2', confirmedAt: '2026-10-03T09:00:00.000Z', confirmedVersion: 'current-v2', canConfirm: false, canExportConfirmed: true };
+    globalThis.fetch = vi.fn(async (input, init) => {
+      const path = new URL(String(input)).pathname;
+      const confirmation = confirmed ? confirmedConfirmation : pendingConfirmation;
+      if (path.endsWith('/assessment/documents')) return jsonResponse([{ ...documentRow, status: 'ready', canExport: confirmed, confirmation }]);
+      if (path.endsWith('/assessment/documents/DOC-1')) return jsonResponse({ ...documentDetail(), status: 'ready', canExport: confirmed, confirmation });
+      if (path.endsWith('/assessment/documents/DOC-1/confirm')) {
+        confirmRequest = init;
+        confirmed = true;
+        return jsonResponse({ ...documentDetail(), status: 'ready', canExport: true, confirmation: confirmedConfirmation });
+      }
+      return jsonResponse([]);
+    }) as typeof fetch;
+    render(<AssessmentCenterPage route={route} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: '确认当前考核' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('黄诗敏 · 2026-10');
+    expect(screen.getByRole('dialog')).toHaveTextContent('截止前内容再次变化时，需要你重新确认。');
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '确认当前考核' }));
+    await waitFor(() => expect(screen.getByText('员工已确认当前考核内容。')).toBeVisible());
+    expect(confirmRequest).toEqual(expect.objectContaining({ method: 'POST', body: JSON.stringify({ expectedVersion: 'current-v2' }) }));
+    expect(screen.queryByRole('button', { name: '确认当前考核' })).not.toBeInTheDocument();
+  });
+
+  it('keeps a changed current version from printing until the user explicitly selects the confirmed version', async () => {
+    setRuntimePermissions(['assessment.view', 'assessment.export']);
+    const confirmation = { status: 'changed' as const, deadline: '2026-10-15', version: 'current-v3', confirmedAt: '2026-10-02T09:00:00.000Z', confirmedVersion: 'confirmed-v2', canConfirm: true, canExportConfirmed: true };
+    installFetch([{ ...documentRow, status: 'ready', confirmation }], { ...documentDetail(), status: 'ready', confirmation, confirmedPreviewHtml: '<main>已确认版本</main>' });
+    const readFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn((input, init) => String(input).endsWith('/export')
+      ? Promise.resolve(jsonResponse({ html: '<main>打印</main>', fileName: 'confirmed.html', version: 4 }))
+      : readFetch(input, init));
+    const originalCreate = URL.createObjectURL;
+    URL.createObjectURL = vi.fn(() => 'blob:confirmed-export');
+    try {
+      render(<AssessmentCenterPage route={route} />);
+      const print = await screen.findByRole('button', { name: '打印归档 / 另存 PDF' });
+      expect(print).toBeDisabled();
+      expect(print).toHaveAccessibleDescription('当前内容与上次已确认版本不同，请重新确认后再打印新版');
+      fireEvent.click(screen.getByRole('button', { name: '已确认版本' }));
+      expect(document.querySelector('iframe')).toHaveAttribute('srcdoc', '<main>已确认版本</main>');
+      fireEvent.click(screen.getByRole('button', { name: '打印归档 / 另存 PDF' }));
+      await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('http://assessment.test/api/assessment/documents/DOC-1/export', expect.objectContaining({ body: JSON.stringify({ confirmedVersion: 'confirmed-v2' }) })));
+    } finally {
+      URL.createObjectURL = originalCreate;
+    }
+  });
+
+  it('shows deadline management only to the dedicated confirmation manager permission', async () => {
+    setRuntimePermissions(['assessment.view', 'assessment.confirmation.manage']);
+    globalThis.fetch = vi.fn(async (input) => {
+      const path = new URL(String(input)).pathname;
+      if (path.endsWith('/assessment/documents')) return jsonResponse([documentRow]);
+      if (path.endsWith('/assessment/documents/DOC-1')) return jsonResponse(documentDetail());
+      if (path.endsWith('/assessment/monthly-deadlines/2026-10')) return jsonResponse({ month: '2026-10', deadline: null, status: 'unconfigured' });
+      return jsonResponse([]);
+    }) as typeof fetch;
+    render(<AssessmentCenterPage route={route} />);
+
+    expect(await screen.findByText('本月确认截止')).toBeVisible();
+    expect(screen.getByText('未设置截止日期。')).toBeVisible();
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('http://assessment.test/api/assessment/monthly-deadlines/2026-10', expect.anything()));
   });
 
   it('lets an assessment manager sync and inspect the same source people table', async () => {

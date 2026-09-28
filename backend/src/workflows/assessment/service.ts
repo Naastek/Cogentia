@@ -6,8 +6,9 @@ import { queryOne, queryRows, type PostgresExecutor, type StagingDatabase } from
 import { effectivePermissionsForPages } from '../../auth/pagePermissionMap.js';
 import { encryptCredentialPayload, type EncryptedCredentialEnvelope } from '../integrations/credentialVault.js';
 import { createFeishuClient, FeishuClientError, parseFeishuSource } from './feishuClient.js';
-import { pullAssessmentSource, AssessmentSourceMappingError, type AssessmentDocument, type AssessmentSourcePerson } from './sourceMapping.js';
+import { pullAssessmentSource, AssessmentSourceMappingError, type AssessmentDocument, type AssessmentSourcePerson, type ClosedAssessmentMonths } from './sourceMapping.js';
 import { renderAssessmentDocument } from './renderDocument.js';
+import { assessmentContentFingerprint, assessmentContentVersion } from './confirmation.js';
 
 const id = z.string().regex(/^[A-Za-z0-9_-]{3,120}$/);
 const configSchema = z.object({
@@ -103,8 +104,8 @@ export async function saveFeishuIntegration(db: StagingDatabase, input: unknown,
   });
 }
 
-export type SourceLoader = (config: Config, secret: string) => Promise<{ baseToken: string; documents: AssessmentDocument[]; mappingMode?: 'people-table' | 'legacy'; sources?: AssessmentSourcePerson[] }>;
-const defaultLoader: SourceLoader = (config, secret) => pullAssessmentSource(createFeishuClient({ appId: config.appId, appSecret: secret }), config);
+export type SourceLoader = (config: Config, secret: string, closedMonths?: ClosedAssessmentMonths) => Promise<{ baseToken: string; documents: AssessmentDocument[]; mappingMode?: 'people-table' | 'legacy'; sources?: AssessmentSourcePerson[] }>;
+const defaultLoader: SourceLoader = (config, secret, closedMonths) => pullAssessmentSource(createFeishuClient({ appId: config.appId, appSecret: secret }), config, closedMonths);
 export async function syncAssessments(db: StagingDatabase, key: Uint8Array, actorId: string, loader: SourceLoader = defaultLoader, dueOnly = false) {
   const token = randomUUID();
   const snapshot = await db.transaction(async tx => {
@@ -113,12 +114,28 @@ export async function syncAssessments(db: StagingDatabase, key: Uint8Array, acto
     if (row.lease_until && Date.parse(row.lease_until) > Date.now()) throw new AssessmentError(409, 'SYNC_RUNNING', '正在拉取，请稍后查看结果。');
     if (dueOnly && row.last_attempt_at && Date.now() - Date.parse(row.last_attempt_at) < 24 * 60 * 60_000) return null;
     await tx.query("UPDATE assessment_integrations SET last_status='running',last_message=NULL,sync_token=$1,lease_until=$2,last_attempt_at=$3 WHERE id='feishu'", [token, new Date(Date.now() + 15 * 60_000).toISOString(), new Date().toISOString()]);
-    return row;
+    const closedRows = await queryRows<{data_json: string; month: string}>(tx, `SELECT d.data_json,d.month FROM assessment_documents d
+      JOIN assessment_monthly_deadlines w ON w.month=d.month
+      WHERE d.is_current AND w.deadline < (NOW() AT TIME ZONE 'Asia/Shanghai')::date`);
+    const byPerson = new Map<string, Set<string>>();
+    const summaryRecordIds = new Map<string, Map<string, string>>();
+    for (const closed of closedRows) {
+      const previousDoc = decode<AssessmentDocument>(closed.data_json);
+      const personId = previousDoc.personRecordId;
+      byPerson.set(personId, (byPerson.get(personId) ?? new Set()).add(closed.month));
+      if (previousDoc.summaryRecordId) {
+        const summaries = summaryRecordIds.get(personId) ?? new Map<string, string>();
+        summaries.set(closed.month, previousDoc.summaryRecordId);
+        summaryRecordIds.set(personId, summaries);
+      }
+    }
+    const identity = row.last_source_identity ? decode<SourceIdentity>(row.last_source_identity) : null;
+    return { ...row, closedMonths: { expectedIdentityKey: identity?.key ?? null, byPerson, summaryRecordIds } satisfies ClosedAssessmentMonths };
   });
   if (!snapshot) return null;
   try {
     const config = decode<Config>(snapshot.config_json);
-    const pulled = await loader(config, decrypt(snapshot.secret, key).appSecret);
+    const pulled = await loader(config, decrypt(snapshot.secret, key).appSecret, snapshot.closedMonths);
     const syncedAt = new Date().toISOString();
     const peopleMode = pulled.mappingMode === 'people-table';
     let syncedDocuments = pulled.documents;
@@ -126,7 +143,7 @@ export async function syncAssessments(db: StagingDatabase, key: Uint8Array, acto
     await db.transaction(async tx => {
       const current = await queryOne<IntegrationRow>(tx, "SELECT * FROM assessment_integrations WHERE id='feishu' FOR UPDATE");
       if (current?.revision !== snapshot.revision || current.sync_token !== token) throw new AssessmentError(409, 'CONFIG_CHANGED', '配置已变化，请重新拉取。');
-      if (!peopleMode && !pulled.documents.length) throw new AssessmentError(422, 'EMPTY_SOURCE', '来源没有返回考核记录，已保留上次成功数据。');
+      if (!peopleMode && !pulled.documents.length && !snapshot.closedMonths.byPerson.size) throw new AssessmentError(422, 'EMPTY_SOURCE', '来源没有返回考核记录，已保留上次成功数据。');
       if (peopleMode && !sources.length) throw new AssessmentError(422, 'EMPTY_SOURCE', '人员配置表没有返回人员，已保留上次成功数据。');
       const scope = sourceScope(config, pulled.baseToken);
       const previousIdentity = current.last_source_identity ? decode<SourceIdentity>(current.last_source_identity) : null;
@@ -171,7 +188,13 @@ export async function syncAssessments(db: StagingDatabase, key: Uint8Array, acto
           }];
           knownIds.add(oldDocument.employee_id);
         }
-        const reducedPeople = new Set(previous.filter(doc => presentPeople.has(doc.employee_id) && !incomingIds.has(doc.id)).map(doc => doc.employee_id));
+        const reducedPeople = new Set<string>();
+        for (const oldDocument of previous.filter(doc => presentPeople.has(doc.employee_id) && !incomingIds.has(doc.id))) {
+          const oldMonth = decode<AssessmentDocument>(oldDocument.data_json).month;
+          const closed = await queryOne(tx, `SELECT 1 FROM assessment_monthly_deadlines WHERE month=$1
+            AND deadline < (NOW() AT TIME ZONE 'Asia/Shanghai')::date`, [oldMonth]);
+          if (!closed) reducedPeople.add(oldDocument.employee_id);
+        }
         if (reducedPeople.size) {
           sources = sources.map(source => reducedPeople.has(source.id) && source.status === 'ready'
             ? { ...source, status: 'needs-attention', message: '来源返回的历史月份减少，原考核文档已保留，请核对。', documentCount: 0 }
@@ -180,19 +203,32 @@ export async function syncAssessments(db: StagingDatabase, key: Uint8Array, acto
         const readyPeople = new Set(sources.filter(source => source.status === 'ready').map(source => source.personRecordId));
         syncedDocuments = pulled.documents.filter(doc => readyPeople.has(doc.personRecordId));
       } else {
-        if (previous.some(doc => !incomingIds.has(doc.id))) throw new AssessmentError(422, 'SOURCE_RECORDS_REMOVED', '来源返回的人员或月份减少，已保留上次成功数据。请核对来源后重新保存明确的范围配置。');
+        const removedOpenDocument = previous.some(doc => {
+          const old = decode<AssessmentDocument>(doc.data_json);
+          return !incomingIds.has(doc.id) && !snapshot.closedMonths.byPerson.get(old.personRecordId)?.has(old.month);
+        });
+        if (removedOpenDocument) throw new AssessmentError(422, 'SOURCE_RECORDS_REMOVED', '来源返回的人员或月份减少，已保留上次成功数据。请核对来源后重新保存明确的范围配置。');
       }
-      if (!peopleMode || !sameSource) await tx.query('UPDATE assessment_documents SET is_current=false WHERE is_current=true');
+      if (!sameSource) await tx.query('UPDATE assessment_documents SET is_current=false WHERE is_current=true');
+      else if (!peopleMode) await tx.query(`UPDATE assessment_documents d SET is_current=false WHERE d.is_current=true
+        AND NOT EXISTS (SELECT 1 FROM assessment_monthly_deadlines w WHERE w.month=d.month AND w.deadline < (NOW() AT TIME ZONE 'Asia/Shanghai')::date)`);
       const seen = new Set<string>();
       for (const doc of syncedDocuments) {
         const employeeId = employeeIdentity(pulled.baseToken, config.peopleTableId, doc.personRecordId, identity.idMode);
         const documentId = hash(`${employeeId}:${doc.month}`);
         if (seen.has(documentId)) throw new AssessmentError(422, 'DUPLICATE_MONTH', '同一人员月份存在重复记录，请检查飞书来源。');
         seen.add(documentId);
+        const closed = await queryOne(tx, `SELECT 1 FROM assessment_monthly_deadlines
+          WHERE month=$1 AND deadline < (NOW() AT TIME ZONE 'Asia/Shanghai')::date`, [doc.month]);
+        if (closed) continue;
         const json = JSON.stringify(doc);
-        const prior = await queryOne<{ data_json: string; fingerprint: string; config_revision: number }>(tx,
-          'SELECT data_json,fingerprint,config_revision FROM assessment_documents WHERE id=$1', [documentId]);
+        const prior = await queryOne<{ data_json: string; fingerprint: string; config_revision: number; content_revision: number; content_fingerprint: string | null }>(tx,
+          'SELECT data_json,fingerprint,config_revision,content_revision,content_fingerprint FROM assessment_documents WHERE id=$1 FOR UPDATE', [documentId]);
         const priorDoc = prior && decode<AssessmentDocument>(prior.data_json);
+        const contentFingerprint = assessmentContentFingerprint(doc);
+        const previousContentFingerprint = prior && (prior.content_fingerprint ?? assessmentContentFingerprint(priorDoc!));
+        const wasCurrent = sameSource && previous.some(old => old.id === documentId);
+        const contentRevision = prior ? Number(prior.content_revision) + Number(!wasCurrent || previousContentFingerprint !== contentFingerprint) : 1;
         const onlyProvenanceAdded = prior && priorDoc && priorDoc.summaryRecordId === undefined && Boolean(doc.summaryRecordId)
           && isDeepStrictEqual(priorDoc, withoutSummaryRecordId(doc));
         // An old export's fingerprint remains valid when the only change is the
@@ -200,7 +236,17 @@ export async function syncAssessments(db: StagingDatabase, key: Uint8Array, acto
         const fingerprint = prior && prior.config_revision === snapshot.revision
           && (isDeepStrictEqual(priorDoc, doc) || onlyProvenanceAdded) ? prior.fingerprint
           : hash(prior && prior.config_revision !== snapshot.revision ? `${snapshot.revision}:${json}` : json);
-        await tx.query(`INSERT INTO assessment_documents (id,employee_id,month,data_json,fingerprint,config_revision,synced_at,is_current) VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7,true) ON CONFLICT (id) DO UPDATE SET data_json=EXCLUDED.data_json,fingerprint=EXCLUDED.fingerprint,config_revision=EXCLUDED.config_revision,synced_at=EXCLUDED.synced_at,is_current=true`, [documentId, employeeId, doc.month, json, fingerprint, snapshot.revision, syncedAt]);
+        await tx.query(`INSERT INTO assessment_documents (id,employee_id,month,data_json,fingerprint,config_revision,synced_at,is_current,content_revision,content_fingerprint) VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7,true,$8,$9) ON CONFLICT (id) DO UPDATE SET data_json=EXCLUDED.data_json,fingerprint=EXCLUDED.fingerprint,config_revision=EXCLUDED.config_revision,synced_at=EXCLUDED.synced_at,is_current=true,content_revision=EXCLUDED.content_revision,content_fingerprint=EXCLUDED.content_fingerprint`, [documentId, employeeId, doc.month, json, fingerprint, snapshot.revision, syncedAt, contentRevision, contentFingerprint]);
+      }
+      if (sameSource) {
+        // A closed month is absent from normalized documents. Refresh only rows
+        // whose person passed this pull's source and identity validation.
+        const validatedEmployees = sources.filter(source => source.identityVerified || source.status === 'ready').map(source => source.id);
+        if (validatedEmployees.length) await tx.query(`UPDATE assessment_documents d
+          SET config_revision=$1,synced_at=$2
+          WHERE d.is_current AND d.employee_id=ANY($3::text[])
+            AND EXISTS (SELECT 1 FROM assessment_monthly_deadlines w WHERE w.month=d.month
+              AND w.deadline < (NOW() AT TIME ZONE 'Asia/Shanghai')::date)`, [snapshot.revision, syncedAt, validatedEmployees]);
       }
       const warnings = sources.filter(source => source.status === 'needs-attention').map(source => `${source.name || source.personRecordId}：${source.message}`);
       await tx.query("UPDATE assessment_integrations SET last_status=$1,last_synced_at=$2,last_success_scope=$3,last_message=$4,source_report=$5::jsonb,last_source_identity=$6::jsonb,lease_until=NULL,sync_token=NULL WHERE id='feishu'", [warnings.length ? 'partial' : 'success', syncedAt, JSON.stringify(scope), warnings.length ? `已同步 ${syncedDocuments.length} 份文档；${warnings.length} 位人员需要核对来源。` : null, JSON.stringify({ mappingMode: peopleMode ? 'people-table' : 'legacy', sources }), JSON.stringify(identity)]);
@@ -215,7 +261,7 @@ export async function syncAssessments(db: StagingDatabase, key: Uint8Array, acto
   }
 }
 export interface AssessmentViewer { id: string; permissions: string[] }
-type DocumentRow = { is_current: boolean; last_success_scope?: string | null; source_config?: Config; source_report?: SourceReport | string | null; is_self?: boolean; is_direct?: boolean; is_report?: boolean; report_depth?: number | null; report_path?: string[] | null; id: string; employee_id: string; month: string; data_json: string; fingerprint: string; synced_at: string; archive_version?: number | null; config_revision: number; current_revision: number; ownership_confirmed: boolean };
+type DocumentRow = { is_current: boolean; last_success_scope?: string | null; source_config?: Config; source_report?: SourceReport | string | null; is_self?: boolean; is_direct?: boolean; is_report?: boolean; report_depth?: number | null; report_path?: string[] | null; id: string; employee_id: string; month: string; data_json: string; fingerprint: string; synced_at: string; archive_version?: number | null; config_revision: number; current_revision: number; ownership_confirmed: boolean; content_revision: number; content_fingerprint: string | null; deadline: string | null; confirmed_version: string | null; confirmed_at: string | null; confirmed_by: string | null; confirmed_data_json: string | null; confirmed_content_revision: number | null; confirmed_content_fingerprint: string | null };
 const missingOwnershipIssue = '月度汇总缺少人员关联或员工编号，不能正式归档';
 function allAccess(user: AssessmentViewer) { return user.permissions.includes('assessment.viewAll'); }
 function hasSavedSummaryBinding(row: DocumentRow, doc: AssessmentDocument) {
@@ -261,12 +307,32 @@ function sourceIssue(row: DocumentRow) {
   const report = decode<SourceReport>(row.source_report);
   if (report.mappingMode !== 'people-table') return null;
   const source = report.sources.find(source => source.id === row.employee_id);
+  if (isClosed(row) && row.confirmed_data_json && source?.identityVerified) return null;
   return source?.status === 'ready' ? null : source?.message ?? '该人员的飞书来源尚未核对，原考核文档已保留。';
 }
 function metadata(row: DocumentRow, user: AssessmentViewer) {
-  const doc = effectiveDocument(row);
-  const issue = sourceIssue(row);
-  return { scopes: [row.is_self ? 'self' : null, row.is_direct ? 'direct' : null, row.is_report ? 'reports' : null].filter((scope): scope is string => scope !== null), reportDepth: row.report_depth ?? null, reportPath: row.report_path ?? [], id: row.id, employeeId: row.employee_id, employeeName: doc.employee.name, month: doc.month, department: doc.employee.department, position: doc.employee.position, status: doc.readyToArchive && !issue ? 'ready' : 'draft', score: doc.finalScore, qualified: doc.finalScore == null ? null : doc.finalScore >= 90, updatedAt: row.synced_at, archiveVersion: row.archive_version ?? null, canExport: doc.readyToArchive && !issue && row.config_revision === row.current_revision && user.permissions.includes('assessment.export'), ownershipConfirmed: row.ownership_confirmed && row.config_revision === row.current_revision && decode<AssessmentDocument>(row.data_json).issues.includes(missingOwnershipIssue) };
+  const frozen = isClosed(row) && Boolean(row.confirmed_data_json);
+  const doc = frozen ? decode<AssessmentDocument>(row.confirmed_data_json!) : effectiveDocument(row);
+  const issue = frozen ? null : sourceIssue(row);
+  const confirmation = confirmationMetadata(row, user, doc.readyToArchive && !issue);
+  return { scopes: [row.is_self ? 'self' : null, row.is_direct ? 'direct' : null, row.is_report ? 'reports' : null].filter((scope): scope is string => scope !== null), reportDepth: row.report_depth ?? null, reportPath: row.report_path ?? [], id: row.id, employeeId: row.employee_id, employeeName: doc.employee.name, month: doc.month, department: doc.employee.department, position: doc.employee.position, status: doc.readyToArchive && !issue ? 'ready' : 'draft', score: doc.finalScore, qualified: doc.finalScore == null ? null : doc.finalScore >= 90, updatedAt: row.synced_at, archiveVersion: row.archive_version ?? null, canExport: confirmation.canExportConfirmed && confirmation.status === 'confirmed' && doc.readyToArchive && !issue && user.permissions.includes('assessment.export'), confirmation, ownershipConfirmed: row.ownership_confirmed && row.config_revision === row.current_revision && decode<AssessmentDocument>(row.data_json).issues.includes(missingOwnershipIssue) };
+}
+function contentVersion(row: DocumentRow) {
+  return assessmentContentVersion(Number(row.content_revision), row.content_fingerprint ?? assessmentContentFingerprint(decode<AssessmentDocument>(row.data_json)));
+}
+function shanghaiToday() {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+  const part = (name: string) => parts.find(item => item.type === name)!.value;
+  return `${part('year')}-${part('month')}-${part('day')}`;
+}
+function isClosed(row: DocumentRow) { return Boolean(row.deadline && row.deadline < shanghaiToday()); }
+function confirmationMetadata(row: DocumentRow, user: AssessmentViewer, ready: boolean) {
+  const currentConfirmed = row.confirmed_version === contentVersion(row);
+  const closed = isClosed(row);
+  const status = !row.deadline ? 'unconfigured' : closed && !row.confirmed_version ? 'expired' : row.confirmed_version && (currentConfirmed || closed) ? 'confirmed' : row.confirmed_version ? 'changed' : 'pending';
+  const canExportConfirmed = Boolean(row.confirmed_version && row.config_revision === row.current_revision && !sourceIssue(row) && user.permissions.includes('assessment.export'));
+  return { status, deadline: row.deadline ?? null, version: closed && row.confirmed_version ? row.confirmed_version : contentVersion(row), confirmedAt: row.confirmed_at ?? null, confirmedBy: row.confirmed_by ?? null, confirmedVersion: row.confirmed_version ?? null,
+    canConfirm: Boolean(row.deadline && !closed && row.is_self && user.permissions.includes('assessment.view') && row.config_revision === row.current_revision && ready && !currentConfirmed), canExportConfirmed };
 }
 // One SQL snapshot resolves the current reporting tree and bindings for every read/export.
 // Disabled accounts retain their place in the tree; active bindings identify the documents.
@@ -286,15 +352,20 @@ const ownershipConfirmationProjection = `EXISTS (
   WHERE c.document_id=d.id AND c.employee_id=d.employee_id
     AND c.fingerprint=d.fingerprint AND c.config_revision=d.config_revision
 ) AS ownership_confirmed`;
+const employeeConfirmationProjection = `w.deadline::text AS deadline, ec.version AS confirmed_version, ec.confirmed_at, cu.name AS confirmed_by,
+  ec.data_json AS confirmed_data_json, ec.content_revision AS confirmed_content_revision, ec.content_fingerprint AS confirmed_content_fingerprint`;
+const employeeConfirmationJoin = `LEFT JOIN assessment_monthly_deadlines w ON w.month=d.month
+  LEFT JOIN LATERAL (SELECT c.* FROM assessment_employee_confirmations c WHERE c.document_id=d.id ORDER BY c.content_revision DESC LIMIT 1) ec ON true
+  LEFT JOIN users cu ON cu.id=ec.actor_id`;
 function visibilityParameters(user: AssessmentViewer) {
   return [user.id, allAccess(user) || user.permissions.includes('assessment.viewDirectReports'), allAccess(user) || user.permissions.includes('assessment.viewAllReports'), allAccess(user)];
 }
 export async function listAssessmentDocuments(db: StagingDatabase, user: AssessmentViewer) {
-  const rows = await queryRows<DocumentRow>(db, `${visibleUsersCte} SELECT d.*, access.is_self, access.is_direct, access.is_report, access.depth AS report_depth, access.names AS report_path, i.revision AS current_revision, i.config_json AS source_config, i.source_report, i.last_success_scope, ${ownershipConfirmationProjection}, (SELECT MAX(version) FROM assessment_exports e WHERE e.document_id=d.id) AS archive_version FROM assessment_documents d JOIN assessment_integrations i ON i.id='feishu' ${documentVisibilityJoin} WHERE d.is_current AND ($4::boolean OR access.depth IS NOT NULL) ORDER BY d.month DESC,d.employee_id`, visibilityParameters(user));
+  const rows = await queryRows<DocumentRow>(db, `${visibleUsersCte} SELECT d.*, access.is_self, access.is_direct, access.is_report, access.depth AS report_depth, access.names AS report_path, i.revision AS current_revision, i.config_json AS source_config, i.source_report, i.last_success_scope, ${ownershipConfirmationProjection}, ${employeeConfirmationProjection}, (SELECT MAX(version) FROM assessment_exports e WHERE e.document_id=d.id) AS archive_version FROM assessment_documents d JOIN assessment_integrations i ON i.id='feishu' ${documentVisibilityJoin} ${employeeConfirmationJoin} WHERE d.is_current AND ($4::boolean OR access.depth IS NOT NULL) ORDER BY d.month DESC,d.employee_id`, visibilityParameters(user));
   return rows.map(row => metadata(row, user));
 }
 async function getVisibleDocument(db: PostgresExecutor, documentId: string, user: AssessmentViewer) {
-  const row = await queryOne<DocumentRow>(db, `${visibleUsersCte} SELECT d.*, access.is_self, access.is_direct, access.is_report, access.depth AS report_depth, access.names AS report_path, i.revision AS current_revision, i.config_json AS source_config, i.source_report, i.last_success_scope, ${ownershipConfirmationProjection}, (SELECT MAX(version) FROM assessment_exports e WHERE e.document_id=d.id) AS archive_version FROM assessment_documents d JOIN assessment_integrations i ON i.id='feishu' ${documentVisibilityJoin} WHERE d.id=$5 AND d.is_current AND ($4::boolean OR access.depth IS NOT NULL)`, [...visibilityParameters(user), documentId]);
+  const row = await queryOne<DocumentRow>(db, `${visibleUsersCte} SELECT d.*, access.is_self, access.is_direct, access.is_report, access.depth AS report_depth, access.names AS report_path, i.revision AS current_revision, i.config_json AS source_config, i.source_report, i.last_success_scope, ${ownershipConfirmationProjection}, ${employeeConfirmationProjection}, (SELECT MAX(version) FROM assessment_exports e WHERE e.document_id=d.id) AS archive_version FROM assessment_documents d JOIN assessment_integrations i ON i.id='feishu' ${documentVisibilityJoin} ${employeeConfirmationJoin} WHERE d.id=$5 AND d.is_current AND ($4::boolean OR access.depth IS NOT NULL)`, [...visibilityParameters(user), documentId]);
   if (!row) throw new AssessmentError(404, 'DOCUMENT_NOT_FOUND', '未找到可访问的考核文档。');
   return row;
 }
@@ -317,22 +388,94 @@ export async function getAssessmentDocument(db: StagingDatabase, documentId: str
 }
 function detail(row: DocumentRow, user: AssessmentViewer) {
   const doc = effectiveDocument(row);
-  return { ...metadata(row, user), sourceUrl: summarySourceUrl(row, user), employeeNo: doc.employee.employeeNo, hireDate: doc.employee.hireDate, readinessMessage: row.config_revision !== row.current_revision ? '来源配置已变化，请先完成一次成功拉取。' : [sourceIssue(row), ...doc.issues].filter(Boolean).join('；'), previewHtml: renderAssessmentDocument(doc), sourceUpdatedAt: row.synced_at };
+  const confirmed = row.confirmed_data_json ? decode<AssessmentDocument>(row.confirmed_data_json) : null;
+  const shown = confirmed && (isClosed(row) || row.confirmed_version === contentVersion(row)) ? confirmed : doc;
+  return { ...metadata(row, user), sourceUrl: summarySourceUrl(row, user), employeeNo: shown.employee.employeeNo, hireDate: shown.employee.hireDate, readinessMessage: isClosed(row) ? '' : row.config_revision !== row.current_revision ? '来源配置已变化，请先完成一次成功拉取。' : [sourceIssue(row), ...doc.issues].filter(Boolean).join('；'), previewHtml: renderAssessmentDocument(shown), confirmedPreviewHtml: confirmed ? renderAssessmentDocument(confirmed) : null, confirmedScore: confirmed?.finalScore ?? null, sourceUpdatedAt: row.synced_at };
 }
 
-export async function exportAssessmentDocument(db: StagingDatabase, documentId: string, user: AssessmentViewer) {
+const monthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+const deadlineSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/).refine(value => !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value);
+function canManageConfirmation(user: AssessmentViewer) {
+  return user.permissions.includes('assessment.confirmation.manage') || user.permissions.includes('assessment.manage');
+}
+export async function getAssessmentMonthlyDeadline(db: StagingDatabase, month: string, user: AssessmentViewer) {
+  if (!canManageConfirmation(user)) throw new AssessmentError(403, 'FORBIDDEN', '没有考核确认截止管理权限。');
+  if (!monthSchema.safeParse(month).success) throw new AssessmentError(400, 'INVALID_MONTH', '月份格式应为 YYYY-MM。');
+  const row = await queryOne<{deadline: string}>(db, 'SELECT deadline::text AS deadline FROM assessment_monthly_deadlines WHERE month=$1', [month]);
+  const deadline = row?.deadline ?? null;
+  return { month, deadline, status: !deadline ? 'unconfigured' : deadline < shanghaiToday() ? 'closed' : 'open' };
+}
+export async function setAssessmentMonthlyDeadline(db: StagingDatabase, month: string, input: unknown, user: AssessmentViewer) {
+  if (!canManageConfirmation(user)) throw new AssessmentError(403, 'FORBIDDEN', '没有考核确认截止管理权限。');
+  if (!monthSchema.safeParse(month).success) throw new AssessmentError(400, 'INVALID_MONTH', '月份格式应为 YYYY-MM。');
+  const parsed = z.object({ deadline: deadlineSchema, expectedDeadline: deadlineSchema.nullable() }).strict().safeParse(input);
+  if (!parsed.success || parsed.data.deadline < `${month}-01`) throw new AssessmentError(400, 'INVALID_DEADLINE', '请选择该考核月或之后的有效截止日期。');
+  return db.transaction(async tx => {
+    await tx.query("SELECT id FROM assessment_integrations WHERE id='feishu' FOR UPDATE");
+    await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [`assessment-deadline:${month}`]);
+    const previous = await queryOne<{deadline: string}>(tx, 'SELECT deadline::text AS deadline FROM assessment_monthly_deadlines WHERE month=$1 FOR UPDATE', [month]);
+    if ((previous?.deadline ?? null) !== parsed.data.expectedDeadline) throw new AssessmentError(409, 'DEADLINE_CHANGED', '截止日期已变化，请刷新后重试。');
+    if (previous && previous.deadline < shanghaiToday()) throw new AssessmentError(409, 'DEADLINE_CLOSED', '确认窗口已关闭，不能重新开放；如需修订，请另行处理已归档版本。');
+    await tx.query(`INSERT INTO assessment_monthly_deadlines (month,deadline,actor_id) VALUES ($1,$2,$3)
+      ON CONFLICT (month) DO UPDATE SET deadline=EXCLUDED.deadline,actor_id=EXCLUDED.actor_id,updated_at=CURRENT_TIMESTAMP`, [month, parsed.data.deadline, user.id]);
+    await tx.query('INSERT INTO assessment_events (id,actor_id,action,data_json) VALUES ($1,$2,$3,$4::jsonb)', [randomUUID(), user.id, 'confirmation.deadline.saved', JSON.stringify({ month, previousDeadline: previous?.deadline ?? null, deadline: parsed.data.deadline })]);
+    return { month, deadline: parsed.data.deadline, status: parsed.data.deadline < shanghaiToday() ? 'closed' as const : 'open' as const };
+  });
+}
+
+export async function confirmAssessmentDocument(db: StagingDatabase, documentId: string, input: unknown, user: AssessmentViewer) {
+  if (!user.permissions.includes('assessment.view')) throw new AssessmentError(403, 'FORBIDDEN', '没有查看本人考核的权限。');
+  const parsed = z.object({ expectedVersion: z.string().min(1).max(100) }).strict().safeParse(input);
+  if (!parsed.success) throw new AssessmentError(400, 'INVALID_CONFIRMATION', '请刷新考核内容后再确认。');
+  return db.transaction(async tx => {
+    await tx.query("SELECT id FROM assessment_integrations WHERE id='feishu' FOR UPDATE");
+    const account = await queryOne<{status: string; role_data_json: string; permissions_json: string}>(tx, `SELECT u.status,r.data_json AS role_data_json,r.permissions_json
+      FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=$1 FOR UPDATE OF u`, [user.id]);
+    const role = account && decode<{status?: string; visiblePages?: string[]}>(account.role_data_json);
+    if (!account || account.status !== '启用' || (role?.status ?? '启用') !== '启用'
+      || !effectivePermissionsForPages(decode<string[]>(account.permissions_json), role?.visiblePages).includes('assessment.view'))
+      throw new AssessmentError(403, 'FORBIDDEN', '当前账号不可确认考核。');
+    await tx.query('SELECT id FROM assessment_documents WHERE id=$1 FOR UPDATE', [documentId]);
+    const row = await getVisibleDocument(tx, documentId, user);
+    const binding = await queryOne(tx, 'SELECT 1 FROM assessment_bindings WHERE user_id=$1 AND employee_id=$2 AND active=true', [user.id, row.employee_id]);
+    if (!binding || !row.is_self) throw new AssessmentError(403, 'NOT_SELF', '只能确认本人账号匹配的考核。');
+    const version = contentVersion(row);
+    if (!row.deadline) throw new AssessmentError(409, 'DEADLINE_UNCONFIGURED', '本月确认截止日期尚未设置，请联系人事。');
+    if (isClosed(row)) throw new AssessmentError(409, 'DEADLINE_CLOSED', '本月确认窗口已关闭，无法再确认。');
+    if (version !== parsed.data.expectedVersion) throw new AssessmentError(409, 'CONFIRMATION_VERSION_CHANGED', '考核内容已变化，请查看新版后重新确认。');
+    if (row.config_revision !== row.current_revision) throw new AssessmentError(409, 'SOURCE_CONFIG_CHANGED', '来源配置已变化，请先成功拉取后再确认。');
+    if (sourceIssue(row)) throw new AssessmentError(409, 'ASSESSMENT_SOURCE_UNVERIFIED', sourceIssue(row)!);
+    const doc = effectiveDocument(row);
+    if (!doc.readyToArchive) throw new AssessmentError(409, 'ASSESSMENT_INCOMPLETE', '评分或来源资料尚未完成，不能确认。');
+    if (row.confirmed_version === version) return detail(row, user);
+    await tx.query(`INSERT INTO assessment_employee_confirmations (id,document_id,employee_id,content_revision,content_fingerprint,version,data_json,actor_id)
+      VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8)`, [randomUUID(), documentId, row.employee_id, row.content_revision, row.content_fingerprint ?? assessmentContentFingerprint(decode<AssessmentDocument>(row.data_json)), version, JSON.stringify(doc), user.id]);
+    await tx.query('INSERT INTO assessment_events (id,actor_id,action) VALUES ($1,$2,$3)', [randomUUID(), user.id, 'employee.confirmed']);
+    return detail(await getVisibleDocument(tx, documentId, user), user);
+  });
+}
+
+export async function exportAssessmentDocument(db: StagingDatabase, documentId: string, user: AssessmentViewer, confirmedVersion?: string) {
   if (!user.permissions.includes('assessment.export')) throw new AssessmentError(403, 'FORBIDDEN', '没有归档导出权限。');
   return db.transaction(async tx => {
     await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`assessment-export:${documentId}`]);
     // Lock in the same order as synchronization: integration, then document.
     await tx.query("SELECT id FROM assessment_integrations WHERE id='feishu' FOR UPDATE");
     await tx.query('SELECT id FROM assessment_documents WHERE id=$1 FOR UPDATE', [documentId]);
-    const row = await getVisibleDocument(tx, documentId, user); const doc = effectiveDocument(row);
+    const row = await getVisibleDocument(tx, documentId, user);
     if (row.config_revision !== row.current_revision) throw new AssessmentError(409, 'SOURCE_CONFIG_CHANGED', '来源配置已变化，请先成功拉取后再导出归档。');
     if (sourceIssue(row)) throw new AssessmentError(409, 'ASSESSMENT_SOURCE_UNVERIFIED', sourceIssue(row)!);
-    if (!doc.readyToArchive) throw new AssessmentError(409, 'ASSESSMENT_INCOMPLETE', '评分尚未完成，不能导出签字归档。');
+    if (!confirmedVersion && !isClosed(row) && !effectiveDocument(row).readyToArchive) throw new AssessmentError(409, 'ASSESSMENT_INCOMPLETE', '评分尚未完成，不能导出签字归档。');
+    if (!row.confirmed_version) throw new AssessmentError(409, 'ASSESSMENT_NOT_CONFIRMED', '员工尚未确认考核，不能导出打印。');
+    if (!confirmedVersion && row.confirmed_version !== contentVersion(row) && !isClosed(row)) throw new AssessmentError(409, 'ASSESSMENT_CONFIRMATION_CHANGED', '当前考核内容已变化，请员工重新确认；如需打印已确认版本，请明确选择该版本。');
+    const selectedVersion = confirmedVersion ?? row.confirmed_version;
+    const confirmation = await queryOne<{data_json: string; employee_id: string}>(tx, `SELECT data_json,employee_id FROM assessment_employee_confirmations
+      WHERE document_id=$1 AND version=$2`, [documentId, selectedVersion]);
+    if (!confirmation || confirmation.employee_id !== row.employee_id) throw new AssessmentError(409, 'ASSESSMENT_CONFIRMATION_MISSING', '所选员工确认版本不存在，请刷新后重试。');
+    const doc = decode<AssessmentDocument>(confirmation.data_json);
+    if (!doc.readyToArchive) throw new AssessmentError(409, 'ASSESSMENT_INCOMPLETE', '确认版本资料不完整，不能导出打印。');
     const html = renderAssessmentDocument(doc);
-    const exportFingerprint = hash(`${row.fingerprint}:${html}`);
+    const exportFingerprint = hash(`${selectedVersion}:${html}`);
     const old = await queryOne<{ version: number }>(tx, 'SELECT version FROM assessment_exports WHERE document_id=$1 AND fingerprint=$2', [documentId, exportFingerprint]);
     if (!old) {
       await tx.query(`INSERT INTO assessment_exports (id,document_id,fingerprint,version,html,actor_id) SELECT $1,$2,$3,COALESCE(MAX(version),0)+1,$4,$5 FROM assessment_exports WHERE document_id=$2`, [randomUUID(), documentId, exportFingerprint, html, user.id]);

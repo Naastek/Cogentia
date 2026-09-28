@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { pullAssessmentSource, type FeishuAssessmentSourceConfig } from './sourceMapping.js';
 import type { FeishuClient, FeishuField, FeishuRecord } from './feishuClient.js';
+import { createHash } from 'node:crypto';
 
 const sourceUrl = 'https://example.feishu.cn/base/baseToken123';
 const config: FeishuAssessmentSourceConfig = {
@@ -42,6 +43,56 @@ function client(secondDetailName = '错写的人名', secondLink: unknown = pers
 }
 
 describe('assessment people table source mapping', () => {
+  it('ignores malformed scoring in a closed month only for the same source and person, while still validating identity', async () => {
+    const source = client('乙');
+    const original = source.listRecords;
+    source.listRecords = async (base, table) => (await original(base, table)).map(row => table === 'tblSecond'
+      ? { ...row, fields: { ...row.fields, 权重: '错误权重' } } : row);
+    const closed = {
+      expectedIdentityKey: createHash('sha256').update(JSON.stringify({ baseToken: 'baseToken123', peopleTableId: 'tblPeople' })).digest('hex'),
+      byPerson: new Map([['recSecond', new Set(['2026-09'])]])
+    };
+    const frozen = await pullAssessmentSource(source, config, closed);
+    expect(frozen.sources[1]?.status).toBe('ready');
+    expect(frozen.documents.map(doc => doc.personRecordId)).toEqual(['recFirst']);
+    const switched = await pullAssessmentSource(source, config, { ...closed, expectedIdentityKey: 'other-source' });
+    expect(switched.sources[1]?.message).toContain('权重必须是有效数字');
+    const wrongIdentity = await pullAssessmentSource(client(), config, closed);
+    expect(wrongIdentity.sources[1]?.message).toContain('姓名与绑定人员不一致');
+  });
+
+  it('separates cross-month scoring errors from identity changes before preserving a closed month', async () => {
+    const makeSource = () => client('乙');
+    const closed = {
+      expectedIdentityKey: createHash('sha256').update(JSON.stringify({ baseToken: 'baseToken123', peopleTableId: 'tblPeople' })).digest('hex'),
+      byPerson: new Map([['recSecond', new Set(['2026-09'])]]),
+      summaryRecordIds: new Map([['recSecond', new Map([['2026-09', 'recSummarySecond']])]])
+    };
+    const scoringError = makeSource();
+    const original = scoringError.listRecords;
+    scoringError.listRecords = async (base, table) => {
+      const rows = await original(base, table);
+      if (table === 'tblSecond') return [...rows, record('recOctober', { 月份: '2026-10', 姓名: '乙', 考核项目: '十月任务', 权重: '错误权重' })];
+      if (table === 'tblSummary') return [...rows, record('recSummaryOctober', { 月份: '2026-10', 人员: [{ record_id: 'recSecond' }], 最终加权分数: 100, 权重合计: 1 })];
+      if (table === 'tblPeriod') return [...rows, record('recPeriodOctober', { 月份: '2026-10', 人员: [{ record_id: 'recSecond' }], 业务得分: 100 })];
+      return rows;
+    };
+    const partial = await pullAssessmentSource(scoringError, config, closed);
+    expect(partial.sources[1]).toMatchObject({ status: 'needs-attention', identityVerified: true });
+    expect(partial.sources[1]?.message).toContain('权重必须是有效数字');
+
+    const stolen = makeSource();
+    const sourceRecords = stolen.listRecords;
+    stolen.listRecords = async (base, table) => (await sourceRecords(base, table)).map(row => table === 'tblSummary' && row.record_id === 'recSummarySecond'
+      ? { ...row, fields: { ...row.fields, 人员: [{ record_id: 'recFirst' }] } } : row);
+    expect((await pullAssessmentSource(stolen, config, closed)).sources[1]).toMatchObject({ status: 'needs-attention', identityVerified: false });
+
+    const removed = makeSource();
+    const prior = removed.listRecords;
+    removed.listRecords = async (base, table) => table === 'tblSummary'
+      ? (await prior(base, table)).filter(row => row.record_id !== 'recSummarySecond') : prior(base, table);
+    expect((await pullAssessmentSource(removed, config, closed)).sources[1]).toMatchObject({ status: 'ready', identityVerified: true });
+  });
   it.each([
     { weight: null, name: '', expected: '考核项目未填写：权重未填写，请在飞书补充。' },
     { weight: -0.1, name: '销售目标', expected: '“销售目标”：权重须在 0%～100% 之间' },

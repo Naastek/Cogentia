@@ -21,6 +21,20 @@ const migrations = [
     synced_at TEXT NOT NULL, is_current BOOLEAN NOT NULL DEFAULT true,
     UNIQUE(employee_id,month)
   )`,
+  `ALTER TABLE assessment_documents ADD COLUMN IF NOT EXISTS content_revision BIGINT NOT NULL DEFAULT 1`,
+  `ALTER TABLE assessment_documents ADD COLUMN IF NOT EXISTS content_fingerprint TEXT`,
+  `CREATE TABLE IF NOT EXISTS assessment_monthly_deadlines (
+    month TEXT PRIMARY KEY, deadline DATE NOT NULL, actor_id TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS assessment_employee_confirmations (
+    id TEXT PRIMARY KEY, document_id TEXT NOT NULL REFERENCES assessment_documents(id),
+    employee_id TEXT NOT NULL, content_revision BIGINT NOT NULL, content_fingerprint TEXT NOT NULL,
+    version TEXT NOT NULL, data_json JSONB NOT NULL, actor_id TEXT NOT NULL,
+    confirmed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(document_id,content_revision), UNIQUE(document_id,version)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_assessment_employee_confirmations_document ON assessment_employee_confirmations(document_id,content_revision DESC)`,
   `CREATE TABLE IF NOT EXISTS assessment_ownership_confirmations (
     id TEXT PRIMARY KEY, document_id TEXT NOT NULL REFERENCES assessment_documents(id),
     employee_id TEXT NOT NULL, fingerprint TEXT NOT NULL, config_revision INTEGER NOT NULL,
@@ -40,6 +54,7 @@ const migrations = [
     id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, action TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
+  `ALTER TABLE assessment_events ADD COLUMN IF NOT EXISTS data_json JSONB`,
 
   `CREATE TABLE IF NOT EXISTS roles (
     id TEXT PRIMARY KEY,

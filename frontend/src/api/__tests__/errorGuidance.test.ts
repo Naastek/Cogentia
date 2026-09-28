@@ -3,6 +3,15 @@ import { ApiError } from '../client';
 import { getApiErrorGuidance, getApiErrorMessage } from '../errorGuidance';
 
 describe('getApiErrorGuidance', () => {
+  it.each([
+    ['CONFIRMATION_VERSION_CHANGED', '考核内容已变化，请刷新查看新版后再确认。'],
+    ['DEADLINE_CHANGED', '截止日期已被修改，请刷新后重新设置。'],
+    ['DEADLINE_CLOSED', '本月确认窗口已关闭，不能再次确认或重新开放。'],
+    ['ASSESSMENT_CONFIRMATION_CHANGED', '新版尚未确认，请等待员工重新确认，或明确选择已确认版本打印。']
+  ])('explains assessment conflicts without exposing diagnostics: %s', (code, expected) => {
+    expect(getApiErrorMessage(new ApiError(409, code, 'private backend detail'))).toBe(expected);
+  });
+
   it('guides locked settlement month write failures to month close', () => {
     expect(getApiErrorGuidance(new ApiError(409, 'SETTLEMENT_MONTH_LOCKED', '后端锁账提示'))).toEqual({
       message: '该月份已锁账，不能再写入。如需调整请前往 月结与锁账 页面查看状态',

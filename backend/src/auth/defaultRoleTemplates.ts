@@ -79,7 +79,7 @@ export const defaultRoleTemplates: DefaultRoleTemplate[] = [
     label: '人事',
     code: 'HR',
     description: '仅查看全员考核文档并打印归档，不开放其他业务中心或考核维护、同步权限。',
-    permissions: ['assessment.view', 'assessment.viewAll', 'assessment.export']
+    permissions: ['assessment.view', 'assessment.viewAll', 'assessment.export', 'assessment.confirmation.manage']
   },
   {
     id: 'system_admin',

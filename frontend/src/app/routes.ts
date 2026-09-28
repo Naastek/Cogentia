@@ -40,7 +40,7 @@ function center(id: string) {
 }
 
 export const cogentiaModules: CogentiaModule[] = [
-  { center: center('assessment'), permissions: ['assessment.view', 'assessment.viewAll', 'assessment.manage', 'assessment.export'], pages: [
+  { center: center('assessment'), permissions: ['assessment.view', 'assessment.viewAll', 'assessment.manage', 'assessment.confirmation.manage', 'assessment.export'], pages: [
     { id: 'assessment-documents', path: '/assessment/documents', title: '月度考核文档', centerId: 'assessment', pageId: 'documents', type: 'workflow', permission: 'assessment.view', releaseStatus: 'released' }
   ] },
   {

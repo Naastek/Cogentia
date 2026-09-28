@@ -9,6 +9,7 @@ export const canonicalPermissions: string[] = [
   'assessment.viewDirectReports',
   'assessment.viewAllReports',
   'assessment.manage',
+  'assessment.confirmation.manage',
   'assessment.export',
   'api.inventoryValue.field.view',
   'api.manage',

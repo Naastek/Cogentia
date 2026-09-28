@@ -10,6 +10,20 @@ const DEFAULT_ERROR_MESSAGE = '操作失败，请稍后重试。';
 // Only reviewed, application-owned copy may reach user feedback. A recognized
 // code is not permission to echo the server message or its diagnostic details.
 const BUSINESS_ERROR_MESSAGES: Readonly<Record<string, string>> = {
+  INVALID_DEADLINE: '请选择考核月份首日或之后的有效截止日期。',
+  DEADLINE_CHANGED: '截止日期已被修改，请刷新后重新设置。',
+  DEADLINE_CLOSED: '本月确认窗口已关闭，不能再次确认或重新开放。',
+  DEADLINE_UNCONFIGURED: '本月尚未设置确认截止日期，请联系人事。',
+  CONFIRMATION_VERSION_CHANGED: '考核内容已变化，请刷新查看新版后再确认。',
+  INVALID_CONFIRMATION: '请刷新考核内容后再确认。',
+  NOT_SELF: '只能确认本人账号匹配的考核。',
+  ASSESSMENT_NOT_CONFIRMED: '员工尚未确认考核，不能导出打印。',
+  ASSESSMENT_CONFIRMATION_CHANGED: '新版尚未确认，请等待员工重新确认，或明确选择已确认版本打印。',
+  ASSESSMENT_CONFIRMATION_MISSING: '所选确认版本不存在，请刷新后重新选择。',
+  INVALID_CONFIRMATION_VERSION: '请选择有效的已确认版本。',
+  ASSESSMENT_INCOMPLETE: '考核资料尚未完整，当前内容不能确认或正式打印。',
+  ASSESSMENT_SOURCE_UNVERIFIED: '考核来源需要核对，请查看来源状态或联系管理员。',
+  SOURCE_CONFIG_CHANGED: '来源配置已变化，请先完成一次成功同步。',
   SELF_ROLE_PERMISSION_UPDATE_FORBIDDEN: '不能修改自身角色权限，请联系其他有权限的管理员处理。',
   ROLE_PERMISSION_ESCALATION: '不能维护超出当前账号授权范围的角色或权限，请联系系统管理员。',
   PERMISSION_DEPENDENCY_MISSING: '授予写入权限时，请同时选择对应的查看权限。',

@@ -8,6 +8,7 @@ import type { StagingDatabase } from '../src/db/connection.js';
 import request from './helpers/request.js';
 import { testDatabaseUrl } from './helpers/postgresTestDatabase.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
+import { confirmAssessmentDocument, getAssessmentDocument, setAssessmentMonthlyDeadline } from '../src/workflows/assessment/service.js';
 
 const apps: Array<Awaited<ReturnType<typeof createApp>>> = [];
 const dirs: string[] = [];
@@ -17,7 +18,7 @@ const roleDefinitions = [
   { id: 'hierarchy_restricted', label: '受限层级管理员', code: 'HREST', permissions: ['dashboard.view', 'system.view', 'user.manage', 'assessment.view'] },
   { id: 'hierarchy_direct', label: '直属主管', code: 'HDIR', permissions: ['assessment.view', 'assessment.viewDirectReports', 'assessment.export'] },
   { id: 'hierarchy_all', label: '全级主管', code: 'HALL', permissions: ['assessment.view', 'assessment.viewAllReports', 'assessment.export'] },
-  { id: 'hierarchy_member', label: '层级成员', code: 'HMEM', permissions: ['dashboard.view'] }
+  { id: 'hierarchy_member', label: '层级成员', code: 'HMEM', permissions: ['dashboard.view', 'assessment.view'] }
 ] as const;
 
 function documentFor(employeeName: string, month: string) {
@@ -118,6 +119,22 @@ async function setup() {
     transfer: await insertAssessment(db, { userId: 'U-HIER-TRANSFER', employeeId: 'EMP-TRANSFER', name: '历史调入人员', month: '2025-01' }),
     outsider: await insertAssessment(db, { userId: 'U-HIER-OUTSIDER', employeeId: 'EMP-OUTSIDER', name: '组织外人员', month: '2026-05' })
   };
+  const owners = [
+    ['U-HIER-ALL', documentIds.all, '2026-01'],
+    ['U-HIER-MANAGER', documentIds.manager, '2026-02'],
+    ['U-HIER-CHILD', documentIds.child, '2026-03'],
+    ['U-HIER-GRANDCHILD', documentIds.grandchild, '2026-04'],
+    ['U-HIER-TRANSFER', documentIds.transfer, '2025-01'],
+    ['U-HIER-OUTSIDER', documentIds.outsider, '2026-05']
+  ] as const;
+  for (const [ownerId, documentId, month] of owners) {
+    await db.query("UPDATE users SET status='启用' WHERE id=$1", [ownerId]);
+    await setAssessmentMonthlyDeadline(db, month, { deadline: '2099-12-31', expectedDeadline: null }, { id: 'U-ADMIN-01', permissions: ['assessment.manage'] });
+    const employee = { id: ownerId, permissions: ['assessment.view'] };
+    const item = await getAssessmentDocument(db, documentId, employee);
+    await confirmAssessmentDocument(db, documentId, { expectedVersion: item.confirmation.version }, employee);
+  }
+  await db.query("UPDATE users SET status='停用' WHERE id IN ('U-HIER-MANAGER','U-HIER-CHILD')");
   return { app, db, documentIds, adminAuth: await login(app, 'junyu', 'Admin123321') };
 }
 

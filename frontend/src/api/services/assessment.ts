@@ -20,6 +20,18 @@ export interface AssessmentDocumentListItem {
   updatedAt: string;
   archiveVersion: number | null;
   canExport: boolean;
+  /** Omitted by servers that have not yet rolled out employee confirmation. */
+  confirmation?: AssessmentDocumentConfirmation;
+}
+
+export interface AssessmentDocumentConfirmation {
+  status: 'unconfigured' | 'pending' | 'changed' | 'confirmed' | 'expired';
+  deadline: string | null;
+  version: string;
+  confirmedAt: string | null;
+  confirmedVersion: string | null;
+  canConfirm: boolean;
+  canExportConfirmed: boolean;
 }
 
 export interface AssessmentDocumentDto extends AssessmentDocumentListItem {
@@ -27,8 +39,19 @@ export interface AssessmentDocumentDto extends AssessmentDocumentListItem {
   sourceUrl?: string | null;
   employeeNo: string | null;
   hireDate: string | null;
-  previewHtml: string;
   sourceUpdatedAt: string | null;
+  /** The current source document, or the closed-window snapshot after expiry. */
+  previewHtml: string;
+  /** The document content at the last employee confirmation, when available. */
+  confirmedPreviewHtml?: string | null;
+  /** The score at the last employee confirmation, when the backend can provide it. */
+  confirmedScore?: number | null;
+}
+
+export interface AssessmentMonthlyDeadlineDto {
+  month: string;
+  deadline: string | null;
+  status: 'unconfigured' | 'open' | 'closed';
 }
 
 export interface FeishuSourceBinding {
@@ -160,8 +183,20 @@ export function getAssessmentDocument(documentId: string): Promise<ApiResponse<A
   return apiGet(`/assessment/documents/${encodeURIComponent(documentId)}`);
 }
 
-export function exportAssessmentDocument(documentId: string): Promise<ApiResponse<AssessmentExportDto>> {
-  return apiPost(`/assessment/documents/${encodeURIComponent(documentId)}/export`, {});
+export function exportAssessmentDocument(documentId: string, confirmedVersion?: string | null): Promise<ApiResponse<AssessmentExportDto>> {
+  return apiPost(`/assessment/documents/${encodeURIComponent(documentId)}/export`, confirmedVersion ? { confirmedVersion } : {});
+}
+
+export function confirmAssessmentDocument(documentId: string, expectedVersion: string): Promise<ApiResponse<AssessmentDocumentDto>> {
+  return apiPost(`/assessment/documents/${encodeURIComponent(documentId)}/confirm`, { expectedVersion });
+}
+
+export function getAssessmentMonthlyDeadline(month: string): Promise<ApiResponse<AssessmentMonthlyDeadlineDto>> {
+  return apiGet(`/assessment/monthly-deadlines/${encodeURIComponent(month)}`);
+}
+
+export function saveAssessmentMonthlyDeadline(month: string, input: { deadline: string; expectedDeadline: string | null }): Promise<ApiResponse<AssessmentMonthlyDeadlineDto>> {
+  return apiPut(`/assessment/monthly-deadlines/${encodeURIComponent(month)}`, input);
 }
 
 export function getFeishuIntegration(): Promise<ApiResponse<FeishuIntegrationDto>> {
