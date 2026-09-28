@@ -2,7 +2,7 @@ import { apiGet, apiPost, apiPut } from '../client';
 import type { ApiResponse } from '../types';
 
 export type AssessmentDocumentStatus = 'draft' | 'ready';
-export type FeishuSyncStatus = 'idle' | 'success' | 'failed' | 'running';
+export type FeishuSyncStatus = 'idle' | 'success' | 'partial' | 'failed' | 'running';
 
 export interface AssessmentDocumentListItem {
   scopes?: string[];
@@ -77,6 +77,35 @@ export interface FeishuSyncResult {
   warnings: string[];
 }
 
+export interface AssessmentSourcePerson {
+  id: string;
+  personRecordId: string;
+  name: string;
+  employeeNo: string | null;
+  department: string | null;
+  position: string | null;
+  detailTableId: string | null;
+  detailTableName: string | null;
+  detailUrl: string | null;
+  status: 'ready' | 'needs-attention';
+  message: string | null;
+  documentCount: number;
+}
+
+export interface AssessmentSourceStatusDto {
+  configured: boolean;
+  enabled: boolean;
+  writesEnabled: boolean;
+  lastSyncedAt: string | null;
+  lastSyncStatus: FeishuSyncStatus | null;
+  lastSyncMessage: string | null;
+  sourceUrl: string | null;
+  peopleTableId: string | null;
+  syncIntervalMinutes: number | null;
+  mappingMode: 'people-table' | 'legacy';
+  sources: AssessmentSourcePerson[];
+}
+
 export interface AssessmentBinding {
   id: string;
   accountUserId: string;
@@ -145,6 +174,14 @@ export function saveFeishuIntegration(input: SaveFeishuIntegrationInput): Promis
 
 export function syncFeishuIntegration(): Promise<ApiResponse<FeishuSyncResult>> {
   return apiPost('/integration/feishu/sync', {});
+}
+
+export function getAssessmentSourceStatus(): Promise<ApiResponse<AssessmentSourceStatusDto>> {
+  return apiGet('/assessment/source-status');
+}
+
+export function syncAssessmentSources(): Promise<ApiResponse<FeishuSyncResult>> {
+  return apiPost('/assessment/sync', {});
 }
 
 export function getAssessmentBindings(): Promise<ApiResponse<AssessmentBindingsDto>> {

@@ -1,21 +1,25 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActionGroup, AppShell, Button, ButtonLink, ContextNote, EmptyState, ErrorState, FormField, Icons, LoadingState, PageHeader, Select } from '@ds';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActionGroup, AppShell, Button, ButtonLink, ContextNote, DetailDrawer, EmptyState, ErrorState, FormField, Icons, LoadingState, PageHeader, Select } from '@ds';
 import type { RouteDefinition } from '../../app/routes';
 import { appNavCenters } from '../../app/routes';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import { beginAppOperation } from '../../app/feedbackAdapter';
 import {
   exportAssessmentDocument,
+  getAssessmentSourceStatus,
   getAssessmentDocument,
   listAssessmentDocuments,
+  syncAssessmentSources,
   type AssessmentDocumentDto,
-  type AssessmentDocumentListItem
+  type AssessmentDocumentListItem,
+  type AssessmentSourceStatusDto
 } from '../../api/services/assessment';
 import { getRuntimePermissions, usePermission } from '@lib/permission';
 import './AssessmentCenterPage.css';
 
 import { AssessmentAccessDrawer } from './AssessmentAccessDrawer';
 import { AssessmentReadinessNotice } from './AssessmentReadinessNotice';
+import { SourcePeopleTable } from '../../business-components/assessment/SourcePeopleTable';
 
 function monthValue(value: string) {
   const match = value.match(/^\d{4}-\d{2}/);
@@ -67,6 +71,11 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
   const [exporting, setExporting] = useState(false);
   const [preparedExport, setPreparedExport] = useState<{ url: string; fileName: string } | null>(null);
   const [bindingsOpen, setBindingsOpen] = useState(false);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [sourceStatus, setSourceStatus] = useState<AssessmentSourceStatusDto | null>(null);
+  const [sourceLoading, setSourceLoading] = useState(false);
+  const [sourceError, setSourceError] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
   const listRequest = useRef(0);
   const exportRequest = useRef(0);
 
@@ -109,6 +118,30 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
     void loadDocuments();
     return () => { listRequest.current += 1; exportRequest.current += 1; };
   }, []);
+
+  const loadSourceStatus = useCallback(async () => {
+    if (!canManage) return;
+    setSourceLoading(true); setSourceError(null);
+    try {
+      const response = await getAssessmentSourceStatus();
+      setSourceStatus(response.data && typeof response.data === 'object' && Array.isArray(response.data.sources) ? response.data : null);
+    } catch (cause) { setSourceError(getApiErrorMessage(cause, '无法读取飞书来源人员，请稍后重试。')); }
+    finally { setSourceLoading(false); }
+  }, [canManage]);
+
+  useEffect(() => { if (canManage) void loadSourceStatus(); }, [canManage, loadSourceStatus]);
+
+  async function syncFeishu() {
+    setSyncing(true);
+    const operation = beginAppOperation('正在从飞书拉取考核数据…', { dedupeKey: 'assessment-center-sync' });
+    try {
+      const response = await syncAssessmentSources();
+      const warnings = response.data.warnings.length ? `；${response.data.warnings.join('；')}` : '';
+      operation.update({ message: `已同步 ${response.data.employeeCount} 位人员、${response.data.documentCount} 份文档${warnings}`, tone: response.data.warnings.length ? 'warning' : 'success' });
+      await Promise.all([loadDocuments(), loadSourceStatus()]);
+    } catch (cause) { operation.update({ message: getApiErrorMessage(cause, '飞书同步失败，请检查连接设置和来源人员。'), tone: 'error' }); }
+    finally { setSyncing(false); }
+  }
 
   useEffect(() => {
     exportRequest.current += 1;
@@ -182,7 +215,8 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
     <AppShell activeCenter={route.centerId} activePage={route.pageId} navModel={appNavCenters} permissions={getRuntimePermissions()}>
       <div className="assessment-center">
         <PageHeader
-          primaryAction={canManage ? { key: 'bindings', label: '考核员工匹配', icon: <Icons.UsersRound size={16} />, onClick: () => setBindingsOpen(true) } : undefined}
+          primaryAction={canManage ? { key: 'sync', label: '同步飞书', icon: <Icons.RefreshCw size={16} />, onClick: () => void syncFeishu(), loading: syncing, loadingLabel: '同步中', disabled: sourceLoading || sourceStatus?.configured === false || sourceStatus?.enabled === false || sourceStatus?.writesEnabled === false, disabledReason: sourceLoading ? '正在读取飞书来源状态' : sourceStatus?.configured === false ? '请先在飞书集成中完成连接设置' : sourceStatus?.enabled === false ? '请在飞书连接设置中启用同步' : sourceStatus?.writesEnabled === false ? '当前环境未开放同步写入' : undefined } : undefined}
+          secondaryActions={canManage ? [{ key: 'sources', label: '来源人员', icon: <Icons.UsersRound size={16} />, onClick: () => setSourcesOpen(true) }, { key: 'bindings', label: '考核员工匹配', icon: <Icons.UsersRound size={16} />, onClick: () => setBindingsOpen(true) }] : undefined}
           title={route.title}
         />
 
@@ -198,7 +232,7 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
                 <div className="assessment-center__employee-readonly"><span>员工</span><strong>{employeeOptions[0]?.label ?? '—'}</strong></div>
               )}
               <FormField layout="stacked" label="考核月份"><Select ariaLabel="选择考核月份" onValueChange={changeMonth} options={monthOptions} value={selectedId ?? ''} /></FormField>
-              <ActionGroup><Button leadingIcon={<Icons.RefreshCw size={16} />} onClick={() => void loadDocuments()} variant="secondary">刷新</Button></ActionGroup>
+              <ActionGroup><Button leadingIcon={<Icons.RefreshCw size={16} />} onClick={() => void loadDocuments()} variant="secondary">刷新列表</Button></ActionGroup>
             </section>
 
             {error ? <ErrorState description={error} onRetry={() => void loadDocuments()} title="刷新失败，当前显示上次读取的文档" /> : null}
@@ -235,6 +269,9 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
       </div>
 
       <AssessmentAccessDrawer open={bindingsOpen} onClose={() => { setBindingsOpen(false); void loadDocuments(); }} />
+      <DetailDrawer open={sourcesOpen} onClose={() => setSourcesOpen(false)} title="飞书来源人员" subtitle="人员配置中的绩效明细表链接决定数据来源。" width="xl" footerActions={[{ key: 'close', label: '关闭', onClick: () => setSourcesOpen(false) }]}>
+        {sourceLoading ? <LoadingState label="正在读取来源人员" skeleton={{ rows: 5, variant: 'detail' }} /> : sourceError ? <ErrorState description={sourceError} onRetry={() => void loadSourceStatus()} title="来源人员加载失败" /> : <SourcePeopleTable preferenceKey="assessment-center.source-people" rows={sourceStatus?.sources ?? []} />}
+      </DetailDrawer>
     </AppShell>
   );
 }

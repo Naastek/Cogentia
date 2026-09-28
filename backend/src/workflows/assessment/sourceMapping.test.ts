@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+import { pullAssessmentSource, type FeishuAssessmentSourceConfig } from './sourceMapping.js';
+import type { FeishuClient, FeishuField, FeishuRecord } from './feishuClient.js';
+
+const sourceUrl = 'https://example.feishu.cn/base/baseToken123';
+const config: FeishuAssessmentSourceConfig = {
+  sourceUrl, peopleTableId: 'tblPeople', summaryTableId: 'tblSummary', periodTableId: 'tblPeriod',
+  bindings: [{ personRecordId: 'recSecond', detailTableId: 'tblSecond' }]
+};
+const fields = (names: string[]): FeishuField[] => names.map((field_name, index) => ({ field_id: `fld${index}`, field_name, type: 1 }));
+const record = (record_id: string, values: Record<string, unknown>): FeishuRecord => ({ record_id, fields: values });
+const personLink = (id: string) => `https://example.feishu.cn/base/baseToken123?table=${id}`;
+
+function client(secondDetailName = '错写的人名', secondLink: unknown = personLink('tblSecond')): FeishuClient {
+  const tables = new Map<string, { fields: FeishuField[]; records: FeishuRecord[] }>([
+    ['tblPeople', {
+      fields: fields(['姓名', '员工编号', '部门', '岗位', '绩效明细表']),
+      records: [
+        record('recFirst', { 姓名: '甲', 员工编号: 'GH001', 部门: '销售', 岗位: '专员', 绩效明细表: [{ link: personLink('tblFirst'), text: '甲的表' }] }),
+        record('recSecond', { 姓名: '乙', 员工编号: 'GH002', 部门: '销售', 岗位: '专员', 绩效明细表: secondLink })
+      ]
+    }],
+    ['tblSummary', { fields: fields(['月份', '最终加权分数', '权重合计', '人员']), records: [
+      record('recSummaryFirst', { 月份: '2026-09', 最终加权分数: 100, 权重合计: 1, 人员: [{ record_id: 'recFirst' }] }),
+      record('recSummarySecond', { 月份: '2026-09', 最终加权分数: 100, 权重合计: 1, 人员: [{ record_id: 'recSecond' }] })
+    ] }],
+    ['tblPeriod', { fields: fields(['月份', '业务得分', '能力态度得分', '人员']), records: [
+      record('recPeriodFirst', { 月份: '2026-09', 业务得分: 100, 能力态度得分: 100, 人员: [{ record_id: 'recFirst' }] }),
+      record('recPeriodSecond', { 月份: '2026-09', 业务得分: 100, 能力态度得分: 100, 人员: [{ record_id: 'recSecond' }] })
+    ] }],
+    ...(['tblFirst', 'tblSecond'] as const).map((tableId): [string, { fields: FeishuField[]; records: FeishuRecord[] }] => [tableId, {
+      fields: fields(['月份', '评价维度', '考核项目', '目标与评分规则', '权重', '数据类计算结果', '主管评分', '总评价分', '加权得分', '评分注释', '满分', '考核目标', '考核结果', '姓名']),
+      records: [record(`recDetail${tableId}`, { 月份: '2026-09', 评价维度: '业务考核', 考核项目: '销售', 目标与评分规则: '完成目标', 权重: 1, 总评价分: 100, 加权得分: 100, 姓名: tableId === 'tblFirst' ? '甲' : secondDetailName })]
+    }])
+  ]);
+  return {
+    resolveWikiToken: async () => ({ objToken: 'baseToken123', objType: 'bitable', nodeToken: null }),
+    listTables: async () => [...tables.keys()].map(table_id => ({ table_id, name: table_id })),
+    listFields: async (_app, table) => tables.get(table)!.fields,
+    listRecords: async (_app, table) => tables.get(table)!.records
+  };
+}
+
+describe('assessment people table source mapping', () => {
+  it('uses the person link, retains a valid colleague, and flags copied identity in the other detail table', async () => {
+    const pulled = await pullAssessmentSource(client(), config);
+    expect(pulled.mappingMode).toBe('people-table');
+    expect(pulled.documents.map(doc => doc.personRecordId)).toEqual(['recFirst']);
+    expect(pulled.sources.map(source => source.status)).toEqual(['ready', 'needs-attention']);
+    expect(pulled.sources[1]?.message).toContain('姓名与绑定人员不一致');
+  });
+
+  it('never falls back to legacy bindings when the link field exists but is blank', async () => {
+    const pulled = await pullAssessmentSource(client('乙', ''), config);
+    expect(pulled.documents.map(doc => doc.personRecordId)).toEqual(['recFirst']);
+    expect(pulled.sources[1]?.message).toContain('缺少绩效明细表链接');
+  });
+
+  it('accepts the Markdown hyperlink representation returned by the Feishu CLI', async () => {
+    const pulled = await pullAssessmentSource(client('乙', `[乙](${personLink('tblSecond')})`), config);
+    expect(pulled.documents).toHaveLength(2);
+    expect(pulled.sources.map(source => source.status)).toEqual(['ready', 'ready']);
+  });
+
+  it('rejects cross-base and duplicate detail table bindings per person', async () => {
+    const crossBase = await pullAssessmentSource(client('乙', 'https://example.feishu.cn/base/anotherBase?table=tblSecond'), config);
+    expect(crossBase.sources[1]?.status).toBe('needs-attention');
+    expect(crossBase.sources[1]?.message).toContain('当前飞书多维表格');
+    const duplicate = await pullAssessmentSource(client('乙', personLink('tblFirst')), config);
+    expect(duplicate.documents).toHaveLength(0);
+    expect(duplicate.sources.map(source => source.status)).toEqual(['needs-attention', 'needs-attention']);
+  });
+});

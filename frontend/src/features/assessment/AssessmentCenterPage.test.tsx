@@ -192,7 +192,7 @@ describe('AssessmentCenterPage', () => {
     expect(screen.queryByRole('heading', { name: '黄诗敏 · 2026-10' })).not.toBeInTheDocument();
     const facts = screen.getByLabelText('文档信息');
     expect(facts.compareDocumentPosition(screen.getByTitle('黄诗敏 · 2026-10 月度绩效考核表')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByRole('button', { name: '刷新' }).querySelector('.ds-button__icon')).not.toBeNull();
+    expect(screen.getByRole('button', { name: '刷新列表' }).querySelector('.ds-button__icon')).not.toBeNull();
   });
 
   it('rereads the selected document after refresh even when its ID is unchanged', async () => {
@@ -201,7 +201,7 @@ describe('AssessmentCenterPage', () => {
     render(<AssessmentCenterPage route={route} />);
     await screen.findByText('未归档');
     Object.assign(detail, { score: 95, archiveVersion: 2 });
-    fireEvent.click(screen.getByRole('button', { name: '刷新' }));
+    fireEvent.click(screen.getByRole('button', { name: '刷新列表' }));
     expect(await screen.findByText('V2')).toBeInTheDocument();
     expect(screen.getByText('总分').parentElement).toHaveTextContent('95 分');
   });
@@ -211,7 +211,7 @@ describe('AssessmentCenterPage', () => {
     installFetch(() => ++calls === 1 ? jsonResponse([documentRow]) : new Response(JSON.stringify({ error: { code: 'TEMPORARY', message: '暂时无法读取' } }), { status: 503, headers: { 'content-type': 'application/json' } }));
     render(<AssessmentCenterPage route={route} />);
     await screen.findByText('未归档');
-    fireEvent.click(screen.getByRole('button', { name: '刷新' }));
+    fireEvent.click(screen.getByRole('button', { name: '刷新列表' }));
     expect(await screen.findByText('刷新失败，当前显示上次读取的文档')).toBeVisible();
     expect(screen.getByTitle('黄诗敏 · 2026-10 月度绩效考核表')).toBeInTheDocument();
   });
@@ -269,5 +269,23 @@ describe('AssessmentCenterPage', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '打印归档 / 另存 PDF' })).not.toHaveAttribute('aria-busy'));
     expect(screen.queryByRole('link', { name: '打开打印页' })).not.toBeInTheDocument();
     expect(screen.getByText('归档版本').parentElement).toHaveTextContent('未归档');
+  });
+
+  it('lets an assessment manager sync and inspect the same source people table', async () => {
+    setRuntimePermissions(['assessment.view', 'assessment.manage']);
+    globalThis.fetch = vi.fn(async (input, init) => {
+      const path = new URL(String(input)).pathname;
+      if (path.endsWith('/assessment/documents')) return jsonResponse([documentRow]);
+      if (path.endsWith('/assessment/documents/DOC-1')) return jsonResponse(documentDetail());
+      if (path.endsWith('/assessment/source-status')) return jsonResponse({ configured: true, enabled: true, writesEnabled: true, lastSyncedAt: null, lastSyncStatus: 'idle', lastSyncMessage: null, sourceUrl: 'https://example.feishu.cn/wiki/assessment', peopleTableId: 'tblPeople', syncIntervalMinutes: 1440, mappingMode: 'people-table', sources: [{ id: 'rec-1', personRecordId: 'rec-1', name: '祝慧婷', employeeNo: null, department: '人事部', position: null, detailTableId: 'tblDetail', detailTableName: '祝慧婷绩效明细', detailUrl: null, status: 'ready', message: null, documentCount: 1 }] });
+      if (path.endsWith('/assessment/sync') && init?.method === 'POST') return jsonResponse({ syncedAt: '2026-10-01T00:00:00.000Z', employeeCount: 1, documentCount: 1, warnings: [] });
+      return jsonResponse([]);
+    }) as typeof fetch;
+    render(<AssessmentCenterPage route={route} />);
+    fireEvent.click(await screen.findByRole('button', { name: '来源人员' }));
+    expect(await screen.findByText('祝慧婷')).toBeVisible();
+    fireEvent.click(screen.getAllByRole('button', { name: '关闭' }).at(-1)!);
+    fireEvent.click(screen.getByRole('button', { name: '同步飞书' }));
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('http://assessment.test/api/assessment/sync', expect.objectContaining({ method: 'POST' })));
   });
 });

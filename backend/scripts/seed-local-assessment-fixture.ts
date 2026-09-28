@@ -4,7 +4,8 @@ import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { bootstrapInitialAdmin } from '../src/db/bootstrapAdmin.js';
 import { syncAssessments } from '../src/workflows/assessment/service.js';
-import { normalizeAssessmentDocuments, type AssessmentSourceTable, type FeishuAssessmentSourceConfig } from '../src/workflows/assessment/sourceMapping.js';
+import { normalizeAssessmentDocuments, pullAssessmentSource, type AssessmentSourceTable, type FeishuAssessmentSourceConfig } from '../src/workflows/assessment/sourceMapping.js';
+import type { FeishuClient } from '../src/workflows/assessment/feishuClient.js';
 
 if (process.env.CONFIRM_LOCAL_ASSESSMENT_FIXTURE !== 'YES' || process.env.NODE_ENV !== 'development' || process.env.COMPOSE_PROJECT_NAME !== 'cogentia-local' || process.env.PGDATABASE !== 'cogentia-assessment-local' || process.env.PGHOST !== '127.0.0.1' || process.env.DATABASE_URL) throw new Error('Refusing non-local or unconfirmed assessment fixture.');
 const origin = new URL(process.env.API_BASE_URL ?? '');
@@ -37,6 +38,7 @@ try {
     session=await api('/auth/login','POST',{loginAccount:account,password});token=String(session.token);
   }
   const paginationFixture = process.env.LOCAL_ASSESSMENT_PAGINATION_FIXTURE === 'YES';
+  const peopleLinkFixture = process.env.LOCAL_ASSESSMENT_PEOPLE_LINK_FIXTURE === 'YES';
   const fixtureMonths = paginationFixture ? ['09','10','11'] : ['09','10'];
   const config: FeishuAssessmentSourceConfig = {sourceUrl:'https://example.feishu.cn/wiki/LocalFixtureWiki',peopleTableId:'tblPeople',summaryTableId:'tblSummary',periodTableId:'tblPeriod',bindings:['A','B'].map((letter) => ({
     personRecordId:`recDemo${letter}`,detailTableId:`tblDetail${letter}`,
@@ -110,7 +112,56 @@ try {
     delete unlinked.fields['人员'];
     summary.fields = table(summary.tableId, summary.records).fields;
   }
+  if (peopleLinkFixture) {
+    const people = tables.find(source => source.tableId === 'tblPeople')!;
+    for (const record of people.records) {
+      const letter = record.record_id.slice(-1);
+      record.fields['绩效明细表'] = `[本地验收·员工${letter}](https://example.feishu.cn/base/LocalFixtureBase?table=tblDetail${letter})`;
+    }
+    people.records.push({ record_id: 'recDemoC', fields: {
+      姓名: '本地验收·员工C', 员工编号: 'DEMO-C', 部门: '本地验收组织', 岗位: '示例岗位',
+      绩效明细表: 'https://example.feishu.cn/base/LocalFixtureBase?table=tblDetailC'
+    } });
+    people.fields = table(people.tableId, people.records).fields;
+    for (const sourceTable of tables) {
+      if (!['tblSummary', 'tblPeriod', 'tblDetailA', 'tblDetailB'].includes(sourceTable.tableId)) continue;
+      for (const record of sourceTable.records) {
+        const letter = sourceTable.tableId.startsWith('tblDetail') ? sourceTable.tableId.slice(-1)
+          : sourceTable.tableId === 'tblPeriod' ? record.record_id.match(/^recPeriod([AB])/)?.[1]
+          : record.record_id.slice(-1);
+        if (!letter) throw new Error('Unexpected synthetic source record identity.');
+        record.fields['人员'] = [{ record_id: `recDemo${letter}` }];
+      }
+      sourceTable.fields = table(sourceTable.tableId, sourceTable.records).fields;
+    }
+    const summary = tables.find(source => source.tableId === 'tblSummary')!;
+    summary.records.push({ record_id: 'recSepC', fields: {
+      员工编号: 'DEMO-C', 月份: '2026-09', 最终加权分数: 100, 权重合计: 1,
+      考核项目数: 1, 已评分项目数: 1, 人员: [{ record_id: 'recDemoC' }]
+    } });
+    summary.fields = table(summary.tableId, summary.records).fields;
+    const period = tables.find(source => source.tableId === 'tblPeriod')!;
+    period.records.push({ record_id: 'recPeriodC09', fields: {
+      员工编号: 'DEMO-C', 考核月份: '2026-09', 业务得分: 100, 能力态度得分: 0,
+      权重合计: 1, 人员: [{ record_id: 'recDemoC' }]
+    } });
+    period.fields = table(period.tableId, period.records).fields;
+    tables.push(table('tblDetailC', [{ record_id: 'recC090', fields: {
+      月份: '2026-09', 评价维度: '业务考核', 考核项目: '本地验收·示例项目',
+      目标与评分规则: '合成来源身份冲突，用于核验隔离与诊断。', 满分: 100, 权重: 1,
+      考核目标: 100, 考核结果: 100, 数据类计算结果: 1, 主管评分: null, 评分注释: null,
+      总评价分: 100, 加权得分: 100, 姓名: '本地验收·员工B',
+      人员: [{ record_id: 'recDemoC' }]
+    } }]));
+  }
+  const syntheticClient: FeishuClient = {
+    resolveWikiToken: async () => ({ objToken: 'LocalFixtureBase', objType: 'bitable', nodeToken: 'LocalFixtureWiki' }),
+    listTables: async () => tables.map(source => ({ table_id: source.tableId, name: source.tableId })),
+    listFields: async (_appToken, tableId) => tables.find(source => source.tableId === tableId)!.fields,
+    listRecords: async (_appToken, tableId) => tables.find(source => source.tableId === tableId)!.records
+  };
   await syncAssessments(db,loadConfig().integrationCredentialsKey,'local-fixture',async()=>{
+    if (peopleLinkFixture) return pullAssessmentSource(syntheticClient, config);
     const documents=normalizeAssessmentDocuments({config,tables});
     if(process.env.LOCAL_ASSESSMENT_LEGACY_OWNERSHIP_FIXTURE==='YES') {
       const legacy=documents.find(doc=>doc.personRecordId==='recDemoA'&&doc.month==='2026-10')!;
@@ -120,8 +171,12 @@ try {
     }
     return {baseToken:'LocalFixtureBase',documents};
   });
+  const sourceStatus = peopleLinkFixture ? await api('/assessment/source-status') : null;
   // Stop automatic network requests for this explicitly synthetic example; preserve the successful snapshot.
   await db.query("UPDATE assessment_integrations SET config_json=jsonb_set(config_json,'{enabled}','false'::jsonb),last_message='本地验收合成数据，尚未连接真实飞书。' WHERE id='feishu'");
-  await writeFile(out,JSON.stringify({backendUrl:origin.origin,databaseName:'cogentia-assessment-local',accounts:[{id:'admin',label:'本地验收·考核管理员',loginAccount:account,password},...previousAccounts.filter(a=>a.id!=='admin')]},null,2),{mode:0o600});
-  console.log(`Local assessment fixture ready: 2 synthetic employees, ${fixtureMonths.length} months${paginationFixture ? ' (including pagination cases)' : ''}; credentials saved privately.`);
+  await writeFile(out,JSON.stringify({backendUrl:origin.origin,databaseName:'cogentia-assessment-local',accounts:[{id:'admin',label:'本地验收·考核管理员',loginAccount:account,password},...previousAccounts.filter(a=>a.id!=='admin')],...(sourceStatus ? { syntheticSourceSummary: {
+    mappingMode: sourceStatus.mappingMode, lastSyncStatus: sourceStatus.lastSyncStatus,
+    sources: (sourceStatus.sources as Array<{personRecordId:string;status:string;documentCount:number;message:string|null}>).map(source => ({personRecordId:source.personRecordId,status:source.status,documentCount:source.documentCount,message:source.message}))
+  }} : {})},null,2),{mode:0o600});
+  console.log(`Local assessment fixture ready: ${peopleLinkFixture ? '3 synthetic source people (2 valid, 1 identity conflict)' : '2 synthetic employees'}, ${fixtureMonths.length} months${paginationFixture ? ' (including pagination cases)' : ''}; credentials saved privately.`);
 } finally {await db.close();}

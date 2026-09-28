@@ -49,12 +49,20 @@ describe('assessment center and Feishu integration', () => {
     for (const path of ['/api/products', '/api/sales-units', '/api/users', '/api/roles', '/api/integration/feishu', '/api/assessment/bindings']) {
       await request(app).get(path).set('Authorization', hrAuth).expect(403);
     }
+    await request(app).get('/api/assessment/source-status').set('Authorization', hrAuth).expect(403);
+    await request(app).post('/api/assessment/sync').set('Authorization', hrAuth).expect(403);
     await request(app).put('/api/assessment/bindings').set('Authorization', hrAuth).send({}).expect(403);
     await request(app).post('/api/integration/feishu/sync').set('Authorization', hrAuth).expect(403);
   });
   it('requires authorization, encrypts secrets, rejects stale configuration and unsafe source addresses', async () => {
     const {app,db,auth}=await setup();
     await request(app).get('/api/integration/feishu').expect(401);
+    await request(app).get('/api/assessment/source-status').expect(401);
+    await request(app).post('/api/assessment/sync').expect(401);
+    const assessmentStatus = await request(app).get('/api/assessment/source-status').set('Authorization',auth).expect(200);
+    expect(assessmentStatus.body.data).toMatchObject({configured:false,mappingMode:'legacy',sources:[]});
+    const syncBeforeConfiguration = await request(app).post('/api/assessment/sync').set('Authorization',auth).expect(409);
+    expect(syncBeforeConfiguration.body.error.code).toBe('FEISHU_DISABLED');
     const initial=await request(app).get('/api/integration/feishu').set('Authorization',auth).expect(200);
     expect(initial.body.data.configured).toBe(false);
     expect(initial.body.data.syncIntervalMinutes).toBe(1440);
@@ -376,6 +384,97 @@ describe('assessment center and Feishu integration', () => {
     const rows=await listAssessmentDocuments(db,admin);expect(rows).toHaveLength(2);expect(rows[0].canExport).toBe(false);
     await expect(exportAssessmentDocument(db,rows[0].id,admin)).rejects.toMatchObject({code:'SOURCE_CONFIG_CHANGED'});
     expect((await getAssessmentDocument(db,rows[0].id,admin)).previewHtml).toContain('本地验收甲');
+  });
+  it('preserves only same-source failed people and retires old current documents when the people table changes', async () => {
+    const { app, db, auth } = await setup();
+    await request(app).put('/api/integration/feishu').set('Authorization', auth).send(source).expect(200);
+    const bob = { ...document, personRecordId: 'recBob', employee: { ...document.employee, name: '本地验收乙', employeeNo: 'DEMO002' } };
+    const sourcePerson = (personRecordId: string, name: string, status: 'ready' | 'needs-attention', message: string | null) => ({
+      id: 'loader-id-is-replaced-by-service', personRecordId, name, employeeNo: personRecordId === 'recAlice' ? 'DEMO001' : '',
+      department: '示例组织', position: '示例岗位', detailTableId: `tbl${personRecordId}`,
+      detailTableName: name, detailUrl: `${source.sourceUrl}?table=tbl${personRecordId}`,
+      status, message, documentCount: status === 'ready' ? 1 : 0
+    });
+    const initial = [sourcePerson('recAlice', '本地验收甲', 'ready', null), sourcePerson('recBob', '本地验收乙', 'ready', null)];
+    await syncAssessments(db, key, 'test', async () => ({ baseToken: 'BaseToken123', mappingMode: 'people-table', documents: [document, bob], sources: initial }));
+    const admin = { id: 'admin', permissions: ['assessment.view', 'assessment.viewAll', 'assessment.export'] };
+    const first = await listAssessmentDocuments(db, admin);
+    const oldAlice = first.find(row => row.employeeName === '本地验收甲')!;
+    const oldBob = first.find(row => row.employeeName === '本地验收乙')!;
+    const partial = await syncAssessments(db, key, 'test', async () => ({
+      baseToken: 'BaseToken123', mappingMode: 'people-table', documents: [document],
+      sources: [initial[0]!, sourcePerson('recBob', '本地验收乙', 'needs-attention', '明细身份冲突。'), sourcePerson('recCarol', '本地验收丙', 'needs-attention', '暂无明细。')]
+    }));
+    expect(partial?.warnings).toHaveLength(2);
+    const kept = await listAssessmentDocuments(db, admin);
+    expect(kept).toHaveLength(2);
+    expect(kept.find(row => row.id === oldBob.id)).toMatchObject({ status: 'draft', canExport: false });
+    await expect(exportAssessmentDocument(db, oldBob.id, admin)).rejects.toMatchObject({ code: 'ASSESSMENT_SOURCE_UNVERIFIED' });
+    const status = await request(app).get('/api/assessment/source-status').set('Authorization', auth).expect(200);
+    expect(status.body.data).toMatchObject({ lastSyncStatus: 'partial', mappingMode: 'people-table' });
+    expect(status.body.data.sources).toHaveLength(3);
+    const roster = await getAssessmentBindings(db);
+    const carol = roster.employees.find(person => person.name === '本地验收丙')!;
+    expect(carol).toBeDefined();
+    await saveAssessmentBinding(db, { accountUserId: 'U-SALES-01', employeeId: carol.id, active: true, expectedBinding: null }, 'admin');
+
+    await request(app).put('/api/integration/feishu').set('Authorization', auth)
+      .send({ ...source, expectedRevision: 1, peopleTableId: 'tblPeopleNext' }).expect(200);
+    expect((await getAssessmentBindings(db)).employees).toEqual([]);
+    await expect(saveAssessmentBinding(db, { accountUserId: 'U-FIN-01', employeeId: oldBob.employeeId, active: true, expectedBinding: null }, 'admin'))
+      .rejects.toMatchObject({ code: 'INVALID_BINDING' });
+    await syncAssessments(db, key, 'test', async () => ({
+      baseToken: 'BaseToken123', mappingMode: 'people-table', documents: [document], sources: [initial[0]!]
+    }));
+    const switched = await listAssessmentDocuments(db, admin);
+    expect(switched).toHaveLength(1);
+    expect(switched[0]?.employeeId).not.toBe(oldAlice.employeeId);
+    expect((await db.query('SELECT id,is_current FROM assessment_documents WHERE id=$1', [oldAlice.id])).rows[0].is_current).toBe(false);
+    expect((await db.query('SELECT id,is_current FROM assessment_documents WHERE id=$1', [oldBob.id])).rows[0].is_current).toBe(false);
+    await expect(getAssessmentDocument(db, oldAlice.id, admin)).rejects.toMatchObject({ status: 404 });
+    await expect(saveAssessmentBinding(db, { accountUserId: 'U-FIN-01', employeeId: oldBob.employeeId, active: true, expectedBinding: null }, 'admin'))
+      .rejects.toMatchObject({ code: 'INVALID_BINDING' });
+    expect((await getAssessmentBindings(db)).employees.map(person => person.name)).toEqual(['本地验收甲']);
+  });
+  it('retains legacy bindings on first people-table sync after removing obsolete configured bindings', async () => {
+    const { app, db, auth } = await setup();
+    await request(app).put('/api/integration/feishu').set('Authorization', auth).send(source).expect(200);
+    await syncAssessments(db, key, 'test', async () => ({ baseToken: 'BaseToken123', documents: [document] }));
+    const viewer = { id: 'admin', permissions: ['assessment.view', 'assessment.viewAll'] };
+    const [before] = await listAssessmentDocuments(db, viewer);
+    await saveAssessmentBinding(db, { accountUserId: 'U-SALES-01', employeeId: before!.employeeId, active: true, expectedBinding: null }, 'admin');
+    // Simulate a production row synchronized before the additive identity migration.
+    await db.query("UPDATE assessment_integrations SET last_source_identity=NULL WHERE id='feishu'");
+    await request(app).put('/api/integration/feishu').set('Authorization', auth)
+      .send({ ...source, expectedRevision: 1, bindings: [] }).expect(200);
+    const pending = (await db.query("SELECT last_source_identity FROM assessment_integrations WHERE id='feishu'")).rows[0].last_source_identity;
+    expect(JSON.parse(pending)).toMatchObject({ key: null, peopleTableId: 'tblPeople' });
+    const person = {
+      id: 'loader-id', personRecordId: 'recAlice', name: document.employee.name, employeeNo: document.employee.employeeNo,
+      department: document.employee.department, position: document.employee.position,
+      detailTableId: 'tblAlice', detailTableName: '本地验收甲', detailUrl: `${source.sourceUrl}?table=tblAlice`,
+      status: 'ready' as const, message: null, documentCount: 1
+    };
+    await syncAssessments(db, key, 'test', async () => ({
+      baseToken: 'BaseToken123', mappingMode: 'people-table', documents: [document], sources: [person]
+    }));
+    const [after] = await listAssessmentDocuments(db, viewer);
+    expect(after?.employeeId).toBe(before?.employeeId);
+    expect((await getAssessmentBindings(db)).bindings.find(binding => binding.accountUserId === 'U-SALES-01'))
+      .toMatchObject({ employeeId: before?.employeeId, employeeName: document.employee.name });
+    expect((await listAssessmentDocuments(db, { id: 'U-SALES-01', permissions: ['assessment.view'] })).map(row => row.id)).toEqual([before!.id]);
+
+    // The same old row must not transfer that binding to a different Base.
+    await db.query("UPDATE assessment_integrations SET last_source_identity=NULL WHERE id='feishu'");
+    await request(app).put('/api/integration/feishu').set('Authorization', auth)
+      .send({ ...source, expectedRevision: 2, sourceUrl: 'https://example.feishu.cn/base/BaseTokenOther', bindings: [] }).expect(200);
+    await syncAssessments(db, key, 'test', async () => ({
+      baseToken: 'BaseTokenOther', mappingMode: 'people-table', documents: [document],
+      sources: [{ ...person, detailUrl: 'https://example.feishu.cn/base/BaseTokenOther?table=tblAlice' }]
+    }));
+    const [differentBase] = await listAssessmentDocuments(db, viewer);
+    expect(differentBase?.employeeId).not.toBe(before?.employeeId);
+    expect(await listAssessmentDocuments(db, { id: 'U-SALES-01', permissions: ['assessment.view'] })).toEqual([]);
   });
   it('does not commit a pull started under a superseded configuration', async () => {
     const {app,db,auth}=await setup();

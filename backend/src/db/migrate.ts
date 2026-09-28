@@ -13,6 +13,8 @@ const migrations = [
     last_attempt_at TEXT, lease_until TEXT, sync_token TEXT
   )`,
   `ALTER TABLE assessment_integrations ADD COLUMN IF NOT EXISTS last_success_scope TEXT`,
+  `ALTER TABLE assessment_integrations ADD COLUMN IF NOT EXISTS source_report JSONB`,
+  `ALTER TABLE assessment_integrations ADD COLUMN IF NOT EXISTS last_source_identity JSONB`,
   `CREATE TABLE IF NOT EXISTS assessment_documents (
     id TEXT PRIMARY KEY, employee_id TEXT NOT NULL, month TEXT NOT NULL,
     data_json JSONB NOT NULL, fingerprint TEXT NOT NULL, config_revision INTEGER NOT NULL,

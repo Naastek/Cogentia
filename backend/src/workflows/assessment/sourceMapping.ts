@@ -5,6 +5,7 @@ import {
   type FeishuField,
   type FeishuRecord
 } from './feishuClient.js';
+import { createHash } from 'node:crypto';
 
 export type AssessmentDimension = '业务考核' | '能力与态度';
 export type AssessmentScalar = number | string | null;
@@ -22,6 +23,7 @@ export interface FeishuAssessmentSourceConfig {
   summaryTableId: string;
   periodTableId: string;
   bindings: FeishuAssessmentPersonBinding[];
+  mappingMode?: 'people-table';
 }
 
 export interface AssessmentEmployee {
@@ -84,7 +86,8 @@ const DETAIL_FIELDS = [
 ];
 const PEOPLE_FIELDS = ['姓名', '员工编号', '部门', '岗位'];
 const SUMMARY_FIELDS = ['月份', '最终加权分数', '权重合计'];
-const PERIOD_FIELDS = ['员工编号', '业务得分', '能力态度得分'];
+const PERIOD_FIELDS = ['业务得分', '能力态度得分'];
+export const DETAIL_LINK_FIELD = '绩效明细表';
 
 function mappingError(code: string, message: string): never {
   throw new AssessmentSourceMappingError(code, message);
@@ -199,6 +202,10 @@ function dimension(value: unknown): AssessmentDimension {
 function linkedRecordIds(value: unknown): string[] {
   const found = new Set<string>();
   const visit = (candidate: unknown) => {
+    if (typeof candidate === 'string' && /^rec[A-Za-z0-9_-]+$/.test(candidate)) {
+      found.add(candidate);
+      return;
+    }
     if (Array.isArray(candidate)) {
       for (const item of candidate) visit(item);
       return;
@@ -343,7 +350,7 @@ export function normalizeAssessmentDocuments(input: {
   const periodTable = requiredTable(tables, config.periodTableId, '绩效周期表');
   assertFields(peopleTable, PEOPLE_FIELDS, '人员配置表');
   assertFields(summaryTable, SUMMARY_FIELDS, '月度汇总表');
-  assertFields(periodTable, PERIOD_FIELDS, '绩效周期表', ['月份', '考核月份']);
+  assertFields(periodTable, config.mappingMode === 'people-table' ? PERIOD_FIELDS : [...PERIOD_FIELDS, '员工编号'], '绩效周期表', ['月份', '考核月份']);
 
   const claimedSummaryIds = new Set<string>();
   const claimedPeriodIds = new Set<string>();
@@ -369,24 +376,36 @@ export function normalizeAssessmentDocuments(input: {
     );
     const explicitSummaryIds = new Set((binding.summaryRecordIds ?? []).map((id) => requireId(id, '月度汇总表记录 ID')));
     const periods = recordsForBinding(
-      periodTable.records, binding.personRecordId, binding.periodRecordIds, '绩效周期表', claimedPeriodIds, employee.employeeNo
+      periodTable.records, binding.personRecordId, binding.periodRecordIds, '绩效周期表', claimedPeriodIds, config.mappingMode === 'people-table' ? undefined : employee.employeeNo
     );
     for (const period of periods) {
       const periodPersonLinks = PERSON_LINK_FIELDS.flatMap((field) => linkedRecordIds(period.fields[field]));
       if (periodPersonLinks.some((id) => id !== binding.personRecordId)) {
         mappingError('ASSESSMENT_SOURCE_PERIOD_PERSON_MISMATCH', `绩效周期记录 ${period.record_id} 的人员关联与绑定人员不一致。`);
       }
-      if (text(period.fields['员工编号']) !== employee.employeeNo) {
+      if (text(period.fields['员工编号']) && text(period.fields['员工编号']) !== employee.employeeNo) {
         mappingError('ASSESSMENT_SOURCE_PERIOD_PERSON_MISMATCH', `绩效周期记录 ${period.record_id} 的员工编号与绑定人员不一致。`);
       }
     }
     const summaryByMonth = uniqueByMonth(summaries, '月度汇总表');
     const periodByMonth = uniqueByMonth(periods, '绩效周期表');
     const detailByMonth = new Map<string, FeishuRecord[]>();
+    const detailHasPersonField = detailTable.fields.some(field => PERSON_LINK_FIELDS.includes(field.field_name));
     for (const record of detailTable.records) {
       const rowEmployeeNo = text(record.fields['员工编号']);
       if (rowEmployeeNo && rowEmployeeNo !== employee.employeeNo) {
         mappingError('ASSESSMENT_SOURCE_DETAIL_PERSON_MISMATCH', `明细记录 ${record.record_id} 不属于绑定人员。`);
+      }
+      const rowName = text(record.fields['姓名']);
+      if (rowName && rowName !== employee.name) {
+        mappingError('ASSESSMENT_SOURCE_DETAIL_PERSON_MISMATCH', `明细记录 ${record.record_id} 的姓名与绑定人员不一致。`);
+      }
+      const detailPersonLinks = PERSON_LINK_FIELDS.flatMap(field => linkedRecordIds(record.fields[field]));
+      if (config.mappingMode === 'people-table' && detailHasPersonField && detailPersonLinks.length === 0) {
+        mappingError('ASSESSMENT_SOURCE_DETAIL_PERSON_MISMATCH', `明细记录 ${record.record_id} 缺少人员关联。`);
+      }
+      if (detailPersonLinks.some(id => id !== binding.personRecordId)) {
+        mappingError('ASSESSMENT_SOURCE_DETAIL_PERSON_MISMATCH', `明细记录 ${record.record_id} 的人员关联与绑定人员不一致。`);
       }
       const month = recordMonth(record, '员工明细表');
       detailByMonth.set(month, [...(detailByMonth.get(month) ?? []), record]);
@@ -490,4 +509,143 @@ export async function pullAssessmentDocuments(client: FeishuClient, config: Feis
     return { tableId, fields, records };
   }));
   return { baseToken, documents: normalizeAssessmentDocuments({ config, tables }) };
+}
+
+export interface AssessmentSourcePerson {
+  id: string;
+  personRecordId: string;
+  name: string;
+  employeeNo: string;
+  department: string;
+  position: string;
+  detailTableId: string | null;
+  detailTableName: string | null;
+  detailUrl: string | null;
+  status: 'ready' | 'needs-attention';
+  message: string | null;
+  documentCount: number;
+}
+
+export interface PulledAssessmentSource {
+  baseToken: string;
+  mappingMode: 'people-table' | 'legacy';
+  documents: AssessmentDocument[];
+  sources: AssessmentSourcePerson[];
+}
+
+function detailLink(value: unknown, sourceUrl: string, baseToken: string): { tableId: string; url: string } | null {
+  const links: string[] = [];
+  const visit = (raw: unknown) => {
+    if (typeof raw === 'string') {
+      const normalized = raw.trim();
+      const markdownLink = normalized.match(/^\[[^\]]+\]\((https:\/\/[^\s)]+)\)$/);
+      if (normalized) links.push(markdownLink?.[1] ?? normalized);
+    } else if (Array.isArray(raw)) {
+      raw.forEach(visit);
+    } else {
+      const item = object(raw);
+      if (item) visit(item.link ?? item.url ?? item.value);
+    }
+  };
+  visit(value);
+  if (!links.length) return null;
+  if (links.length !== 1) mappingError('ASSESSMENT_DETAIL_LINK_INVALID', '绩效明细表须填写唯一的数据表链接。');
+  let url: URL;
+  try { url = new URL(links[0]!); } catch { return mappingError('ASSESSMENT_DETAIL_LINK_INVALID', '绩效明细表链接格式无效。'); }
+  const source = parseFeishuSource(sourceUrl);
+  const path = url.pathname.split('/').filter(Boolean);
+  const sameSource = path.length === 2 && ((path[0] === source.kind && path[1] === source.token) || (path[0] === 'base' && path[1] === baseToken));
+  const tableId = url.searchParams.get('table');
+  if (url.protocol !== 'https:' || !/^[a-zA-Z0-9-]+\.feishu\.cn$/.test(url.hostname)
+    || url.username || url.password || url.port || !sameSource || !tableId || !ID_PATTERN.test(tableId)
+    || url.searchParams.getAll('table').length !== 1) {
+    mappingError('ASSESSMENT_DETAIL_LINK_INVALID', '绩效明细表链接必须指向当前飞书多维表格内的一张数据表。');
+  }
+  return { tableId, url: url.toString() };
+}
+
+export async function pullAssessmentSource(client: FeishuClient, config: FeishuAssessmentSourceConfig): Promise<PulledAssessmentSource> {
+  const source = parseFeishuSource(config.sourceUrl);
+  const baseToken = source.kind === 'base' ? source.token : await client.resolveWikiToken(source.token).then(node => {
+    if (node.objType !== 'bitable') throw new FeishuClientError('FEISHU_SOURCE_NOT_BITABLE', 422, '飞书来源必须指向多维表格。');
+    return node.objToken;
+  });
+  const availableTables = await client.listTables(baseToken);
+  const tableNames = new Map(availableTables.map(table => [table.table_id, table.name]));
+  for (const tableId of [config.peopleTableId, config.summaryTableId, config.periodTableId]) {
+    if (!tableNames.has(tableId)) mappingError('ASSESSMENT_SOURCE_TABLE_MISSING', `飞书来源中找不到已配置的数据表：${tableId}。`);
+  }
+  const [peopleFields, peopleRecords] = await Promise.all([
+    client.listFields(baseToken, config.peopleTableId), client.listRecords(baseToken, config.peopleTableId)
+  ]);
+  const mappingMode = peopleFields.some(field => field.field_name === DETAIL_LINK_FIELD) ? 'people-table' : 'legacy';
+  if (mappingMode === 'legacy') {
+    const pulled = await pullAssessmentDocuments(client, config);
+    const sources = config.bindings.map(binding => {
+      const person = peopleRecords.find(record => record.record_id === binding.personRecordId);
+      const documents = pulled.documents.filter(doc => doc.personRecordId === binding.personRecordId);
+      const url = new URL(config.sourceUrl); url.searchParams.set('table', binding.detailTableId);
+      return {
+        id: createHash('sha256').update(`${baseToken}:${binding.personRecordId}`).digest('hex'),
+        personRecordId: binding.personRecordId,
+        name: person ? text(person.fields['姓名']) : '', employeeNo: person ? text(person.fields['员工编号']) : '',
+        department: person ? text(person.fields['部门']) : '', position: person ? text(person.fields['岗位']) : '',
+        detailTableId: binding.detailTableId, detailTableName: tableNames.get(binding.detailTableId) ?? null,
+        detailUrl: url.toString(), status: 'ready' as const, message: null, documentCount: documents.length
+      };
+    });
+    return { baseToken, mappingMode, documents: pulled.documents, sources };
+  }
+  assertFields({ tableId: config.peopleTableId, fields: peopleFields, records: peopleRecords }, PEOPLE_FIELDS, '人员配置表');
+  const [summaryFields, summaryRecords, periodFields, periodRecords] = await Promise.all([
+    client.listFields(baseToken, config.summaryTableId), client.listRecords(baseToken, config.summaryTableId),
+    client.listFields(baseToken, config.periodTableId), client.listRecords(baseToken, config.periodTableId)
+  ]);
+  const coreTables: AssessmentSourceTable[] = [
+    { tableId: config.peopleTableId, fields: peopleFields, records: peopleRecords },
+    { tableId: config.summaryTableId, fields: summaryFields, records: summaryRecords },
+    { tableId: config.periodTableId, fields: periodFields, records: periodRecords }
+  ];
+  const discovered: { person: FeishuRecord; link: { tableId: string; url: string } | null; error: string | null }[] = [];
+  for (const person of peopleRecords) {
+    try {
+      const link = detailLink(person.fields[DETAIL_LINK_FIELD], config.sourceUrl, baseToken);
+      discovered.push({ person, link, error: link ? null : '人员配置缺少绩效明细表链接。' });
+    } catch (error) {
+      discovered.push({ person, link: null, error: error instanceof AssessmentSourceMappingError ? error.publicMessage : '绩效明细表链接无效。' });
+    }
+  }
+  const claims = new Map<string, string[]>();
+  for (const row of discovered) if (row.link) claims.set(row.link.tableId, [...(claims.get(row.link.tableId) ?? []), row.person.record_id]);
+  const documents: AssessmentDocument[] = [];
+  const sources: AssessmentSourcePerson[] = [];
+  for (const row of discovered) {
+    const { person, link } = row;
+    let message = row.error;
+    let personDocuments: AssessmentDocument[] = [];
+    if (!message && link && (claims.get(link.tableId)?.length ?? 0) > 1) message = '绩效明细表被多位人员重复绑定。';
+    if (!message && link && !tableNames.has(link.tableId)) message = '当前多维表格中找不到对应的绩效明细表。';
+    if (!message && link && [config.peopleTableId, config.summaryTableId, config.periodTableId].includes(link.tableId)) message = '绩效明细表不能指向人员配置、周期或汇总表。';
+    if (!message && link) {
+      try {
+        const [fields, records] = await Promise.all([client.listFields(baseToken, link.tableId), client.listRecords(baseToken, link.tableId)]);
+        personDocuments = normalizeAssessmentDocuments({
+          config: { ...config, mappingMode: 'people-table', bindings: [{ personRecordId: person.record_id, detailTableId: link.tableId }] },
+          tables: [...coreTables, { tableId: link.tableId, fields, records }]
+        });
+        if (!personDocuments.length) message = '该人员暂无可同步的考核文档。';
+      } catch (error) {
+        message = error instanceof AssessmentSourceMappingError ? error.publicMessage : error instanceof FeishuClientError ? error.publicMessage : '读取该人员的明细表失败。';
+      }
+    }
+    documents.push(...personDocuments);
+    sources.push({
+      id: createHash('sha256').update(`${baseToken}:${person.record_id}`).digest('hex'),
+      personRecordId: person.record_id, name: text(person.fields['姓名']), employeeNo: text(person.fields['员工编号']),
+      department: text(person.fields['部门']), position: text(person.fields['岗位']), detailTableId: link?.tableId ?? null,
+      detailTableName: link ? tableNames.get(link.tableId) ?? null : null, detailUrl: link?.url ?? null,
+      status: message ? 'needs-attention' : 'ready', message, documentCount: personDocuments.length
+    });
+  }
+  return { baseToken, mappingMode, documents, sources };
 }
