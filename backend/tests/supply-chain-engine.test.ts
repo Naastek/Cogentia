@@ -108,6 +108,76 @@ describe('supply-chain engine', () => {
     expect(result.forecasts).toEqual([]);
   });
 
+  it('uses the last mapped good for a duplicate code while retaining the first component quantity', () => {
+    const duplicateGood = input();
+    duplicateGood.goods.push({
+      id: 'G-1-later', code: 'SKU-SET', name: '后写组合装', unit: '件',
+      components: [{ productId: 'P-1', quantity: 3 }, { productId: 'P-1', quantity: 9 }]
+    });
+
+    const result = evaluateSupplyChain(duplicateGood, { asOfDate: '2026-10-14' });
+
+    expect(result.forecasts[0]).toMatchObject({
+      availableQuantity: 30,
+      averageDailyDemand: 30 / 14,
+      suggestedProduction: null,
+      status: 'blocked'
+    });
+    expect(result.issues.map((entry) => entry.code)).toContain('GOOD_COMPONENT_INVALID');
+  });
+
+  it('keeps an orphan period out of forecasts even when an empty-code good exists', () => {
+    const orphan = input();
+    orphan.goods.push({ id: 'G-empty', code: '', name: '空编号货品', unit: '件', components: [{ productId: 'P-1', quantity: 1 }] });
+    orphan.periods.push({ ...orphan.periods[0]!, id: 'R-orphan', batchId: 'B-missing' });
+
+    expect(() => evaluateSupplyChain(orphan, { asOfDate: '2026-10-14' })).not.toThrow();
+    const result = evaluateSupplyChain(orphan, { asOfDate: '2026-10-14' });
+
+    expect(result.issues.map((entry) => entry.code)).toContain('PERIOD_BATCH_INVALID');
+    expect(result.forecasts).toEqual([expect.objectContaining({
+      productId: 'P-1', warehouseId: 'WH-1', status: 'blocked', reliable: false,
+      averageDailyDemand: 20 / 14, availableQuantity: 20
+    })]);
+  });
+
+  it('preserves split lookup behavior for warehouse and product ids containing delimiters', () => {
+    const delimiterIds = {
+      warehouses: [
+        { id: 'W::P', name: '分隔符仓库', frequency: 'week' as const, status: '启用' },
+        { id: 'W', name: '拆分后仓库', frequency: 'week' as const, status: '启用' }
+      ],
+      products: [
+        { id: 'P::H', code: 'P-H', name: '分隔符产品', unit: '件' },
+        { id: 'P', code: 'P', name: '拆分后产品', unit: '件' }
+      ],
+      goods: [
+        { id: 'G-delimiter', code: 'G-delimiter', name: '分隔符货品', unit: '件', components: [{ productId: 'P::H', quantity: 1 }] },
+        { id: 'G-plain', code: 'G-plain', name: '拆分后货品', unit: '件', components: [{ productId: 'P', quantity: 1 }] }
+      ],
+      batches: [
+        { id: 'B-delimiter', sourceRecordId: 'R-delimiter', warehouseId: 'W::P', goodsCode: 'G-delimiter', batchNo: 'B-delimiter', productionDate: '2026-06-01', expiryDate: '2026-12-01', unitValue: null, status: '启用' },
+        { id: 'B-plain', sourceRecordId: 'R-plain', warehouseId: 'W', goodsCode: 'G-plain', batchNo: 'B-plain', productionDate: '2026-06-01', expiryDate: '2026-12-01', unitValue: null, status: '启用' }
+      ],
+      periods: [
+        { id: 'R-plain-1', batchId: 'B-plain', startDate: '2026-10-01', endDate: '2026-10-07', opening: 20, inbound: 0, salesOutbound: 5, otherOutbound: 0, adjustment: 0, closing: 15, confirmed: true },
+        { id: 'R-plain-2', batchId: 'B-plain', startDate: '2026-10-08', endDate: '2026-10-14', opening: 15, inbound: 0, salesOutbound: 5, otherOutbound: 0, adjustment: 0, closing: 10, confirmed: true }
+      ],
+      policies: [{ productId: 'P', leadDays: 3, transportDays: 2, safetyDays: 2, targetDays: 14, minProduction: 10, multiple: 10 }],
+      arrivals: []
+    } satisfies SupplyChainInput;
+
+    const result = evaluateSupplyChain(delimiterIds, { asOfDate: '2026-10-14' });
+    const splitForecasts = result.forecasts.filter((forecast) => forecast.warehouseId === 'W' && forecast.productId === 'P');
+
+    expect(result.issues).toEqual([]);
+    expect(splitForecasts).toHaveLength(3);
+    expect(splitForecasts).toEqual(Array.from({ length: 3 }, () => expect.objectContaining({
+      status: 'ready', reliable: true, averageDailyDemand: 10 / 14, availableQuantity: 10,
+      replenishmentDate: '2026-10-19', productId: 'P', warehouseId: 'W'
+    })));
+  });
+
   it('maps field ids and v1 link values without guessing unknown goods or product codes', () => {
     const mapped = mapSupplyChainSource({
       warehouseRecords: [{ record_id: 'recWarehouse', fields: { fCode: 'WH-1', fName: '一号仓', fFrequency: { text: '每周' }, fStatus: { text: '启用' } } }],

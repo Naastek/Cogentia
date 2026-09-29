@@ -99,6 +99,22 @@ describe('runtime data source policy', () => {
     expect(dockerfile).not.toContain('node:25');
   });
 
+  it('gives versioned assets durable caching without weakening HTML, GeoJSON, or 404 behavior', () => {
+    const nginxConfig = readFileSync(join(projectRoot, 'nginx.conf'), 'utf8');
+
+    expect(nginxConfig).toMatch(/map\s+"\$status:\$uri"\s+\$cogentia_cache_control\s*\{/);
+    expect(nginxConfig).toContain('~^[45][0-9][0-9]: "no-store";');
+    expect(nginxConfig).toContain('"~^[23][0-9][0-9]:/assets/[^/]+-[A-Za-z0-9_-]{8}\\\\.(?:js|css)$"');
+    expect(nginxConfig).toContain('~^[23][0-9][0-9]:/geo/');
+    expect(nginxConfig).toContain('max-age=31536000, immutable');
+    expect(nginxConfig).toContain('max-age=86400, must-revalidate');
+    expect(nginxConfig).toContain('~^[23][0-9][0-9]:/index\\.html$ "no-cache";');
+    expect(nginxConfig).toContain('add_header Cache-Control $cogentia_cache_control always;');
+    expect(nginxConfig).toMatch(/location\s+\^~\s+\/api\/\s*\{[^}]*proxy_pass\s+\$backend_origin\$request_uri;/s);
+    expect(nginxConfig).toMatch(/location ~\* \\\.\(\?:css\|js\|mjs\|map\|json\|png[\s\S]*?try_files \$uri =404;/);
+    expect(nginxConfig).not.toMatch(/location\s+[^{}]+\{[^}]*add_header/s);
+  });
+
   it('allows outbound workbook uploads to reach backend payload validation', () => {
     const nginxConfig = readFileSync(join(projectRoot, 'nginx.conf'), 'utf8');
     const maxBodySize = nginxConfig.match(/\bclient_max_body_size\s+([^;]+);/)?.[1];

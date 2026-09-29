@@ -20,6 +20,11 @@ services:
     restart: unless-stopped
 
   backend:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     image: ${COMPOSE_PROJECT_NAME:-cogentia-local}-backend:${COGENTIA_BACKEND_SHA:-${COGENTIA_RELEASE_SHA:-local}}
     build:
       context: ./backend
@@ -56,6 +61,11 @@ services:
     restart: unless-stopped
 
   frontend:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     image: ${COMPOSE_PROJECT_NAME:-cogentia-local}-frontend:${COGENTIA_FRONTEND_SHA:-${COGENTIA_RELEASE_SHA:-local}}
     build:
       context: ./frontend

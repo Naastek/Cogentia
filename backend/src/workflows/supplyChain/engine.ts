@@ -274,9 +274,11 @@ export function evaluateSupplyChain(input: SupplyChainInput, options: { asOfDate
 
   const policyIds = new Set<string>();
   const policiesWithValidThresholds = new Set<string>();
+  const firstPolicyByProduct = new Map<string, ProductionPolicy>();
   for (const policy of input.policies) {
     if (policyIds.has(policy.productId)) issue(issues, 'POLICY_DUPLICATE', '同一产品只能配置一条生产策略。', 'policy', policy.productId);
     policyIds.add(policy.productId);
+    if (!firstPolicyByProduct.has(policy.productId)) firstPolicyByProduct.set(policy.productId, policy);
     const thresholdsValid = policy.thresholds === null || policy.thresholds === undefined || (
       policy.thresholds.length === 3
       && policy.thresholds.every((value) => Number.isFinite(value) && value > 0 && value < 1)
@@ -291,7 +293,7 @@ export function evaluateSupplyChain(input: SupplyChainInput, options: { asOfDate
   for (const batch of evaluatedBatches) {
     if (batch.shelfLifeProgress === null || !warehouseEnabledStatus(warehouses.get(batch.warehouseId)?.status ?? '') || !inventoryAvailableStatus(batch.status)) continue;
     const componentPolicies = (goodsByCode.get(batch.goodsCode)?.components ?? [])
-      .map((component) => input.policies.find((policy) => policy.productId === component.productId))
+      .map((component) => firstPolicyByProduct.get(component.productId))
       .filter((policy): policy is ProductionPolicy => policy !== undefined && policiesWithValidThresholds.has(policy.productId));
     const thresholdSources = componentPolicies.length ? componentPolicies.map((policy) => policy.thresholds ?? DEFAULT_THRESHOLDS) : [DEFAULT_THRESHOLDS];
     const thresholds = DEFAULT_THRESHOLDS.map((_fallback, index) => Math.min(...thresholdSources.map((policyThresholds) => policyThresholds[index]!)));
@@ -304,43 +306,78 @@ export function evaluateSupplyChain(input: SupplyChainInput, options: { asOfDate
 
   const forecasts: ProductionForecast[] = [];
   const warehouseProductKeys = new Set<string>();
+  const batchesByWarehouseProduct = new Map<string, EvaluatedBatch[]>();
+  const activeBatchesByWarehouseProduct = new Map<string, EvaluatedBatch[]>();
+  const periodsByWarehouseProduct = new Map<string, EvaluatedPeriod[]>();
+  const arrivalsByWarehouseProduct = new Map<string, typeof input.arrivals>();
+  const componentQuantitiesByGoodsCode = new Map<string, Map<string, number>>();
+  const warehouseProductKey = (warehouseId: string, productId: string) => `${warehouseId}::${productId}`;
+
+  for (const [goodsCode, good] of goodsByCode) {
+    const componentQuantities = new Map<string, number>();
+    for (const component of good.components) if (!componentQuantities.has(component.productId)) componentQuantities.set(component.productId, component.quantity);
+    componentQuantitiesByGoodsCode.set(goodsCode, componentQuantities);
+  }
   for (const batch of evaluatedBatches) {
-    const good = goodsByCode.get(batch.goodsCode);
-    if (warehouseEnabledStatus(warehouses.get(batch.warehouseId)?.status ?? '')) {
-      for (const component of good?.components ?? []) warehouseProductKeys.add(`${batch.warehouseId}::${component.productId}`);
+    const componentQuantities = componentQuantitiesByGoodsCode.get(batch.goodsCode) ?? new Map<string, number>();
+    for (const productId of componentQuantities.keys()) {
+      const key = warehouseProductKey(batch.warehouseId, productId);
+      const relevantBatches = batchesByWarehouseProduct.get(key) ?? [];
+      relevantBatches.push(batch);
+      batchesByWarehouseProduct.set(key, relevantBatches);
+      if (inventoryAvailableStatus(batch.status)) {
+        const activeBatches = activeBatchesByWarehouseProduct.get(key) ?? [];
+        activeBatches.push(batch);
+        activeBatchesByWarehouseProduct.set(key, activeBatches);
+      }
+      if (warehouseEnabledStatus(warehouses.get(batch.warehouseId)?.status ?? '')) warehouseProductKeys.add(key);
     }
   }
-  for (const policy of input.policies) {
-    for (const warehouse of input.warehouses) if (warehouseEnabledStatus(warehouse.status)) warehouseProductKeys.add(`${warehouse.id}::${policy.productId}`);
+  for (const period of evaluatedPeriods) {
+    const batch = batches.get(period.batchId);
+    if (!batch) continue;
+    for (const productId of componentQuantitiesByGoodsCode.get(batch?.goodsCode ?? '')?.keys() ?? []) {
+      const key = warehouseProductKey(batch.warehouseId, productId);
+      const relevantPeriods = periodsByWarehouseProduct.get(key) ?? [];
+      relevantPeriods.push(period);
+      periodsByWarehouseProduct.set(key, relevantPeriods);
+    }
   }
+  for (const arrival of input.arrivals) {
+    const key = warehouseProductKey(arrival.warehouseId, arrival.productId);
+    const arrivals = arrivalsByWarehouseProduct.get(key) ?? [];
+    arrivals.push(arrival);
+    arrivalsByWarehouseProduct.set(key, arrivals);
+  }
+  for (const policy of input.policies) {
+    for (const warehouse of input.warehouses) if (warehouseEnabledStatus(warehouse.status)) warehouseProductKeys.add(warehouseProductKey(warehouse.id, policy.productId));
+  }
+  const hasForecastWideSourceError = issues.some((entry) => entry.severity === 'error' && (entry.entityType === 'good' || entry.entityType === 'warehouse'));
+  const policyErrorIds = new Set(issues.filter((entry) => entry.severity === 'error' && entry.entityType === 'policy').flatMap((entry) => entry.entityId === undefined ? [] : [entry.entityId]));
+  const batchErrorIds = new Set(issues.filter((entry) => entry.severity === 'error' && entry.entityType === 'batch').flatMap((entry) => entry.entityId === undefined ? [] : [entry.entityId]));
+  const periodErrorIds = new Set(issues.filter((entry) => entry.severity === 'error' && entry.entityType === 'period').flatMap((entry) => entry.entityId === undefined ? [] : [entry.entityId]));
+  const arrivalErrorIds = new Set(issues.filter((entry) => entry.severity === 'error' && entry.entityType === 'arrival').flatMap((entry) => entry.entityId === undefined ? [] : [entry.entityId]));
   for (const key of [...warehouseProductKeys].sort()) {
     const [warehouseId, productId] = key.split('::');
+    const lookupKey = warehouseProductKey(warehouseId!, productId!);
     const product = products.get(productId!);
-    const policy = input.policies.find((candidate) => candidate.productId === productId);
+    const policy = firstPolicyByProduct.get(productId!);
     const reasons: string[] = [];
     const validPolicy = Boolean(policy) && [policy!.leadDays, policy!.transportDays, policy!.safetyDays, policy!.targetDays, policy!.minProduction, policy!.multiple]
       .every(finiteNonNegative) && Number(policy!.multiple) > 0;
     if (!policy) reasons.push('未配置生产策略。');
     else if (!validPolicy) reasons.push('生产策略参数不完整或无效。');
     if (!product) reasons.push('产品主数据缺失。');
-    const relevantBatches = evaluatedBatches.filter((batch) => batch.warehouseId === warehouseId && goodsByCode.get(batch.goodsCode)?.components.some((component) => component.productId === productId));
-    const activeRelevantBatches = relevantBatches.filter((batch) => inventoryAvailableStatus(batch.status));
-    const demandPeriods = evaluatedPeriods.filter((period) => {
-      if (!period.validForForecast || period.endDate > asOfDate) return false;
-      const batch = batches.get(period.batchId);
-      return batch?.warehouseId === warehouseId && goodsByCode.get(batch.goodsCode)?.components.some((component) => component.productId === productId);
-    });
-    const relevantPeriods = evaluatedPeriods.filter((period) => {
-      const batch = batches.get(period.batchId);
-      return batch?.warehouseId === warehouseId && goodsByCode.get(batch.goodsCode)?.components.some((component) => component.productId === productId);
-    });
+    const relevantBatches = batchesByWarehouseProduct.get(lookupKey) ?? [];
+    const activeRelevantBatches = activeBatchesByWarehouseProduct.get(lookupKey) ?? [];
+    const relevantPeriods = periodsByWarehouseProduct.get(lookupKey) ?? [];
+    const demandPeriods = relevantPeriods.filter((period) => period.validForForecast && period.endDate <= asOfDate);
     const demandWindows = new Map<string, { startDate: string; endDate: string; quantity: number }>();
     for (const period of demandPeriods) {
-      const batch = batches.get(period.batchId);
-      const component = goodsByCode.get(batch?.goodsCode ?? '')?.components.find((candidate) => candidate.productId === productId);
       const key = `${period.startDate}::${period.endDate}`;
       const window = demandWindows.get(key) ?? { startDate: period.startDate, endDate: period.endDate, quantity: 0 };
-      window.quantity += (period.salesOutbound ?? 0) * (component?.quantity ?? 0);
+      const batch = batches.get(period.batchId);
+      window.quantity += (period.salesOutbound ?? 0) * (componentQuantitiesByGoodsCode.get(batch?.goodsCode ?? '')?.get(productId!) ?? 0);
       demandWindows.set(key, window);
     }
     const recentWindows = [...demandWindows.values()].sort((left, right) => right.endDate.localeCompare(left.endDate));
@@ -354,21 +391,18 @@ export function evaluateSupplyChain(input: SupplyChainInput, options: { asOfDate
     const demandQuantity = contiguous.reduce((total, window) => total + window.quantity, 0);
     if (contiguous.length < 2 || demandDays < 7) reasons.push('最近连续的已确认销售出库样本不足。');
     if (activeRelevantBatches.some((batch) => batch.latestClosing === null || batch.shelfLifeProgress === null || batch.latestClosingStatus !== 'current')) reasons.push('批次结存或效期信息不完整，或不是当前有效确认。');
-    const sourceErrors = issues.some((entry) => entry.severity === 'error' && (
-      entry.entityType === 'good'
-      || entry.entityType === 'warehouse'
-      || (entry.entityType === 'policy' && entry.entityId === productId)
-      || (entry.entityType === 'batch' && relevantBatches.some((batch) => batch.id === entry.entityId))
-      || (entry.entityType === 'period' && relevantPeriods.some((period) => period.id === entry.entityId))
-      || (entry.entityType === 'arrival' && input.arrivals.some((arrival) => arrival.id === entry.entityId && arrival.productId === productId && arrival.warehouseId === warehouseId))
-    ));
+    const sourceErrors = hasForecastWideSourceError
+      || policyErrorIds.has(productId!)
+      || relevantBatches.some((batch) => batchErrorIds.has(batch.id))
+      || relevantPeriods.some((period) => periodErrorIds.has(period.id))
+      || (arrivalsByWarehouseProduct.get(lookupKey) ?? []).some((arrival) => arrivalErrorIds.has(arrival.id));
     if (sourceErrors) reasons.push('相关台账存在未解决校验问题。');
     const averageDailyDemand = demandDays > 0 ? demandQuantity / demandDays : null;
     const replenishmentDays = validPolicy ? Number(policy!.leadDays) + Number(policy!.transportDays) : null;
     const replenishmentDate = replenishmentDays === null ? null : addDays(asOfDate, replenishmentDays);
-    const componentQuantity = (batch: EvaluatedBatch) => goodsByCode.get(batch.goodsCode)?.components.find((component) => component.productId === productId)?.quantity ?? 0;
+    const componentQuantity = (batch: EvaluatedBatch) => componentQuantitiesByGoodsCode.get(batch.goodsCode)?.get(productId!) ?? 0;
     const arrivals = validPolicy && replenishmentDate !== null
-      ? input.arrivals.filter((arrival) => arrival.productId === productId && arrival.warehouseId === warehouseId && confirmedArrivalStatus(arrival.status) && finiteNonNegative(arrival.quantity) && isDate(arrival.arrivalDate) && arrival.arrivalDate <= replenishmentDate).reduce((total, arrival) => total + arrival.quantity, 0)
+      ? (arrivalsByWarehouseProduct.get(lookupKey) ?? []).filter((arrival) => confirmedArrivalStatus(arrival.status) && finiteNonNegative(arrival.quantity) && isDate(arrival.arrivalDate) && arrival.arrivalDate <= replenishmentDate).reduce((total, arrival) => total + arrival.quantity, 0)
       : null;
     const availableQuantity = activeRelevantBatches.every((batch) => batch.latestClosingStatus === 'current')
       ? activeRelevantBatches.reduce((total, batch) => total + (batch.latestClosing ?? 0) * componentQuantity(batch) * (batch.expired ? 0 : 1), 0) : null;
@@ -380,7 +414,7 @@ export function evaluateSupplyChain(input: SupplyChainInput, options: { asOfDate
         asOfDate,
         dailyDemand: averageDailyDemand,
         initialLots: activeRelevantBatches.filter((batch) => batch.latestClosingStatus === 'current' && !batch.expired).map((batch) => ({ quantity: (batch.latestClosing ?? 0) * componentQuantity(batch), expiryDate: batch.expiryDate })),
-        arrivals: input.arrivals.filter((arrival) => arrival.productId === productId && arrival.warehouseId === warehouseId && confirmedArrivalStatus(arrival.status) && finiteNonNegative(arrival.quantity) && isDate(arrival.arrivalDate)).map((arrival) => ({ quantity: arrival.quantity, arrivalDate: arrival.arrivalDate })),
+        arrivals: (arrivalsByWarehouseProduct.get(lookupKey) ?? []).filter((arrival) => confirmedArrivalStatus(arrival.status) && finiteNonNegative(arrival.quantity) && isDate(arrival.arrivalDate)).map((arrival) => ({ quantity: arrival.quantity, arrivalDate: arrival.arrivalDate })),
         horizonDays,
         targetDate: replenishmentDate
       }) : { date: null, status: 'unavailable' as const, quantityAtTarget: null };
