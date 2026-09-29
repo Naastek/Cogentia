@@ -233,7 +233,7 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
         setDeadlineDraft(response.data.deadline ?? '');
       })
       .catch((cause) => {
-        if (request === deadlineRequest.current && selectedIdRef.current === selectedId) setDeadlineError(getApiErrorMessage(cause, '无法读取本月确认截止设置。'));
+        if (request === deadlineRequest.current && selectedIdRef.current === selectedId) setDeadlineError(getApiErrorMessage(cause, '无法读取所选考核月份的确认截止设置。'));
       })
       .finally(() => {
         if (request === deadlineRequest.current && selectedIdRef.current === selectedId) setDeadlineLoading(false);
@@ -310,7 +310,7 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
     const documentId = detail.id;
     setDeadlineSaving(true);
     setDeadlineError(null);
-    const operation = beginAppOperation('正在保存本月确认截止日期…', { dedupeKey: `assessment-deadline:${detail.month}` });
+    const operation = beginAppOperation(`正在保存 ${detail.month} 考核确认截止日期…`, { dedupeKey: `assessment-deadline:${detail.month}` });
     try {
       const response = await saveAssessmentMonthlyDeadline(monthValue(detail.month), { deadline: deadlineDraft, expectedDeadline: deadline?.deadline ?? null });
       if (request !== deadlineRequest.current || selectedIdRef.current !== documentId) return;
@@ -321,7 +321,7 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
       setPreparedExport(null);
       setDeadlineSaving(false);
       await loadDocuments();
-      operation.update({ message: '已保存本月确认截止日期。', tone: 'success' });
+      operation.update({ message: `已保存 ${detail.month} 考核确认截止日期。`, tone: 'success' });
     } catch (cause) {
       if (request === deadlineRequest.current) {
         const message = getApiErrorMessage(cause, '保存确认截止日期失败，请刷新后重试。');
@@ -371,7 +371,7 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
     : !detail?.confirmation ? '确认状态暂不可用，不能准备正式打印。'
       : detail.readinessMessage && detail.readinessMessage.length <= 100 ? detail.readinessMessage
         : previewMode === 'confirmed' && !detail.confirmation.canExportConfirmed ? '当前没有可打印的已确认版本'
-          : detail.confirmation.status === 'unconfigured' ? '本月尚未设置确认截止日期'
+          : detail.confirmation.status === 'unconfigured' ? `${detail.month} 考核尚未设置确认截止日期`
             : detail.confirmation.status === 'pending' ? '请员工先确认当前考核内容'
               : detail.confirmation.status === 'changed' ? '当前内容与上次已确认版本不同，请重新确认后再打印新版'
                 : !canPrepareExport || detail.status !== 'ready' ? '考核资料完善后可打印归档' : undefined;
@@ -440,8 +440,8 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
       <DetailDrawer open={sourcesOpen} onClose={() => setSourcesOpen(false)} title="飞书来源人员" subtitle="人员配置中的绩效明细表链接决定数据来源。" width="xl" footerActions={[{ key: 'close', label: '关闭', onClick: () => setSourcesOpen(false) }]}>
         {sourceLoading ? <LoadingState label="正在读取来源人员" skeleton={{ rows: 5, variant: 'detail' }} /> : sourceError ? <ErrorState description={sourceError} onRetry={() => void loadSourceStatus()} title="来源人员加载失败" /> : <SourcePeopleTable preferenceKey="assessment-center.source-people" rows={sourceStatus?.sources ?? []} />}
       </DetailDrawer>
-      <ConfirmDialog cancelDisabled={confirming} confirmText="确认当前考核" description={`${detail?.employeeName ?? ''} · ${detail?.month ?? ''}。确认你已查看本次考核内容后，人事可导出和打印；截止前内容再次变化时，需要你重新确认。`} loading={confirming} onCancel={() => setConfirmOpen(false)} onConfirm={() => void confirmDocument()} open={confirmOpen} title="确认当前考核内容" />
-      <ConfirmDialog confirmText="立即截止" description={`${detail?.month ?? ''} 的确认截止将设为 ${deadlineDraft}，适用于本月所有员工。保存后立即关闭确认窗口，保留最后确认版本；不再提示历史变更或接受员工确认，且不能重新开放。`} loading={deadlineSaving} onCancel={() => setDeadlineConfirmOpen(false)} onConfirm={() => void saveDeadline()} open={deadlineConfirmOpen} title="确认立即截止本月考核？" />
+      <ConfirmDialog cancelDisabled={confirming} confirmText={`确认 ${detail?.month ?? ''} 考核`} description={`${detail?.employeeName ?? ''} · ${detail?.month ?? ''}。确认你已查看本次考核内容后，人事可导出和打印；截止前内容再次变化时，需要你重新确认。`} loading={confirming} onCancel={() => setConfirmOpen(false)} onConfirm={() => void confirmDocument()} open={confirmOpen} title={`确认 ${detail?.month ?? ''} 考核内容`} />
+      <ConfirmDialog confirmText="立即截止" description={`${detail?.month ?? ''} 的确认截止将设为 ${deadlineDraft}，适用于 ${detail?.month ?? ''} 全体员工。保存后立即关闭确认窗口，保留最后确认版本；不再提示历史变更或接受员工确认，且不能重新开放。`} loading={deadlineSaving} onCancel={() => setDeadlineConfirmOpen(false)} onConfirm={() => void saveDeadline()} open={deadlineConfirmOpen} title={`确认立即截止 ${detail?.month ?? ''} 考核？`} />
     </AppShell>
   );
 }

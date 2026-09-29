@@ -315,13 +315,13 @@ describe('AssessmentCenterPage', () => {
     }) as typeof fetch;
     render(<AssessmentCenterPage route={route} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: '确认当前考核' }));
+    fireEvent.click(await screen.findByRole('button', { name: '确认 2026-10 考核' }));
     expect(screen.getByRole('dialog')).toHaveTextContent('黄诗敏 · 2026-10');
     expect(screen.getByRole('dialog')).toHaveTextContent('截止前内容再次变化时，需要你重新确认。');
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '确认当前考核' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '确认 2026-10 考核' }));
     await waitFor(() => expect(screen.getByText('员工已确认当前考核内容。')).toBeVisible());
     expect(confirmRequest).toEqual(expect.objectContaining({ method: 'POST', body: JSON.stringify({ expectedVersion: 'current-v2' }) }));
-    expect(screen.queryByRole('button', { name: '确认当前考核' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '确认 2026-10 考核' })).toBeDisabled();
   });
 
   it('keeps a changed current version from printing until the user explicitly selects the confirmed version', async () => {
@@ -359,9 +359,46 @@ describe('AssessmentCenterPage', () => {
     }) as typeof fetch;
     render(<AssessmentCenterPage route={route} />);
 
-    expect(await screen.findByText('本月确认截止')).toBeVisible();
-    expect(screen.getByText('未设置截止日期。')).toBeVisible();
+    expect(await screen.findByText('2026-10 考核确认截止日期')).toBeVisible();
+    expect(screen.getByText('适用于 2026-10 全体员工，可跨月截止。')).toBeVisible();
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('http://assessment.test/api/assessment/monthly-deadlines/2026-10', expect.anything()));
+  });
+
+  it.each([
+    ['unconfigured', ['self'], '请先由人事设置该考核月份的确认截止日期。'],
+    ['expired', ['self'], '该考核月份已截止，不能再确认。'],
+    ['confirmed', ['self'], '该月份考核已确认，无需重复确认。'],
+    ['pending', ['reports'], '需员工本人登录并选择该考核月份确认，人事或主管不能代确认。']
+  ])('keeps the %s confirmation entry visible with a reason and prevents submission', async (status, scopes, reason) => {
+    const detail = documentDetail();
+    installFetch([documentRow], { ...detail, scopes, confirmation: { ...detail.confirmation, status, canConfirm: false } });
+    render(<AssessmentCenterPage route={route} />);
+    const button = await screen.findByRole('button', { name: '确认 2026-10 考核' });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription(reason);
+    expect(screen.getByText(reason)).toBeVisible();
+    fireEvent.click(button);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(vi.mocked(globalThis.fetch).mock.calls.some(([url]) => String(url).endsWith('/confirm'))).toBe(false);
+  });
+
+  it('updates the confirmation entry, deadline label and request together when selecting a historical month', async () => {
+    setRuntimePermissions(['assessment.view', 'assessment.confirmation.manage']);
+    const prior = { ...documentRow, id: 'DOC-2', month: '2026-08' };
+    installFetch([documentRow, prior]);
+    const readFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn((input, init) => String(input).includes('/monthly-deadlines/')
+      ? Promise.resolve(jsonResponse({ month: String(input).split('/').at(-1), deadline: null, status: 'unconfigured' }))
+      : readFetch(input, init));
+    render(<AssessmentCenterPage route={route} />);
+    expect(await screen.findByText('员工确认 · 2026-10')).toBeVisible();
+    fireEvent.click(screen.getByRole('combobox', { name: '选择考核月份' }));
+    fireEvent.click(screen.getByRole('option', { name: '2026-08' }));
+    expect(await screen.findByText('员工确认 · 2026-08')).toBeVisible();
+    expect(screen.getByRole('button', { name: '确认 2026-08 考核' })).toBeDisabled();
+    expect(screen.getByText('2026-08 考核确认截止日期')).toBeVisible();
+    expect(screen.queryByText('2026-10 考核确认截止日期')).not.toBeInTheDocument();
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('http://assessment.test/api/assessment/monthly-deadlines/2026-08', expect.anything()));
   });
 
   it('lets an assessment manager sync and inspect the same source people table', async () => {

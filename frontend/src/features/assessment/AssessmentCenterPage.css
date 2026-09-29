@@ -68,9 +68,16 @@
 }
 
 .assessment-confirmation-bar__summary > span,
-.assessment-confirmation-bar__summary > small {
+.assessment-confirmation-bar__summary > small,
+.assessment-confirmation-bar__action > small {
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
+}
+
+.assessment-confirmation-bar__action {
+  display: grid;
+  gap: var(--space-1);
+  max-width: 24rem;
 }
 
 .assessment-confirmation-bar__deadline {

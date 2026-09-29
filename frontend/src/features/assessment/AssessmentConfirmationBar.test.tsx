@@ -17,7 +17,7 @@ describe('AssessmentConfirmationBar', () => {
     const detail = documentWith({ status: 'expired', deadline: '2026-10-03', version: 'current-v1', confirmedAt: null, confirmedVersion: null, canConfirm: false, canExportConfirmed: false });
     render(<AssessmentConfirmationBar canManageDeadline={false} confirming={false} deadline={null} deadlineDraft="" deadlineError={null} deadlineLoading={false} deadlineSaving={false} detail={detail} onConfirm={vi.fn()} onDeadlineDraftChange={vi.fn()} onPreviewModeChange={vi.fn()} onSaveDeadline={vi.fn()} previewMode="current" />);
 
-    expect(screen.getByText('本月已截止，员工尚未确认，不能打印。')).toBeVisible();
+    expect(screen.getByText('该考核月份已截止，员工尚未确认，不能打印。')).toBeVisible();
     expect(screen.getByText('截止日期：2026-10-03')).toBeVisible();
   });
 
