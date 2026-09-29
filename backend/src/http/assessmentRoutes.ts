@@ -3,7 +3,7 @@ import type { StagingDatabase } from '../db/connection.js';
 import type { AuthenticatedUser } from '../db/types.js';
 import { requireAnyPermission, requirePermission } from '../middleware/rbac.js';
 import { sendData, sendError } from '../types.js';
-import { AssessmentError, getFeishuIntegration, getAssessmentSourceStatus, saveFeishuIntegration, syncAssessments, listAssessmentDocuments, getAssessmentDocument, exportAssessmentDocument, getAssessmentBindings, saveAssessmentBinding, confirmAssessmentDocument, getAssessmentMonthlyDeadline, setAssessmentMonthlyDeadline } from '../workflows/assessment/service.js';
+import { AssessmentError, getFeishuIntegration, getAssessmentSourceStatus, saveFeishuIntegration, syncAssessments, listAssessmentDocuments, getAssessmentDocument, exportAssessmentDocument, getAssessmentBindings, saveAssessmentBinding, confirmAssessmentDocument, getAssessmentMonthlyDeadline } from '../workflows/assessment/service.js';
 
 export function registerAssessmentRoutes(app: Express, db: StagingDatabase | undefined, key: Uint8Array, writesEnabled: boolean) {
   const user = (r: Response) => r.locals.user as AuthenticatedUser;
@@ -35,7 +35,6 @@ export function registerAssessmentRoutes(app: Express, db: StagingDatabase | und
     sendData(r,await exportAssessmentDocument(d,q.params.id,user(r),q.body?.confirmedVersion));
   }));
   app.get('/api/assessment/monthly-deadlines/:month',requirePermission('assessment.view'),requireAnyPermission(['assessment.manage','assessment.confirmation.manage']),handler(async (q,r,d) => sendData(r,await getAssessmentMonthlyDeadline(d,q.params.month,user(r)))));
-  app.put('/api/assessment/monthly-deadlines/:month',requirePermission('assessment.view'),requireAnyPermission(['assessment.manage','assessment.confirmation.manage']),handler(async (q,r,d) => sendData(r,await setAssessmentMonthlyDeadline(d,q.params.month,q.body,user(r)))));
   app.get('/api/assessment/bindings',requirePermission('assessment.manage'),handler(async (_q,r,d) => sendData(r,await getAssessmentBindings(d))));
   app.put('/api/assessment/bindings',requirePermission('assessment.manage'),handler(async (q,r,d) => {
     await saveAssessmentBinding(d,q.body,user(r).id);sendData(r,await getAssessmentBindings(d));

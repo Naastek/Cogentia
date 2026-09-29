@@ -15,10 +15,12 @@ function documentWith(confirmation: AssessmentDocumentDto['confirmation']): Asse
 describe('AssessmentConfirmationBar', () => {
   it('fails closed when the closed month has no confirmed version and still shows the employee deadline', () => {
     const detail = documentWith({ status: 'expired', deadline: '2026-10-03', version: 'current-v1', confirmedAt: null, confirmedVersion: null, canConfirm: false, canExportConfirmed: false });
-    render(<AssessmentConfirmationBar canManageDeadline={false} confirming={false} deadline={null} deadlineDraft="" deadlineError={null} deadlineLoading={false} deadlineSaving={false} detail={detail} onConfirm={vi.fn()} onDeadlineDraftChange={vi.fn()} onPreviewModeChange={vi.fn()} onSaveDeadline={vi.fn()} previewMode="current" />);
+    render(<AssessmentConfirmationBar confirming={false} detail={detail} onConfirm={vi.fn()} onPreviewModeChange={vi.fn()} previewMode="current" />);
 
-    expect(screen.getByText('该考核月份已截止，员工尚未确认，不能打印。')).toBeVisible();
-    expect(screen.getByText('截止日期：2026-10-03')).toBeVisible();
+    expect(screen.getByText('已截止，未确认')).toBeVisible();
+    expect(screen.getByText('截止日期').parentElement).toHaveTextContent('2026-10-03');
+    expect(screen.getByText('归档').parentElement).toHaveTextContent('未归档');
+    expect(screen.queryByRole('button', { name: '确认 2026-10 考核' })).not.toBeInTheDocument();
   });
 
   it('allows an explicit confirmed snapshot export even if the current document is no longer ready', () => {

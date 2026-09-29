@@ -13,7 +13,6 @@ const BUSINESS_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   INVALID_DEADLINE: '请选择考核月份首日或之后的有效截止日期。',
   DEADLINE_CHANGED: '截止日期已被修改，请刷新后重新设置。',
   DEADLINE_CLOSED: '本月确认窗口已关闭，不能再次确认或重新开放。',
-  DEADLINE_UNCONFIGURED: '本月尚未设置确认截止日期，请联系人事。',
   CONFIRMATION_VERSION_CHANGED: '考核内容已变化，请刷新查看新版后再确认。',
   INVALID_CONFIRMATION: '请刷新考核内容后再确认。',
   NOT_SELF: '只能确认本人账号匹配的考核。',

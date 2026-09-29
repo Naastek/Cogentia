@@ -5,7 +5,6 @@ import { clearApiGetCache, configureApiClient } from '../../api/client';
 import { setRuntimePermissions, setRuntimeUser } from '../../lib/permission';
 import type { RouteDefinition } from '../../app/routes';
 import { AssessmentCenterPage } from './AssessmentCenterPage';
-import { isPastShanghaiDate } from './confirmationPresentation';
 
 const originalFetch = globalThis.fetch;
 const route: RouteDefinition = {
@@ -60,12 +59,6 @@ describe('AssessmentCenterPage', () => {
     setRuntimePermissions([]);
     setRuntimeUser(undefined);
     clearApiGetCache();
-  });
-
-  it('compares an immediate deadline with the Shanghai calendar day', () => {
-    const crossTimezoneMoment = new Date('2026-10-01T16:30:00.000Z');
-    expect(isPastShanghaiDate('2026-10-01', crossTimezoneMoment)).toBe(true);
-    expect(isPastShanghaiDate('2026-10-02', crossTimezoneMoment)).toBe(false);
   });
 
   it('shows the real empty state when the backend returns no accessible documents', async () => {
@@ -242,7 +235,7 @@ describe('AssessmentCenterPage', () => {
     try {
       render(<AssessmentCenterPage route={route} />);
       fireEvent.click(await screen.findByRole('button', { name: '打印归档 / 另存 PDF' }));
-      await waitFor(() => expect(screen.getByText('归档版本').parentElement).toHaveTextContent('V3'));
+      await waitFor(() => expect(screen.getByText('归档').parentElement).toHaveTextContent('V3'));
       expect(screen.getByRole('link', { name: '打开打印页' })).toHaveAttribute('href', 'blob:assessment-export');
     } finally {
       URL.createObjectURL = originalCreate;
@@ -282,7 +275,7 @@ describe('AssessmentCenterPage', () => {
     resolveExport(jsonResponse({ html: '<main>十月归档</main>', fileName: 'october.html', version: 5 }));
     await waitFor(() => expect(screen.getByRole('button', { name: '打印归档 / 另存 PDF' })).not.toHaveAttribute('aria-busy'));
     expect(screen.queryByRole('link', { name: '打开打印页' })).not.toBeInTheDocument();
-    expect(screen.getByText('归档版本').parentElement).toHaveTextContent('未归档');
+    expect(screen.getByText('归档').parentElement).toHaveTextContent('未归档');
   });
 
   it('prioritizes an employee month that still needs confirmation and labels it in the month picker', async () => {
@@ -291,7 +284,7 @@ describe('AssessmentCenterPage', () => {
     render(<AssessmentCenterPage route={route} />);
 
     expect(await screen.findByTitle('黄诗敏 · 2026-09 月度绩效考核表')).toBeInTheDocument();
-    expect(screen.getByText('有 1 个月份待确认')).toBeVisible();
+    expect(screen.queryByText('另有 1 个月份待确认')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('combobox', { name: '选择考核月份' }));
     expect(screen.getByRole('option', { name: '2026-09 · 待确认' })).toBeInTheDocument();
   });
@@ -316,12 +309,12 @@ describe('AssessmentCenterPage', () => {
     render(<AssessmentCenterPage route={route} />);
 
     fireEvent.click(await screen.findByRole('button', { name: '确认 2026-10 考核' }));
-    expect(screen.getByRole('dialog')).toHaveTextContent('黄诗敏 · 2026-10');
-    expect(screen.getByRole('dialog')).toHaveTextContent('截止前内容再次变化时，需要你重新确认。');
+    expect(screen.getByRole('dialog')).toHaveTextContent('请确认已查看黄诗敏的考核内容。');
+    expect(screen.getByRole('dialog')).toHaveTextContent('内容变更后需重新确认');
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '确认 2026-10 考核' }));
-    await waitFor(() => expect(screen.getByText('员工已确认当前考核内容。')).toBeVisible());
+    await waitFor(() => expect(screen.getByText('已确认')).toBeVisible());
     expect(confirmRequest).toEqual(expect.objectContaining({ method: 'POST', body: JSON.stringify({ expectedVersion: 'current-v2' }) }));
-    expect(screen.getByRole('button', { name: '确认 2026-10 考核' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: '确认 2026-10 考核' })).not.toBeInTheDocument();
   });
 
   it('keeps a changed current version from printing until the user explicitly selects the confirmed version', async () => {
@@ -348,57 +341,52 @@ describe('AssessmentCenterPage', () => {
     }
   });
 
-  it('shows deadline management only to the dedicated confirmation manager permission', async () => {
+  it('shows the deadline once without manual controls or repeated prompts', async () => {
     setRuntimePermissions(['assessment.view', 'assessment.confirmation.manage']);
     globalThis.fetch = vi.fn(async (input) => {
       const path = new URL(String(input)).pathname;
       if (path.endsWith('/assessment/documents')) return jsonResponse([documentRow]);
       if (path.endsWith('/assessment/documents/DOC-1')) return jsonResponse(documentDetail());
-      if (path.endsWith('/assessment/monthly-deadlines/2026-10')) return jsonResponse({ month: '2026-10', deadline: null, status: 'unconfigured' });
       return jsonResponse([]);
     }) as typeof fetch;
     render(<AssessmentCenterPage route={route} />);
 
-    expect(await screen.findByText('2026-10 考核确认截止日期')).toBeVisible();
-    expect(screen.getByText('适用于 2026-10 全体员工，可跨月截止。')).toBeVisible();
-    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('http://assessment.test/api/assessment/monthly-deadlines/2026-10', expect.anything()));
+    expect(await screen.findByText('2026-10-15')).toBeVisible();
+    expect(screen.queryByRole('button', { name: '保存截止日期' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/请先由人事设置/)).not.toBeInTheDocument();
+    expect(vi.mocked(globalThis.fetch).mock.calls.some(([url]) => String(url).includes('/monthly-deadlines/'))).toBe(false);
   });
 
   it.each([
-    ['unconfigured', ['self'], '请先由人事设置该考核月份的确认截止日期。'],
-    ['expired', ['self'], '该考核月份已截止，不能再确认。'],
-    ['confirmed', ['self'], '该月份考核已确认，无需重复确认。'],
-    ['pending', ['reports'], '需员工本人登录并选择该考核月份确认，人事或主管不能代确认。']
-  ])('keeps the %s confirmation entry visible with a reason and prevents submission', async (status, scopes, reason) => {
+    ['expired', ['self'], '已截止，未确认'],
+    ['confirmed', ['self'], '已确认'],
+    ['pending', ['reports'], '未确认']
+  ])('shows the %s confirmation state without an unusable action', async (status, scopes, label) => {
     const detail = documentDetail();
-    installFetch([documentRow], { ...detail, scopes, confirmation: { ...detail.confirmation, status, canConfirm: false } });
+    installFetch([documentRow], { ...detail, scopes, confirmation: { ...detail.confirmation, status, confirmedVersion: status === 'expired' ? null : detail.confirmation.confirmedVersion, canConfirm: false } });
     render(<AssessmentCenterPage route={route} />);
-    const button = await screen.findByRole('button', { name: '确认 2026-10 考核' });
-    expect(button).toBeDisabled();
-    expect(button).toHaveAccessibleDescription(reason);
-    expect(screen.getByText(reason)).toBeVisible();
-    fireEvent.click(button);
+    expect(await screen.findByText(label)).toBeVisible();
+    expect(screen.queryByRole('button', { name: '确认 2026-10 考核' })).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(vi.mocked(globalThis.fetch).mock.calls.some(([url]) => String(url).endsWith('/confirm'))).toBe(false);
   });
 
-  it('updates the confirmation entry, deadline label and request together when selecting a historical month', async () => {
+  it('shows the selected month and its deadline without a settings request', async () => {
     setRuntimePermissions(['assessment.view', 'assessment.confirmation.manage']);
     const prior = { ...documentRow, id: 'DOC-2', month: '2026-08' };
     installFetch([documentRow, prior]);
     const readFetch = globalThis.fetch;
-    globalThis.fetch = vi.fn((input, init) => String(input).includes('/monthly-deadlines/')
-      ? Promise.resolve(jsonResponse({ month: String(input).split('/').at(-1), deadline: null, status: 'unconfigured' }))
+    globalThis.fetch = vi.fn((input, init) => String(input).endsWith('/assessment/documents/DOC-2')
+      ? Promise.resolve(jsonResponse({ ...documentDetail(), ...prior, confirmation: { ...documentDetail().confirmation, deadline: '2026-09-10' } }))
       : readFetch(input, init));
     render(<AssessmentCenterPage route={route} />);
-    expect(await screen.findByText('员工确认 · 2026-10')).toBeVisible();
+    expect(await screen.findByText('2026-10-15')).toBeVisible();
     fireEvent.click(screen.getByRole('combobox', { name: '选择考核月份' }));
     fireEvent.click(screen.getByRole('option', { name: '2026-08' }));
-    expect(await screen.findByText('员工确认 · 2026-08')).toBeVisible();
-    expect(screen.getByRole('button', { name: '确认 2026-08 考核' })).toBeDisabled();
-    expect(screen.getByText('2026-08 考核确认截止日期')).toBeVisible();
-    expect(screen.queryByText('2026-10 考核确认截止日期')).not.toBeInTheDocument();
-    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('http://assessment.test/api/assessment/monthly-deadlines/2026-08', expect.anything()));
+    expect(await screen.findByText('2026-09-10')).toBeVisible();
+    expect(screen.queryByRole('button', { name: '确认 2026-08 考核' })).not.toBeInTheDocument();
+    expect(screen.queryByText('2026-10-15')).not.toBeInTheDocument();
+    expect(vi.mocked(globalThis.fetch).mock.calls.some(([url]) => String(url).includes('/monthly-deadlines/'))).toBe(false);
   });
 
   it('lets an assessment manager sync and inspect the same source people table', async () => {

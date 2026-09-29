@@ -11,6 +11,7 @@ const originalFetch = globalThis.fetch;
 const originalClipboard = navigator.clipboard;
 const originalClipboardItem = globalThis.ClipboardItem;
 const originalExecCommand = document.execCommand;
+const generatedInitialPasswordPattern = /^(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9])(?=.*[!@#$%*+\-=?])[A-Za-z0-9!@#$%*+\-=?]{16}$/;
 
 async function expectFloatingNotification(text: string) {
   await waitFor(() => expect(getNotifications().some((notice) => String(notice.message).includes(text))).toBe(true));
@@ -92,6 +93,7 @@ describe('admin interaction shell', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     clearApiAuthToken();
     setRuntimeUser(undefined);
     globalThis.fetch = originalFetch;
@@ -976,6 +978,7 @@ describe('admin interaction shell', () => {
       throw new Error('system-users route is missing');
     }
     const clipboard = { writeText: vi.fn().mockResolvedValue(undefined) };
+    const secureRandom = vi.spyOn(globalThis.crypto, 'getRandomValues');
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard });
     const requests: Array<{ method: string; url: string; body?: unknown }> = [];
     globalThis.fetch = (async (input, init) => {
@@ -1013,7 +1016,8 @@ describe('admin interaction shell', () => {
     const dialog = screen.getByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('登录账号'), { target: { value: 'copy-user' } });
     expect(within(dialog).queryByLabelText('初始密码')).not.toBeInTheDocument();
-    const generatedPassword = within(dialog).getByText(/^\d{16}$/).textContent ?? '';
+    const generatedPassword = within(dialog).getByText(generatedInitialPasswordPattern).textContent ?? '';
+    expect(secureRandom).toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('button', { name: '新增并复制' }));
 
     expect(await screen.findByText(generatedPassword)).toBeInTheDocument();
@@ -1223,7 +1227,7 @@ describe('admin interaction shell', () => {
       return drawer;
     });
     fireEvent.change(within(dialog).getByLabelText('登录账号'), { target: { value: 'manual-copy-user' } });
-    const generatedPassword = within(dialog).getByText(/^\d{16}$/).textContent ?? '';
+    const generatedPassword = within(dialog).getByText(generatedInitialPasswordPattern).textContent ?? '';
     fireEvent.click(within(dialog).getByRole('button', { name: '新增并复制' }));
 
     await waitFor(() => expect(requests.some((request) => request.method === 'POST' && request.url.endsWith('/users'))).toBe(true));
@@ -1299,7 +1303,7 @@ describe('admin interaction shell', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: '设置初始密码' }));
     const passwordDialog = screen.getByRole('dialog', { name: '设置初始密码' });
     expect(within(passwordDialog).queryByLabelText('新的初始密码')).not.toBeInTheDocument();
-    const generatedPassword = within(passwordDialog).getByText(/^\d{16}$/).textContent ?? '';
+    const generatedPassword = within(passwordDialog).getByText(generatedInitialPasswordPattern).textContent ?? '';
     fireEvent.click(within(passwordDialog).getByRole('button', { name: '保存并复制' }));
 
     await waitFor(() => expect(requests.some((request) => request.body?.initialPassword === generatedPassword)).toBe(true));
@@ -1367,7 +1371,7 @@ describe('admin interaction shell', () => {
     fireEvent.click(tinaRow);
     fireEvent.click(screen.getByRole('menuitem', { name: '设置初始密码' }));
     const passwordDialog = screen.getByRole('dialog', { name: '设置初始密码' });
-    const generatedPassword = within(passwordDialog).getByText(/^\d{16}$/).textContent ?? '';
+    const generatedPassword = within(passwordDialog).getByText(generatedInitialPasswordPattern).textContent ?? '';
     fireEvent.click(within(passwordDialog).getByRole('button', { name: '保存并复制' }));
 
     await waitFor(() => expect(requests.some((request) => request.body?.initialPassword === generatedPassword)).toBe(true));

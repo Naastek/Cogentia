@@ -455,15 +455,31 @@ async function writeClipboardText(text: string) {
   return copyTextWithSelectionFallback(text);
 }
 
-function generateNumericInitialPassword() {
-  const passwordLength = 16;
-  const cryptoApi = globalThis.crypto;
-  if (cryptoApi?.getRandomValues) {
-    const values = new Uint32Array(passwordLength);
-    cryptoApi.getRandomValues(values);
-    return Array.from(values, (value) => String(value % 10)).join('');
+function generateInitialPassword() {
+  const characterGroups = [
+    'ABCDEFGHJKLMNPQRSTUVWXYZ',
+    'abcdefghijkmnopqrstuvwxyz',
+    '23456789',
+    '!@#$%*+-=?'
+  ];
+  const alphabet = characterGroups.join('');
+  const randomIndex = (length: number) => {
+    const limit = Math.floor(0x100000000 / length) * length;
+    const value = new Uint32Array(1);
+    do {
+      globalThis.crypto.getRandomValues(value);
+    } while (value[0] >= limit);
+    return value[0] % length;
+  };
+  const characters = characterGroups.map((group) => group[randomIndex(group.length)]);
+  while (characters.length < 16) {
+    characters.push(alphabet[randomIndex(alphabet.length)]);
   }
-  return Array.from({ length: passwordLength }, () => String(Math.floor(Math.random() * 10))).join('');
+  for (let index = characters.length - 1; index > 0; index -= 1) {
+    const swapIndex = randomIndex(index + 1);
+    [characters[index], characters[swapIndex]] = [characters[swapIndex], characters[index]];
+  }
+  return characters.join('');
 }
 
 function accountRolesToRows(roles: AccountRoleDto[]): CoreRow[] {
@@ -3597,7 +3613,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
   const [initialPasswordDraft, setInitialPasswordDraft] = useState('');
   const [userActionMenu, setUserActionMenu] = useState<UserActionMenuState | null>(null);
   const userActionMenuTriggerRef = useRef<HTMLElement | null>(null);
-  const [newUserForm, setNewUserForm] = useState({ name: '新成员', loginAccount: '', initialPassword: generateNumericInitialPassword(), managerUserId: '', roleId: String(roleRows[0]?.id ?? '') });
+  const [newUserForm, setNewUserForm] = useState({ name: '新成员', loginAccount: '', initialPassword: generateInitialPassword(), managerUserId: '', roleId: String(roleRows[0]?.id ?? '') });
   const [userForm, setUserForm] = useState({ name: '', loginAccount: '', managerUserId: '', expectedManagerUserId: null as string | null, roleId: String(roleRows[0]?.id ?? ''), status: '启用' });
   const runtimeUser = getRuntimeUser();
   const assignableRoleRows = rolesState.filter(
@@ -3702,7 +3718,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
   }
 
   function openCreateUserDrawer() {
-    setNewUserForm((form) => ({ ...form, initialPassword: generateNumericInitialPassword() }));
+    setNewUserForm((form) => ({ ...form, initialPassword: generateInitialPassword() }));
     setCreateUserDrawerOpen(true);
   }
 
@@ -3862,7 +3878,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
       setUsersState((rows) => [nextUser, ...rows]);
       setSelectedUserId(String(nextUser.id));
       rememberInitialPassword(nextUser, initialPassword);
-      setNewUserForm((form) => ({ ...form, name: '新成员', loginAccount: '', managerUserId: '', initialPassword: generateNumericInitialPassword() }));
+      setNewUserForm((form) => ({ ...form, name: '新成员', loginAccount: '', managerUserId: '', initialPassword: generateInitialPassword() }));
       setCreateUserDrawerOpen(false);
       if (initialPassword) {
         await copyInitialPasswordCredential(
@@ -3962,7 +3978,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
 
   function openInitialPasswordReset(row: CoreRow) {
     setInitialPasswordTarget(row);
-    setInitialPasswordDraft(generateNumericInitialPassword());
+    setInitialPasswordDraft(generateInitialPassword());
   }
 
   function closeInitialPasswordReset() {

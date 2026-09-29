@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import type { StagingDatabase } from '../src/db/connection.js';
 import type { AssessmentDocument } from '../src/workflows/assessment/sourceMapping.js';
@@ -29,16 +29,18 @@ const hr = { id: 'U-FIN-01', permissions: ['assessment.view', 'assessment.viewAl
 const apps: Array<Awaited<ReturnType<typeof createApp>>> = [];
 const dirs: string[] = [];
 afterEach(async () => {
+  vi.useRealTimers();
   for (const app of apps.splice(0)) await app.locals.stagingDatabase.close();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
-async function setup() {
+async function setup(initialDocument: AssessmentDocument = document, initialDeadline?: string) {
   const dir = mkdtempSync(join(tmpdir(), 'assessment-confirmation-')); dirs.push(dir);
   const app = await createApp({ databaseUrl: await testDatabaseUrl(join(dir, 'assessment')), integrationWritesEnabled: true, integrationCredentialsKey: key }); apps.push(app);
   const db = app.locals.stagingDatabase as StagingDatabase;
   await seedDefaultTestUsers(db);
   await saveFeishuIntegration(db, source, key, admin.id);
-  const sync = (doc: AssessmentDocument = document) => syncAssessments(db, key, admin.id, async () => ({ baseToken: 'BaseToken123', documents: [doc] }));
+  if (initialDeadline) await setAssessmentMonthlyDeadline(db, initialDocument.month, { deadline: initialDeadline, expectedDeadline: null }, admin);
+  const sync = (doc: AssessmentDocument = initialDocument) => syncAssessments(db, key, admin.id, async () => ({ baseToken: 'BaseToken123', documents: [doc] }));
   await sync();
   const [row] = await listAssessmentDocuments(db, admin);
   await saveAssessmentBinding(db, { accountUserId: employee.id, employeeId: row.employeeId, active: true, expectedBinding: null }, admin.id);
@@ -53,13 +55,15 @@ async function confirm(db: Awaited<ReturnType<typeof setup>>['db'], documentId: 
 }
 
 describe('employee assessment confirmation', () => {
-  it('requires a configured window and current self binding, and never lets HR confirm for an employee', async () => {
+  it('uses the next-month 10th by default and only lets the employee confirm', async () => {
     const { db, row } = await setup();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-09-29T05:00:00.000Z'));
     const initial = await getAssessmentDocument(db, row.id, employee);
-    expect(initial.confirmation).toMatchObject({ status: 'unconfigured', canConfirm: false, confirmedVersion: null });
+    expect(initial.confirmation).toMatchObject({ status: 'pending', deadline: '2026-10-10', canConfirm: true, confirmedVersion: null });
+    expect(await getAssessmentMonthlyDeadline(db, document.month, admin)).toMatchObject({ deadline: '2026-10-10', status: 'open' });
+    expect(await getAssessmentMonthlyDeadline(db, '2026-12', admin)).toMatchObject({ deadline: '2027-01-10', status: 'open' });
     await expect(exportAssessmentDocument(db, row.id, admin)).rejects.toMatchObject({ status: 409, code: 'ASSESSMENT_NOT_CONFIRMED' });
-    await expect(confirmAssessmentDocument(db, row.id, { expectedVersion: initial.confirmation.version }, employee)).rejects.toMatchObject({ code: 'DEADLINE_UNCONFIGURED' });
-    await open(db);
     await expect(confirmAssessmentDocument(db, row.id, { expectedVersion: initial.confirmation.version }, hr)).rejects.toMatchObject({ status: 403, code: 'NOT_SELF' });
     await expect(confirmAssessmentDocument(db, row.id, { expectedVersion: initial.confirmation.version }, admin)).rejects.toMatchObject({ status: 403, code: 'NOT_SELF' });
     const confirmed = await confirm(db, row.id);
@@ -67,6 +71,35 @@ describe('employee assessment confirmation', () => {
     expect((await exportAssessmentDocument(db, row.id, admin)).html).toContain('合成员工');
     await confirmAssessmentDocument(db, row.id, { expectedVersion: initial.confirmation.version }, employee);
     expect((await db.query('SELECT id FROM assessment_employee_confirmations')).rows).toHaveLength(1);
+  });
+
+  it('keeps the default 10th open through the end of the Shanghai day', async () => {
+    const { db, row } = await setup();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-10T15:59:59.000Z'));
+    const before = await getAssessmentDocument(db, row.id, employee);
+    expect(before.confirmation).toMatchObject({ deadline: '2026-10-10', status: 'pending', canConfirm: true });
+    vi.setSystemTime(new Date('2026-10-10T16:00:00.000Z'));
+    const after = await getAssessmentDocument(db, row.id, employee);
+    expect(after.confirmation).toMatchObject({ deadline: '2026-10-10', status: 'expired', canConfirm: false });
+    await expect(confirmAssessmentDocument(db, row.id, { expectedVersion: after.confirmation.version }, employee))
+      .rejects.toMatchObject({ status: 409, code: 'DEADLINE_CLOSED' });
+  });
+
+  it('preserves a saved override and freezes an existing month when its default deadline has passed', async () => {
+    const historical = { ...document, month: '2026-08' };
+    const { db, row, sync } = await setup(historical, '2099-12-31');
+    const overridden = await getAssessmentDocument(db, row.id, employee);
+    expect(overridden.confirmation).toMatchObject({ deadline: '2099-12-31', status: 'pending', canConfirm: true });
+
+    // Remove only this ephemeral test override to exercise an older document without a saved deadline.
+    await db.query('DELETE FROM assessment_monthly_deadlines WHERE month=$1', [historical.month]);
+    const automatic = await getAssessmentDocument(db, row.id, employee);
+    expect(automatic.confirmation).toMatchObject({ deadline: '2026-09-10', status: 'expired', canConfirm: false });
+    await sync({ ...historical, finalScore: 70 });
+    const frozen = await getAssessmentDocument(db, row.id, employee);
+    expect(frozen.score).toBe(95);
+    expect(frozen.confirmation).toMatchObject({ deadline: '2026-09-10', status: 'expired' });
   });
 
   it('keeps confirmation across identical resync and row reordering, but requires a fresh confirmation after A-B-A', async () => {

@@ -10,7 +10,7 @@
 - `assessment.viewAll`：看全员文档，必须同时有 `assessment.view`。
 - `assessment.manage`：维护账号与来源人员的绑定、查看全员来源状态并手动同步飞书，依赖上述两项权限。不会因此获得应用凭据或修改连接配置的权限。
 - `assessment.export`：打印可访问、来源有效且员工已确认的版本，依赖 `assessment.view`。
-- `assessment.confirmation.manage`：设置全员共用的每月确认截止日期，依赖 `assessment.view` 和 `assessment.viewAll`，不开放飞书配置或账号匹配。`assessment.manage` 也可维护截止日期。
+- `assessment.confirmation.manage`：保留既有角色的兼容权限，可读取所选月份的确认截止日期；截止日期由系统计算，不提供人工设置入口。
 - 飞书配置保存需要 `integration.view`、`integration.manage`、`integration.credentials.manage`；集成页同步需要前两项。考核中心同步使用 `assessment.manage`；普通员工不读取全员来源名册。
 
 新增权限不会覆盖既有角色。首次部署到已有库时，先校验 PostgreSQL custom-format 备份，再预演 `node backend/scripts/grant-assessment-roles.mjs`；确认范围后以 `CONFIRM_ASSESSMENT_PERMISSION_GRANT=YES`、`VERIFIED_POSTGRES_BACKUP` 和 `--apply` 执行。该脚本为所有现有角色追加本人查看权限及考核页面；明确的人事角色（如 `human_resources`、`hr` 或名称“人事／人力资源／HR”）追加全员查看权限；`system_admin` 保留全员查看、访问分配、导出与飞书配置权限。预演显示角色、目标查看范围和将新增的权限/页面，上线前核对真实人事角色是否被识别。已有其他权限不移除，普通用户仍须明确绑定来源人员。人事导出权限按角色另行授权。在考核中心点击“考核员工匹配”，再点击对应用户行的“匹配员工／修改匹配”，选择已同步的考核员工并保存；正常启用的账号可先建立关系，未开放考核权限时显示“已匹配 · 待开放查看”，实际查看仍需角色的考核权限和页面范围。分配不会自动修改角色或授权。此处不绑定个人飞书账号，也不按姓名自动匹配。分配覆盖该人的已同步历史月份及后续月份，停用分配不删除文档。列表区分未匹配、已匹配、待开放查看、已停用、来源已失效、全员可见及账号/页面未开放状态；全员查看权限由角色决定，管理员和 HR 无需逐人分配。
@@ -66,7 +66,7 @@
 
 ## 员工确认与每月截止
 
-人事在考核中心为选中月份设置一次截止日期，适用于该月所有员工；按上海时区计算，截止当天仍可确认。未设置日期时显示“尚未设置确认截止”，不能确认或生成新的正式打印文件；不会为历史文档补造确认或默认截止日期。首次设置过去的日期或将开放窗口缩短至过去日期会立即关闭该月，保存前说明影响；已经关闭的窗口不能通过延长日期重新开放。
+每月确认截止日期默认为次月 10 日，适用于该月所有员工；按上海时区计算，10 日当天仍可确认。系统在读取时计算默认日期，不向历史月份补写记录或确认。此前已经保存的人工截止日期继续生效，避免改变既有月份的确认窗口和冻结版本；页面与 HTTP 接口不再提供人工设置。截止后不能再确认，也不能重新开放；有确认记录时保留最后确认版本，没有确认记录时不能正式打印。
 
 员工只能确认本人账号当前有效匹配的考核。主管、全员查看者和人事不能代员工确认；管理员如有明确的本人匹配，也只能以本人身份确认该份考核。确认接口同时核对当前内容版本、账号状态、人员绑定、来源与资料完整性，过期页面提交返回冲突并要求刷新。确认和截止变更均留有审计。
 
@@ -76,9 +76,9 @@
 
 截止后，当前来源后续变更不覆盖该月保存内容，也不再要求员工处理；有确认记录时默认展示最后已确认版本，没有确认记录时显示“已截止，未确认”并禁止正式打印。来源范围变更、来源身份冲突及权限校验仍然生效，不因截止而放开其他人员文档。
 
-既有角色不会被普通 seed 覆盖。现有人事角色需要追加新权限时，先预演 `backend/scripts/grant-assessment-deadline-permission.mjs`，以 `HR_ASSESSMENT_ROLE_ID` 指定已经具备全员考核查看、打印和页面权限的准确角色。经校验 PostgreSQL custom-format 备份后，设置 `CONFIRM_ASSESSMENT_DEADLINE_PERMISSION_GRANT=YES`、`VERIFIED_POSTGRES_BACKUP` 再 `--apply`；只追加截止权限，保留其他角色内容，支持幂等重跑。
+既有角色不会被普通 seed 覆盖。历史上已授予的 `assessment.confirmation.manage` 权限保留供读取兼容；新流程无需为设置截止日期追加该权限。
 
-本地专用 `backend/scripts/seed-local-assessment-confirmation-fixture.ts` 默认关闭，要求 `CONFIRM_LOCAL_ASSESSMENT_CONFIRMATION_FIXTURE=YES` 及本章相同隔离环境安全门。复用已建立的合成 A/B 来源与私有凭据，通过正式 API 创建“本地验收·考核人事”，通过正常同步事务添加 2026-08 历史月份。`LOCAL_ASSESSMENT_CONFIRMATION_PHASE=prepare|change|repeat|revert` 分别准备、修改示例注释、重复同步、恢复注释，供确认、重新确认和截止后冻结验收；不修改真实来源、不代填生产截止或确认。
+本地专用 `backend/scripts/seed-local-assessment-confirmation-fixture.ts` 默认关闭，要求 `CONFIRM_LOCAL_ASSESSMENT_CONFIRMATION_FIXTURE=YES` 及本章相同隔离环境安全门。它复用已建立的合成 A/B 来源与私有凭据，通过正式 API 创建“本地验收·考核人事”。`LOCAL_ASSESSMENT_CONFIRMATION_PHASE=prepare|change|repeat|revert` 用于验证确认和来源变更；已过默认截止日期的月份不会被同步补建或改写，历史冻结场景应使用截止前已保存的合成快照。脚本不修改真实来源、不代填生产截止或确认。
 
 ## 本地验收与边界
 

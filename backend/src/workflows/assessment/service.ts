@@ -106,6 +106,10 @@ export async function saveFeishuIntegration(db: StagingDatabase, input: unknown,
 
 export type SourceLoader = (config: Config, secret: string, closedMonths?: ClosedAssessmentMonths) => Promise<{ baseToken: string; documents: AssessmentDocument[]; mappingMode?: 'people-table' | 'legacy'; sources?: AssessmentSourcePerson[] }>;
 const defaultLoader: SourceLoader = (config, secret, closedMonths) => pullAssessmentSource(createFeishuClient({ appId: config.appId, appSecret: secret }), config, closedMonths);
+// Existing saved deadlines remain effective; months without one use the following month's 10th.
+const effectiveDocumentDeadlineSql = "COALESCE(w.deadline, ((d.month || '-10')::date + INTERVAL '1 month')::date)";
+const effectiveDocumentDeadlineWithoutJoinSql = "COALESCE((SELECT w.deadline FROM assessment_monthly_deadlines w WHERE w.month=d.month), ((d.month || '-10')::date + INTERVAL '1 month')::date)";
+const effectiveMonthDeadlineSql = "COALESCE((SELECT deadline FROM assessment_monthly_deadlines WHERE month=$1), (($1::text || '-10')::date + INTERVAL '1 month')::date)";
 export async function syncAssessments(db: StagingDatabase, key: Uint8Array, actorId: string, loader: SourceLoader = defaultLoader, dueOnly = false) {
   const token = randomUUID();
   const snapshot = await db.transaction(async tx => {
@@ -115,8 +119,8 @@ export async function syncAssessments(db: StagingDatabase, key: Uint8Array, acto
     if (dueOnly && row.last_attempt_at && Date.now() - Date.parse(row.last_attempt_at) < 24 * 60 * 60_000) return null;
     await tx.query("UPDATE assessment_integrations SET last_status='running',last_message=NULL,sync_token=$1,lease_until=$2,last_attempt_at=$3 WHERE id='feishu'", [token, new Date(Date.now() + 15 * 60_000).toISOString(), new Date().toISOString()]);
     const closedRows = await queryRows<{data_json: string; month: string}>(tx, `SELECT d.data_json,d.month FROM assessment_documents d
-      JOIN assessment_monthly_deadlines w ON w.month=d.month
-      WHERE d.is_current AND w.deadline < (NOW() AT TIME ZONE 'Asia/Shanghai')::date`);
+      LEFT JOIN assessment_monthly_deadlines w ON w.month=d.month
+      WHERE d.is_current AND ${effectiveDocumentDeadlineSql} < (NOW() AT TIME ZONE 'Asia/Shanghai')::date`);
     const byPerson = new Map<string, Set<string>>();
     const summaryRecordIds = new Map<string, Map<string, string>>();
     for (const closed of closedRows) {
@@ -191,8 +195,7 @@ export async function syncAssessments(db: StagingDatabase, key: Uint8Array, acto
         const reducedPeople = new Set<string>();
         for (const oldDocument of previous.filter(doc => presentPeople.has(doc.employee_id) && !incomingIds.has(doc.id))) {
           const oldMonth = decode<AssessmentDocument>(oldDocument.data_json).month;
-          const closed = await queryOne(tx, `SELECT 1 FROM assessment_monthly_deadlines WHERE month=$1
-            AND deadline < (NOW() AT TIME ZONE 'Asia/Shanghai')::date`, [oldMonth]);
+          const closed = await queryOne(tx, `SELECT 1 WHERE ${effectiveMonthDeadlineSql} < (NOW() AT TIME ZONE 'Asia/Shanghai')::date`, [oldMonth]);
           if (!closed) reducedPeople.add(oldDocument.employee_id);
         }
         if (reducedPeople.size) {
@@ -211,15 +214,14 @@ export async function syncAssessments(db: StagingDatabase, key: Uint8Array, acto
       }
       if (!sameSource) await tx.query('UPDATE assessment_documents SET is_current=false WHERE is_current=true');
       else if (!peopleMode) await tx.query(`UPDATE assessment_documents d SET is_current=false WHERE d.is_current=true
-        AND NOT EXISTS (SELECT 1 FROM assessment_monthly_deadlines w WHERE w.month=d.month AND w.deadline < (NOW() AT TIME ZONE 'Asia/Shanghai')::date)`);
+        AND ${effectiveDocumentDeadlineWithoutJoinSql} >= (NOW() AT TIME ZONE 'Asia/Shanghai')::date`);
       const seen = new Set<string>();
       for (const doc of syncedDocuments) {
         const employeeId = employeeIdentity(pulled.baseToken, config.peopleTableId, doc.personRecordId, identity.idMode);
         const documentId = hash(`${employeeId}:${doc.month}`);
         if (seen.has(documentId)) throw new AssessmentError(422, 'DUPLICATE_MONTH', '同一人员月份存在重复记录，请检查飞书来源。');
         seen.add(documentId);
-        const closed = await queryOne(tx, `SELECT 1 FROM assessment_monthly_deadlines
-          WHERE month=$1 AND deadline < (NOW() AT TIME ZONE 'Asia/Shanghai')::date`, [doc.month]);
+        const closed = await queryOne(tx, `SELECT 1 WHERE ${effectiveMonthDeadlineSql} < (NOW() AT TIME ZONE 'Asia/Shanghai')::date`, [doc.month]);
         if (closed) continue;
         const json = JSON.stringify(doc);
         const prior = await queryOne<{ data_json: string; fingerprint: string; config_revision: number; content_revision: number; content_fingerprint: string | null }>(tx,
@@ -245,8 +247,7 @@ export async function syncAssessments(db: StagingDatabase, key: Uint8Array, acto
         if (validatedEmployees.length) await tx.query(`UPDATE assessment_documents d
           SET config_revision=$1,synced_at=$2
           WHERE d.is_current AND d.employee_id=ANY($3::text[])
-            AND EXISTS (SELECT 1 FROM assessment_monthly_deadlines w WHERE w.month=d.month
-              AND w.deadline < (NOW() AT TIME ZONE 'Asia/Shanghai')::date)`, [snapshot.revision, syncedAt, validatedEmployees]);
+            AND ${effectiveDocumentDeadlineWithoutJoinSql} < (NOW() AT TIME ZONE 'Asia/Shanghai')::date`, [snapshot.revision, syncedAt, validatedEmployees]);
       }
       const warnings = sources.filter(source => source.status === 'needs-attention').map(source => `${source.name || source.personRecordId}：${source.message}`);
       await tx.query("UPDATE assessment_integrations SET last_status=$1,last_synced_at=$2,last_success_scope=$3,last_message=$4,source_report=$5::jsonb,last_source_identity=$6::jsonb,lease_until=NULL,sync_token=NULL WHERE id='feishu'", [warnings.length ? 'partial' : 'success', syncedAt, JSON.stringify(scope), warnings.length ? `已同步 ${syncedDocuments.length} 份文档；${warnings.length} 位人员需要核对来源。` : null, JSON.stringify({ mappingMode: peopleMode ? 'people-table' : 'legacy', sources }), JSON.stringify(identity)]);
@@ -329,10 +330,10 @@ function isClosed(row: DocumentRow) { return Boolean(row.deadline && row.deadlin
 function confirmationMetadata(row: DocumentRow, user: AssessmentViewer, ready: boolean) {
   const currentConfirmed = row.confirmed_version === contentVersion(row);
   const closed = isClosed(row);
-  const status = !row.deadline ? 'unconfigured' : closed && !row.confirmed_version ? 'expired' : row.confirmed_version && (currentConfirmed || closed) ? 'confirmed' : row.confirmed_version ? 'changed' : 'pending';
+  const status = closed && !row.confirmed_version ? 'expired' : row.confirmed_version && (currentConfirmed || closed) ? 'confirmed' : row.confirmed_version ? 'changed' : 'pending';
   const canExportConfirmed = Boolean(row.confirmed_version && row.config_revision === row.current_revision && !sourceIssue(row) && user.permissions.includes('assessment.export'));
   return { status, deadline: row.deadline ?? null, version: closed && row.confirmed_version ? row.confirmed_version : contentVersion(row), confirmedAt: row.confirmed_at ?? null, confirmedBy: row.confirmed_by ?? null, confirmedVersion: row.confirmed_version ?? null,
-    canConfirm: Boolean(row.deadline && !closed && row.is_self && user.permissions.includes('assessment.view') && row.config_revision === row.current_revision && ready && !currentConfirmed), canExportConfirmed };
+    canConfirm: Boolean(!closed && row.is_self && user.permissions.includes('assessment.view') && row.config_revision === row.current_revision && ready && !currentConfirmed), canExportConfirmed };
 }
 // One SQL snapshot resolves the current reporting tree and bindings for every read/export.
 // Disabled accounts retain their place in the tree; active bindings identify the documents.
@@ -352,7 +353,7 @@ const ownershipConfirmationProjection = `EXISTS (
   WHERE c.document_id=d.id AND c.employee_id=d.employee_id
     AND c.fingerprint=d.fingerprint AND c.config_revision=d.config_revision
 ) AS ownership_confirmed`;
-const employeeConfirmationProjection = `w.deadline::text AS deadline, ec.version AS confirmed_version, ec.confirmed_at, cu.name AS confirmed_by,
+const employeeConfirmationProjection = `${effectiveDocumentDeadlineSql}::text AS deadline, ec.version AS confirmed_version, ec.confirmed_at, cu.name AS confirmed_by,
   ec.data_json AS confirmed_data_json, ec.content_revision AS confirmed_content_revision, ec.content_fingerprint AS confirmed_content_fingerprint`;
 const employeeConfirmationJoin = `LEFT JOIN assessment_monthly_deadlines w ON w.month=d.month
   LEFT JOIN LATERAL (SELECT c.* FROM assessment_employee_confirmations c WHERE c.document_id=d.id ORDER BY c.content_revision DESC LIMIT 1) ec ON true
@@ -402,8 +403,9 @@ export async function getAssessmentMonthlyDeadline(db: StagingDatabase, month: s
   if (!canManageConfirmation(user)) throw new AssessmentError(403, 'FORBIDDEN', '没有考核确认截止管理权限。');
   if (!monthSchema.safeParse(month).success) throw new AssessmentError(400, 'INVALID_MONTH', '月份格式应为 YYYY-MM。');
   const row = await queryOne<{deadline: string}>(db, 'SELECT deadline::text AS deadline FROM assessment_monthly_deadlines WHERE month=$1', [month]);
-  const deadline = row?.deadline ?? null;
-  return { month, deadline, status: !deadline ? 'unconfigured' : deadline < shanghaiToday() ? 'closed' : 'open' };
+  const [year, monthNumber] = month.split('-').map(Number);
+  const deadline = row?.deadline ?? `${String(year + Number(monthNumber === 12)).padStart(4, '0')}-${String(monthNumber === 12 ? 1 : monthNumber + 1).padStart(2, '0')}-10`;
+  return { month, deadline, status: deadline < shanghaiToday() ? 'closed' : 'open' };
 }
 export async function setAssessmentMonthlyDeadline(db: StagingDatabase, month: string, input: unknown, user: AssessmentViewer) {
   if (!canManageConfirmation(user)) throw new AssessmentError(403, 'FORBIDDEN', '没有考核确认截止管理权限。');
@@ -440,7 +442,6 @@ export async function confirmAssessmentDocument(db: StagingDatabase, documentId:
     const binding = await queryOne(tx, 'SELECT 1 FROM assessment_bindings WHERE user_id=$1 AND employee_id=$2 AND active=true', [user.id, row.employee_id]);
     if (!binding || !row.is_self) throw new AssessmentError(403, 'NOT_SELF', '只能确认本人账号匹配的考核。');
     const version = contentVersion(row);
-    if (!row.deadline) throw new AssessmentError(409, 'DEADLINE_UNCONFIGURED', '本月确认截止日期尚未设置，请联系人事。');
     if (isClosed(row)) throw new AssessmentError(409, 'DEADLINE_CLOSED', '本月确认窗口已关闭，无法再确认。');
     if (version !== parsed.data.expectedVersion) throw new AssessmentError(409, 'CONFIRMATION_VERSION_CHANGED', '考核内容已变化，请查看新版后重新确认。');
     if (row.config_revision !== row.current_revision) throw new AssessmentError(409, 'SOURCE_CONFIG_CHANGED', '来源配置已变化，请先成功拉取后再确认。');

@@ -51,7 +51,7 @@ export interface AssessmentDocumentDto extends AssessmentDocumentListItem {
 export interface AssessmentMonthlyDeadlineDto {
   month: string;
   deadline: string | null;
-  status: 'unconfigured' | 'open' | 'closed';
+  status: 'open' | 'closed';
 }
 
 export interface FeishuSourceBinding {
@@ -193,10 +193,6 @@ export function confirmAssessmentDocument(documentId: string, expectedVersion: s
 
 export function getAssessmentMonthlyDeadline(month: string): Promise<ApiResponse<AssessmentMonthlyDeadlineDto>> {
   return apiGet(`/assessment/monthly-deadlines/${encodeURIComponent(month)}`);
-}
-
-export function saveAssessmentMonthlyDeadline(month: string, input: { deadline: string; expectedDeadline: string | null }): Promise<ApiResponse<AssessmentMonthlyDeadlineDto>> {
-  return apiPut(`/assessment/monthly-deadlines/${encodeURIComponent(month)}`, input);
 }
 
 export function getFeishuIntegration(): Promise<ApiResponse<FeishuIntegrationDto>> {
