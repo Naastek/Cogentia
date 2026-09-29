@@ -219,6 +219,10 @@ export const assessmentPaginationScript = String.raw`(() => {
       status.hidden = true;
       document.documentElement.dataset.pagination = 'ready';
       printButton.disabled = false;
+      if (window.self === window.top && window.location.hash === '#autoprint' && !document.documentElement.dataset.autoPrinted) {
+        document.documentElement.dataset.autoPrinted = 'true';
+        window.print();
+      }
     } catch (error) {
       pages.replaceChildren();
       status.hidden = false;

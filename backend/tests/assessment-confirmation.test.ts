@@ -63,12 +63,12 @@ describe('employee assessment confirmation', () => {
     expect(initial.confirmation).toMatchObject({ status: 'pending', deadline: '2026-10-10', canConfirm: true, confirmedVersion: null });
     expect(await getAssessmentMonthlyDeadline(db, document.month, admin)).toMatchObject({ deadline: '2026-10-10', status: 'open' });
     expect(await getAssessmentMonthlyDeadline(db, '2026-12', admin)).toMatchObject({ deadline: '2027-01-10', status: 'open' });
-    await expect(exportAssessmentDocument(db, row.id, admin)).rejects.toMatchObject({ status: 409, code: 'ASSESSMENT_NOT_CONFIRMED' });
+    await expect(exportAssessmentDocument(db, row.id, employee)).rejects.toMatchObject({ status: 409, code: 'ASSESSMENT_NOT_CONFIRMED' });
     await expect(confirmAssessmentDocument(db, row.id, { expectedVersion: initial.confirmation.version }, hr)).rejects.toMatchObject({ status: 403, code: 'NOT_SELF' });
     await expect(confirmAssessmentDocument(db, row.id, { expectedVersion: initial.confirmation.version }, admin)).rejects.toMatchObject({ status: 403, code: 'NOT_SELF' });
     const confirmed = await confirm(db, row.id);
     expect(confirmed.confirmation).toMatchObject({ status: 'confirmed', confirmedBy: '陈秉宏', canConfirm: false });
-    expect((await exportAssessmentDocument(db, row.id, admin)).html).toContain('合成员工');
+    expect((await exportAssessmentDocument(db, row.id, employee)).html).toContain('合成员工');
     await confirmAssessmentDocument(db, row.id, { expectedVersion: initial.confirmation.version }, employee);
     expect((await db.query('SELECT id FROM assessment_employee_confirmations')).rows).toHaveLength(1);
   });
@@ -114,8 +114,8 @@ describe('employee assessment confirmation', () => {
     await sync(changed);
     const second = await getAssessmentDocument(db, row.id, employee);
     expect(second.confirmation).toMatchObject({ status: 'changed', confirmedVersion: first.confirmation.version });
-    await expect(exportAssessmentDocument(db, row.id, admin)).rejects.toMatchObject({ code: 'ASSESSMENT_CONFIRMATION_CHANGED' });
-    expect((await exportAssessmentDocument(db, row.id, admin, first.confirmation.version)).html).toContain('合成员工');
+    await expect(exportAssessmentDocument(db, row.id, employee)).rejects.toMatchObject({ code: 'ASSESSMENT_CONFIRMATION_CHANGED' });
+    expect((await exportAssessmentDocument(db, row.id, employee, first.confirmation.version)).html).toContain('合成员工');
     await expect(confirmAssessmentDocument(db, row.id, { expectedVersion: first.confirmation.version }, employee)).rejects.toMatchObject({ code: 'CONFIRMATION_VERSION_CHANGED' });
     await sync(document);
     const reverted = await getAssessmentDocument(db, row.id, employee);
@@ -150,12 +150,12 @@ describe('employee assessment confirmation', () => {
     expect(frozen.confirmation.version).toBe(signed.confirmation.version);
     expect(frozen.readinessMessage).toBe('');
     expect(frozen.previewHtml).toBe(frozen.confirmedPreviewHtml);
-    expect((await exportAssessmentDocument(db, row.id, admin)).html).toContain('合成员工');
+    expect((await exportAssessmentDocument(db, row.id, employee)).html).toContain('合成员工');
     await expect(setAssessmentMonthlyDeadline(db, document.month, { deadline: '2099-12-31', expectedDeadline: '2026-09-01' }, admin)).rejects.toMatchObject({ code: 'DEADLINE_CLOSED' });
     const { db: otherDb, row: otherRow } = await setup();
     await setAssessmentMonthlyDeadline(otherDb, document.month, { deadline: '2026-09-01', expectedDeadline: null }, admin);
     expect((await getAssessmentDocument(otherDb, otherRow.id, employee)).confirmation.status).toBe('expired');
-    await expect(exportAssessmentDocument(otherDb, otherRow.id, admin)).rejects.toMatchObject({ code: 'ASSESSMENT_NOT_CONFIRMED' });
+    await expect(exportAssessmentDocument(otherDb, otherRow.id, employee)).rejects.toMatchObject({ code: 'ASSESSMENT_NOT_CONFIRMED' });
   });
 
   it('removes frozen documents from the current view when the configured source changes', async () => {
@@ -183,8 +183,8 @@ describe('employee assessment confirmation', () => {
     const saved = await db.query<{config_revision: number; data_json: string}>('SELECT config_revision,data_json FROM assessment_documents WHERE id=$1', [row.id]);
     expect(saved.rows[0].config_revision).toBe(2);
     expect(JSON.parse(saved.rows[0].data_json).finalScore).toBe(95);
-    expect((await getAssessmentDocument(db, row.id, admin)).confirmation.canExportConfirmed).toBe(true);
-    expect((await exportAssessmentDocument(db, row.id, admin)).html).toContain('合成员工');
+    expect((await getAssessmentDocument(db, row.id, employee)).confirmation.canExportConfirmed).toBe(true);
+    expect((await exportAssessmentDocument(db, row.id, employee)).html).toContain('合成员工');
   });
 
   it('keeps a closed confirmed month printable when a later month has a business error, but blocks an identity conflict', async () => {
@@ -196,10 +196,10 @@ describe('employee assessment confirmation', () => {
       department: document.employee.department, position: document.employee.position, detailTableId: 'tblAlice', detailTableName: '合成表', detailUrl: null,
       status: 'needs-attention' as const, message: '十月权重必须是有效数字', documentCount: 0, identityVerified: true };
     await syncAssessments(db, key, admin.id, async () => ({ baseToken: 'BaseToken123', mappingMode: 'people-table', documents: [], sources: [person] }));
-    expect((await getAssessmentDocument(db, row.id, admin)).confirmation.canExportConfirmed).toBe(true);
-    expect((await exportAssessmentDocument(db, row.id, admin)).html).toContain('合成员工');
+    expect((await getAssessmentDocument(db, row.id, employee)).confirmation.canExportConfirmed).toBe(true);
+    expect((await exportAssessmentDocument(db, row.id, employee)).html).toContain('合成员工');
     await syncAssessments(db, key, admin.id, async () => ({ baseToken: 'BaseToken123', mappingMode: 'people-table', documents: [], sources: [{ ...person, message: '十月人员关联冲突', identityVerified: false }] }));
-    await expect(exportAssessmentDocument(db, row.id, admin)).rejects.toMatchObject({ code: 'ASSESSMENT_SOURCE_UNVERIFIED' });
+    await expect(exportAssessmentDocument(db, row.id, employee)).rejects.toMatchObject({ code: 'ASSESSMENT_SOURCE_UNVERIFIED' });
   });
 
   it('does not revive an old confirmation after switching away from and back to its source', async () => {
@@ -213,7 +213,7 @@ describe('employee assessment confirmation', () => {
     const returned = await getAssessmentDocument(db, row.id, employee);
     expect(returned.confirmation).toMatchObject({ status: 'changed', confirmedVersion: original.confirmation.version });
     expect(returned.confirmation.version).not.toBe(original.confirmation.version);
-    await expect(exportAssessmentDocument(db, row.id, admin)).rejects.toMatchObject({ code: 'ASSESSMENT_CONFIRMATION_CHANGED' });
+    await expect(exportAssessmentDocument(db, row.id, employee)).rejects.toMatchObject({ code: 'ASSESSMENT_CONFIRMATION_CHANGED' });
   });
 
   it('serializes first deadline settings before an integration row exists', async () => {

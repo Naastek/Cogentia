@@ -8,6 +8,20 @@ function rect({ height, left = 0, top, width }: { height: number; left?: number;
 }
 
 describe('GlobalFloatingAction avoidance', () => {
+  it('stays at the viewport edge when the main landmark receives navigation focus', async () => {
+    render(<><main tabIndex={-1}>页面正文</main><GlobalFloatingAction><button type="button">打开洞察</button></GlobalFloatingAction></>);
+    const main = screen.getByRole('main');
+    const launcher = await screen.findByRole('button', { name: '打开洞察' });
+    const mainRect = vi.spyOn(main, 'getBoundingClientRect').mockReturnValue(rect({ height: 700, top: 60, width: 1200 }));
+    const launcherRect = vi.spyOn(launcher, 'getBoundingClientRect').mockReturnValue(rect({ height: 44, left: 1100, top: 700, width: 80 }));
+    act(() => main.focus());
+    fireEvent(window, new Event('resize'));
+    expect(main).toHaveFocus();
+    expect(launcher.closest('.ds-global-floating-action')).not.toHaveAttribute('data-floating-action-avoidance-offset');
+    expect(launcher).toHaveStyle({ translate: '' });
+    mainRect.mockRestore();
+    launcherRect.mockRestore();
+  });
   it('observes its anchor after a deferred Portal mount in StrictMode', async () => {
     render(
       <StrictMode>

@@ -117,7 +117,7 @@ export const permissionMetadata = {
   'assessment.viewAll': { label: '考核文档 · 查看全员', description: '查看所有已拉取人员的考核文档。' },
   'assessment.manage': { label: '考核文档 · 管理账号绑定', description: '将系统账号绑定到明确的来源人员。' },
   'assessment.confirmation.manage': { label: '考核文档 · 查看确认截止', description: '兼容既有角色，仅可读取考核月份的确认截止日期；日期由系统自动计算。' },
-  'assessment.export': { label: '考核文档 · 导出归档', description: '导出可访问且评分完整的文档供签字归档。' },
+  'assessment.export': { label: '考核文档 · 历史导出授权', description: '仅保留旧角色配置；打印归档由已绑定的被考核人本人执行。' },
   'reconciliation.source.field.view': { label: '月度出库对账 · 查看原表字段与搜索', description: '允许查看、搜索和导出已授权原表字段；金额字段另行校验。' },
   'reconciliation.view': { label: '月度出库对账 · 查看明细', description: '月度出库对账的查看明细权限。' },
   'reconciliation.amount.field.view': { label: '月度出库对账 · 查看金额', description: '月度出库对账的查看金额权限。' },

@@ -49,7 +49,8 @@ export function PageHeader({
   primaryAction,
   secondaryActions = [],
   tabs,
-  meta
+  meta,
+  actionMeta
 }: PageHeaderProps) {
   const navigationAdapter = useAppNavigationAdapter();
   const resolvedBreadcrumbs = breadcrumbs ?? navigationAdapter.breadcrumbs?.() ?? [];
@@ -85,10 +86,11 @@ export function PageHeader({
           </div>
           {meta}
         </div>
-        {primaryAction || secondaryActions.length > 0 ? <div className="ds-page-header__actions">
+        {primaryAction || secondaryActions.length > 0 || actionMeta ? <div className="ds-page-header__actions">
           {secondaryActions.map((action) => (
             <ActionButton action={action} key={action.key} />
           ))}
+          {actionMeta}
           {primaryAction ? <ActionButton action={{ ...primaryAction, variant: primaryAction.variant ?? 'primary' }} /> : null}
         </div> : null}
       </div>

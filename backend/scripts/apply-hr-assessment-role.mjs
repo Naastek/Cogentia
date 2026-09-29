@@ -12,7 +12,7 @@ if (!process.env.DATABASE_URL && ['PGHOST', 'PGPORT', 'PGUSER', 'PGPASSWORD', 'P
   throw new Error('Set DATABASE_URL or complete PostgreSQL connection variables.');
 }
 const client = new pg.Client(process.env.DATABASE_URL ? { connectionString: process.env.DATABASE_URL } : undefined);
-const permissions = ['assessment.view', 'assessment.viewAll', 'assessment.export', 'assessment.confirmation.manage'];
+const permissions = ['assessment.view', 'assessment.viewAll', 'assessment.confirmation.manage'];
 const visiblePages = ['assessment.documents'];
 await client.connect();
 try {

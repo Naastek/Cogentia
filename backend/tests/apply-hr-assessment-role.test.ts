@@ -40,7 +40,7 @@ describe('targeted HR assessment role update', () => {
       const after = await read();
       const data = typeof after.data_json === 'string' ? JSON.parse(after.data_json) : after.data_json;
       expect(JSON.parse(after.permissions_json)).toEqual(roles.find(r => r.id === legacy.id)!.permissions);
-      expect(data).toEqual({ ...legacy, permissions: ['assessment.view', 'assessment.viewAll', 'assessment.export', 'assessment.confirmation.manage'], visiblePages: ['assessment.documents'] });
+      expect(data).toEqual({ ...legacy, permissions: ['assessment.view', 'assessment.viewAll', 'assessment.confirmation.manage'], visiblePages: ['assessment.documents'] });
       expect(await otherRoles()).toEqual(others);
       expect(execFileSync(process.execPath, [script, '--apply'], { env, encoding: 'utf8' })).toContain('"changed":false');
       expect((await db.query("SELECT COUNT(*)::int AS n FROM audit_logs WHERE action='限定人事考核权限'")).rows[0].n).toBe(1);

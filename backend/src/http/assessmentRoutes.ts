@@ -30,7 +30,7 @@ export function registerAssessmentRoutes(app: Express, db: StagingDatabase | und
   app.get('/api/assessment/documents',requirePermission('assessment.view'),handler(async (_q,r,d) => sendData(r,await listAssessmentDocuments(d,user(r)))));
   app.get('/api/assessment/documents/:id',requirePermission('assessment.view'),handler(async (q,r,d) => sendData(r,await getAssessmentDocument(d,q.params.id,user(r)))));
   app.post('/api/assessment/documents/:id/confirm',requirePermission('assessment.view'),handler(async (q,r,d) => sendData(r,await confirmAssessmentDocument(d,q.params.id,q.body,user(r)))));
-  app.post('/api/assessment/documents/:id/export',requirePermission('assessment.view'),requirePermission('assessment.export'),handler(async (q,r,d) => {
+  app.post('/api/assessment/documents/:id/export',requirePermission('assessment.view'),handler(async (q,r,d) => {
     if (q.body?.confirmedVersion !== undefined && typeof q.body.confirmedVersion !== 'string') throw new AssessmentError(400,'INVALID_CONFIRMATION_VERSION','请选择有效的已确认版本。');
     sendData(r,await exportAssessmentDocument(d,q.params.id,user(r),q.body?.confirmedVersion));
   }));

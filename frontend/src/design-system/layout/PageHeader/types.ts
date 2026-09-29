@@ -30,4 +30,5 @@ export interface PageHeaderProps {
   secondaryActions?: HeaderAction[];
   tabs?: TabsProps;
   meta?: ReactNode;
+  actionMeta?: ReactNode;
 }

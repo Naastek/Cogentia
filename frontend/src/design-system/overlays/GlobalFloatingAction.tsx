@@ -24,6 +24,10 @@ function launcherAnchor(root: HTMLDivElement) {
 function focusedAvoidanceTarget(root: HTMLDivElement) {
   const active = document.activeElement;
   if (!(active instanceof HTMLElement) || active === document.body || active === document.documentElement || root.contains(active)) return null;
+  // Route landmarks and embedded previews can receive focus without being controls.
+  // Moving above their full bounds would push the launcher out of the viewport.
+  const controlSelector = 'button, input, select, textarea, a[href], [contenteditable="true"], [role="button"], [role="textbox"], [role="combobox"], [role="checkbox"], [role="radio"], [role="switch"], [role="slider"], [role="spinbutton"], [role="tab"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="gridcell"]';
+  if (!active.matches(controlSelector)) return null;
   const rect = active.getBoundingClientRect();
   return rect.width > 0 && rect.height > 0 ? active : null;
 }

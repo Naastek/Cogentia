@@ -13,13 +13,13 @@ function documentWith(confirmation: AssessmentDocumentDto['confirmation']): Asse
 }
 
 describe('AssessmentConfirmationBar', () => {
-  it('fails closed when the closed month has no confirmed version and still shows the employee deadline', () => {
+  it('shows the closed month state without exposing version or deadline metadata', () => {
     const detail = documentWith({ status: 'expired', deadline: '2026-10-03', version: 'current-v1', confirmedAt: null, confirmedVersion: null, canConfirm: false, canExportConfirmed: false });
-    render(<AssessmentConfirmationBar confirming={false} detail={detail} onConfirm={vi.fn()} onPreviewModeChange={vi.fn()} previewMode="current" />);
+    render(<AssessmentConfirmationBar detail={detail} onPreviewModeChange={vi.fn()} previewMode="current" />);
 
     expect(screen.getByText('已截止，未确认')).toBeVisible();
-    expect(screen.getByText('截止日期').parentElement).toHaveTextContent('2026-10-03');
-    expect(screen.getByText('归档').parentElement).toHaveTextContent('未归档');
+    expect(screen.queryByText('截止日期')).not.toBeInTheDocument();
+    expect(screen.queryByText('归档')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '确认 2026-10 考核' })).not.toBeInTheDocument();
   });
 

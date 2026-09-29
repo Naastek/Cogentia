@@ -27,7 +27,7 @@ const token = (await login(admin)).token;
 if (phase === 'prepare') {
   const roleId = 'assessment_confirmation_local_hr';
   const roles = await api<Array<{id:string}>>('/roles',token);
-  if (!roles.some(role => role.id === roleId)) await api('/roles',token,'POST',{id:roleId,label:'本地验收·考核人事',role:'本地验收·考核人事',code:'LOCAL_ASSESSMENT_HR',permissions:['assessment.view','assessment.viewAll','assessment.export','assessment.confirmation.manage'],visiblePages:['assessment.documents'],status:'启用'});
+  if (!roles.some(role => role.id === roleId)) await api('/roles',token,'POST',{id:roleId,label:'本地验收·考核人事',role:'本地验收·考核人事',code:'LOCAL_ASSESSMENT_HR',permissions:['assessment.view','assessment.viewAll','assessment.confirmation.manage'],visiblePages:['assessment.documents'],status:'启用'});
   let hr = saved.accounts.find(account => account.id === 'confirmation-hr');
   if (!hr) {
     const loginAccount = 'local-assessment-confirmation-hr';

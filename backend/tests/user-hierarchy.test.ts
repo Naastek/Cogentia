@@ -244,7 +244,7 @@ describe('user hierarchy', () => {
     });
     await request(app).post(`/api/assessment/documents/${documentIds.manager}/export`).set('Authorization', directAuth).expect(200);
     await request(app).get(`/api/assessment/documents/${documentIds.child}`).set('Authorization', directAuth).expect(200);
-    await request(app).post(`/api/assessment/documents/${documentIds.child}/export`).set('Authorization', directAuth).expect(200);
+    await request(app).post(`/api/assessment/documents/${documentIds.child}/export`).set('Authorization', directAuth).expect(403);
     await request(app).get(`/api/assessment/documents/${documentIds.grandchild}`).set('Authorization', directAuth).expect(404);
     await request(app).post(`/api/assessment/documents/${documentIds.grandchild}/export`).set('Authorization', directAuth).expect(404);
 
@@ -277,7 +277,7 @@ describe('user hierarchy', () => {
     });
     await request(app).post(`/api/assessment/documents/${documentIds.all}/export`).set('Authorization', allAuth).expect(200);
     await request(app).get(`/api/assessment/documents/${documentIds.grandchild}`).set('Authorization', allAuth).expect(200);
-    await request(app).post(`/api/assessment/documents/${documentIds.grandchild}/export`).set('Authorization', allAuth).expect(200);
+    await request(app).post(`/api/assessment/documents/${documentIds.grandchild}/export`).set('Authorization', allAuth).expect(403);
     await request(app).get(`/api/assessment/documents/${documentIds.outsider}`).set('Authorization', allAuth).expect(404);
     await request(app).post(`/api/assessment/documents/${documentIds.outsider}/export`).set('Authorization', allAuth).expect(404);
   });

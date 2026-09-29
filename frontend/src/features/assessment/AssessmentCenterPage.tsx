@@ -64,10 +64,6 @@ function monthOptionLabel(document: AssessmentDocumentListItem) {
   return monthValue(document.month);
 }
 
-function scoreLabel(score: number | null) {
-  return `${score ?? 0} 分`;
-}
-
 export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
   const canViewAll = usePermission('assessment.viewAll');
   const canViewDirectReports = usePermission('assessment.viewDirectReports');
@@ -75,7 +71,6 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
   const canSelectEmployee = canViewAll || canViewDirectReports || canViewAllReports;
   const [viewScope, setViewScope] = useState('accessible');
   const canManage = usePermission('assessment.manage');
-  const canExport = usePermission('assessment.export');
   const [documents, setDocuments] = useState<AssessmentDocumentListItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState('');
@@ -86,7 +81,7 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
   const [detailRetry, setDetailRetry] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
-  const [preparedExport, setPreparedExport] = useState<{ url: string; fileName: string } | null>(null);
+  const [preparedExport, setPreparedExport] = useState<{ url: string; fileName: string; needsManualOpen: boolean } | null>(null);
   const [previewMode, setPreviewMode] = useState<AssessmentPreviewMode>('current');
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -251,18 +246,35 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
     if (!detail || !confirmation?.canConfirm) return;
     const request = ++confirmationRequest.current;
     const documentId = detail.id;
+    let printWindow: Window | null = null;
+    try { printWindow = window.open('', '_blank'); } catch { /* The browser can block new windows. */ }
+    if (printWindow) printWindow.opener = null;
     setConfirming(true);
-    const operation = beginAppOperation('正在确认当前考核内容…', { dedupeKey: `assessment-confirm:${documentId}` });
+    const operation = beginAppOperation('正在确认并准备打印归档…', { dedupeKey: `assessment-confirm:${documentId}` });
     try {
       const response = await confirmAssessmentDocument(documentId, confirmation.version);
-      if (request !== confirmationRequest.current || selectedIdRef.current !== documentId) return;
+      if (request !== confirmationRequest.current || selectedIdRef.current !== documentId) { printWindow?.close(); return; }
       exportRequest.current += 1;
       setPreparedExport(null);
       setDetail(response.data);
       setConfirmOpen(false);
-      await loadDocuments();
-      operation.update({ message: '已确认当前考核内容。', tone: 'success' });
+      setDocuments((current) => current.map((item) => item.id === documentId ? { ...item, confirmation: response.data.confirmation, canExport: response.data.canExport } : item));
+      try {
+        const archived = await exportAssessmentDocument(documentId, response.data.confirmation?.confirmedVersion ?? confirmation.version);
+        if (request !== confirmationRequest.current || selectedIdRef.current !== documentId) { printWindow?.close(); return; }
+        const url = URL.createObjectURL(new Blob([archived.data.html], { type: 'text/html;charset=utf-8' }));
+        setDetail((current) => current?.id === documentId ? { ...current, archiveVersion: archived.data.version } : current);
+        setDocuments((current) => current.map((item) => item.id === documentId ? { ...item, archiveVersion: archived.data.version } : item));
+        let opened = false;
+        try { if (printWindow && !printWindow.closed) { printWindow.location.replace(`${url}#autoprint`); opened = true; } } catch { printWindow?.close(); }
+        setPreparedExport({ url, fileName: archived.data.fileName, needsManualOpen: !opened });
+        operation.update({ message: opened ? '已确认并归档，打印页已打开。可在打印对话框另存为 PDF。' : '已确认并归档，请打开打印页并另存为 PDF。', tone: 'success' });
+      } catch (cause) {
+        printWindow?.close();
+        operation.update({ message: `已确认考核，但打印归档失败：${getApiErrorMessage(cause, '请重试打印归档。')}`, tone: 'error' });
+      }
     } catch (cause) {
+      printWindow?.close();
       if (request === confirmationRequest.current) operation.update({ message: getApiErrorMessage(cause, '确认失败，请刷新后重试。'), tone: 'error' });
     } finally {
       if (request === confirmationRequest.current) setConfirming(false);
@@ -274,17 +286,23 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
     const confirmedVersion = previewMode === 'confirmed' ? detail.confirmation?.confirmedVersion : null;
     if (!canPrepareAssessmentExport(detail, previewMode)) return;
     const request = ++exportRequest.current;
+    let printWindow: Window | null = null;
+    try { printWindow = window.open('', '_blank'); } catch { /* The browser can block new windows. */ }
+    if (printWindow) printWindow.opener = null;
     setExporting(true);
     const operation = beginAppOperation('正在准备打印归档文档…', { dedupeKey: `assessment-export:${detail.id}` });
     try {
       const response = await exportAssessmentDocument(detail.id, confirmedVersion);
-      if (request !== exportRequest.current || selectedIdRef.current !== detail.id) return;
+      if (request !== exportRequest.current || selectedIdRef.current !== detail.id) { printWindow?.close(); return; }
       const blob = new Blob([response.data.html], { type: 'text/html;charset=utf-8' });
       const url = URL.createObjectURL(blob);
-      setPreparedExport({ url, fileName: response.data.fileName });
+      let opened = false;
+      try { if (printWindow && !printWindow.closed) { printWindow.location.replace(`${url}#autoprint`); opened = true; } } catch { printWindow?.close(); }
+      setPreparedExport({ url, fileName: response.data.fileName, needsManualOpen: !opened });
       setDetail((current) => current?.id === detail.id ? { ...current, archiveVersion: response.data.version } : current);
-      operation.update({ message: '打印文档已准备好，请打开打印页并在浏览器中另存为 PDF。', tone: 'success' });
+      operation.update({ message: opened ? '打印页已打开。可在打印对话框另存为 PDF。' : '请打开打印页并另存为 PDF。', tone: 'success' });
     } catch (cause) {
+      printWindow?.close();
       operation.update({ message: getApiErrorMessage(cause, '打印归档文档生成失败。'), tone: 'error' });
     } finally {
       if (request === exportRequest.current) setExporting(false);
@@ -292,10 +310,8 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
   }
 
   const previewHtml = detail && previewMode === 'confirmed' && detail.confirmedPreviewHtml ? detail.confirmedPreviewHtml : detail?.previewHtml ?? '';
-  const previewScore = detail && previewMode === 'confirmed' ? detail.confirmedScore : detail?.score;
   const canPrepareExport = detail ? canPrepareAssessmentExport(detail, previewMode) : false;
-  const exportDisabledReason = !canExport ? '当前账号无打印归档权限'
-    : !detail?.confirmation ? '确认状态暂不可用，不能准备正式打印。'
+  const exportDisabledReason = !detail?.confirmation ? '确认状态暂不可用，不能准备正式打印。'
       : detail.readinessMessage && detail.readinessMessage.length <= 100 ? detail.readinessMessage
         : previewMode === 'confirmed' && !detail.confirmation.canExportConfirmed ? '当前没有可打印的已确认版本'
           : detail.confirmation.status === 'pending' || detail.confirmation.status === 'unconfigured' ? '请员工先确认当前考核内容'
@@ -306,6 +322,7 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
     <AppShell activeCenter={route.centerId} activePage={route.pageId} navModel={appNavCenters} permissions={getRuntimePermissions()}>
       <div className="assessment-center">
         <PageHeader
+          actionMeta={<span className="assessment-center__sync-time">最近同步 {timeLabel(detail?.id === selectedId ? detail.sourceUpdatedAt : null)}</span>}
           primaryAction={canManage ? { key: 'sync', label: '同步飞书', icon: <Icons.RefreshCw size={16} />, onClick: () => void syncFeishu(), loading: syncing, loadingLabel: '同步中', disabled: sourceLoading || sourceStatus?.configured === false || sourceStatus?.enabled === false || sourceStatus?.writesEnabled === false, disabledReason: sourceLoading ? '正在读取飞书来源状态' : sourceStatus?.configured === false ? '请先在飞书集成中完成连接设置' : sourceStatus?.enabled === false ? '请在飞书连接设置中启用同步' : sourceStatus?.writesEnabled === false ? '当前环境未开放同步写入' : undefined } : undefined}
           secondaryActions={canManage ? [{ key: 'sources', label: '来源人员', icon: <Icons.UsersRound size={16} />, onClick: () => setSourcesOpen(true) }, { key: 'bindings', label: '考核员工匹配', icon: <Icons.UsersRound size={16} />, onClick: () => setBindingsOpen(true) }] : undefined}
           title={route.title}
@@ -319,30 +336,23 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
           <>
             <section aria-label="选择考核文档" className="assessment-center__filters">
               {canSelectEmployee ? <FormField layout="stacked" label="查看范围"><Select ariaLabel="查看范围" value={viewScope} onValueChange={changeScope} options={[{ value: 'accessible', label: canViewAll ? '全员' : '全部可查看' }, { value: 'self', label: '本人' }, { value: 'direct', label: '直属下属' }, ...(canViewAll || canViewAllReports ? [{ value: 'reports', label: '全部下属（含间接下属）' }] : [])]} /></FormField> : null}
-              {canSelectEmployee ? <FormField layout="stacked" label="员工"><Select ariaLabel="选择员工" onValueChange={changeEmployee} options={employeeOptions} value={selectedEmployeeId} /></FormField> : (
-                <div className="assessment-center__employee-readonly"><span>员工</span><strong>{employeeOptions[0]?.label ?? '—'}</strong></div>
-              )}
-              <FormField layout="stacked" label="考核月份"><Select ariaLabel="选择考核月份" onValueChange={changeMonth} options={monthOptions} value={selectedId ?? ''} /></FormField>
-              <ActionGroup><Button leadingIcon={<Icons.RefreshCw size={16} />} onClick={() => void loadDocuments()} variant="secondary">刷新列表</Button></ActionGroup>
+              {canSelectEmployee ? <FormField layout="stacked" label="员工"><Select ariaLabel="选择员工" onValueChange={changeEmployee} options={employeeOptions} value={selectedEmployeeId} /></FormField> : null}
+              <div className="assessment-center__month"><FormField layout="stacked" label="考核月份"><Select ariaLabel="选择考核月份" onValueChange={changeMonth} options={monthOptions} value={selectedId ?? ''} /></FormField>{detail?.id === selectedId && detail.confirmation?.deadline ? <span>确认截止：{detail.confirmation.deadline}</span> : null}</div>
             </section>
 
             {otherPendingConfirmationDocuments.length ? <ContextNote title={`另有 ${otherPendingConfirmationDocuments.length} 个月份待确认`}><Button onClick={focusPendingConfirmation} variant="secondary">查看待处理月份</Button></ContextNote> : null}
 
-            {error ? <ErrorState description={error} onRetry={() => void loadDocuments()} title="刷新失败，当前显示上次读取的文档" /> : null}
+            {error ? <ErrorState description={error} onRetry={() => void loadDocuments()} title="加载失败，当前显示上次读取的文档" /> : null}
             {scopedDocuments.length === 0 ? <EmptyState title="此范围暂无考核文档" description="请调整查看范围，或联系管理员确认汇报关系和人员绑定。" /> : null}
             <div className="assessment-center__layout">
               <section aria-label="考核文档预览" className="assessment-center__preview">
                   {detailLoading ? <LoadingState label="正在生成文档预览" skeleton={{ rows: 7, variant: 'detail' }} /> : detailError ? <ErrorState description={detailError} errorCode="ASSESSMENT_DOCUMENT_LOAD_FAILED" onRetry={() => setDetailRetry((value) => value + 1)} title="文档预览加载失败" /> : !detail ? null : (
                     <>
-                      <AssessmentConfirmationBar confirming={confirming} detail={detail} onConfirm={() => setConfirmOpen(true)} onPreviewModeChange={changePreviewMode} previewMode={previewMode} />
                       <div className="assessment-center__preview-toolbar">
-                        <dl aria-label="文档信息" className="assessment-center__document-facts">
-                          <div><dt>总分</dt><dd>{previewScore == null && previewMode === 'confirmed' ? '—' : scoreLabel(previewScore ?? null)}</dd></div>
-                          <div><dt>最近同步</dt><dd>{timeLabel(detail.sourceUpdatedAt)}</dd></div>
-                        </dl>
+                        <AssessmentConfirmationBar detail={detail} onPreviewModeChange={changePreviewMode} previewMode={previewMode} />
                         <ActionGroup>
-                          {preparedExport ? <ButtonLink href={preparedExport.url} leadingIcon={<Icons.ExternalLink size={16} />} target="_blank">打开打印页</ButtonLink> : null}
-                          <Button leadingIcon={<Icons.FileDown size={16} />} disabled={!canExport || !canPrepareExport} disabledReason={exportDisabledReason} loading={exporting} loadingLabel="正在准备" onClick={() => void exportDocument()} variant="primary">{preparedExport ? '重新准备打印文档' : '打印归档 / 另存 PDF'}</Button>
+                          {preparedExport?.needsManualOpen ? <ButtonLink href={`${preparedExport.url}#autoprint`} leadingIcon={<Icons.ExternalLink size={16} />} target="_blank">打开打印页</ButtonLink> : null}
+                          {detail.confirmation?.canConfirm && previewMode === 'current' ? <Button leadingIcon={<Icons.FileDown size={16} />} loading={confirming} loadingLabel="正在归档" onClick={() => setConfirmOpen(true)} variant="primary">归档并打印</Button> : detail.confirmation?.canExportConfirmed ? <Button leadingIcon={<Icons.FileDown size={16} />} disabled={!canPrepareExport} disabledReason={exportDisabledReason} loading={exporting} loadingLabel="正在准备" onClick={() => void exportDocument()} variant="primary">归档并打印</Button> : null}
                         </ActionGroup>
                       </div>
                       {detail.reportDepth === 0 && detail.scopes?.includes('reports') && viewScope !== 'self' ? <ContextNote title="多重访问关系">这份考核文档同时通过本人和下属的人员绑定可见。</ContextNote> : null}
@@ -364,7 +374,7 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
       <DetailDrawer open={sourcesOpen} onClose={() => setSourcesOpen(false)} title="飞书来源人员" subtitle="人员配置中的绩效明细表链接决定数据来源。" width="xl" footerActions={[{ key: 'close', label: '关闭', onClick: () => setSourcesOpen(false) }]}>
         {sourceLoading ? <LoadingState label="正在读取来源人员" skeleton={{ rows: 5, variant: 'detail' }} /> : sourceError ? <ErrorState description={sourceError} onRetry={() => void loadSourceStatus()} title="来源人员加载失败" /> : <SourcePeopleTable preferenceKey="assessment-center.source-people" rows={sourceStatus?.sources ?? []} />}
       </DetailDrawer>
-      <ConfirmDialog cancelDisabled={confirming} confirmText={`确认 ${detail?.month ?? ''} 考核`} description={`请确认已查看${detail?.employeeName ?? '本人'}的考核内容。内容变更后需重新确认，人事才能打印新版。`} loading={confirming} onCancel={() => setConfirmOpen(false)} onConfirm={() => void confirmDocument()} open={confirmOpen} title={`确认 ${detail?.month ?? ''} 考核内容`} />
+      <ConfirmDialog cancelDisabled={confirming} confirmText="归档并打印" description={`请确认已查看${detail?.employeeName ?? '本人'}的考核内容。确认后将归档当前版本并打开打印页，可另存为 PDF。内容变更后需重新确认。`} loading={confirming} onCancel={() => setConfirmOpen(false)} onConfirm={() => void confirmDocument()} open={confirmOpen} title={`确认 ${detail?.month ?? ''} 考核内容`} />
     </AppShell>
   );
 }

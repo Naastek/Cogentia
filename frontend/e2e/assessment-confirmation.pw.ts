@@ -44,10 +44,19 @@ test('confirmed assessment shows a compact read-only status', async ({ page }) =
 
   const status = page.getByRole('region', { name: '员工确认' });
   await expect(status).toContainText('已确认');
-  await expect(status).toContainText('2026-10-10');
-  await expect(status).toContainText('V3');
+  await expect(page.getByRole('region', { name: '选择考核文档' })).toContainText('确认截止：2026-10-10');
+  await expect(page.getByRole('main').getByText('V3')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '归档并打印' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '刷新列表' })).toHaveCount(0);
+  await expect(page.locator('.ds-page-header__actions')).toContainText('最近同步');
+  await expect(page.getByRole('main').getByText('总分', { exact: true })).toHaveCount(0);
   await expect(status.getByRole('button', { name: /确认.*考核/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '保存截止日期' })).toHaveCount(0);
+  const pageBounds = await page.locator('.assessment-center').boundingBox();
+  const filtersBounds = await page.getByRole('region', { name: '选择考核文档' }).boundingBox();
+  expect(pageBounds).not.toBeNull();
+  expect(filtersBounds).not.toBeNull();
+  expect(Math.abs(filtersBounds!.width - pageBounds!.width)).toBeLessThan(1);
 
   if (process.env.COGENTIA_CAPTURE_ASSESSMENT_UI === 'YES') {
     await page.screenshot({ path: '../output/assessment-confirmation-desktop.png', fullPage: true });

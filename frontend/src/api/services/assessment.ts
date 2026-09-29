@@ -78,7 +78,7 @@ export interface FeishuIntegrationDto {
   lastSyncStatus: FeishuSyncStatus | null;
   lastSyncMessage: string | null;
   writesEnabled: boolean;
-  syncIntervalMinutes: 1440;
+  syncIntervalMinutes: number;
 }
 
 export interface SaveFeishuIntegrationInput extends Record<string, unknown> {

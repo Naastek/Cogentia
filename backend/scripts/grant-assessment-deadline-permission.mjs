@@ -23,7 +23,7 @@ try {
   if (!data || typeof data !== 'object' || Array.isArray(data) || !Array.isArray(before) || before.some(p => typeof p !== 'string')) throw new Error('Invalid stored role; refusing to update.');
   // Match effectivePermissionsForPages: absent/null means unrestricted; an explicit array restricts pages.
   const hasAssessmentPage = data.visiblePages == null || (Array.isArray(data.visiblePages) && data.visiblePages.includes('assessment.documents'));
-  if (!['assessment.view', 'assessment.viewAll', 'assessment.export'].every(permission => before.includes(permission)) || !hasAssessmentPage) throw new Error('Reviewed role must already have all-employee assessment viewing, printing and page access.');
+  if (!['assessment.view', 'assessment.viewAll'].every(permission => before.includes(permission)) || !hasAssessmentPage) throw new Error('Reviewed role must already have all-employee assessment viewing and page access.');
   const permissions = [...new Set([...before, addedPermission])];
   const changed = !before.includes(addedPermission);
   const summary = { roleId, label: row.label, addedPermission, beforePermissions: before, afterPermissions: permissions };

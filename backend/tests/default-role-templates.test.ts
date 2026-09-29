@@ -65,7 +65,7 @@ describe('default role templates', () => {
   it('limits human resources to assessment viewing, confirmed printing and monthly deadlines', () => {
     expect(roles.find((role) => role.id === 'human_resources')).toMatchObject({
       label: '人事', code: 'HR',
-      permissions: ['assessment.view', 'assessment.viewAll', 'assessment.export', 'assessment.confirmation.manage']
+      permissions: ['assessment.view', 'assessment.viewAll', 'assessment.confirmation.manage']
     });
   });
 });

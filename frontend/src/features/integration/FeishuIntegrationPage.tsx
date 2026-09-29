@@ -303,7 +303,7 @@ export function FeishuIntegrationPage({ route }: { route: RouteDefinition }) {
             {status.lastSyncStatus === 'failed' && status.lastSyncMessage ? <FeedbackNotice title="最近一次同步失败" tone="error">{status.lastSyncMessage}</FeedbackNotice> : null}
             {status.lastSyncStatus === 'partial' && status.lastSyncMessage ? <FeedbackNotice title="部分人员未完成同步" tone="warning">{status.lastSyncMessage}</FeedbackNotice> : null}
             <dl className="feishu-integration__sync-facts">
-              <div><dt className="feishu-integration__sync-fact-label">同步频率</dt><dd>{status.syncIntervalMinutes === 1440 ? '每日自动同步' : status.syncIntervalMinutes ? `每 ${status.syncIntervalMinutes} 分钟` : '未设置'}</dd></div>
+              <div><dt className="feishu-integration__sync-fact-label">自动同步</dt><dd>每月 25 日至次月 10 日，周一至周五 9:30–18:00，每 5 分钟</dd></div>
               <div><dt className="feishu-integration__sync-fact-label">来源地址</dt><dd>{status.sourceUrl ?? '未设置'}</dd></div>
             </dl>
             {!canManageIntegration ? <ContextNote title="只读访问">当前账号可查看来源状态；同步需要考核或集成管理权限。</ContextNote> : null}
