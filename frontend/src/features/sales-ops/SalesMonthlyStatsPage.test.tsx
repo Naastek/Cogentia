@@ -7,6 +7,7 @@ import { SalesMonthlyStatsImportPage } from './SalesMonthlyStatsImportPage';
 import { SalesMonthlyStatsPage } from './SalesMonthlyStatsPage';
 
 const originalFetch = globalThis.fetch;
+const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
 const originalCreateObjectURL = window.URL.createObjectURL;
 const originalRevokeObjectURL = window.URL.revokeObjectURL;
 const originalAnchorClick = HTMLAnchorElement.prototype.click;
@@ -19,7 +20,7 @@ const overview = {
   settlementMonth: '2026-07',
   locked: false,
   title: '26年7月销售提成',
-  settlementCopy: '26年7月销售提成\n\n「陈君权」\n总销售额304856.6441\n投流费用扣除 pdd 补贴107,990.2\n总共计算提成部分196,866.4441',
+  settlementCopy: '26年7月销售提成\n\n「陈君权」\n总销售额304856.64\n减：投流费用扣除 pdd 补贴107,990.20\n总共计算提成部分196,866.44',
   summary: {
     personCount: 1,
     totalQuantity: '2248',
@@ -43,7 +44,7 @@ const overview = {
       { sheetName: '鹰嘴豆奶试喝', lastRowNo: 3, quantity: '748', amount: '58305.8078' }
     ],
     fees: [{ id: 'SMSF-1', label: '投流费用扣除 pdd 补贴', amount: '107990.2', direction: 'subtract', note: '', sortOrder: 0 }],
-    settlementBlock: '「陈君权」\n总销售额304856.6441'
+    settlementBlock: '「陈君权」\n总销售额304856.64\n减：投流费用扣除 pdd 补贴107,990.20\n总共计算提成部分196,866.44'
   }]
 };
 
@@ -77,6 +78,8 @@ describe('SalesMonthlyStatsPage', () => {
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
+    if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard);
+    else Reflect.deleteProperty(navigator, 'clipboard');
     window.URL.createObjectURL = originalCreateObjectURL;
     window.URL.revokeObjectURL = originalRevokeObjectURL;
     HTMLAnchorElement.prototype.click = originalAnchorClick;
@@ -95,17 +98,19 @@ describe('SalesMonthlyStatsPage', () => {
     render(<SalesMonthlyStatsPage />);
 
     expect(await screen.findByText('陈君权')).toBeInTheDocument();
-    expect(screen.getAllByText(/304,856.6441/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/304,856.64/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/2,248/).length).toBeGreaterThan(0);
-    expect(document.querySelector('.sales-monthly-stats__panel .ds-kpi-group')).toHaveClass('ds-kpi-group--flat');
+    expect(document.querySelector('.sales-monthly-stats__panel .ds-kpi-group')).toHaveClass('ds-kpi-group--compact');
 
     // 默认收起明细，点击展开后显示工作表明细与合并同类项
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /查看明细/ }));
+      fireEvent.click(screen.getByRole('button', { name: /^明细/ }));
     });
     expect(screen.getByText('鹰嘴豆奶')).toBeInTheDocument();
     expect(screen.getByText('鹰嘴豆奶试喝')).toBeInTheDocument();
-    expect(screen.getByText('全部工作表合计')).toBeInTheDocument();
+    expect(screen.getByText('¥106,709.41')).toBeInTheDocument();
+    expect(screen.queryByText('¥106,709.4063')).not.toBeInTheDocument();
+    expect(screen.getByText('合计')).toBeInTheDocument();
 
     // 切换到合并同类项模式
     await act(async () => {
@@ -116,7 +121,7 @@ describe('SalesMonthlyStatsPage', () => {
 
     expect(screen.getByRole('button', { name: '导入销量附件' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '复制结算单' })).toBeInTheDocument();
-    const detailHeading = screen.getByRole('heading', { name: '2026-07 销售明细' });
+    const detailHeading = screen.getByRole('heading', { name: '销售明细' });
     expect(detailHeading.closest('.ds-section-header')?.querySelector('.ds-section-header__meta')).not.toBeInTheDocument();
     const settlementHeading = screen.getByRole('heading', { name: '结算单' });
     expect(detailHeading.compareDocumentPosition(settlementHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeGreaterThan(0);
@@ -150,10 +155,10 @@ describe('SalesMonthlyStatsPage', () => {
     expect(await screen.findByText('陈君权')).toBeInTheDocument();
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: '启用临时试算' }));
+      fireEvent.click(screen.getByRole('button', { name: '提成试算' }));
     });
 
-    expect(screen.getByText('试算仅在当前页面有效，不会写入结算、审批或费用记录。')).toBeInTheDocument();
+    expect(screen.getByText('仅本页试算，刷新后清空。')).toBeInTheDocument();
 
     // 点击预设 "设为 5%"
     await act(async () => {
@@ -161,13 +166,105 @@ describe('SalesMonthlyStatsPage', () => {
     });
 
     // 预估提成即时更新 (196866.4441 * 5% = 9843.32)
-    expect(screen.getByText(/预计提成: ¥9,843.32/)).toBeInTheDocument();
-    expect(screen.getByText(/复制含提成结算单/)).toBeInTheDocument();
+    expect(document.querySelector('.sales-monthly-stats__calc-payout')).toHaveTextContent('预计提成: ¥9,843.32');
+    expect(screen.getByText(/复制结算单/)).toBeInTheDocument();
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: '清空试算' }));
     });
-    expect(screen.queryByText(/预计提成: ¥9,843.32/)).not.toBeInTheDocument();
+    expect(document.querySelector('.sales-monthly-stats__calc-payout')).toHaveTextContent('—');
+  });
+
+  it.each(['2', '2%', ' 2％ ', '0%', '100%'])('includes rate %s in displayed and copied settlement when calculator is collapsed', async (raw) => {
+    globalThis.fetch = vi.fn(async () => response(overview)) as typeof fetch;
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    render(<SalesMonthlyStatsPage />);
+    await screen.findByText('陈君权');
+    fireEvent.click(screen.getByRole('button', { name: '提成试算' }));
+    fireEvent.change(screen.getByRole('textbox', { name: '陈君权提成比例' }), { target: { value: raw } });
+    const rate = Number(raw.trim().replace(/[%％]$/, '').trim());
+    const copy = document.querySelector('.sales-monthly-stats__settlement-copy')!.textContent!;
+    expect(copy).toContain(`提成比例: ${rate}%`);
+    expect(copy).toContain('总共计算提成部分196,866.44');
+    expect(copy).toContain('预计应发提成: ¥');
+    if (rate === 2) expect(copy).toContain('预计应发提成: ¥3,937.33');
+    fireEvent.click(screen.getByRole('button', { name: '收起试算' }));
+    fireEvent.click(screen.getByRole('button', { name: '复制结算单' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(copy));
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('rounds a half-cent commission using decimal arithmetic', async () => {
+    globalThis.fetch = (async () => response({ ...overview, people: [{ ...overview.people[0], commissionAmount: '100.5' }] })) as typeof fetch;
+    render(<SalesMonthlyStatsPage />);
+    await screen.findByText('陈君权');
+    fireEvent.click(screen.getByRole('button', { name: '提成试算' }));
+    fireEvent.change(screen.getByRole('textbox', { name: '陈君权提成比例' }), { target: { value: '1%' } });
+    expect(document.querySelector('.sales-monthly-stats__calc-payout')).toHaveTextContent('预计提成: ¥1.01');
+    expect(document.querySelector('.sales-monthly-stats__settlement-copy')).toHaveTextContent('预计应发提成: ¥1.01');
+  });
+
+  it('preserves cents for large valid decimal amounts in the base, payout, and copy', async () => {
+    globalThis.fetch = (async () => response({ ...overview, people: [{ ...overview.people[0], commissionAmount: '90071992547409.93' }] })) as typeof fetch;
+    render(<SalesMonthlyStatsPage />);
+    await screen.findByText('陈君权');
+    fireEvent.click(screen.getByRole('button', { name: '提成试算' }));
+    fireEvent.change(screen.getByRole('textbox', { name: '陈君权提成比例' }), { target: { value: '100%' } });
+    expect(document.querySelector('.sales-monthly-stats__calc-base')).toHaveTextContent('¥90,071,992,547,409.93');
+    expect(document.querySelector('.sales-monthly-stats__calc-payout')).toHaveTextContent('¥90,071,992,547,409.93');
+    expect(document.querySelector('.sales-monthly-stats__settlement-copy')).toHaveTextContent('预计应发提成: ¥90,071,992,547,409.93');
+  });
+
+  it.each(['-2', '101%', 'Infinity', '1e2', '2%%', '%'])('rejects invalid rate %s and blocks copying', async (raw) => {
+    globalThis.fetch = (async () => response(overview)) as typeof fetch;
+    render(<SalesMonthlyStatsPage />);
+    await screen.findByText('陈君权');
+    fireEvent.click(screen.getByRole('button', { name: '提成试算' }));
+    fireEvent.change(screen.getByRole('textbox', { name: '陈君权提成比例' }), { target: { value: raw } });
+    expect(screen.getByRole('alert')).toHaveTextContent('请输入 0–100 的比例');
+    expect(screen.getByRole('button', { name: '复制结算单' })).toBeDisabled();
+  });
+
+  it('saves separate platform deductions without expanding sheets and recalculates the trial from the saved base', async () => {
+    let savedFees: unknown;
+    const initial = { ...overview, people: [{ ...overview.people[0], fees: [{ ...overview.people[0].fees[0], note: '保留原有备注' }] }] };
+    globalThis.fetch = (async (_input, init) => {
+      if (init?.method === 'PUT') {
+        savedFees = JSON.parse(String(init.body)).fees;
+        return response({ ...overview, people: [{ ...overview.people[0], commissionAmount: '195616.4441',
+          fees: [...initial.people[0].fees, { id: 'SMSF-2', label: '抖音投流费', amount: '1250', direction: 'subtract', note: '', sortOrder: 1 }],
+          settlementBlock: '「陈君权」\n总销售额304856.64\n减：投流费用扣除 pdd 补贴107,990.20\n减：抖音投流费1,250\n总共计算提成部分195,616.44' }] });
+      }
+      return response(initial);
+    }) as typeof fetch;
+    render(<SalesMonthlyStatsPage />);
+    await screen.findByText('陈君权');
+    fireEvent.click(screen.getByRole('button', { name: '提成试算' }));
+    fireEvent.change(screen.getByRole('textbox', { name: '陈君权提成比例' }), { target: { value: '2%' } });
+    fireEvent.click(screen.getByRole('button', { name: '投流与费用' }));
+    expect(screen.queryByText('鹰嘴豆奶')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '添加费用' }));
+    fireEvent.change(screen.getAllByRole('textbox', { name: '费用名称' })[1], { target: { value: '抖音投流费' } });
+    fireEvent.change(screen.getAllByRole('textbox', { name: '金额' })[1], { target: { value: '1250' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存费用' }));
+    await waitFor(() => expect(savedFees).toEqual([
+      expect.objectContaining({ label: '投流费用扣除 pdd 补贴', note: '保留原有备注', direction: 'subtract' }),
+      expect.objectContaining({ label: '抖音投流费', amount: '1250', direction: 'subtract' })
+    ]));
+    await waitFor(() => expect(document.querySelector('.sales-monthly-stats__settlement-copy')).toHaveTextContent('预计应发提成: ¥3,912.33'));
+    expect(document.querySelector('.sales-monthly-stats__settlement-copy')).toHaveTextContent('抖音投流费1,250');
+  });
+
+  it.each([{ locked: true, manage: true }, { locked: false, manage: false }])('disables editing for locked or view-only accounts: %j', async ({ locked, manage }) => {
+    if (!manage) setRuntimePermissions(['salesMonthlyStats.view']);
+    globalThis.fetch = (async () => response({ ...overview, locked })) as typeof fetch;
+    render(<SalesMonthlyStatsPage />);
+    await screen.findByText('陈君权');
+    fireEvent.click(screen.getByRole('button', { name: '投流与费用' }));
+    expect(screen.getByRole('button', { name: '保存费用' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '添加费用' })).toBeDisabled();
+    expect(screen.getByRole('textbox', { name: '金额' })).toBeDisabled();
   });
 
   it('supports deleting a person record with confirmation dialog', async () => {
@@ -191,7 +288,10 @@ describe('SalesMonthlyStatsPage', () => {
 
     // 点击删除记录按钮
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: '删除记录' }));
+      fireEvent.click(screen.getByRole('button', { name: '陈君权更多操作' }));
+    });
+    await act(async () => {
+      fireEvent.click(await screen.findByRole('menuitem', { name: '删除记录' }));
     });
 
     // 确认弹窗出现
@@ -222,7 +322,8 @@ describe('SalesMonthlyStatsPage', () => {
     expect(screen.getByRole('button', { name: '导出全月汇总 (XLSX)' })).toBeInTheDocument();
 
     // 具备源文件的单人卡片显示下载源 XLSX 附件按钮
-    const downloadBtn = screen.getByRole('button', { name: /下载.*源 XLSX 附件/ });
+    fireEvent.click(screen.getByRole('button', { name: '陈君权更多操作' }));
+    const downloadBtn = screen.getByRole('menuitem', { name: '下载原始附件' });
     expect(downloadBtn).toBeInTheDocument();
 
     // 点击下载触发 source-file 请求
@@ -233,9 +334,10 @@ describe('SalesMonthlyStatsPage', () => {
 
     // 展开明细查看费用图片凭证控件
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /查看明细/ }));
+      fireEvent.click(screen.getByRole('button', { name: /^明细/ }));
     });
 
+    fireEvent.click(screen.getByRole('button', { name: '投流与费用' }));
     // 费用凭证上传控件存在
     expect(screen.getByRole('button', { name: '上传凭证图片' })).toBeInTheDocument();
   });
@@ -292,9 +394,9 @@ describe('SalesMonthlyStatsImportPage', () => {
 
     expect(await screen.findByRole('heading', { name: '陈君权 核对清单' })).toBeInTheDocument();
     expect(screen.getByText('鹰嘴豆奶')).toBeInTheDocument();
-    expect(screen.getAllByText(/106,?709.4063/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/106,?709.41/).length).toBeGreaterThan(0);
     expect(screen.getByText('黑米奶')).toBeInTheDocument();
-    expect(screen.getByText('全部工作表合计')).toBeInTheDocument();
+    expect(screen.getByText('合计')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '确认纳入' })).toBeEnabled();
     expect(previewPosts).toHaveLength(1);
     expect(previewPosts[0]?.contentType).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');

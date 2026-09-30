@@ -298,18 +298,33 @@ export function settlementTitle(settlementMonth: string) {
   return `${String(year).slice(-2)}年${monthNumber}月销售提成`;
 }
 
+// Settlement text is presentation only; stored amounts and commission bases retain six decimals.
+function formatSettlementAmount(micros: bigint, grouped = false): string {
+  const negative = micros < 0n;
+  const absolute = negative ? -micros : micros;
+  const cents = (absolute + 5_000n) / 10_000n;
+  const whole = (cents / 100n).toString();
+  const wholeText = grouped ? whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',') : whole;
+  return `${negative && cents !== 0n ? '-' : ''}${wholeText}.${(cents % 100n).toString().padStart(2, '0')}`;
+}
+
 export function formatPersonSettlementBlock(person: {
   salespersonName: string;
   grossAmount: string;
   commissionAmount: string;
-  fees: Array<{ label: string; amount: string }>;
+  fees: Array<{ label: string; amount: string; direction: SalesMonthlyStatsFeeDirection }>;
 }) {
-  const lines = [`「${person.salespersonName}」`, `总销售额${formatMicros(requireAmount(person.grossAmount, '总销售额', { allowNegative: true }))}`];
+  const lines = [`「${person.salespersonName}」`, `总销售额${formatSettlementAmount(requireAmount(person.grossAmount, '总销售额', { allowNegative: true }))}`];
   if (person.fees.length > 0) {
     for (const fee of person.fees) {
-      lines.push(`${fee.label}${formatMicros(requireAmount(fee.amount, '费用', { allowNegative: true }), true)}`);
+      lines.push(`${fee.direction === 'subtract' ? '减：' : '加：'}${fee.label}${formatSettlementAmount(requireAmount(fee.amount, '费用', { allowNegative: true }), true)}`);
     }
-    lines.push(`总共计算提成部分${formatMicros(requireAmount(person.commissionAmount, '提成部分', { allowNegative: true }), true)}`);
+    lines.push(`总共计算提成部分${formatSettlementAmount(requireAmount(person.commissionAmount, '提成部分', { allowNegative: true }), true)}`);
+    const displayedCents = (amount: string) => BigInt(formatSettlementAmount(requireAmount(amount, '金额', { allowNegative: true })).replace('.', ''));
+    const displayedBase = person.fees.reduce((sum, fee) => sum + (fee.direction === 'subtract' ? -1n : 1n) * displayedCents(fee.amount), displayedCents(person.grossAmount));
+    if (displayedBase !== displayedCents(person.commissionAmount)) {
+      lines.push('金额显示四舍五入到分，提成底数按原始金额计算。');
+    }
   }
   return lines.join('\n');
 }
@@ -318,7 +333,7 @@ export function formatMonthSettlementCopy(settlementMonth: string, people: Array
   salespersonName: string;
   grossAmount: string;
   commissionAmount: string;
-  fees: Array<{ label: string; amount: string }>;
+  fees: Array<{ label: string; amount: string; direction: SalesMonthlyStatsFeeDirection }>;
 }>) {
   return [settlementTitle(settlementMonth), ...people.map((person) => formatPersonSettlementBlock(person))].join('\n\n');
 }

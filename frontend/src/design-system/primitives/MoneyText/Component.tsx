@@ -1,4 +1,5 @@
 import type { MoneyTextProps } from './types';
+import { formatMoneyAmount } from './format';
 
 function currencySymbol(currency: 'CNY' | 'USD') {
   return currency === 'USD' ? '$' : '¥';
@@ -29,20 +30,18 @@ export function MoneyText({
     return <span className="ds-value ds-value--muted">{currencySymbol(currency)}••••</span>;
   }
 
-  if (value === null || value === undefined || !Number.isFinite(value)) {
+  if (value === null || value === undefined || !Number.isFinite(typeof value === 'string' ? Number(value.replace(/,/g, '')) : value)) {
     return <span className="ds-value ds-value--empty">—</span>;
   }
 
-  const abbreviated = abbreviate ? abbreviateValue(value) : null;
+  const numericValue = typeof value === 'string' ? Number(value.replace(/,/g, '')) : value;
+  const abbreviated = abbreviate ? abbreviateValue(numericValue) : null;
+  const exact = formatMoneyAmount(value, { currency, precision, maximumFractionDigits });
+  if (exact === '—') return <span className="ds-value ds-value--empty">—</span>;
   const formatted = abbreviated
-    ? `${value < 0 ? '-' : ''}${currencySymbol(currency)}${abbreviated.replace('-', '')}`
-    : new Intl.NumberFormat('zh-CN', {
-        style: 'currency',
-        currency,
-        minimumFractionDigits: maximumFractionDigits === undefined ? precision : 0,
-        maximumFractionDigits: maximumFractionDigits ?? precision
-      }).format(value);
+    ? `${numericValue < 0 ? '-' : ''}${currencySymbol(currency)}${abbreviated.replace('-', '')}`
+    : exact;
 
-  const tone = colored && value > 0 ? ' ds-value--positive' : value < 0 ? ' ds-value--negative' : '';
-  return <span className={`ds-value${tone}`}>{signed && value > 0 ? '+' : ''}{formatted}</span>;
+  const tone = colored && numericValue > 0 ? ' ds-value--positive' : numericValue < 0 ? ' ds-value--negative' : '';
+  return <span className={`ds-value${tone}`}>{signed && numericValue > 0 ? '+' : ''}{formatted}</span>;
 }

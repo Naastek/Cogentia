@@ -1,5 +1,5 @@
 export interface MoneyTextProps {
-  value: number | null | undefined;
+  value: number | string | null | undefined;
   currency?: 'CNY' | 'USD';
   precision?: 0 | 2;
   /** Optional business precision; omits insignificant trailing zeroes. */

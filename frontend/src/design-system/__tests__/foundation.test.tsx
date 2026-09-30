@@ -178,6 +178,21 @@ describe('design-system foundation', () => {
     expect(screen.getAllByText('••••')).toHaveLength(1);
   });
 
+  it('formats decimal money strings exactly while retaining precision, masking and missing values', () => {
+    const { container } = render(<>
+      <MoneyText value="90071992547409.93" />
+      <MoneyText value="-1.005" colored />
+      <MoneyText value="12.340000" maximumFractionDigits={6} signed />
+      <MoneyText value="90071992547409.93" sensitive />
+      <MoneyText value="" />
+    </>);
+    expect(container).toHaveTextContent('¥90,071,992,547,409.93');
+    expect(screen.getByText('-¥1.01')).toHaveClass('ds-value--negative');
+    expect(screen.getByText('+¥12.34')).toBeInTheDocument();
+    expect(screen.getByText('¥••••')).toBeInTheDocument();
+    expect(screen.getByText('—')).toHaveClass('ds-value--empty');
+  });
+
   it('uses Chinese units when abbreviating money values', () => {
     render(
       <div>

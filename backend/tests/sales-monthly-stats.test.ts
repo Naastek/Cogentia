@@ -14,6 +14,36 @@ import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
 type TestApp = Awaited<ReturnType<typeof createApp>>;
 const apps: TestApp[] = [];
 
+it('prints platform costs and subsidies with explicit directions in the settlement', () => {
+  const copy = formatMonthSettlementCopy('2026-09', [{ salespersonName: '本地验收·平台费用', grossAmount: '10000', commissionAmount: '9300', fees: [
+    { label: '抖音投流费', amount: '800', direction: 'subtract' },
+    { label: '拼多多投流费', amount: '200', direction: 'subtract' },
+    { label: '平台补贴', amount: '300', direction: 'add' }
+  ] }]);
+  expect(copy).toContain('减：抖音投流费800');
+  expect(copy).toContain('减：拼多多投流费200');
+  expect(copy).toContain('加：平台补贴300');
+  expect(copy).toContain('总共计算提成部分9,300');
+});
+
+it('rounds settlement display to cents without reducing source precision', () => {
+  const copy = formatMonthSettlementCopy('2026-09', [{ salespersonName: '本地验收·金额显示', grossAmount: '90071992547409.925', commissionAmount: '-0.005', fees: [
+    { label: '投流费', amount: '1.005', direction: 'subtract' }
+  ] }]);
+  expect(copy).toContain('总销售额90071992547409.93');
+  expect(copy).toContain('减：投流费1.01');
+  expect(copy).toContain('总共计算提成部分-0.01');
+});
+
+it('explains a displayed rounding difference while preserving the original commission base', () => {
+  const copy = formatMonthSettlementCopy('2026-09', [{ salespersonName: '本地验收·尾差', grossAmount: '100.006', commissionAmount: '100.002', fees: [
+    { label: '投流费', amount: '0.004', direction: 'subtract' }
+  ] }]);
+  expect(copy).toContain('总销售额100.01');
+  expect(copy).toContain('总共计算提成部分100.00');
+  expect(copy).toContain('提成底数按原始金额计算');
+});
+
 it('restores paginated pending monthly imports without uploading again or losing the saved workbook', async () => {
   const app = await appForTest();
   const admin = await token(app, 'junyu', 'Admin123321');
@@ -162,19 +192,19 @@ describe('销售月度统计中心', () => {
         salespersonName: '陈君权',
         grossAmount: '304856.6441',
         commissionAmount: '196866.4441',
-        fees: [{ label: '投流费用扣除 pdd 补贴', amount: '107990.2' }]
+        fees: [{ label: '投流费用扣除 pdd 补贴', amount: '107990.2', direction: 'subtract' }]
       },
       { salespersonName: '陈秉宏', grossAmount: '112462.704', commissionAmount: '112462.704', fees: [] }
     ])).toBe([
       '26年7月销售提成',
       '',
       '「陈君权」',
-      '总销售额304856.6441',
-      '投流费用扣除 pdd 补贴107,990.2',
-      '总共计算提成部分196,866.4441',
+      '总销售额304856.64',
+      '减：投流费用扣除 pdd 补贴107,990.20',
+      '总共计算提成部分196,866.44',
       '',
       '「陈秉宏」',
-      '总销售额112462.704'
+      '总销售额112462.70'
     ].join('\n'));
   });
 
@@ -233,7 +263,7 @@ describe('销售月度统计中心', () => {
       .send({ fees: [{ label: '投流费用扣除 pdd 补贴', amount: '107990.2', direction: 'subtract' }] })
       .expect(200);
     expect(withFee.body.data.people[0].commissionAmount).toBe('196866.4441');
-    expect(withFee.body.data.settlementCopy).toContain('总共计算提成部分196,866.4441');
+    expect(withFee.body.data.settlementCopy).toContain('总共计算提成部分196,866.44');
 
     const binghong = await request(app)
       .post('/api/sales-monthly-stats/previews?settlementMonth=2026-07&salespersonUserId=U-SALES-01&sourceFilename=binghong.xlsx')

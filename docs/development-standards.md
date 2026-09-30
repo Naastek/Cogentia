@@ -256,7 +256,7 @@ npm run maintenance:update-runjia-amount-mapping -- --apply
 
 配置明确默认关闭：准备本地验收账号后，在不入库的 `frontend/.env.local` 设置 `COGENTIA_LOCAL_PREVIEW_CONFIG` 为私有账号清单的绝对路径。清单必须保存在仓库和 Web 静态目录之外，权限为 0600；口令只由本地开发服务器读取，不嵌入客户端、不入日志或仓库。开发服务器只绑定回环地址，并检查请求来源；生产构建与 preview 服务均不加载此入口。自动化登录金丝雀显式禁用它，继续测试完整登录流程。
 
-准备脚本及参数见 `backend/scripts/prepare-local-preview-accounts.ts`；它必须显式启用、验证 `cogentia-local` 本地数据库环境并通过正式 API 创建合成角色账号，禁止连接预发/生产。交付本地页面时应直接提供可访问入口，不能再让用户猜测验收账号或密码。
+准备脚本及参数见 `backend/scripts/prepare-local-preview-accounts.ts`；它必须显式启用、验证 `cogentia-local` 本地数据库环境并通过正式 API 创建合成角色账号，禁止连接预发/生产。交付本地页面时必须直接进入已登录的业务页面，不能弹出登录页或要求用户输入验收账号密码。启动或重启验收服务时必须启用这份私有配置，实际确认首次打开、刷新和重新打开均自动进入已登录状态；自动登录失败先修复，不把登录页当作可交付入口。
 
 ### 仓库店铺历史归属纠正
 

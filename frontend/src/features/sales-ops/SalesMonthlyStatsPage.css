@@ -15,7 +15,7 @@
 .sales-monthly-stats__file-name { margin: var(--space-1) 0 0; color: var(--color-text-secondary); font-size: var(--font-size-sm); }
 .sales-monthly-stats__person-actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 
-.sales-monthly-stats__people { display: grid; gap: var(--space-5); min-width: 0; }
+.sales-monthly-stats__people { display: grid; gap: var(--space-3); min-width: 0; }
 .sales-monthly-stats__person { display: grid; gap: var(--space-4); padding-block: var(--space-4); border-top: 1px solid var(--color-border-subtle); align-content: start; }
 
 /* 展开明细与费用区域 (100% 满宽) */
@@ -47,11 +47,11 @@
 .sales-monthly-stats__settlement-actions { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
 .sales-monthly-stats__settlement-copy { max-width: 48rem; margin: 0; padding: var(--space-4); border-radius: var(--radius-md); background: var(--color-bg-subtle); color: var(--color-text-primary); font: inherit; line-height: var(--line-height-relaxed); white-space: pre-wrap; border: 1px solid var(--color-border-subtle, var(--color-border-default)); }
 
-.sales-monthly-stats__calc-section { display: grid; gap: var(--space-4); padding: var(--space-4); border: 1px solid var(--color-border-default); border-radius: var(--radius-md); background: var(--color-surface-subtle, var(--color-bg-subtle)); }
+.sales-monthly-stats__calc-section { display: grid; gap: var(--space-2); }
 .sales-monthly-stats__calc-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; }
 .sales-monthly-stats__calc-presets { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
-.sales-monthly-stats__calc-grid { display: grid; gap: var(--space-3); }
-.sales-monthly-stats__calc-row { display: grid; grid-template-columns: minmax(8rem, 12rem) minmax(10rem, 14rem) minmax(8rem, 12rem) minmax(10rem, 1fr); gap: var(--space-3); align-items: center; padding: var(--space-3); border-radius: var(--radius-sm); background: var(--color-surface-card); border: 1px solid var(--color-border-subtle, var(--color-border-default)); }
+.sales-monthly-stats__calc-grid { display: grid; }
+.sales-monthly-stats__calc-row { display: grid; grid-template-columns: minmax(8rem, 12rem) minmax(10rem, 14rem) minmax(8rem, 12rem) minmax(10rem, 1fr); gap: var(--space-3); align-items: center; padding-block: var(--space-3); border-top: 1px solid var(--color-border-subtle); }
 .sales-monthly-stats__calc-person { font-weight: var(--font-weight-medium); color: var(--color-text-primary); }
 .sales-monthly-stats__calc-base { color: var(--color-text-secondary); font-size: var(--font-size-sm); }
 .sales-monthly-stats__calc-payout { font-weight: var(--font-weight-semibold); color: var(--color-status-success-fg); }
@@ -77,4 +77,15 @@
   .sales-monthly-stats__toolbar,
   .sales-monthly-stats__calc-row,
   .sales-monthly-stats__fee-row { grid-template-columns: minmax(0, 1fr); }
+}
+
+.sales-monthly-stats__person-head > div:first-child { min-width: 0; }
+.sales-monthly-stats__person-head p { overflow-wrap: anywhere; }
+.sales-monthly-stats__person-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); margin: 0; }
+.sales-monthly-stats__person-metrics dt { color: var(--color-text-secondary); font-size: var(--font-size-xs); }
+.sales-monthly-stats__person-metrics dd { margin: var(--space-1) 0 0; font-size: var(--font-size-md); font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .sales-monthly-stats__person-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sales-monthly-stats__calc-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sales-monthly-stats__calc-row > * { min-width: 0; }
 }

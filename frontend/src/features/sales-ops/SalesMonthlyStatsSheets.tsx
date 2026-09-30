@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { DataTable, SegmentedControl, type Column } from '@ds';
+import { DataTable, MoneyText, SegmentedControl, type Column } from '@ds';
 import type { SalesMonthlyStatsSheet } from '../../api/services/salesMonthlyStats';
 
 export interface MergedSheetCategory extends Record<string, unknown> {
@@ -49,7 +49,6 @@ function normalizeCategoryName(name: string): string {
 
 const detailColumns: Array<Column<SalesMonthlyStatsSheet>> = [
   { key: 'sheetName', title: '工作表名称', minWidth: 180 },
-  { key: 'lastRowNo', title: '合计行', width: 110, align: 'right', render: (row) => `第 ${row.lastRowNo} 行` },
   {
     key: 'quantity',
     title: '销售数量',
@@ -62,7 +61,7 @@ const detailColumns: Array<Column<SalesMonthlyStatsSheet>> = [
     title: '销售金额',
     width: 160,
     align: 'right',
-    render: (row) => `¥${formatMicros(parseToMicros(row.amount))}`
+    render: (row) => <MoneyText value={row.amount} />
   }
 ];
 
@@ -90,7 +89,7 @@ const mergedColumns: Array<Column<MergedSheetCategory>> = [
     title: '合计金额',
     width: 160,
     align: 'right',
-    render: (row) => `¥${formatMicros(parseToMicros(row.amount))}`
+    render: (row) => <MoneyText value={row.amount} />
   },
   {
     key: 'percentage',
@@ -149,6 +148,14 @@ export function SalesMonthlyStatsSheetOrder({
     });
   }, [sheets, grossMicros]);
 
+  const roundedCents = (value: string) => {
+    const micros = parseToMicros(value);
+    return (micros < 0n ? -1n : 1n) * ((micros < 0n ? -micros : micros) + 5_000n) / 10_000n;
+  };
+  const visibleRows = viewMode === 'detail' ? sheets : mergedRows;
+  const hasRoundingDifference = visibleRows.reduce((sum, row) => sum + parseToMicros(row.amount), 0n) === grossMicros
+    && visibleRows.reduce((sum, row) => sum + roundedCents(row.amount), 0n) !== roundedCents(grossAmount);
+
   return (
     <div className="sales-monthly-stats__order">
       <div className="sales-monthly-stats__order-controls">
@@ -156,16 +163,14 @@ export function SalesMonthlyStatsSheetOrder({
           ariaLabel="工作表展示模式"
           onValueChange={(val) => setViewMode(val as 'detail' | 'merged')}
           options={[
-            { value: 'detail', label: `按工作表明细 (${sheets.length})` },
+            { value: 'detail', label: `工作表 (${sheets.length})` },
             { value: 'merged', label: `合并同类项 (${mergedRows.length})` }
           ]}
           value={viewMode}
         />
-        <span className="sales-monthly-stats__order-hint">
-          {viewMode === 'merged'
-            ? '同类商品根据规格/包装后缀自动合并汇总，不改变底层原始数据。'
-            : '显示导入文件中每个 Sheet 的 H 列数量与 J 列末行金额。'}
-        </span>
+        {viewMode === 'merged' ? (
+          <span className="sales-monthly-stats__order-hint">按名称及规格归类，可切回工作表核对。</span>
+        ) : null}
       </div>
 
       {viewMode === 'detail' ? (
@@ -197,12 +202,13 @@ export function SalesMonthlyStatsSheetOrder({
       )}
 
       <div className="sales-monthly-stats__order-total">
-        <span>全部工作表合计</span>
+        <span>合计</span>
         <div className="sales-monthly-stats__order-total-values">
-          <span>总销售数量: <strong>{totalQuantity}</strong></span>
-          <span>总销售额: <strong>¥{formatMicros(grossMicros)}</strong></span>
+          <span>数量: <strong>{totalQuantity}</strong></span>
+          <span>金额: <strong><MoneyText value={grossAmount} /></strong></span>
         </div>
       </div>
+      {hasRoundingDifference ? <span className="sales-monthly-stats__order-hint">金额显示四舍五入到分，合计按原始金额计算。</span> : null}
     </div>
   );
 }

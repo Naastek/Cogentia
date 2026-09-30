@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Icons } from '@ds';
 import {
   AppShell,
   Button,
   ConfirmDialog,
   DatePicker,
+  DropdownMenu,
   EmptyState,
   FeedbackNotice,
   ContextNote,
@@ -13,6 +13,9 @@ import {
   KpiCard,
   KpiGroup,
   LoadingState,
+  MoneyText,
+  QuantityText,
+  formatMoneyAmount,
   OperationNotification,
   PageHeader,
   SectionHeader,
@@ -53,6 +56,7 @@ type FeeDraft = {
   amount: string;
   direction: 'add' | 'subtract';
   attachments: SalesMonthlyStatsFeeAttachment[];
+  note: string;
 };
 
 function draftsFromFees(fees: SalesMonthlyStatsFee[]): FeeDraft[] {
@@ -61,6 +65,7 @@ function draftsFromFees(fees: SalesMonthlyStatsFee[]): FeeDraft[] {
     label: fee.label,
     amount: fee.amount,
     direction: fee.direction,
+    note: fee.note,
     attachments: fee.attachments ?? []
   }));
 }
@@ -69,6 +74,24 @@ function metricNumber(value: string | number | null | undefined): number | null 
   if (value == null || String(value).trim() === '') return null;
   const number = Number(String(value).replace(/,/g, ''));
   return Number.isFinite(number) ? number : null;
+}
+
+function commissionTrial(rawRate: string, base: string) {
+  const normalized = rawRate.trim().replace(/[%％]$/, '').trim();
+  if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(normalized)) return null;
+  const rate = Number(normalized);
+  const amount = metricNumber(base);
+  if (!Number.isFinite(rate) || rate < 0 || rate > 100 || amount == null) return null;
+  // Decimal integer arithmetic keeps half-cent rounding correct (100.5 × 1% = 1.01).
+  const baseText = base.trim().replace(/,/g, '');
+  if (!/^-?\d+(?:\.\d+)?$/.test(baseText)) return null;
+  const [baseWhole, baseFraction = ''] = baseText.replace(/^-/, '').split('.');
+  const [rateWhole, rateFraction = ''] = normalized.split('.');
+  const numerator = BigInt(`${baseWhole}${baseFraction}`) * BigInt(`${rateWhole || '0'}${rateFraction}`);
+  const denominator = 10n ** BigInt(baseFraction.length + rateFraction.length);
+  const cents = (numerator * 2n + denominator) / (denominator * 2n);
+  const payout = `${baseText.startsWith('-') ? '-' : ''}${cents / 100n}.${(cents % 100n).toString().padStart(2, '0')}`;
+  return { rate, payout };
 }
 
 function PersonCard({
@@ -91,6 +114,8 @@ function PersonCard({
   onError: (message: string) => void;
 }) {
   const [fees, setFees] = useState<FeeDraft[]>(() => draftsFromFees(person.fees));
+  const [feesOpen, setFeesOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
 
@@ -105,6 +130,7 @@ function PersonCard({
         label: fee.label,
         amount: fee.amount,
         direction: fee.direction,
+        note: fee.note,
         attachments: fee.attachments
       })));
       onSaved(result.data);
@@ -138,120 +164,127 @@ function PersonCard({
         <div>
           <h3>{person.salespersonName}</h3>
           <p>
-            来源文件：{person.sourceFilename} · 共 {person.sheets.length} 个工作表
+            {person.sourceFilename}
           </p>
         </div>
         <div className="sales-monthly-stats__person-actions">
-          <Button
-            aria-label={person.hasRawFile ? `下载 ${person.salespersonName} 的源 XLSX 附件` : `下载 ${person.salespersonName} 的明细 XLSX`}
-            loading={exporting}
-            loadingLabel="正在下载"
-            onClick={() => void handleExport()}
-            variant="secondary"
-          >
-            <Icons.Download aria-hidden size={14} style={{ marginRight: 6 }} />
-            <span>{person.hasRawFile ? '下载源 XLSX 附件' : '下载明细 XLSX'}</span>
-          </Button>
           <Button onClick={onToggle} variant="ghost">
-            {expanded ? '收起明细' : `查看明细 (${person.sheets.length})`}
+            {expanded ? '收起明细' : `明细 (${person.sheets.length})`}
           </Button>
-          {canManage && !locked ? (
-            <Button
-              onClick={() => onDelete(person)}
-              variant="ghost"
+          <Button aria-expanded={feesOpen} onClick={() => setFeesOpen((value) => !value)} variant="secondary">
+            {feesOpen ? '收起费用' : '投流与费用'}
+          </Button>
+          <DropdownMenu
+            ariaLabel={`${person.salespersonName}更多操作`}
+            onOpenChange={setMoreOpen}
+            open={moreOpen}
+            placement="bottom-end"
+            trigger={<Button aria-label={`${person.salespersonName}更多操作`} variant="ghost">更多</Button>}
+          >
+            <button
+              disabled={exporting}
+              onClick={() => { setMoreOpen(false); void handleExport(); }}
+              role="menuitem"
+              type="button"
             >
-              删除记录
-            </Button>
-          ) : null}
+              {person.hasRawFile ? '下载原始附件' : '下载明细表格'}
+            </button>
+            {canManage && !locked ? (
+              <button onClick={() => { setMoreOpen(false); onDelete(person); }} role="menuitem" type="button">
+                删除记录
+              </button>
+            ) : null}
+          </DropdownMenu>
         </div>
       </div>
 
-      <KpiGroup>
-        <KpiCard format="quantity" maximumFractionDigits={6} title="销售数量" value={metricNumber(person.totalQuantity)} />
-        <KpiCard format="money" maximumFractionDigits={6} title="销售金额" value={metricNumber(person.grossAmount)} />
-        <KpiCard format="money" maximumFractionDigits={6} signed title="费用调整" value={metricNumber(person.feeNetAmount)} />
-        <KpiCard format="money" maximumFractionDigits={6} title="提成计算底数" value={metricNumber(person.commissionAmount)} />
-      </KpiGroup>
+      <dl className="sales-monthly-stats__person-metrics">
+        <div><dt>销售金额</dt><dd><MoneyText value={person.grossAmount} /></dd></div>
+        <div><dt>销售数量</dt><dd><QuantityText maximumFractionDigits={6} value={metricNumber(person.totalQuantity)} /></dd></div>
+        <div><dt>费用调整</dt><dd><MoneyText signed value={person.feeNetAmount} /></dd></div>
+        <div><dt>提成底数</dt><dd><MoneyText value={person.commissionAmount} /></dd></div>
+      </dl>
 
       {expanded ? (
-        <>
-          <SalesMonthlyStatsSheetOrder
-            emptyDescription="确认导入后会显示各来源工作表的销售汇总。"
-            grossAmount={person.grossAmount}
-            preferenceKey={`sales-monthly-stats.sheets.${person.id}`}
-            sheets={person.sheets}
-            totalQuantity={person.totalQuantity}
-          />
-          <div className="sales-monthly-stats__fees">
-            <SectionHeader description="调整项将直接增减提成底数；可上传发票凭据或截图留底。" headingLevel={3} title="加减费用调整与凭证" />
-            {fees.map((fee) => (
-              <div className="sales-monthly-stats__fee-row" key={fee.key}>
-                <FormField label="费用名称">
-                  <Input
-                    disabled={!canManage || locked}
-                    onChange={(event) => setFees((current) => current.map((item) => item.key === fee.key ? { ...item, label: event.target.value } : item))}
-                    placeholder="如：投流费扣除、平台补贴"
-                    value={fee.label}
-                  />
-                </FormField>
-                <FormField label="金额">
-                  <Input
-                    disabled={!canManage || locked}
-                    inputMode="decimal"
-                    onChange={(event) => setFees((current) => current.map((item) => item.key === fee.key ? { ...item, amount: event.target.value } : item))}
-                    value={fee.amount}
-                  />
-                </FormField>
-                <FormField label="方向">
-                  <SegmentedControl
-                    ariaLabel={`${fee.label || '费用'}方向`}
-                    disabled={!canManage || locked}
-                    onValueChange={(value) => setFees((current) => current.map((item) => item.key === fee.key ? { ...item, direction: value as FeeDraft['direction'] } : item))}
-                    options={[{ value: 'subtract', label: '减' }, { value: 'add', label: '加' }]}
-                    value={fee.direction}
-                  />
-                </FormField>
-                <FormField label="凭证图片">
-                  <FeeAttachmentUploader
-                    attachments={fee.attachments}
-                    disabled={!canManage || locked}
-                    onChange={(newAttachments) =>
-                      setFees((current) =>
-                        current.map((item) =>
-                          item.key === fee.key ? { ...item, attachments: newAttachments } : item
-                        )
-                      )
-                    }
-                  />
-                </FormField>
-                <Button
+        <SalesMonthlyStatsSheetOrder
+          emptyDescription="确认导入后会显示各来源工作表的销售汇总。"
+          grossAmount={person.grossAmount}
+          preferenceKey={`sales-monthly-stats.sheets.${person.id}`}
+          sheets={person.sheets}
+          totalQuantity={person.totalQuantity}
+        />
+      ) : null}
+      {feesOpen ? (
+        <div className="sales-monthly-stats__fees">
+          <SectionHeader description="投流费选“减”，补贴选“加”；保存后更新提成底数。" headingLevel={3} title="费用调整" />
+          {fees.length === 0 ? <ContextNote>暂无费用，添加后保存。</ContextNote> : null}
+          {fees.map((fee) => (
+            <div className="sales-monthly-stats__fee-row" key={fee.key}>
+              <FormField label="费用名称">
+                <Input
                   disabled={!canManage || locked}
-                  onClick={() => setFees((current) => current.filter((item) => item.key !== fee.key))}
-                  variant="ghost"
-                >
-                  删除
-                </Button>
-              </div>
-            ))}
-            <div className="sales-monthly-stats__actions">
+                  onChange={(event) => setFees((current) => current.map((item) => item.key === fee.key ? { ...item, label: event.target.value } : item))}
+                  placeholder="如：抖音投流费、拼多多补贴"
+                  value={fee.label}
+                />
+              </FormField>
+              <FormField label="金额">
+                <Input
+                  disabled={!canManage || locked}
+                  inputMode="decimal"
+                  onChange={(event) => setFees((current) => current.map((item) => item.key === fee.key ? { ...item, amount: event.target.value } : item))}
+                  value={fee.amount}
+                />
+              </FormField>
+              <FormField label="方向">
+                <SegmentedControl
+                  ariaLabel={`${fee.label || '费用'}方向`}
+                  disabled={!canManage || locked}
+                  onValueChange={(value) => setFees((current) => current.map((item) => item.key === fee.key ? { ...item, direction: value as FeeDraft['direction'] } : item))}
+                  options={[{ value: 'subtract', label: '减' }, { value: 'add', label: '加' }]}
+                  value={fee.direction}
+                />
+              </FormField>
+              <FormField label="凭证图片">
+                <FeeAttachmentUploader
+                  attachments={fee.attachments}
+                  disabled={!canManage || locked}
+                  onChange={(newAttachments) =>
+                    setFees((current) =>
+                      current.map((item) =>
+                        item.key === fee.key ? { ...item, attachments: newAttachments } : item
+                      )
+                    )
+                  }
+                />
+              </FormField>
               <Button
                 disabled={!canManage || locked}
-                onClick={() => setFees((current) => [...current, { key: `draft-${Date.now()}-${current.length + 1}`, label: '', amount: '', direction: 'subtract', attachments: [] }])}
+                onClick={() => setFees((current) => current.filter((item) => item.key !== fee.key))}
+                variant="ghost"
               >
-                添加费用
-              </Button>
-              <Button
-                disabled={!canManage || locked}
-                loading={saving}
-                loadingLabel="正在保存"
-                onClick={() => void saveFees()}
-                variant="primary"
-              >
-                保存费用
+                删除
               </Button>
             </div>
+          ))}
+          <div className="sales-monthly-stats__actions">
+            <Button
+              disabled={!canManage || locked}
+              onClick={() => setFees((current) => [...current, { key: `draft-${Date.now()}-${current.length + 1}`, label: '', amount: '', direction: 'subtract', attachments: [], note: '' }])}
+            >
+              添加费用
+            </Button>
+            <Button
+              disabled={!canManage || locked}
+              loading={saving}
+              loadingLabel="正在保存"
+              onClick={() => void saveFees()}
+              variant="primary"
+            >
+              保存费用
+            </Button>
           </div>
-        </>
+        </div>
       ) : null}
     </article>
   );
@@ -324,34 +357,26 @@ export function SalesMonthlyStatsPage() {
 
   const calculatedSettlementCopy = useMemo(() => {
     if (!data) return '';
-    const hasAnyRate = Object.values(commissionRates).some((r) => r.trim() !== '');
+    const hasAnyRate = data.people.some((person) => (commissionRates[person.id] ?? '').trim() !== '');
     if (!hasAnyRate) return data.settlementCopy;
 
-    const lines: string[] = [data.title];
-    for (const person of data.people) {
-      lines.push('');
-      const blockLines = [
-        `「${person.salespersonName}」`,
-        `总销售额${person.grossAmount}`
-      ];
-      if (person.fees.length > 0) {
-        for (const fee of person.fees) {
-          blockLines.push(`${fee.label}${fee.amount}`);
-        }
-        blockLines.push(`总共计算提成部分${person.commissionAmount}`);
+    const blocks = data.people.map((person) => {
+      const trial = commissionTrial(commissionRates[person.id] ?? '', person.commissionAmount);
+      const lines = [person.settlementBlock];
+      if (trial) {
+        lines.push(`提成比例: ${trial.rate}%`);
+        lines.push(`预计应发提成: ${formatMoneyAmount(trial.payout)}`);
       }
-      const rateStr = commissionRates[person.id]?.trim();
-      if (rateStr && !isNaN(Number(rateStr))) {
-        const rateNum = Number(rateStr);
-        const baseNum = Number(person.commissionAmount.replace(/,/g, ''));
-        const payout = (baseNum * (rateNum / 100)).toFixed(2);
-        blockLines.push(`提成比例: ${rateStr}%`);
-        blockLines.push(`预计应发提成: ¥${Number(payout).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
-      }
-      lines.push(blockLines.join('\n'));
-    }
-    return lines.join('\n');
+      return lines.join('\n');
+    });
+    return [data.title, ...blocks].join('\n\n');
   }, [data, commissionRates]);
+
+  const hasAnyRate = people.some((person) => (commissionRates[person.id] ?? '').trim() !== '');
+  const hasInvalidRate = people.some((person) => {
+    const raw = commissionRates[person.id] ?? '';
+    return raw.trim() !== '' && commissionTrial(raw, person.commissionAmount) == null;
+  });
 
   async function copyText(text: string, successHint: string) {
     if (!text) return;
@@ -401,10 +426,10 @@ export function SalesMonthlyStatsPage() {
           </div>
           {data?.locked ? <FeedbackNotice tone="warning">{month} 已月结，本页只读。如需处理差异，请通过月结校正流程追加记录。</FeedbackNotice> : null}
           {!canManage ? <ContextNote>当前账号可查看销售月度统计，但不能导入附件或维护费用。</ContextNote> : null}
-          <KpiGroup variant="flat">
-            <KpiCard format="money" maximumFractionDigits={6} title="当月销售总额" value={metricNumber(data?.summary.grossAmount)} />
+          <KpiGroup variant="compact">
+            <KpiCard title="当月销售总额" value={data?.summary.grossAmount == null ? null : formatMoneyAmount(data.summary.grossAmount)} />
             <KpiCard format="quantity" maximumFractionDigits={6} title="销售总数量" value={metricNumber(data?.summary.totalQuantity)} />
-            <KpiCard format="money" maximumFractionDigits={6} signed title="费用调整净额" value={metricNumber(data?.summary.feeNetAmount)} />
+            <KpiCard title="费用调整净额" value={data?.summary.feeNetAmount == null ? null : `${metricNumber(data.summary.feeNetAmount)! > 0 ? '+' : ''}${formatMoneyAmount(data.summary.feeNetAmount)}`} />
             <KpiCard format="quantity" title="统计销售人数" unit="人" value={data?.summary.personCount ?? null} />
           </KpiGroup>
         </section>
@@ -419,7 +444,7 @@ export function SalesMonthlyStatsPage() {
               ) : undefined
             }
 
-            title={`${month} 销售明细`}
+            title="销售明细"
           />
 
           {loading ? (
@@ -456,40 +481,26 @@ export function SalesMonthlyStatsPage() {
                   onClick={() => setCalculatorOpen((v) => !v)}
                   variant="secondary"
                 >
-                  {calculatorOpen ? '收起提成试算器' : '启用临时试算'}
+                  {calculatorOpen ? '收起试算' : '提成试算'}
                 </Button>
-                {calculatorOpen && Object.values(commissionRates).some((r) => r.trim() !== '') ? (
-                  <Button
-                    disabled={!people.length}
-                    onClick={() => void copyText(calculatedSettlementCopy, '含提成试算的结算单已复制。')}
-                    variant="primary"
-                  >
-                    复制含提成结算单
-                  </Button>
-                ) : (
-                  <Button
-                    disabled={!people.length}
-                    onClick={() => void copyText(data?.settlementCopy ?? '', '基础结算单已复制。')}
-                    variant="primary"
-                  >
-                    复制结算单
-                  </Button>
-                )}
+                <Button
+                  disabled={!people.length || hasInvalidRate}
+                  onClick={() => void copyText(calculatedSettlementCopy, hasAnyRate ? '含提成试算的结算单已复制。' : '基础结算单已复制。')}
+                  variant="primary"
+                >
+                  复制结算单
+                </Button>
               </div>
             }
-            description="用于生成汇报或沟通文案；临时试算不计入结算或审批。"
+            description="试算按费用调整后的底数计算，不写入结算或审批。"
             title="结算单"
           />
 
+          {hasInvalidRate && !calculatorOpen ? <FeedbackNotice tone="warning">提成比例无效，请展开试算器修正后再复制结算单。</FeedbackNotice> : null}
           {calculatorOpen ? (
             <div className="sales-monthly-stats__calc-section">
               <div className="sales-monthly-stats__calc-header">
-                <div>
-                  <strong>临时提成比例试算</strong>
-                  <div className="sales-monthly-stats__order-hint">
-                    按输入比例预估提成金额。
-                  </div>
-                </div>
+                <span className="sales-monthly-stats__order-hint">仅本页试算，刷新后清空。</span>
                 <div className="sales-monthly-stats__calc-presets">
                   <Button onClick={() => setAllRates('3')} variant="ghost">设为 3%</Button>
                   <Button onClick={() => setAllRates('5')} variant="ghost">设为 5%</Button>
@@ -498,38 +509,32 @@ export function SalesMonthlyStatsPage() {
                 </div>
               </div>
 
-              <ContextNote>试算仅在当前页面有效，不会写入结算、审批或费用记录。</ContextNote>
 
               <div className="sales-monthly-stats__calc-grid">
                 {people.map((person) => {
                   const rateStr = commissionRates[person.id] ?? '';
-                  const rateNum = Number(rateStr);
-                  const baseNum = Number(person.commissionAmount.replace(/,/g, ''));
-                  const payout = !isNaN(rateNum) && rateStr.trim() !== ''
-                    ? (baseNum * (rateNum / 100)).toFixed(2)
-                    : null;
+                  const trial = commissionTrial(rateStr, person.commissionAmount);
 
                   return (
                     <div className="sales-monthly-stats__calc-row" key={person.id}>
-                      <span className="sales-monthly-stats__calc-person">「{person.salespersonName}」</span>
+                      <span className="sales-monthly-stats__calc-person">{person.salespersonName}</span>
                       <span className="sales-monthly-stats__calc-base">
-                        提成底数: ¥{person.commissionAmount}
+                        提成底数: <MoneyText value={person.commissionAmount} />
                       </span>
-                      <FormField label="提成比例 (%)">
+                      <FormField error={rateStr.trim() !== '' && !trial ? '请输入 0–100 的比例，可带 %。' : undefined} label="提成比例 (%)">
                         <Input
                           inputMode="decimal"
                           onChange={(e) => {
                             const val = e.target.value;
                             setCommissionRates((cur) => ({ ...cur, [person.id]: val }));
                           }}
-                          placeholder="例如: 5"
+                          aria-label={`${person.salespersonName}提成比例`}
+                          placeholder="例如：2 或 2%"
                           value={rateStr}
                         />
                       </FormField>
                       <span className="sales-monthly-stats__calc-payout">
-                        {payout !== null
-                          ? `预计提成: ¥${Number(payout).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-                          : '—'}
+                        {trial ? <>预计提成: <MoneyText value={trial.payout} /></> : '—'}
                       </span>
                     </div>
                   );
