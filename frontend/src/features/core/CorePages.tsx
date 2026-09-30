@@ -90,6 +90,8 @@ import {
   listIntegrationApiKeyScopes,
   listIntegrationApiKeys,
   revokeIntegrationApiKey,
+  revealIntegrationApiKeySecret,
+  storeIntegrationApiKeySecret,
   updateIntegrationApiKeyScopes,
   type CreatedIntegrationApiKey,
   type IntegrationApiAccessLog,
@@ -5997,6 +5999,60 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
   const [deleting, setDeleting] = useState(false);
   const [scopeTarget, setScopeTarget] = useState<IntegrationApiKeyRecord | null>(null);
   const [savingScopes, setSavingScopes] = useState(false);
+  const [secretTarget, setSecretTarget] = useState<IntegrationApiKeyRecord | null>(null);
+  const [ownerSecret, setOwnerSecret] = useState('');
+  const [secretVisible, setSecretVisible] = useState(false);
+  const [secretLoading, setSecretLoading] = useState(false);
+  const [secretError, setSecretError] = useState('');
+
+  function closeOwnerSecret() {
+    if (secretLoading) return;
+    setSecretTarget(null);
+    setOwnerSecret('');
+    setSecretVisible(false);
+    setSecretError('');
+  }
+
+  async function openOwnerSecret(apiKey: IntegrationApiKeyRecord) {
+    setSecretTarget(apiKey);
+    setOwnerSecret('');
+    setSecretVisible(false);
+    setSecretError('');
+    if (!apiKey.secretAvailable) return;
+    setSecretLoading(true);
+    try {
+      setOwnerSecret((await revealIntegrationApiKeySecret(apiKey.id)).secret);
+    } catch (error) {
+      setSecretError(getApiErrorMessage(error, '密钥读取失败，请重试。'));
+    } finally {
+      setSecretLoading(false);
+    }
+  }
+
+  async function saveOwnerSecret() {
+    if (!secretTarget || secretLoading) return;
+    setSecretLoading(true);
+    setSecretError('');
+    try {
+      await storeIntegrationApiKeySecret(secretTarget.id, ownerSecret.trim());
+      setOwnerSecret(ownerSecret.trim());
+      setSecretTarget({ ...secretTarget, secretAvailable: true });
+      setApiKeys((current) => current.map((key) => key.id === secretTarget.id ? { ...key, secretAvailable: true } : key));
+      setMessage('密钥已加密保存，之后可在这条凭证中查看。');
+    } catch (error) {
+      setSecretError(getApiErrorMessage(error, '密钥补存失败，请检查原文后重试。'));
+    } finally {
+      setSecretLoading(false);
+    }
+  }
+
+  async function copyOwnerSecret(configuration: boolean) {
+    if (!ownerSecret || !secretTarget?.secretAvailable || secretLoading) return;
+    const value = configuration ? buildIntegrationMcpConfiguration({ endpoint: integrationMcpEndpoint(), secret: ownerSecret }) : ownerSecret;
+    const copied = await writeClipboardText(value);
+    setMessage(copied ? configuration ? '完整 MCP 配置已复制，包含密钥。' : '密钥已复制。' : '浏览器未允许复制，请显示密钥后手动复制。');
+  }
+
 
   const formatIntegrationDate = useCallback((value: string | null | undefined, fallback = '从未调用') => {
     if (!value) return fallback;
@@ -6212,7 +6268,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
   async function copyCreatedSecret() {
     if (!createdKey) return;
     const copied = await writeClipboardText(createdKey.secret);
-    setMessage(copied ? '密钥已复制。' : '浏览器未允许复制，请手动选择一次性密钥。');
+    setMessage(copied ? '密钥已复制。' : '浏览器未允许复制，请手动选择密钥。');
   }
 
   async function copyCreatedConfiguration() {
@@ -6261,7 +6317,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
 
   const setupSteps = [
     { title: '确认数据范围', description: '按需授权出库日报、库存或其他数据。' },
-    { title: '创建接入凭证', description: '设置名称与有效期，密钥仅显示一次。' },
+    { title: '创建接入凭证', description: '设置名称与有效期，创建后可在自己的凭证中查看密钥。' },
     { title: '创建并复制', description: `生成含密钥的 ${accessLabel} 配置。` }
   ];
 
@@ -6309,6 +6365,12 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
             columns={[
               { key: 'name', title: '名称', sortable: true, width: 160 },
               ...(isGlobalAdminView ? [{ key: 'purpose', title: '用途', sortable: true, width: 110 } as Column<CoreRow>] : []),
+              { key: 'credential', title: '密钥', width: 100, render: (row) => {
+                const key = displayedApiKeys.find((item) => item.id === row.id);
+                return key && key.createdByUserId === runtimeUser?.id && row.status === '启用'
+                  ? <Button disabled={runtimeUser?.impersonation?.active} onClick={() => void openOwnerSecret(key)} variant="ghost">查看密钥</Button>
+                  : <span className="ds-value ds-value--muted">—</span>;
+              } },
               { key: 'keyPrefix', title: '密钥标识', width: 180 },
               { key: 'scope', title: '可读取数据', width: 190 },
               { key: 'owner', title: '创建人', sortable: true, width: 120 },
@@ -6451,7 +6513,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
             ) : null}
             {setupStep === 3 ? (
               <div className="core-page__integration-review">
-                <FeedbackNotice tone="warning">点击“创建并复制配置”后，会生成密钥并复制完整 MCP 配置；密钥只在创建后显示一次。</FeedbackNotice>
+                <FeedbackNotice tone="warning">点击“创建并复制配置”后，会生成密钥并复制完整 MCP 配置；之后可在自己的凭证中查看密钥。</FeedbackNotice>
                 <dl>
                   <div><dt>用途</dt><dd>{isInternalAi ? 'AI 数据分析（内部）' : '外部系统'}</dd></div>
                   <div><dt>接入方式</dt><dd>{accessLabel}</dd></div>
@@ -6519,7 +6581,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
               <h2>MCP 接入配置</h2>
               <p id={`mcp-${purpose}-instructions-description`}>选择 Streamable HTTP，填写 MCP 地址，并在 X-API-Key 请求头中填入完整密钥，无需加 Bearer 前缀。</p>
             </div>
-            <FormField label="已有密钥" hint={<>密钥仅在创建时显示；粘贴已保存的密钥后，可一起复制完整配置。</>}>
+            <FormField label="已有密钥" hint={<>自己的凭证可从列表中查看密钥；也可粘贴密钥生成完整配置。</>}>
               <Input aria-label="已有密钥" autoComplete="off" type="password" onChange={(event) => setExistingSecret(event.target.value)} value={existingSecret} placeholder="粘贴已保存的密钥" />
             </FormField>
             <McpConfigurationPreview configuration={accessConfiguration} />
@@ -6547,9 +6609,9 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
               <h2>接入凭证已创建</h2>
               <p id={`mcp-${purpose}-created-description`}>复制完整配置，即可一并保存 MCP 地址和密钥。</p>
             </div>
-            <FeedbackNotice tone="warning">配置包含密钥，关闭后无法再次查看。请妥善保存，仅用于授权接入。</FeedbackNotice>
-            <FormField label="一次性 API 密钥">
-              <Input aria-label="一次性 API 密钥" readOnly value={createdKey?.secret ?? ''} />
+            <FeedbackNotice tone="warning">配置包含密钥，请仅用于授权接入。关闭后可从自己的凭证列表再次查看。</FeedbackNotice>
+            <FormField label="API 密钥">
+              <Input aria-label="API 密钥" readOnly value={createdKey?.secret ?? ''} />
             </FormField>
             <McpConfigurationPreview configuration={createdConfiguration} />
             <p>传输方式为 Streamable HTTP。JSON 使用常见配置格式，字段以接入端要求为准。</p>
@@ -6559,6 +6621,44 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
             <Button onClick={() => setCreatedKey(null)} variant="secondary">完成</Button>
             <Button leadingIcon={<Icons.Copy aria-hidden size={16} />} onClick={() => void copyCreatedSecret()} variant="secondary">仅复制密钥</Button>
             <Button leadingIcon={<Icons.Copy aria-hidden size={16} />} onClick={() => void copyCreatedConfiguration()} variant="primary">复制完整配置（含密钥）</Button>
+          </div>
+        </div>
+      </Modal>
+      <Modal
+        open={secretTarget !== null}
+        onOpenChange={(open) => !open && closeOwnerSecret()}
+        closeOnBackdrop={!secretLoading}
+        closeOnEscape={!secretLoading}
+        size="lg"
+        title="查看自己的 API 密钥"
+        ariaDescribedBy={`mcp-${purpose}-owner-secret-description`}
+      >
+        <div className="core-page__modal-shell core-page__integration-modal-shell">
+          <div className="core-page__modal-body ds-scrollarea">
+            <div className="core-page__modal-header">
+              <h2>查看自己的 API 密钥</h2>
+              <p id={`mcp-${purpose}-owner-secret-description`}>{secretTarget?.name} · 完整密钥仅供本人查看，请妥善保管。</p>
+            </div>
+            {!secretTarget?.secretAvailable ? <FeedbackNotice tone="warning">这条旧凭证仅保存了密钥哈希，无法恢复原文。如果仍保留原密钥，可在这里补存；没有原文时需新建凭证，现有接入不会自动替换。</FeedbackNotice> : null}
+            {secretError ? <FeedbackNotice tone="error" action={{ label: secretTarget?.secretAvailable ? '重试' : '重试补存', onClick: () => { if (secretLoading) return; if (secretTarget?.secretAvailable) void openOwnerSecret(secretTarget); else if (ownerSecret.trim()) void saveOwnerSecret(); } }}>{secretError}</FeedbackNotice> : null}
+            <FormField label={secretTarget?.secretAvailable ? 'API 密钥' : '原密钥'}>
+              {secretVisible ? <Input aria-label="本人 API 密钥" autoComplete="off" type="text"
+                readOnly={secretTarget?.secretAvailable} disabled={secretLoading}
+                value={ownerSecret} onChange={(event) => setOwnerSecret(event.target.value)} />
+                : <Input aria-label="本人 API 密钥" autoComplete="off" type="password"
+                  readOnly={secretTarget?.secretAvailable} disabled={secretLoading}
+                  value={ownerSecret} onChange={(event) => setOwnerSecret(event.target.value)} />}
+
+            </FormField>
+            <Button disabled={secretLoading || !ownerSecret} onClick={() => setSecretVisible((visible) => !visible)} variant="ghost">{secretVisible ? '隐藏密钥' : '显示密钥'}</Button>
+            {secretVisible && secretTarget?.secretAvailable && ownerSecret ? <McpConfigurationPreview configuration={buildIntegrationMcpConfiguration({ endpoint: accessEndpoint, secret: ownerSecret })} /> : null}
+          </div>
+          <div className="core-page__modal-footer">
+            <Button disabled={secretLoading} onClick={closeOwnerSecret} variant="secondary">关闭</Button>
+            {secretTarget?.secretAvailable ? <>
+              <Button disabled={!ownerSecret || secretLoading} onClick={() => void copyOwnerSecret(false)} variant="secondary">仅复制密钥</Button>
+              <Button disabled={!ownerSecret || secretLoading} onClick={() => void copyOwnerSecret(true)} variant="primary">复制完整配置（含密钥）</Button>
+            </> : <Button disabled={!ownerSecret.trim()} loading={secretLoading} loadingLabel="正在保存" onClick={() => void saveOwnerSecret()} variant="primary">验证并补存密钥</Button>}
           </div>
         </div>
       </Modal>

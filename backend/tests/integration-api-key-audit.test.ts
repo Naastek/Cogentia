@@ -34,6 +34,7 @@ describe('integration API key access audit', () => {
       db,
       { name: '审计回归密钥', purpose: 'external_api', expiresInDays: 30, scopes: ['sales.metrics.read'] },
       { id: 'U-AUDIT', name: '审计回归管理员' },
+      Buffer.alloc(32, 7),
       ['sales.metrics.read']
     );
     return { db, created };
@@ -195,6 +196,7 @@ describe('integration API key access audit', () => {
       db,
       { name: '尚未连接', purpose: 'external_api', expiresInDays: 30, scopes: ['sales.metrics.read'] },
       { id: 'U-OTHER', name: '另一个管理员' },
+      Buffer.alloc(32, 7),
       ['sales.metrics.read']
     );
     await recordIntegrationApiAccess(db, created, {

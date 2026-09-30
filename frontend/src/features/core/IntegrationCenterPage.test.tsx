@@ -53,6 +53,64 @@ describe('IntegrationCenterPage', () => {
     setRuntimeUser(undefined);
   });
 
+  it('retrieves an existing own key on demand and clears the secret when the dialog closes', async () => {
+    setRuntimeUser({ id: 'U-VIEW', roleId: 'marketing_manager', name: '本人', label: '市场经理', permissions: ['api.view'], source: 'real' });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const before = globalThis.fetch;
+    let reads = 0;
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      if (url.split('?')[0].endsWith('/integration/api-keys')) return jsonResponse([
+        { id: 'OWN', name: '自己的凭证', purpose: 'external_api', status: 'active', createdByUserId: 'U-VIEW', secretAvailable: true, scopes: ['products.read'], expiresAt: '2099-01-01', keyPrefix: 'own' },
+        { id: 'OTHER', name: '其他人的凭证', purpose: 'external_api', status: 'active', createdByUserId: 'U-OTHER', secretAvailable: true, scopes: ['products.read'], expiresAt: '2099-01-01', keyPrefix: 'other' }
+      ]);
+      if (url.endsWith('/OWN/secret')) { reads += 1; return jsonResponse({ secret: 'cog_sk_OWN_TEST_SECRET' }); }
+      return before(input, init);
+    }) as typeof fetch;
+    render(<ApiKeysPage route={routeDefinitions.find((item) => item.id === 'integration-external-api')!} />);
+    await screen.findByText('自己的凭证');
+    expect(reads).toBe(0);
+    expect(screen.getAllByRole('button', { name: '查看密钥' })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: '查看密钥' }));
+    await waitFor(() => expect(screen.getByLabelText('本人 API 密钥')).toHaveValue('cog_sk_OWN_TEST_SECRET'));
+    expect(screen.getByLabelText('本人 API 密钥')).toHaveAttribute('type', 'password');
+    fireEvent.click(screen.getByRole('button', { name: '复制完整配置（含密钥）' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalled());
+    expect(JSON.parse(writeText.mock.calls[0][0]).mcpServers.cogentia.headers['X-API-Key']).toBe('cog_sk_OWN_TEST_SECRET');
+    fireEvent.click(screen.getByRole('button', { name: '显示密钥' }));
+    expect(screen.getByLabelText('本人 API 密钥')).toHaveAttribute('type', 'text');
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+    expect(screen.queryByDisplayValue('cog_sk_OWN_TEST_SECRET')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '查看密钥' }));
+    await waitFor(() => expect(reads).toBe(2));
+    expect(screen.getByLabelText('本人 API 密钥')).toHaveAttribute('type', 'password');
+  });
+
+  it('lets the owner supplement a legacy secret and subsequently retrieve it', async () => {
+    setRuntimeUser({ id: 'U-VIEW', roleId: 'marketing_manager', name: '本人', label: '市场经理', permissions: ['api.view'], source: 'real' });
+    const before = globalThis.fetch;
+    let storeBody: unknown;
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      if (url.split('?')[0].endsWith('/integration/api-keys')) return jsonResponse([{ id: 'OLD', name: '旧凭证', purpose: 'external_api', status: 'active', createdByUserId: 'U-VIEW', secretAvailable: false, scopes: ['products.read'], expiresAt: '2099-01-01', keyPrefix: 'old' }]);
+      if (url.endsWith('/OLD/secret/store')) { storeBody = JSON.parse(String(init?.body)); return jsonResponse({ id: 'OLD', secretAvailable: true }); }
+      if (url.endsWith('/OLD/secret')) return jsonResponse({ secret: 'legacy-secret' });
+      return before(input, init);
+    }) as typeof fetch;
+    render(<ApiKeysPage route={routeDefinitions.find((item) => item.id === 'integration-external-api')!} />);
+    fireEvent.click(await screen.findByRole('button', { name: '查看密钥' }));
+    expect(screen.getByText(/无法恢复原文/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('本人 API 密钥'), { target: { value: 'legacy-secret' } });
+    fireEvent.click(screen.getByRole('button', { name: '验证并补存密钥' }));
+    await screen.findByRole('button', { name: '复制完整配置（含密钥）' });
+    expect(storeBody).toEqual({ secret: 'legacy-secret' });
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+    fireEvent.click(screen.getByRole('button', { name: '查看密钥' }));
+    await waitFor(() => expect(screen.getByLabelText('本人 API 密钥')).toHaveValue('legacy-secret'));
+    expect(screen.queryByRole('button', { name: '验证并补存密钥' })).not.toBeInTheDocument();
+  });
+
   it('copies the MCP template from the page without creating a key or marking a connection verified', async () => {
     setRuntimeUser({ id: 'U-VIEW', roleId: 'marketing_manager', name: '查看员', label: '市场经理', permissions: ['api.view'], source: 'real' });
     const writeText = vi.fn().mockResolvedValue(undefined);
@@ -255,7 +313,7 @@ describe('IntegrationCenterPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '创建并复制配置' }));
     expect(createdScopes).toEqual(['sales.metrics.read', 'inventory.read']);
 
-    const secret = await screen.findByLabelText('一次性 API 密钥');
+    const secret = await screen.findByLabelText('API 密钥');
     expect(secret).toHaveValue('cog_sk_prompt_EXAMPLE_SECRET');
     const prompt = await screen.findByLabelText('MCP JSON 配置');
     const promptValue = (prompt as HTMLTextAreaElement).value;
@@ -442,7 +500,7 @@ describe('IntegrationCenterPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
     fireEvent.click(screen.getByRole('button', { name: '创建并复制配置' }));
 
-    expect(await screen.findByLabelText('一次性 API 密钥')).toHaveValue('cog_sk_external_EXAMPLE_SECRET');
+    expect(await screen.findByLabelText('API 密钥')).toHaveValue('cog_sk_external_EXAMPLE_SECRET');
     const instructions = await screen.findByLabelText('MCP JSON 配置');
     expect((instructions as HTMLTextAreaElement).value).toContain('http://127.0.0.1:8787/api/external/v1/mcp');
     expect((instructions as HTMLTextAreaElement).value).not.toContain('curl --get');
@@ -475,7 +533,7 @@ describe('IntegrationCenterPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
     fireEvent.click(screen.getByRole('button', { name: '创建并复制配置' }));
-    expect(await screen.findByLabelText('一次性 API 密钥')).toHaveValue('cog_sk_MCP_TEST_ONLY');
+    expect(await screen.findByLabelText('API 密钥')).toHaveValue('cog_sk_MCP_TEST_ONLY');
     expect(postBodies).toEqual([expect.objectContaining({ purpose: routeId === 'integration-ai-analysis' ? 'internal_ai' : 'external_api', scopes: ['sales.metrics.read', 'inventory.read'] })]);
     const instructions = screen.getByLabelText('MCP JSON 配置') as HTMLTextAreaElement;
     expect(instructions.value).toContain('/api/external/v1/mcp');
@@ -563,7 +621,7 @@ describe('IntegrationCenterPage', () => {
     expect(screen.getByLabelText('已选数据范围')).toHaveTextContent('销售与库存');
     fireEvent.click(screen.getByRole('button', { name: '创建并复制配置' }));
     await expectFloatingNotification('凭证已创建；浏览器未允许自动复制');
-    expect(screen.getByLabelText('一次性 API 密钥')).toHaveValue('cog_sk_retry_LOCAL_ONLY');
+    expect(screen.getByLabelText('API 密钥')).toHaveValue('cog_sk_retry_LOCAL_ONLY');
     writeText.mockResolvedValue(undefined);
     fireEvent.click(screen.getByRole('button', { name: '复制完整配置（含密钥）' }));
     await expectFloatingNotification('完整 MCP 配置已复制，包含密钥。');

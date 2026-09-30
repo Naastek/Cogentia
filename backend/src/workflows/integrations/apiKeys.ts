@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { decryptCredentialPayload, encryptCredentialPayload } from './credentialVault.js';
 import type { StagingDatabase } from '../../db/connection.js';
 import { EXTERNAL_MCP_PATH, MCP_AUDIT_METHODS, MCP_DISCOVERY_TOOL, MCP_TOOL_NAMES } from './mcpContract.js';
 import {
@@ -255,6 +256,7 @@ type ApiKeyRow = {
   purpose: string;
   key_prefix: string;
   key_hash: string;
+  secret_available?: boolean;
   scopes_json: string;
   status: string;
   created_by_user_id: string;
@@ -547,6 +549,7 @@ function publicApiKey(row: ApiKeyRow) {
     name: row.name,
     purpose: allowedPurposes.has(row.purpose) ? row.purpose as IntegrationApiKeyPurpose : 'external_api',
     keyPrefix: row.key_prefix,
+    secretAvailable: row.secret_available === true,
     scopes: scopesFromJson(row.scopes_json),
     status: row.status,
     createdByUserId: row.created_by_user_id,
@@ -582,7 +585,7 @@ export async function listIntegrationApiKeys(db: StagingDatabase, purposes?: Int
   const where = purposes
     ? `WHERE removed_at IS NULL AND purpose IN (${purposes.map(() => '?').join(', ')})`
     : 'WHERE removed_at IS NULL';
-  const rows = await db.database.prepare(`SELECT integration_api_keys.id, name, purpose, key_prefix, key_hash, scopes_json, status,
+  const rows = await db.database.prepare(`SELECT integration_api_keys.id, name, purpose, key_prefix, key_hash, scopes_json, status, encrypted_secret IS NOT NULL AS secret_available,
       created_by_user_id, created_by_name, created_at, expires_at, last_used_at, revoked_at, revoked_by_name,
       capability_summary.at AS last_capabilities_at,
       capability_summary.client_contract_version AS latest_capabilities_contract_version,
@@ -624,7 +627,7 @@ export async function deleteIntegrationApiKey(
   actor: IntegrationApiKeyActor
 ) {
   return db.transaction(async () => {
-    const row = await db.database.prepare(`SELECT id, name, purpose, key_prefix, key_hash, scopes_json, status,
+    const row = await db.database.prepare(`SELECT id, name, purpose, key_prefix, key_hash, scopes_json, status, encrypted_secret IS NOT NULL AS secret_available,
         created_by_user_id, created_by_name, created_at, expires_at, last_used_at, revoked_at, revoked_by_name
       FROM integration_api_keys WHERE id = ? AND removed_at IS NULL FOR UPDATE`).get(apiKeyId) as ApiKeyRow | undefined;
     if (!row) {
@@ -655,6 +658,7 @@ export async function createIntegrationApiKey(
   db: StagingDatabase,
   input: Record<string, unknown>,
   actor: IntegrationApiKeyActor,
+  encryptionKey: Uint8Array,
   grantableScopes: readonly string[] = defaultScopes
 ) {
   const name = text(input.name);
@@ -694,14 +698,44 @@ export async function createIntegrationApiKey(
     }
 
     await transaction.query(`INSERT INTO integration_api_keys
-      (id, name, purpose, key_prefix, key_hash, scopes_json, status, created_by_user_id, created_by_name, expires_at)
-      VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, $8, $9)`,
-    [id, name, purpose, keyPrefix, keyHash(secret).toString('hex'), JSON.stringify(scopes), actor.id, actor.name, expiresAt]);
+      (id, name, purpose, key_prefix, key_hash, scopes_json, status, created_by_user_id, created_by_name, expires_at, encrypted_secret)
+      VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, $8, $9, $10)`,
+    [id, name, purpose, keyPrefix, keyHash(secret).toString('hex'), JSON.stringify(scopes), actor.id, actor.name, expiresAt, encryptCredentialPayload({ secret }, encryptionKey, `api-key:${id}`).encryptedPayload]);
 
-    const result = await transaction.query<ApiKeyRow>(`SELECT id, name, purpose, key_prefix, key_hash, scopes_json, status,
+    const result = await transaction.query<ApiKeyRow>(`SELECT id, name, purpose, key_prefix, key_hash, scopes_json, status, encrypted_secret IS NOT NULL AS secret_available,
         created_by_user_id, created_by_name, created_at, expires_at, last_used_at, revoked_at, revoked_by_name
       FROM integration_api_keys WHERE id = $1`, [id]);
-    return { ...publicApiKey(result.rows[0]), secret };
+    return { ...publicApiKey({ ...result.rows[0], secret_available: true }), secret };
+  });
+}
+
+/** Ownership and page scope apply even to administrators. */
+export async function accessOwnIntegrationApiKeySecret(
+  db: StagingDatabase, apiKeyId: string, actorId: string, allowedPurposes: readonly string[],
+  encryptionKey: Uint8Array, originalSecret?: unknown
+) {
+  return db.transaction(async (transaction) => {
+    const result = await transaction.query<ApiKeyRow & { encrypted_secret: string | null }>(
+      'SELECT * FROM integration_api_keys WHERE id = $1 AND created_by_user_id = $2 AND removed_at IS NULL FOR UPDATE', [apiKeyId, actorId]);
+    const row = result.rows[0];
+    if (!row || !allowedPurposes.includes(row.purpose)) throw new IntegrationApiKeyError(404, 'API_KEY_NOT_FOUND', '找不到你自己的这条 API 密钥。');
+    if (row.status !== 'active' || new Date(row.expires_at).getTime() <= Date.now()) throw new IntegrationApiKeyError(409, 'API_KEY_INACTIVE', '该密钥已失效，请创建新的接入凭证。');
+    if (originalSecret !== undefined) {
+      if (typeof originalSecret !== 'string' || originalSecret.length > 200 || !secretMatches(originalSecret, row.key_hash)) {
+        throw new IntegrationApiKeyError(422, 'API_KEY_SECRET_MISMATCH', '填写的密钥与这条凭证不一致，请检查完整原文。');
+      }
+      const encrypted = encryptCredentialPayload({ secret: originalSecret }, encryptionKey, `api-key:${row.id}`);
+      await transaction.query('UPDATE integration_api_keys SET encrypted_secret = $1 WHERE id = $2', [encrypted.encryptedPayload, row.id]);
+      return { id: row.id, name: row.name, secret: originalSecret };
+    }
+    if (!row.encrypted_secret) throw new IntegrationApiKeyError(409, 'API_KEY_SECRET_UNAVAILABLE', '旧凭证未保存密钥原文；如仍保留原文，可补存，否则请新建凭证。');
+    try {
+      const { secret } = decryptCredentialPayload(row.encrypted_secret, encryptionKey, `api-key:${row.id}`);
+      if (typeof secret !== 'string' || !secretMatches(secret, row.key_hash)) throw new Error('API_KEY_SECRET_INVALID');
+      return { id: row.id, name: row.name, secret };
+    } catch {
+      throw new IntegrationApiKeyError(503, 'API_KEY_SECRET_DECRYPT_FAILED', '密钥暂时无法读取，请联系管理员检查密钥存储配置。');
+    }
   });
 }
 
@@ -712,7 +746,7 @@ export async function updateIntegrationApiKeyScopes(
   grantableScopes: readonly string[]
 ) {
   return db.transaction(async () => {
-    const row = await db.database.prepare(`SELECT id, name, purpose, key_prefix, key_hash, scopes_json, status,
+    const row = await db.database.prepare(`SELECT id, name, purpose, key_prefix, key_hash, scopes_json, status, encrypted_secret IS NOT NULL AS secret_available,
         created_by_user_id, created_by_name, created_at, expires_at, last_used_at, revoked_at, revoked_by_name
       FROM integration_api_keys WHERE id = ? AND removed_at IS NULL FOR UPDATE`).get(apiKeyId) as ApiKeyRow | undefined;
     if (!row) throw new IntegrationApiKeyError(404, 'API_KEY_NOT_FOUND', '找不到这条 API 密钥。');
@@ -735,7 +769,7 @@ export async function revokeIntegrationApiKey(
   actor: IntegrationApiKeyActor
 ) {
   return db.transaction(async () => {
-    const row = await db.database.prepare(`SELECT id, name, purpose, key_prefix, key_hash, scopes_json, status,
+    const row = await db.database.prepare(`SELECT id, name, purpose, key_prefix, key_hash, scopes_json, status, encrypted_secret IS NOT NULL AS secret_available,
         created_by_user_id, created_by_name, created_at, expires_at, last_used_at, revoked_at, revoked_by_name
       FROM integration_api_keys WHERE id = ? AND removed_at IS NULL FOR UPDATE`).get(apiKeyId) as ApiKeyRow | undefined;
     if (!row) {
@@ -746,7 +780,7 @@ export async function revokeIntegrationApiKey(
         SET status = 'revoked', revoked_at = CURRENT_TIMESTAMP, revoked_by_user_id = ?, revoked_by_name = ?
         WHERE id = ?`).run(actor.id, actor.name, apiKeyId);
     }
-    const updated = await db.database.prepare(`SELECT id, name, purpose, key_prefix, key_hash, scopes_json, status,
+    const updated = await db.database.prepare(`SELECT id, name, purpose, key_prefix, key_hash, scopes_json, status, encrypted_secret IS NOT NULL AS secret_available,
         created_by_user_id, created_by_name, created_at, expires_at, last_used_at, revoked_at, revoked_by_name
       FROM integration_api_keys WHERE id = ? AND removed_at IS NULL`).get(apiKeyId) as ApiKeyRow;
     return publicApiKey(updated);
@@ -756,7 +790,7 @@ export async function revokeIntegrationApiKey(
 export async function authenticateIntegrationApiKey(db: StagingDatabase, secret: string) {
   const keyPrefix = keyPrefixFromSecret(secret);
   if (!keyPrefix) return undefined;
-  const row = await db.database.prepare(`SELECT id, name, purpose, key_prefix, key_hash, scopes_json, status,
+  const row = await db.database.prepare(`SELECT id, name, purpose, key_prefix, key_hash, scopes_json, status, encrypted_secret IS NOT NULL AS secret_available,
       created_by_user_id, created_by_name, created_at, expires_at, last_used_at, revoked_at, revoked_by_name
     FROM integration_api_keys WHERE key_prefix = ? AND removed_at IS NULL`).get(keyPrefix) as ApiKeyRow | undefined;
   if (!row || row.status !== 'active' || new Date(row.expires_at).getTime() <= Date.now() || !secretMatches(secret, row.key_hash)) {

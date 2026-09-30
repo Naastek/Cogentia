@@ -76,6 +76,7 @@ import {
 } from './workflows/integrations/platformConnectors.js';
 import {
     createIntegrationApiKey,
+    accessOwnIntegrationApiKeySecret,
     deleteIntegrationApiKey,
     COSTS_READ_SCOPE,
     CONTENT_METRICS_READ_SCOPE,
@@ -1260,6 +1261,8 @@ export async function createApp(options: CreateAppOptions = {}) {
     const futureWriteApisEnabled = options.futureWriteApisEnabled ?? futureWriteApisEnabledAtStartup();
     const integrationWritesEnabled = options.integrationWritesEnabled ?? config.integrationWritesEnabled;
     const integrationCredentialsKey = options.integrationCredentialsKey ?? config.integrationCredentialsKey;
+    const recoverableApiKeyStorageReady = config.environment !== 'production'
+        || Boolean(options.integrationCredentialsKey || process.env.INTEGRATION_CREDENTIALS_KEY?.trim());
     const commissionPreviewTtlMs = typeof options.commissionPreviewTtlMs === 'number' && Number.isFinite(options.commissionPreviewTtlMs) && options.commissionPreviewTtlMs > 0
         ? Math.floor(options.commissionPreviewTtlMs)
         : defaultCommissionPreviewTtlMs;
@@ -1695,10 +1698,15 @@ export async function createApp(options: CreateAppOptions = {}) {
                 sendError(response, 403, 'INTEGRATION_PURPOSE_FORBIDDEN', '当前角色没有该集成模块的管理权限。');
                 return;
             }
+            if (!recoverableApiKeyStorageReady) {
+                sendError(response, 503, 'API_KEY_SECRET_STORAGE_NOT_CONFIGURED', '密钥存储尚未配置，请联系管理员配置后再创建凭证。');
+                return;
+            }
             const apiKey = await createIntegrationApiKey(
                 database,
                 request.body as Record<string, unknown>,
                 { id: user.id, name: user.name },
+                integrationCredentialsKey,
                 grantableIntegrationApiKeyScopes(user)
             );
             await repositories.audit.record(user.name, '创建 API 密钥', apiKey.name, requestAuditPayload(request, {
@@ -1718,6 +1726,36 @@ export async function createApp(options: CreateAppOptions = {}) {
             throw error;
         }
     });
+    for (const operation of ['secret', 'secret/store'] as const) {
+        app.post(`/api/integration/api-keys/:apiKeyId/${operation}`, requirePermissionOrRoleIds('api.view', ['system_admin']), async (request, response) => {
+            response.set('Cache-Control', 'no-store');
+            const database = requireDatabase(initialized.database, response);
+            if (!database) return;
+            const user = response.locals.user as AuthenticatedUser;
+            if (isImpersonatedUser(response, user) || response.locals.authClaims?.impersonation === true) {
+                sendError(response, 403, 'API_KEY_SECRET_IMPERSONATION_FORBIDDEN', '切换账号期间无法查看或补存密钥，请使用本人账号登录。');
+                return;
+            }
+            try {
+                const stored = operation === 'secret/store';
+                if (stored && !recoverableApiKeyStorageReady) {
+                    sendError(response, 503, 'API_KEY_SECRET_STORAGE_NOT_CONFIGURED', '密钥存储尚未配置，请联系管理员配置后再补存。');
+                    return;
+                }
+                const credential = await accessOwnIntegrationApiKeySecret(database, request.params.apiKeyId, user.id,
+                    integrationPurposesForUser(user), integrationCredentialsKey, stored ? request.body.secret ?? null : undefined);
+                await repositories.audit.record(user.name, stored ? '补存本人 API 密钥' : '查看本人 API 密钥', credential.name,
+                    requestAuditPayload(request, { apiKeyId: credential.id }));
+                sendData(response, stored ? { id: credential.id, secretAvailable: true } : { secret: credential.secret });
+            } catch (error) {
+                if (error instanceof IntegrationApiKeyError) {
+                    sendError(response, error.statusCode, error.code, error.publicMessage);
+                    return;
+                }
+                throw error;
+            }
+        });
+    }
     app.patch('/api/integration/api-keys/:apiKeyId/scopes', requirePermissionOrRoleIds('api.manage', ['system_admin']), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) return;

@@ -1658,6 +1658,7 @@ async function ensureAdditiveSchema(db: PostgresExecutor) {
     CONSTRAINT integration_api_keys_status_check CHECK (status IN ('active', 'revoked'))
   )`);
   await db.query("ALTER TABLE integration_api_keys ADD COLUMN IF NOT EXISTS purpose TEXT NOT NULL DEFAULT 'external_api'");
+  await db.query('ALTER TABLE integration_api_keys ADD COLUMN IF NOT EXISTS encrypted_secret TEXT');
   await db.query('ALTER TABLE integration_api_keys ADD COLUMN IF NOT EXISTS removed_at TIMESTAMPTZ');
   await db.query('ALTER TABLE integration_api_keys ADD COLUMN IF NOT EXISTS removed_by_user_id TEXT');
   await db.query('ALTER TABLE integration_api_keys ADD COLUMN IF NOT EXISTS removed_by_name TEXT');

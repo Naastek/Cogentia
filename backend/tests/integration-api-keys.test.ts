@@ -88,6 +88,98 @@ describe('integration API keys and external sales metrics', () => {
     return app;
   }
 
+  it('requires a stable encryption key in production before creating or supplementing recoverable credentials', async () => {
+    const prior = { NODE_ENV: process.env.NODE_ENV, AUTH_SECRET: process.env.AUTH_SECRET, INTEGRATION_CREDENTIALS_KEY: process.env.INTEGRATION_CREDENTIALS_KEY, ENABLE_INTEGRATION_WRITES: process.env.ENABLE_INTEGRATION_WRITES };
+    try {
+      process.env.NODE_ENV = 'production';
+      process.env.AUTH_SECRET = 'mcp-key-regression-production-secret-32-characters';
+      process.env.ENABLE_INTEGRATION_WRITES = 'false';
+      delete process.env.INTEGRATION_CREDENTIALS_KEY;
+      const app = await setup();
+      const token = await login(app, 'junyu', 'Admin123321');
+      const result = await request(app).post('/api/integration/api-keys').set('Authorization', `Bearer ${token}`)
+        .send({ name: '应被阻止的生产凭证', scopes: ['products.read'] }).expect(503);
+      expect(result.body.error.code).toBe('API_KEY_SECRET_STORAGE_NOT_CONFIGURED');
+      const db = app.locals.stagingDatabase as StagingDatabase;
+      expect(await db.database.prepare('SELECT id FROM integration_api_keys').all()).toEqual([]);
+      await request(app).post('/api/integration/api-keys/legacy/secret/store').set('Authorization', `Bearer ${token}`).send({ secret: 'legacy' }).expect(503);
+      process.env.INTEGRATION_CREDENTIALS_KEY = Buffer.from(Array.from({ length: 32 }, (_, index) => index)).toString('hex');
+      const configuredApp = await createApp({ databaseUrl: db.databaseUrl });
+      apps.push(configuredApp);
+      const configuredToken = await login(configuredApp, 'junyu', 'Admin123321');
+      const created = await request(configuredApp).post('/api/integration/api-keys').set('Authorization', `Bearer ${configuredToken}`)
+        .send({ name: '独立加密密钥轮换回归', scopes: ['products.read'] }).expect(201);
+      process.env.AUTH_SECRET = 'rotated-mcp-key-regression-auth-secret-32-characters';
+      const restarted = await createApp({ databaseUrl: db.databaseUrl });
+      apps.push(restarted);
+      const nextToken = await login(restarted, 'junyu', 'Admin123321');
+      const recovered = await request(restarted).post(`/api/integration/api-keys/${created.body.data.id}/secret`).set('Authorization', `Bearer ${nextToken}`).send({}).expect(200);
+      expect(recovered.body.data.secret).toBe(created.body.data.secret);
+
+    } finally {
+      for (const [key, value] of Object.entries(prior)) {
+        if (value === undefined) delete process.env[key]; else process.env[key] = value;
+      }
+    }
+  });
+
+  it('lets the owner reveal an encrypted secret without exposing it in lists or audits, and denies other users and switched sessions', async () => {
+    const app = await setup();
+    const db = app.locals.stagingDatabase as StagingDatabase;
+    const admin = await login(app, 'junyu', 'Admin123321');
+    const created = await request(app).post('/api/integration/api-keys').set('Authorization', `Bearer ${admin}`)
+      .send({ name: '本人密钥查看回归', scopes: ['products.read'] }).expect(201);
+    const { id, secret } = created.body.data;
+    const stored = await db.database.prepare('SELECT encrypted_secret FROM integration_api_keys WHERE id = ?').get(id) as { encrypted_secret: string };
+    expect(stored.encrypted_secret).toContain('aes-256-gcm');
+    expect(stored.encrypted_secret).not.toContain(secret);
+    const read = await request(app).post(`/api/integration/api-keys/${id}/secret`).set('Authorization', `Bearer ${admin}`).send({}).expect(200);
+    expect(read.body.data).toEqual({ secret });
+    expect(read.headers['cache-control']).toBe('no-store');
+    await request(app).post(`/api/integration/api-keys/${id}/secret`).send({}).expect(401);
+    const updated = await request(app).patch(`/api/integration/api-keys/${id}/scopes`).set('Authorization', `Bearer ${admin}`).send({ scopes: ['products.read', 'goods.read'] }).expect(200);
+    expect(updated.body.data.secretAvailable).toBe(true);
+    const list = await request(app).get('/api/integration/api-keys').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(list.body.data[0].secretAvailable).toBe(true);
+    expect(JSON.stringify(list.body)).not.toContain(secret);
+    expect(JSON.stringify(list.body)).not.toContain('encrypted_secret');
+    await db.database.prepare("UPDATE users SET role_id = 'system_admin', data_json = data_json || '{\"roleId\":\"system_admin\",\"passwordResetRequired\":false}'::jsonb WHERE id = 'U-PM-01'").run();
+    const other = await login(app, 'caiyan', 'Demo123!');
+    await request(app).post(`/api/integration/api-keys/${id}/secret`).set('Authorization', `Bearer ${other}`).send({}).expect(404);
+    await request(app).post(`/api/integration/api-keys/${id}/secret/store`).set('Authorization', `Bearer ${other}`).send({ secret }).expect(404);
+    const switched = await request(app).post('/api/auth/switch-user').set('Authorization', `Bearer ${other}`).send({ userId: 'U-ADMIN-01' }).expect(200);
+    await request(app).post(`/api/integration/api-keys/${id}/secret`).set('Authorization', `Bearer ${switched.body.data.token}`).send({}).expect(403);
+    const audit = await db.database.prepare('SELECT * FROM audit_logs').all();
+    expect(JSON.stringify(audit)).not.toContain(secret);
+    await request(app).post(`/api/integration/api-keys/${id}/revoke`).set('Authorization', `Bearer ${admin}`).send({}).expect(200);
+    await request(app).post(`/api/integration/api-keys/${id}/secret`).set('Authorization', `Bearer ${admin}`).send({}).expect(409);
+  });
+
+  it('preserves legacy keys and only stores an original matching the existing hash', async () => {
+    const app = await setup();
+    const db = app.locals.stagingDatabase as StagingDatabase;
+    const admin = await login(app, 'junyu', 'Admin123321');
+    const created = await request(app).post('/api/integration/api-keys').set('Authorization', `Bearer ${admin}`)
+      .send({ name: '旧密钥补存回归', scopes: ['products.read'] }).expect(201);
+    const { id, secret } = created.body.data;
+    await db.database.prepare('UPDATE integration_api_keys SET encrypted_secret = NULL WHERE id = ?').run(id);
+    const before = await db.database.prepare('SELECT key_hash, scopes_json, key_prefix FROM integration_api_keys WHERE id = ?').get(id);
+    const unavailable = await request(app).post(`/api/integration/api-keys/${id}/secret`).set('Authorization', `Bearer ${admin}`).send({}).expect(409);
+    expect(unavailable.body.error.code).toBe('API_KEY_SECRET_UNAVAILABLE');
+    for (const body of [{ secret: 'wrong' }, {}, { secret: {} }]) {
+      await request(app).post(`/api/integration/api-keys/${id}/secret/store`).set('Authorization', `Bearer ${admin}`).send(body).expect(422);
+    }
+    const saved = await request(app).post(`/api/integration/api-keys/${id}/secret/store`).set('Authorization', `Bearer ${admin}`).send({ secret }).expect(200);
+    expect(saved.body.data).toEqual({ id, secretAvailable: true });
+    expect(await db.database.prepare('SELECT key_hash, scopes_json, key_prefix FROM integration_api_keys WHERE id = ?').get(id)).toEqual(before);
+    const read = await request(app).post(`/api/integration/api-keys/${id}/secret`).set('Authorization', `Bearer ${admin}`).send({}).expect(200);
+    expect(read.body.data.secret).toBe(secret);
+    await db.database.prepare("UPDATE integration_api_keys SET encrypted_secret = '{}' WHERE id = ?").run(id);
+    const failed = await request(app).post(`/api/integration/api-keys/${id}/secret`).set('Authorization', `Bearer ${admin}`).send({}).expect(503);
+    expect(failed.body.error.code).toBe('API_KEY_SECRET_DECRYPT_FAILED');
+    expect(JSON.stringify(failed.body)).not.toContain(secret);
+  });
+
   it('creates a one-time secret and exposes only aggregated read-only metrics', async () => {
     const app = await setup();
     const admin = await login(app, 'junyu', 'Admin123321');

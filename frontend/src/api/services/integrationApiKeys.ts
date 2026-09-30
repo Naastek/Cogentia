@@ -5,6 +5,7 @@ export type IntegrationApiKeyRecord = {
   name: string;
   purpose: 'internal_ai' | 'external_api';
   keyPrefix: string;
+  secretAvailable?: boolean;
   scopes: string[];
   status: 'active' | 'revoked';
   createdByUserId: string;
@@ -21,7 +22,7 @@ export type IntegrationApiKeyRecord = {
 
 export type IntegrationApiKeyPurpose = IntegrationApiKeyRecord['purpose'];
 
-/** Returned once at creation time; retained only in volatile page state. */
+/** Returned only on creation or an explicit owner request; kept in volatile page state. */
 export type IntegrationApiKeyCredential = {
   secret: string;
 };
@@ -140,4 +141,12 @@ export async function listIntegrationApiAccessLogs(
       snapshot: response.meta?.snapshot ?? snapshot ?? null
     }
   };
+}
+
+export async function revealIntegrationApiKeySecret(apiKeyId: string) {
+  return (await apiPost<IntegrationApiKeyCredential>(`/integration/api-keys/${encodeURIComponent(apiKeyId)}/secret`, {})).data;
+}
+
+export async function storeIntegrationApiKeySecret(apiKeyId: string, secret: string) {
+  return (await apiPost<{ id: string; secretAvailable: boolean }>(`/integration/api-keys/${encodeURIComponent(apiKeyId)}/secret/store`, { secret })).data;
 }
