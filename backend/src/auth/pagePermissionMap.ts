@@ -1,4 +1,8 @@
 export const pagePermissionMap = {
+  'salesApproval.view': ['assessment.documents'],
+  'salesApproval.submit': ['assessment.documents'],
+  'salesApproval.submitForOthers': ['assessment.documents'],
+  'salesApproval.amount.field.view': ['assessment.documents'],
   'assessment.view': ['assessment.documents'],
   'assessment.viewAll': ['assessment.documents'],
   'assessment.viewDirectReports': ['assessment.documents'],
@@ -111,6 +115,10 @@ export type PermissionMetadata = {
 };
 
 export const permissionMetadata = {
+  'salesApproval.view': { label: '商务销售审批 · 查看本人', description: '查看本人创建的商务销售审批状态。' },
+  'salesApproval.submitForOthers': { label: '商务销售审批 · 为销售人员提交', description: '选择已绑定的销售人员，以其飞书身份发起商务销售审批。' },
+  'salesApproval.submit': { label: '商务销售审批 · 提交', description: '填写、上传资料并以本人绑定的飞书身份提交现有流程。' },
+  'salesApproval.amount.field.view': { label: '商务销售审批 · 查看金额', description: '查看本人审批的销售、提成金额及附件信息。' },
   'assessment.view': { label: '考核文档 · 查看本人', description: '查看已绑定账号的月度目标与考核文档。' },
   'assessment.viewDirectReports': { label: '考核文档 · 查看直属下属', description: '查看当前直属下属绑定的全部月份考核文档，包含历史月份。' },
   'assessment.viewAllReports': { label: '考核文档 · 查看全部下属', description: '查看当前直属及各级间接下属绑定的全部月份考核文档。' },

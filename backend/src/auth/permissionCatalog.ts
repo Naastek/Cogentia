@@ -4,6 +4,10 @@
  * one catalog without importing each other.
  */
 export const canonicalPermissions: string[] = [
+  'salesApproval.view',
+  'salesApproval.submit',
+  'salesApproval.submitForOthers',
+  'salesApproval.amount.field.view',
   'assessment.view',
   'assessment.viewAll',
   'assessment.viewDirectReports',

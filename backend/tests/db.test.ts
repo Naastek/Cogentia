@@ -203,6 +203,7 @@ describe('SQLite staging persistence', () => {
             expect(columns.length).toBeGreaterThan(0);
             const nativeJsonbColumns = new Set([
                 'assessment_integrations.config_json',
+                'sales_approval_drafts.preview_json',
                 'supply_chain_integrations.config_json',
                 'supply_chain_integrations.last_issues_json',
                 'supply_chain_versions.source_json',
@@ -220,6 +221,7 @@ describe('SQLite staging persistence', () => {
                 expect(column.data_type, qualifiedName).toBe(nativeJsonbColumns.has(column.column_name) || nativeJsonbColumns.has(qualifiedName) ? 'jsonb' : 'text');
             }
             expect(columns).toEqual(expect.arrayContaining([
+                expect.objectContaining({ table_name: 'sales_approval_drafts', column_name: 'preview_json', data_type: 'jsonb' }),
                 expect.objectContaining({ table_name: 'roles', column_name: 'permissions_json', data_type: 'text' }),
                 expect.objectContaining({ table_name: 'sales_import_batches', column_name: 'validation_json', data_type: 'text' }),
                 expect.objectContaining({ table_name: 'table_preferences', column_name: 'value_json', data_type: 'text' }),

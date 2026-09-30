@@ -1,3 +1,4 @@
+import { salesApprovalSchemaSql } from '../workflows/salesApproval/schema.js';
 import { measureTestPhase } from '../observability/testTiming.js';
 import { supplyChainSchemaSql } from '../workflows/supplyChain/schema.js';
 import { pathToFileURL } from 'node:url';
@@ -86,6 +87,7 @@ const migrations = [
   )`,
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS manager_user_id TEXT REFERENCES users(id)`,
   `CREATE INDEX IF NOT EXISTS idx_users_manager_user_id ON users(manager_user_id)`,
+  ...salesApprovalSchemaSql,
   `CREATE TABLE IF NOT EXISTS products (
     product_id TEXT PRIMARY KEY,
     product_code TEXT NOT NULL,

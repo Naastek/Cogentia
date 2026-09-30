@@ -1,3 +1,5 @@
+import { registerSalesApprovalRoutes } from './http/salesApprovalRoutes.js';
+import type { SalesApprovalApiFactory } from './workflows/salesApproval/service.js';
 import { registerAssessmentRoutes } from './http/assessmentRoutes.js';
 import { registerSupplyChainRoutes } from './http/supplyChainRoutes.js';
 import cors, { type CorsOptions } from 'cors';
@@ -107,6 +109,7 @@ import { ContentObjectClassificationError, updateContentObjectClassification } f
 import { ContentProductWorkbenchError, getContentProductWorkbench, updateContentShopProductMap } from './workflows/contentProductWorkbench.js';
 import { getWarehouseShopMappingJob, queueWarehouseShopMappingJob, resumeWarehouseShopMappingJobs, scheduleWarehouseShopMappingJob } from './workflows/warehouseShopMappingJobs.js';
 interface CreateAppOptions {
+    salesApprovalApiFactory?: SalesApprovalApiFactory;
     repositories?: RepositoryBundle;
     database?: StagingDatabase;
     databaseUrl?: string;
@@ -1328,6 +1331,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         next();
     });
     registerAssessmentRoutes(app, initialized.database, integrationCredentialsKey, integrationWritesEnabled);
+    registerSalesApprovalRoutes(app, initialized.database, integrationCredentialsKey, integrationWritesEnabled, options.salesApprovalApiFactory);
     registerSupplyChainRoutes(app, initialized.database, integrationCredentialsKey, integrationWritesEnabled);
     app.get('/live', (_request, response) => {
         sendData(response, { status: 'ok', environment: config.environment });

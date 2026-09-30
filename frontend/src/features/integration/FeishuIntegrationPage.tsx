@@ -1,3 +1,4 @@
+import { SalesApprovalIntegrationSection } from './SalesApprovalIntegrationSection';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ActionGroup,
@@ -152,7 +153,7 @@ export function FeishuIntegrationPage({ route }: { route: RouteDefinition }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
-  const [section, setSection] = useState<'people' | 'sync' | 'supply-chain'>('people');
+  const [section, setSection] = useState<'people' | 'sync' | 'supply-chain' | 'sales-approval'>('people');
 
   const dirty = useMemo(
     () => !!config && !!draft && (
@@ -290,6 +291,7 @@ export function FeishuIntegrationPage({ route }: { route: RouteDefinition }) {
         navigation={[
           { key: 'people', label: '来源人员', current: section === 'people', onSelect: () => setSection('people') },
           { key: 'sync', label: '同步状态', current: section === 'sync', onSelect: () => setSection('sync') },
+          { key: 'sales-approval', label: '销售审批', current: section === 'sales-approval', onSelect: () => setSection('sales-approval') },
           { key: 'supply-chain', label: '供应链', current: section === 'supply-chain', onSelect: () => setSection('supply-chain') }
         ]}
         sections={section === 'people' ? [{
@@ -308,7 +310,7 @@ export function FeishuIntegrationPage({ route }: { route: RouteDefinition }) {
             </dl>
             {!canManageIntegration ? <ContextNote title="只读访问">当前账号可查看来源状态；同步需要考核或集成管理权限。</ContextNote> : null}
           </>
-        }] : [{ key: 'supply-chain', title: '供应链填报', content: <SupplyChainIntegrationSection /> }]}
+        }] : section === 'sales-approval' ? [{ key: 'sales-approval',title:'商务销售审批',content:<SalesApprovalIntegrationSection/> }] : [{ key: 'supply-chain', title: '供应链填报', content: <SupplyChainIntegrationSection /> }]}
       />}
     </div>
 

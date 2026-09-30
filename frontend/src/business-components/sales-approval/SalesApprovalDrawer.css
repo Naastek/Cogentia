@@ -1,0 +1,7 @@
+.sales-approval-form { display: grid; gap: var(--space-4); align-content: start; }
+.sales-approval-form__grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--space-3); align-content: start; }
+.sales-approval-form__row { display: grid; gap: var(--space-3); padding-block: var(--space-3); border-block: 1px solid var(--color-border-subtle); align-content: start; }
+.sales-approval-form__row-heading, .sales-approval-form__summary, .sales-approval-form__files li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.sales-approval-form__files { display: grid; gap: var(--space-2); padding: 0; margin: 0; list-style: none; }
+.sales-approval-form__files span { overflow-wrap: anywhere; min-width: 0; }
+@media(max-width: 640px) { .sales-approval-form__grid { grid-template-columns: minmax(0,1fr); } }
