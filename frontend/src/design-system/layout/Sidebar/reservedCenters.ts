@@ -49,7 +49,7 @@ export const reservedCenters: NavCenter[] = [
   {
     id: 'sales',
     label: zhCN.nav.sales,
-    description: '查看销售额与销量，管理销售数据、销售月度统计、销售归属、店铺和店铺报价',
+    description: '查看销售额与销量，管理销售数据、销售业绩统计与流程、销售归属、店铺和店铺报价',
     developmentStage: '1.0',
     developmentOrder: 4,
     pages: [

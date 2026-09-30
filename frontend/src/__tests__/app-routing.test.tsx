@@ -332,7 +332,7 @@ describe('app routing', () => {
         centerId: 'sales',
         pageId: 'sales-monthly-stats',
         permission: 'salesMonthlyStats.view',
-        title: '销售月度统计中心'
+        title: '销售业绩统计与流程'
       })
     );
     expect(routeDefinitions.find((route) => route.id === 'sales-monthly-stats-import')).toEqual(

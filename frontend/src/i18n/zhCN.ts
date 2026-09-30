@@ -21,7 +21,7 @@ export const zhCN = {
     storeManagement: '店铺管理',
     salesOwnerRules: '负责人规则',
     salesAttribution: '销售归属',
-    salesMonthlyStats: '销售月度统计中心',
+    salesMonthlyStats: '销售业绩统计与流程',
     importBatches: '导入',
     salesOrders: '销售订单',
     salesOrderItems: '销售明细',

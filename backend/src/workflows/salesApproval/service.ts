@@ -54,9 +54,13 @@ export function createSalesApprovalService(db: StagingDatabase, key: Uint8Array,
     if (row.status !== 'DRAFT') fail(409, 'APPROVAL_ALREADY_SUBMITTED', '这条审批已进入提交流程，请查看当前状态。');
     if (row.revision !== revision) fail(409, 'APPROVAL_DRAFT_CHANGED', '草稿已变化，请重新打开后操作。');
   }
+  function assertSelfApplicant(row: Draft) {
+    if (row.salesperson_user_id !== row.owner_id) fail(409, 'SELF_APPLICANT_REQUIRED', '旧草稿的发起人不是当前账号，请新建本人发起的审批；历史记录保留。');
+  }
   async function guardMonths(input: SalesApprovalInput, sourceMonth: string) {
     const months = new Set<string>([sourceMonth]);
     for (const row of input.rows) {
+      if (row.settlement) months.add(row.settlement.month);
       let year = Number(row.startDate.slice(0, 4)), month = Number(row.startDate.slice(5, 7));
       while (`${year}-${String(month).padStart(2, '0')}` <= row.endDate.slice(0, 7)) {
         months.add(`${year}-${String(month).padStart(2, '0')}`);
@@ -70,6 +74,13 @@ export function createSalesApprovalService(db: StagingDatabase, key: Uint8Array,
     const files = await queryRows<FileRow>(db, 'SELECT * FROM sales_approval_files WHERE draft_id=$1 AND id=ANY($2::uuid[])', [id, input.fileIds]);
     if (files.length !== input.fileIds.length || !files.some(file => file.kind === 'attachment')) fail(400, 'ATTACHMENT_REQUIRED', '请添加本次审批的销售提成明细附件。');
     return input.fileIds.map(id => files.find(file => file.id === id)!);
+  }
+  async function downloadFile(id: string, userId: string, fileId: string) {
+    assertUuid(id); assertUuid(fileId);
+    await ownDraft(id, userId);
+    const file = await queryOne<FileRow>(db, 'SELECT * FROM sales_approval_files WHERE id=$1 AND draft_id=$2', [fileId, id]);
+    if (!file) return fail(404, 'APPROVAL_FILE_NOT_FOUND', '找不到该审批附件。');
+    return { filename: file.filename, mime: file.mime, content: file.content };
   }
   async function view(id: string, userId: string) {
     const row = await ownDraft(id, userId);
@@ -139,16 +150,16 @@ export function createSalesApprovalService(db: StagingDatabase, key: Uint8Array,
     async list(userId: string) {
       return queryRows(db, 'SELECT id,status,instance_code AS "instanceCode",last_message AS message,created_at AS "createdAt",updated_at AS "updatedAt" FROM sales_approval_drafts WHERE owner_id=$1 ORDER BY created_at DESC LIMIT 100', [userId]);
     },
-    async create(userId: string, body: unknown, canSubmitForOthers: boolean) {
+    async create(userId: string, body: unknown) {
       const parsed=z.object({salespersonUserId:z.string().min(1).max(120),month:z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/)}).strict().safeParse(body);
       if(!parsed.success) return fail(400,'INVALID_APPROVAL_PERSON','请选择销售人员和月份。');
-      if(parsed.data.salespersonUserId!==userId&&!canSubmitForOthers) return fail(403,'APPROVAL_APPLICANT_FORBIDDEN','只能为本人填写审批。');
+      if(parsed.data.salespersonUserId!==userId) return fail(403,'SELF_APPLICANT_REQUIRED','只能新建本人发起的审批。');
       const c = await connection(); await binding(parsed.data.salespersonUserId, c.appId);
       const id = randomUUID();
       await db.transaction(async tx=>{await assertSettlementMonthOpenForWrite(db,parsed.data.month);await tx.query('INSERT INTO sales_approval_drafts(id,owner_id,salesperson_user_id,source_month) VALUES($1,$2,$3,$4)', [id,userId,parsed.data.salespersonUserId,parsed.data.month]);});
       return view(id, userId);
     },
-    view, save,
+    view, save, downloadFile,
     async authorizeTarget(id: string, userId: string, canForOthers: boolean) {
       const row = await ownDraft(id, userId);
       if (row.salesperson_user_id !== userId && !canForOthers) fail(403,'APPROVAL_APPLICANT_FORBIDDEN','只能为本人填写审批。');
@@ -172,7 +183,7 @@ export function createSalesApprovalService(db: StagingDatabase, key: Uint8Array,
       return view(id, userId);
     },
     async preview(id: string, userId: string) {
-      const row = await ownDraft(id, userId); editable(row, row.revision);
+      const row = await ownDraft(id, userId); assertSelfApplicant(row); editable(row, row.revision);
       const input = parseSalesApprovalInput(decode(row.data_json)); const files = await filesFor(input, id);
       const c = await connection(); const b = await binding(row.salesperson_user_id, c.appId); const definition = parseSalesApprovalDefinition(await c.api.definition());
       buildSalesApprovalForm(definition, input, files.map(file => ({ kind: file.kind, code: file.id })));
@@ -188,6 +199,7 @@ export function createSalesApprovalService(db: StagingDatabase, key: Uint8Array,
       const parsed = z.object({ revision: z.number().int().positive(), token: z.string().uuid() }).strict().safeParse(body);
       if (!parsed.success) return fail(400, 'INVALID_APPROVAL_CONFIRMATION', '请重新预览并确认提交内容。');
       const row = await ownDraft(id,userId);
+      assertSelfApplicant(row);
       if (row.instance_code) return view(id,userId);
       editable(row, parsed.data.revision);
       const p = row.preview_json ? decode<Preview>(row.preview_json) : null;

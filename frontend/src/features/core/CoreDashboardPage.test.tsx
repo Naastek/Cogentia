@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { configureApiClient } from '../../api/client';
+import { vi } from 'vitest';
 import { routeDefinitions } from '../../app/routes';
 import { setRuntimeUser } from '../../lib/permission';
 import { DashboardPage } from './CorePages';
@@ -22,6 +23,8 @@ function getKpiCard(title: string) {
 
 describe('CoreDashboardPage', () => {
   beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-09-06T12:00:00+08:00'));
     configureApiClient({ baseUrl: 'http://127.0.0.1:8787/api' });
     setRuntimeUser({
       id: 'U-PM-01',
@@ -34,6 +37,7 @@ describe('CoreDashboardPage', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     globalThis.fetch = originalFetch;
     setRuntimeUser(undefined);
   });

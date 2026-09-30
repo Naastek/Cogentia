@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { auditActionDisplayLabel, effectivePermissionsForPages, missingPermissionDependencies, pagePermissionMap, permissionDependencies, permissionMetadata, resolveAuditActionPage } from '../src/auth/pagePermissionMap.js';
 import { listPermissions, roles } from '../src/data/seed.js';
 describe('page permission suppression map', () => {
+    it('binds sales approval permissions to the sales statistics page rather than assessments', () => {
+        const permissions = ['salesApproval.view', 'salesApproval.amount.field.view', 'salesApproval.submit', 'salesApproval.submitForOthers'];
+        expect(effectivePermissionsForPages(permissions, ['sales.sales-monthly-stats'])).toEqual(permissions);
+        expect(effectivePermissionsForPages(permissions, ['assessment.documents'])).toEqual([]);
+    });
     it('keeps mapped page keys well-formed and mapped permissions aligned with seeded permissions', () => {
         const seededPermissions = new Set(listPermissions());
         const allowedFrontendOnlyPermissions = new Set(['dashboard.view']);
@@ -107,7 +112,7 @@ describe('page permission suppression map', () => {
         ]));
         expect(pagePermissionMap['salesMonthlyStats.view']).toEqual(['sales.sales-monthly-stats']);
         expect(pagePermissionMap['salesMonthlyStats.manage']).toEqual(['sales.sales-monthly-stats']);
-        expect(resolveAuditActionPage('确认销售月度统计导入')).toEqual({ pageKey: 'sales.sales-monthly-stats', fallbackLabel: '销售月度统计中心' });
+        expect(resolveAuditActionPage('确认销售月度统计导入')).toEqual({ pageKey: 'sales.sales-monthly-stats', fallbackLabel: '销售业绩统计与流程' });
     });
     it('owns outbound import audit activity under sales volume while preserving task labels', () => {
         for (const action of ['预览仓库出库导入', '检查仓库出库文件', '重新检查仓库出库文件', '确认仓库出库导入']) {

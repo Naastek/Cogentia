@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApiClient } from '../../api/client';
 import { getNotifications, resetNotificationsForTests } from '../../design-system';
 import { setRuntimePermissions } from '../../lib/permission';
@@ -17,12 +17,15 @@ function response(payload: unknown, status = 200) {
 
 describe('FactoryInventoryPanel', () => {
   beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-09-06T12:00:00+08:00'));
     resetNotificationsForTests();
     configureApiClient({ baseUrl: 'http://127.0.0.1:8787/api' });
     setRuntimePermissions(['inventory.view', 'inventory.manage', 'cost.field.view', 'price.field.view']);
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     globalThis.fetch = originalFetch;
     setRuntimePermissions([]);
   });

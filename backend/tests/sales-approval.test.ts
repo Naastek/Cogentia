@@ -23,6 +23,18 @@ async function prepared() {
   const p=(await request(app).post(`${base}/${d.id}/preview`).set(auth()).expect(200)).body.data;
   return {d,p};
 }
+async function preparedBatch() {
+  let d=await draft();
+  d=(await request(app).post(`${base}/${d.id}/files?filename=details.xlsx&kind=attachment&revision=${d.revision}`).set(auth()).set('Content-Type','application/octet-stream').send(Buffer.from('PK\x03\x04fixture')).expect(200)).body.data;
+  d=(await request(app).post(`${base}/${d.id}/files?filename=ad.png&kind=image&revision=${d.revision}`).set(auth()).set('Content-Type','application/octet-stream').send(Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a])).expect(200)).body.data;
+  const batch={paymentMethod:'salary',remarks:'已核对',rows:[
+    {platform:'抖音',startDate:'2026-08-01',endDate:'2026-08-31',salesAmount:'1020.10',commissionAmount:'20.00',settlement:{personName:'张三',month:'2026-08',grossAmount:'1000.10',addAmount:'30.00',deductAmount:'10.00'}},
+    {platform:'小红书',startDate:'2026-09-01',endDate:'2026-09-30',salesAmount:'500.00',commissionAmount:'10.50',settlement:{personName:'李四',month:'2026-09',grossAmount:'500.00',addAmount:'0.00',deductAmount:'0.00'}}
+  ],fileIds:d.files.map((file:{id:string})=>file.id)};
+  d=(await request(app).put(`${base}/${d.id}`).set(auth()).send({revision:d.revision,input:batch}).expect(200)).body.data;
+  const p=(await request(app).post(`${base}/${d.id}/preview`).set(auth()).expect(200)).body.data;
+  return {d,p};
+}
 beforeAll(async()=>{
   const key=randomBytes(32);
   app=await createApp({databaseUrl:await testDatabaseUrl(),integrationCredentialsKey:key,integrationWritesEnabled:true,salesApprovalApiFactory:()=>api});
@@ -38,7 +50,8 @@ afterAll(async()=>{await app?.locals.stagingDatabase?.close();});
 describe('sales approval API',()=>{
   it('protects authentication, identities and draft ownership',async()=>{
     await request(app).get(base).expect(401);
-    await request(app).post(base).set(auth()).send({month:'2026-08',salespersonUserId:'nonexistent'}).expect(409);
+    const other=await request(app).post(base).set(auth()).send({month:'2026-08',salespersonUserId:'nonexistent'}).expect(403);
+    expect(other.body.error.code).toBe('SELF_APPLICANT_REQUIRED');
     await request(app).get(`${base}/not-a-uuid`).set(auth()).expect(404);
     const d=await draft();
     await request(app).put(`${base}/${d.id}`).set(auth()).send({revision:1,input:{...input,userId:'override'}}).expect(400);
@@ -54,6 +67,31 @@ describe('sales approval API',()=>{
     const again=await request(app).post(`${base}/${d.id}/submit`).set(auth()).send({revision:d.revision,token:p.token}).expect(200);
     expect(again.body.data.instanceCode).toBe('approval-instance');
     expect(api.create.mock.calls.length-before).toBe(1);
+  });
+  it('submits all people and uploaded files in one Feishu instance',async()=>{
+    const {d,p}=await preparedBatch();
+    expect(d.input.description).toContain('计提成销售额合计：1520.10');
+    const before=api.create.mock.calls.length;
+    await request(app).post(`${base}/${d.id}/submit`).set(auth()).send({revision:d.revision,token:p.token}).expect(200);
+    expect(api.create.mock.calls.length-before).toBe(1);
+    const calls=api.create.mock.calls as unknown as Array<[string,string,Array<{id:string;value:unknown}>]>;
+    const form=calls[calls.length-1]![2];
+    expect(form.find(field=>field.id==='description')?.value).toContain('姓名：张三');
+    expect(form.find(field=>field.id==='description')?.value).toContain('姓名：李四');
+    expect(form.find(field=>field.id==='details')?.value).toEqual(expect.arrayContaining([expect.arrayContaining([expect.objectContaining({id:'platform',value:'张三 · 抖音'})]),expect.arrayContaining([expect.objectContaining({id:'platform',value:'李四 · 小红书'})]) ]));
+    expect(form.find(field=>field.id==='image')?.value).toEqual(['uploaded-file']);
+  });
+  it('downloads only files belonging to the current draft as attachments',async()=>{
+    const {d}=await prepared();
+    const fileId=d.files[0].id;
+    const reply=await request(app).get(`${base}/${d.id}/files/${fileId}`).set(auth()).expect(200);
+    expect(reply.headers['content-disposition']).toContain('attachment;');
+    expect(reply.headers['x-content-type-options']).toBe('nosniff');
+    expect(reply.headers['content-type']).toContain('application/pdf');
+    expect(reply.body.toString()).toContain('%PDF-1.4');
+    const another=await draft();
+    await request(app).get(`${base}/${another.id}/files/${fileId}`).set(auth()).expect(404);
+    await request(app).get(`${base}/${d.id}/files/${fileId}`).expect(401);
   });
   it('rejects a preview after a binding change before any external write',async()=>{
     const {d,p}=await prepared();
@@ -75,12 +113,17 @@ describe('sales approval API',()=>{
     expect(recovered.body.data.instanceCode).toBe('recovered-instance');
     expect(api.create.mock.calls.length).toBe(before);
   });
-  it('rejects disabled people and a revoked submit-for-others permission',async()=>{
-    const d=await draft('2026-08','U-SALES-01');
+  it('requires a self applicant and preserves old delegated drafts as read-only records',async()=>{
+    const rejected=await request(app).post(base).set(auth()).send({month:'2026-08',salespersonUserId:'U-SALES-01'}).expect(403);
+    expect(rejected.body.error.code).toBe('SELF_APPLICANT_REQUIRED');
+    const d=await draft();
     const db=app.locals.stagingDatabase;
-    await db.query("UPDATE users SET status='停用' WHERE id='U-SALES-01'");
-    await request(app).post(base).set(auth()).send({month:'2026-08',salespersonUserId:'U-SALES-01'}).expect(409);
-    await db.query("UPDATE users SET status='启用' WHERE id='U-SALES-01'");
+    await db.query("UPDATE sales_approval_drafts SET salesperson_user_id='U-SALES-01' WHERE id=$1",[d.id]);
+    await request(app).get(`${base}/${d.id}`).set(auth()).expect(200);
+    const preview=await request(app).post(`${base}/${d.id}/preview`).set(auth()).expect(409);
+    expect(preview.body.error.code).toBe('SELF_APPLICANT_REQUIRED');
+    const submit=await request(app).post(`${base}/${d.id}/submit`).set(auth()).send({revision:d.revision,token:'018f046f-a790-4d9c-8068-93e20e472a3e'}).expect(409);
+    expect(submit.body.error.code).toBe('SELF_APPLICANT_REQUIRED');
     const permissions=(await db.query("SELECT permissions_json FROM roles WHERE id='system_admin'")).rows[0].permissions_json;
     const parsed=typeof permissions==='string'?JSON.parse(permissions):permissions;
     try {
@@ -121,5 +164,14 @@ describe('sales approval API',()=>{
     await app.locals.stagingDatabase.query("INSERT INTO month_close_batches(id,settlement_month,locked,status,diff_json,data_json) VALUES('SA-LOCK','2026-07',1,'已锁账','{}','{}')");
     await request(app).post(`${base}/${d.id}/files?filename=details.pdf&kind=attachment&revision=1`).set(auth()).set('Content-Type','application/octet-stream').send(Buffer.from('%PDF-1.4')).expect(409);
     await request(app).post(base).set(auth()).send({month:'2026-07',salespersonUserId:'U-ADMIN-01'}).expect(409);
+  });
+  it('also checks every settlement month before saving a batch',async()=>{
+    let d=await draft('2026-08');
+    d=(await request(app).post(`${base}/${d.id}/files?filename=details.pdf&kind=attachment&revision=${d.revision}`).set(auth()).set('Content-Type','application/octet-stream').send(Buffer.from('%PDF-1.4\nfixture')).expect(200)).body.data;
+    const db=app.locals.stagingDatabase;
+    await db.query("INSERT INTO month_close_batches(id,settlement_month,locked,status,diff_json,data_json) VALUES('SA-SETTLEMENT-LOCK','2026-09',1,'已锁账','{}','{}')");
+    try {
+      await request(app).put(`${base}/${d.id}`).set(auth()).send({revision:d.revision,input:{paymentMethod:'salary',fileIds:[d.files[0].id],rows:[{platform:'抖音',startDate:'2026-08-01',endDate:'2026-08-31',salesAmount:'100.00',commissionAmount:'2.00',settlement:{personName:'张三',month:'2026-09',grossAmount:'100.00',addAmount:'0.00',deductAmount:'0.00'}}]}}).expect(409);
+    } finally { await db.query("UPDATE month_close_batches SET locked=0 WHERE id='SA-SETTLEMENT-LOCK'"); }
   });
 });

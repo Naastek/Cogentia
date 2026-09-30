@@ -1,3 +1,5 @@
+import { sumSourceAmounts, netAmount, emptySettlementRow } from '../../business-components/sales-approval/settlement';
+import { SalesApprovalDrawer } from '../../business-components/sales-approval/SalesApprovalDrawer';
 import { useEffect, useMemo, useState } from 'react';
 import {
   AppShell,
@@ -291,6 +293,8 @@ function PersonCard({
 }
 
 export function SalesMonthlyStatsPage() {
+  const canViewSalesApproval = usePermission('salesApproval.view');
+  const [salesApprovalOpen, setSalesApprovalOpen] = useState(false);
   const canManage = usePermission('salesMonthlyStats.manage');
   const [month, setMonth] = useState(monthFromLocation);
   const [data, setData] = useState<SalesMonthlyStatsOverview | null>(null);
@@ -372,6 +376,15 @@ export function SalesMonthlyStatsPage() {
     return [data.title, ...blocks].join('\n\n');
   }, [data, commissionRates]);
 
+  const approvalRows = useMemo(() => people.map(person => {
+    const amount = (value: string) => formatMoneyAmount(value).replace(/[¥,]/g, '');
+    const row = emptySettlementRow(month, person.salespersonName);
+    row.settlement = {...row.settlement!, grossAmount: amount(person.grossAmount), addAmount: sumSourceAmounts(person.fees.filter(fee => fee.direction === 'add').map(fee => fee.amount)), deductAmount: sumSourceAmounts(person.fees.filter(fee => fee.direction === 'subtract').map(fee => fee.amount))};
+    row.salesAmount = netAmount(row);
+    row.commissionAmount = commissionTrial(commissionRates[person.id] ?? '', person.commissionAmount)?.payout ?? '';
+    return row;
+  }), [people, month, commissionRates]);
+
   const hasAnyRate = people.some((person) => (commissionRates[person.id] ?? '').trim() !== '');
   const hasInvalidRate = people.some((person) => {
     const raw = commissionRates[person.id] ?? '';
@@ -400,11 +413,13 @@ export function SalesMonthlyStatsPage() {
   return (
     <AppShell activeCenter="sales" activePage="sales-monthly-stats" navModel={appNavCenters}>
       <div className="sales-monthly-stats">
+        {canViewSalesApproval && salesApprovalOpen ? <SalesApprovalDrawer open onClose={() => setSalesApprovalOpen(false)} month={month} initialRows={approvalRows} referenceBases={people.map(person => ({name:person.salespersonName,month,amount:formatMoneyAmount(person.commissionAmount).replace(/[¥,]/g, '')}))} sourceFiles={people.filter(person => person.hasRawFile).map(person => ({ personId: person.id, filename: `${month}_${person.salespersonName}_${person.id}_${person.sourceFilename}` }))} /> : null}
         <PageHeader
-          description="按月汇总销售数据、维护费用调整并查看提成底数。"
+          description="按月查看销售、费用和提成，提交销售审批。"
           locked={data?.locked}
           primaryAction={canManage ? { key: 'import', label: '导入销量附件', onClick: () => setImportModalOpen(true) } : undefined}
           secondaryActions={[
+            ...(canViewSalesApproval ? [{ key: 'sales-approval', label: '商务销售审批', onClick: () => setSalesApprovalOpen(true) }] : []),
             {
               key: 'export',
               label: '导出全月汇总 (XLSX)',
@@ -415,7 +430,7 @@ export function SalesMonthlyStatsPage() {
             },
             { key: 'refresh', label: '刷新', onClick: () => setReload((value) => value + 1) }
           ]}
-          title="销售月度统计中心"
+          title="销售业绩统计与流程"
         />
 
         <section className="sales-monthly-stats__panel">
@@ -492,7 +507,7 @@ export function SalesMonthlyStatsPage() {
                 </Button>
               </div>
             }
-            description="试算按费用调整后的底数计算，不写入结算或审批。"
+            description="试算按费用调整后的底数计算，可带入审批后核对提交。"
             title="结算单"
           />
 

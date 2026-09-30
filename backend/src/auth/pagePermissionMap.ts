@@ -1,8 +1,8 @@
 export const pagePermissionMap = {
-  'salesApproval.view': ['assessment.documents'],
-  'salesApproval.submit': ['assessment.documents'],
-  'salesApproval.submitForOthers': ['assessment.documents'],
-  'salesApproval.amount.field.view': ['assessment.documents'],
+  'salesApproval.view': ['sales.sales-monthly-stats'],
+  'salesApproval.submit': ['sales.sales-monthly-stats'],
+  'salesApproval.submitForOthers': ['sales.sales-monthly-stats'],
+  'salesApproval.amount.field.view': ['sales.sales-monthly-stats'],
   'assessment.view': ['assessment.documents'],
   'assessment.viewAll': ['assessment.documents'],
   'assessment.viewDirectReports': ['assessment.documents'],
@@ -116,7 +116,7 @@ export type PermissionMetadata = {
 
 export const permissionMetadata = {
   'salesApproval.view': { label: '商务销售审批 · 查看本人', description: '查看本人创建的商务销售审批状态。' },
-  'salesApproval.submitForOthers': { label: '商务销售审批 · 为销售人员提交', description: '选择已绑定的销售人员，以其飞书身份发起商务销售审批。' },
+  'salesApproval.submitForOthers': { label: '商务销售审批 · 历史代填记录', description: '查看当前账号过去为其他人员创建的审批记录；新审批只能由本人发起。' },
   'salesApproval.submit': { label: '商务销售审批 · 提交', description: '填写、上传资料并以本人绑定的飞书身份提交现有流程。' },
   'salesApproval.amount.field.view': { label: '商务销售审批 · 查看金额', description: '查看本人审批的销售、提成金额及附件信息。' },
   'assessment.view': { label: '考核文档 · 查看本人', description: '查看已绑定账号的月度目标与考核文档。' },
@@ -263,7 +263,7 @@ export const permissionMetadata = {
   },
   'salesMonthlyStats.view': {
     label: '销售月度统计查看',
-    description: '查看销售月度统计中心的附件销售额、加减费用和结算单文案。'
+    description: '查看销售业绩统计与流程的附件销售额、加减费用和结算单文案。'
   },
   'salesMonthlyStats.manage': {
     label: '销售月度统计管理',
@@ -478,9 +478,9 @@ export const auditActionPageMappings: readonly AuditActionPageMapping[] = [
   { prefix: '更新出库对账项目', pageKey: 'sales.sales-reconciliation', fallbackLabel: '月度出库对账' },
   { prefix: '更新出库行对账', pageKey: 'sales.sales-reconciliation', fallbackLabel: '月度出库对账' },
   { prefix: '分配出库包裹金额', pageKey: 'sales.sales-reconciliation', fallbackLabel: '月度出库对账' },
-  { prefix: '预览销售月度统计导入', pageKey: 'sales.sales-monthly-stats', fallbackLabel: '销售月度统计中心' },
-  { prefix: '确认销售月度统计导入', pageKey: 'sales.sales-monthly-stats', fallbackLabel: '销售月度统计中心' },
-  { prefix: '更新销售月度统计费用', pageKey: 'sales.sales-monthly-stats', fallbackLabel: '销售月度统计中心' },
+  { prefix: '预览销售月度统计导入', pageKey: 'sales.sales-monthly-stats', fallbackLabel: '销售业绩统计与流程' },
+  { prefix: '确认销售月度统计导入', pageKey: 'sales.sales-monthly-stats', fallbackLabel: '销售业绩统计与流程' },
+  { prefix: '更新销售月度统计费用', pageKey: 'sales.sales-monthly-stats', fallbackLabel: '销售业绩统计与流程' },
   { prefix: '确认平台订单导入', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },
   { prefix: '自动对账销售订单', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },
   { prefix: '确认自营销售入账', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },

@@ -1,7 +1,7 @@
-import { apiGet, apiPost, apiPostBinary, apiPut } from '../client';
+import { apiGet, apiGetBlob, apiPost, apiPostBinary, apiPut } from '../client';
 export interface SalesApprovalInput {
-  description: string; paymentMethod: string;
-  rows: Array<{ platform: string; startDate: string; endDate: string; salesAmount: string; commissionAmount: string }>;
+  description: string; paymentMethod: string; remarks?: string;
+  rows: Array<{ platform: string; startDate: string; endDate: string; salesAmount: string; commissionAmount: string; settlement?: {personName:string; month:string; grossAmount:string; addAmount:string; deductAmount:string} }>;
   fileIds: string[];
 }
 export interface SalesApprovalFile { id:string; filename:string; mime:string; kind:'attachment'|'image'; size:number }
@@ -26,3 +26,5 @@ export const approvalConfig=()=>apiGet<SalesApprovalConfig>(configBase);
 export const saveApprovalConfig=(config:SalesApprovalConfig)=>apiPut<SalesApprovalConfig>(configBase,{enabled:config.enabled,approvalCode:config.approvalCode,revision:config.revision});
 export const bindApprovalPerson=(userId:string,feishuUserId:string,feishuName:string)=>apiPut<SalesApprovalConfig>(`${configBase}/bindings`,{userId,feishuUserId,feishuName});
 export const checkApprovalConfig=()=>apiPost<{name:string;paymentOptions:Array<{value:string;label:string}>}>(`${configBase}/check`,{});
+
+export const downloadSalesApprovalFile=(draftId:string,fileId:string)=>apiGetBlob(`${base}/${encodeURIComponent(draftId)}/files/${encodeURIComponent(fileId)}`);
