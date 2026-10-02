@@ -37,6 +37,8 @@ export function registerSalesApprovalRoutes(app: Express, db: StagingDatabase | 
     const file = await s.downloadFile(q.params.id,user(r),q.params.fileId);
     r.set('X-Content-Type-Options','nosniff').attachment(file.filename).type(file.mime).send(file.content);
   }));
+  app.put('/api/sales-approvals/:id/draft',...write,handler(async (q,r,s) => sendData(r,await s.saveDraft(q.params.id,user(r),q.body))));
+  app.post('/api/sales-approvals/:id/archive',...write,handler(async (q,r,s) => sendData(r,await s.archiveDraft(q.params.id,user(r),q.body))));
   app.put('/api/sales-approvals/:id',...write,handler(async (q,r,s) => sendData(r,await s.save(q.params.id,user(r),q.body))));
   app.post('/api/sales-approvals/:id/files',...write,express.raw({type:()=>true,limit:'20mb'}),handler(async (q,r,s) => {
     if (typeof q.query.filename !== 'string' || typeof q.query.kind !== 'string' || typeof q.query.revision !== 'string' || !/^\d+$/.test(q.query.revision)) throw new SalesApprovalError(400,'INVALID_APPROVAL_FILE','上传参数不完整。');

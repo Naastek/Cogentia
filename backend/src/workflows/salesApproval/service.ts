@@ -5,7 +5,7 @@ import { insertAuditLog } from '../../audit/requestAuditContext.js';
 import { getSalesMonthlyStatsOverview } from '../salesMonthlyStats.js';
 import { assertSettlementMonthOpenForWrite } from '../trialWorkflows.js';
 import { createSalesApprovalApi, type SalesApprovalApi } from './client.js';
-import { buildSalesApprovalForm, DEFAULT_SALES_APPROVAL_CODE, parseSalesApprovalDefinition, parseSalesApprovalInput, SalesApprovalError, type SalesApprovalInput } from './contract.js';
+import { buildSalesApprovalForm, DEFAULT_SALES_APPROVAL_CODE, parseSalesApprovalDefinition, parseSalesApprovalInput, parseSalesApprovalDraft, SalesApprovalError, type SalesApprovalInput } from './contract.js';
 
 export type SalesApprovalApiFactory = (appId: string, appSecret: string, approvalCode: string) => SalesApprovalApi;
 type Settings = { enabled: boolean; approval_code: string; revision: number };
@@ -60,7 +60,10 @@ export function createSalesApprovalService(db: StagingDatabase, key: Uint8Array,
   async function guardMonths(input: SalesApprovalInput, sourceMonth: string) {
     const months = new Set<string>([sourceMonth]);
     for (const row of input.rows) {
-      if (row.settlement) months.add(row.settlement.month);
+      if (row.settlement?.month) months.add(row.settlement.month);
+      if (row.startDate) months.add(row.startDate.slice(0, 7));
+      if (row.endDate) months.add(row.endDate.slice(0, 7));
+      if (!row.startDate || !row.endDate) continue;
       let year = Number(row.startDate.slice(0, 4)), month = Number(row.startDate.slice(5, 7));
       while (`${year}-${String(month).padStart(2, '0')}` <= row.endDate.slice(0, 7)) {
         months.add(`${year}-${String(month).padStart(2, '0')}`);
@@ -148,7 +151,7 @@ export function createSalesApprovalService(db: StagingDatabase, key: Uint8Array,
       return { locked: overview.locked, person: person ? { name:person.salespersonName,grossAmount:person.grossAmount,commissionBase:person.commissionAmount,settlementBlock:person.settlementBlock,sourceFilename:person.sourceFilename } : null };
     },
     async list(userId: string) {
-      return queryRows(db, 'SELECT id,status,instance_code AS "instanceCode",last_message AS message,created_at AS "createdAt",updated_at AS "updatedAt" FROM sales_approval_drafts WHERE owner_id=$1 ORDER BY created_at DESC LIMIT 100', [userId]);
+      return queryRows(db, 'SELECT id,revision,source_month AS month,salesperson_user_id AS "salespersonUserId",status,instance_code AS "instanceCode",last_message AS message,created_at AS "createdAt",updated_at AS "updatedAt" FROM sales_approval_drafts WHERE owner_id=$1 AND status<>\'ARCHIVED\' ORDER BY created_at DESC LIMIT 100', [userId]);
     },
     async create(userId: string, body: unknown) {
       const parsed=z.object({salespersonUserId:z.string().min(1).max(120),month:z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/)}).strict().safeParse(body);
@@ -160,6 +163,37 @@ export function createSalesApprovalService(db: StagingDatabase, key: Uint8Array,
       return view(id, userId);
     },
     view, save, downloadFile,
+    async saveDraft(id: string, userId: string, body: unknown) {
+      const parsed = z.object({ revision: z.number().int().positive(), input: z.unknown() }).strict().safeParse(body);
+      if (!parsed.success) return fail(400, 'INVALID_APPROVAL_DRAFT', '请刷新后重试。');
+      const input = parseSalesApprovalDraft(parsed.data.input);
+      await db.transaction(async tx => {
+        await guardMonths(input, (await ownDraft(id, userId)).source_month);
+        const row = await ownDraft(id, userId, tx, true);
+        editable(row, parsed.data.revision); assertSelfApplicant(row);
+        const files = await queryRows(tx, 'SELECT id FROM sales_approval_files WHERE draft_id=$1 AND id=ANY($2::uuid[])', [id, input.fileIds]);
+        if (files.length !== input.fileIds.length) fail(400, 'INVALID_APPROVAL_FILE', '附件不属于当前草稿，请重新选择。');
+        await tx.query('UPDATE sales_approval_drafts SET data_json=$1::jsonb,revision=revision+1,preview_json=NULL,updated_at=$2 WHERE id=$3', [JSON.stringify(input), timestamp(), id]);
+        await insertAuditLog(db, userId, 'salesApproval.draft.saved', id, {});
+      });
+      return view(id, userId);
+    },
+    async archiveDraft(id: string, userId: string, body: unknown) {
+      const parsed = z.object({ revision: z.number().int().positive() }).strict().safeParse(body);
+      if (!parsed.success) return fail(400, 'INVALID_APPROVAL_DRAFT', '请刷新后重试。');
+      await db.transaction(async tx => {
+        const before = await ownDraft(id, userId);
+        editable(before, parsed.data.revision);
+        const input = parseSalesApprovalDraft({ description: '', paymentMethod: '', rows: [], fileIds: [], ...decode<object>(before.data_json) });
+        await guardMonths(input, before.source_month);
+        const row = await ownDraft(id, userId, tx, true);
+        editable(row, parsed.data.revision); assertSelfApplicant(row);
+        if (row.instance_code) fail(409, 'APPROVAL_ALREADY_SUBMITTED', '已提交审批不能删除。');
+        await tx.query("UPDATE sales_approval_drafts SET status='ARCHIVED',revision=revision+1,preview_json=NULL,updated_at=$2 WHERE id=$1", [id, timestamp()]);
+        await insertAuditLog(db, userId, 'salesApproval.draft.archived', id, {});
+      });
+      return { id };
+    },
     async authorizeTarget(id: string, userId: string, canForOthers: boolean) {
       const row = await ownDraft(id, userId);
       if (row.salesperson_user_id !== userId && !canForOthers) fail(403,'APPROVAL_APPLICANT_FORBIDDEN','只能为本人填写审批。');

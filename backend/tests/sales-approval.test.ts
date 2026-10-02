@@ -1,7 +1,9 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
+import { openStagingDatabase } from '../src/db/connection.js';
+import { createSalesApprovalService } from '../src/workflows/salesApproval/service.js';
 import { encryptCredentialPayload } from '../src/workflows/integrations/credentialVault.js';
 import { DEFAULT_SALES_APPROVAL_CODE } from '../src/workflows/salesApproval/contract.js';
 import { testDatabaseUrl } from './helpers/postgresTestDatabase.js';
@@ -48,6 +50,71 @@ beforeAll(async()=>{
 });
 afterAll(async()=>{await app?.locals.stagingDatabase?.close();});
 describe('sales approval API',()=>{
+  it('saves incomplete drafts while preserving submission validation and rejecting invalid values',async()=>{
+    const d=await draft();
+    const incomplete={description:'本地验收草稿',paymentMethod:'',rows:[{platform:'',startDate:'2026-08-01',endDate:'',salesAmount:'',commissionAmount:''}],fileIds:[]};
+    const saved=await request(app).put(`${base}/${d.id}/draft`).set(auth()).send({revision:d.revision,input:incomplete}).expect(200);
+    expect(saved.body.data.input).toEqual(incomplete);
+    await request(app).post(`${base}/${d.id}/preview`).set(auth()).expect(400);
+    await request(app).put(`${base}/${d.id}/draft`).set(auth()).send({revision:d.revision,input:incomplete}).expect(409);
+    for(const salesAmount of ['-1','NaN','1.001'])await request(app).put(`${base}/${d.id}/draft`).set(auth()).send({revision:saved.body.data.revision,input:{...incomplete,rows:[{...incomplete.rows[0],salesAmount}]}}).expect(400);
+    await request(app).put(`${base}/${d.id}/draft`).send({revision:2,input:incomplete}).expect(401);
+  });
+  it('archives only current owned drafts, keeps files, and blocks later writes',async()=>{
+    const {d}=await prepared();
+    await request(app).post(`${base}/${d.id}/archive`).set(auth()).send({revision:d.revision-1}).expect(409);
+    await request(app).post(`${base}/${d.id}/archive`).send({revision:d.revision}).expect(401);
+    await request(app).post(`${base}/${d.id}/archive`).set(auth()).send({revision:d.revision}).expect(200);
+    const list=await request(app).get(base).set(auth()).expect(200);
+    expect(list.body.data.some((r:{id:string})=>r.id===d.id)).toBe(false);
+    const archived=await request(app).get(`${base}/${d.id}`).set(auth()).expect(200);
+    expect(archived.body.data.status).toBe('ARCHIVED');
+    expect(archived.body.data.files).toHaveLength(d.files.length);
+    await request(app).post(`${base}/${d.id}/archive`).set(auth()).send({revision:archived.body.data.revision}).expect(409);
+    await request(app).put(`${base}/${d.id}/draft`).set(auth()).send({revision:archived.body.data.revision,input:d.input}).expect(409);
+    const submitted=await prepared();
+    await app.locals.stagingDatabase.query("UPDATE sales_approval_drafts SET status='PENDING',instance_code='archive-test-submitted' WHERE id=$1",[submitted.d.id]);
+    await request(app).post(`${base}/${submitted.d.id}/archive`).set(auth()).send({revision:submitted.d.revision}).expect(409);
+  });
+  it('rejects a predicted revision when another save changes the months before archival',async()=>{
+    const d=await draft('2028-01');
+    const db=app.locals.stagingDatabase;
+    const concurrentDb=openStagingDatabase(db.databaseUrl);
+    const concurrentService=createSalesApprovalService(concurrentDb,randomBytes(32));
+    const originalQuery=db.query.bind(db);
+    let interleaved=false;
+    const spy=vi.spyOn(db,'query').mockImplementation(async(...args:unknown[])=>{
+      const [text,values]=args as [string,readonly unknown[]|undefined];
+      const result=await originalQuery(text,values);
+      if(!interleaved&&db.database.isTransaction&&text.startsWith('SELECT * FROM sales_approval_drafts')&&!text.includes('FOR UPDATE')&&values?.[0]===d.id){
+        interleaved=true;
+        const input={description:'并发扩展月份',paymentMethod:'',rows:[{platform:'',startDate:'2028-02-01',endDate:'2028-02-29',salesAmount:'',commissionAmount:''}],fileIds:[]};
+        await concurrentService.saveDraft(d.id,'U-ADMIN-01',{revision:d.revision,input});
+        await concurrentDb.query("INSERT INTO month_close_batches(id,settlement_month,locked,status,diff_json,data_json) VALUES('SA-ARCHIVE-RACE','2028-02',1,'已锁账','{}','{}')");
+      }
+      return result;
+    });
+    try{
+      await request(app).post(`${base}/${d.id}/archive`).set(auth()).send({revision:d.revision+1}).expect(409);
+      expect(interleaved).toBe(true);
+      const stored=await request(app).get(`${base}/${d.id}`).set(auth()).expect(200);
+      expect(stored.body.data.status).toBe('DRAFT');
+      expect(stored.body.data.revision).toBe(d.revision+1);
+    }finally{spy.mockRestore();await concurrentDb.close();await db.query("UPDATE month_close_batches SET locked=0 WHERE id='SA-ARCHIVE-RACE'");}
+  });
+  it('rejects another owner and enforces submit and amount permissions for draft writes',async()=>{
+    const db=app.locals.stagingDatabase;
+    const foreign=randomUUID();
+    await db.query('INSERT INTO sales_approval_drafts(id,owner_id,salesperson_user_id,source_month) VALUES($1,$2,$2,$3)',[foreign,'U-SALES-01','2026-08']);
+    await request(app).post(`${base}/${foreign}/archive`).set(auth()).send({revision:1}).expect(404);
+    const d=await draft();
+    const permissions=JSON.parse((await db.query("SELECT permissions_json FROM roles WHERE id='system_admin'")).rows[0].permissions_json);
+    try{for(const permission of ['salesApproval.submit','salesApproval.amount.field.view']){
+      await db.query("UPDATE roles SET permissions_json=$1::jsonb WHERE id='system_admin'",[JSON.stringify(permissions.filter((p:string)=>p!==permission))]);
+      await request(app).post(`${base}/${d.id}/archive`).set(auth()).send({revision:d.revision}).expect(403);
+      await request(app).put(`${base}/${d.id}/draft`).set(auth()).send({revision:d.revision,input:{description:'',paymentMethod:'',rows:[],fileIds:[]}}).expect(403);
+    }}finally{await db.query("UPDATE roles SET permissions_json=$1::jsonb WHERE id='system_admin'",[JSON.stringify(permissions)]);}
+  });
   it('protects authentication, identities and draft ownership',async()=>{
     await request(app).get(base).expect(401);
     const other=await request(app).post(base).set(auth()).send({month:'2026-08',salespersonUserId:'nonexistent'}).expect(403);
@@ -120,6 +187,7 @@ describe('sales approval API',()=>{
     const db=app.locals.stagingDatabase;
     await db.query("UPDATE sales_approval_drafts SET salesperson_user_id='U-SALES-01' WHERE id=$1",[d.id]);
     await request(app).get(`${base}/${d.id}`).set(auth()).expect(200);
+    await request(app).post(`${base}/${d.id}/archive`).set(auth()).send({revision:d.revision}).expect(409);
     const preview=await request(app).post(`${base}/${d.id}/preview`).set(auth()).expect(409);
     expect(preview.body.error.code).toBe('SELF_APPLICANT_REQUIRED');
     const submit=await request(app).post(`${base}/${d.id}/submit`).set(auth()).send({revision:d.revision,token:'018f046f-a790-4d9c-8068-93e20e472a3e'}).expect(409);
@@ -164,6 +232,8 @@ describe('sales approval API',()=>{
     await app.locals.stagingDatabase.query("INSERT INTO month_close_batches(id,settlement_month,locked,status,diff_json,data_json) VALUES('SA-LOCK','2026-07',1,'已锁账','{}','{}')");
     await request(app).post(`${base}/${d.id}/files?filename=details.pdf&kind=attachment&revision=1`).set(auth()).set('Content-Type','application/octet-stream').send(Buffer.from('%PDF-1.4')).expect(409);
     await request(app).post(base).set(auth()).send({month:'2026-07',salespersonUserId:'U-ADMIN-01'}).expect(409);
+    await request(app).post(`${base}/${d.id}/archive`).set(auth()).send({revision:d.revision}).expect(409);
+    await request(app).put(`${base}/${d.id}/draft`).set(auth()).send({revision:d.revision,input:{description:'',paymentMethod:'',rows:[],fileIds:[]}}).expect(409);
   });
   it('also checks every settlement month before saving a batch',async()=>{
     let d=await draft('2026-08');

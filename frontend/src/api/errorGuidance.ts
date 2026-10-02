@@ -10,6 +10,12 @@ const DEFAULT_ERROR_MESSAGE = '操作失败，请稍后重试。';
 // Only reviewed, application-owned copy may reach user feedback. A recognized
 // code is not permission to echo the server message or its diagnostic details.
 const BUSINESS_ERROR_MESSAGES: Readonly<Record<string, string>> = {
+  INVALID_APPROVAL_DRAFT: '草稿中的金额、日期或附件无效，请检查后保存。',
+  INVALID_APPROVAL_FILE: '附件无效或不属于当前草稿，请重新选择。',
+  APPROVAL_DRAFT_CHANGED: '草稿已被其他窗口更新，当前填写内容仍保留，请核对最新版本。',
+  APPROVAL_ALREADY_SUBMITTED: '这条记录已不是可编辑草稿，请返回列表查看当前状态。',
+  SELF_APPLICANT_REQUIRED: '旧代填草稿仅可查看，请新建本人发起的审批。',
+  APPROVAL_NOT_FOUND: '找不到这条审批记录，请返回列表重新选择。',
   INVALID_DEADLINE: '请选择考核月份首日或之后的有效截止日期。',
   DEADLINE_CHANGED: '截止日期已被修改，请刷新后重新设置。',
   DEADLINE_CLOSED: '本月确认窗口已关闭，不能再次确认或重新开放。',

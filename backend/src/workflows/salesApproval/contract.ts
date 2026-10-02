@@ -51,6 +51,34 @@ export const salesApprovalInputSchema = z.object({
     if (net < 0 || net !== amountToCents(row.salesAmount)) ctx.addIssue({ code: 'custom', message: '计提成销售额必须等于原销售额加增加后减扣减，且不得为负。', path: ['rows', index, 'salesAmount'] });
   }
 });
+// Incomplete drafts preserve blanks while checking all supplied amounts and dates.
+const draftAmount = z.union([z.literal(''), amount]);
+const draftDate = z.union([z.literal(''), date]);
+const draftInputSchema = z.object({
+  description: z.string().max(10000), remarks: z.string().max(2000).optional(), paymentMethod: z.string().max(200),
+  rows: z.array(z.object({
+    platform: z.string().max(200), startDate: draftDate, endDate: draftDate,
+    salesAmount: draftAmount, commissionAmount: draftAmount,
+    settlement: z.object({ personName: z.string().max(80), month: z.union([z.literal(''), settlementMonth]),
+      grossAmount: draftAmount, addAmount: draftAmount, deductAmount: draftAmount }).strict().optional()
+  }).strict().refine(row => !row.startDate || !row.endDate || row.startDate <= row.endDate)).max(100),
+  fileIds: z.array(z.string().uuid()).max(20)
+}).strict().superRefine((input, ctx) => {
+  if (new Set(input.fileIds).size !== input.fileIds.length) ctx.addIssue({ code: 'custom', message: '附件重复。' });
+  if (input.rows.some(row => row.settlement) && !input.rows.every(row => row.settlement)) ctx.addIssue({ code: 'custom', message: '人员明细格式不一致。' });
+  for (const row of input.rows) {
+    const s = row.settlement;
+    if (s && s.grossAmount !== '' && s.addAmount !== '' && s.deductAmount !== '' && row.salesAmount !== '') {
+      const net = amountToCents(s.grossAmount) + amountToCents(s.addAmount) - amountToCents(s.deductAmount);
+      if (net < 0 || net !== amountToCents(row.salesAmount)) ctx.addIssue({ code: 'custom', message: '计提成销售额不一致。' });
+    }
+  }
+});
+export function parseSalesApprovalDraft(value: unknown) {
+  const parsed = draftInputSchema.safeParse(value);
+  if (!parsed.success) throw new SalesApprovalError(400, 'INVALID_APPROVAL_DRAFT', '草稿中的金额、日期或附件无效，请检查后保存。');
+  return parsed.data;
+}
 export type SalesApprovalInput = z.infer<typeof salesApprovalInputSchema> & { description: string };
 export type ApprovalWidget = { id: string; name: string; type: string; required?: boolean; visible?: boolean; display_condition?: unknown; children?: ApprovalWidget[]; option?: unknown };
 export type SalesApprovalDefinition = {

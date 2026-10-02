@@ -1,11 +1,12 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, within, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../../api/client';
 import { setRuntimeUser } from '../../lib/permission';
 import * as stats from '../../api/services/salesMonthlyStats';
 import * as api from '../../api/services/salesApproval';
 import { SalesApprovalDrawer } from './SalesApprovalDrawer';
 import { emptySettlementRow, netAmount, sumSourceAmounts } from './settlement';
-vi.mock('../../api/services/salesApproval',()=>({approvalStatus:vi.fn(),approvalRecords:vi.fn(),createSalesApproval:vi.fn(),getSalesApproval:vi.fn(),saveSalesApproval:vi.fn(),uploadSalesApproval:vi.fn(),previewSalesApproval:vi.fn(),submitSalesApproval:vi.fn(),refreshSalesApproval:vi.fn(),downloadSalesApprovalFile:vi.fn()}));
+vi.mock('../../api/services/salesApproval',()=>({persistSalesApprovalDraft:vi.fn(),archiveSalesApprovalDraft:vi.fn(),approvalStatus:vi.fn(),approvalRecords:vi.fn(),createSalesApproval:vi.fn(),getSalesApproval:vi.fn(),saveSalesApproval:vi.fn(),uploadSalesApproval:vi.fn(),previewSalesApproval:vi.fn(),submitSalesApproval:vi.fn(),refreshSalesApproval:vi.fn(),downloadSalesApprovalFile:vi.fn()}));
 const envelope=<T,>(data:T)=>({data});
 const people=[{userId:'other',name:'其他人',applicant:'其他人',applicantId:'other_feishu'},{userId:'me',name:'本人',applicant:'本人',applicantId:'my_feishu'}];
 function row(name:string,gross:string,deduct:string){const value=emptySettlementRow('2026-08',name);value.settlement={...value.settlement!,grossAmount:gross,deductAmount:deduct};value.salesAmount=netAmount(value);value.commissionAmount='20.00';return value;}
@@ -70,16 +71,65 @@ describe('combined sales approval',()=>{
   expect(api.submitSalesApproval).toHaveBeenCalledTimes(1);
  });
  it('returns from a legacy delegated draft and creates the next draft as the signed-in user',async()=>{
-  vi.mocked(api.approvalRecords).mockResolvedValue(envelope([{id:'legacy',status:'DRAFT',instanceCode:null,message:null,createdAt:'2026-08-01'}]));
+  vi.mocked(api.approvalRecords).mockResolvedValue(envelope([{...draft,id:'legacy',salespersonUserId:'other'}]));
   vi.mocked(api.getSalesApproval).mockResolvedValue(envelope({...draft,id:'legacy',salespersonUserId:'other'}));
   render(<SalesApprovalDrawer open onClose={()=>{}} month="2026-08"/>);
-  fireEvent.click(await screen.findByRole('combobox',{name:'已有销售审批'}));
-  fireEvent.click(screen.getByRole('option',{name:'2026-08-01 · 草稿'}));
+  fireEvent.click(await screen.findByRole('button',{name:'查看记录'}));
   await screen.findByText('旧草稿的发起人不是当前账号，请返回选择并新建本人发起的审批。历史记录保留。');
   expect(screen.getByRole('button',{name:'预览并提交'})).toBeDisabled();
+  expect(screen.queryByRole('button',{name:'删除草稿'})).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button',{name:'返回选择'}));
   fireEvent.click(screen.getByRole('button',{name:'填写审批'}));
   await waitFor(()=>expect(api.createSalesApproval).toHaveBeenCalledWith('me','2026-08'));
+ });
+ it('saves incomplete edits and reloads the saved draft without submitting',async()=>{
+  vi.mocked(api.approvalRecords).mockResolvedValue(envelope([draft]));
+  vi.mocked(api.getSalesApproval).mockImplementation(async()=>envelope(draft));
+  vi.mocked(api.persistSalesApprovalDraft).mockImplementation(async(_draft,input)=>{draft={...draft,input,revision:2};return envelope(draft);});
+  render(<SalesApprovalDrawer open onClose={()=>{}} month="2026-08"/>);
+  fireEvent.click(await screen.findByRole('button',{name:'继续编辑'}));
+  fireEvent.change(await screen.findByLabelText('销售描述'),{target:{value:'未完成的本地草稿'}});
+  fireEvent.click(screen.getByRole('button',{name:'保存草稿'}));
+  await waitFor(()=>expect(api.persistSalesApprovalDraft).toHaveBeenCalled());
+  await waitFor(()=>expect(screen.getByRole('button',{name:'返回选择'})).toBeEnabled());
+  fireEvent.click(screen.getByRole('button',{name:'返回选择'}));
+  fireEvent.click(screen.getByRole('button',{name:'继续编辑'}));
+  expect(await screen.findByLabelText('销售描述')).toHaveValue('未完成的本地草稿');
+  expect(api.submitSalesApproval).not.toHaveBeenCalled();
+ });
+ it('confirms deletion, preserves a failed draft, and removes it only after success',async()=>{
+  vi.mocked(api.approvalRecords).mockResolvedValue(envelope([draft]));
+  vi.mocked(api.archiveSalesApprovalDraft).mockRejectedValueOnce(new Error('conflict')).mockResolvedValueOnce(envelope({id:draft.id}));
+  render(<SalesApprovalDrawer open onClose={()=>{}} month="2026-08"/>);
+  fireEvent.click(await screen.findByRole('button',{name:'删除草稿'}));
+  expect(api.archiveSalesApprovalDraft).not.toHaveBeenCalled();
+  const dialog=await screen.findByRole('dialog',{name:'删除草稿？'});
+  fireEvent.click(within(dialog).getByRole('button',{name:'删除草稿'}));
+  await waitFor(()=>expect(api.archiveSalesApprovalDraft).toHaveBeenCalledTimes(1));
+  expect(screen.getByRole('button',{name:'继续编辑'})).toBeInTheDocument();
+  await waitFor(()=>expect(dialog).toHaveTextContent('草稿删除失败，请重试。'));
+  fireEvent.click(within(dialog).getByRole('button',{name:'删除草稿'}));
+  await waitFor(()=>expect(screen.queryByRole('button',{name:'继续编辑'})).not.toBeInTheDocument());
+ });
+ it('keeps local content through a revision conflict and requires confirmation before replacing the latest draft',async()=>{
+  vi.mocked(api.approvalRecords).mockResolvedValue(envelope([draft]));
+  vi.mocked(api.getSalesApproval).mockResolvedValueOnce(envelope(draft)).mockResolvedValueOnce(envelope({...draft,revision:3,input:{description:'另一个窗口'}}));
+  vi.mocked(api.persistSalesApprovalDraft).mockRejectedValueOnce(new ApiError(409,'APPROVAL_DRAFT_CHANGED','changed')).mockImplementationOnce(async(target,input)=>envelope({...target,revision:4,input}));
+  render(<SalesApprovalDrawer open onClose={()=>{}}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'继续编辑'}));
+  fireEvent.change(await screen.findByLabelText('销售描述'),{target:{value:'当前窗口的填写'}});
+  fireEvent.click(screen.getByRole('button',{name:'保存草稿'}));
+  fireEvent.click(await screen.findByRole('button',{name:'使用当前填写覆盖最新草稿'}));
+  expect(api.persistSalesApprovalDraft).toHaveBeenCalledTimes(1);
+  expect(screen.getByLabelText('销售描述')).toHaveValue('当前窗口的填写');
+  fireEvent.click(screen.getByRole('button',{name:'确认覆盖并保存'}));
+  await waitFor(()=>expect(api.persistSalesApprovalDraft).toHaveBeenLastCalledWith(expect.objectContaining({revision:3}),expect.objectContaining({description:'当前窗口的填写'})));
+ });
+ it('offers no delete action for submitted records',async()=>{
+  vi.mocked(api.approvalRecords).mockResolvedValue(envelope([{...draft,status:'PENDING'}]));
+  render(<SalesApprovalDrawer open onClose={()=>{}}/>);
+  await screen.findByRole('button',{name:'查看记录'});
+  expect(screen.queryByRole('button',{name:'删除草稿'})).not.toBeInTheDocument();
  });
  it('does not substitute another mapped person when the signed-in account is unbound',async()=>{
   vi.mocked(api.approvalStatus).mockResolvedValue(envelope({name:'商务销售审批',people:people.slice(0,1),paymentOptions:[],appId:'app',writesEnabled:true}));

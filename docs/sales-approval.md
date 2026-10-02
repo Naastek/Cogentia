@@ -12,11 +12,21 @@
 
 - `salesApproval.view`：查看本人创建的审批状态。
 - `salesApproval.amount.field.view`：读取销售、提成和附件信息。
-- `salesApproval.submit`：填写、上传、预览和提交。
+- `salesApproval.submit`：填写、保存草稿、删除本人草稿、上传、预览和提交。
 - `salesApproval.submitForOthers`：兼容读取旧代填记录，新审批不能借此以他人身份发起。
 - 映射与启用设置需要 `integration.manage`、`integration.credentials.manage`，并启用 `ENABLE_INTEGRATION_WRITES`。
 
 角色页面范围须包含 `sales.sales-monthly-stats`；入口遵守销售统计页面既有的 `salesMonthlyStats.view` 路由权限，不因迁移入口额外扩大销售数据查看范围。新增权限不会覆盖旧角色的授权配置，发布时应按实际角色范围配置。
+
+## 草稿管理
+
+审批记录以列表展示月份、创建日期和状态。本人未提交草稿提供“继续编辑”和“删除草稿”；已进入提交或审批流程的记录仅可查看。旧代填草稿保持只读，不能删除。
+
+“保存草稿”允许描述、支付方式、金额和附件尚未填完，空金额仍为空；已填写的金额、日期、附件归属及汇总关系必须有效。预览与提交仍执行完整的必填、附件和飞书字段校验。关闭或返回列表前，未保存的修改会提示确认。
+
+删除前确认，后端将草稿标记为 `ARCHIVED` 并从列表隐藏，保留原记录、附件和操作日志，不物理删除。保存和删除均检查所有者、权限、草稿状态、版本以及涉及月份的月结锁。多窗口版本冲突不会覆盖数据：保存冲突保留当前填写内容，读取最新版本后须明确确认才能覆盖；删除冲突刷新列表，须重新核对并确认。
+
+草稿暂存使用 `PUT /api/sales-approvals/:id/draft`，归档使用 `POST /api/sales-approvals/:id/archive`；两者均要求当前 `revision`。原保存与预览接口继续执行提交级完整校验。
 
 ## 填写与提交
 

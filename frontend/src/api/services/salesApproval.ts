@@ -10,9 +10,10 @@ export interface SalesApprovalStatus { name:string; paymentOptions:Array<{value:
 export interface SalesApprovalPreview { draft:SalesApprovalDraft; token:string; applicant:string; applicantId:string; paymentLabel:string }
 export interface SalesApprovalConfig { enabled:boolean; approvalCode:string; revision:number; appId:string|null; writesEnabled?:boolean; bindings:Array<{user_id:string;app_id:string;feishu_user_id:string;feishu_name:string;name:string}>; users:Array<{id:string;name:string}> }
 export interface SalesApprovalSource { locked:boolean; person:{name:string;grossAmount:string;commissionBase:string;settlementBlock:string;sourceFilename:string}|null }
+export type SalesApprovalRecord = Pick<SalesApprovalDraft,'id'|'status'|'instanceCode'|'message'|'createdAt'|'updatedAt'|'month'|'revision'|'salespersonUserId'>;
 const base='/sales-approvals';
 export const approvalStatus=()=>apiGet<SalesApprovalStatus>(`${base}/status`);
-export const approvalRecords=()=>apiGet<Array<Pick<SalesApprovalDraft,'id'|'status'|'instanceCode'|'message'|'createdAt'>>>(base);
+export const approvalRecords=()=>apiGet<SalesApprovalRecord[]>(base);
 export const approvalSource=(salespersonUserId:string,month:string)=>apiGet<SalesApprovalSource>(`${base}/source?${new URLSearchParams({salespersonUserId,month})}`);
 export const createSalesApproval=(salespersonUserId:string,month:string)=>apiPost<SalesApprovalDraft>(base,{salespersonUserId,month});
 export const getSalesApproval=(id:string)=>apiGet<SalesApprovalDraft>(`${base}/${encodeURIComponent(id)}`);
@@ -28,3 +29,6 @@ export const bindApprovalPerson=(userId:string,feishuUserId:string,feishuName:st
 export const checkApprovalConfig=()=>apiPost<{name:string;paymentOptions:Array<{value:string;label:string}>}>(`${configBase}/check`,{});
 
 export const downloadSalesApprovalFile=(draftId:string,fileId:string)=>apiGetBlob(`${base}/${encodeURIComponent(draftId)}/files/${encodeURIComponent(fileId)}`);
+
+export const persistSalesApprovalDraft=(draft:SalesApprovalDraft,input:SalesApprovalInput)=>apiPut<SalesApprovalDraft>(`${base}/${draft.id}/draft`,{revision:draft.revision,input});
+export const archiveSalesApprovalDraft=(draft:SalesApprovalRecord)=>apiPost<{id:string}>(`${base}/${draft.id}/archive`,{revision:draft.revision});

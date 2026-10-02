@@ -1,16 +1,17 @@
 import { useEffect, useState } from 'react';
-import { Button, Checkbox, ConfirmDialog, ContextNote, DatePicker, DetailDrawer, FeedbackNotice, FilePicker, FormField, Input, LoadingState, MoneyText, Select, StatusBadge, Textarea } from '@ds';
+import { Button, Checkbox, ConfirmDialog, ContextNote, DatePicker, DetailDrawer, FeedbackNotice, FilePicker, FormField, Input, LoadingState, MoneyText, notification, Select, StatusBadge, Textarea } from '@ds';
+import { ApiError } from '../../api/client';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import { notifyApiError } from '../../app/feedbackAdapter';
 import { getRuntimeUser, usePermission } from '../../lib/permission';
 import { useUnsavedChangesWarning } from '../../lib/navigation/useUnsavedChangesWarning';
-import { approvalRecords, approvalStatus, createSalesApproval, downloadSalesApprovalFile, getSalesApproval, previewSalesApproval, refreshSalesApproval, saveSalesApproval, submitSalesApproval, uploadSalesApproval, type SalesApprovalDraft, type SalesApprovalInput, type SalesApprovalPreview, type SalesApprovalStatus } from '../../api/services/salesApproval';
+import { archiveSalesApprovalDraft, persistSalesApprovalDraft, type SalesApprovalRecord, approvalRecords, approvalStatus, createSalesApproval, downloadSalesApprovalFile, getSalesApproval, previewSalesApproval, refreshSalesApproval, saveSalesApproval, submitSalesApproval, uploadSalesApproval, type SalesApprovalDraft, type SalesApprovalInput, type SalesApprovalPreview, type SalesApprovalStatus } from '../../api/services/salesApproval';
 import './SalesApprovalDrawer.css';
 import { SettlementRows } from './SettlementRows';
 import { emptySettlementRow, settlementSummary, type ApprovalRow } from './settlement';
 import { fetchSalesMonthlyStatsPersonSourceFile } from '../../api/services/salesMonthlyStats';
 
-const statuses:Record<string,string>={DRAFT:'草稿',UPLOADING:'正在上传',SUBMITTING:'正在提交',UNKNOWN:'提交结果待确认',PENDING:'审批中',APPROVED:'已通过',REJECTED:'已拒绝',CANCELED:'已撤销',DELETED:'飞书已删除'};
+const statuses:Record<string,string>={DRAFT:'草稿',ARCHIVED:'已删除草稿',UPLOADING:'正在上传',SUBMITTING:'正在提交',UNKNOWN:'提交结果待确认',PENDING:'审批中',APPROVED:'已通过',REJECTED:'已拒绝',CANCELED:'已撤销',DELETED:'飞书已删除'};
 const tone=(status:string)=>status==='APPROVED'?'success':['REJECTED','UNKNOWN'].includes(status)?'warning':'disabled';
 function initialInput(month:string):SalesApprovalInput {
   const [year,number]=month.split('-').map(Number);
@@ -24,7 +25,7 @@ export function SalesApprovalDrawer({open,onClose,month:initialMonth,initialRows
   const canSubmit=usePermission('salesApproval.submit');
   const canReadAmounts=usePermission('salesApproval.amount.field.view');
   const [status,setStatus]=useState<SalesApprovalStatus|null>(null);
-  const [records,setRecords]=useState<Array<Pick<SalesApprovalDraft,'id'|'status'|'instanceCode'|'message'|'createdAt'>>>([]);
+  const [records,setRecords]=useState<SalesApprovalRecord[]>([]);
   const [month,setMonth]=useState(initialMonth??new Date().toISOString().slice(0,7));
   const [person,setPerson]=useState('');
   const [draft,setDraft]=useState<SalesApprovalDraft|null>(null);
@@ -36,6 +37,10 @@ export function SalesApprovalDrawer({open,onClose,month:initialMonth,initialRows
   const [validation,setValidation]=useState(false);
   const [dirty,setDirty]=useState(false);
   const [confirmClose,setConfirmClose]=useState(false);
+  const [deleteTarget,setDeleteTarget]=useState<SalesApprovalRecord|null>(null);
+  const [conflictDraft,setConflictDraft]=useState<SalesApprovalDraft|null>(null);
+  const [confirmOverwrite,setConfirmOverwrite]=useState(false);
+  const [deleteError,setDeleteError]=useState('');
   const [closeAction,setCloseAction]=useState<'close'|'choose'>('close');
   useUnsavedChangesWarning(open&&dirty);
   useEffect(()=>{
@@ -52,7 +57,7 @@ export function SalesApprovalDrawer({open,onClose,month:initialMonth,initialRows
   },[open,currentUser?.id]);
   const personInfo=status?.people.find(p=>p.userId===(draft?.salespersonUserId??person));
   const legacyApplicant=!!draft&&draft.salespersonUserId!==currentUser?.id;
-  const editable=!!draft&&draft.status==='DRAFT'&&!preview&&canSubmit&&!legacyApplicant;
+  const editable=!!draft&&draft.status==='DRAFT'&&!preview&&canSubmit&&canReadAmounts&&!!status?.writesEnabled&&!legacyApplicant;
   const batchMode=input.rows.every(row=>!!row.settlement);
   const missing=(!batchMode&&!input.description.trim())||!input.paymentMethod||!input.rows.length||input.rows.some(row=>!row.platform.trim()||(row.settlement&&!row.settlement.personName.trim())||!row.startDate||!row.endDate||row.endDate<row.startDate||!/^\d{1,12}(\.\d{1,2})?$/.test(row.salesAmount)||!/^\d{1,12}(\.\d{1,2})?$/.test(row.commissionAmount))||!draft?.files.some(file=>file.kind==='attachment'&&input.fileIds.includes(file.id));
   function update(patch:Partial<SalesApprovalInput>){setInput(current=>{const next={...current,...patch};if(next.rows.every(row=>row.settlement))next.description=settlementSummary(next.rows,next.remarks);return next;});setChecked(false);setDirty(true);setPreview(null);}
@@ -63,7 +68,7 @@ export function SalesApprovalDrawer({open,onClose,month:initialMonth,initialRows
       const created=(await createSalesApproval(person,month)).data;setDraft(created);setPreview(null);setValidation(false);
       const rows=month===initialMonth&&initialRows?.length?structuredClone(initialRows):[emptySettlementRow(month,currentUser?.name??'')];
       const next={...initialInput(month),rows,description:settlementSummary(rows)};
-      setInput(next);setChecked(false);setDirty(false);
+      setInput(next);setChecked(false);setDirty(true);setRecords(current=>[created,...current]);
     }catch(e){setError(getApiErrorMessage(e,'无法准备审批。'));}finally{setBusy(false);}
   }
   async function upload(files:File[],kind:'attachment'|'image'){
@@ -74,9 +79,27 @@ export function SalesApprovalDrawer({open,onClose,month:initialMonth,initialRows
       setBusy(false);
     }
   }
+  async function saveDraft(target=draft){
+    if(!target)return;setBusy(true);setError('');
+    try{const saved=(await persistSalesApprovalDraft(target,input)).data;setDraft(saved);setInput({...initialInput(saved.month),...saved.input});setDirty(false);setConflictDraft(null);setConfirmOverwrite(false);setRecords(current=>current.map(record=>record.id===saved.id?saved:record));notification.success('草稿已保存。');}
+    catch(e){setConfirmOverwrite(false);setError(getApiErrorMessage(e,'草稿保存失败，填写内容已保留。'));
+      if(e instanceof ApiError&&e.code==='APPROVAL_DRAFT_CHANGED'){
+        try{const latest=(await getSalesApproval(target.id)).data;setConflictDraft(latest.status==='DRAFT'?latest:null);setError(latest.status==='DRAFT'?'其他窗口已更新草稿，当前填写内容仍保留。':'这条草稿已进入其他状态，当前填写内容仍保留，请返回查看记录。');}catch{setError('无法读取最新草稿，当前填写内容仍保留，请重试保存。');}
+      }
+    }finally{setBusy(false);}
+  }
+  async function deleteDraft(){
+    if(!deleteTarget)return;setBusy(true);setDeleteError('');
+    try{await archiveSalesApprovalDraft(deleteTarget);setRecords(current=>current.filter(record=>record.id!==deleteTarget.id));if(draft?.id===deleteTarget.id){setDraft(null);setPreview(null);setDirty(false);}setDeleteTarget(null);notification.success('草稿已删除。');}
+    catch(e){setDeleteError(getApiErrorMessage(e,'草稿删除失败，请重试。'));
+      if(e instanceof ApiError&&['APPROVAL_DRAFT_CHANGED','APPROVAL_ALREADY_SUBMITTED'].includes(e.code)){
+        try{setRecords((await approvalRecords()).data);setDeleteTarget(null);setError('草稿已变化，列表已刷新，请核对后重新操作。');}catch{setDeleteError('无法刷新草稿列表，请关闭后重新打开审批。');}
+      }
+    }finally{setBusy(false);}
+  }
   async function review(){
     if(!draft)return;setValidation(true);if(missing)return;if(batchMode&&!checked){setError('请先核对全部人员金额和附件。');return;}setBusy(true);setError('');
-    try{const saved=(await saveSalesApproval(draft,input)).data;setDraft(saved);setInput({...initialInput(saved.month),...saved.input});setDirty(false);const result=(await previewSalesApproval(saved.id)).data;setPreview(result);setDraft(result.draft);}catch(e){setError(getApiErrorMessage(e,'无法预览审批。'));}finally{setBusy(false);}
+    try{const saved=(await saveSalesApproval(draft,input)).data;setDraft(saved);setInput({...initialInput(saved.month),...saved.input});setDirty(false);setRecords(current=>current.map(record=>record.id===saved.id?saved:record));const result=(await previewSalesApproval(saved.id)).data;setPreview(result);setDraft(result.draft);}catch(e){setError(getApiErrorMessage(e,'无法预览审批。'));}finally{setBusy(false);}
   }
   async function download(fileId:string,filename:string){
     if(!draft)return;
@@ -92,21 +115,26 @@ export function SalesApprovalDrawer({open,onClose,month:initialMonth,initialRows
     if(!preview)return;setBusy(true);setError('');
     try{const result=(await submitSalesApproval(preview)).data;setDraft(result);setPreview(null);setDirty(false);setRecords((await approvalRecords()).data);}catch(e){setPreview(null);setError(getApiErrorMessage(e,'未取得提交回执，请刷新审批状态后再操作。'));try{setDraft((await getSalesApproval(preview.draft.id)).data);}catch{/* Keep the existing draft and the visible uncertainty message. */}}finally{setBusy(false);}
   }
-  async function selectRecord(id:string){setBusy(true);setError('');try{const result=(await getSalesApproval(id)).data;setDraft(result);setMonth(result.month);setInput({...initialInput(result.month),...result.input});setPreview(null);setChecked(false);setDirty(false);}catch(e){setError(getApiErrorMessage(e,'无法读取审批。'));}finally{setBusy(false);}}
+  async function selectRecord(id:string){setBusy(true);setError('');try{const result=(await getSalesApproval(id)).data;setDraft(result);setConflictDraft(null);setMonth(result.month);setInput({...initialInput(result.month),...result.input});setPreview(null);setChecked(false);setDirty(false);}catch(e){setError(getApiErrorMessage(e,'无法读取审批。'));}finally{setBusy(false);}}
   async function refresh(){if(!draft)return;setBusy(true);try{setDraft((await refreshSalesApproval(draft.id)).data);}catch(e){notifyApiError(e,'状态刷新失败');}finally{setBusy(false);}}
   function close(){if(busy)return;if(dirty){setCloseAction('close');setConfirmClose(true);return;}onClose();}
-  function choose(){if(dirty){setCloseAction('choose');setConfirmClose(true);}else{setDraft(null);setPreview(null);}}
-  const footer=draft?draft.status!=='DRAFT'?[{key:'refresh',label:'刷新审批状态',onClick:()=>void refresh(),loading:busy,loadingLabel:'正在刷新'},{key:'close',label:'关闭',onClick:close,disabled:busy}]:preview?[{key:'back',label:'返回修改',onClick:()=>setPreview(null),disabled:busy},{key:'submit',label:'确认提交飞书审批',variant:'primary' as const,onClick:()=>void submit(),loading:busy,loadingLabel:'正在提交',disabled:!canSubmit}]:[{key:'close',label:'关闭',onClick:close,disabled:busy},{key:'preview',label:'预览并提交',variant:'primary' as const,onClick:()=>void review(),loading:busy,loadingLabel:'正在准备',disabled:!canSubmit||!canReadAmounts||!status?.writesEnabled||legacyApplicant}]:[{key:'close',label:'关闭',onClick:close},{key:'start',label:'填写审批',variant:'primary' as const,onClick:()=>void start(),loading:busy,loadingLabel:'正在准备',disabled:!status?.writesEnabled||!person||!month||!canSubmit||!canReadAmounts}];
+  function choose(){if(draft)setRecords(current=>current.map(record=>record.id===draft.id?draft:record));if(dirty){setCloseAction('choose');setConfirmClose(true);}else{setDraft(null);setPreview(null);}}
+  const footer=draft?draft.status!=='DRAFT'?[{key:'refresh',label:'刷新审批状态',onClick:()=>void refresh(),loading:busy,loadingLabel:'正在刷新'},{key:'close',label:'关闭',onClick:close,disabled:busy}]:preview?[{key:'back',label:'返回修改',onClick:()=>setPreview(null),disabled:busy},{key:'submit',label:'确认提交飞书审批',variant:'primary' as const,onClick:()=>void submit(),loading:busy,loadingLabel:'正在提交',disabled:!canSubmit}]:[{key:'close',label:'关闭',onClick:close,disabled:busy},{key:'save-draft',label:'保存草稿',onClick:()=>void saveDraft(),disabled:busy||!editable},{key:'preview',label:'预览并提交',variant:'primary' as const,onClick:()=>void review(),loading:busy,loadingLabel:'正在准备',disabled:!canSubmit||!canReadAmounts||!status?.writesEnabled||legacyApplicant}]:[{key:'close',label:'关闭',onClick:close},{key:'start',label:'填写审批',variant:'primary' as const,onClick:()=>void start(),loading:busy,loadingLabel:'正在准备',disabled:!status?.writesEnabled||!person||!month||!canSubmit||!canReadAmounts}];
   return <><DetailDrawer open={open} onClose={close} title="商务销售审批" width="xl" footerActions={footer}>
     <div className="sales-approval-form">
       {loading?<LoadingState label="正在读取审批配置"/>:null}
       {error?<FeedbackNotice tone="error">{error}</FeedbackNotice>:null}
+      {conflictDraft&&draft?.id===conflictDraft.id?<Button disabled={busy} onClick={()=>setConfirmOverwrite(true)}>使用当前填写覆盖最新草稿</Button>:null}
       {!canReadAmounts?<FeedbackNotice tone="warning">当前账号没有销售审批金额查看权限。</FeedbackNotice>:null}
       {!draft?<>
         <div className="sales-approval-form__grid"><FormField label="流程发起人"><span>{currentUser?.name??'当前登录用户'}</span></FormField><FormField label="月份" required><DatePicker mode="month" ariaLabel="审批月份" value={month} onValueChange={setMonth} disabled={busy}/></FormField></div>
         {status&&!person?<FeedbackNotice tone="warning">请先在飞书集成中绑定当前账号的飞书身份。</FeedbackNotice>:null}
         <ContextNote>所有人员的数据和附件汇总为一张审批单。</ContextNote>
-        {records.length?<FormField label="继续草稿或查看提交"><Select ariaLabel="已有销售审批" value="" disabled={busy||!canReadAmounts} options={records.map(r=>({value:r.id,label:`${r.createdAt.slice(0,10)} · ${statuses[r.status]??r.status}`}))} onValueChange={id=>void selectRecord(id)}/></FormField>:null}
+        {records.length?<section aria-label="审批记录"><ul className="sales-approval-form__records">{records.map(record=><li key={record.id}>
+          <div><strong>{record.month}</strong><StatusBadge status={tone(record.status)} label={statuses[record.status]??record.status}/><span>创建于 {record.createdAt.slice(0,10)}</span></div>
+          <div><Button variant="secondary" disabled={busy||!canReadAmounts} onClick={()=>void selectRecord(record.id)}>{record.status==='DRAFT'&&record.salespersonUserId===currentUser?.id&&canSubmit?'继续编辑':'查看记录'}</Button>
+          {record.status==='DRAFT'&&record.salespersonUserId===currentUser?.id&&canSubmit&&canReadAmounts&&status?.writesEnabled?<Button variant="ghost" disabled={busy} onClick={()=>{setDeleteError('');setDeleteTarget(record);}}>删除草稿</Button>:null}</div>
+        </li>)}</ul></section>:null}
       </>:<>
         <div className="sales-approval-form__summary"><strong>{draft.month} · {batchMode?`${input.rows.length} 条人员明细`:personInfo?.name??'销售明细'}</strong><StatusBadge status={tone(draft.status)} label={preview?'提交前确认':statuses[draft.status]??draft.status}/></div>
         {legacyApplicant&&draft.status==='DRAFT'?<FeedbackNotice tone="warning">旧草稿的发起人不是当前账号，请返回选择并新建本人发起的审批。历史记录保留。</FeedbackNotice>:null}
@@ -135,5 +163,5 @@ export function SalesApprovalDrawer({open,onClose,month:initialMonth,initialRows
         {!preview?<Button variant="secondary" disabled={busy} onClick={choose}>返回选择</Button>:null}
       </>}
     </div>
-  </DetailDrawer><ConfirmDialog open={confirmClose} title="关闭前确认" description="尚未预览保存的填写内容将丢失，已上传的文件会保留在草稿中。" confirmText="关闭" cancelText="继续填写" onCancel={()=>setConfirmClose(false)} onConfirm={()=>{setConfirmClose(false);setDirty(false);setDraft(null);setPreview(null);if(closeAction==='close')onClose();}}/></>;
+  </DetailDrawer><ConfirmDialog loading={busy} risk="danger" open={confirmOverwrite} title="覆盖最新草稿？" description="其他窗口已保存新的内容。确认后，将用当前页面的填写内容替换该版本；已上传的附件仍保留。" confirmText="确认覆盖并保存" onCancel={()=>{if(!busy)setConfirmOverwrite(false);}} onConfirm={()=>{if(!busy&&conflictDraft)void saveDraft(conflictDraft);}}/><ConfirmDialog loading={busy} risk="danger" open={!!deleteTarget} title="删除草稿？" description={`${deleteTarget?.month??''} 的草稿将从列表移除，记录和附件保留供追溯。${deleteError?` ${deleteError}`:''}`} confirmText="删除草稿" cancelText="取消" onCancel={()=>{if(!busy)setDeleteTarget(null);}} onConfirm={()=>{if(!busy)void deleteDraft();}}/><ConfirmDialog open={confirmClose} title="关闭前确认" description="尚未保存的填写内容将丢失，已上传的文件会保留在草稿中。" confirmText="关闭" cancelText="继续填写" onCancel={()=>setConfirmClose(false)} onConfirm={()=>{setConfirmClose(false);setDirty(false);setDraft(null);setPreview(null);if(closeAction==='close')onClose();}}/></>;
 }
