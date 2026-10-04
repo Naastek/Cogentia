@@ -23,20 +23,30 @@ const document: AssessmentDocument = {
 };
 
 describe('renderAssessmentDocument', () => {
-  it.each(['业务考核', '能力与态度'] as const)('renders forty fractional weights correctly in %s summaries', (dimension) => {
+  it.each(['业务考核', '能力与态度'] as const)('formats forty normalized weights as 100%% in %s totals', (dimension) => {
     const items = Array.from({ length: 40 }, (_, index) => ({
-      ...document.items[0], recordId: `fraction-${index}`, dimension, weight: 0.025
+      ...document.items[0], recordId: `weight-${index}`, dimension, weight: 0.025
     }));
-    expect(items.reduce((total, item) => total + item.weight, 0)).toBeGreaterThan(1);
-    const html = renderAssessmentDocument({ ...document, items });
+    expect(items.reduce((sum, item) => sum + item.weight, 0)).toBeGreaterThan(1);
+    const html = renderAssessmentDocument({ ...document, items, weightTotal: items.reduce((sum, item) => sum + item.weight, 0) });
+    expect(html).toContain('<td>最终加权总分</td><td>90</td><td>100%</td>');
     expect(html.match(/<td class="number">2\.5%<\/td>/g)).toHaveLength(40);
     if (dimension === '业务考核') {
       expect(html).toContain('<td colspan="4">Total</td><td class="number">100%</td>');
       expect(html).toContain('<td>业务考核总得分</td><td>48</td><td>100%</td>');
     } else {
-      expect(html).toContain('<span>能力与态度</span><b>权重合计</b><strong>100%</strong>');
+      expect(html).toContain('<b>权重合计</b><strong>100%</strong>');
       expect(html).toContain('<td>能力与态度评估得分</td><td>0</td><td>100%</td>');
     }
+  });
+
+  it('preserves invalid dimension weights and does not reinterpret totals above 100%', () => {
+    const missing = renderAssessmentDocument({ ...document, items: [{ ...document.items[0], weight: Number.NaN }] });
+    expect(missing).toContain('<td colspan="4">Total</td><td class="number">/</td>');
+    const excess = renderAssessmentDocument({ ...document, items: [
+      { ...document.items[0], weight: 0.6 }, { ...document.items[1], weight: 0.6 }
+    ] });
+    expect(excess).toContain('<td colspan="4">Total</td><td class="number">120%</td>');
   });
 
   it('leaves the employee number blank in every printed section without exposing the record ID', () => {

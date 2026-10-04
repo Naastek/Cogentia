@@ -51,7 +51,7 @@ describe('assessment archive', () => {
     const before = await getAssessmentDocument(db, row.id, hr);
     const fractional = { ...document, items: Array.from({ length: 40 }, (_, index) => ({
       ...document.items[0], recordId: `fraction-${index}`, weight: 0.025
-    })) };
+    })), weightTotal: Array.from({ length: 40 }, () => 0.025).reduce((sum, weight) => sum + weight, 0) };
     await refreshAssessmentDocument(db, row.id, { expectedVersion: before.archive.contentVersion }, hr, key, async (...args) => ({
       ...await refreshLoader(...args), documents: [fractional]
     }));
@@ -59,6 +59,7 @@ describe('assessment archive', () => {
     expect(second.version).toBe(2);
     expect(second.html).toContain('<td colspan="4">Total</td><td class="number">100%</td>');
     expect(second.html).toContain('<td>业务考核总得分</td><td>95</td><td>100%</td>');
+    expect(second.html).toContain('<td>最终加权总分</td><td>95</td><td>100%</td>');
     expect((await reprintAssessmentDocument(db, row.id, employee, 1)).html).toBe(first.html);
     expect((await getAssessmentDocument(db, row.id, employee, 1)).previewHtml).toBe(first.html);
     expect((await db.query('SELECT version,html FROM assessment_exports WHERE document_id=$1 ORDER BY version', [row.id])).rows)
