@@ -803,7 +803,7 @@ components:
     ExternalContractVersion:
       name: X-Cogentia-Contract-Version
       in: header
-      schema: { type: string, example: '2026-09-07.1' }
+      schema: { type: string, example: '2026-10-03.1' }
       description: Optional version acknowledged by the client after discovery. Call cogentia_get_capabilities again whenever meta.apiContract.version changes.
     ExternalDataRevision:
       name: dataRevision
@@ -911,7 +911,7 @@ components:
       type: object
       required: [version, catalogFingerprint, discoveryTool, listChangedNotifications, refreshPolicy]
       properties:
-        version: { type: string, example: '2026-09-07.1' }
+        version: { type: string, example: '2026-10-03.1' }
         catalogFingerprint: { type: string, example: 'sha256:opaque-catalog-hash' }
         discoveryTool: { type: string, enum: [cogentia_get_capabilities] }
         listChangedNotifications: { type: boolean, enum: [false] }
@@ -973,7 +973,7 @@ components:
           type: object
           required: [version, discoveryPath, discoveryTool]
           properties:
-            version: { type: string, example: '2026-09-07.1' }
+            version: { type: string, example: '2026-10-03.1' }
             discoveryPath: { type: string, example: /api/external/v1/mcp }
             discoveryTool: { type: string, example: cogentia_get_capabilities }
         mcpContract: { $ref: '#/components/schemas/McpContract' }

@@ -46,4 +46,13 @@ describe('SummaryPanel', () => {
     expect(screen.getByRole('region', { name: '库存摘要' })).toHaveTextContent('无权限');
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
+
+  it('offers compact density without removing the summary reading order', () => {
+    render(<SummaryPanel density="compact" title="产品资料" primaryLabel="当前范围产品" primaryValue={2} metrics={<SummaryMetric label="品牌数">1</SummaryMetric>}><SummaryRow label="资料维护状态">基础资料待补齐</SummaryRow></SummaryPanel>);
+
+    const panel = screen.getByRole('region', { name: '产品资料' });
+    expect(panel).toHaveClass('ds-summary-panel--compact');
+    expect(within(panel).getByText('当前范围产品').compareDocumentPosition(within(panel).getByText('资料维护状态')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(panel).getByText('基础资料待补齐')).toBeInTheDocument();
+  });
 });

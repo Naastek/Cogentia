@@ -20,18 +20,22 @@ export interface AssessmentDocumentListItem {
   updatedAt: string;
   archiveVersion: number | null;
   canExport: boolean;
-  /** Omitted by servers that have not yet rolled out employee confirmation. */
-  confirmation?: AssessmentDocumentConfirmation;
+  archive?: AssessmentArchiveState;
 }
 
-export interface AssessmentDocumentConfirmation {
-  status: 'unconfigured' | 'pending' | 'changed' | 'confirmed' | 'expired';
-  deadline: string | null;
-  version: string;
-  confirmedAt: string | null;
-  confirmedVersion: string | null;
-  canConfirm: boolean;
-  canExportConfirmed: boolean;
+export interface AssessmentArchiveState {
+  status: 'unarchived' | 'archived';
+  version: number | null;
+  archivedAt: string | null;
+  canArchive: boolean;
+  canRefresh: boolean;
+  contentVersion: string;
+}
+
+export interface AssessmentArchiveVersion {
+  version: number;
+  archivedAt: string;
+  archivedBy: string | null;
 }
 
 export interface AssessmentDocumentDto extends AssessmentDocumentListItem {
@@ -40,18 +44,9 @@ export interface AssessmentDocumentDto extends AssessmentDocumentListItem {
   employeeNo: string | null;
   hireDate: string | null;
   sourceUpdatedAt: string | null;
-  /** The current source document, or the closed-window snapshot after expiry. */
   previewHtml: string;
-  /** The document content at the last employee confirmation, when available. */
-  confirmedPreviewHtml?: string | null;
-  /** The score at the last employee confirmation, when the backend can provide it. */
-  confirmedScore?: number | null;
-}
-
-export interface AssessmentMonthlyDeadlineDto {
-  month: string;
-  deadline: string | null;
-  status: 'open' | 'closed';
+  archives?: AssessmentArchiveVersion[];
+  selectedArchiveVersion?: number | null;
 }
 
 export interface FeishuSourceBinding {
@@ -179,20 +174,20 @@ export function listAssessmentDocuments(): Promise<ApiResponse<AssessmentDocumen
   return apiGet('/assessment/documents');
 }
 
-export function getAssessmentDocument(documentId: string): Promise<ApiResponse<AssessmentDocumentDto>> {
-  return apiGet(`/assessment/documents/${encodeURIComponent(documentId)}`);
+export function getAssessmentDocument(documentId: string, archiveVersion?: number): Promise<ApiResponse<AssessmentDocumentDto>> {
+  return apiGet(`/assessment/documents/${encodeURIComponent(documentId)}${archiveVersion === undefined ? '' : `?archiveVersion=${archiveVersion}`}`);
 }
 
-export function exportAssessmentDocument(documentId: string, confirmedVersion?: string | null): Promise<ApiResponse<AssessmentExportDto>> {
-  return apiPost(`/assessment/documents/${encodeURIComponent(documentId)}/export`, confirmedVersion ? { confirmedVersion } : {});
+export function exportAssessmentDocument(documentId: string, archiveVersion?: number): Promise<ApiResponse<AssessmentExportDto>> {
+  return apiPost(`/assessment/documents/${encodeURIComponent(documentId)}/export`, archiveVersion === undefined ? {} : { archiveVersion });
 }
 
-export function confirmAssessmentDocument(documentId: string, expectedVersion: string): Promise<ApiResponse<AssessmentDocumentDto>> {
-  return apiPost(`/assessment/documents/${encodeURIComponent(documentId)}/confirm`, { expectedVersion });
+export function archiveAssessmentDocument(documentId: string, expectedVersion: string): Promise<ApiResponse<AssessmentExportDto>> {
+  return apiPost(`/assessment/documents/${encodeURIComponent(documentId)}/archive`, { expectedVersion });
 }
 
-export function getAssessmentMonthlyDeadline(month: string): Promise<ApiResponse<AssessmentMonthlyDeadlineDto>> {
-  return apiGet(`/assessment/monthly-deadlines/${encodeURIComponent(month)}`);
+export function refreshAssessmentDocument(documentId: string, expectedVersion: string): Promise<ApiResponse<AssessmentDocumentDto>> {
+  return apiPost(`/assessment/documents/${encodeURIComponent(documentId)}/refresh`, { expectedVersion });
 }
 
 export function getFeishuIntegration(): Promise<ApiResponse<FeishuIntegrationDto>> {

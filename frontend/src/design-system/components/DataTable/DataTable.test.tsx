@@ -954,6 +954,11 @@ describe('DataTable account-backed preferences', () => {
     return Array.from(container.querySelectorAll('tbody tr'), (row) => row.textContent ?? '');
   }
 
+  function restoreDefaultLayout() {
+    fireEvent.click(screen.getByRole('button', { name: '布局更多操作' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '恢复默认布局' }));
+  }
+
   it('sanitizes punctuation-only explicit keys to the backend grammar deterministically', () => {
     const first = deriveTablePreferenceKey('/products', 'id', '///::');
     const second = deriveTablePreferenceKey('/products', 'id', '///::');
@@ -1181,7 +1186,7 @@ describe('DataTable account-backed preferences', () => {
     const { container, rerender } = render(<DataTable columns={initialColumns} preferenceKey="quotes-table" rowKey="id" rows={rowsWithSource} toolbar={{ columnToggle: true }} />);
 
     await waitFor(() => expect(headerKeys(container)).toEqual(['amount', 'name']));
-    fireEvent.click(screen.getByRole('button', { name: '恢复默认布局' }));
+    restoreDefaultLayout();
     await waitFor(() => expect(headerKeys(container)).toEqual(['name', 'amount']));
 
     rerender(<DataTable columns={[...initialColumns, sourceColumn]} preferenceKey="quotes-table" rowKey="id" rows={rowsWithSource} toolbar={{ columnToggle: true }} />);
@@ -1260,7 +1265,7 @@ describe('DataTable account-backed preferences', () => {
     const { container } = render(<DataTable columns={columns} preferenceKey="quotes-table" rowKey="id" rows={rows} />);
     await waitFor(() => expect(headerKeys(container)[0]).toBe('status'));
 
-    fireEvent.click(screen.getByRole('button', { name: '恢复默认布局' }));
+    restoreDefaultLayout();
 
     await waitFor(() => expect(calls.some(([, init]) => init?.method === 'DELETE')).toBe(true));
     await waitFor(() => expect(headerKeys(container)).toEqual(['amount', 'name', 'status']));
@@ -1284,7 +1289,7 @@ describe('DataTable account-backed preferences', () => {
     const { container } = render(<DataTable columns={columns} preferenceKey="quotes-table" rowKey="id" rows={rows} />);
 
     await waitFor(() => expect(calls).toHaveLength(1));
-    fireEvent.click(screen.getByRole('button', { name: '恢复默认布局' }));
+    restoreDefaultLayout();
     await waitFor(() => expect(headerKeys(container)).toEqual(['amount', 'name', 'status']));
 
     await act(async () => {
@@ -1349,14 +1354,27 @@ describe('DataTable account-backed preferences', () => {
     expect(calls).toHaveLength(0);
   });
 
-  it('shows system save only to the platform administrator and hides every write control in read-only simulation', async () => {
+  it('offers restore to writers through the keyboard-accessible layout menu and limits system save to administrators', async () => {
     installFetch(() => jsonResponse({ data: { source: 'code', tableKey: 'quotes-table', value: null } }));
     setRuntimeUser(runtimeUser({ roleId: 'system_admin' }));
     const { rerender } = render(<DataTable columns={columns} preferenceKey="quotes-table" rowKey="id" rows={rows} />);
 
-    expect(await screen.findByRole('button', { name: '布局更多操作' })).toBeInTheDocument();
+    const trigger = await screen.findByRole('button', { name: '布局更多操作' });
+    expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
     expect(screen.getByRole('button', { name: '保存我的布局' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '恢复默认布局' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: '恢复默认布局' })).not.toBeInTheDocument();
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    expect(screen.getByRole('menu', { name: '布局更多操作' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: '恢复默认布局' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: '设为全员默认布局' })).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole('menu', { name: '布局更多操作' }), { key: 'Escape' });
+    await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
+
+    setRuntimeUser(runtimeUser());
+    rerender(<DataTable columns={columns} preferenceKey="quotes-table" rowKey="id" rows={rows} />);
+    fireEvent.click(screen.getByRole('button', { name: '布局更多操作' }));
+    expect(screen.getByRole('menuitem', { name: '恢复默认布局' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: '设为全员默认布局' })).not.toBeInTheDocument();
 
     setRuntimeUser(runtimeUser({ impersonation: { active: true, readOnly: true } }));
     rerender(<DataTable columns={columns} preferenceKey="quotes-table" rowKey="id" rows={rows} />);
@@ -1426,7 +1444,7 @@ describe('DataTable account-backed preferences', () => {
 
     const { container } = render(<ControlledTable />);
     await waitFor(() => expect(headerKeys(container)[0]).toBe('status'));
-    fireEvent.click(screen.getByRole('button', { name: '恢复默认布局' }));
+    restoreDefaultLayout();
 
     await waitFor(() => expect(headerKeys(container)).toEqual(['amount', 'name', 'status']));
   });

@@ -110,6 +110,7 @@ import {
   calculateCostSheetRow,
   costSheetCellKeys,
   defaultCostSheetFormulas,
+  evaluateCostFormula,
   roundFinalCost,
   type CostSheetCellKey,
   type CostSheetCellInputs,
@@ -588,7 +589,7 @@ function CatalogManagementIcon() {
 
 function CatalogManagementButton({ onClick }: { onClick: () => void }) {
   return (
-    <Button leadingIcon={<CatalogManagementIcon />} onClick={onClick}>
+    <Button className="product-detail__catalog-management-button" leadingIcon={<CatalogManagementIcon />} onClick={onClick}>
       {catalogManagementButtonLabel}
     </Button>
   );
@@ -2197,177 +2198,6 @@ function weightedTextLength(value: string) {
   return Array.from(value).reduce((sum, char) => sum + (char.charCodeAt(0) > 255 ? 2 : 1), 0);
 }
 
-function splitFormulaArgs(input: string) {
-  const args: string[] = [];
-  let depth = 0;
-  let quote: string | null = null;
-  let start = 0;
-  for (let index = 0; index < input.length; index += 1) {
-    const char = input[index];
-    if ((char === '"' || char === "'") && input[index - 1] !== '\\') {
-      quote = quote === char ? null : quote ?? char;
-      continue;
-    }
-    if (quote) {
-      continue;
-    }
-    if (char === '(') {
-      depth += 1;
-    } else if (char === ')') {
-      depth -= 1;
-    } else if (char === ',' && depth === 0) {
-      args.push(input.slice(start, index).trim());
-      start = index + 1;
-    }
-  }
-  args.push(input.slice(start).trim());
-  return args;
-}
-
-function parseFormulaLiteral(value: string) {
-  const normalized = value.trim().replace(/[¥,]/g, '');
-  if (!normalized) {
-    return null;
-  }
-  const isPercent = normalized.endsWith('%');
-  const parsed = Number(normalized.replace(/%$/, ''));
-  if (!Number.isFinite(parsed)) {
-    return null;
-  }
-  return isPercent ? parsed / 100 : parsed;
-}
-
-function evaluateArithmeticExpression(expression: string, cells: Record<string, number | null>) {
-  type Token = { type: 'number'; value: number } | { type: 'operator' | 'paren'; value: string };
-  const tokens: Token[] = [];
-  const source = expression.replace(/\$/g, '');
-  let cursor = 0;
-
-  while (cursor < source.length) {
-    const char = source[cursor];
-    if (/\s/.test(char)) {
-      cursor += 1;
-      continue;
-    }
-    if ('+-*/()'.includes(char)) {
-      tokens.push({ type: char === '(' || char === ')' ? 'paren' : 'operator', value: char });
-      cursor += 1;
-      continue;
-    }
-    const numberMatch = source.slice(cursor).match(/^\d+(?:\.\d+)?%?/);
-    if (numberMatch) {
-      const raw = numberMatch[0];
-      const isPercent = raw.endsWith('%');
-      const parsed = Number(raw.replace(/%$/, ''));
-      if (!Number.isFinite(parsed)) {
-        return null;
-      }
-      tokens.push({ type: 'number', value: isPercent ? parsed / 100 : parsed });
-      cursor += raw.length;
-      continue;
-    }
-    const cellMatch = source.slice(cursor).match(/^([A-Z]+)(\d+)?\b/);
-    if (cellMatch) {
-      const column = cellMatch[1] ?? '';
-      const value = cells[column];
-      if (typeof value !== 'number' || !Number.isFinite(value)) {
-        return null;
-      }
-      tokens.push({ type: 'number', value });
-      cursor += cellMatch[0].length;
-      continue;
-    }
-    return null;
-  }
-
-  let index = 0;
-  const peek = () => tokens[index];
-  const consume = () => tokens[index++];
-
-  const parseFactor = (): number | null => {
-    const token = peek();
-    if (!token) {
-      return null;
-    }
-    if (token.type === 'operator' && (token.value === '+' || token.value === '-')) {
-      consume();
-      const value = parseFactor();
-      return value === null ? null : token.value === '-' ? -value : value;
-    }
-    if (token.type === 'number') {
-      consume();
-      return token.value;
-    }
-    if (token.type === 'paren' && token.value === '(') {
-      consume();
-      const value = parseExpression();
-      const close = consume();
-      return close?.type === 'paren' && close.value === ')' ? value : null;
-    }
-    return null;
-  };
-
-  const parseTerm = (): number | null => {
-    let value = parseFactor();
-    while (value !== null && peek()?.type === 'operator' && (peek()?.value === '*' || peek()?.value === '/')) {
-      const operator = consume().value;
-      const right = parseFactor();
-      if (right === null) {
-        return null;
-      }
-      value = operator === '*' ? value * right : value / right;
-      if (!Number.isFinite(value)) {
-        return null;
-      }
-    }
-    return value;
-  };
-
-  function parseExpression(): number | null {
-    let value = parseTerm();
-    while (value !== null && peek()?.type === 'operator' && (peek()?.value === '+' || peek()?.value === '-')) {
-      const operator = consume().value;
-      const right = parseTerm();
-      if (right === null) {
-        return null;
-      }
-      value = operator === '+' ? value + right : value - right;
-    }
-    return value;
-  }
-
-  const result = parseExpression();
-  if (result === null || index !== tokens.length || !Number.isFinite(result)) {
-    return null;
-  }
-  return result;
-}
-
-function evaluateSheetFormula(input: string, cells: Record<string, number | null>): number | null {
-  const normalized = input.trim();
-  if (!normalized) {
-    return null;
-  }
-  if (!normalized.startsWith('=')) {
-    return parseFormulaLiteral(normalized);
-  }
-
-  const expression = normalized.slice(1).trim();
-  const roundMatch = expression.match(/^ROUND\((.*)\)$/i);
-  if (roundMatch) {
-    const [valueExpression, precisionExpression = '0'] = splitFormulaArgs(roundMatch[1] ?? '');
-    const value = evaluateSheetFormula(`=${valueExpression}`, cells);
-    const precision = evaluateSheetFormula(`=${precisionExpression}`, cells);
-    if (typeof value !== 'number' || typeof precision !== 'number') {
-      return null;
-    }
-    const factor = 10 ** Math.trunc(precision);
-    return Math.round(value * factor) / factor;
-  }
-
-  return evaluateArithmeticExpression(expression, cells);
-}
-
 function priceSheetEditValue(
   edits: Record<string, Partial<PriceSheetEdit>>,
   productId: string,
@@ -3295,16 +3125,16 @@ export function ProductListPage() {
       savedPriceFormulaOverrides.channelProfitRate ??
         (savedPriceInputSources.channelProfitRate === 'manual' ? numberSheetInput(snapshotNumber(priceVersion, 'channelProfitRate')) : priceColumnFormulas.channelProfitRate)
     );
-    const msrp = evaluateSheetFormula(msrpInput, {});
+    const msrp = evaluateCostFormula(msrpInput, {}, { bareInput: 'literal' });
     const expectedDealRate = parseFormulaRateInput(expectedDealRateInput) ?? defaultExpectedDealRate;
-    const supplyPrice = evaluateSheetFormula(supplyPriceInput, {});
+    const supplyPrice = evaluateCostFormula(supplyPriceInput, {}, { bareInput: 'literal' });
     const baseCells: Record<string, number | null> = { E: onlineCost, F: msrp, G: expectedDealRate, K: offlineCost, L: msrp };
-    const expectedDealPrice = evaluateSheetFormula(expectedDealPriceFormula, baseCells);
+    const expectedDealPrice = evaluateCostFormula(expectedDealPriceFormula, baseCells, { bareInput: 'literal' });
     const priceCells = { ...baseCells, H: expectedDealPrice, M: expectedDealPrice, N: supplyPrice };
-    const onlineMsrpProfitRate = evaluateSheetFormula(onlineMsrpProfitRateFormula, priceCells);
-    const onlineDealProfitRate = evaluateSheetFormula(onlineDealProfitRateFormula, priceCells);
-    const ownProfitRate = evaluateSheetFormula(ownProfitRateFormula, priceCells);
-    const channelProfitRate = evaluateSheetFormula(channelProfitRateFormula, priceCells);
+    const onlineMsrpProfitRate = evaluateCostFormula(onlineMsrpProfitRateFormula, priceCells, { bareInput: 'literal' });
+    const onlineDealProfitRate = evaluateCostFormula(onlineDealProfitRateFormula, priceCells, { bareInput: 'literal' });
+    const ownProfitRate = evaluateCostFormula(ownProfitRateFormula, priceCells, { bareInput: 'literal' });
+    const channelProfitRate = evaluateCostFormula(channelProfitRateFormula, priceCells, { bareInput: 'literal' });
     const formulaStatus = parseFormulaRateInput(expectedDealRateInput) === null ? '金额异常' : typeof onlineCost === 'number' && typeof offlineCost === 'number' && typeof expectedDealPrice === 'number' ? '已维护' : '待维护';
     return {
       id: profile.productId,
@@ -5017,6 +4847,7 @@ function formulaCellId(productId: string, key: string) {
         ) : null}
         {canCreateProduct ? <ProductCreationRequestsPanel onResolved={() => void reloadProductList()} /> : null}
         <SummaryPanel
+          density="compact"
           primaryLabel="当前范围产品"
           primaryValue={filteredRows.length}
           metrics={<><SummaryMetric label="品牌数">{productListSummary.brandNames.size}</SummaryMetric><SummaryMetric label="分类数">{productListSummary.categories.size}</SummaryMetric></>}

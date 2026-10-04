@@ -4,6 +4,7 @@ import './SummaryPanel.css';
 
 export interface SummaryPanelProps {
   title: string;
+  density?: 'default' | 'compact';
   tooltip?: ReactNode;
   primaryLabel: string;
   primaryValue: ReactNode;
@@ -17,9 +18,9 @@ export interface SummaryPanelProps {
 }
 
 /** One dominant fact or identity, supporting details, then provenance. */
-export function SummaryPanel({ title, tooltip, primaryLabel, primaryValue, primaryKind = 'metric', primaryDescription, metrics, context, children, metadata, className }: SummaryPanelProps) {
+export function SummaryPanel({ title, density = 'default', tooltip, primaryLabel, primaryValue, primaryKind = 'metric', primaryDescription, metrics, context, children, metadata, className }: SummaryPanelProps) {
   const titleId = useId();
-  return <section aria-labelledby={titleId} className={`ds-summary-panel${className ? ` ${className}` : ''}`}>
+  return <section aria-labelledby={titleId} className={`ds-summary-panel${density === 'compact' ? ' ds-summary-panel--compact' : ''}${className ? ` ${className}` : ''}`}>
     <div className="ds-summary-panel__primary">
       <h2 id={titleId}><SummaryLabel label={title} tooltip={tooltip} /></h2>
       <div className="ds-summary-panel__hero">

@@ -544,6 +544,7 @@ describe('ProductListPage price display modes', () => {
 
     const summary = await screen.findByRole('region', { name: '产品资料面板' });
     expect(summary).toHaveClass('ds-summary-panel');
+    expect(summary).toHaveClass('ds-summary-panel--compact');
     expect(within(summary).getByText('当前范围产品')).toBeInTheDocument();
     expect(within(summary).getByText('2')).toBeInTheDocument();
     expect(within(summary).getByText('品牌数')).toBeInTheDocument();
@@ -715,6 +716,7 @@ describe('ProductListPage price display modes', () => {
     expect(within(drawer).getByRole('button', { name: '成本版本' })).toBeInTheDocument();
     expect(within(drawer).getByRole('button', { name: '价格体系' })).toBeInTheDocument();
     expect(within(drawer).getByRole('button', { name: '毛利预览' })).toBeInTheDocument();
+    expect(within(drawer).getByRole('button', { name: '参数管理' })).toHaveClass('product-detail__catalog-management-button');
     expect(within(drawer).getByLabelText('产品编码')).toHaveValue('');
     expect(within(drawer).getByLabelText('产品名称')).toHaveValue('');
     expect(within(drawer).getByLabelText('品牌')).toHaveValue('');

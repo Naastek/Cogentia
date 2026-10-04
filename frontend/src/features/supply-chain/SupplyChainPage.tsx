@@ -270,7 +270,7 @@ export function SupplyChainPage({ route }: { route: RouteDefinition }) {
 
   return <AppShell activeCenter={route.centerId} activePage={route.pageId} navModel={appNavCenters} permissions={getRuntimePermissions()}>
     <div className="supply-chain">
-      {loading ? <LoadingState label="正在读取供应链库存" skeleton={{ rows: 8, variant: 'table' }} /> : error || !dashboard ? <ErrorState description={error ?? '供应链库存不可用。'} errorCode="SUPPLY_CHAIN_LOAD_FAILED" onRetry={() => void load()} title="供应链库存加载失败" /> : <AnalyticsPagePattern
+      {loading ? <LoadingState label="正在读取供应链库存" skeleton={{ rows: 8, variant: 'table' }} /> : error || !dashboard ? <ErrorState description={error ?? '供应链库存不可用。'} errorCode="SUPPLY_CHAIN_LOAD_FAILED" onRetry={() => void load()} title="供应链库存加载失败" /> : !dashboard.configured ? <AnalyticsPagePattern header={header} insights={content()} /> : <AnalyticsPagePattern
         header={header}
         filters={filterBar}
         kpis={<>

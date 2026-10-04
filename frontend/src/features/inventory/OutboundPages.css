@@ -1479,3 +1479,33 @@
 
 .sales-volume__data-through { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
 .sales-volume__day-count { border: 1px solid var(--color-brand-primary-border); border-radius: var(--radius-sm); padding: var(--space-1) var(--space-2); color: var(--color-brand-primary); font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; }
+
+.sales-volume__compact-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-5);
+  color: var(--color-text-secondary);
+}
+
+@media (min-width: 1100px) {
+  .sales-volume[data-view='details'] .sales-volume__scope-controls {
+    grid-template-columns: minmax(220px, 1fr) repeat(2, minmax(150px, 0.8fr)) auto;
+  }
+}
+.sales-volume__line-search .ds-button { flex-shrink: 0; white-space: nowrap; }
+
+.outbound-page__progress {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+  display: grid;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+  background: var(--color-surface-card);
+}
+.outbound-page__progress ~ section,
+.outbound-page__flow-section,
+.outbound-page__recognition-summary {
+  scroll-margin-block-start: calc(var(--control-height) * 3 + var(--space-4));
+}

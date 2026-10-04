@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActionGroup, AppShell, Button, ButtonLink, ConfirmDialog, ContextNote, DetailDrawer, EmptyState, ErrorState, FormField, Icons, LoadingState, PageHeader, Select } from '@ds';
 import type { RouteDefinition } from '../../app/routes';
 import { appNavCenters } from '../../app/routes';
+import { ApiError } from '../../api/client';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import { beginAppOperation } from '../../app/feedbackAdapter';
 import {
-  confirmAssessmentDocument,
+  archiveAssessmentDocument,
+  refreshAssessmentDocument,
   exportAssessmentDocument,
   getAssessmentSourceStatus,
   getAssessmentDocument,
@@ -20,8 +22,7 @@ import './AssessmentCenterPage.css';
 
 import { AssessmentAccessDrawer } from './AssessmentAccessDrawer';
 import { AssessmentReadinessNotice } from './AssessmentReadinessNotice';
-import { AssessmentConfirmationBar } from './AssessmentConfirmationBar';
-import { canPrepareAssessmentExport, type AssessmentPreviewMode } from './confirmationPresentation';
+import { AssessmentArchiveBar } from './AssessmentArchiveBar';
 import { SourcePeopleTable } from '../../business-components/assessment/SourcePeopleTable';
 
 function monthValue(value: string) {
@@ -50,20 +51,6 @@ function latestDocument(documents: AssessmentDocumentListItem[]) {
   }, null);
 }
 
-function needsEmployeeConfirmation(document: AssessmentDocumentListItem) {
-  return document.confirmation?.canConfirm === true && (document.confirmation.status === 'pending' || document.confirmation.status === 'changed');
-}
-
-function preferredDocument(documents: AssessmentDocumentListItem[]) {
-  return documents.filter(needsEmployeeConfirmation).sort((left, right) => monthValue(right.month).localeCompare(monthValue(left.month)))[0] ?? latestDocument(documents);
-}
-
-function monthOptionLabel(document: AssessmentDocumentListItem) {
-  if (document.confirmation?.status === 'pending' && document.confirmation.canConfirm) return `${monthValue(document.month)} · 待确认`;
-  if (document.confirmation?.status === 'changed' && document.confirmation.canConfirm) return `${monthValue(document.month)} · 有变更`;
-  return monthValue(document.month);
-}
-
 export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
   const canViewAll = usePermission('assessment.viewAll');
   const canViewDirectReports = usePermission('assessment.viewDirectReports');
@@ -82,9 +69,9 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
   const [error, setError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [preparedExport, setPreparedExport] = useState<{ url: string; fileName: string; needsManualOpen: boolean } | null>(null);
-  const [previewMode, setPreviewMode] = useState<AssessmentPreviewMode>('current');
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [confirming, setConfirming] = useState(false);
+  const [selectedArchiveVersion, setSelectedArchiveVersion] = useState<number | undefined>();
+  const [refreshOpen, setRefreshOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [bindingsOpen, setBindingsOpen] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [sourceStatus, setSourceStatus] = useState<AssessmentSourceStatusDto | null>(null);
@@ -93,7 +80,7 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
   const [syncing, setSyncing] = useState(false);
   const listRequest = useRef(0);
   const exportRequest = useRef(0);
-  const confirmationRequest = useRef(0);
+  const refreshRequest = useRef(0);
   const selectedIdRef = useRef<string | null>(null);
 
   useEffect(() => { selectedIdRef.current = selectedId; }, [selectedId]);
@@ -108,18 +95,14 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
     setSelectedEmployeeId(latestDocument(scopedDocuments)?.employeeId ?? '');
   }, [scopedDocuments, selectedEmployeeId, loading]);
   const monthOptions = useMemo(() => employeeDocuments
-    .map((item) => ({ value: item.id, label: monthOptionLabel(item) })), [employeeDocuments]);
-  const pendingConfirmationDocuments = useMemo(() => documents.filter(needsEmployeeConfirmation)
-    .sort((left, right) => monthValue(right.month).localeCompare(monthValue(left.month))), [documents]);
-  const otherPendingConfirmationDocuments = pendingConfirmationDocuments.filter((item) => item.id !== selectedId);
-
+    .map((item) => ({ value: item.id, label: monthValue(item.month) })), [employeeDocuments]);
   async function loadDocuments() {
     const request = ++listRequest.current;
     exportRequest.current += 1;
-    confirmationRequest.current += 1;
+    refreshRequest.current += 1;
     setExporting(false);
-    setConfirming(false);
-    setConfirmOpen(false);
+    setRefreshing(false);
+    setRefreshOpen(false);
     setPreparedExport(null);
     setLoading(true);
     setError(null);
@@ -127,7 +110,7 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
       const response = await listAssessmentDocuments();
       if (request !== listRequest.current) return;
       const next = response.data;
-      const latest = preferredDocument(next);
+      const latest = latestDocument(next);
       setDocuments(next);
       setDetailRetry((value) => value + 1);
       setSelectedId((current) => current && next.some((item) => item.id === current) ? current : latest?.id ?? null);
@@ -141,7 +124,7 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
 
   useEffect(() => {
     void loadDocuments();
-    return () => { listRequest.current += 1; exportRequest.current += 1; confirmationRequest.current += 1; };
+    return () => { listRequest.current += 1; exportRequest.current += 1; refreshRequest.current += 1; };
   }, []);
 
   const loadSourceStatus = useCallback(async () => {
@@ -170,12 +153,12 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
 
   useEffect(() => {
     exportRequest.current += 1;
-    confirmationRequest.current += 1;
+    refreshRequest.current += 1;
     setExporting(false);
-    setConfirming(false);
-    setConfirmOpen(false);
+    setRefreshing(false);
+    setRefreshOpen(false);
     setPreparedExport(null);
-    setPreviewMode('current');
+
     if (!selectedId) {
       setDetail(null);
       setDetailError(null);
@@ -186,19 +169,12 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
     setDetailError(null);
     setPreparedExport(null);
     setDetailLoading(true);
-    getAssessmentDocument(selectedId)
+    getAssessmentDocument(selectedId, selectedArchiveVersion)
       .then((response) => { if (!cancelled) setDetail(response.data); })
       .catch((cause) => { if (!cancelled) setDetailError(getApiErrorMessage(cause, '无法读取文档预览，请稍后重试。')); })
       .finally(() => { if (!cancelled) setDetailLoading(false); });
     return () => { cancelled = true; };
-  }, [selectedId, detailRetry]);
-
-  useEffect(() => {
-    if (!detail || detail.id !== selectedId) return;
-    if (detail.confirmation?.status === 'expired' && detail.confirmedPreviewHtml && detail.confirmation.confirmedVersion) {
-      setPreviewMode('confirmed');
-    }
-  }, [detail, selectedId]);
+  }, [selectedId, selectedArchiveVersion, detailRetry]);
 
   useEffect(() => () => {
     if (preparedExport) URL.revokeObjectURL(preparedExport.url);
@@ -211,11 +187,13 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
 
   function changeScope(scope: string) {
     const next = latestDocument(documents.filter(item => scope === 'accessible' || (item.scopes ? item.scopes.includes(scope) : scope === 'self' ? item.reportDepth === 0 : scope === 'direct' ? item.reportDepth === 1 : item.reportDepth != null && item.reportDepth > 0)));
+    setSelectedArchiveVersion(undefined);
     setViewScope(scope); setSelectedEmployeeId(next?.employeeId ?? ''); setSelectedId(next?.id ?? null);
   }
 
   function changeEmployee(employeeId: string) {
     const next = latestDocument(documents.filter((item) => item.employeeId === employeeId));
+    setSelectedArchiveVersion(undefined);
     setSelectedEmployeeId(employeeId);
     setSelectedId(next?.id ?? null);
   }
@@ -223,100 +201,98 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
   function changeMonth(documentId: string) {
     const next = documents.find((item) => item.id === documentId);
     if (!next) return;
+    setSelectedArchiveVersion(undefined);
     setSelectedId(next.id);
     if (canSelectEmployee) setSelectedEmployeeId(next.employeeId);
   }
 
-  function focusPendingConfirmation() {
-    const next = otherPendingConfirmationDocuments[0];
-    if (!next) return;
-    setSelectedEmployeeId(next.employeeId);
-    setSelectedId(next.id);
-  }
-
-  function changePreviewMode(nextMode: AssessmentPreviewMode) {
+  function changeArchiveVersion(value: string) {
+    const nextVersion = value === 'current' ? undefined : Number(value);
+    if (nextVersion === selectedArchiveVersion) return;
     exportRequest.current += 1;
     setExporting(false);
     setPreparedExport(null);
-    setPreviewMode(nextMode);
+    setDetailLoading(true);
+    setSelectedArchiveVersion(nextVersion);
   }
 
-  async function confirmDocument() {
-    const confirmation = detail?.confirmation;
-    if (!detail || !confirmation?.canConfirm) return;
-    const request = ++confirmationRequest.current;
+  async function refreshMonth() {
+    if (!detail?.archive?.canRefresh) return;
     const documentId = detail.id;
-    let printWindow: Window | null = null;
-    try { printWindow = window.open('', '_blank'); } catch { /* The browser can block new windows. */ }
-    if (printWindow) printWindow.opener = null;
-    setConfirming(true);
-    const operation = beginAppOperation('正在确认并准备打印归档…', { dedupeKey: `assessment-confirm:${documentId}` });
+    const request = ++refreshRequest.current;
+    setRefreshing(true);
+    const operation = beginAppOperation('正在拉取该月份飞书数据…', { dedupeKey: `assessment-refresh:${documentId}` });
     try {
-      const response = await confirmAssessmentDocument(documentId, confirmation.version);
-      if (request !== confirmationRequest.current || selectedIdRef.current !== documentId) { printWindow?.close(); return; }
-      exportRequest.current += 1;
-      setPreparedExport(null);
+      const response = await refreshAssessmentDocument(documentId, detail.archive.contentVersion);
+      operation.update({ message: '已拉取新内容，原归档版本已保留。员工归档后将生成下一版本。', tone: 'success' });
+      if (request !== refreshRequest.current || selectedIdRef.current !== documentId) return;
+      setRefreshOpen(false);
+      setSelectedArchiveVersion(undefined);
       setDetail(response.data);
-      setConfirmOpen(false);
-      setDocuments((current) => current.map((item) => item.id === documentId ? { ...item, confirmation: response.data.confirmation, canExport: response.data.canExport } : item));
-      try {
-        const archived = await exportAssessmentDocument(documentId, response.data.confirmation?.confirmedVersion ?? confirmation.version);
-        if (request !== confirmationRequest.current || selectedIdRef.current !== documentId) { printWindow?.close(); return; }
-        const url = URL.createObjectURL(new Blob([archived.data.html], { type: 'text/html;charset=utf-8' }));
-        setDetail((current) => current?.id === documentId ? { ...current, archiveVersion: archived.data.version } : current);
-        setDocuments((current) => current.map((item) => item.id === documentId ? { ...item, archiveVersion: archived.data.version } : item));
-        let opened = false;
-        try { if (printWindow && !printWindow.closed) { printWindow.location.replace(`${url}#autoprint`); opened = true; } } catch { printWindow?.close(); }
-        setPreparedExport({ url, fileName: archived.data.fileName, needsManualOpen: !opened });
-        operation.update({ message: opened ? '已确认并归档，打印页已打开。可在打印对话框另存为 PDF。' : '已确认并归档，请打开打印页并另存为 PDF。', tone: 'success' });
-      } catch (cause) {
-        printWindow?.close();
-        operation.update({ message: `已确认考核，但打印归档失败：${getApiErrorMessage(cause, '请重试打印归档。')}`, tone: 'error' });
-      }
+      setDocuments(current => current.map(item => item.id === documentId ? response.data : item));
+      setPreparedExport(null);
+      setDetailRetry(value => value + 1);
     } catch (cause) {
-      printWindow?.close();
-      if (request === confirmationRequest.current) operation.update({ message: getApiErrorMessage(cause, '确认失败，请刷新后重试。'), tone: 'error' });
+      operation.update({ message: getApiErrorMessage(cause, '未收到拉取结果，正在重新读取该月份。历史归档不会被删除。'), tone: 'error' });
+      if (request === refreshRequest.current) {
+        setRefreshOpen(false);
+        setDetailLoading(true);
+        setDetailRetry(value => value + 1);
+      }
     } finally {
-      if (request === confirmationRequest.current) setConfirming(false);
+      if (request === refreshRequest.current) setRefreshing(false);
     }
   }
 
-  async function exportDocument() {
-    if (!detail) return;
-    const confirmedVersion = previewMode === 'confirmed' ? detail.confirmation?.confirmedVersion : null;
-    if (!canPrepareAssessmentExport(detail, previewMode)) return;
+  async function printDocument() {
+    if (!detail || !detail.archive || detailLoading || (detail.selectedArchiveVersion ?? undefined) !== selectedArchiveVersion) return;
+    const createArchive = selectedArchiveVersion === undefined && detail.archive.status === 'unarchived';
+    if (createArchive ? !detail.archive.canArchive : !detail.canExport) return;
+    const documentId = detail.id;
     const request = ++exportRequest.current;
     let printWindow: Window | null = null;
-    try { printWindow = window.open('', '_blank'); } catch { /* The browser can block new windows. */ }
+    try { printWindow = window.open('', '_blank'); } catch { /* Browser may block new windows. */ }
     if (printWindow) printWindow.opener = null;
     setExporting(true);
-    const operation = beginAppOperation('正在准备打印归档文档…', { dedupeKey: `assessment-export:${detail.id}` });
+    const operation = beginAppOperation(createArchive ? '正在归档并准备打印…' : '正在准备归档打印…', { dedupeKey: `assessment-print:${documentId}` });
     try {
-      const response = await exportAssessmentDocument(detail.id, confirmedVersion);
-      if (request !== exportRequest.current || selectedIdRef.current !== detail.id) { printWindow?.close(); return; }
-      const blob = new Blob([response.data.html], { type: 'text/html;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
+      const response = createArchive
+        ? await archiveAssessmentDocument(documentId, detail.archive.contentVersion)
+        : await exportAssessmentDocument(documentId, selectedArchiveVersion ?? detail.archive.version ?? undefined);
+      if (request !== exportRequest.current || selectedIdRef.current !== documentId) { printWindow?.close(); return; }
+      const url = URL.createObjectURL(new Blob([response.data.html], { type: 'text/html;charset=utf-8' }));
       let opened = false;
       try { if (printWindow && !printWindow.closed) { printWindow.location.replace(`${url}#autoprint`); opened = true; } } catch { printWindow?.close(); }
       setPreparedExport({ url, fileName: response.data.fileName, needsManualOpen: !opened });
-      setDetail((current) => current?.id === detail.id ? { ...current, archiveVersion: response.data.version } : current);
-      operation.update({ message: opened ? '打印页已打开。可在打印对话框另存为 PDF。' : '请打开打印页并另存为 PDF。', tone: 'success' });
+      operation.update({ message: `${createArchive ? `已保存归档 V${response.data.version}。` : ''}${opened ? '打印页已打开，可另存为 PDF。' : '请打开打印页，可另存为 PDF。'}`, tone: 'success' });
+      if (createArchive) {
+        try {
+          const latest = await getAssessmentDocument(documentId);
+          if (request === exportRequest.current && selectedIdRef.current === documentId) {
+            setDetail(latest.data);
+            setDocuments(current => current.map(item => item.id === documentId ? latest.data : item));
+          }
+        } catch {
+          if (request === exportRequest.current && selectedIdRef.current === documentId) {
+            setDetailError('归档已保存，页面状态读取失败。请重试读取当前归档。');
+          }
+          operation.update({ message: '归档已保存，打印页已准备。请重试读取页面状态。', tone: 'warning' });
+        }
+      }
     } catch (cause) {
       printWindow?.close();
-      operation.update({ message: getApiErrorMessage(cause, '打印归档文档生成失败。'), tone: 'error' });
+      operation.update({ message: getApiErrorMessage(cause, '归档打印失败，请重新读取该月份后重试。'), tone: 'error' });
+      if (cause instanceof ApiError && cause.status === 409 && request === exportRequest.current) setDetailRetry(value => value + 1);
     } finally {
       if (request === exportRequest.current) setExporting(false);
     }
   }
 
-  const previewHtml = detail && previewMode === 'confirmed' && detail.confirmedPreviewHtml ? detail.confirmedPreviewHtml : detail?.previewHtml ?? '';
-  const canPrepareExport = detail ? canPrepareAssessmentExport(detail, previewMode) : false;
-  const exportDisabledReason = !detail?.confirmation ? '确认状态暂不可用，不能准备正式打印。'
-      : detail.readinessMessage && detail.readinessMessage.length <= 100 ? detail.readinessMessage
-        : previewMode === 'confirmed' && !detail.confirmation.canExportConfirmed ? '当前没有可打印的已确认版本'
-          : detail.confirmation.status === 'pending' || detail.confirmation.status === 'unconfigured' ? '请员工先确认当前考核内容'
-              : detail.confirmation.status === 'changed' ? '当前内容与上次已确认版本不同，请重新确认后再打印新版'
-                : !canPrepareExport || detail.status !== 'ready' ? '考核资料完善后可打印归档' : undefined;
+  const createArchive = selectedArchiveVersion === undefined && detail?.archive?.status === 'unarchived';
+  const loadedSelectionMatches = Boolean(detail && detail.id === selectedId && (detail.selectedArchiveVersion ?? undefined) === selectedArchiveVersion);
+  const canPrint = Boolean(loadedSelectionMatches && !detailLoading && !detailError && (createArchive ? detail?.archive?.canArchive : detail?.canExport));
+  const showPrint = Boolean(detail && (detail.scopes?.includes('self') || detail.archive?.canArchive || detail.canExport));
+  const exportDisabledReason = detail?.readinessMessage && detail.readinessMessage.length <= 100 ? detail.readinessMessage : '考核资料完善后可归档并打印';
 
   return (
     <AppShell activeCenter={route.centerId} activePage={route.pageId} navModel={appNavCenters} permissions={getRuntimePermissions()}>
@@ -337,29 +313,29 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
             <section aria-label="选择考核文档" className="assessment-center__filters">
               {canSelectEmployee ? <FormField layout="stacked" label="查看范围"><Select ariaLabel="查看范围" value={viewScope} onValueChange={changeScope} options={[{ value: 'accessible', label: canViewAll ? '全员' : '全部可查看' }, { value: 'self', label: '本人' }, { value: 'direct', label: '直属下属' }, ...(canViewAll || canViewAllReports ? [{ value: 'reports', label: '全部下属（含间接下属）' }] : [])]} /></FormField> : null}
               {canSelectEmployee ? <FormField layout="stacked" label="员工"><Select ariaLabel="选择员工" onValueChange={changeEmployee} options={employeeOptions} value={selectedEmployeeId} /></FormField> : null}
-              <div className="assessment-center__month"><FormField layout="stacked" label="考核月份"><Select ariaLabel="选择考核月份" onValueChange={changeMonth} options={monthOptions} value={selectedId ?? ''} /></FormField>{detail?.id === selectedId && detail.confirmation?.deadline ? <span>确认截止：{detail.confirmation.deadline}</span> : null}</div>
+              <FormField layout="stacked" label="考核月份"><Select ariaLabel="选择考核月份" onValueChange={changeMonth} options={monthOptions} value={selectedId ?? ''} /></FormField>
+              {detail?.id === selectedId && (detail.archives?.length ?? 0) > 0 ? <FormField layout="stacked" label="归档版本"><Select ariaLabel="选择归档版本" value={selectedArchiveVersion === undefined ? 'current' : String(selectedArchiveVersion)} onValueChange={changeArchiveVersion} options={[{ value: 'current', label: detail.archive?.status === 'archived' ? `当前归档 · V${detail.archive.version}` : '当前内容 · 未归档' }, ...(detail.archives ?? []).filter(item => detail.archive?.status !== 'archived' || item.version !== detail.archive.version).map(item => ({ value: String(item.version), label: `V${item.version} · ${timeLabel(item.archivedAt)}` }))]} /></FormField> : null}
             </section>
-
-            {otherPendingConfirmationDocuments.length ? <ContextNote title={`另有 ${otherPendingConfirmationDocuments.length} 个月份待确认`}><Button onClick={focusPendingConfirmation} variant="secondary">查看待处理月份</Button></ContextNote> : null}
 
             {error ? <ErrorState description={error} onRetry={() => void loadDocuments()} title="加载失败，当前显示上次读取的文档" /> : null}
             {scopedDocuments.length === 0 ? <EmptyState title="此范围暂无考核文档" description="请调整查看范围，或联系管理员确认汇报关系和人员绑定。" /> : null}
             <div className="assessment-center__layout">
               <section aria-label="考核文档预览" className="assessment-center__preview">
-                  {detailLoading ? <LoadingState label="正在生成文档预览" skeleton={{ rows: 7, variant: 'detail' }} /> : detailError ? <ErrorState description={detailError} errorCode="ASSESSMENT_DOCUMENT_LOAD_FAILED" onRetry={() => setDetailRetry((value) => value + 1)} title="文档预览加载失败" /> : !detail ? null : (
+                  {detailLoading ? <LoadingState label="正在生成文档预览" skeleton={{ rows: 7, variant: 'detail' }} /> : detailError ? <><ErrorState description={detailError} errorCode="ASSESSMENT_DOCUMENT_LOAD_FAILED" onRetry={() => setDetailRetry((value) => value + 1)} title="文档预览加载失败" />{preparedExport?.needsManualOpen ? <ButtonLink href={`${preparedExport.url}#autoprint`} leadingIcon={<Icons.ExternalLink size={16} />} target="_blank">打开打印页</ButtonLink> : null}</> : !detail ? null : (
                     <>
                       <div className="assessment-center__preview-toolbar">
-                        <AssessmentConfirmationBar detail={detail} onPreviewModeChange={changePreviewMode} previewMode={previewMode} />
+                        <AssessmentArchiveBar detail={detail} />
                         <ActionGroup>
                           {preparedExport?.needsManualOpen ? <ButtonLink href={`${preparedExport.url}#autoprint`} leadingIcon={<Icons.ExternalLink size={16} />} target="_blank">打开打印页</ButtonLink> : null}
-                          {detail.confirmation?.canConfirm && previewMode === 'current' ? <Button leadingIcon={<Icons.FileDown size={16} />} loading={confirming} loadingLabel="正在归档" onClick={() => setConfirmOpen(true)} variant="primary">归档并打印</Button> : detail.confirmation?.canExportConfirmed ? <Button leadingIcon={<Icons.FileDown size={16} />} disabled={!canPrepareExport} disabledReason={exportDisabledReason} loading={exporting} loadingLabel="正在准备" onClick={() => void exportDocument()} variant="primary">归档并打印</Button> : null}
+                          {detail.archive?.canRefresh && selectedArchiveVersion === undefined ? <Button leadingIcon={<Icons.RefreshCw size={16} />} disabled={exporting || syncing} loading={refreshing} loadingLabel="正在拉取" onClick={() => setRefreshOpen(true)} variant="secondary">拉取该月份飞书数据</Button> : null}
+                          {showPrint ? <Button leadingIcon={<Icons.FileDown size={16} />} disabled={!canPrint || refreshing} disabledReason={!canPrint ? exportDisabledReason : undefined} loading={exporting} loadingLabel="正在准备" onClick={() => void printDocument()} variant="primary">{selectedArchiveVersion === undefined ? '归档并打印' : '打印该版本'}</Button> : null}
                         </ActionGroup>
                       </div>
                       {detail.reportDepth === 0 && detail.scopes?.includes('reports') && viewScope !== 'self' ? <ContextNote title="多重访问关系">这份考核文档同时通过本人和下属的人员绑定可见。</ContextNote> : null}
                       {detail.reportDepth != null && detail.reportDepth > 0 ? <ContextNote title={detail.reportDepth === 1 ? '直属下属' : `间接下属 · 第 ${detail.reportDepth} 级`}>汇报路径：本人 → {detail.reportPath?.join(' → ')}。按当前关系查看，包含历史月份。</ContextNote> : null}
                       <AssessmentReadinessNotice detail={detail} />
                       <div className="assessment-center__preview-frame ds-scrollarea">
-                        <iframe aria-label={previewTitle(detail)} sandbox="allow-scripts" srcDoc={previewHtml} title={previewTitle(detail)} />
+                        <iframe aria-label={previewTitle(detail)} sandbox="allow-scripts" srcDoc={detail.previewHtml} title={previewTitle(detail)} />
                       </div>
 
                     </>
@@ -374,7 +350,7 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
       <DetailDrawer open={sourcesOpen} onClose={() => setSourcesOpen(false)} title="飞书来源人员" subtitle="人员配置中的绩效明细表链接决定数据来源。" width="xl" footerActions={[{ key: 'close', label: '关闭', onClick: () => setSourcesOpen(false) }]}>
         {sourceLoading ? <LoadingState label="正在读取来源人员" skeleton={{ rows: 5, variant: 'detail' }} /> : sourceError ? <ErrorState description={sourceError} onRetry={() => void loadSourceStatus()} title="来源人员加载失败" /> : <SourcePeopleTable preferenceKey="assessment-center.source-people" rows={sourceStatus?.sources ?? []} />}
       </DetailDrawer>
-      <ConfirmDialog cancelDisabled={confirming} confirmText="归档并打印" description={`请确认已查看${detail?.employeeName ?? '本人'}的考核内容。确认后将归档当前版本并打开打印页，可另存为 PDF。内容变更后需重新确认。`} loading={confirming} onCancel={() => setConfirmOpen(false)} onConfirm={() => void confirmDocument()} open={confirmOpen} title={`确认 ${detail?.month ?? ''} 考核内容`} />
+      <ConfirmDialog cancelDisabled={refreshing} confirmText="拉取该月份飞书数据" description={`将更新${detail?.employeeName ?? ''} ${detail?.month ?? ''}的当前内容，并标记为未归档。已有归档版本全部保留，员工再次归档后生成下一版本。`} loading={refreshing} onCancel={() => setRefreshOpen(false)} onConfirm={() => void refreshMonth()} open={refreshOpen} title="重新拉取该月份" />
     </AppShell>
   );
 }

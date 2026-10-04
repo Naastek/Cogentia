@@ -1,4 +1,5 @@
 import { salesApprovalSchemaSql } from '../workflows/salesApproval/schema.js';
+import { outboundPackageIdentitySql } from './outboundPackageSql.js';
 import { measureTestPhase } from '../observability/testTiming.js';
 import { supplyChainSchemaSql } from '../workflows/supplyChain/schema.js';
 import { pathToFileURL } from 'node:url';
@@ -26,6 +27,7 @@ const migrations = [
   )`,
   `ALTER TABLE assessment_documents ADD COLUMN IF NOT EXISTS content_revision BIGINT NOT NULL DEFAULT 1`,
   `ALTER TABLE assessment_documents ADD COLUMN IF NOT EXISTS content_fingerprint TEXT`,
+  `ALTER TABLE assessment_documents ADD COLUMN IF NOT EXISTS archive_state TEXT`,
   `CREATE TABLE IF NOT EXISTS assessment_monthly_deadlines (
     month TEXT PRIMARY KEY, deadline DATE NOT NULL, actor_id TEXT NOT NULL,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -53,6 +55,8 @@ const migrations = [
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(document_id,fingerprint), UNIQUE(document_id,version)
   )`,
+  `ALTER TABLE assessment_exports ADD COLUMN IF NOT EXISTS data_json JSONB`,
+  `ALTER TABLE assessment_exports ADD COLUMN IF NOT EXISTS content_version TEXT`,
   `CREATE TABLE IF NOT EXISTS assessment_events (
     id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, action TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -1271,6 +1275,7 @@ const migrations = [
   'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_shop ON warehouse_outbound_lines(shop_id)',
   'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_sales_unit ON warehouse_outbound_lines(sales_unit_id)',
   'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_batch ON warehouse_outbound_lines(batch_id)',
+  `CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_package_order ON warehouse_outbound_lines USING hash ((${outboundPackageIdentitySql('warehouse_outbound_lines')[2]})) WHERE status = 'active'`,
   'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_line_regions_province ON warehouse_outbound_line_regions(province_code)',
   'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_line_regions_city ON warehouse_outbound_line_regions(city_code)',
   'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_line_regions_district ON warehouse_outbound_line_regions(district_code)',

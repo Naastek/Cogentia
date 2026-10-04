@@ -2167,6 +2167,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     <PageFrame description="货品中心维护货品编号及其组成产品；出库导入自动建立的新货品进入待校正，由电商经理处理。" route={route}>
           <OperationNotification message={skuMessage} tone={feedbackToneForText(skuMessage ?? '')} />
       <SummaryPanel
+        density="compact"
         primaryDescription={skuSummaryDescription}
         primaryLabel="全部货品"
         primaryValue={skuSummaryUnavailable ? '—' : activeSkuRows.length}

@@ -84,6 +84,8 @@ import {
     GOODS_READ_SCOPE,
     IntegrationApiKeyError,
     integrationApiKeyScopeDefinitions,
+    integrationPurposesForUser,
+    grantableIntegrationApiKeyScopes,
     isIntegrationApiKeyPurpose,
     listIntegrationApiAccessLogPage,
     listIntegrationApiKeys,
@@ -94,8 +96,7 @@ import {
     PRODUCTS_READ_SCOPE,
     SALES_METRICS_READ_SCOPE,
     USERS_READ_SCOPE,
-    externalApiCapabilities,
-    type IntegrationApiKeyPurpose
+    externalApiCapabilities
 } from './workflows/integrations/apiKeys.js';
 import { ExternalSalesMetricsError, getExternalSalesMetrics } from './workflows/integrations/externalSalesMetrics.js';
 import { ExternalInventoryError, getExternalInventory } from './workflows/integrations/externalInventory.js';
@@ -195,26 +196,9 @@ function externalApiSecret(request: Request) {
     const match = /^Bearer\s+(.+)$/i.exec(authorization);
     return match?.[1]?.trim() ?? '';
 }
-function integrationPurposesForUser(user: AuthenticatedUser): IntegrationApiKeyPurpose[] {
-    if (user.visiblePages == null) {
-        return ['internal_ai', 'external_api'];
-    }
-    const visiblePages = new Set(user.visiblePages.map((page) => page === 'integration.api-keys' ? 'integration.external-api' : page));
-    const purposes: IntegrationApiKeyPurpose[] = [];
-    if (visiblePages.has('integration.ai-data-analysis')) purposes.push('internal_ai');
-    if (visiblePages.has('integration.external-api')) purposes.push('external_api');
-    return purposes;
-}
 function requestedIntegrationPurpose(value: unknown) {
     const candidate = typeof value === 'string' ? value.trim() : '';
     return candidate && isIntegrationApiKeyPurpose(candidate) ? candidate : undefined;
-}
-function grantableIntegrationApiKeyScopes(user: AuthenticatedUser) {
-    if (user.roleId === 'system_admin') return integrationApiKeyScopeDefinitions.map((scope) => scope.id);
-    const permissions = new Set(user.permissions);
-    return integrationApiKeyScopeDefinitions
-        .filter((scope) => scope.grantPermissions.some((permission) => permissions.has(permission)))
-        .map((scope) => scope.id);
 }
 async function createDefaultRepositories(databaseUrl: string) {
     const database = openStagingDatabase(databaseUrl);

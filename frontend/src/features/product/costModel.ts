@@ -19,6 +19,12 @@ export type CostSheetCellInputs = Record<CostSheetCellKey, string>;
 export type CostSheetCellValues = Record<CostSheetCellKey, number | null>;
 export type CostSheetFormulaKey = 'minimumUnitCost' | 'packagingCost' | 'factoryCost' | 'onlineCost';
 
+export type FormulaBareInputMode = 'arithmetic' | 'literal';
+
+export type FormulaEvaluationOptions = {
+  bareInput?: FormulaBareInputMode;
+};
+
 export const costSheetColumnByCell: Record<CostSheetCellKey, string> = {
   innerMaterialCost: 'E',
   processingCost: 'F',
@@ -208,21 +214,26 @@ function evaluateArithmeticExpression(expression: string, cells: Record<string, 
   return result;
 }
 
-export function evaluateCostFormula(input: string, cells: Record<string, number | null>): number | null {
+export function evaluateCostFormula(
+  input: string,
+  cells: Record<string, number | null>,
+  { bareInput = 'arithmetic' }: FormulaEvaluationOptions = {}
+): number | null {
   const normalized = input.trim();
   if (!normalized) {
     return null;
   }
   if (!normalized.startsWith('=')) {
-    return parseFormulaLiteral(normalized) ?? evaluateArithmeticExpression(normalized, cells);
+    const literal = parseFormulaLiteral(normalized);
+    return literal ?? (bareInput === 'arithmetic' ? evaluateArithmeticExpression(normalized, cells) : null);
   }
 
   const expression = normalized.slice(1).trim();
   const roundMatch = expression.match(/^ROUND\((.*)\)$/i);
   if (roundMatch) {
     const [valueExpression, precisionExpression = '0'] = splitFormulaArgs(roundMatch[1] ?? '');
-    const value = evaluateCostFormula(`=${valueExpression}`, cells);
-    const precision = evaluateCostFormula(`=${precisionExpression}`, cells);
+    const value = evaluateCostFormula(`=${valueExpression}`, cells, { bareInput });
+    const precision = evaluateCostFormula(`=${precisionExpression}`, cells, { bareInput });
     if (typeof value !== 'number' || typeof precision !== 'number') {
       return null;
     }

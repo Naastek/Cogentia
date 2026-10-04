@@ -193,12 +193,12 @@ export function createMcpToolCatalog(): McpToolDefinition[] {
     },
     {
       name: 'cogentia_get_outbound_summary', title: '读取出库销量、金额与趋势',
-      description: '出库日报首选：按日期范围、仓库、店铺、货品、平台查询出库数量和导入金额，返回日/周/月趋势及货品/店铺/平台/仓库排名。仅当前有效已确认出库，不扣退款，不读取人员业绩。金额单位分；包裹金额去重，缺失、冲突或无法分摊时完整金额为 null，knownAmountCents 仅为已知部分。sourceCoverage 不等于来源全量；groups 分页不改变全范围 summary，不能重复累加 summary 或跨粒度累加。',
+      description: '出库日报首选：按日期范围、仓库、店铺、货品、平台查询出库数量和导入金额，返回日/周/月趋势及货品/店铺/平台/仓库排名。仅当前有效已确认出库，不扣退款，不读取人员业绩。金额单位分；包裹金额去重，缺失、冲突或无法分摊时完整金额为 null，knownAmountCents 仅为已知部分。sourceCoverage.reportReadiness 标明覆盖未核验，不可作为正式全仓日报；groups 分页不改变全范围 summary，不能重复累加 summary 或跨粒度累加。',
       path: MCP_OPERATION_PATHS.outboundSummary, scope: SALES_METRICS_READ_SCOPE, inputSchema: outboundSummaryInput
     },
     {
       name: 'cogentia_get_outbound_lines', title: '读取出库明细与金额完整性',
-      description: '按日期及出库维度分页读取安全明细，包含仓库、店铺、货品、数量与金额状态。金额缺失/冲突/包裹未分摊为 null；不可用零替代。用于解释汇总，包裹行金额不可盲目相加；不含订单号、运单号、收件信息、人员业绩或对账金额。',
+      description: '按日期及出库维度分页读取安全明细，包含仓库、店铺、货品、数量与金额状态。金额缺失/冲突/包裹未分摊为 null；不可用零替代。completeness 仅覆盖当前返回页及同包裹上下文，不代表整份筛选或全仓覆盖；用于解释汇总，包裹行金额不可盲目相加；不含订单号、运单号、收件信息、人员业绩或对账金额。',
       path: MCP_OPERATION_PATHS.outboundLines, scope: SALES_METRICS_READ_SCOPE, inputSchema: outboundLinesInput
     },
     {

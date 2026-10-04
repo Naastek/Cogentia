@@ -78,8 +78,8 @@ HTTP 404 需核对真实响应和完整部署路径，工具内 `MCP_TOOL_NOT_FO
 
 1. `tools/list`，只使用该密钥实际列出的工具。
 2. 调用 `cogentia_get_capabilities`，读取 `data.mcp` 的工作流与刷新规则。
-3. 缓存 MCP 响应 `meta.mcpContract.version`（当前为 `2026-09-07.2`）与 `meta.mcpContract.catalogFingerprint`；
-   它们独立于 `data.contractVersion` / `meta.apiContract.version`（当前数据契约为 `2026-09-07.1`）。
+3. 缓存 MCP 响应 `meta.mcpContract.version`（当前为 `2026-10-03.1`）与 `meta.mcpContract.catalogFingerprint`；
+   它们独立于 `data.contractVersion` / `meta.apiContract.version`（当前数据契约为 `2026-10-03.1`）。
 4. 当 MCP 版本或指纹变化，重新 `tools/list` 和能力发现，再按最新工具与参数继续。
 
 首次能力发现可省略版本。阅读后以每个工具均公开的可选参数 `contractVersion` 回传
@@ -110,7 +110,7 @@ scope 时，由管理员补授对应只读范围。
 
 出库日报按以下顺序调用：
 
-1. `cogentia_get_outbound_filters` 获取可用筛选项。
+1. 未知标识时通过 `cogentia_get_outbound_filters` 获取筛选项；已有经核验的仓库 ID 可直接进入第 2 步。全仓筛选在任何仓库确认/重聚合中都会拒绝读取，不能将该 409 解释为所有仓库单独查询均不可用。有 `inventory.read` 时也可用 `cogentia_list_inventory_warehouses` 核对仓库 ID。
 2. `cogentia_get_outbound_summary` 读取指定日期与筛选条件下的出库数量、已导入出库金额及其状态。
 3. 需要核对时用相同筛选调用 `cogentia_get_outbound_lines`，从第一页读到 `hasMore=false`。
 
@@ -128,6 +128,16 @@ scope 时，由管理员补授对应只读范围。
 `null`，不能以 `knownAmountCents` 替代。趋势项遵循同一金额字段语义。分组结果使用
 `groups.rows` 和 `groups.pagination` 分页，整份筛选汇总不分页。缺失、冲突或未分配不等于零，也不应
 由客户端推算或补齐。服务不会优化、改写或替换调用方已给出的参数语义。
+
+### 出库容量、覆盖与个人凭证
+
+契约版本 `2026-10-03.1`：
+
+- 汇总只装载目标筛选行及其同月包裹关联行，合计超过 50,000 行时拒绝读取；缩小日期、仓库、店铺或货品范围才真正减少目标行。必须保留跨日/跨货品包裹关联行，不能裁剪后计价。
+- 明细在数据库先分页，再补齐当前页包裹上下文。`sourceCoverage.activeLineCount` 与 `pagination.total` 覆盖整个筛选范围；`completeness.scope=returned_page_with_package_context`，金额完整性只描述当前页，不能用一页的完整性断言整份数据完整。包裹行金额不可跨页盲加。
+- 显式 `warehouseId` 的出库汇总和明细只被本仓或归属未知的 confirming/reconciling 批次阻断；其他销售投影、全仓请求和筛选工具仍保持全局阻断。筛选范围内失败重聚合仍拒绝读取，数据 revision 在前后两次校验，禁止拼接不同版本。
+- `sourceCoverage.reportReadiness` 返回 `status=unverified_expected_coverage`、`formalReportEligible=false`、`expectedWarehouseDates=null`、`zeroActivityConfirmed=false` 及原因。当前没有应到仓库/业务日/截止配置；已观察到的行与金额完整不代表全仓到齐，零行不代表确认零出库。调用方应在报告正文保留“覆盖未核验，不可作为正式全仓日报”。
+- 个人 Key 每次使用重读创建人及角色。账号/角色停用、需重设密码、失去有效 `api.view` 或用途页面时认证失败；字段权限撤销时有效 scope 收窄为已发 scope 与当前可授予 scope 的交集。不会扩大已发 scope，也不改写凭证授权历史。仅撤销管理写权限不撤销仍被授权的只读能力。
 
 库存工具的日期含义必须区分：
 

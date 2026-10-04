@@ -30,8 +30,13 @@ function percentageWhenMissing(value: unknown): string {
   if (typeof value === 'string' && value.trim().endsWith('%')) return escapeHtml(value.trim());
   const fraction = weightFraction(value);
   if (fraction === null) return escapeHtml(value);
-  const percent = fraction * 100;
-  return `${escapeHtml(Number(percent.toPrecision(12)))}%`;
+  return fractionPercentage(fraction);
+}
+
+// Dimension totals are already fractions; never infer their units a second time.
+function fractionPercentage(fraction: number | null): string {
+  if (fraction === null) return '/';
+  return `${escapeHtml(Number((fraction * 100).toPrecision(12)))}%`;
 }
 
 function monthLabel(month: string): string {
@@ -79,7 +84,7 @@ function metadata(document: AssessmentDocument): string {
 }
 
 function signatureBlock(): string {
-  return `<footer class="page-footer"><section class="signatures" aria-label="签字确认"><div class="signature"><span>员工确认</span><i></i></div><div class="signature"><span>公司签字</span><i></i></div></section><p class="folio"></p></footer>`;
+  return `<footer class="page-footer"><section class="signatures" aria-label="签字"><div class="signature"><span>员工签字</span><i></i></div><div class="signature"><span>公司签字</span><i></i></div></section><p class="folio"></p></footer>`;
 }
 
 function sectionHeader(document: AssessmentDocument, title: string): string {
@@ -103,13 +108,13 @@ function notes(items: AssessmentItem[], includeOutput = true): string {
   return `<section class="notes"><h2>${includeOutput ? '结果产出与评分注释' : '评分注释'}</h2><ol style="list-style:none;padding-left:0">${entries.map(({ index, note, output }) => `<li><b>${index}.</b><span class="note-text">${hasValue(output) ? `结果产出：${blankWhenMissing(output)}` : ''}${hasValue(output) && hasValue(note) ? '；' : ''}${hasValue(note) ? `${hasValue(output) ? '评分注释：' : ''}${blankWhenMissing(note)}` : ''}</span></li>`).join('')}</ol></section>`;
 }
 
-function scoreSummary(label: string, weight: unknown, score: unknown): string {
-  return `<section class="score-summary"><span>${escapeHtml(label)}</span><b>权重合计</b><strong>${percentageWhenMissing(weight)}</strong><b>本维度得分</b><strong>${blankWhenMissing(score)}</strong></section>`;
+function scoreSummary(label: string, weight: number | null, score: unknown): string {
+  return `<section class="score-summary"><span>${escapeHtml(label)}</span><b>权重合计</b><strong>${fractionPercentage(weight)}</strong><b>本维度得分</b><strong>${blankWhenMissing(score)}</strong></section>`;
 }
 
 function businessSection(document: AssessmentDocument): string {
   const items = document.items.filter((item) => item.dimension === '业务考核');
-  return `<article class="print-page business-page">${sectionHeader(document, '业务考核')}<table class="assessment-table business-table"><colgroup><col style="width:7mm"><col style="width:55mm"><col style="width:64mm"><col style="width:12mm"><col style="width:12mm"><col style="width:20mm"><col style="width:18mm"><col style="width:47mm"><col style="width:20mm"><col style="width:18mm"></colgroup><thead><tr class="column-groups"><th aria-label="计数"></th><th colspan="5" scope="colgroup">月初项目</th><th colspan="4" scope="colgroup">月末评价</th></tr><tr class="column-labels"><th aria-label="计数"></th><th>考核项目</th><th>目标与评价规则</th><th>满分</th><th>权重</th><th>目标值</th><th>完成值</th><th>结果产出</th><th>单项总分</th><th class="weighted">加权分</th></tr></thead><tbody>${items.map((item, index) => itemRow(item, index, 'business')).join('')}<tr class="total-row business-total"><td colspan="4">Total</td><td class="number">${percentageWhenMissing(dimensionWeight(items))}</td><td colspan="4">业务考核总得分</td><td class="number weighted">${blankWhenMissing(document.businessScore)}</td></tr></tbody></table>${notes(items, false)}<p class="rule-note">单项总分与加权分按来源记录展示；单项总分未填写按 0 分计，目标值、完成值未填写时以“/”表示。</p>${signatureBlock()}</article>`;
+  return `<article class="print-page business-page">${sectionHeader(document, '业务考核')}<table class="assessment-table business-table"><colgroup><col style="width:7mm"><col style="width:55mm"><col style="width:64mm"><col style="width:12mm"><col style="width:12mm"><col style="width:20mm"><col style="width:18mm"><col style="width:47mm"><col style="width:20mm"><col style="width:18mm"></colgroup><thead><tr class="column-groups"><th aria-label="计数"></th><th colspan="5" scope="colgroup">月初项目</th><th colspan="4" scope="colgroup">月末评价</th></tr><tr class="column-labels"><th aria-label="计数"></th><th>考核项目</th><th>目标与评价规则</th><th>满分</th><th>权重</th><th>目标值</th><th>完成值</th><th>结果产出</th><th>单项总分</th><th class="weighted">加权分</th></tr></thead><tbody>${items.map((item, index) => itemRow(item, index, 'business')).join('')}<tr class="total-row business-total"><td colspan="4">Total</td><td class="number">${fractionPercentage(dimensionWeight(items))}</td><td colspan="4">业务考核总得分</td><td class="number weighted">${blankWhenMissing(document.businessScore)}</td></tr></tbody></table>${notes(items, false)}<p class="rule-note">单项总分与加权分按来源记录展示；单项总分未填写按 0 分计，目标值、完成值未填写时以“/”表示。</p>${signatureBlock()}</article>`;
 }
 
 function abilitySection(document: AssessmentDocument): string {
@@ -123,7 +128,7 @@ function resultSection(document: AssessmentDocument): string {
   const grade = finalScoreNumber !== null ? (finalScoreNumber >= 90 ? '合格' : '不合格') : '';
   const businessItems = document.items.filter((item) => item.dimension === '业务考核');
   const abilityItems = document.items.filter((item) => item.dimension === '能力与态度');
-  return `<article class="print-page result-page">${sectionHeader(document, '考核结果')}<section class="result-overview"><div><span>最终加权总分</span><strong>${finalScore}</strong></div><div><span>考核等级</span><strong>${grade}</strong></div></section><table class="result-table"><thead><tr><th>考核维度</th><th>考核得分</th><th>权重合计</th></tr></thead><tbody><tr><td>业务考核总得分</td><td>${blankWhenMissing(document.businessScore)}</td><td>${percentageWhenMissing(dimensionWeight(businessItems))}</td></tr><tr><td>能力与态度评估得分</td><td>${blankWhenMissing(document.abilityScore)}</td><td>${percentageWhenMissing(dimensionWeight(abilityItems))}</td></tr><tr class="total-row"><td>最终加权总分</td><td>${finalScore}</td><td>${percentageWhenMissing(document.weightTotal)}</td></tr></tbody></table><section class="distribution"><h2>判定与发放标准</h2><table><thead><tr><th>最终加权总分</th><th>考核等级</th><th>发放标准</th></tr></thead><tbody><tr><td>100 分及以上</td><td>合格</td><td>按 100% 发放</td></tr><tr><td>90 分至不足 100 分</td><td>合格</td><td>按 85% 发放</td></tr><tr><td>不足 90 分</td><td>不合格</td><td>不发放</td></tr></tbody></table></section><p class="archive-note">被考核人自行打印或另存 PDF，按公司要求完成签字后留存归档。</p>${signatureBlock()}</article>`;
+  return `<article class="print-page result-page">${sectionHeader(document, '考核结果')}<section class="result-overview"><div><span>最终加权总分</span><strong>${finalScore}</strong></div><div><span>考核等级</span><strong>${grade}</strong></div></section><table class="result-table"><thead><tr><th>考核维度</th><th>考核得分</th><th>权重合计</th></tr></thead><tbody><tr><td>业务考核总得分</td><td>${blankWhenMissing(document.businessScore)}</td><td>${fractionPercentage(dimensionWeight(businessItems))}</td></tr><tr><td>能力与态度评估得分</td><td>${blankWhenMissing(document.abilityScore)}</td><td>${fractionPercentage(dimensionWeight(abilityItems))}</td></tr><tr class="total-row"><td>最终加权总分</td><td>${finalScore}</td><td>${percentageWhenMissing(document.weightTotal)}</td></tr></tbody></table><section class="distribution"><h2>判定与发放标准</h2><table><thead><tr><th>最终加权总分</th><th>考核等级</th><th>发放标准</th></tr></thead><tbody><tr><td>100 分及以上</td><td>合格</td><td>按 100% 发放</td></tr><tr><td>90 分至不足 100 分</td><td>合格</td><td>按 85% 发放</td></tr><tr><td>不足 90 分</td><td>不合格</td><td>不发放</td></tr></tbody></table></section><p class="archive-note">被考核人自行打印或另存 PDF，按公司要求完成签字后留存归档。</p>${signatureBlock()}</article>`;
 }
 
 /** Produces print-ready, self-contained HTML. Source text is escaped before insertion. */

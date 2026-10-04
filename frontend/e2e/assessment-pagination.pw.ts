@@ -219,7 +219,7 @@ for (const scenario of [{ name: 'normal', count: 5, long: false }, { name: 'many
       expect(sizes['.section-title']).toBeCloseTo(12, 2);
       expect(sizes['.employee-name']).toBeCloseTo(11, 2);
       expect(sizes['.metadata']).toBeCloseTo(9, 2);
-      await expect(item.locator('.signatures')).toContainText('员工确认');
+      await expect(item.locator('.signatures')).toContainText('员工签字');
       await expect(item.locator('.signatures')).toContainText('公司签字');
       await expect(item.locator('.folio')).toHaveText(`第 ${i + 1} 页 / 共 ${count} 页`);
       const bounds = await item.evaluate(p => {

@@ -149,7 +149,8 @@ export function installAppNavigation({ onNavigate, resolvePath, target = window 
 
   function navigateWithinApp(event: Event) {
     if (restore || pending || approvedIndex !== null) return;
-    const href = (event as CustomEvent<{ href?: unknown }>).detail?.href;
+    const detail = (event as CustomEvent<{ href?: unknown; preserveReturnContext?: boolean }>).detail;
+    const href = detail?.href;
     if (typeof href !== 'string' || !href.startsWith('/')) return;
     const nextPath = resolvePath(href);
     if (`${target.location.pathname}${target.location.search}${target.location.hash}` === nextPath) return;
@@ -158,7 +159,7 @@ export function installAppNavigation({ onNavigate, resolvePath, target = window 
       // remembered position before leaving so Back can still find this entry.
       target.history.replaceState(indexedState(target.history.state, currentIndex, currentScope), '');
       currentIndex += 1;
-      target.history.pushState(indexedState({ __cogentiaReturnPath: `${target.location.pathname}${target.location.search}${target.location.hash}` }, currentIndex, currentScope), '', nextPath);
+      target.history.pushState(indexedState({ __cogentiaReturnPath: `${target.location.pathname}${target.location.search}${target.location.hash}`, ...(detail?.preserveReturnContext === true ? { __cogentiaReturnContext: true } : {}) }, currentIndex, currentScope), '', nextPath);
       onNavigate();
     });
   }

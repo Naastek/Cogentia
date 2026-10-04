@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { configureApiClient } from '../../api/client';
 import { setRuntimePermissions } from '../../lib/permission';
@@ -51,5 +51,12 @@ describe('SalesAttributionPage', () => {
     expect(screen.getByText('已分配 1')).toBeInTheDocument();
     expect(screen.getByText('销售金额')).toBeInTheDocument();
     expect(amountRequested).toBe(true);
+    expect(screen.queryByRole('textbox', { name: '订单号' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '批量设置归属' }));
+    const drawer = screen.getByRole('dialog', { name: '批量设置订单归属' });
+    fireEvent.change(within(drawer).getByRole('textbox', { name: '订单号' }), { target: { value: 'DRAFT-ORDER' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: '关闭' }));
+    fireEvent.click(screen.getByRole('button', { name: '批量设置归属' }));
+    expect(screen.getByRole('textbox', { name: '订单号' })).toHaveValue('DRAFT-ORDER');
   });
 });

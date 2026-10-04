@@ -22,15 +22,6 @@
   max-width: 100%;
 }
 
-.assessment-center__month {
-  display: grid;
-  flex: 1 1 15rem;
-  min-width: 0;
-  gap: var(--space-1);
-  max-width: 100%;
-}
-
-.assessment-center__month > span,
 .assessment-center__sync-time {
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
@@ -49,15 +40,20 @@
   padding: var(--layout-panel-padding);
 }
 
-.assessment-confirmation-bar {
+.assessment-archive-bar {
   align-items: center;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3);
 }
 
-.assessment-confirmation-bar__status {
+.assessment-archive-bar__status {
   font-weight: var(--font-weight-semibold);
+}
+
+.assessment-archive-bar > span:not(.assessment-archive-bar__status) {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
 }
 
 .assessment-center__preview-toolbar {
@@ -93,8 +89,7 @@
 @media (max-width: 600px) { .assessment-access__filters { grid-template-columns: 1fr; } }
 
 @media (max-width: 600px) {
-  .assessment-center__filters > .ds-field,
-  .assessment-center__month {
+  .assessment-center__filters > .ds-field {
     flex-basis: 100%;
   }
 }

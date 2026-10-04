@@ -1,3 +1,4 @@
+import { outboundPackageIdentitySql } from '../../db/outboundPackageSql.js';
 import type { StagingDatabase } from '../../db/connection.js';
 import { analyzeOutboundDetailAmounts, type OutboundAmountAnalysisRow, type OutboundDetailAmountStatus } from '../outboundImport.js';
 import { ExternalReadContractError, parseExternalPagination, parseExternalSearch } from './externalReadContract.js';
@@ -5,6 +6,13 @@ import { ExternalReadContractError, parseExternalPagination, parseExternalSearch
 const MAX_CONTEXT_ROWS = 50_000;
 const METRIC_BASIS = 'confirmed_active_warehouse_outbound_imports';
 const SOURCE_COVERAGE_STATUS = 'observed_active_confirmed_imports';
+const reportReadiness = {
+  status: 'unverified_expected_coverage',
+  formalReportEligible: false,
+  expectedWarehouseDates: null,
+  zeroActivityConfirmed: false,
+  reason: '尚未配置并核实应到仓库和日期；已导入金额完整不代表全仓数据到齐，无记录不代表零出库。'
+} as const;
 
 function sourceCoverageStatus(lineCount: number) {
   return lineCount > 0 ? SOURCE_COVERAGE_STATUS : 'no_observed_rows';
@@ -25,6 +33,7 @@ type Granularity = 'day' | 'week' | 'month';
 type FilterDimension = GroupBy;
 
 type SourceRow = OutboundAmountAnalysisRow & {
+  selected_for_page: boolean;
   batch_id: string;
   batch_posted_at: string | null;
   warehouse_name: string;
@@ -200,31 +209,45 @@ function selected(row: SourceRow, selection: Selection) {
     && selectedIdentity(selection.platform, row.platform);
 }
 
-async function loadContextRows(db: StagingDatabase, selection: Selection) {
+function sourceSelectionSql(selection: Selection) {
   const filters = ["line.status = 'active'", 'line.outbound_date BETWEEN ? AND ?'];
-  const params: unknown[] = [startOfMonth(selection.dateFrom), endOfMonth(selection.dateTo)];
-  // Package identity includes warehouse and shop, and a shop has one current
-  // platform projection, so these filters cannot hide a package peer. Goods
-  // and the exact dates are deliberately applied only after package analysis.
-  if (selection.warehouseId) {
-    filters.push('line.warehouse_id = ?');
-    params.push(selection.warehouseId);
+  const params: unknown[] = [selection.dateFrom, selection.dateTo];
+  for (const [value, column] of [
+    [selection.warehouseId, 'line.warehouse_id'], [selection.shopId, 'line.shop_id'],
+    [selection.goodsId, 'line.sales_unit_id'], [selection.platform, 'shop.platform']
+  ]) {
+    if (!value) continue;
+    if (value === '__unlinked__' && column !== 'line.warehouse_id') filters.push(`(${column} IS NULL OR ${column} = '')`);
+    else { filters.push(`${column} = ?`); params.push(value); }
   }
-  if (selection.shopId) {
-    if (selection.shopId === '__unlinked__') filters.push("(line.shop_id IS NULL OR line.shop_id = '')");
-    else {
-      filters.push('line.shop_id = ?');
-      params.push(selection.shopId);
-    }
-  }
-  if (selection.platform) {
-    if (selection.platform === '__unlinked__') filters.push("(shop.platform IS NULL OR shop.platform = '')");
-    else {
-      filters.push('shop.platform = ?');
-      params.push(selection.platform);
-    }
-  }
-  const rows = await db.database.prepare(`SELECT line.id, line.batch_id, line.warehouse_id,
+  return { where: filters.join(' AND '), params };
+}
+
+async function loadContextRows(db: StagingDatabase, selection: Selection, page?: { page: number; pageSize: number }) {
+  const { where, params } = sourceSelectionSql(selection);
+  // Start with the requested dates and goods, then include their package peers
+  // across the month. Unrelated orders never count toward the bounded context.
+  const rows = await db.database.prepare(`WITH selected_lines AS MATERIALIZED (
+      SELECT line.* FROM warehouse_outbound_lines line
+      JOIN warehouse_outbound_import_batches batch ON batch.id = line.batch_id AND batch.status = 'confirmed'
+      LEFT JOIN platform_shops shop ON shop.id = line.shop_id
+      WHERE ${where}
+      ${page ? 'ORDER BY line.outbound_date DESC, line.id DESC LIMIT ? OFFSET ?' : ''}
+    ), package_keys AS MATERIALIZED (
+      SELECT DISTINCT ${outboundPackageIdentitySql('selected').map((expression, index) => `${expression} AS key_${index}`).join(', ')} FROM selected_lines selected
+      WHERE NULLIF(btrim(selected.shop_id), '') IS NOT NULL
+        AND NULLIF(btrim(selected.order_no), '') IS NOT NULL
+        AND NULLIF(btrim(selected.express_no), '') IS NOT NULL
+    ), context_lines AS (
+      SELECT * FROM selected_lines
+      UNION
+      SELECT line.* FROM warehouse_outbound_lines line
+      JOIN warehouse_outbound_import_batches batch ON batch.id = line.batch_id AND batch.status = 'confirmed'
+      WHERE line.status = 'active' AND line.outbound_date BETWEEN ? AND ?
+        AND EXISTS (SELECT 1 FROM package_keys package WHERE ${outboundPackageIdentitySql('line').map((expression, index) => `${expression} = package.key_${index}`).join(' AND ')})
+    )
+    SELECT line.id, line.batch_id, line.warehouse_id,
+      EXISTS (SELECT 1 FROM selected_lines selected WHERE selected.id = line.id) AS selected_for_page,
       batch.posted_at::text AS batch_posted_at,
       COALESCE(warehouse.name, line.warehouse_id) AS warehouse_name,
       COALESCE(line.shop_id, '') AS shop_id,
@@ -238,8 +261,8 @@ async function loadContextRows(db: StagingDatabase, selection: Selection) {
       remark.imported_allocation_cents AS remark_imported_allocation_cents,
       remark.allocation_is_explicit AS remark_allocation_is_explicit,
       line.data_json
-    FROM warehouse_outbound_lines line
-    JOIN warehouse_outbound_import_batches batch ON batch.id = line.batch_id AND batch.status = 'confirmed'
+    FROM context_lines line
+    JOIN warehouse_outbound_import_batches batch ON batch.id = line.batch_id
     LEFT JOIN warehouses warehouse ON warehouse.id = line.warehouse_id
     LEFT JOIN platform_shops shop ON shop.id = line.shop_id
     LEFT JOIN (
@@ -252,11 +275,10 @@ async function loadContextRows(db: StagingDatabase, selection: Selection) {
       ORDER BY id, priority
     ) unit ON unit.id = line.sales_unit_id
     LEFT JOIN outbound_line_remarks remark ON remark.line_id = line.id
-    WHERE ${filters.join(' AND ')}
     ORDER BY line.outbound_date, line.id
-    LIMIT ?`).all(...params, MAX_CONTEXT_ROWS + 1) as SourceRow[];
+    LIMIT ?`).all(...params, ...(page ? [page.pageSize, (page.page - 1) * page.pageSize] : []), startOfMonth(selection.dateFrom), endOfMonth(selection.dateTo), MAX_CONTEXT_ROWS + 1) as SourceRow[];
   if (rows.length > MAX_CONTEXT_ROWS) {
-    throw new McpOutboundValidationError('MCP_OUTBOUND_READ_TOO_LARGE', `当前范围的出库上下文超过 ${MAX_CONTEXT_ROWS} 行，请缩小日期或筛选范围。`);
+    throw new McpOutboundValidationError('MCP_OUTBOUND_READ_TOO_LARGE', `所选明细及其同月包裹关联行超过 ${MAX_CONTEXT_ROWS} 行，请缩小日期、仓库、店铺或货品范围；同一包裹关联行不能拆开计价。`);
   }
   return rows;
 }
@@ -269,6 +291,7 @@ function coverage(rows: SourceRow[]) {
   return {
     status: sourceCoverageStatus(rows.length),
     scope: 'observed_import_rows_only',
+    reportReadiness,
     activeLineCount: rows.length,
     confirmedBatchCount: batches.size,
     latestConfirmedAt: rows.reduce<string | null>((latest, row) => row.batch_posted_at && (!latest || row.batch_posted_at > latest) ? row.batch_posted_at : latest, null)
@@ -292,7 +315,7 @@ function amountStatus(status: OutboundDetailAmountStatus | undefined, selectedPe
 type CalculatedOutbound = ReturnType<typeof calculateOutbound>;
 
 function calculateOutbound(rows: SourceRow[], selection: Selection, groupBy: GroupBy, granularity: Granularity) {
-  const selectedRows = rows.filter((row) => selected(row, selection));
+  const selectedRows = rows.filter((row) => row.selected_for_page && selected(row, selection));
   const selectedIds = new Set(selectedRows.map((row) => row.id));
   const states = analyzeOutboundDetailAmounts(rows);
   const byId = new Map(rows.map((row) => [row.id, row]));
@@ -541,6 +564,7 @@ export async function getMcpOutboundFilters(db: StagingDatabase, query: Record<s
     sourceCoverage: {
       status: sourceCoverageStatus(Number(coverageRow.active_line_count)),
       scope: 'observed_import_rows_only',
+      reportReadiness,
       activeLineCount: Number(coverageRow.active_line_count),
       confirmedBatchCount: Number(coverageRow.confirmed_batch_count),
       latestConfirmedAt: coverageRow.latest_confirmed_at ?? null
@@ -582,18 +606,29 @@ export async function getMcpOutboundSummary(db: StagingDatabase, query: Record<s
 
 export async function getMcpOutboundLines(db: StagingDatabase, query: Record<string, unknown>) {
   const selection = selectionFromQuery(query);
-  const rows = await loadContextRows(db, selection);
+  const page = parseExternalPagination(query);
+  const { where, params } = sourceSelectionSql(selection);
+  const totalRow = await db.database.prepare(`SELECT COUNT(*) AS total, COUNT(DISTINCT line.batch_id) AS batches,
+      MAX(batch.posted_at)::text AS latest_confirmed_at
+    FROM warehouse_outbound_lines line
+    JOIN warehouse_outbound_import_batches batch ON batch.id = line.batch_id AND batch.status = 'confirmed'
+    LEFT JOIN platform_shops shop ON shop.id = line.shop_id
+    WHERE ${where}`).get(...params) as { total: number; batches: number; latest_confirmed_at: string | null };
+  const rows = await loadContextRows(db, selection, page);
   const calculated = calculateOutbound(rows, selection, 'goods', 'day');
   const ordered = [...calculated.selectedRows].sort((left, right) => right.outbound_date.localeCompare(left.outbound_date) || right.id.localeCompare(left.id));
-  const result = paginate(ordered, query);
+  const totalPages = Math.ceil(Number(totalRow.total) / page.pageSize);
   return {
     metricBasis: METRIC_BASIS,
     dateRange: { dateFrom: selection.dateFrom, dateTo: selection.dateTo },
     filters: publicFilters(selection),
     units: { quantity: 'units', importedAmount: 'cents' },
-    sourceCoverage: coverage(calculated.selectedRows),
-    completeness: completenessOutput(calculated),
-    rows: result.rows.map((row) => ({
+    sourceCoverage: {
+      ...coverage(calculated.selectedRows), status: sourceCoverageStatus(Number(totalRow.total)),
+      activeLineCount: Number(totalRow.total), confirmedBatchCount: Number(totalRow.batches), latestConfirmedAt: totalRow.latest_confirmed_at
+    },
+    completeness: { ...completenessOutput(calculated), scope: 'returned_page_with_package_context' },
+    rows: ordered.map((row) => ({
       id: row.id,
       outboundDate: row.outbound_date,
       warehouse: { id: row.warehouse_id, name: row.warehouse_name || row.warehouse_id },
@@ -604,6 +639,6 @@ export async function getMcpOutboundLines(db: StagingDatabase, query: Record<str
       importedAmountCents: calculated.lineAmount.get(row.id) ?? null,
       amountStatus: calculated.lineStatus.get(row.id) ?? 'missing'
     })),
-    pagination: result.pagination
+    pagination: { ...page, total: Number(totalRow.total), totalPages, returned: ordered.length, hasMore: page.page < totalPages, nextPage: page.page < totalPages ? page.page + 1 : null }
   };
 }

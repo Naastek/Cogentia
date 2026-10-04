@@ -576,9 +576,192 @@ describe('ContentManagementPage data workspace', () => {
     expect(screen.getByText('抖音罗盘、全域推广')).toBeInTheDocument();
     expect(screen.getByText('Excel 导入')).toBeInTheDocument();
     expect(screen.getByText(/2 条记录缺少内容标识/)).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '来源数据明细' })).toBeInTheDocument();
     expect(container.querySelectorAll('table')).toHaveLength(1);
     expect(screen.queryByText('已完成身份关联的视频主表')).not.toBeInTheDocument();
+  });
+});
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => { resolve = resolvePromise; reject = rejectPromise; });
+  return { promise, resolve, reject };
+}
+
+function dashboardResponse(title: string) {
+  return jsonResponse({ summary: { videos: 1, accounts: 1, playCount: 100, likeCount: 10, commentCount: 2, shareCount: 1 }, trend: [], groupRows: [], rankings: [{ id: title, title, ownership: 'self_operated' }], freshness: {}, coverage: {} });
+}
+
+describe('内容请求竞态', () => {
+  beforeEach(() => { clearApiGetCache(); configureApiClient({ baseUrl: 'http://content.test/api' }); setRuntimePermissions(['content.view', 'content.manage', 'content.metrics.field.view']); });
+  afterEach(() => { globalThis.fetch = originalFetch; setRuntimePermissions([]); clearApiGetCache(); window.history.replaceState({}, '', '/'); });
+
+  it.each(['success', 'failure'])('hides prior metric values, chart and pagination while the next metric is pending (%s)', async (outcome) => {
+    const pending = deferred<Response>();
+    const metrics = [
+      { key: 'views', label: '播放量', unit: 'count', aggregation: 'sum', sensitive: false },
+      { key: 'interactions', label: '互动量', unit: 'count', aggregation: 'sum', sensitive: false }
+    ];
+    const summary = (index: number, value: number) => jsonResponse({
+      selection: {}, metric: metrics[index], coverage: {}, totals: { value, entityCount: 101 },
+      series: [{ key: '2026-09-05', label: '2026-09-05', value }],
+      seriesPagination: { page: 1, pageSize: 100, total: 101, totalPages: 2, hasMore: true },
+      warnings: [], canViewSensitiveMetrics: true
+    });
+    globalThis.fetch = vi.fn((input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/content/analysis/catalog')) return Promise.resolve(jsonResponse({ mappingVersion: 'map-v1', reportTypes: [{ reportType: 'ad_material_daily', label: '素材日报', grain: 'daily', entityKind: 'material', dimensions: [], metrics, factCount: 101 }] }));
+      if (url.pathname.endsWith('/content/analysis/summary')) return url.searchParams.get('metricKey') === 'interactions' ? pending.promise : Promise.resolve(summary(0, 314));
+      if (url.pathname.endsWith('/content/analysis/facts')) return Promise.resolve(jsonResponse({ rows: [], total: 101, page: 1, pageSize: 100, canViewSensitiveMetrics: true }));
+      if (url.pathname.endsWith('/content/dashboard')) return Promise.resolve(dashboardResponse('内容排名'));
+      if (url.pathname.endsWith('/content/videos')) return Promise.resolve(jsonResponse([], { total: 0 }));
+      return Promise.resolve(jsonResponse({}));
+    }) as typeof fetch;
+    renderContentRoute('content-overview');
+    await screen.findByRole('heading', { name: '播放量趋势' });
+    const section = screen.getByRole('heading', { name: '报表数据分析' }).closest('section')!;
+    expect(within(section).getByText('314')).toBeInTheDocument();
+    expect(within(section).getByText(/逐条观测：当前第/)).toBeInTheDocument();
+
+    fireEvent.click(within(section).getByRole('combobox', { name: '导入指标' }));
+    fireEvent.click(await screen.findByRole('option', { name: '互动量' }));
+    expect(await within(section).findByText('正在加载导入事实分析')).toBeInTheDocument();
+    expect(within(section).queryByText('314')).not.toBeInTheDocument();
+    expect(within(section).queryByLabelText('导入数据播放量趋势图')).not.toBeInTheDocument();
+    expect(within(section).queryByLabelText('导入数据互动量趋势图')).not.toBeInTheDocument();
+    expect(within(section).queryByText(/逐条观测：当前第/)).not.toBeInTheDocument();
+
+    await act(async () => { if (outcome === 'success') pending.resolve(summary(1, 926)); else pending.reject(new Error('当前指标失败')); });
+    if (outcome === 'success') {
+      expect(await within(section).findByText('926')).toBeInTheDocument();
+      expect(within(section).getByRole('heading', { name: '互动量趋势' })).toBeInTheDocument();
+    } else {
+      expect(await screen.findByText('导入事实分析不可用')).toBeInTheDocument();
+      expect(screen.queryByText('314')).not.toBeInTheDocument();
+    }
+  });
+
+  it('hides the prior fact page and pagination while a different product filter loads', async () => {
+    installImportedFactTableFetch(false);
+    const previousFetch = globalThis.fetch;
+    const pending = deferred<Response>();
+    globalThis.fetch = vi.fn((input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/content/analysis/facts') && url.searchParams.get('productStatus') === 'unlinked') return pending.promise;
+      return previousFetch(input, init);
+    }) as typeof fetch;
+    renderContentRoute('content-videos');
+    await screen.findByRole('columnheader', { name: /产品中心产品/ });
+    const section = screen.getByRole('heading', { name: '来源数据明细' }).closest('section')!;
+    expect(within(section).getByText(/来源数据：当前第/)).toBeInTheDocument();
+    fireEvent.click(within(section).getByRole('combobox', { name: '关联状态筛选' }));
+    fireEvent.click(await screen.findByRole('option', { name: '仅待关联' }));
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith(expect.stringContaining('productStatus=unlinked'), expect.anything()));
+    expect(within(section).queryByText(/来源数据：当前第/)).not.toBeInTheDocument();
+    expect(within(section).queryByText('本地验收素材')).not.toBeInTheDocument();
+    await act(async () => { pending.resolve(jsonResponse({ rows: [], total: 0, page: 1, pageSize: 100, canViewSensitiveMetrics: false })); });
+    expect(await within(section).findByText('当前筛选范围暂无来源数据')).toBeInTheDocument();
+  });
+
+  it('keeps the latest resource request and clears prior data when the current request fails', async () => {
+    const staleDashboard = deferred<Response>();
+    const currentDashboard = deferred<Response>();
+    let dashboardRequestCount = 0;
+    globalThis.fetch = vi.fn((input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/content/dashboard')) {
+        dashboardRequestCount += 1;
+        if (dashboardRequestCount === 2) return staleDashboard.promise;
+        if (dashboardRequestCount === 3) return currentDashboard.promise;
+        if (dashboardRequestCount === 4) return Promise.reject(new Error('当前请求失败'));
+        return Promise.resolve(dashboardResponse('基线排名'));
+      }
+      if (url.pathname.endsWith('/content/videos')) return Promise.resolve(jsonResponse([], { total: 0 }));
+      if (url.pathname.endsWith('/content/filter-options')) return Promise.resolve(jsonResponse({}));
+      return Promise.resolve(jsonResponse({ rows: [] }));
+    }) as typeof fetch;
+
+    renderContentRoute('content-overview');
+    expect(await screen.findByText('基线排名')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '刷新数据' }));
+    await waitFor(() => expect(dashboardRequestCount).toBe(2));
+    fireEvent.click(screen.getByRole('button', { name: '刷新数据' }));
+    expect(await screen.findByText('正在汇总内容数据')).toBeInTheDocument();
+
+    await act(async () => { staleDashboard.reject(new Error('旧请求失败')); await Promise.resolve(); });
+    expect(screen.getByText('正在汇总内容数据')).toBeInTheDocument();
+    expect(screen.queryByText('旧请求失败')).not.toBeInTheDocument();
+    await act(async () => { currentDashboard.resolve(dashboardResponse('最新请求排名')); await Promise.resolve(); });
+    expect(await screen.findByText('最新请求排名')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '刷新数据' }));
+    expect(await screen.findByText('内容数据暂时无法加载。')).toBeInTheDocument();
+    expect(screen.queryByText('最新请求排名')).not.toBeInTheDocument();
+  });
+
+  it('does not let an earlier drawer request replace the newly selected video', async () => {
+    const oldVideo = deferred<Response>();
+    const newVideo = deferred<Response>();
+    globalThis.fetch = vi.fn((input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/content/dashboard')) return Promise.resolve(dashboardResponse('任务概览'));
+      if (url.pathname.endsWith('/content/videos')) return Promise.resolve(jsonResponse([{ id: 'OLD', title: '旧视频', ownership: 'self_operated' }, { id: 'NEW', title: '新视频', ownership: 'self_operated' }], { total: 2 }));
+      if (url.pathname.endsWith('/content/videos/OLD')) return oldVideo.promise;
+      if (url.pathname.endsWith('/content/videos/NEW')) return newVideo.promise;
+      if (url.pathname.endsWith('/content/filter-options')) return Promise.resolve(jsonResponse({}));
+      if (url.pathname.endsWith('/content/saved-views')) return Promise.resolve(jsonResponse({ rows: [] }));
+      return Promise.resolve(jsonResponse({ rows: [] }));
+    }) as typeof fetch;
+    window.history.replaceState({}, '', '/content/videos?identityStatus=unmatched');
+
+    renderContentRoute('content-videos');
+    fireEvent.click(await screen.findByText('旧视频'));
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('http://content.test/api/content/videos/OLD', expect.anything()));
+    fireEvent.click(screen.getByText('新视频'));
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('http://content.test/api/content/videos/NEW', expect.anything()));
+    await act(async () => { newVideo.resolve(jsonResponse({ id: 'NEW', title: '新视频', ownership: 'self_operated', note: '新运营备注' })); await Promise.resolve(); });
+    expect(await screen.findByDisplayValue('新运营备注')).toBeInTheDocument();
+
+    await act(async () => { oldVideo.reject(new Error('旧详情失败')); await Promise.resolve(); });
+    expect(screen.getByDisplayValue('新运营备注')).toBeInTheDocument();
+    expect(screen.queryByText('旧详情失败')).not.toBeInTheDocument();
+  });
+
+  it('ignores a replaced full-detail request after the current detail succeeds', async () => {
+    const oldVideo = deferred<Response>();
+    const newVideo = deferred<Response>();
+    globalThis.fetch = vi.fn((input) => {
+      const path = new URL(String(input)).pathname;
+      if (path.endsWith('/content/videos/OLD')) return oldVideo.promise;
+      if (path.endsWith('/content/videos/NEW')) return newVideo.promise;
+      return Promise.resolve(jsonResponse({}));
+    }) as typeof fetch;
+    const baseRoute = routeDefinitions.find((item) => item.id === 'content-videos');
+    if (!baseRoute) throw new Error('content-videos route is missing');
+    const view = render(<ContentManagementPage route={{ ...baseRoute, id: 'content-video-detail', path: '/content/videos/OLD' }} />);
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('http://content.test/api/content/videos/OLD', expect.anything()));
+    view.rerender(<ContentManagementPage route={{ ...baseRoute, id: 'content-video-detail', path: '/content/videos/NEW' }} />);
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('http://content.test/api/content/videos/NEW', expect.anything()));
+    await act(async () => { newVideo.resolve(jsonResponse({ id: 'NEW', title: '新详情视频', ownership: 'self_operated', productName: '新详情产品' })); await Promise.resolve(); });
+    expect(await screen.findByText('新详情产品')).toBeInTheDocument();
+
+    await act(async () => { oldVideo.reject(new Error('旧完整详情失败')); await Promise.resolve(); });
+    expect(screen.getByText('新详情产品')).toBeInTheDocument();
+    expect(screen.queryByText('旧完整详情失败')).not.toBeInTheDocument();
+  });
+
+  it('does not update a full-detail view after it unmounts', async () => {
+    const pendingVideo = deferred<Response>();
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    globalThis.fetch = vi.fn(() => pendingVideo.promise) as typeof fetch;
+    const baseRoute = routeDefinitions.find((item) => item.id === 'content-videos');
+    if (!baseRoute) throw new Error('content-videos route is missing');
+    const view = render(<ContentManagementPage route={{ ...baseRoute, id: 'content-video-detail', path: '/content/videos/OLD' }} />);
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
+    view.unmount();
+    await act(async () => { pendingVideo.reject(new Error('卸载后的详情失败')); await Promise.resolve(); });
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
   });
 });
 

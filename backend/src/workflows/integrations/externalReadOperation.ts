@@ -8,4 +8,5 @@ export type ExternalReadOperation = {
   loader: (database: StagingDatabase, query: Record<string, unknown>, scopes: readonly string[]) => Promise<unknown>;
   isValidationError: (error: unknown) => error is { code: string; publicMessage: string };
   requireSettledOutbound?: boolean;
+  allowWarehouseIsolation?: boolean;
 };

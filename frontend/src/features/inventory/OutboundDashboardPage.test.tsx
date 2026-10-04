@@ -1405,13 +1405,16 @@ describe('OutboundDashboardPage', () => {
   });
 
   it('opens the existing import workflow as a drawer and disables it for read-only users', async () => {
-    installOutboundDashboardFetch();
+    const calls = installOutboundDashboardFetch();
     setRuntimePermissions(['inventory.manage']);
     const view = render(<OutboundDashboardPage />);
     await screen.findByRole('heading', { name: '销售数据' });
     fireEvent.click(screen.getByRole('button', { name: '导入出库数据' }));
     const importDrawer = await screen.findByRole('dialog', { name: '导入出库数据' });
     expect(importDrawer).toBeInTheDocument();
+    expect(window.location.search).not.toContain('object');
+    expect(new URLSearchParams(window.location.search).get('batchId')).toBeNull();
+    expect(calls.some((call) => call.url.includes('/outbound-import/batches/'))).toBe(false);
     expect(within(importDrawer).queryByText('确认成功后会自动刷新导入日期范围。')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '关闭' }));
 

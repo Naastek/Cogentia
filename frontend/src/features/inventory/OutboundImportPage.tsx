@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icons } from '@ds';
 import { useProvideAiInsightsContext } from '@bc';
-import { ActionGroup, AppShell, Button, Checkbox, ConfirmDialog, DataTable, DatePicker, DetailDrawer, EmptyState, ErrorState, FeedbackNotice, FilePicker, FormField, Input, LoadingState, NoPermissionState, OperationNotification, PageHeader, SectionHeader, Select, SegmentedControl, StatusBadge, notification } from '@ds';
+import { ActionGroup, AppShell, Button, Checkbox, ConfirmDialog, DataTable, DatePicker, DetailDrawer, Disclosure, EmptyState, ErrorState, FeedbackNotice, FilePicker, FormField, Input, LoadingState, NoPermissionState, OperationNotification, PageHeader, SectionHeader, Select, SegmentedControl, StatusBadge, WorkflowSteps, notification } from '@ds';
 import type { Column } from '@ds';
 import { getRuntimePermissions, hasAnyPermission } from '@lib/permission';
 import { businessDateInShanghai } from '@lib/businessDate';
@@ -614,6 +614,8 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', restoreSou
   const canView = canImport || hasAnyPermission(['outbound.view', 'inventory.view', 'salesData.view']);
   const canManageTemplate = hasAnyPermission(['inventory.manage']);
   const requestRevision = useRef(0);
+  const scopeSection = useRef<HTMLElement>(null);
+  const mappingSection = useRef<HTMLElement>(null);
   const templateRequestRevision = useRef(0);
   const inspectWorkbookRef = useRef<((filename: string, warehouseId: string, templateId: string, template: WarehouseImportTemplateBinding['template'] | undefined, sourceFileId: string) => Promise<void>) | null>(null);
   const previewOperationRef = useRef<{ revision: number; operation: ReturnType<typeof beginAppOperation> } | null>(null);
@@ -1448,6 +1450,28 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', restoreSou
     setPreviewOpen(false);
   }
 
+  function renderMappingField(field: (typeof importFieldDefinitions)[number]) {
+    const value = fields[field.key] ?? '';
+    const required = Boolean(field.required || (sourceIdentityRequired && sourceIdentityFieldKeys.includes(field.key)));
+    const lockedIdentityMapping = sourceIdentityRequired && sourceIdentityFieldKeys.includes(field.key);
+    const templateValue = templateBinding?.template.fields[field.key] ?? '';
+    const systemRecognized = !templateUnlocked && Boolean(value) && value !== templateValue && lockedIdentityMapping;
+    const mappingStatus = !templateUnlocked
+      ? systemRecognized ? '系统识别' : value ? '模板选择' : required ? '模板缺少选择' : '模板不读取'
+      : value === templateValue ? value ? '当前模板' : '不读取' : value ? '待保存修改' : required ? '需要选择' : '待保存：不读取';
+    return <div className="outbound-page__field-mapping-row" key={field.key}>
+      <div><strong>{field.label}{required ? <span aria-hidden className="outbound-page__required"> *</span> : null}</strong><small>{field.description}</small></div>
+      <Select ariaLabel={field.label} disabled={!templateUnlocked || templateSaving} onValueChange={(nextValue) => changeField(field.key, nextValue)} options={[...(lockedIdentityMapping ? [] : [{ label: '不匹配', value: '' }]), ...(selectedHeader?.columns ?? []).map((column) => ({ label: column, value: column }))]} placeholder="请选择来源列" value={value} />
+      <StatusBadge label={mappingStatus} status={systemRecognized ? 'active' : templateUnlocked && value !== templateValue ? required && !value ? 'warning' : 'active' : value ? 'success' : required ? 'warning' : 'disabled'} size="sm" />
+    </div>;
+  }
+  function locateSection(section: RefObject<HTMLElement | null>) {
+    section.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    section.current?.focus({ preventScroll: true });
+  }
+
+  const importStage = preview?.status === 'confirmed' || confirming || preview?.confirmable ? 3 : !sourceFileId ? 0 : !recognitionComplete || templateUnlocked ? 1 : 2;
+
   const content = canView ? (
     <div className={`outbound-page${embedded ? ' outbound-page--embedded' : ''}`}>
       {embedded ? (
@@ -1459,6 +1483,15 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', restoreSou
           title={route?.title ?? '仓库出库导入'}
         />
       )}
+      {canImport && !completedElsewhere ? <section aria-label="导入进度" className="outbound-page__progress">
+        <WorkflowSteps orientation="horizontal" steps={['文件', '映射', '检查', '确认'].map((title, index) => ({ key: title, title: `${index + 1}. ${title}`, current: importStage === index }))} />
+        {(!importRangeComplete || (inspection && (!recognitionComplete || templateUnlocked))) ? <FeedbackNotice tone="warning" title="自动检查尚缺条件">
+          <ActionGroup align="start">
+            {!importRangeComplete ? <Button onClick={() => locateSection(scopeSection)} variant="ghost">选择完整日期范围</Button> : null}
+            {inspection && (!recognitionComplete || templateUnlocked) ? <Button onClick={() => locateSection(mappingSection)} variant="ghost">{templateUnlocked ? '保存映射并锁定模板' : hasDuplicateMapping ? '修正重复字段映射' : !regionMappingComplete ? '选择一种地域映射方式' : `补齐必填映射${requiredImportFields.filter((field) => !fields[field.key]).map((field) => ` · ${field.label}`).join('')}`}</Button> : null}
+          </ActionGroup>
+        </FeedbackNotice> : null}
+      </section> : null}
       <OperationNotification message={message} tone={loading || confirming ? 'loading' : 'info'} />
       <OperationNotification message={warehouseError} title="仓库列表暂不可用" tone="warning" />
       {sourceArchiveError ? <ErrorState actions={<Button disabled={!sourceFile || archivingSource || Boolean(sourceFileId)} onClick={() => void retrySourceArchive()}>重试保存原始文件</Button>} description={sourceArchiveError} title="原始文件尚未归档" /> : null}
@@ -1485,7 +1518,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', restoreSou
         repreviewing={loading && previewOpen && Boolean(preview)}
       />
       {canImport && !completedElsewhere ? <section className="outbound-page__panel outbound-page__import-flow">
-        <section className="outbound-page__flow-section" aria-label="选择导入范围和文件">
+        <section ref={scopeSection} tabIndex={-1} className="outbound-page__flow-section" aria-label="选择导入范围和文件">
           <div className="outbound-page__batch-grid">
             <div className="outbound-page__mode-row">
               <div className="outbound-page__field"><span>导入日期范围</span><SegmentedControl ariaLabel="导入日期范围" onValueChange={changeScopeMode} options={[{ label: '按月份选择', value: 'month_range' }, { label: '精确日期', value: 'exact_date' }]} value={scopeMode} /></div>
@@ -1504,7 +1537,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', restoreSou
           </div>
         </section>
         {inspection ? <div className="outbound-page__mapping-workspace" aria-label="工作簿字段映射">
-          <section className="outbound-page__recognition-summary" aria-label="当前模板匹配结果">
+          <section ref={mappingSection} tabIndex={-1} className="outbound-page__recognition-summary" aria-label="当前模板匹配结果">
             <SectionHeader
               action={<>
                 {!recognitionComplete ? <StatusBadge label="需要更新模板" status="warning" size="sm" /> : null}
@@ -1534,21 +1567,10 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', restoreSou
           </div>
           {selectedHeader ? <section aria-label="字段映射" className="outbound-page__mapping-section">
             <div className="outbound-page__field-mapping-list">
-              {importFieldDefinitions.map((field) => {
-                const value = fields[field.key] ?? '';
-                const required = Boolean(field.required || (sourceIdentityRequired && sourceIdentityFieldKeys.includes(field.key)));
-                const lockedIdentityMapping = sourceIdentityRequired && sourceIdentityFieldKeys.includes(field.key);
-                const templateValue = templateBinding?.template.fields[field.key] ?? '';
-                const systemRecognized = !templateUnlocked && Boolean(value) && value !== templateValue && lockedIdentityMapping;
-                const mappingStatus = !templateUnlocked
-                  ? systemRecognized ? '系统识别' : value ? '模板选择' : required ? '模板缺少选择' : '模板不读取'
-                  : value === templateValue ? value ? '当前模板' : '不读取' : value ? '待保存修改' : required ? '需要选择' : '待保存：不读取';
-                return <div className="outbound-page__field-mapping-row" key={field.key}>
-                  <div><strong>{field.label}{required ? <span aria-hidden className="outbound-page__required"> *</span> : null}</strong><small>{field.description}</small></div>
-                  <Select ariaLabel={field.label} disabled={!templateUnlocked || templateSaving} onValueChange={(nextValue) => changeField(field.key, nextValue)} options={[...(lockedIdentityMapping ? [] : [{ label: '不匹配', value: '' }]), ...selectedHeader.columns.map((column) => ({ label: column, value: column }))]} placeholder="请选择来源列" value={value} />
-                  <StatusBadge label={mappingStatus} status={systemRecognized ? 'active' : templateUnlocked && value !== templateValue ? required && !value ? 'warning' : 'active' : value ? 'success' : required ? 'warning' : 'disabled'} size="sm" />
-                </div>;
-              })}
+              {requiredImportFields.map(renderMappingField)}
+              <Disclosure key={hasDuplicateMapping || !regionMappingComplete ? 'attention' : 'optional'} title="选填字段映射" defaultOpen={hasDuplicateMapping || !regionMappingComplete}>
+                {importFieldDefinitions.filter((field) => !requiredImportFields.includes(field)).map(renderMappingField)}
+              </Disclosure>
             </div>
           </section> : <FeedbackNotice tone="warning" title="当前模板未匹配">工作簿与当前模板的工作表或表头行不一致，请更新模板或更换文件。</FeedbackNotice>}
           </div>

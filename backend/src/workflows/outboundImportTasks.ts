@@ -90,6 +90,7 @@ WITH pending AS MATERIALIZED (
     snapshot."identityMode" AS identity_mode,
     snapshot.summary -> 'skippedRows' AS skipped_rows,
     snapshot.summary -> 'region' AS region_snapshot,
+    snapshot.summary #>> '{processing,stage}' AS processing_stage,
     CASE snapshot.summary ->> 'confirmable'
       WHEN 'true' THEN true
       WHEN 'false' THEN false
@@ -247,6 +248,7 @@ WITH pending AS MATERIALIZED (
 ), classified AS (
   SELECT related.*,
     CASE
+      WHEN processing_stage = 'failed' AND status IN ('processing', 'confirming', 'reconciling') THEN 'needs_attention'
       WHEN status IN ('processing', 'confirming', 'reconciling') THEN 'running'
       WHEN strict_related_id IS NOT NULL THEN 'completed_elsewhere'
       WHEN review_related_id IS NOT NULL THEN 'historical_review'
@@ -266,6 +268,8 @@ WITH pending AS MATERIALIZED (
       WHEN 'completed_elsewhere' THEN '相同原件及导入设置已由批次 ' || related_batch_id || ' 完成，无需重复确认。'
       WHEN 'historical_review' THEN '存在后续已确认的相同原件或重叠范围，但内容或导入设置不完全等价，请核对差异。'
       WHEN 'needs_attention' THEN CASE
+        WHEN processing_stage = 'failed' AND status = 'reconciling' THEN '数据已写入，但后台对账失败。请由出库导入负责人核对批次错误，修正原因后重试对账；请勿重复上传。'
+        WHEN processing_stage = 'failed' THEN '后台处理失败，请由出库导入负责人打开批次，修正问题后重新检查。'
         WHEN NOT source_rows_available THEN '这次历史检查缺少可恢复的解析行，请重新上传原件。'
         WHEN summary_confirmable IS NULL THEN '检查状态待核实，请打开批次重新检查。'
         WHEN blocking_validation_count > 0 OR blocked_sku_count > 0 THEN concat_ws('、',

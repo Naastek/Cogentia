@@ -1,7 +1,7 @@
+import { vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { configureApiClient } from '../../api/client';
-import { vi } from 'vitest';
 import { routeDefinitions } from '../../app/routes';
 import { setRuntimeUser } from '../../lib/permission';
 import { DashboardPage } from './CorePages';
@@ -175,6 +175,8 @@ describe('CoreDashboardPage', () => {
   });
 
   it('keeps overview and trend periods independent and hides configuration until requested', async () => {
+    // These calendar interactions must not depend on the machine's current month.
+    vi.setSystemTime(new Date('2026-09-15T04:00:00Z'));
     if (!dashboardRoute) throw new Error('workbench route is missing');
     setRuntimeUser({ id: 'U-SA-01', roleId: 'sales_assistant', name: '销售助理', label: '销售助理', permissions: ['dashboard.view', 'sales.view', 'outbound.view'], source: 'real' });
     const summaryRequests: string[] = [];

@@ -1,8 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createApp } from '../src/app.js';
+import type { StagingDatabase } from '../src/db/connection.js';
 import { loadConfig } from '../src/config.js';
-import { syncAssessments } from '../src/workflows/assessment/service.js';
+import { getAssessmentDocument, refreshAssessmentDocument, syncAssessments } from '../src/workflows/assessment/service.js';
 import type { AssessmentDocument } from '../src/workflows/assessment/sourceMapping.js';
 
 // Explicit synthetic acceptance: no ordinary startup seed and no remote database.
@@ -12,7 +13,7 @@ if (origin.protocol !== 'http:' || origin.hostname !== '127.0.0.1' || !origin.po
 const file = process.env.LOCAL_ASSESSMENT_FIXTURE_OUTPUT ?? '/tmp/cogentia-assessment-preview.json';
 if (!file.startsWith('/tmp/')) throw new Error('Private /tmp fixture file required.');
 const phase = process.env.LOCAL_ASSESSMENT_CONFIRMATION_PHASE ?? 'prepare';
-if (!['prepare', 'change', 'repeat', 'revert'].includes(phase)) throw new Error('Unknown fixture phase.');
+if (!['prepare', 'change', 'repeat', 'revert', 'refresh'].includes(phase)) throw new Error('Unknown fixture phase.');
 type Account = {id: string; label: string; loginAccount: string; password: string};
 const saved = JSON.parse(await readFile(file, 'utf8')) as {backendUrl: string; databaseName: string; accounts: Account[]};
 if (saved.backendUrl !== origin.origin || saved.databaseName !== 'cogentia-assessment-local') throw new Error('Fixture identity mismatch.');
@@ -48,13 +49,13 @@ if (phase === 'prepare') {
   }
 }
 const app = await createApp();
-const db = app.locals.stagingDatabase;
+const db = app.locals.stagingDatabase as StagingDatabase;
 let originalEnabled: boolean | undefined;
 try {
   const configRow = (await db.query("SELECT config_json FROM assessment_integrations WHERE id='feishu'")).rows[0];
   const config = typeof configRow?.config_json === 'string' ? JSON.parse(configRow.config_json) : configRow?.config_json;
   if (config?.sourceUrl !== 'https://example.feishu.cn/wiki/LocalFixtureWiki' || config?.appId !== 'cli_localfixture') throw new Error('Only the established synthetic source may be changed.');
-  const records = (await db.query('SELECT data_json FROM assessment_documents WHERE is_current ORDER BY id')).rows;
+  const records = (await db.query<{data_json: AssessmentDocument | string}>('SELECT data_json FROM assessment_documents WHERE is_current ORDER BY id')).rows;
   const documents: AssessmentDocument[] = records.map((row: {data_json: AssessmentDocument | string}) => typeof row.data_json === 'string' ? JSON.parse(row.data_json) : row.data_json);
   if (!documents.length || documents.some(doc => !doc.employee.name.startsWith('本地验收·') || !['recDemoA','recDemoB'].includes(doc.personRecordId))) throw new Error('Unexpected non-synthetic source record.');
   if (phase === 'prepare' && !documents.some(doc => doc.month === '2026-08')) {
@@ -72,8 +73,39 @@ try {
   // This local connector toggle enables the normal sync transaction with a synthetic loader.
   // It does not alter its revision, permissions, confirmation state, or source business rules.
   await db.query("UPDATE assessment_integrations SET config_json=jsonb_set(config_json,'{enabled}','true'::jsonb) WHERE id='feishu'");
-  const result = await syncAssessments(db,loadConfig().integrationCredentialsKey,'local-confirmation-fixture',async () => ({baseToken:'LocalFixtureBase',documents,mappingMode:'people-table',sources:['A','B'].map(letter => ({id:'',personRecordId:`recDemo${letter}`,name:`本地验收·员工${letter}`,employeeNo:`DEMO-${letter}`,department:'本地验收组织',position:'示例岗位',detailTableId:`tblDetail${letter}`,detailTableName:`本地验收·员工${letter}`,detailUrl:`https://example.feishu.cn/base/LocalFixtureBase?table=tblDetail${letter}`,status:'ready',message:null,documentCount:documents.filter(doc => doc.personRecordId === `recDemo${letter}`).length}))}));
-  console.log(JSON.stringify({phase,documentCount:result?.documentCount,syntheticOnly:true,credentialsFile:file}));
+  if (phase === 'refresh') {
+    const hr = saved.accounts.find(account => account.id === 'confirmation-hr');
+    if (!hr) throw new Error('Run prepare phase to provision synthetic HR first.');
+    const hrSession = await login(hr);
+    const hrUser = await api<{id:string;permissions:string[]}>('/auth/me',hrSession.token);
+    if (!hrUser.permissions.includes('assessment.confirmation.manage')) throw new Error('Synthetic HR refresh permission missing.');
+    const target = (await db.query<{id:string;data_json:string}>("SELECT id,data_json FROM assessment_documents WHERE is_current AND month='2026-08' ORDER BY id")).rows.find(row => {
+      const doc = typeof row.data_json === 'string' ? JSON.parse(row.data_json) : row.data_json;
+      return doc.personRecordId === 'recDemoA';
+    });
+    if (!target) throw new Error('Synthetic August employee A document missing.');
+    const viewer = {id:hrUser.id,permissions:hrUser.permissions};
+    const before = await getAssessmentDocument(db,target.id,viewer);
+    if (before.archive.status !== 'archived') throw new Error('Archive V1 is required before synthetic refresh.');
+    const oldHtml = (await db.query<{html:string}>('SELECT html FROM assessment_exports WHERE document_id=$1 AND version=$2',[target.id,before.archive.version])).rows[0]?.html;
+    const refreshedDoc = documents.find(doc => doc.personRecordId === 'recDemoA' && doc.month === '2026-08');
+    if (!oldHtml || !refreshedDoc) throw new Error('Synthetic archive snapshot missing.');
+    refreshedDoc.items[0]!.note = `${refreshedDoc.items[0]!.note ?? ''}【本地验收·重新拉取】`;
+    const syntheticLoader = async () => ({baseToken:'LocalFixtureBase',documents:[refreshedDoc],mappingMode:'people-table' as const,sources:[{
+      id:'',personRecordId:'recDemoA',name:refreshedDoc.employee.name,employeeNo:refreshedDoc.employee.employeeNo ?? '',department:refreshedDoc.employee.department,position:refreshedDoc.employee.position,
+      detailTableId:'tblDetailA',detailTableName:'本地验收·员工A',detailUrl:'https://example.feishu.cn/base/LocalFixtureBase?table=tblDetailA',status:'ready' as const,message:null,documentCount:1,identityVerified:true
+    }]});
+    try { await refreshAssessmentDocument(db,target.id,{expectedVersion:before.archive.contentVersion},viewer,loadConfig().integrationCredentialsKey,async()=>{throw new Error('synthetic refresh failure');}); throw new Error('Synthetic failure was not rejected.'); }
+    catch (error) { if (!(error instanceof Error) || !error.message.includes('飞书拉取失败')) throw error; }
+    if ((await getAssessmentDocument(db,target.id,viewer)).archive.status !== 'archived') throw new Error('Failed refresh changed archive state.');
+    const result = await refreshAssessmentDocument(db,target.id,{expectedVersion:before.archive.contentVersion},viewer,loadConfig().integrationCredentialsKey,syntheticLoader);
+    if (result.archive.status !== 'unarchived' || result.archives[0]?.version !== before.archive.version) throw new Error('Refresh state or history is incorrect.');
+    if ((await getAssessmentDocument(db,target.id,viewer,before.archive.version!)).previewHtml !== oldHtml) throw new Error('Old archive HTML changed.');
+    console.log(JSON.stringify({phase,documentId:target.id,oldVersion:before.archive.version,oldHtmlPreserved:true,newStatus:result.archive.status,syntheticOnly:true,credentialsFile:file}));
+  } else {
+    const result = await syncAssessments(db,loadConfig().integrationCredentialsKey,'local-archive-fixture',async () => ({baseToken:'LocalFixtureBase',documents,mappingMode:'people-table',sources:['A','B'].map(letter => ({id:'',personRecordId:`recDemo${letter}`,name:`本地验收·员工${letter}`,employeeNo:`DEMO-${letter}`,department:'本地验收组织',position:'示例岗位',detailTableId:`tblDetail${letter}`,detailTableName:`本地验收·员工${letter}`,detailUrl:`https://example.feishu.cn/base/LocalFixtureBase?table=tblDetail${letter}`,status:'ready',message:null,documentCount:documents.filter(doc => doc.personRecordId === `recDemo${letter}`).length}))}));
+    console.log(JSON.stringify({phase,documentCount:result?.documentCount,syntheticOnly:true,credentialsFile:file}));
+  }
 } finally {
   if (originalEnabled !== undefined) await db.query("UPDATE assessment_integrations SET config_json=jsonb_set(config_json,'{enabled}',$1::jsonb) WHERE id='feishu'",[JSON.stringify(originalEnabled)]);
   await db.close();

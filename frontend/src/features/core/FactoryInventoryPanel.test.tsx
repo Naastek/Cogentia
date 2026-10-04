@@ -152,6 +152,8 @@ describe('FactoryInventoryPanel', () => {
   });
 
   it('invalidates a checked import when its factory or cutoff date changes', async () => {
+    // These calendar interactions must not depend on the machine's current month.
+    vi.setSystemTime(new Date('2026-09-15T04:00:00Z'));
     globalThis.fetch = (async (input, init) => {
       const url = String(input);
       const method = init?.method ?? 'GET';

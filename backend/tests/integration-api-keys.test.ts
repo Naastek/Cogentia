@@ -8,7 +8,7 @@ import { testDatabaseUrl } from './helpers/postgresTestDatabase.js';
 import request from './helpers/request.js';
 import { mcpRead } from './helpers/mcpRead.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
-import { consumeIntegrationApiRateLimit, EXTERNAL_API_CONTRACT_VERSION, integrationApiRateLimitIdentityHash } from '../src/workflows/integrations/apiKeys.js';
+import { authenticateIntegrationApiKey, consumeIntegrationApiRateLimit, EXTERNAL_API_CONTRACT_VERSION, integrationApiRateLimitIdentityHash } from '../src/workflows/integrations/apiKeys.js';
 
 describe('integration API keys and external sales metrics', () => {
   const apps: Array<Awaited<ReturnType<typeof createApp>>> = [];
@@ -87,6 +87,44 @@ describe('integration API keys and external sales metrics', () => {
       }));
     return app;
   }
+
+  it('applies owner status, current field permissions, dependent scopes and purpose page access on every key use', async () => {
+    const app = await setup();
+    const db = app.locals.stagingDatabase as StagingDatabase;
+    const token = await login(app, 'junyu', 'Admin123321');
+    const issuedScopes = ['products.read', 'costs.read', 'sales.metrics.read', 'content.read', 'content.metrics.read'];
+    const created = await request(app).post('/api/integration/api-keys').set('Authorization', `Bearer ${token}`)
+      .send({ name: '个人凭证生命周期回归', purpose: 'external_api', scopes: issuedScopes }).expect(201);
+    const secret = created.body.data.secret as string;
+    const ownerId = created.body.data.createdByUserId as string;
+    expect((await authenticateIntegrationApiKey(db, secret))?.scopes).toEqual(issuedScopes);
+    await db.query("UPDATE users SET status = '停用' WHERE id = $1", [ownerId]);
+    expect(await authenticateIntegrationApiKey(db, secret)).toBeUndefined();
+    await db.query("UPDATE users SET status = '启用' WHERE id = $1", [ownerId]);
+    await db.query(`INSERT INTO roles (id, name, label, permissions_json, data_json)
+      SELECT 'key-owner-role', 'key-owner-role', '凭证测试角色', permissions_json, '{}'::jsonb FROM roles WHERE id = 'system_admin'`);
+    await db.query("UPDATE users SET role_id = 'key-owner-role' WHERE id = $1", [ownerId]);
+    await db.query(`UPDATE roles SET permissions_json = (
+      SELECT jsonb_agg(permission) FROM jsonb_array_elements_text(permissions_json::jsonb) permission
+      WHERE permission NOT IN ('api.salesAmount.field.view', 'cost.field.view', 'product.field.view', 'content.view')
+    ) WHERE id = 'key-owner-role'`);
+    const narrowed = await authenticateIntegrationApiKey(db, secret);
+    expect(narrowed?.scopes).toEqual(['products.read']);
+    await db.query(`UPDATE roles SET data_json = '{"visiblePages":["integration.ai-data-analysis"]}' WHERE id = 'key-owner-role'`);
+    expect(await authenticateIntegrationApiKey(db, secret)).toBeUndefined();
+    await db.query(`UPDATE roles SET data_json = '{"status":"停用"}' WHERE id = 'key-owner-role'`);
+    expect(await authenticateIntegrationApiKey(db, secret)).toBeUndefined();
+    await db.query(`UPDATE roles SET data_json = '{}' WHERE id = 'key-owner-role'`);
+    await db.query(`UPDATE roles SET permissions_json = '["product.view"]' WHERE id = 'key-owner-role'`);
+    expect(await authenticateIntegrationApiKey(db, secret)).toBeUndefined();
+    await db.query(`UPDATE roles SET permissions_json = '["api.view","product.view"]' WHERE id = 'key-owner-role'`);
+    expect((await authenticateIntegrationApiKey(db, secret))?.scopes).toEqual(['products.read']);
+    await db.query(`UPDATE users SET data_json = jsonb_set(data_json, '{passwordResetRequired}', 'true') WHERE id = $1`, [ownerId]);
+    expect(await authenticateIntegrationApiKey(db, secret)).toBeUndefined();
+    // Runtime narrowing never rewrites the issued scope or audit history.
+    const saved = await db.query<{ scopes_json: string }>('SELECT scopes_json FROM integration_api_keys WHERE id = $1', [created.body.data.id]);
+    expect(JSON.parse(saved.rows[0].scopes_json)).toEqual(issuedScopes);
+  });
 
   it('requires a stable encryption key in production before creating or supplementing recoverable credentials', async () => {
     const prior = { NODE_ENV: process.env.NODE_ENV, AUTH_SECRET: process.env.AUTH_SECRET, INTEGRATION_CREDENTIALS_KEY: process.env.INTEGRATION_CREDENTIALS_KEY, ENABLE_INTEGRATION_WRITES: process.env.ENABLE_INTEGRATION_WRITES };

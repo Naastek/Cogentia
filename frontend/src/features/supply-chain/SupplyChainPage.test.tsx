@@ -67,6 +67,16 @@ describe('SupplyChain UI', () => {
     expect(await screen.findByRole('button', { name: '供应链连接设置' })).toBeDisabled();
   });
 
+  it('puts connection setup ahead of unavailable inventory controls when no source is configured', async () => {
+    globalThis.fetch = vi.fn(async () => response({ configured: false, summary: null })) as typeof fetch;
+    render(<SupplyChainPage route={route} />);
+    expect(await screen.findByRole('button', { name: '打开连接设置' })).toBeVisible();
+    expect(screen.getByText('先连接飞书填报')).toBeVisible();
+    expect(screen.queryByRole('combobox', { name: '仓库' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: '库存总览' })).not.toBeInTheDocument();
+    expect(screen.queryByText('0')).not.toBeInTheDocument();
+  });
+
   it('reports a dashboard loading error instead of rendering missing values as stock', async () => {
     globalThis.fetch = vi.fn(async () => response({ message: 'offline' }, 500)) as typeof fetch;
     render(<SupplyChainPage route={route} />);

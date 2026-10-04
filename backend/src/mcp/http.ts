@@ -162,7 +162,7 @@ export function createMcpHttpHandler(options: McpHttpOptions) {
       try {
         const result = await consistentExternalRead(database, query,
           () => operation.loader(database, query, apiKey.scopes),
-          { requireSettledOutbound: operation.requireSettledOutbound });
+          { requireSettledOutbound: operation.requireSettledOutbound, allowWarehouseIsolation: operation.allowWarehouseIsolation });
         if (!await record(200, query)) return auditFailure();
         const payload = {
           data: tool.name === MCP_DISCOVERY_TOOL

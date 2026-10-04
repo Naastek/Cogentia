@@ -1368,6 +1368,12 @@
   line-height: var(--line-height-snug);
 }
 
+.product-detail__catalog-management-button {
+  flex: 0 0 auto;
+  min-inline-size: 104px;
+  white-space: nowrap;
+}
+
 .product-detail__catalog-form {
   display: grid;
   grid-template-columns: minmax(220px, 1.2fr) minmax(140px, 0.7fr) minmax(200px, 1fr) minmax(120px, 0.6fr);
@@ -1695,5 +1701,19 @@
 
   .product-detail__catalog-actions .ds-button {
     flex: 1;
+  }
+}
+
+@media (max-width: 480px) {
+  .product-detail__catalog-editor-header {
+    flex-wrap: wrap;
+  }
+
+  .product-detail__catalog-editor-header > div {
+    flex: 1 1 100%;
+  }
+
+  .product-detail__catalog-management-button {
+    margin-inline-start: auto;
   }
 }

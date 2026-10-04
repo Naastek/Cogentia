@@ -4,8 +4,8 @@
 
 模块开放状态（1.0 进行中，权威状态见 `frontend/src/app/routes.ts`）：
 
-- **已发布**：工作台、产品、货品、销售运营读取与工作流、内容管理工作台、库存履约、平台连接配置、账户/用户/角色/操作日志。内容管理的数据源页面会如实区分已接入、未配置和不可用状态。
-- **预览/保留**：利润、业绩、月结、API Key、导入模板等。部分后端读取和试算已经可用，但正式数据接入或未来阶段写接口仍未开放，不能按“页面存在”判断正式开放。
+- **已发布**：工作台、产品、货品、销售运营读取与工作流、内容管理工作台、库存履约、AI 数据分析与外部接口、飞书集成、账户/用户/角色/操作日志。内容管理的数据源页面会如实区分已接入、未配置和不可用状态。
+- **预览/保留**：销售数据导入、导入模板、月结及平台连接等。部分后端读取和试算已经可用，但正式数据接入或未来阶段写接口仍未开放，不能按“页面存在”判断正式开放。
 
 当前模块分层、依赖方向和运行边界见 [docs/architecture.md](docs/architecture.md)；强制安全规则见 [AGENTS.md](AGENTS.md)。
 
@@ -37,11 +37,11 @@ bash scripts/staging-up.sh
 ```
 
 路径 B：需要宿主机前后端热更新时，不先执行路径 A；如果完整 Compose 环境已在运行，
-先停止它，再只启动 PostgreSQL，并为后端显式提供同一数据库的 `PG*` 参数和开发用
+先核验环境隔离、代码和配置；保留其他任务的服务，复用已确认的本地 PostgreSQL，并为本任务前后端选择空闲端口。后端显式提供隔离数据库的 `PG*` 参数和开发用
 `AUTH_SECRET`：
 
 ```bash
-bash scripts/staging-down.sh
+# 仅当缺少可复用的本地 PostgreSQL 时启动；不得停止其他任务服务
 COGENTIA_DEPLOY_ENV=.env scripts/compose.sh --env-file .env \
   -f docker-compose.staging.yml up -d postgres
 
@@ -51,7 +51,7 @@ PGHOST=127.0.0.1 \
 PGPORT=5432 \
 PGUSER=cogentia \
 PGPASSWORD='<与 .env 的 POSTGRES_PASSWORD 相同>' \
-PGDATABASE=cogentia \
+PGDATABASE=cogentia-local \
 AUTH_SECRET='<本地开发密钥，至少 32 字符>' \
 npm run dev
 ```
@@ -280,34 +280,20 @@ bash scripts/staging-release-up.sh <full-40-character-commit-sha>
 
 ## 当前主要路由
 
-已发布：
+路由与发布状态以 [`frontend/src/app/routes.ts`](frontend/src/app/routes.ts) 为准；实际访问还受角色页面范围与后端权限限制。
 
-- `/workbench`、`/profit`、`/performance`
-- `/goods`（货品中心，维护货品编号与组成产品）
-- `/products`、`/products/:productId`（产品中心，仅产品经理与系统管理员进入）
-- `/sales/volume`、`/sales/reconciliation`、`/sales/volume/mappings`、`/sales/volume/import/conflicts`
-- `/sales/exceptions`、`/sales/refunds`
-- `/sales/shops`、`/sales/owner-rules`、`/sales/quotes`
-- `/inventory`
-- `/month-close`、`/month-close/:settlementMonth`
-- `/account/me`
-- `/system/users`、`/system/roles`、`/system/audit-logs`
+- **已发布**：`/workbench`、`/profit`、`/performance`、`/goods`、`/products`；销售数据 `/sales/volume`、对账、异常、退款、销售归属、月度统计、店铺与报价；库存 `/inventory`；内容 `/content` 及货品/视频/账号/导入子页；考核 `/assessment/documents`；AI 分析 `/integration/ai-analysis`、外部接口 `/integration/external-api`、飞书集成；个人账户、用户、角色与操作日志。
+- **预览**：`/sales/data-import`、`/integration/import-templates`。
+- **保留**：`/month-close`、平台连接 `/integration/connectors` 及其他声明为 `reserved` 的入口，不因实现了部分后端能力而视为发布。
+- `/sales-units`、`/integration/api-keys` 等旧地址按路由规则重定向；新链接使用当前路径。
 
-预览：
+## 出库核对与可靠读取
 
-- `/sales/data-import`
-- `/integration/api-keys`
-- `/integration/import-templates`
-- `/content`、`/content/groups`、`/content/videos`、`/content/videos/:videoId`
-- `/content/roi`、`/content/accounts`、`/content/sources`
+明细模式使用紧凑摘要；销售归属默认展示订单与未分配数量，批量录入在侧面板中。导入显示文件、映射、检查、确认四个阶段及未满足条件；选填映射可展开。异常页只接受最新查询，加载和失败不显示事实性零值，修复后可返回原筛选及选中记录核查最新状态。
 
-平台连接中心 `/integration/connectors` 当前为 `reserved`，不进入业务导航。
+MCP 以目标日期/货品明细及同月包裹关联行计价，明细先在数据库分页。明确仓库的出库汇总/明细可隔离其他仓库失败批次；全仓筛选和跨仓销售投影仍受一致性保护。个人凭证随持有人启用状态、页面与字段权限实时失效或收窄，详见 [MCP 契约](docs/api/mcp.md)。
 
-`/`、`/dashboard`、`/sales-units`、`/sales/dashboard`、`/sales/data-import/outbound`、
-`/inventory/outbound/dashboard`、`/channel-quotes`、`/profit-dashboard`、
-`/data-integration/api-keys` 等旧地址由前端执行 replace 重定向。完整路由、权限和
-`released` / `preview` / `reserved` 状态以
-[`frontend/src/app/routes.ts`](frontend/src/app/routes.ts) 为准。
+当前没有应到仓库×业务日及截止规则，页面与 MCP 统一提示 **覆盖未核验，不可作为正式全仓日报**。导入行数和金额完整性不证明仓库到齐，无记录不等于零出库。后续覆盖配置需先明确应到范围、时区、截点及人工确认零业务的证据，不能从已有数据推造规则。
 
 ## 当前边界
 
@@ -322,7 +308,7 @@ bash scripts/staging-release-up.sh <full-40-character-commit-sha>
   [docs/content-management.md](docs/content-management.md)。
 - 连接凭据只通过独立权限和 `INTEGRATION_CREDENTIALS_KEY` 加密保存，绝不回显；`.env` 不应提交。
 - 产品中心与货品中心已作为正式系统使用：产品承载成本/价格/单位/库存绑定，货品承载货品编号及组成产品；底层旧销售单元命名仍在兼容期，必须按 [CLAUDE.md](CLAUDE.md) 的“正式使用须知”执行备份与数据保护。
-- 利润、业绩和月结读取页面已经发布；其中受控写操作仍由 `ENABLE_FUTURE_WRITE_APIS=false` 默认封口。正式开放这些写能力前必须完成口径确认、端到端 UAT、恢复演练和发布决策（见 [CLAUDE.md](CLAUDE.md)“财务写能力正式开放前必做”）。
+- 利润和业绩读取页面已经发布，月结入口仍为保留状态；其中受控写操作仍由 `ENABLE_FUTURE_WRITE_APIS=false` 默认封口。正式开放这些写能力前必须完成口径确认、端到端 UAT、恢复演练和发布决策（见 [CLAUDE.md](CLAUDE.md)“财务写能力正式开放前必做”）。
 - 报价单 / OA 深度审批流程仍不在本阶段实现。
 
 ## 文档导航

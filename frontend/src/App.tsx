@@ -75,6 +75,15 @@ const appNavigationAdapter = {
   navigate: (href: string) => window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href } })),
   breadcrumbs: () => {
     const path = currentPath();
+    const sourcePath: unknown = window.history.state?.__cogentiaReturnPath;
+    if (window.history.state?.__cogentiaReturnContext === true && typeof sourcePath === 'string' && sourcePath.startsWith('/')) {
+      const source = new URL(sourcePath, window.location.origin);
+      const current = matchRoute(path);
+      if (source.origin === window.location.origin && stripAppBasePath(source.pathname) === '/sales/exceptions'
+        && path !== '/sales/exceptions' && current && !isLegacyRedirect(current)) {
+        return [{ label: '销售异常', href: `${source.pathname}${source.search}${source.hash}` }, { label: current.title }];
+      }
+    }
     const parents: Array<[RegExp, string]> = [
       [/^\/products\/[^/]+$/, '/products'], [/^\/sales-units\/[^/]+$/, '/goods'],
       [/^\/content\/videos\/[^/]+$/, '/content/videos'],

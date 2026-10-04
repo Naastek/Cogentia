@@ -606,7 +606,7 @@ function detailLink(value: unknown, sourceUrl: string, baseToken: string): { tab
   return { tableId, url: url.toString() };
 }
 
-export async function pullAssessmentSource(client: FeishuClient, config: FeishuAssessmentSourceConfig, closedMonths?: ClosedAssessmentMonths): Promise<PulledAssessmentSource> {
+export async function pullAssessmentSource(client: FeishuClient, config: FeishuAssessmentSourceConfig, closedMonths?: ClosedAssessmentMonths, targetPersonRecordId?: string): Promise<PulledAssessmentSource> {
   const source = parseFeishuSource(config.sourceUrl);
   const baseToken = source.kind === 'base' ? source.token : await client.resolveWikiToken(source.token).then(node => {
     if (node.objType !== 'bitable') throw new FeishuClientError('FEISHU_SOURCE_NOT_BITABLE', 422, '飞书来源必须指向多维表格。');
@@ -625,8 +625,10 @@ export async function pullAssessmentSource(client: FeishuClient, config: FeishuA
   ]);
   const mappingMode = peopleFields.some(field => field.field_name === DETAIL_LINK_FIELD) ? 'people-table' : 'legacy';
   if (mappingMode === 'legacy') {
-    const pulled = await pullAssessmentDocuments(client, config, excludedMonths, expectedClosedSummaries);
-    const sources = config.bindings.map(binding => {
+    const selectedConfig = targetPersonRecordId ? { ...config, bindings: config.bindings.filter(binding => binding.personRecordId === targetPersonRecordId) } : config;
+    if (targetPersonRecordId && selectedConfig.bindings.length !== 1) mappingError('ASSESSMENT_SOURCE_PERSON_MISSING', '飞书来源中找不到该员工的明细表绑定。');
+    const pulled = await pullAssessmentDocuments(client, selectedConfig, excludedMonths, expectedClosedSummaries);
+    const sources = selectedConfig.bindings.map(binding => {
       const person = peopleRecords.find(record => record.record_id === binding.personRecordId);
       const documents = pulled.documents.filter(doc => doc.personRecordId === binding.personRecordId);
       const url = new URL(config.sourceUrl); url.searchParams.set('table', binding.detailTableId);
@@ -666,6 +668,7 @@ export async function pullAssessmentSource(client: FeishuClient, config: FeishuA
   const sources: AssessmentSourcePerson[] = [];
   for (const row of discovered) {
     const { person, link } = row;
+    if (targetPersonRecordId && person.record_id !== targetPersonRecordId) continue;
     let message = row.error;
     let identityVerified = false;
     let personDocuments: AssessmentDocument[] = [];

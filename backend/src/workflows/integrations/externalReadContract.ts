@@ -107,20 +107,25 @@ export async function consistentExternalRead<T>(
   db: StagingDatabase,
   query: Record<string, unknown>,
   loader: () => Promise<T>,
-  options: { requireSettledOutbound?: boolean } = {}
+  options: { requireSettledOutbound?: boolean; allowWarehouseIsolation?: boolean } = {}
 ) {
   const assertSettledOutbound = async () => {
     if (!options.requireSettledOutbound) return;
+    // Only the source-outbound tools are warehouse-isolated. Sales projections
+    // may combine warehouses and keep their global guard. Unknown/all-warehouse
+    // requests also remain global; dates and goods cannot prove isolation.
+    const warehouseId = options.allowWarehouseIsolation ? singleQueryValue(query.warehouseId) : '';
     const pending = await db.database.prepare(`SELECT id
       FROM warehouse_outbound_import_batches
       WHERE status IN ('confirming', 'reconciling')
+        ${warehouseId ? "AND (warehouse_id = ? OR warehouse_id IS NULL OR warehouse_id = '')" : ''}
       ORDER BY created_at, id
-      LIMIT 1`).get() as { id: string } | undefined;
+      LIMIT 1`).get(...(warehouseId ? [warehouseId] : [])) as { id: string } | undefined;
     if (pending) {
       throw new ExternalReadContractError(
         409,
         'EXTERNAL_SALES_RECONCILIATION_PENDING',
-        '销售来源正在确认和重聚合，请稍后从第一页或第一个时间段重新读取。'
+        '查询范围内的销售来源正在确认或等待重聚合恢复。请在导入记录检查相关仓库的批次状态，处理后从第一页或第一个时间段重新读取。'
       );
     }
   };

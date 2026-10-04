@@ -26,7 +26,8 @@ export function createMcpReadOperations(): ExternalReadOperation[] {
     ...outbound.map(([path, loader]) => ({
       path, loader, scope: SALES_METRICS_READ_SCOPE,
       scopeMessage: '该密钥没有读取出库销量与金额的授权范围。',
-      isValidationError: isMcpOutboundValidationError, requireSettledOutbound: true
+      isValidationError: isMcpOutboundValidationError, requireSettledOutbound: true,
+      allowWarehouseIsolation: path !== MCP_OPERATION_PATHS.outboundFilters
     })),
     ...inventory.map(([path, loader]) => ({
       path, loader, scope: INVENTORY_READ_SCOPE,

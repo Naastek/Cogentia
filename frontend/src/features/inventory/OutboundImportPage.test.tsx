@@ -445,7 +445,8 @@ describe('OutboundImportPage', () => {
     const view = render(<OutboundImportWorkspace embedded />);
 
     expect(screen.queryByLabelText('出库导入说明')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('导入步骤')).not.toBeInTheDocument();
+    expect(screen.getByRole('list', { name: '流程步骤' })).toHaveTextContent('1. 文件2. 映射3. 检查4. 确认');
+    expect(view.container.querySelector('[aria-current=step]')).toHaveTextContent('1. 文件');
     expect(screen.queryByRole('heading', { name: '仓库出库导入' })).not.toBeInTheDocument();
     expect(view.container.querySelector('.ds-app-shell')).toBeNull();
 
@@ -659,6 +660,7 @@ describe('OutboundImportPage', () => {
 
     await expectFloatingNotification('出库导入检查失败，请检查文件名、权限或模板。');
     expect(calls.filter((call) => call.url.includes('/outbound-import/preview-file'))).toHaveLength(1);
+    expect(screen.getByText('自动检查未完成')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '重新检查' })).toBeEnabled();
 
     fireEvent.click(screen.getByRole('button', { name: '重新检查' }));
@@ -1131,6 +1133,7 @@ describe('OutboundImportPage', () => {
     expect(screen.queryByRole('heading', { name: '写入设置' })).not.toBeInTheDocument();
     expect(screen.queryByText('业务与地域字段已映射')).not.toBeInTheDocument();
     expect(screen.queryByText(/检查后会显示可导入和缺失行数/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '选填字段映射' }));
     expect(screen.getAllByText(/实付金额/).length).toBeGreaterThan(0);
     expect(screen.getByRole('combobox', { name: '合并地域' })).toHaveValue('收货地区');
     expect(screen.getByText('包含省市区的合并地址列，系统将自动解析并标准化')).toBeInTheDocument();
@@ -1266,6 +1269,7 @@ describe('OutboundImportPage', () => {
 
     expect(screen.getByRole('combobox', { name: '系统单号' })).toHaveValue('订单编号');
     expect(screen.getByRole('combobox', { name: '明细子单号' })).toHaveValue('原始子订单号');
+    fireEvent.click(screen.getByRole('button', { name: '选填字段映射' }));
     expect(screen.getByRole('combobox', { name: '订单号' })).toHaveValue('原始单号');
     expect(screen.queryByRole('button', { name: '检查数据' })).not.toBeInTheDocument();
   });
@@ -1362,6 +1366,7 @@ describe('OutboundImportPage', () => {
     await fillBatchContext();
     await selectFileAndInspect();
     expect(screen.getByLabelText('字段映射')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '选填字段映射' }));
     expect(screen.getByRole('combobox', { name: '店铺' })).toHaveValue('店铺名称');
 
     const snapshot = await screen.findByLabelText('出库导入检查结果');
@@ -1481,6 +1486,7 @@ describe('OutboundImportPage', () => {
     await selectFileAndInspect();
     expect(screen.queryByRole('button', { name: '导入金额' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '仅导入数量' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '选填字段映射' }));
     expect(screen.getByRole('combobox', { name: '销售金额' })).toBeDisabled();
 
     await waitFor(() => expect(calls.filter((call) => call.url.includes('/outbound-import/preview-file'))).toHaveLength(1));

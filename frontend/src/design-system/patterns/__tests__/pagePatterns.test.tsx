@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { KpiCard } from '@ds';
+import { KpiCard, type TabsProps } from '@ds';
 import {
   AnalyticsPagePattern,
   ListPagePattern,
@@ -8,18 +8,18 @@ import {
   SettingsPagePattern,
   WorkflowPagePattern
 } from '@ds/patterns';
-import { buildTabsUrlStateProps } from '@lib/url-state';
 
 describe('page patterns', () => {
   it('renders the list page pattern with tabs filters and table content', () => {
-    window.history.replaceState({}, '', '/products?tab=all');
-
-    const tabs = buildTabsUrlStateProps({
+    const onTabChange = vi.fn();
+    const tabs: TabsProps = {
       active: 'all',
-      allowedTabs: ['all', 'archived'] as const,
-      fallback: 'all',
-      setActive: vi.fn()
-    });
+      items: [
+        { key: 'all', label: '全部' },
+        { key: 'archived', label: '已归档' }
+      ],
+      onChange: onTabChange
+    };
 
     render(
       <ListPagePattern
@@ -30,13 +30,7 @@ describe('page patterns', () => {
           value: {}
         }}
         header={{
-          tabs: {
-            ...tabs,
-            items: [
-              { key: 'all', label: '全部' },
-              { key: 'archived', label: '已归档' }
-            ]
-          },
+          tabs,
           title: '产品目录'
         }}
         summary={<div>共 1 条记录</div>}
@@ -55,7 +49,7 @@ describe('page patterns', () => {
     expect(screen.getByTestId('page-pattern')).toHaveAttribute('data-page-pattern', 'list');
 
     fireEvent.click(screen.getByRole('tab', { name: '已归档' }));
-    expect(window.location.search).toBe('?tab=archived');
+    expect(onTabChange).toHaveBeenCalledWith('archived');
   });
 
   it('renders object detail sections with an aside rail', () => {

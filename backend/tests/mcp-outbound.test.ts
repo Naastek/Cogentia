@@ -11,6 +11,8 @@ import {
   isMcpOutboundValidationError
 } from '../src/workflows/integrations/mcpOutbound.js';
 import { testDatabaseUrl } from './helpers/postgresTestDatabase.js';
+import { consistentExternalRead } from '../src/workflows/integrations/externalReadContract.js';
+import { listOutboundImportTasks } from '../src/workflows/outboundImportTasks.js';
 
 describe('MCP outbound coverage readers', () => {
   const apps: Array<Awaited<ReturnType<typeof createApp>>> = [];
@@ -187,5 +189,61 @@ describe('MCP outbound coverage readers', () => {
     const shops = await getMcpOutboundSummary(db, { dateFrom: '2026-09-06', dateTo: '2026-09-06', shopId: '__unlinked__', groupBy: 'shop', pageSize: 100 });
     expect(goods.groups.rows).toEqual([expect.objectContaining({ id: '__unlinked__', name: '未关联货品', quantity: 3 })]);
     expect(shops.groups.rows).toEqual([expect.objectContaining({ id: '__unlinked__', name: '未关联店铺', quantity: 3 })]);
+  });
+
+  it('reads a day or selected goods from a 100k-row month and pages the month without loading all source rows', async () => {
+    const db = await setup();
+    await db.query(`INSERT INTO warehouse_outbound_lines
+      (id, batch_id, warehouse_id, shop_id, sales_unit_id, raw_shop_name, source_sku_code, quantity,
+       outbound_date, order_no, normalized_order_no, express_no, status, data_json)
+      SELECT 'BULK-' || n, 'B-A', 'WH-A', 'SHOP-A', 'SU-A', '验收店', 'SKU-A', 1,
+        '2026-09-' || lpad(((n % 28) + 1)::text, 2, '0'), 'ORDER-' || n, 'order-' || n, 'EXP-' || n,
+        'active', '{"sourceAmountCents":100,"sourceAmountField":"实付","amountGranularity":"line"}'::jsonb
+      FROM generate_series(1, 100000) n`);
+    const day = await getMcpOutboundSummary(db, { dateFrom: '2026-09-28', dateTo: '2026-09-28', warehouseId: 'WH-A' });
+    expect(day.summary).toEqual({ quantity: 3571, knownAmountCents: 357100, importedAmountCents: 357100 });
+    const goods = await getMcpOutboundSummary(db, { dateFrom: '2026-09-01', dateTo: '2026-09-30', goodsId: 'SU-B' });
+    expect(goods.summary.quantity).toBe(3);
+    const first = await getMcpOutboundLines(db, { dateFrom: '2026-09-01', dateTo: '2026-09-30', pageSize: 10 });
+    const second = await getMcpOutboundLines(db, { dateFrom: '2026-09-01', dateTo: '2026-09-30', pageSize: 10, page: 2 });
+    expect(first.pagination.total).toBeGreaterThan(100000);
+    expect(first.rows).toHaveLength(10);
+    expect(second.rows).toHaveLength(10);
+    expect(new Set([...first.rows, ...second.rows].map((row) => row.id)).size).toBe(20);
+    expect(first.completeness.scope).toBe('returned_page_with_package_context');
+    expect(first.sourceCoverage.reportReadiness).toMatchObject({ formalReportEligible: false, expectedWarehouseDates: null, zeroActivityConfirmed: false });
+  });
+
+  it('keeps cross-day, cross-goods and normalized package peers when selecting a single day', async () => {
+    const db = await setup();
+    await db.query(`INSERT INTO warehouse_outbound_lines
+      (id, batch_id, warehouse_id, shop_id, sales_unit_id, raw_shop_name, source_sku_code, quantity,
+       outbound_date, order_no, express_no, status, data_json)
+      VALUES ('CROSS-A', 'B-A', 'WH-A', 'SHOP-A', 'SU-A', '验收店', 'SKU-A', 1, '2026-09-29', ' ＣＲＯＳＳ ', ' ＥＸＰ ', 'active',
+        '{"sourceAmountCents":1000,"sourceAmountField":"实付","amountGranularity":"package"}'),
+        ('CROSS-B', 'B-A', 'WH-A', 'SHOP-A', 'SU-B', '验收店', 'SKU-B', 1, '2026-09-30', 'cross', 'exp', 'active',
+        '{"sourceAmountCents":2000,"sourceAmountField":"实付","amountGranularity":"package"}')`);
+    const day = await getMcpOutboundSummary(db, { dateFrom: '2026-09-29', dateTo: '2026-09-29', goodsId: 'SU-A' });
+    expect(day.summary).toEqual({ quantity: 1, knownAmountCents: 0, importedAmountCents: null });
+    const lines = await getMcpOutboundLines(db, { dateFrom: '2026-09-29', dateTo: '2026-09-30', pageSize: 1 });
+    expect(lines.rows).toEqual([expect.objectContaining({ id: 'CROSS-B', importedAmountCents: null, amountStatus: 'conflict' })]);
+  });
+
+  it('isolates warehouse reads while blocking affected, unknown and global scopes, and keeps revision protection', async () => {
+    const db = await setup();
+    await db.query(`INSERT INTO warehouse_outbound_import_batches
+      (id, warehouse_id, source_filename, template_type, status, row_count, validation_json, data_json)
+      VALUES ('FAILED-B', 'WH-B', '验收失败.xlsx', 'test', 'reconciling', 1, '{}', '{"summary":{"processing":{"stage":"failed"}}}')`);
+    const guard = { requireSettledOutbound: true, allowWarehouseIsolation: true };
+    const read = () => getMcpOutboundSummary(db, { dateFrom: '2026-09-01', dateTo: '2026-09-30', warehouseId: 'WH-A' });
+    const result = await consistentExternalRead(db, { warehouseId: 'WH-A' }, read, guard);
+    expect(result.data.summary.quantity).toBeGreaterThan(0);
+    await expect(consistentExternalRead(db, { warehouseId: 'WH-B' }, read, guard)).rejects.toMatchObject({ code: 'EXTERNAL_SALES_RECONCILIATION_PENDING' });
+    await expect(consistentExternalRead(db, {}, read, guard)).rejects.toMatchObject({ code: 'EXTERNAL_SALES_RECONCILIATION_PENDING' });
+    await expect(consistentExternalRead(db, { warehouseId: 'WH-A' }, read, { requireSettledOutbound: true })).rejects.toMatchObject({ code: 'EXTERNAL_SALES_RECONCILIATION_PENDING' });
+    const tasks = await listOutboundImportTasks(db);
+    expect(tasks.batches).toContainEqual(expect.objectContaining({ batchId: 'FAILED-B', taskState: 'needs_attention', reason: expect.stringContaining('后台对账失败') }));
+    await db.query("UPDATE warehouse_outbound_lines SET quantity = quantity + 1 WHERE id = 'PACKAGE-A'");
+    await expect(consistentExternalRead(db, { warehouseId: 'WH-A', dataRevision: result.dataRevision }, read, guard)).rejects.toMatchObject({ code: 'EXTERNAL_DATA_REVISION_CHANGED' });
   });
 });

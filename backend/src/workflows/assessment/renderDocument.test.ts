@@ -23,6 +23,22 @@ const document: AssessmentDocument = {
 };
 
 describe('renderAssessmentDocument', () => {
+  it.each(['业务考核', '能力与态度'] as const)('renders forty fractional weights correctly in %s summaries', (dimension) => {
+    const items = Array.from({ length: 40 }, (_, index) => ({
+      ...document.items[0], recordId: `fraction-${index}`, dimension, weight: 0.025
+    }));
+    expect(items.reduce((total, item) => total + item.weight, 0)).toBeGreaterThan(1);
+    const html = renderAssessmentDocument({ ...document, items });
+    expect(html.match(/<td class="number">2\.5%<\/td>/g)).toHaveLength(40);
+    if (dimension === '业务考核') {
+      expect(html).toContain('<td colspan="4">Total</td><td class="number">100%</td>');
+      expect(html).toContain('<td>业务考核总得分</td><td>48</td><td>100%</td>');
+    } else {
+      expect(html).toContain('<span>能力与态度</span><b>权重合计</b><strong>100%</strong>');
+      expect(html).toContain('<td>能力与态度评估得分</td><td>0</td><td>100%</td>');
+    }
+  });
+
   it('leaves the employee number blank in every printed section without exposing the record ID', () => {
     const html = renderAssessmentDocument({ ...document, employee: { ...document.employee, employeeNo: '' } });
     expect(html.match(/<th>员工编号<\/th><td><\/td>/g)).toHaveLength(3);
@@ -45,7 +61,7 @@ describe('renderAssessmentDocument', () => {
     expect(html).toContain('业务考核');
     expect(html).toContain('能力与态度');
     expect(html).toContain('考核结果');
-    expect((html.match(/class="signature"><span>员工确认/g) ?? [])).toHaveLength(3);
+    expect((html.match(/class="signature"><span>员工签字/g) ?? [])).toHaveLength(3);
     expect((html.match(/class="signature"><span>公司签字/g) ?? [])).toHaveLength(3);
     expect(html).toContain('2026年10月');
     expect(html).toContain('<td class="output">被考核人交付 &lt;script&gt;成果&lt;/script&gt;</td><td class="number total">48</td><td class="number weighted">9.6</td>');

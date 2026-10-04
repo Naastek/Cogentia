@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { decryptCredentialPayload, encryptCredentialPayload } from './credentialVault.js';
 import type { StagingDatabase } from '../../db/connection.js';
+import { effectivePermissionsForPages } from '../../auth/pagePermissionMap.js';
 import { EXTERNAL_MCP_PATH, MCP_AUDIT_METHODS, MCP_DISCOVERY_TOOL, MCP_TOOL_NAMES } from './mcpContract.js';
 import {
   CONTENT_ANALYSIS_MAPPING_VERSION,
@@ -20,7 +21,7 @@ export const COSTS_READ_SCOPE = 'costs.read';
 export const GOODS_READ_SCOPE = 'goods.read';
 export const CONTENT_READ_SCOPE = 'content.read';
 export const CONTENT_METRICS_READ_SCOPE = 'content.metrics.read';
-export const EXTERNAL_API_CONTRACT_VERSION = '2026-09-07.1';
+export const EXTERNAL_API_CONTRACT_VERSION = '2026-10-03.1';
 export const EXTERNAL_API_DISCOVERY_PATH = '/api/external/v1/capabilities';
 
 // Keep this disclosure derived from the actually published content catalog.
@@ -53,6 +54,21 @@ export const integrationApiKeyScopeDefinitions: IntegrationApiKeyScopeDefinition
 ];
 const allowedScopes = new Set(integrationApiKeyScopeDefinitions.map((scope) => scope.id));
 const defaultScopes = [SALES_METRICS_READ_SCOPE, INVENTORY_READ_SCOPE, GOODS_SALES_READ_SCOPE];
+
+export function integrationPurposesForUser(user: { visiblePages?: string[] | null }): IntegrationApiKeyPurpose[] {
+  if (user.visiblePages == null) return ['internal_ai', 'external_api'];
+  const pages = new Set(user.visiblePages.map((page) => page === 'integration.api-keys' ? 'integration.external-api' : page));
+  return [
+    ...(pages.has('integration.ai-data-analysis') ? ['internal_ai' as const] : []),
+    ...(pages.has('integration.external-api') ? ['external_api' as const] : [])
+  ];
+}
+
+export function grantableIntegrationApiKeyScopes(user: { permissions: string[]; visiblePages?: string[] | null }) {
+  const permissions = new Set(effectivePermissionsForPages(user.permissions, user.visiblePages));
+  const granted = integrationApiKeyScopeDefinitions.filter((scope) => scope.grantPermissions.some((permission) => permissions.has(permission)));
+  return granted.filter((scope) => (scope.requiresScopes ?? []).every((required) => granted.some((candidate) => candidate.id === required))).map((scope) => scope.id);
+}
 
 export function externalApiContractMeta() {
   return { version: EXTERNAL_API_CONTRACT_VERSION, discoveryPath: EXTERNAL_MCP_PATH, discoveryTool: MCP_DISCOVERY_TOOL };
@@ -796,11 +812,32 @@ export async function authenticateIntegrationApiKey(db: StagingDatabase, secret:
   if (!row || row.status !== 'active' || new Date(row.expires_at).getTime() <= Date.now() || !secretMatches(secret, row.key_hash)) {
     return undefined;
   }
+  // Keys are personal credentials. Read the owner and role on every request so
+  // disablement and reduced page/field access take effect without rotating keys.
+  const owner = await db.database.prepare(`SELECT roles.permissions_json,
+      roles.data_json AS role_data_json, users.data_json AS user_data_json
+    FROM users JOIN roles ON roles.id = users.role_id
+    WHERE users.id = ? AND users.status = '启用'`).get(row.created_by_user_id) as {
+      permissions_json: string; role_data_json: string; user_data_json: string;
+    } | undefined;
+  if (!owner) return undefined;
+  const roleData = JSON.parse(owner.role_data_json) as { status?: string; visiblePages?: string[] | null };
+  const userData = JSON.parse(owner.user_data_json) as { passwordResetRequired?: boolean };
+  if ((roleData.status ?? '启用') !== '启用' || userData.passwordResetRequired === true) return undefined;
+  const principal = {
+    permissions: JSON.parse(owner.permissions_json) as string[],
+    visiblePages: Array.isArray(roleData.visiblePages) ? roleData.visiblePages.filter((page) => typeof page === 'string') : null
+  };
+  const purpose = isIntegrationApiKeyPurpose(row.purpose) ? row.purpose : 'external_api';
+  if (!effectivePermissionsForPages(principal.permissions, principal.visiblePages).includes('api.view')
+    || !integrationPurposesForUser(principal).includes(purpose)) return undefined;
+  const grantable = new Set(grantableIntegrationApiKeyScopes(principal));
+  const scopes = scopesFromJson(row.scopes_json).filter((scope) => grantable.has(scope));
   return {
     id: row.id,
     name: row.name,
     keyPrefix: row.key_prefix,
-    scopes: scopesFromJson(row.scopes_json)
+    scopes
   } satisfies AuthenticatedIntegrationApiKey;
 }
 

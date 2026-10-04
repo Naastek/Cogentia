@@ -6,7 +6,7 @@ import { createApp } from '../src/app.js';
 import request from './helpers/request.js';
 import { testDatabaseUrl } from './helpers/postgresTestDatabase.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
-import { confirmAssessmentDocument, exportAssessmentDocument, getAssessmentBindings, getAssessmentDocument, listAssessmentDocuments, saveAssessmentBinding, setAssessmentMonthlyDeadline, syncAssessments } from '../src/workflows/assessment/service.js';
+import { archiveAssessmentDocument, reprintAssessmentDocument, getAssessmentBindings, getAssessmentDocument, listAssessmentDocuments, saveAssessmentBinding, syncAssessments } from '../src/workflows/assessment/service.js';
 import type { StagingDatabase } from '../src/db/connection.js';
 import type { PostgresTransaction } from '../src/db/connection.js';
 import type { AssessmentDocument } from '../src/workflows/assessment/sourceMapping.js';
@@ -16,15 +16,13 @@ const source = { expectedRevision: 0, enabled: true, appId: 'cli_test123', appSe
 const document = { personRecordId: 'recAlice', month: '2026-09', employee: { name: '本地验收甲', employeeNo: 'DEMO001', department: '示例组织', position: '示例岗位', hireDate: null }, items: [{ recordId: 'recItem', dimension: '业务考核', name: '示例任务', rule: '按来源评价', maxScore: 120, weight: 1, target: 100, actual: 100, dataScore: 100, evaluationScore: null, totalScore: 100, weightedScore: 100, note: '' }], finalScore: 100, businessScore: 100, abilityScore: null, weightTotal: 1, readyToArchive: true, issues: [] } as AssessmentDocument;
 async function confirmForExport(db: StagingDatabase, row: {id: string; employeeId: string; month: string}, accountUserId = 'U-SALES-01') {
   const manager = { id: 'U-ADMIN-01', permissions: ['assessment.manage'] };
-  const existingDeadline = await db.query<{deadline: string}>('SELECT deadline::text AS deadline FROM assessment_monthly_deadlines WHERE month=$1', [row.month]);
-  if (!existingDeadline.rows.length) await setAssessmentMonthlyDeadline(db, row.month, { deadline: '2099-12-31', expectedDeadline: null }, manager);
   const binding = await db.query<{employee_id: string; active: boolean}>('SELECT employee_id,active FROM assessment_bindings WHERE user_id=$1', [accountUserId]);
   if (!binding.rows.length) await saveAssessmentBinding(db, { accountUserId, employeeId: row.employeeId, active: true, expectedBinding: null }, manager.id);
   const employee = { id: accountUserId, permissions: ['assessment.view'] };
   const detail = await getAssessmentDocument(db, row.id, employee);
-  return confirmAssessmentDocument(db, row.id, { expectedVersion: detail.confirmation.version }, employee);
+  return detail.archive.status === 'archived' ? detail : archiveAssessmentDocument(db, row.id, { expectedVersion: detail.archive.contentVersion }, employee);
 }
-async function exportAsEmployee(db: StagingDatabase, documentId: string, confirmedVersion?: string) {
+async function exportAsEmployee(db: StagingDatabase, documentId: string, archiveVersion?: number) {
   const document = await db.query<{ employee_id: string }>('SELECT employee_id FROM assessment_documents WHERE id=$1', [documentId]);
   const employeeId = document.rows[0]!.employee_id;
   let binding = await db.query<{ user_id: string }>('SELECT user_id FROM assessment_bindings WHERE employee_id=$1 AND active=true LIMIT 1', [employeeId]);
@@ -34,7 +32,7 @@ async function exportAsEmployee(db: StagingDatabase, documentId: string, confirm
     await saveAssessmentBinding(db, { accountUserId, employeeId, active: true, expectedBinding: null }, 'admin');
     binding = { rows: [{ user_id: accountUserId }] } as typeof binding;
   }
-  return exportAssessmentDocument(db, documentId, { id: binding.rows[0]!.user_id, permissions: ['assessment.view'] }, confirmedVersion);
+  return reprintAssessmentDocument(db, documentId, { id: binding.rows[0]!.user_id, permissions: ['assessment.view'] }, archiveVersion);
 }
 
 describe('assessment center and Feishu integration', () => {
@@ -107,7 +105,7 @@ describe('assessment center and Feishu integration', () => {
     const restricted={id:'unbound',permissions:['assessment.view','assessment.export']};
     expect(await listAssessmentDocuments(db,restricted)).toEqual([]);
     await expect(getAssessmentDocument(db,rows[0].id,restricted)).rejects.toMatchObject({status:404});
-    await expect(exportAssessmentDocument(db,rows[0].id,restricted)).rejects.toMatchObject({status:404});
+    await expect(reprintAssessmentDocument(db,rows[0].id,restricted)).rejects.toMatchObject({status:404});
     const users=await db.query('SELECT id FROM users LIMIT 1');
     await saveAssessmentBinding(db,{accountUserId:users.rows[0].id,employeeId:rows[0].employeeId,active:true,expectedBinding:null},'admin');
     expect(await listAssessmentDocuments(db,{...restricted,id:users.rows[0].id})).toHaveLength(1);
@@ -121,9 +119,8 @@ describe('assessment center and Feishu integration', () => {
     const status=await request(app).get('/api/integration/feishu').set('Authorization',auth).expect(200);
     expect(status.body.data.lastSyncStatus).toBe('failed');expect(JSON.stringify(status.body)).not.toContain('secret-token');
     await syncAssessments(db,key,'test',async()=>({baseToken:'BaseToken123',documents:[{...document,finalScore:null,readyToArchive:false}]}));
-    expect((await getAssessmentDocument(db,rows[0].id,admin))).toMatchObject({score:0,qualified:false,status:'ready'});
-    await confirmForExport(db, rows[0], users.rows[0].id);
-    expect((await exportAsEmployee(db,rows[0].id)).html).toContain('>不合格</strong>');
+    expect((await getAssessmentDocument(db,rows[0].id,admin))).toMatchObject({score:100,qualified:true,status:'ready',archive:{status:'archived'}});
+    expect((await exportAsEmployee(db,rows[0].id)).html).toBe(exported.html);
     expect((await db.query('SELECT html FROM assessment_exports')).rows[0].html).toBe(exported.html);
   });
   it('keeps blank-number employees separate and preserves assignment when a number is supplied later', async () => {
@@ -247,13 +244,13 @@ describe('assessment center and Feishu integration', () => {
     // A saved record ID belonging to another summary stays blocked.
     // Legacy snapshots instead use the successful importer and unchanged scope.
     await syncAssessments(db, key, 'test', async () => ({ baseToken: 'BaseToken123', documents: [{ ...evidenced, summaryRecordId: 'recOther' }] }));
-    expect(await getAssessmentDocument(db, row.id, manager)).toMatchObject({ status: 'draft', canExport: false });
+    expect(await getAssessmentDocument(db, row.id, manager)).toMatchObject({ status: 'ready', canExport: false, archive: { status: 'archived' } });
     await syncAssessments(db, key, 'test', async () => ({ baseToken: 'BaseToken123', documents: [{ ...document, issues: legacyIssues, readyToArchive: false }] }));
     expect(await getAssessmentDocument(db, row.id, { id: 'U-SALES-01', permissions: ['assessment.view'] })).toMatchObject({ status: 'ready', canExport: true });
     await request(app).put('/api/integration/feishu').set('Authorization', auth).send({ ...source, expectedRevision: 1 }).expect(200);
     expect(await getAssessmentDocument(db, row.id, manager)).toMatchObject({ status: 'draft', canExport: false });
   });
-  it('reuses a prior archive when only the first summary record ID is saved', async () => {
+  it('keeps an archived source snapshot unchanged across provenance and score changes', async () => {
     const { app, db, auth } = await setup();
     const twoSummaries = { ...source, bindings: [{ ...source.bindings[0]!, summaryRecordIds: ['recSummary', 'recSummary2'] }] };
     await request(app).put('/api/integration/feishu').set('Authorization', auth).send(twoSummaries).expect(200);
@@ -262,36 +259,13 @@ describe('assessment center and Feishu integration', () => {
     const [row] = await listAssessmentDocuments(db, manager);
     await confirmForExport(db, row);
     const first = await exportAsEmployee(db, row.id);
-    const originalFingerprint = (await db.query('SELECT fingerprint FROM assessment_documents WHERE id=$1', [row.id])).rows[0].fingerprint;
-    const withSourceId = { ...document, summaryRecordId: 'recSummary' };
-    await syncAssessments(db, key, 'test', async () => ({ baseToken: 'BaseToken123', documents: [withSourceId] }));
-    const saved = (await db.query('SELECT data_json,fingerprint FROM assessment_documents WHERE id=$1', [row.id])).rows[0];
-    expect(JSON.parse(saved.data_json).summaryRecordId).toBe('recSummary');
-    expect(saved.fingerprint).toBe(originalFingerprint);
-    expect((await exportAsEmployee(db, row.id)).version).toBe(first.version);
-    await syncAssessments(db, key, 'test', async () => ({ baseToken: 'BaseToken123', documents: [withSourceId] }));
-    expect((await exportAsEmployee(db, row.id)).version).toBe(first.version);
-
-    // Provenance IDs do not change the employee's confirmed content.
-    const changedSummary = { ...withSourceId, summaryRecordId: 'recSummary2' };
-    await syncAssessments(db, key, 'test', async () => ({ baseToken: 'BaseToken123', documents: [changedSummary] }));
-    const second = await exportAsEmployee(db, row.id);
-    expect(second.html).toBe(first.html);
-    expect(second.version).toBe(first.version);
-    const changedSource = { ...changedSummary, items: [{ ...changedSummary.items[0]!, recordId: 'recItemChanged' }] };
-    await syncAssessments(db, key, 'test', async () => ({ baseToken: 'BaseToken123', documents: [changedSource] }));
-    const third = await exportAsEmployee(db, row.id);
-    expect(third.html).toBe(second.html);
-    expect(third.version).toBe(second.version);
-    const changedScore = { ...changedSource, finalScore: 95 };
-    await syncAssessments(db, key, 'test', async () => ({ baseToken: 'BaseToken123', documents: [changedScore] }));
-    await confirmForExport(db, row);
-    const fourth = await exportAsEmployee(db, row.id);
-    expect(fourth.html).not.toBe(third.html);
-    expect(fourth.version).toBe(third.version + 1);
-    await request(app).put('/api/integration/feishu').set('Authorization', auth).send({ ...twoSummaries, expectedRevision: 1 }).expect(200);
-    await syncAssessments(db, key, 'test', async () => ({ baseToken: 'BaseToken123', documents: [changedScore] }));
-    expect((await exportAsEmployee(db, row.id)).version).toBe(fourth.version);
+    const before = (await db.query('SELECT data_json,fingerprint FROM assessment_documents WHERE id=$1', [row.id])).rows[0];
+    const changed = { ...document, summaryRecordId: 'recSummary2', finalScore: 95 };
+    await syncAssessments(db, key, 'test', async () => ({ baseToken: 'BaseToken123', documents: [changed] }));
+    const after = (await db.query('SELECT data_json,fingerprint FROM assessment_documents WHERE id=$1', [row.id])).rows[0];
+    expect(after).toEqual(before);
+    expect((await exportAsEmployee(db, row.id)).html).toBe(first.html);
+    expect((await db.query('SELECT version FROM assessment_exports WHERE document_id=$1', [row.id])).rows).toEqual([{ version: 1 }]);
   });
   it('reads legacy imported ownership without a confirmation or any data rewrite', async () => {
     const { app, db, auth } = await setup();
@@ -308,11 +282,11 @@ describe('assessment center and Feishu integration', () => {
     await confirmForExport(db, row);
     const first = await exportAsEmployee(db, row.id);
     expect((await exportAsEmployee(db, row.id)).version).toBe(first.version);
-    expect((await db.query('SELECT * FROM assessment_documents')).rows).toEqual(before);
+    expect((await db.query('SELECT data_json,fingerprint FROM assessment_documents')).rows).toEqual(before.map((item: {data_json:string;fingerprint:string}) => ({data_json:item.data_json,fingerprint:item.fingerprint})));
     expect((await db.query('SELECT id FROM assessment_ownership_confirmations')).rows).toHaveLength(0);
     await request(app).post(`/api/assessment/documents/${row.id}/confirm-ownership`).set('Authorization', auth).send({}).expect(404);
     await expect(getAssessmentDocument(db, row.id, { id: 'unmatched', permissions: ['assessment.view'] })).rejects.toMatchObject({ status: 404 });
-    await expect(exportAssessmentDocument(db, row.id, { id: 'unmatched', permissions: ['assessment.view'] })).rejects.toMatchObject({ status: 404 });
+    await expect(reprintAssessmentDocument(db, row.id, { id: 'unmatched', permissions: ['assessment.view'] })).rejects.toMatchObject({ status: 404 });
   });
   it('does not clear other archive issues or trust legacy snapshots outside their successful scope', async () => {
     const { app, db, auth } = await setup();
@@ -323,7 +297,7 @@ describe('assessment center and Feishu integration', () => {
     const manager = { id: 'admin', permissions: ['assessment.view', 'assessment.viewAll', 'assessment.export'] };
     const [row] = await listAssessmentDocuments(db, manager);
     expect(await getAssessmentDocument(db, row.id, manager)).toMatchObject({ status: 'draft', canExport: false, readinessMessage: '权重合计不是 100%' });
-    await expect(exportAsEmployee(db, row.id)).rejects.toMatchObject({ code: 'ASSESSMENT_INCOMPLETE' });
+    await expect(confirmForExport(db, row)).rejects.toMatchObject({ code: 'ASSESSMENT_INCOMPLETE' });
     const original = (await db.query("SELECT last_success_scope FROM assessment_integrations WHERE id='feishu'")).rows[0].last_success_scope;
     for (const scope of [null, '{}', 'invalid', JSON.stringify({ configured: '0'.repeat(64), resolved: '1'.repeat(64) })]) {
       await db.query("UPDATE assessment_integrations SET last_success_scope=$1 WHERE id='feishu'", [scope]);
@@ -352,7 +326,9 @@ describe('assessment center and Feishu integration', () => {
       const [row] = await listAssessmentDocuments(db, manager);
       expect(await getAssessmentDocument(db, row.id, manager)).toMatchObject({ status: 'draft', canExport: false });
     }
-    const saved = (await db.query('SELECT * FROM assessment_documents')).rows[0];
+    await request(app).put('/api/integration/feishu').set('Authorization', auth).send({ ...source, expectedRevision: 3 }).expect(200);
+    await syncAssessments(db, key, 'test', loader);
+    const saved = (await db.query('SELECT * FROM assessment_documents WHERE is_current ORDER BY synced_at DESC LIMIT 1')).rows[0];
     await db.query('INSERT INTO assessment_ownership_confirmations (id,document_id,employee_id,fingerprint,config_revision,actor_id) VALUES ($1,$2,$3,$4,$5,$6)', ['historical-confirmation', saved.id, saved.employee_id, saved.fingerprint, saved.config_revision, 'prior-admin']);
     await confirmForExport(db, { id: saved.id, employeeId: saved.employee_id, month: document.month });
     const first = await exportAsEmployee(db, saved.id);
@@ -414,7 +390,7 @@ describe('assessment center and Feishu integration', () => {
     await expect(syncAssessments(db,key,'test',async()=>({baseToken:'BaseToken123',documents:[document]}))).rejects.toMatchObject({code:'SOURCE_RECORDS_REMOVED'});
     await expect(syncAssessments(db,key,'test',async()=>({baseToken:'UnexpectedBase',documents:[document]}))).rejects.toMatchObject({code:'SOURCE_RECORDS_REMOVED'});
     const rows=await listAssessmentDocuments(db,admin);expect(rows).toHaveLength(2);expect(rows[0].canExport).toBe(false);
-    await expect(exportAsEmployee(db,rows[0].id)).rejects.toMatchObject({code:'SOURCE_CONFIG_CHANGED'});
+    await expect(confirmForExport(db,rows[0])).rejects.toMatchObject({code:'SOURCE_CONFIG_CHANGED'});
     expect((await getAssessmentDocument(db,rows[0].id,admin)).previewHtml).toContain('本地验收甲');
   });
   it('preserves only same-source failed people and retires old current documents when the people table changes', async () => {
@@ -442,7 +418,7 @@ describe('assessment center and Feishu integration', () => {
     expect(kept).toHaveLength(2);
     expect(kept.find(row => row.id === oldBob.id)).toMatchObject({ status: 'draft', canExport: false });
     await saveAssessmentBinding(db, { accountUserId: 'U-FIN-01', employeeId: oldBob.employeeId, active: true, expectedBinding: null }, 'admin');
-    await expect(exportAsEmployee(db, oldBob.id)).rejects.toMatchObject({ code: 'ASSESSMENT_SOURCE_UNVERIFIED' });
+    await expect(confirmForExport(db, oldBob, 'U-FIN-01')).rejects.toMatchObject({ code: 'ASSESSMENT_SOURCE_UNVERIFIED' });
     const status = await request(app).get('/api/assessment/source-status').set('Authorization', auth).expect(200);
     expect(status.body.data).toMatchObject({ lastSyncStatus: 'partial', mappingMode: 'people-table' });
     expect(status.body.data.sources).toHaveLength(3);
@@ -524,6 +500,9 @@ describe('assessment center and Feishu integration', () => {
     await syncAssessments(db,key,'test',async()=>({baseToken:'BaseToken123',documents:[document]}));
     const admin={id:'admin',permissions:['assessment.view','assessment.viewAll','assessment.export']};
     const [row]=await listAssessmentDocuments(db,admin);
+    await saveAssessmentBinding(db,{accountUserId:'U-SALES-01',employeeId:row.employeeId,active:true,expectedBinding:null},'admin');
+    const employee={id:'U-SALES-01',permissions:['assessment.view']};
+    const version=(await getAssessmentDocument(db,row.id,employee)).archive.contentVersion;
     let unlock!:()=>void; let locked!:()=>void;
     const release=new Promise<void>(resolve=>{unlock=resolve;});
     const acquired=new Promise<void>(resolve=>{locked=resolve;});
@@ -533,7 +512,7 @@ describe('assessment center and Feishu integration', () => {
     });
     await acquired;
     let settled=false;
-    const exported=exportAsEmployee(db,row.id).then(value=>({value,error:null}),error=>({value:null,error})).finally(()=>{settled=true;});
+    const exported=archiveAssessmentDocument(db,row.id,{expectedVersion:version},employee).then(value=>({value,error:null}),error=>({value:null,error})).finally(()=>{settled=true;});
     try { await new Promise(resolve=>setTimeout(resolve,50)); expect(settled).toBe(false); }
     finally { unlock(); await change; }
     expect((await exported).error).toMatchObject({code:'SOURCE_CONFIG_CHANGED'});

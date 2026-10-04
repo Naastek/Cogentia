@@ -8,7 +8,7 @@ import type { StagingDatabase } from '../src/db/connection.js';
 import request from './helpers/request.js';
 import { testDatabaseUrl } from './helpers/postgresTestDatabase.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
-import { confirmAssessmentDocument, getAssessmentDocument, setAssessmentMonthlyDeadline } from '../src/workflows/assessment/service.js';
+import { archiveAssessmentDocument, getAssessmentDocument } from '../src/workflows/assessment/service.js';
 
 const apps: Array<Awaited<ReturnType<typeof createApp>>> = [];
 const dirs: string[] = [];
@@ -127,12 +127,11 @@ async function setup() {
     ['U-HIER-TRANSFER', documentIds.transfer, '2025-01'],
     ['U-HIER-OUTSIDER', documentIds.outsider, '2026-05']
   ] as const;
-  for (const [ownerId, documentId, month] of owners) {
+  for (const [ownerId, documentId] of owners) {
     await db.query("UPDATE users SET status='启用' WHERE id=$1", [ownerId]);
-    await setAssessmentMonthlyDeadline(db, month, { deadline: '2099-12-31', expectedDeadline: null }, { id: 'U-ADMIN-01', permissions: ['assessment.manage'] });
     const employee = { id: ownerId, permissions: ['assessment.view'] };
     const item = await getAssessmentDocument(db, documentId, employee);
-    await confirmAssessmentDocument(db, documentId, { expectedVersion: item.confirmation.version }, employee);
+    await archiveAssessmentDocument(db, documentId, { expectedVersion: item.archive.contentVersion }, employee);
   }
   await db.query("UPDATE users SET status='停用' WHERE id IN ('U-HIER-MANAGER','U-HIER-CHILD')");
   return { app, db, documentIds, adminAuth: await login(app, 'junyu', 'Admin123321') };

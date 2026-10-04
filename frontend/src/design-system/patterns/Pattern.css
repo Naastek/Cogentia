@@ -29,6 +29,10 @@
   padding-left: var(--space-3);
 }
 
+.ds-page-pattern__steps--horizontal {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr));
+}
+
 .ds-page-pattern__step--current {
   border-left-color: var(--color-brand-primary);
 }

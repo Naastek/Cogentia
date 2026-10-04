@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icons } from '@ds';
 import { acknowledgement, Button, ContextNote, DataTable, DatePicker, DateText, DetailDrawer, Disclosure, EChart, EmptyState, ErrorState, FeedbackNotice, FilePicker, FormField, Input, KpiCard, KpiGroup, LoadingState, Modal, MoneyText, MultiSelect, NoPermissionState, PageHeader, Panel, QuantityText, RatioText, SectionHeader, Select, standardDataTableTaskViewIds, StatusBadge } from '@ds';
 import type { Column, DataTableBuiltInView, DateRangeValue, SortState } from '@ds';
@@ -132,8 +132,43 @@ function DashboardMetricContext({ context }: { context?: ContentMetricContext })
 
 function useContentResource(filters: FilterState, videoPage: number, videoSort: SortState, enabled = true) {
   const [dashboard, setDashboard] = useState<ContentDashboard>(); const [videos, setVideos] = useState<ContentVideoRow[]>([]); const [videoTotal, setVideoTotal] = useState(0); const [options, setOptions] = useState<ContentFilterOptions>({}); const [loading, setLoading] = useState(true); const [error, setError] = useState<string | null>(null); const [canViewMetrics, setCanViewMetrics] = useState(false);
-  const reload = useCallback(async () => { if (!enabled) { setLoading(false); return; } setLoading(true); setError(null); const query = buildQuery(filters); const videoQuery = `${query}${query ? '&' : '?'}page=${videoPage}&pageSize=50&sortBy=${encodeURIComponent(videoSort.field)}&sortDirection=${videoSort.direction}`; try { const [dashboardResult, videoResult, optionResult] = await Promise.all([getContentDashboard(query), getContentVideos(videoQuery), getContentFilterOptions()]); setDashboard(dashboardResult.data); setVideos(videoResult.data.rows); setVideoTotal(videoResult.data.total); setCanViewMetrics(videoResult.data.canViewMetrics === true); setOptions(optionResult.data); } catch (cause) { setError(getApiErrorMessage(cause, '内容数据暂时无法加载。')); } finally { setLoading(false); } }, [enabled, filters, videoPage, videoSort]);
-  useEffect(() => { void reload(); }, [reload]); return { dashboard, videos, videoTotal, options, loading, error, canViewMetrics, reload };
+  const requestIdRef = useRef(0);
+  const reload = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
+    const isLatest = () => requestId === requestIdRef.current;
+    if (!enabled) {
+      if (isLatest()) setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    const query = buildQuery(filters);
+    const videoQuery = `${query}${query ? '&' : '?'}page=${videoPage}&pageSize=50&sortBy=${encodeURIComponent(videoSort.field)}&sortDirection=${videoSort.direction}`;
+    try {
+      const [dashboardResult, videoResult, optionResult] = await Promise.all([getContentDashboard(query), getContentVideos(videoQuery), getContentFilterOptions()]);
+      if (!isLatest()) return;
+      setDashboard(dashboardResult.data);
+      setVideos(videoResult.data.rows);
+      setVideoTotal(videoResult.data.total);
+      setCanViewMetrics(videoResult.data.canViewMetrics === true);
+      setOptions(optionResult.data);
+    } catch (cause) {
+      if (!isLatest()) return;
+      setDashboard(undefined);
+      setVideos([]);
+      setVideoTotal(0);
+      setCanViewMetrics(false);
+      setOptions({});
+      setError(getApiErrorMessage(cause, '内容数据暂时无法加载。'));
+    } finally {
+      if (isLatest()) setLoading(false);
+    }
+  }, [enabled, filters, videoPage, videoSort]);
+  useEffect(() => {
+    void reload();
+    return () => { requestIdRef.current += 1; };
+  }, [reload]);
+  return { dashboard, videos, videoTotal, options, loading, error, canViewMetrics, reload };
 }
 
 function TrendChart({ dashboard, metricAccess, roi = false }: { dashboard?: ContentDashboard; metricAccess: boolean; roi?: boolean }) {
@@ -198,14 +233,49 @@ function isStandaloneFactWarning(warning: string) {
 function metricCannotAggregate(metric: ContentFactMetricDefinition | null | undefined) { return ['not_additive', 'average', 'none'].includes(metric?.aggregation ?? ''); }
 function useImportedFacts(withSummary: boolean) {
   const [catalog, setCatalog] = useState<ContentFactCatalog | null>(null); const [state, setState] = useState<FactAnalysisState>(initialFactAnalysis); const [facts, setFacts] = useState<ContentFactPage | null>(null); const [summary, setSummary] = useState<ContentFactSummary | null>(null); const [productOptions, setProductOptions] = useState<ContentFilterOptions['products']>([]); const [loading, setLoading] = useState(true); const [error, setError] = useState<string | null>(null);
+  const [resolvedQueryKey, setResolvedQueryKey] = useState<string | null>(null);
   useEffect(() => { let active = true; void getContentFactCatalog().then((result) => { if (!active) return; setCatalog(result.data); const report = defaultContentFactReportType(result.data.reportTypes); if (report) setState((current) => ({ ...current, reportType: current.reportType || report.reportType, metricKey: current.metricKey || report.metrics[0]?.key || '', seriesPage: 1 })); }).catch((cause) => active && setError(getApiErrorMessage(cause, '导入数据目录暂时无法加载，请刷新重试。'))).finally(() => active && setLoading(false)); return () => { active = false; }; }, []);
   useEffect(() => { let active = true; void getContentFilterOptions().then((result) => { if (active) setProductOptions(result.data.products ?? []); }).catch(() => undefined); return () => { active = false; }; }, []);
   const report = catalog?.reportTypes.find((item) => item.reportType === state.reportType) ?? null; const selectedReportType = report?.reportType;
   const classifiable = isClassifiableFactReport(report);
   const groupBy = report && report.grain !== 'daily' ? 'entity' : state.groupBy;
-  useEffect(() => { if (!selectedReportType || !state.metricKey) return; let active = true; setLoading(true); setError(null); const params = { reportType: selectedReportType, dateFrom: state.dateRange.from, dateTo: state.dateRange.to, ...(classifiable && state.productId ? { productId: state.productId } : {}), ...(classifiable && state.productStatus !== 'all' ? { productStatus: state.productStatus } : {}) }; const factsRequest = getContentFacts({ ...params, page: withSummary ? 1 : state.factsPage, pageSize: 100 }); const requests = withSummary ? Promise.all([factsRequest, getContentFactSummary({ ...params, metricKey: state.metricKey, groupBy, page: state.seriesPage, pageSize: 100 })]) : Promise.all([factsRequest, Promise.resolve(null)]); void requests.then(([factResult, summaryResult]) => { if (!active) return; setFacts(factResult.data); setSummary(summaryResult?.data ?? null); }).catch((cause) => active && setError(getApiErrorMessage(cause, '导入事实暂时无法加载。'))).finally(() => active && setLoading(false)); return () => { active = false; }; }, [selectedReportType, classifiable, state.metricKey, groupBy, state.dateRange.from, state.dateRange.to, state.seriesPage, state.factsPage, state.productId, state.productStatus, withSummary]);
+  const queryKey = JSON.stringify([selectedReportType, classifiable, state.metricKey, groupBy, state.dateRange.from, state.dateRange.to, state.seriesPage, state.factsPage, state.productId, state.productStatus, withSummary]);
+  useEffect(() => {
+    if (!selectedReportType || !state.metricKey) return;
+    let active = true;
+    setLoading(true);
+    setError(null);
+    setFacts(null);
+    setSummary(null);
+    const params = {
+      reportType: selectedReportType,
+      dateFrom: state.dateRange.from,
+      dateTo: state.dateRange.to,
+      ...(classifiable && state.productId ? { productId: state.productId } : {}),
+      ...(classifiable && state.productStatus !== 'all' ? { productStatus: state.productStatus } : {})
+    };
+    const factsRequest = getContentFacts({ ...params, page: withSummary ? 1 : state.factsPage, pageSize: 100 });
+    const requests = withSummary
+      ? Promise.all([factsRequest, getContentFactSummary({ ...params, metricKey: state.metricKey, groupBy, page: state.seriesPage, pageSize: 100 })])
+      : Promise.all([factsRequest, Promise.resolve(null)]);
+    void requests.then(([factResult, summaryResult]) => {
+      if (!active) return;
+      setFacts(factResult.data);
+      setSummary(summaryResult?.data ?? null);
+      setResolvedQueryKey(queryKey);
+    }).catch((cause) => {
+      if (active) setError(getApiErrorMessage(cause, '导入事实暂时无法加载。'));
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [selectedReportType, classifiable, state.metricKey, groupBy, state.dateRange.from, state.dateRange.to, state.seriesPage, state.factsPage, state.productId, state.productStatus, withSummary, queryKey]);
   const selectReport = (reportType: string) => { const next = catalog?.reportTypes.find((item) => item.reportType === reportType); setState((current) => ({ ...current, reportType, metricKey: next?.metrics[0]?.key ?? '', seriesPage: 1, factsPage: 1, productId: '', productStatus: 'all' })); };
-  return { catalog, report, state, setState, selectReport, facts, setFacts, summary, productOptions, loading, error, classifiable, groupBy };
+  const currentResult = resolvedQueryKey === queryKey;
+  return {
+    catalog, report, state, setState, selectReport, setFacts, productOptions, error, classifiable, groupBy,
+    facts: currentResult ? facts : null,
+    summary: currentResult ? summary : null,
+    loading: loading || Boolean(selectedReportType && state.metricKey && !currentResult && !error)
+  };
 }
 function FactContractNotice({ report, summary, canViewSensitiveMetrics }: { report: ContentFactReportType; summary?: ContentFactSummary | null; canViewSensitiveMetrics: boolean }) {
   const selectedMetric = summary?.metric;
@@ -232,7 +302,7 @@ function ImportedFactsAnalysis() {
   const chartTitle = chartMode === 'trend' ? `${metric.label}趋势` : chartMode === 'comparison' ? `${metric.label}对象对比` : `${metric.label}逐条观测`;
   const chartAriaLabel = `导入数据${metric.label}${chartMode === 'trend' ? '趋势' : chartMode === 'comparison' ? '对象对比' : '逐条观测'}图`;
   const chartDescription = chartMode === 'trend' ? '观察日期趋势。' : chartMode === 'comparison' ? '对象对比。' : '逐条观测，不连接为时间趋势。';
-  return <section className="content-import-facts" aria-labelledby="content-import-facts-title"><SectionHeader title="报表数据分析" /><div className="content-analysis-controls content-analytics-toolbar"><div><strong>报表维度</strong></div><Select ariaLabel="导入报表" onValueChange={selectReport} options={catalog.reportTypes.map((item) => ({ value: item.reportType, label: factReportOptionLabel(item) }))} value={state.reportType} /><Select ariaLabel="导入指标" onValueChange={(metricKey) => setState({ ...state, metricKey, seriesPage: 1 })} options={report.metrics.map((item) => ({ value: item.key, label: item.label }))} value={state.metricKey} /><Select ariaLabel="导入分组" disabled={periodSnapshot} onValueChange={(nextGroupBy) => setState({ ...state, groupBy: nextGroupBy as 'date' | 'entity', seriesPage: 1 })} options={[{ value: 'date', label: '按观察日期' }, { value: 'entity', label: '按对象' }]} value={groupBy} /><DatePicker ariaLabel="导入数据观察日期范围" mode="range" onValueChange={(dateRange) => setState({ ...state, dateRange, seriesPage: 1 })} value={state.dateRange} /><FactProductFilters classifiable={classifiable} productOptions={productOptions} setState={setState} state={state} /></div><FactContractNotice canViewSensitiveMetrics={summary?.canViewSensitiveMetrics === true} report={report} summary={summary} />{!canAggregate && chartRows.length ? <ContextNote title="逐条展示" tone="caution">总计不适用；下图展示当前页真实观测值，不对完播率、留存率或其他比例做跨行平均。</ContextNote> : null}<Panel className="content-fact-layout"><KpiGroup className="content-fact-layout__kpis"><KpiCard noData={!canAggregate || summary?.totals.value == null} sensitive={metric.sensitive} title={metric.label} value={!canAggregate || !canViewMetric ? '—' : factMetricText(summary?.totals.value, metric.unit)} /></KpiGroup><div className="content-chart"><SectionHeader title={chartTitle} />{chartRows.length && presentation.showSeries ? <EChart ariaLabel={chartAriaLabel} height={286} option={(theme) => ({ aria: { enabled: true, description: `${pagination ? `当前第 ${pagination.page} 页观测。` : ''}所选报表 ${report.label} 的 ${metric.label}${chartDescription}` }, color: [theme.brand], tooltip: { trigger: 'axis', formatter: (items: Array<{ axisValueLabel?: string; value?: number | null }>) => `${items[0]?.axisValueLabel ?? ''}<br/>${metric.label}：${factMetricText(items[0]?.value ?? null, metric.unit)}` }, grid: { top: 32, right: 24, bottom: 54, left: 56 }, xAxis: { type: 'category', data: chartRows.map((row) => row.label), axisLabel: { color: theme.textMuted, rotate: isTemporalTrend ? 0 : 24 } }, yAxis: { type: 'value', axisLabel: { color: theme.textMuted, formatter: (value: number) => factMetricText(value, metric.unit) } }, series: [{ name: metric.label, type: isTemporalTrend ? 'line' : 'bar', smooth: isTemporalTrend, data: chartRows.map((row) => optionalContentMetric(row.value)) }] })} /> : <EmptyState title={canAggregate ? '当前筛选范围暂无图表数据' : '暂无逐条观测值，不能跨行汇总'} />}</div></Panel>{pagination ? <div className="content-pagination"><span>逐条观测：当前第 {pagination.page} / {pagination.totalPages || 1} 页，共 <QuantityText value={pagination.total} /> 条；每页最多 {pagination.pageSize} 条。</span><div><Button disabled={loading || pagination.page <= 1} onClick={() => setState((current) => ({ ...current, seriesPage: Math.max(1, pagination.page - 1) }))} variant="secondary">上一页观测</Button><Button disabled={loading || !pagination.hasMore} onClick={() => setState((current) => ({ ...current, seriesPage: pagination.page + 1 }))} variant="secondary">下一页观测</Button></div></div> : null}</section>;
+  return <section className="content-import-facts" aria-labelledby="content-import-facts-title"><SectionHeader title="报表数据分析" /><div className="content-analysis-controls content-analytics-toolbar"><div><strong>报表维度</strong></div><Select ariaLabel="导入报表" onValueChange={selectReport} options={catalog.reportTypes.map((item) => ({ value: item.reportType, label: factReportOptionLabel(item) }))} value={state.reportType} /><Select ariaLabel="导入指标" onValueChange={(metricKey) => setState({ ...state, metricKey, seriesPage: 1 })} options={report.metrics.map((item) => ({ value: item.key, label: item.label }))} value={state.metricKey} /><Select ariaLabel="导入分组" disabled={periodSnapshot} onValueChange={(nextGroupBy) => setState({ ...state, groupBy: nextGroupBy as 'date' | 'entity', seriesPage: 1 })} options={[{ value: 'date', label: '按观察日期' }, { value: 'entity', label: '按对象' }]} value={groupBy} /><DatePicker ariaLabel="导入数据观察日期范围" mode="range" onValueChange={(dateRange) => setState({ ...state, dateRange, seriesPage: 1 })} value={state.dateRange} /><FactProductFilters classifiable={classifiable} productOptions={productOptions} setState={setState} state={state} /></div>{loading ? <LoadingState label="正在加载导入事实分析" skeleton={{ rows: 3, variant: 'chart' }} /> : <><FactContractNotice canViewSensitiveMetrics={summary?.canViewSensitiveMetrics === true} report={report} summary={summary} />{!canAggregate && chartRows.length ? <ContextNote title="逐条展示" tone="caution">总计不适用；下图展示当前页真实观测值，不对完播率、留存率或其他比例做跨行平均。</ContextNote> : null}<Panel className="content-fact-layout"><KpiGroup className="content-fact-layout__kpis"><KpiCard noData={!canAggregate || summary?.totals.value == null} sensitive={metric.sensitive} title={metric.label} value={!canAggregate || !canViewMetric ? '—' : factMetricText(summary?.totals.value, metric.unit)} /></KpiGroup><div className="content-chart"><SectionHeader title={chartTitle} />{chartRows.length && presentation.showSeries ? <EChart ariaLabel={chartAriaLabel} height={286} option={(theme) => ({ aria: { enabled: true, description: `${pagination ? `当前第 ${pagination.page} 页观测。` : ''}所选报表 ${report.label} 的 ${metric.label}${chartDescription}` }, color: [theme.brand], tooltip: { trigger: 'axis', formatter: (items: Array<{ axisValueLabel?: string; value?: number | null }>) => `${items[0]?.axisValueLabel ?? ''}<br/>${metric.label}：${factMetricText(items[0]?.value ?? null, metric.unit)}` }, grid: { top: 32, right: 24, bottom: 54, left: 56 }, xAxis: { type: 'category', data: chartRows.map((row) => row.label), axisLabel: { color: theme.textMuted, rotate: isTemporalTrend ? 0 : 24 } }, yAxis: { type: 'value', axisLabel: { color: theme.textMuted, formatter: (value: number) => factMetricText(value, metric.unit) } }, series: [{ name: metric.label, type: isTemporalTrend ? 'line' : 'bar', smooth: isTemporalTrend, data: chartRows.map((row) => optionalContentMetric(row.value)) }] })} /> : <EmptyState title={canAggregate ? '当前筛选范围暂无图表数据' : '暂无逐条观测值，不能跨行汇总'} />}</div></Panel>{pagination ? <div className="content-pagination"><span>逐条观测：当前第 {pagination.page} / {pagination.totalPages || 1} 页，共 <QuantityText value={pagination.total} /> 条；每页最多 {pagination.pageSize} 条。</span><div><Button disabled={loading || pagination.page <= 1} onClick={() => setState((current) => ({ ...current, seriesPage: Math.max(1, pagination.page - 1) }))} variant="secondary">上一页观测</Button><Button disabled={loading || !pagination.hasMore} onClick={() => setState((current) => ({ ...current, seriesPage: pagination.page + 1 }))} variant="secondary">下一页观测</Button></div></div> : null}</>}</section>;
 }
 function ImportedFactsTable() {
   const { catalog, report, state, setState, selectReport, facts, setFacts, productOptions, loading, error, classifiable } = useImportedFacts(false);
@@ -322,7 +392,7 @@ function ContentEntityDatabase() {
     {result && !result.canViewSensitiveMetrics && fields.some((field) => field.sensitive) ? <FeedbackNotice tone="warning" title="敏感字段已遮罩">投放、金额、订单、ROI 等字段需要内容指标查看权限。</FeedbackNotice> : null}
     {error ? <ErrorState description={error} title="内容数据库无法加载" onRetry={() => reload()} /> : <div className="ds-scrollarea"><DataTable columns={columns} defaultHiddenColumnKeys={['contentId']} density="compact" emptyState={{ title: '暂无内容数据', description: '导入包含内容标识的数据后，将在此展示综合明细。' }} loading={loading} preferenceKey="content.entities.database" rowKey="id" rows={result?.rows ?? []} toolbar={{ densityToggle: true, columnToggle: true, export: { scope: '当前页内容数据库' } }} /></div>}
     <div className="content-pagination"><span>共 <QuantityText value={result?.total ?? 0} /> 条内容；当前第 {result?.page ?? page} / {pageCount} 页</span><div><Button disabled={page <= 1 || loading} onClick={() => setPage((current) => current - 1)} variant="secondary">上一页</Button><Button disabled={page >= pageCount || loading} onClick={() => setPage((current) => current + 1)} variant="secondary">下一页</Button></div></div>
-    <section className="content-unified-video-area"><SectionHeader title="来源数据明细" description="查看导入记录及各平台分项数据。" /><ImportedFactsTable /></section>
+    <section className="content-unified-video-area"><ImportedFactsTable /></section>
   </section>;
 }
 
@@ -418,7 +488,34 @@ function VideoDrawer({ selectedId, onClose, onSaved, metricAccess, options }: { 
   const canManage = hasPermission('content.manage');
   const [video, setVideo] = useState<ContentVideoRow | null>(null); const [loading, setLoading] = useState(false); const [error, setError] = useState<string | null>(null); const [productId, setProductId] = useState(''); const [sceneIds, setSceneIds] = useState<string[]>([]); const [labelIds, setLabelIds] = useState<string[]>([]); const [availableLabels, setAvailableLabels] = useState(options.labels ?? []); const [ownerName, setOwnerName] = useState(''); const [reviewStatus, setReviewStatus] = useState('pending'); const [promotionStatus, setPromotionStatus] = useState('none'); const [note, setNote] = useState(''); const [newLabel, setNewLabel] = useState(''); const [saving, setSaving] = useState(false);
   useEffect(() => { setAvailableLabels(options.labels ?? []); }, [options.labels]);
-  useEffect(() => { if (!selectedId) { setVideo(null); return; } setLoading(true); setError(null); void getContentVideo(selectedId).then((result) => { setVideo(result.data); setProductId(result.data.productId ?? ''); setSceneIds(result.data.promotionSceneIds ?? []); setLabelIds(result.data.labelIds ?? []); setOwnerName(result.data.ownerName ?? ''); setReviewStatus(result.data.reviewStatus ?? 'pending'); setPromotionStatus(result.data.promotionStatus ?? 'none'); setNote(result.data.note ?? ''); }).catch((cause) => setError(getApiErrorMessage(cause))).finally(() => setLoading(false)); }, [selectedId]);
+  useEffect(() => {
+    let active = true;
+    setVideo(null);
+    setError(null);
+    if (!selectedId) {
+      setLoading(false);
+      return () => { active = false; };
+    }
+    setLoading(true);
+    void getContentVideo(selectedId).then((result) => {
+      if (!active) return;
+      setVideo(result.data);
+      setProductId(result.data.productId ?? '');
+      setSceneIds(result.data.promotionSceneIds ?? []);
+      setLabelIds(result.data.labelIds ?? []);
+      setOwnerName(result.data.ownerName ?? '');
+      setReviewStatus(result.data.reviewStatus ?? 'pending');
+      setPromotionStatus(result.data.promotionStatus ?? 'none');
+      setNote(result.data.note ?? '');
+    }).catch((cause) => {
+      if (!active) return;
+      setVideo(null);
+      setError(getApiErrorMessage(cause));
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [selectedId]);
   const save = async () => { if (!video || !canManage) return; setSaving(true); setError(null); try { const result = await patchContentVideo(video.id, { productId: productId || null, sceneIds, labelIds, ownerName, reviewStatus, promotionStatus, note }); setVideo(result.data); onSaved(); } catch (cause) { setError(getApiErrorMessage(cause)); } finally { setSaving(false); } };
   const addLabel = async () => { if (!newLabel.trim() || !canManage) return; try { const result = await createContentLabel(newLabel.trim()); setAvailableLabels((current) => [...current, result.data]); setLabelIds((current) => [...new Set([...current, result.data.id])]); setNewLabel(''); } catch (cause) { setError(getApiErrorMessage(cause)); } };
   const detailAction = { key: 'detail', label: '打开完整分析', onClick: () => video && navigate(`/content/videos/${encodeURIComponent(video.id)}`), variant: 'secondary' as const };
@@ -692,7 +789,32 @@ function ImportsPage() {
   return <div className="content-import-page"><ManualImportPanel /></div>;
 }
 
-function FullDetail({ videoId, metricAccess }: { videoId: string; metricAccess: boolean }) { const [video, setVideo] = useState<ContentVideoRow | null>(null); const [error, setError] = useState<string | null>(null); useEffect(() => { void getContentVideo(videoId).then((result) => setVideo(result.data)).catch((cause) => setError(getApiErrorMessage(cause))); }, [videoId]); if (error) return <ErrorState description={error} title="视频分析无法加载" />; if (!video) return <LoadingState label="正在加载单视频分析" skeleton={{ rows: 5, variant: 'chart' }} />; const dashboard: ContentDashboard = { summary: { videoCount: 1, accountCount: video.accountId ? 1 : 0, views: video.metrics.views, interactions: completeInteractionTotal(video.metrics), paymentRoi: video.metrics.paymentRoi, adSpendCents: video.metrics.adSpendCents, paymentCents: video.metrics.paymentCents }, trend: video.trend ?? [], groupRows: [], rankings: [video], coverageCode: video.metrics.available ? 'partial' : 'not_available' }; const identities = video.identities ?? []; return <><div className="content-backlink"><Button onClick={() => navigate('/content/videos')} variant="ghost">返回内容明细</Button></div><KpiCards dashboard={dashboard} metricAccess={metricAccess} /><div className="content-full-detail"><section><SectionHeader title="视频概况" /><dl><dt>标题</dt><dd>{video.title}</dd><dt>账号</dt><dd>{video.accountName ?? '—'}</dd><dt>达人</dt><dd>{video.creatorName ?? '自营内容'}</dd><dt>产品</dt><dd>{video.productName ?? '待关联'}</dd><dt>推广场景</dt><dd>{(video.promotionScenes ?? []).join('、') || '—'}</dd><dt>数据标签</dt><dd>{(video.labels ?? []).join('、') || '—'}</dd></dl><Disclosure title="查看外部平台标识">{identities.length ? identities.map((identity) => <p key={`${identity.source}-${identity.externalId}`}>{sourceLabel[identity.source] ?? identity.source}：{identity.externalId}（{identityStatusLabel[identity.status ?? ''] ?? '待确认'}）</p>) : '待确认映射'}</Disclosure></section><section><TrendChart dashboard={dashboard} metricAccess={metricAccess} /><TrendChart dashboard={dashboard} metricAccess={metricAccess} roi /><Freshness freshness={video.freshness} /></section></div></>; }
+function FullDetail({ videoId, metricAccess }: { videoId: string; metricAccess: boolean }) {
+  const [video, setVideo] = useState<ContentVideoRow | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    let active = true;
+    setVideo(null);
+    setError(null);
+    setLoading(true);
+    void getContentVideo(videoId).then((result) => {
+      if (active) setVideo(result.data);
+    }).catch((cause) => {
+      if (!active) return;
+      setVideo(null);
+      setError(getApiErrorMessage(cause));
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [videoId]);
+  if (error) return <ErrorState description={error} title="视频分析无法加载" />;
+  if (loading || !video) return <LoadingState label="正在加载单视频分析" skeleton={{ rows: 5, variant: 'chart' }} />;
+  const dashboard: ContentDashboard = { summary: { videoCount: 1, accountCount: video.accountId ? 1 : 0, views: video.metrics.views, interactions: completeInteractionTotal(video.metrics), paymentRoi: video.metrics.paymentRoi, adSpendCents: video.metrics.adSpendCents, paymentCents: video.metrics.paymentCents }, trend: video.trend ?? [], groupRows: [], rankings: [video], coverageCode: video.metrics.available ? 'partial' : 'not_available' };
+  const identities = video.identities ?? [];
+  return <><div className="content-backlink"><Button onClick={() => navigate('/content/videos')} variant="ghost">返回内容明细</Button></div><KpiCards dashboard={dashboard} metricAccess={metricAccess} /><div className="content-full-detail"><section><SectionHeader title="视频概况" /><dl><dt>标题</dt><dd>{video.title}</dd><dt>账号</dt><dd>{video.accountName ?? '—'}</dd><dt>达人</dt><dd>{video.creatorName ?? '自营内容'}</dd><dt>产品</dt><dd>{video.productName ?? '待关联'}</dd><dt>推广场景</dt><dd>{(video.promotionScenes ?? []).join('、') || '—'}</dd><dt>数据标签</dt><dd>{(video.labels ?? []).join('、') || '—'}</dd></dl><Disclosure title="查看外部平台标识">{identities.length ? identities.map((identity) => <p key={`${identity.source}-${identity.externalId}`}>{sourceLabel[identity.source] ?? identity.source}：{identity.externalId}（{identityStatusLabel[identity.status ?? ''] ?? '待确认'}）</p>) : '待确认映射'}</Disclosure></section><section><TrendChart dashboard={dashboard} metricAccess={metricAccess} /><TrendChart dashboard={dashboard} metricAccess={metricAccess} roi /><Freshness freshness={video.freshness} /></section></div></>;
+}
 
 export function ContentManagementPage({ route }: { route: RouteDefinition }) {
   const mode: ContentPageMode = route.id === 'content-products' ? 'products' : route.id === 'content-videos' ? 'table' : route.id === 'content-accounts' ? 'accounts' : route.id === 'content-imports' ? 'imports' : route.id === 'content-video-detail' ? 'detail' : 'analytics';

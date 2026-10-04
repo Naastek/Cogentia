@@ -31,6 +31,8 @@ import {
   SummaryMetric,
   SummaryRow,
   SummaryFact,
+  ContextNote,
+  QuantityText,
   standardDataTableTaskViewIds,
   notification,
   writePermissionDisabledReason
@@ -646,7 +648,7 @@ function FilterPanel({
   );
 }
 
-function SummaryBand({ summary, amounts, canViewAmounts, filters, metric, ranking, shops, unattributedRankingCount, showContributions, amountsUnavailable }: {
+function SummaryBand({ summary, amounts, canViewAmounts, filters, metric, ranking, shops, unattributedRankingCount, showContributions, amountsUnavailable, compact = false }: {
   summary: OutboundDashboardSummary;
   amounts: SalesDataWorkspaceAmounts | null;
   canViewAmounts: boolean;
@@ -657,6 +659,7 @@ function SummaryBand({ summary, amounts, canViewAmounts, filters, metric, rankin
   unattributedRankingCount: number;
   showContributions: boolean;
   amountsUnavailable: boolean;
+  compact?: boolean;
 }) {
   const salesAmountCents = amounts?.summary.salesAmountCents ?? 0;
   const averageTo = averagePeriodEnd(filters.dateFrom, filters.dateTo, summary.latestOutboundDate);
@@ -675,6 +678,11 @@ function SummaryBand({ summary, amounts, canViewAmounts, filters, metric, rankin
   const amountIssues = missingRows + conflicts;
   const amountState = !canViewAmounts ? '金额权限受限' : !amounts ? '金额暂不可用' : amountIssues > 0 ? `${formatQuantity(amountIssues)} 条未计入` : unattributedRankingCount > 0 ? '已入库金额已计入，货品待拆分' : '已入库金额已计入';
   const amountNote = !canViewAmounts ? '当前角色仅查看销量' : !amounts ? '等待已入库金额数据返回后显示状态' : amountIssues > 0 ? `当前筛选范围的已入库数据中，${missingRows} 条缺少金额，${conflicts} 条身份冲突` : unattributedRankingCount > 0 ? `当前筛选范围的已入库金额已计入总额；${unattributedRankingCount} 个货品的金额记录在包裹上，暂无法按货品拆分` : '当前筛选范围的已入库数据没有未计入金额或金额身份冲突';
+  if (compact) return <section aria-label="销售数据汇总" className="sales-volume__compact-summary">
+    <span>出库量 <QuantityText value={summary.totalQuantity} /> 件</span>
+    {canViewAmounts ? <span>已入库金额 <SummaryCurrencyValue canViewAmounts unavailable={amountsUnavailable} valueCents={amounts ? salesAmountCents : null} /></span> : null}
+    <span>{amountState}</span>
+  </section>;
   return <section aria-label="销售数据汇总" className="sales-volume__summary">
     <SummaryPanel
       title="本期经营摘要"
@@ -1679,6 +1687,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   }
 
   function openImport(batchId?: string, sourceFilename?: string) {
+    if (batchId !== undefined && (typeof batchId !== 'string' || !batchId.trim())) return;
     const pendingBatchId = batchId ?? (importState.pending ? importState.batchId ?? '' : '');
     if (batchId) {
       setImportState({ batchId, sourceFilename: sourceFilename ?? '', sourceFileId: null, warehouseId: null, pending: true, busy: false });
@@ -1991,11 +2000,12 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
         aria-busy={dashboardUpdating}
         aria-label="销售数据工作区"
         className="outbound-page sales-volume"
+        data-view={view}
         data-updating={dashboardUpdating ? 'true' : 'false'}
         role="region"
       >
         <PageHeader
-          primaryAction={{ key: 'import', label: '导入出库数据', icon: <Icons.FileUp aria-hidden size={16} />, disabled: !canImport, disabledReason: !canImport ? writePermissionDisabledReason : undefined, onClick: openImport }}
+          primaryAction={{ key: 'import', label: '导入出库数据', icon: <Icons.FileUp aria-hidden size={16} />, disabled: !canImport, disabledReason: !canImport ? writePermissionDisabledReason : undefined, onClick: () => openImport() }}
           secondaryActions={[
             { key: 'mappings', label: '货品匹配', icon: <Icons.Eye aria-hidden size={16} />, onClick: () => navigateOutboundPage('/sales/volume/mappings') },
             ...(view === 'corrections' ? [] : [{ key: 'refresh', label: '刷新', icon: <Icons.RefreshCw aria-hidden size={16} />, onClick: refreshDashboard }])
@@ -2061,7 +2071,8 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
           <>
             <OperationNotification message={optionsError} title="部分筛选暂不可用" tone="warning" />
             {!resource.loaded && resource.loading ? <LoadingState label="正在加载销售数据" skeleton={{ rows: 8, variant: 'table' }} /> : <>
-            {resource.summaryLoaded ? <SummaryBand amountsUnavailable={Boolean(resource.amountsError || resource.error)} amounts={resource.amounts} canViewAmounts={canViewAmounts} filters={filters} summary={resource.summary} metric={trendMetric} ranking={rankingData} shops={allShopSeries} unattributedRankingCount={unattributedRankingCount} showContributions={view === 'overview' && analysisDataReady} /> : resource.summaryError ? null : <LoadingState label="正在更新销售汇总" skeleton={{ rows: 2, variant: 'kpi' }} />}
+            {resource.summaryLoaded ? <SummaryBand compact={view === 'details'} amountsUnavailable={Boolean(resource.amountsError || resource.error)} amounts={resource.amounts} canViewAmounts={canViewAmounts} filters={filters} summary={resource.summary} metric={trendMetric} ranking={rankingData} shops={allShopSeries} unattributedRankingCount={unattributedRankingCount} showContributions={view === 'overview' && analysisDataReady} /> : resource.summaryError ? null : <LoadingState label="正在更新销售汇总" skeleton={{ rows: 2, variant: 'kpi' }} />}
+            <ContextNote tone="caution" title="覆盖未核验">不可作为正式全仓日报：尚未核实应到仓库和日期，无记录不代表零出库。</ContextNote>
             {optionsLoading ? <LoadingState label="正在加载筛选条件" /> : (
               <FilterPanel
                 canViewAmounts={canViewAmounts}
@@ -2129,7 +2140,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
             ) : (
               <section className="sales-volume__panel sales-volume__details">
                 <SectionHeader
-                  action={lineIssueFilter ? <Button onClick={clearAmountIssueFilter} variant="ghost">查看全部记录</Button> : null}
+                  action={<>{lineIssueFilter ? <Button onClick={clearAmountIssueFilter} variant="ghost">查看全部记录</Button> : null}<form className="sales-volume__line-search" onSubmit={(event) => { event.preventDefault(); setLinePage(1); setLineSearch(lineSearchDraft.trim()); }}><label htmlFor="sales-volume-line-search">编号</label><Input aria-label="搜索逐行明细" id="sales-volume-line-search" onChange={(event) => setLineSearchDraft(event.target.value)} placeholder="CK / 订单 / 子单 / 快递 / 货品编号" value={lineSearchDraft} /><Button type="submit" variant="ghost">搜索</Button>{lineSearch ? <Button onClick={() => { setLineSearch(''); setLineSearchDraft(''); setLinePage(1); }} type="button" variant="ghost">清除</Button> : null}</form></>}
                   description="查看出库行来源数据与金额状态；月度核对请前往“月度出库对账”。"
                   title="逐行明细"
                 />
@@ -2152,7 +2163,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
                   rowKey="id"
                   rows={lineResource.rows}
                   savedViews={{ builtInViews: lineBuiltInViews }}
-                  toolbar={{ densityToggle: true, columnToggle: true, accessory: <form className="sales-volume__line-search" onSubmit={(event) => { event.preventDefault(); setLinePage(1); setLineSearch(lineSearchDraft.trim()); }}><label htmlFor="sales-volume-line-search">CK / 订单 / 子单 / 快递 / 货品编号</label><Input aria-label="搜索逐行明细" id="sales-volume-line-search" onChange={(event) => setLineSearchDraft(event.target.value)} placeholder="可输入一个或多个编号，空格分隔" value={lineSearchDraft} /><Button type="submit" variant="ghost">搜索</Button>{lineSearch ? <Button onClick={() => { setLineSearch(''); setLineSearchDraft(''); setLinePage(1); }} type="button" variant="ghost">清除</Button> : null}</form> }}
+                  toolbar={{ densityToggle: true, columnToggle: true }}
                 />
                 {lineResource.total > lineResource.pageSize ? <nav aria-label="逐行明细分页" className="sales-volume__pagination" data-floating-action-avoidance><Button disabled={linePage <= 1} onClick={() => setLinePage((page) => Math.max(1, page - 1))} variant="ghost">上一页</Button><span>第 {linePage} / {Math.ceil(lineResource.total / lineResource.pageSize)} 页</span><Button disabled={linePage * lineResource.pageSize >= lineResource.total} onClick={() => setLinePage((page) => page + 1)} variant="ghost">下一页</Button></nav> : null}
               </section>

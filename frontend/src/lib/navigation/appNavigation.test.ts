@@ -57,6 +57,15 @@ function browserHistory() {
 }
 
 describe('App navigation guard', () => {
+  it('preserves explicit repair context only for the requested navigation', () => {
+    const browser = browserHistory();
+    browser.target.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href: '/sales/shops', preserveReturnContext: true } }));
+    expect(browser.history.state).toMatchObject({ __cogentiaReturnPath: '/initial', __cogentiaReturnContext: true });
+    browser.navigate('/workbench');
+    expect(browser.history.state).not.toHaveProperty('__cogentiaReturnContext');
+    browser.cleanup();
+  });
+
   it('cancels sidebar navigation without changing history and proceeds only once', () => {
     const browser = browserHistory();
     browser.block();

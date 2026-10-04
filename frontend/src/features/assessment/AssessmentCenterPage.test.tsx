@@ -13,7 +13,7 @@ const route: RouteDefinition = {
 
 const documentRow = {
   id: 'DOC-1', employeeId: 'rec-employee-1', employeeName: '黄诗敏', month: '2026-10', department: '市场部', position: '市场运营', status: 'draft' as const,
-  score: null, qualified: null, updatedAt: '2026-10-01T09:00:00.000Z', archiveVersion: null, canExport: false
+  scopes: ['self'], score: null, qualified: null, updatedAt: '2026-10-01T09:00:00.000Z', archiveVersion: null, canExport: false
 };
 
 function jsonResponse(data: unknown, status = 200) {
@@ -27,7 +27,8 @@ function documentDetail() {
     hireDate: null,
     previewHtml: '<main>三页文档</main>',
     sourceUpdatedAt: '2026-10-01T09:00:00.000Z',
-    confirmation: { status: 'confirmed', deadline: '2026-10-15', version: 'current-v1', confirmedAt: '2026-10-02T09:00:00.000Z', confirmedVersion: 'confirmed-v1', canConfirm: false, canExportConfirmed: true }
+    archive: { status: 'archived', version: 1, archivedAt: '2026-10-02T09:00:00.000Z', canArchive: false, canRefresh: false, contentVersion: 'current-v1' },
+    archives: [{ version: 1, archivedAt: '2026-10-02T09:00:00.000Z', archivedBy: '员工甲' }], selectedArchiveVersion: null
   };
 }
 
@@ -149,7 +150,7 @@ describe('AssessmentCenterPage', () => {
     render(<AssessmentCenterPage route={route} />);
     const button = await screen.findByRole('button', { name: '归档并打印' });
     expect(button).toBeDisabled();
-    expect(button).toHaveAccessibleDescription('考核资料完善后可打印归档');
+    expect(button).toHaveAccessibleDescription('考核资料完善后可归档并打印');
     expect(document.querySelector('iframe')).toHaveAttribute('sandbox', 'allow-scripts');
     expect(screen.queryByText(/内容较多时自动续页/)).not.toBeInTheDocument();
   });
@@ -159,7 +160,7 @@ describe('AssessmentCenterPage', () => {
     render(<AssessmentCenterPage route={route} />);
     const button = await screen.findByRole('button', { name: '归档并打印' });
     expect(button).toBeDisabled();
-    expect(button).toHaveAccessibleDescription('考核资料完善后可打印归档');
+    expect(button).toHaveAccessibleDescription('考核资料完善后可归档并打印');
     expect(screen.queryByText('评分完成')).not.toBeInTheDocument();
     expect(screen.queryByText('可归档')).not.toBeInTheDocument();
   });
@@ -205,7 +206,7 @@ describe('AssessmentCenterPage', () => {
     expect(screen.getByText(/最近同步/).closest('.ds-page-header__actions')).not.toBeNull();
   });
 
-  it('offers a fallback print link when an already confirmed export popup is blocked', async () => {
+  it('offers a fallback print link when an already archived export popup is blocked', async () => {
     setRuntimePermissions(['assessment.view', 'assessment.export']);
     installFetch([documentRow], { ...documentDetail(), status: 'ready', canExport: true });
     const readFetch = globalThis.fetch;
@@ -235,7 +236,7 @@ describe('AssessmentCenterPage', () => {
       return readFetch(input, init);
     });
     render(<StrictMode><AssessmentCenterPage route={route} /></StrictMode>);
-    await screen.findByText('已确认');
+    await screen.findByText('已归档');
     resolveOld(jsonResponse([]));
     await waitFor(() => expect(screen.getByTitle('黄诗敏 · 2026-10 月度绩效考核表')).toBeInTheDocument());
     expect(screen.queryByText('尚无可查看的考核文档')).not.toBeInTheDocument();
@@ -260,123 +261,149 @@ describe('AssessmentCenterPage', () => {
     expect(screen.queryByText('V5')).not.toBeInTheDocument();
   });
 
-  it('prioritizes an employee month that still needs confirmation and labels it in the month picker', async () => {
-    const pending = { ...documentRow, id: 'DOC-2', month: '2026-09', confirmation: { status: 'pending' as const, deadline: '2026-10-15', version: 'current-v2', confirmedAt: null, confirmedVersion: null, canConfirm: true, canExportConfirmed: false } };
-    installFetch([documentRow, pending]);
+  it('shows months without pending confirmation or deadline concepts', async () => {
+    installFetch([documentRow, { ...documentRow, id: 'DOC-2', month: '2026-09' }]);
     render(<AssessmentCenterPage route={route} />);
-
-    expect(await screen.findByTitle('黄诗敏 · 2026-09 月度绩效考核表')).toBeInTheDocument();
-    expect(screen.queryByText('另有 1 个月份待确认')).not.toBeInTheDocument();
+    expect(await screen.findByTitle('黄诗敏 · 2026-10 月度绩效考核表')).toBeVisible();
+    expect(screen.queryByText(/待确认|确认截止|未确认/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('combobox', { name: '选择考核月份' }));
-    expect(screen.getByRole('option', { name: '2026-09 · 待确认' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: '2026-09' })).toBeVisible();
   });
 
-  it('lets only a server-authorized employee confirm the current version and refreshes the document', async () => {
-    let confirmed = false;
-    let confirmRequest: RequestInit | undefined;
-    let exportRequest: RequestInit | undefined;
-    const pendingConfirmation = { status: 'pending' as const, deadline: '2026-10-15', version: 'current-v2', confirmedAt: null, confirmedVersion: null, canConfirm: true, canExportConfirmed: false };
-    const confirmedConfirmation = { status: 'confirmed' as const, deadline: '2026-10-15', version: 'current-v2', confirmedAt: '2026-10-03T09:00:00.000Z', confirmedVersion: 'current-v2', canConfirm: false, canExportConfirmed: true };
+  it('archives directly and prepares printing without an employee confirmation step', async () => {
+    let archived = false;
+    const snapshot = () => ({ ...documentDetail(), status: 'ready', canExport: archived, archive: { ...documentDetail().archive, status: archived ? 'archived' : 'unarchived', version: archived ? 2 : 1, canArchive: !archived, contentVersion: 'current-v2' } });
     globalThis.fetch = vi.fn(async (input, init) => {
       const path = new URL(String(input)).pathname;
-      const confirmation = confirmed ? confirmedConfirmation : pendingConfirmation;
-      if (path.endsWith('/assessment/documents')) return jsonResponse([{ ...documentRow, status: 'ready', canExport: confirmed, confirmation }]);
-      if (path.endsWith('/assessment/documents/DOC-1')) return jsonResponse({ ...documentDetail(), status: 'ready', canExport: confirmed, confirmation });
-      if (path.endsWith('/assessment/documents/DOC-1/confirm')) {
-        confirmRequest = init;
-        confirmed = true;
-        return jsonResponse({ ...documentDetail(), status: 'ready', canExport: true, confirmation: confirmedConfirmation });
-      }
-      if (path.endsWith('/assessment/documents/DOC-1/export')) {
-        exportRequest = init;
-        return jsonResponse({ html: '<main>归档</main>', fileName: 'archive.html', version: 1 });
-      }
-      return jsonResponse([]);
+      if (path.endsWith('/assessment/documents')) return jsonResponse([snapshot()]);
+      if (path.endsWith('/DOC-1/archive')) { expect(init?.body).toBe(JSON.stringify({ expectedVersion: 'current-v2' })); archived = true; return jsonResponse({ html: '<main>V2</main>', fileName: 'V2.html', version: 2 }); }
+      return jsonResponse(snapshot());
     }) as typeof fetch;
-    render(<AssessmentCenterPage route={route} />);
-
     const originalCreate = URL.createObjectURL;
-    URL.createObjectURL = vi.fn(() => 'blob:confirmed-and-archived');
-    fireEvent.click(await screen.findByRole('button', { name: '归档并打印' }));
-    expect(screen.getByRole('dialog')).toHaveTextContent('请确认已查看黄诗敏的考核内容。');
-    expect(screen.getByRole('dialog')).toHaveTextContent('内容变更后需重新确认');
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '归档并打印' }));
-    await waitFor(() => expect(screen.getByText('已确认')).toBeVisible());
-    expect(confirmRequest).toEqual(expect.objectContaining({ method: 'POST', body: JSON.stringify({ expectedVersion: 'current-v2' }) }));
-    expect(exportRequest).toEqual(expect.objectContaining({ method: 'POST', body: JSON.stringify({ confirmedVersion: 'current-v2' }) }));
-    expect(screen.getByRole('link', { name: '打开打印页' })).toHaveAttribute('href', 'blob:confirmed-and-archived#autoprint');
-    expect(screen.getByRole('button', { name: '归档并打印' })).toBeVisible();
-    URL.createObjectURL = originalCreate;
-  });
-
-  it('keeps a changed current version from printing until the user explicitly selects the confirmed version', async () => {
-    setRuntimePermissions(['assessment.view', 'assessment.export']);
-    const confirmation = { status: 'changed' as const, deadline: '2026-10-15', version: 'current-v3', confirmedAt: '2026-10-02T09:00:00.000Z', confirmedVersion: 'confirmed-v2', canConfirm: true, canExportConfirmed: true };
-    installFetch([{ ...documentRow, status: 'ready', confirmation }], { ...documentDetail(), status: 'ready', confirmation, confirmedPreviewHtml: '<main>已确认版本</main>' });
-    const readFetch = globalThis.fetch;
-    globalThis.fetch = vi.fn((input, init) => String(input).endsWith('/export')
-      ? Promise.resolve(jsonResponse({ html: '<main>打印</main>', fileName: 'confirmed.html', version: 4 }))
-      : readFetch(input, init));
-    const originalCreate = URL.createObjectURL;
-    URL.createObjectURL = vi.fn(() => 'blob:confirmed-export');
+    URL.createObjectURL = vi.fn(() => 'blob:archive-v2');
     try {
       render(<AssessmentCenterPage route={route} />);
-      expect(await screen.findByRole('button', { name: '归档并打印' })).toBeVisible();
-      fireEvent.click(screen.getByRole('button', { name: '已确认版本' }));
-      expect(document.querySelector('iframe')).toHaveAttribute('srcdoc', '<main>已确认版本</main>');
-      fireEvent.click(screen.getByRole('button', { name: '归档并打印' }));
-      await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('http://assessment.test/api/assessment/documents/DOC-1/export', expect.objectContaining({ body: JSON.stringify({ confirmedVersion: 'confirmed-v2' }) })));
-    } finally {
-      URL.createObjectURL = originalCreate;
-    }
+      fireEvent.click(await screen.findByRole('button', { name: '归档并打印' }));
+      expect(await screen.findByText('已归档')).toBeVisible();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.getByRole('link', { name: '打开打印页' })).toHaveAttribute('href', 'blob:archive-v2#autoprint');
+      expect(vi.mocked(globalThis.fetch).mock.calls.some(([url]) => String(url).endsWith('/confirm'))).toBe(false);
+    } finally { URL.createObjectURL = originalCreate; }
   });
 
-  it('shows the deadline once without manual controls or repeated prompts', async () => {
-    setRuntimePermissions(['assessment.view', 'assessment.confirmation.manage']);
-    globalThis.fetch = vi.fn(async (input) => {
-      const path = new URL(String(input)).pathname;
-      if (path.endsWith('/assessment/documents')) return jsonResponse([documentRow]);
-      if (path.endsWith('/assessment/documents/DOC-1')) return jsonResponse(documentDetail());
-      return jsonResponse([]);
-    }) as typeof fetch;
-    render(<AssessmentCenterPage route={route} />);
-
-    expect(await screen.findByText('确认截止：2026-10-15')).toBeVisible();
-    expect(screen.queryByRole('button', { name: '保存截止日期' })).not.toBeInTheDocument();
-    expect(screen.queryByText(/请先由人事设置/)).not.toBeInTheDocument();
-    expect(vi.mocked(globalThis.fetch).mock.calls.some(([url]) => String(url).includes('/monthly-deadlines/'))).toBe(false);
-  });
-
-  it.each([
-    ['expired', ['self'], '已截止，未确认'],
-    ['confirmed', ['self'], '已确认'],
-    ['pending', ['reports'], '未确认']
-  ])('shows the %s confirmation state without an unusable action', async (status, scopes, label) => {
-    const detail = documentDetail();
-    installFetch([documentRow], { ...detail, scopes, confirmation: { ...detail.confirmation, status, confirmedVersion: status === 'expired' ? null : detail.confirmation.confirmedVersion, canConfirm: false } });
-    render(<AssessmentCenterPage route={route} />);
-    expect(await screen.findByText(label)).toBeVisible();
-    expect(screen.queryByRole('button', { name: '确认 2026-10 考核' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(vi.mocked(globalThis.fetch).mock.calls.some(([url]) => String(url).endsWith('/confirm'))).toBe(false);
-  });
-
-  it('shows the selected month and its deadline without a settings request', async () => {
-    setRuntimePermissions(['assessment.view', 'assessment.confirmation.manage']);
-    const prior = { ...documentRow, id: 'DOC-2', month: '2026-08' };
-    installFetch([documentRow, prior]);
+  it('loads and prints the explicitly selected historical archive', async () => {
+    const archived = { ...documentDetail(), canExport: true, status: 'ready', archive: { ...documentDetail().archive, version: 2 } };
+    installFetch([documentRow], archived);
     const readFetch = globalThis.fetch;
-    globalThis.fetch = vi.fn((input, init) => String(input).endsWith('/assessment/documents/DOC-2')
-      ? Promise.resolve(jsonResponse({ ...documentDetail(), ...prior, confirmation: { ...documentDetail().confirmation, deadline: '2026-09-10' } }))
-      : readFetch(input, init));
+    globalThis.fetch = vi.fn((input, init) => {
+      if (String(input).includes('?archiveVersion=1')) return Promise.resolve(jsonResponse({ ...archived, selectedArchiveVersion: 1, previewHtml: '<main>历史 V1</main>' }));
+      if (String(input).endsWith('/export')) return Promise.resolve(jsonResponse({ html: '<main>历史 V1</main>', fileName: 'V1.html', version: 1 }));
+      return readFetch(input, init);
+    });
+    const originalCreate = URL.createObjectURL;
+    URL.createObjectURL = vi.fn(() => 'blob:archive-v1');
+    try {
+      render(<AssessmentCenterPage route={route} />);
+      fireEvent.click(await screen.findByRole('combobox', { name: '选择归档版本' }));
+      fireEvent.click(screen.getByRole('option', { name: /V1 ·/ }));
+      await waitFor(() => expect(document.querySelector('iframe')).toHaveAttribute('srcdoc', '<main>历史 V1</main>'));
+      fireEvent.click(screen.getByRole('button', { name: '打印该版本' }));
+      await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('http://assessment.test/api/assessment/documents/DOC-1/export', expect.objectContaining({ body: JSON.stringify({ archiveVersion: 1 }) })));
+    } finally { URL.createObjectURL = originalCreate; }
+  });
+
+  it('lets HR refresh only the selected month and returns it to unarchived', async () => {
+    setRuntimePermissions(['assessment.view', 'assessment.viewAll', 'assessment.confirmation.manage']);
+    const archived = { ...documentDetail(), scopes: [], archive: { ...documentDetail().archive, canRefresh: true } };
+    installFetch([documentRow], archived);
+    const readFetch = globalThis.fetch;
+    let refreshed = false;
+    globalThis.fetch = vi.fn((input, init) => {
+      if (String(input).endsWith('/refresh')) { refreshed = true; expect(init?.body).toBe(JSON.stringify({ expectedVersion: 'current-v1' })); }
+      if (refreshed && String(input).includes('/documents/DOC-1')) return Promise.resolve(jsonResponse({ ...archived, archive: { ...archived.archive, status: 'unarchived', canRefresh: false } }));
+      return readFetch(input, init);
+    });
     render(<AssessmentCenterPage route={route} />);
-    expect(await screen.findByText('确认截止：2026-10-15')).toBeVisible();
-    fireEvent.click(screen.getByRole('combobox', { name: '选择考核月份' }));
-    fireEvent.click(screen.getByRole('option', { name: '2026-08' }));
-    expect(await screen.findByText('确认截止：2026-09-10')).toBeVisible();
-    expect(screen.queryByRole('button', { name: '确认 2026-08 考核' })).not.toBeInTheDocument();
-    expect(screen.queryByText('确认截止：2026-10-15')).not.toBeInTheDocument();
-    expect(vi.mocked(globalThis.fetch).mock.calls.some(([url]) => String(url).includes('/monthly-deadlines/'))).toBe(false);
+    fireEvent.click(await screen.findByRole('button', { name: '拉取该月份飞书数据' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('已有归档版本全部保留');
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '拉取该月份飞书数据' }));
+    expect(await screen.findByText('未归档')).toBeVisible();
+    expect(screen.queryByRole('button', { name: '归档并打印' })).not.toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: '选择归档版本' })).toBeVisible();
+  });
+
+  it('does not print until a delayed historical preview has loaded', async () => {
+    const archived = { ...documentDetail(), canExport: true, archive: { ...documentDetail().archive, version: 2 } };
+    installFetch([documentRow], archived);
+    const readFetch = globalThis.fetch;
+    let resolveHistory!: (response: Response) => void;
+    globalThis.fetch = vi.fn((input, init) => String(input).includes('?archiveVersion=1') ? new Promise<Response>(resolve => { resolveHistory = resolve; }) : readFetch(input, init));
+    render(<AssessmentCenterPage route={route} />);
+    fireEvent.click(await screen.findByRole('combobox', { name: '选择归档版本' }));
+    fireEvent.click(screen.getByRole('option', { name: /V1 ·/ }));
+    expect(screen.queryByRole('button', { name: '打印该版本' })).not.toBeInTheDocument();
+    expect(document.querySelector('iframe')).not.toBeInTheDocument();
+    resolveHistory(jsonResponse({ ...archived, selectedArchiveVersion: 1, previewHtml: '<main>历史</main>' }));
+    expect(await screen.findByRole('button', { name: '打印该版本' })).toBeEnabled();
+  });
+
+  it('blocks duplicate archival when the successful archive cannot be read back', async () => {
+    const draft = { ...documentDetail(), archive: { ...documentDetail().archive, status: 'unarchived', canArchive: true } };
+    installFetch([documentRow], draft);
+    const readFetch = globalThis.fetch;
+    let archived = false;
+    globalThis.fetch = vi.fn((input, init) => {
+      if (String(input).endsWith('/archive')) { archived = true; return Promise.resolve(jsonResponse({ html: '<main>归档</main>', fileName: 'V2.html', version: 2 })); }
+      if (archived && String(input).endsWith('/documents/DOC-1')) return Promise.reject(new TypeError('network unavailable'));
+      return readFetch(input, init);
+    });
+    const originalCreate = URL.createObjectURL;
+    URL.createObjectURL = vi.fn(() => 'blob:saved-archive');
+    try {
+      render(<AssessmentCenterPage route={route} />);
+      fireEvent.click(await screen.findByRole('button', { name: '归档并打印' }));
+      expect(await screen.findByText('归档已保存，页面状态读取失败。请重试读取当前归档。')).toBeVisible();
+      expect(screen.queryByRole('button', { name: '归档并打印' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '重试' })).toBeEnabled();
+      expect(screen.getByRole('link', { name: '打开打印页' })).toHaveAttribute('href', 'blob:saved-archive#autoprint');
+    } finally { URL.createObjectURL = originalCreate; }
+  });
+
+  it('reads the actual month state after losing a refresh response', async () => {
+    const archived = { ...documentDetail(), scopes: [], archive: { ...documentDetail().archive, canRefresh: true } };
+    installFetch([documentRow], archived);
+    const readFetch = globalThis.fetch;
+    let refreshed = false;
+    globalThis.fetch = vi.fn((input, init) => {
+      if (String(input).endsWith('/refresh')) { refreshed = true; return Promise.reject(new TypeError('lost response')); }
+      if (refreshed && String(input).endsWith('/documents/DOC-1')) return Promise.resolve(jsonResponse({ ...archived, archive: { ...archived.archive, status: 'unarchived', canRefresh: false } }));
+      return readFetch(input, init);
+    });
+    render(<AssessmentCenterPage route={route} />);
+    fireEvent.click(await screen.findByRole('button', { name: '拉取该月份飞书数据' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '拉取该月份飞书数据' }));
+    expect(await screen.findByText('未归档')).toBeVisible();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '拉取该月份飞书数据' })).not.toBeInTheDocument();
+  });
+
+  it('reloads the document after an archive conflict without creating a print link', async () => {
+    const draft = { ...documentDetail(), status: 'ready', archive: { ...documentDetail().archive, status: 'unarchived', canArchive: true } };
+    installFetch([documentRow], draft);
+    const readFetch = globalThis.fetch;
+    let conflicted = false;
+    globalThis.fetch = vi.fn((input, init) => {
+      if (String(input).endsWith('/archive')) {
+        conflicted = true;
+        return Promise.resolve(new Response(JSON.stringify({ error: { code: 'ARCHIVE_VERSION_CHANGED', message: '内容已更新，请重试。' } }), { status: 409, headers: { 'content-type': 'application/json' } }));
+      }
+      if (conflicted && String(input).endsWith('/documents/DOC-1')) return Promise.resolve(jsonResponse({ ...draft, previewHtml: '<main>最新内容</main>' }));
+      return readFetch(input, init);
+    });
+    render(<AssessmentCenterPage route={route} />);
+    fireEvent.click(await screen.findByRole('button', { name: '归档并打印' }));
+    await waitFor(() => expect(document.querySelector('iframe')).toHaveAttribute('srcdoc', '<main>最新内容</main>'));
+    expect(screen.queryByRole('link', { name: '打开打印页' })).not.toBeInTheDocument();
   });
 
   it('lets an assessment manager sync and inspect the same source people table', async () => {

@@ -2414,20 +2414,16 @@ export function DataTable<T extends Record<string, unknown>>({
                   {!columnSettingsEnabled ? <button className="ds-button" disabled={tablePreferences.pending} onClick={() => void tablePreferences.savePersonal()} type="button">
                     保存我的布局
                   </button> : null}
-                  <button className="ds-button" disabled={tablePreferences.pending} onClick={() => void tablePreferences.restoreSystem()} type="button">
-                    恢复默认布局
-                  </button>
-                  {tablePreferences.canSetSystem ? (
-                    <DropdownMenu
-                      ariaLabel="布局更多操作"
-                      contentClassName="ds-table-column-settings__menu"
-                      onOpenChange={setLayoutMenuOpen}
-                      open={layoutMenuOpen}
-                      trigger={<button aria-label="布局更多操作" className="ds-button" type="button"><Ellipsis aria-hidden size={16} /></button>}
-                    >
-                      <button aria-description="将当前布局作为全员默认布局；已有个人布局的用户不会被覆盖。" disabled={tablePreferences.pending} onClick={() => { setLayoutMenuOpen(false); void tablePreferences.saveSystem(); }} role="menuitem" type="button">设为全员默认布局</button>
-                    </DropdownMenu>
-                  ) : null}
+                  <DropdownMenu
+                    ariaLabel="布局更多操作"
+                    contentClassName="ds-table-column-settings__menu"
+                    onOpenChange={setLayoutMenuOpen}
+                    open={layoutMenuOpen}
+                    trigger={<button aria-label="布局更多操作" className="ds-button" type="button"><Ellipsis aria-hidden size={16} /></button>}
+                  >
+                    <button disabled={tablePreferences.pending} onClick={() => { setLayoutMenuOpen(false); void tablePreferences.restoreSystem(); }} role="menuitem" type="button">恢复默认布局</button>
+                    {tablePreferences.canSetSystem ? <button aria-description="将当前布局作为全员默认布局；已有个人布局的用户不会被覆盖。" disabled={tablePreferences.pending} onClick={() => { setLayoutMenuOpen(false); void tablePreferences.saveSystem(); }} role="menuitem" type="button">设为全员默认布局</button> : null}
+                  </DropdownMenu>
                 </>
               ) : null}
               {canExport ? (

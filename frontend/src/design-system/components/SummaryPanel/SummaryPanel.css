@@ -100,3 +100,90 @@
 }
 
 .ds-summary-panel__tooltip { max-width: 28em; font-size: var(--font-size-sm); line-height: var(--line-height-relaxed); overflow-wrap: anywhere; }
+
+.ds-summary-panel--compact {
+  grid-template-columns: minmax(200px, 0.44fr) minmax(0, 0.56fr);
+}
+
+.ds-summary-panel--compact .ds-summary-panel__primary,
+.ds-summary-panel--compact .ds-summary-panel__supporting {
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+
+.ds-summary-panel--compact .ds-summary-panel__primary h2,
+.ds-summary-panel--compact .ds-summary-panel__details h3 {
+  font-size: var(--font-size-sm);
+}
+
+.ds-summary-panel--compact .ds-summary-panel__hero {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: var(--space-3);
+}
+
+.ds-summary-panel--compact .ds-summary-panel__hero .ds-summary-panel__label {
+  grid-column: 1;
+}
+
+.ds-summary-panel--compact .ds-summary-panel__hero .ds-summary-panel__value {
+  grid-column: 2;
+  grid-row: 1;
+  font-size: var(--font-size-2xl);
+}
+
+.ds-summary-panel--compact .ds-summary-panel__hero .ds-summary-panel__description {
+  grid-column: 1 / -1;
+}
+
+.ds-summary-panel--compact .ds-summary-panel__metrics {
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+}
+
+.ds-summary-panel--compact .ds-summary-metric {
+  gap: var(--space-1);
+}
+
+.ds-summary-panel--compact .ds-summary-metric__value {
+  font-size: var(--font-size-lg);
+}
+
+.ds-summary-panel--compact .ds-summary-panel__details h3 {
+  margin-bottom: 0;
+}
+
+.ds-summary-panel--compact .ds-summary-row {
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+}
+
+.ds-summary-panel--compact .ds-summary-row__content {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: var(--space-3);
+}
+
+.ds-summary-panel--compact .ds-summary-row__content > .ds-summary-panel__label {
+  grid-column: 1;
+}
+
+.ds-summary-panel--compact .ds-summary-row__value {
+  grid-column: 2;
+  grid-row: 1;
+  text-align: end;
+}
+
+.ds-summary-panel--compact .ds-summary-row__content > .ds-summary-panel__description {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 760px) {
+  .ds-summary-panel--compact { grid-template-columns: minmax(0, 1fr); }
+  .ds-summary-panel--compact .ds-summary-panel__primary,
+  .ds-summary-panel--compact .ds-summary-panel__supporting {
+    gap: var(--space-3);
+    padding: var(--space-3);
+  }
+}

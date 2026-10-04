@@ -175,8 +175,20 @@ describe('cost model helpers', () => {
     expect(evaluateCostFormula('=E2+M2', { E: 3, M: 7 })).toBe(10);
   });
 
+  it('keeps price-sheet bare inputs to numbers and percentages while sharing formula parsing', () => {
+    const priceSheet = { bareInput: 'literal' as const };
+
+    expect(evaluateCostFormula('', {}, priceSheet)).toBeNull();
+    expect(evaluateCostFormula('128', {}, priceSheet)).toBe(128);
+    expect(evaluateCostFormula('18%', {}, priceSheet)).toBeCloseTo(0.18);
+    expect(evaluateCostFormula('1+2*3', {}, priceSheet)).toBeNull();
+    expect(evaluateCostFormula('=ROUND(E2/F2,2)', { E: 10, F: 4 }, priceSheet)).toBe(2.5);
+    expect(evaluateCostFormula('=E2+M2', { E: 3, M: 7 }, priceSheet)).toBe(10);
+  });
+
   it('rejects non-arithmetic formula input instead of executing JavaScript', () => {
     expect(evaluateCostFormula('=globalThis.__costModelInjected = 1', {})).toBeNull();
+    expect(evaluateCostFormula('globalThis.__costModelInjected = 1', {}, { bareInput: 'literal' })).toBeNull();
     expect((globalThis as { __costModelInjected?: number }).__costModelInjected).toBeUndefined();
   });
 });
