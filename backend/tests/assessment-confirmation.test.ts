@@ -55,6 +55,28 @@ async function confirm(db: Awaited<ReturnType<typeof setup>>['db'], documentId: 
 }
 
 describe('employee assessment confirmation', () => {
+  it('archives forty small weights as 100% and preserves existing export HTML', async () => {
+    const weighted = { ...document, items: Array.from({ length: 40 }, (_, index) => ({
+      ...document.items[0], recordId: `recWeight${index}`, weight: 0.025, weightedScore: 2.5
+    })), businessScore: 100, abilityScore: 0, finalScore: 100, weightTotal: Array.from({ length: 40 }, () => 0.025).reduce((sum, weight) => sum + weight, 0) };
+    const { db, row } = await setup(weighted);
+    await open(db);
+    await confirm(db, row.id);
+    const historicalHtml = '<html><body>历史归档权重合计：1%</body></html>';
+    await db.query(`INSERT INTO assessment_exports (id,document_id,fingerprint,version,html,actor_id)
+      VALUES ($1,$2,$3,1,$4,$5)`, ['historical-weight-export', row.id, 'historical-weight-fingerprint', historicalHtml, employee.id]);
+    const exported = await exportAssessmentDocument(db, row.id, employee);
+    expect(exported.html).toContain('<td colspan="4">Total</td><td class="number">100%</td>');
+    expect(exported.html).toContain('<td>业务考核总得分</td><td>100</td><td>100%</td>');
+    expect(exported.html).toContain('<td>最终加权总分</td><td>100</td><td>100%</td>');
+    const snapshots = (await db.query('SELECT version,html FROM assessment_exports WHERE document_id=$1 ORDER BY version', [row.id])).rows;
+    expect(snapshots).toHaveLength(2);
+    expect(snapshots[0]).toMatchObject({ version: 1, html: historicalHtml });
+    expect(snapshots[1]).toMatchObject({ version: 2, html: exported.html });
+    expect((await exportAssessmentDocument(db, row.id, employee)).html).toBe(exported.html);
+    expect((await db.query('SELECT id FROM assessment_exports WHERE document_id=$1', [row.id])).rows).toHaveLength(2);
+  });
+
   it('uses the next-month 10th by default and only lets the employee confirm', async () => {
     const { db, row } = await setup();
     vi.useFakeTimers({ toFake: ['Date'] });
