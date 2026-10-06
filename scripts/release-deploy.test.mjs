@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
+import { bytesHash, registerMaintenance } from './release-maintenance.mjs';
+
 const sourceRoot = process.cwd();
 function git(root, ...args) { return execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim(); }
 function write(root, name, contents) { mkdirSync(join(root, name, '..'), { recursive: true }); writeFileSync(join(root, name), contents); }
@@ -17,7 +19,7 @@ function fixture(t, changed = ['frontend/src/fixture.ts'], { empty = false } = {
   t.after(() => { if (existsSync(lockDirectory)) rmSync(lockDirectory, { recursive: true }); });
   const root = join(directory, 'checkout');
   mkdirSync(join(root, 'scripts'), { recursive: true });
-  for (const name of ['staging-release-up.sh', 'require-release-sha.sh', 'release-deploy.mjs', 'release-plan.mjs']) {
+  for (const name of ['staging-release-up.sh', 'require-release-sha.sh', 'release-deploy.mjs', 'release-plan.mjs', 'release-maintenance.mjs']) {
     copyFileSync(join(sourceRoot, 'scripts', name), join(root, 'scripts', name));
     chmodSync(join(root, 'scripts', name), 0o755);
   }
@@ -337,4 +339,37 @@ test('container image inspection preserves a deploy when Compose no longer resol
   assert.equal(result.status, 0, result.stderr);
   assert.equal(latest(f).status, 'runtime-verified');
   assert.doesNotMatch(calls(f), /"images"/);
+});
+
+
+test('formal deployment accepts verified maintenance evidence, preserves PostgreSQL and retains provenance', t => {
+  const f = fixture(t);
+  const current = Object.fromEntries(['postgres', 'backend', 'frontend'].map((service, i) => [service, {
+    Id: String(i + 1).repeat(64), Image: 'sha256:' + 'c'.repeat(64), State: { Running: true, Health: { Status: 'healthy' } },
+    Config: { Image: `${service}:old`, Env: ['PGDATA=/var/lib/postgresql/data'],
+      Labels: { 'com.docker.compose.project': f.projectName, 'com.docker.compose.service': service,
+        ...(service === 'postgres' ? {} : { 'com.cogentia.release-sha': f.oldSha }) } },
+    HostConfig: { LogConfig: { Type: 'json-file', Config: {} } },
+    Mounts: [{ Type: 'volume', Name: f.volumeName, Destination: '/var/lib/postgresql/data' }],
+    NetworkSettings: { Networks: { network: { NetworkID: 'network-id', Aliases: ['postgres'] } } }
+  }]));
+  const expected = Object.fromEntries(Object.entries(current).map(([service, c]) => [service,
+    { id: c.Id.slice(0, 12), image: c.Config.Image, imageId: c.Image.slice(7), sha: service === 'postgres' ? null : f.oldSha }]));
+  const environmentHash = bytesHash(readFileSync(f.envFile));
+  writeFileSync(f.latestPath, JSON.stringify({ format: 1, status: 'runtime-verified', targetSha: f.oldSha, selected: [], environmentHash, expected }));
+  chmodSync(f.latestPath, 0o600);
+  const originalBytes = Buffer.from(JSON.stringify(current.postgres));
+  current.postgres.Id = '4'.repeat(64); current.postgres.Config.Image = current.postgres.Image;
+  current.postgres.HostConfig.LogConfig = { Type: 'json-file', Config: { 'max-size': '10m', 'max-file': '3' } };
+  registerMaintenance({ latestPath: f.latestPath, originalBytes, originalHash: bytesHash(originalBytes),
+    project: f.projectName, environmentHash, toolSha: f.sha, capture: () => structuredClone(current), apply: true });
+  const maintenanceBytes = readFileSync(f.latestPath);
+  const maintained = latest(f);
+  writeFileSync(f.stateFile, JSON.stringify(maintained.expected));
+  const result = deploy(f);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(latest(f).maintenanceBaselineHash, bytesHash(maintenanceBytes));
+  assert.deepEqual(latest(f).expected.postgres, maintained.expected.postgres);
+  assert.deepEqual(latest(f).selected, ['frontend']);
+  assert.doesNotMatch(calls(f), /backup|"up"[^\n]*"postgres"/);
 });

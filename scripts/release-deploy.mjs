@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameS
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertReleaseState, parseComposeRows, parseContainerState, planRelease, releaseShaPattern, services } from './release-plan.mjs';
+import { readDeploymentBaseline } from './release-maintenance.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const sha = process.env.COGENTIA_RELEASE_SHA;
@@ -65,10 +66,6 @@ try {
   const stateDirectory = join(dirname(envFile), '.cogentia-releases', configuration.name);
   const latestPath = join(stateDirectory, 'latest.json');
   let previousRecord;
-  if (existsSync(latestPath)) {
-    try { previousRecord = JSON.parse(readFileSync(latestPath, 'utf8')); }
-    catch { throw new Error('Previous release state is unreadable; refusing to infer a release scope.'); }
-  }
   // A fixed host-wide namespace serializes the actual Compose project, even
   // when callers choose different env files or checkout directories.
   if (!planOnly) {
@@ -78,6 +75,10 @@ try {
     lockDirectory = candidate;
     writeRecord(join(candidate, 'owner.json'), { pid: process.pid, sha, envFile, startedAt: new Date().toISOString() });
     mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
+  }
+  if (existsSync(latestPath)) {
+    try { previousRecord = readDeploymentBaseline(latestPath); }
+    catch { throw new Error('Previous release state is unreadable or invalid; refusing to infer a release scope.'); }
   }
   let dockerCommand;
   const docker = (args) => {
@@ -131,7 +132,8 @@ try {
   }
   if (previousRecord && !bootstrap) {
     if (previousRecord.format !== 1 || !previousRecord.environmentHash) throw new Error('Previous release record is invalid.');
-    const baseline = previousRecord.status === 'runtime-verified' ? previousRecord.expected : { ...previousRecord.previous, ...(previousRecord.initializedPostgres ? { postgres: previousRecord.initializedPostgres } : {}) };
+    const verifiedBaseline = ['runtime-verified', 'maintenance-verified'].includes(previousRecord.status);
+    const baseline = verifiedBaseline ? previousRecord.expected : { ...previousRecord.previous, ...(previousRecord.initializedPostgres ? { postgres: previousRecord.initializedPostgres } : {}) };
     for (const service of ['postgres', ...services]) {
       if (allowMissingApplications && service !== 'postgres' && baseline?.[service]?.missing) continue;
       if (!baseline?.[service]?.id || !baseline[service].image || !baseline[service].imageId ||
@@ -139,7 +141,7 @@ try {
     }
     if (recover) {
       run('git', ['merge-base', '--is-ancestor', previousRecord.targetSha, sha], { cwd: sourceRoot });
-      if (previousRecord.status === 'runtime-verified') throw new Error('--recover requires an incomplete or failed release record.');
+      if (verifiedBaseline) throw new Error('--recover requires an incomplete or failed release record.');
       assertReleaseState({ ...current, postgres: baseline.postgres }, current);
       for (const service of services) {
         if (allowMissingApplications && current[service].missing) continue;
@@ -155,6 +157,7 @@ try {
     ...planRelease({ sha, scope, current, changes, environmentChanged: !previousRecord || previousRecord.environmentHash !== environmentHash, allowMissingApplications }),
     ...((bootstrap || previousRecord?.bootstrap) ? { bootstrap: true } : {}),
     ...(recover ? { recoveryOf: { targetSha: previousRecord.targetSha, startedAt: previousRecord.startedAt }, ...(previousRecord.initializedPostgres ? { initializedPostgres: previousRecord.initializedPostgres } : {}) } : {}),
+    ...(previousRecord?.kind === 'postgres-log-maintenance' ? { maintenanceBaselineHash: hashFile(latestPath) } : {}),
     environmentHash, startedAt: new Date().toISOString(), status: 'planned'
   };
   process.stdout.write(`${JSON.stringify(record, null, 2)}\n`);
