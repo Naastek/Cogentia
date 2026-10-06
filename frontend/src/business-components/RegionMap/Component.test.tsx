@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ChartTheme } from '@ds';
 import { RegionMap } from './Component';
@@ -61,4 +61,72 @@ describe('RegionMap', () => {
 
     expect(option.series[0]?.nameProperty).toBe('full_name');
   });
+  it.each([
+    ['city', '11', '/geo/chn-level-2/11.json', '156110000'],
+    ['district', '1101', '/geo/chn-level-3/1101.json', '156110101'],
+    ['city', '71', '/geo/chn-level-2/71.json', '156710100'],
+    ['district', '710100', '/geo/chn-level-3/7101.json', '156710101'],
+    ['district', undefined, '/geo/chn-level-3.json', '156330102']
+  ] as const)('loads %s/%s geometry from its scoped resource', async (level, parentCode, expectedUrl, gb) => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: {}, properties: { gb, full_name: '验收地区' } }] }) });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<RegionMap groups={[]} level={level} parentCode={parentCode} metric="quantity" onSelect={vi.fn()} />);
+    await screen.findByText('验收地区：0');
+    expect(fetchMock).toHaveBeenCalledWith(expectedUrl, expect.objectContaining({ signal: expect.any(AbortSignal) }));
+  });
+
+  it('aborts obsolete requests, skips their bodies, and never renders the prior parent after switching', async () => {
+    const pending: Array<{ resolve: (value: unknown) => void; signal: AbortSignal }> = [];
+    vi.stubGlobal('fetch', vi.fn((_url, options) => new Promise(resolve => pending.push({ resolve, signal: options.signal }))));
+    const props = { groups: [], level: 'district' as const, metric: 'quantity' as const, onSelect: vi.fn() };
+    const { rerender, unmount } = render(<RegionMap {...props} parentCode="3301" />);
+    rerender(<RegionMap {...props} parentCode="3302" />);
+    expect(pending).toHaveLength(2);
+    expect(pending[0].signal.aborted).toBe(true);
+    const obsoleteBody = vi.fn(async () => ({ features: [] }));
+    await act(async () => { pending[0].resolve({ ok: true, json: obsoleteBody }); });
+    expect(obsoleteBody).not.toHaveBeenCalled();
+    await act(async () => { pending[1].resolve({ ok: true, json: async () => ({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: {}, properties: { gb: '156330203', full_name: '新地区' } }] }) }); });
+    await screen.findByText('新地区：0');
+    rerender(<RegionMap {...props} parentCode="3301" />);
+    expect(screen.queryByText('新地区：0')).not.toBeInTheDocument();
+    unmount();
+    expect(pending[2].signal.aborted).toBe(true);
+  });
+
+  it('falls back to the original national resource when a shard is missing', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce({ ok: false, status: 404 }).mockResolvedValueOnce({ ok: true, json: async () => ({ type: 'FeatureCollection', features: [
+      { type: 'Feature', geometry: {}, properties: { gb: '156330102', full_name: '杭州地区' } },
+      { type: 'Feature', geometry: {}, properties: { gb: '156330203', full_name: '宁波地区' } }
+    ] }) });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<RegionMap groups={[]} level="district" parentCode="3301" metric="quantity" onSelect={vi.fn()} />);
+    await screen.findByText('杭州地区：0');
+    expect(screen.queryByText('宁波地区：0')).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls.map(call => call[0])).toEqual(['/geo/chn-level-3/3301.json', '/geo/chn-level-3.json']);
+  });
+
+  it('ignores an obsolete body that finishes parsing after a newer region', async () => {
+    let resolveBody!: (value: unknown) => void;
+    const oldBody = vi.fn(() => new Promise(resolve => { resolveBody = resolve; }));
+    const fetchMock = vi.fn().mockResolvedValueOnce({ ok: true, json: oldBody }).mockResolvedValueOnce({ ok: true, json: async () => ({ type: 'FeatureCollection', features: [] }) });
+    vi.stubGlobal('fetch', fetchMock);
+    const props = { groups: [], level: 'district' as const, metric: 'quantity' as const, onSelect: vi.fn() };
+    const { rerender } = render(<RegionMap {...props} parentCode="3301" />);
+    await waitFor(() => expect(oldBody).toHaveBeenCalled());
+    rerender(<RegionMap {...props} parentCode="3302" />);
+    await screen.findByRole('img', { name: '区县级销售地域分布图' });
+    await act(async () => resolveBody({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: {}, properties: { gb: '156330203', full_name: '过期几何' } }] }));
+    expect(screen.queryByText('过期几何：0')).not.toBeInTheDocument();
+  });
+
+  it('shows a failed request separately from a successful empty collection without hiding server errors behind fallback', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 500 });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<RegionMap groups={[]} level="district" parentCode="3301" metric="quantity" onSelect={vi.fn()} />);
+    await screen.findByText('地图边界数据未能加载，排行和明细表仍可正常使用。');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('img', { name: '区县级销售地域分布图' })).not.toBeInTheDocument();
+  });
+
 });

@@ -58,7 +58,7 @@ describe('test cleanup process lifecycle', () => {
       const teardown = setup();
       teardown();
 
-      const records = readdirSync(directory).map(filename => JSON.parse(readFileSync(join(directory, filename), 'utf8')));
+      const records = readdirSync(directory).flatMap(filename => readFileSync(join(directory, filename), 'utf8').trim().split('\n').map(line => JSON.parse(line)));
       expect(records).toEqual(expect.arrayContaining([
         { phase: 'test-container.start', durationMs: expect.any(Number), status: 'success' },
         { phase: 'test-container.cleanup', durationMs: expect.any(Number), status: 'success' }

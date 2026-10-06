@@ -110,6 +110,17 @@ npm run db:bootstrap-admin -- \
 
 既有数据库启用内容管理也不依赖 seed 覆盖角色。先运行 `bash scripts/grant-content-roles.sh` 只读预演；完成并验证 `pg_dump -Fc` 备份后，再显式运行 `CONFIRM_CONTENT_PERMISSION_GRANT=YES VERIFIED_POSTGRES_BACKUP=/absolute/path/to/verified.dump bash scripts/grant-content-roles.sh --apply`。该操作只为 `ecommerce_manager`、`marketing_manager`、`system_admin` 补齐内容查看、维护、同步与敏感指标权限，为 `supervisor` 补齐查看与敏感指标权限，并在保留现有权限和页面限制的前提下写入审计日志。
 
+## 列表读取与地图资源
+
+库存及工厂库存列表按本次结果中的产品与仓库批量加载名称、最新成本及售价；
+非空列表最多四次数据库读取，不跨请求缓存敏感字段。最新版本仍按生效日期、
+数字版本号、原版本号降序选择；不改变未来版本/归档版本的现有口径，缺失金额仍为空。
+
+地域地图预处理保留原全国 GeoJSON 与许可证，同时按省/市生成下级分片。
+页面优先读取当前父地区的分片，没有父地区或分片返回 404 时使用全国文件；
+切换地区会取消失效请求。分片不简化边界，减少单次下载和解析，但为兼容全国视图，
+发布资源总量会增加。`npm run dev` / `npm run build` 自动生成这些可重建文件。
+
 ## 检查
 
 ```bash

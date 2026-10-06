@@ -2938,15 +2938,19 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
         const matches = listJson<ProductRecord>(await db.database.prepare('SELECT data_json FROM products WHERE product_name = ? ORDER BY product_code LIMIT 2').all(productName) as JsonRow[]);
         return matches.length === 1 ? matches[0] : undefined;
     }
-    async function currentProductCost(productId: string) {
-        const version = await latestVersionRow(db, 'product_cost_versions', productId);
+    function costFromVersion(version: VersionRecord | undefined) {
         const snapshot = version?.snapshot ?? {};
         return firstNumberValue(snapshotNumberValue(snapshot, 'factoryCost'), snapshotNumberValue(snapshot, 'estimatedBomCost'), snapshotNumberValue(snapshot, 'offlineCost'), snapshotNumberValue(snapshot, 'onlineCost'));
     }
-    async function currentProductSalesPrice(productId: string) {
-        const version = await latestVersionRow(db, 'product_price_versions', productId);
+    function priceFromVersion(version: VersionRecord | undefined) {
         const snapshot = version?.snapshot ?? {};
         return firstNumberValue(snapshotNumberValue(snapshot, 'standardPrice'), snapshotNumberValue(snapshot, 'expectedDealPrice'), snapshotNumberValue(snapshot, 'msrp'));
+    }
+    async function currentProductCost(productId: string) {
+        return costFromVersion(await latestVersionRow(db, 'product_cost_versions', productId));
+    }
+    async function currentProductSalesPrice(productId: string) {
+        return priceFromVersion(await latestVersionRow(db, 'product_price_versions', productId));
     }
     type InventoryGoodsStorage = {
         id: string;
@@ -3129,17 +3133,8 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             status: text(record.status, '有效')
         };
     }
-    async function enrichedInventorySnapshot<T extends Record<string, unknown>>(row: T): Promise<T & {
-        currentCost: number | null;
-        costValue: number | null;
-        remainingValue: number | null;
-        currentSalesPrice: number | null;
-        salesPriceValue: number | null;
-    }> {
-        const productId = text(row.productId);
+    function inventorySnapshotWithValues<T extends Record<string, unknown>>(row: T, currentCost: number | undefined, currentSalesPrice: number | undefined) {
         const pieceQuantity = optionalNumberValue(row.pieceQuantity) ?? 0;
-        const currentCost = productId ? await currentProductCost(productId) : undefined;
-        const currentSalesPrice = productId ? await currentProductSalesPrice(productId) : undefined;
         const costValue = currentCost === undefined ? null : round2(pieceQuantity * currentCost);
         return {
             ...row,
@@ -3150,16 +3145,36 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             salesPriceValue: currentSalesPrice === undefined ? null : round2(pieceQuantity * currentSalesPrice)
         };
     }
-    async function currentWarehouseName(warehouseId: string, fallback = '') {
-        const row = await storedWarehouseById(warehouseId);
-        return row ? row.name : fallback;
+    async function enrichedInventorySnapshot<T extends Record<string, unknown>>(row: T) {
+        const productId = text(row.productId);
+        return inventorySnapshotWithValues(row,
+            productId ? await currentProductCost(productId) : undefined,
+            productId ? await currentProductSalesPrice(productId) : undefined);
     }
-    async function enrichedInventorySnapshotWithCurrentWarehouse(row: Record<string, unknown>): Promise<Record<string, unknown>> {
-        const warehouseId = text(row.warehouseId);
-        return await enrichedInventorySnapshot({
+    // Request-local projections: never cache prices or costs across reads/transactions.
+    async function enrichedInventorySnapshots(rows: Array<Record<string, unknown>>, kind: 'warehouse' | 'factory') {
+        if (rows.length === 0) return [];
+        const productIds = [...new Set(rows.map(row => text(row.productId)).filter(Boolean))];
+        const locationIds = [...new Set(rows.map(row => text(row[`${kind}Id`])).filter(Boolean))];
+        const latestVersions = async (table: 'product_cost_versions' | 'product_price_versions') => {
+            if (productIds.length === 0) return new Map<string, VersionRecord>();
+            const result = await db.query<JsonRow & { product_id: string }>(`
+                SELECT DISTINCT ON (product_id) product_id, data_json FROM ${table}
+                WHERE product_id = ANY($1::text[])
+                ORDER BY product_id, effective_from DESC, ${productVersionNumericOrderSql} DESC, version_no DESC`, [productIds]);
+            return new Map(result.rows.map(row => [row.product_id, jsonValue<VersionRecord>(row.data_json)]));
+        };
+        // Serialize the three bounded reads: a transaction shares one pg Client.
+        const costs = await latestVersions('product_cost_versions');
+        const prices = await latestVersions('product_price_versions');
+        const locations = locationIds.length > 0
+            ? await db.query<{ id: string; name: string }>(`SELECT id, name FROM ${kind === 'warehouse' ? 'warehouses' : 'factories'} WHERE id = ANY($1::text[])`, [locationIds])
+            : { rows: [] };
+        const names = new Map(locations.rows.map(row => [row.id, row.name]));
+        return rows.map(row => inventorySnapshotWithValues({
             ...row,
-            warehouseName: warehouseId ? await currentWarehouseName(warehouseId, text(row.warehouseName)) : text(row.warehouseName)
-        });
+            [`${kind}Name`]: names.get(text(row[`${kind}Id`])) ?? text(row[`${kind}Name`])
+        }, costFromVersion(costs.get(text(row.productId))), priceFromVersion(prices.get(text(row.productId)))));
     }
     async function listLatestWarehouseProductRows(warehouseId: string) {
         const warehouse = await storedWarehouseById(warehouseId);
@@ -3176,8 +3191,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             const snapshotRows = listJson<Record<string, unknown>>(await db.database
                 .prepare('SELECT data_json FROM inventory_snapshots WHERE warehouse_id = ? AND cutoff_date = ? ORDER BY product_code, product_name')
                 .all(warehouseId, latest.cutoff_date) as JsonRow[]);
-            for (const row of snapshotRows) {
-                const enriched = await enrichedInventorySnapshotWithCurrentWarehouse({ ...row, shippingCodes: [] });
+            for (const enriched of await enrichedInventorySnapshots(snapshotRows.map(row => ({ ...row, shippingCodes: [] })), 'warehouse')) {
                 rowsByKey.set((await warehouseProductIdentityFromSnapshot(enriched)).key, enriched);
             }
         }
@@ -3228,7 +3242,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
            WHERE snapshots.product_id = ?
            ORDER BY snapshots.warehouse_id`)
             .all(productId, productId) as JsonRow[]);
-        return Promise.all(rows.map(enrichedInventorySnapshotWithCurrentWarehouse));
+        return enrichedInventorySnapshots(rows, 'warehouse');
     }
     async function listInventorySnapshotRows(filters: {
         cutoffDate?: string;
@@ -3283,7 +3297,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                           ON latest.warehouse_id = snapshots.warehouse_id
                          AND latest.cutoff_date = snapshots.cutoff_date
                         ORDER BY snapshots.warehouse_id, snapshots.product_code`).all() as JsonRow[]);
-        return Promise.all(rows.map(enrichedInventorySnapshotWithCurrentWarehouse));
+        return enrichedInventorySnapshots(rows, 'warehouse');
     }
     async function normalizeFactoryInventoryInputRow(rawRow: unknown, fallbackCutoffDate: string, options: { requireProduct: boolean; requireExplicitProductId?: boolean }) {
         const record = plainRecord(rawRow);
@@ -3316,14 +3330,6 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             status: text(record.status, '启用')
         };
     }
-    async function enrichedFactoryInventorySnapshot(row: Record<string, unknown>) {
-        const factoryId = text(row.factoryId);
-        const factory = factoryId ? await storedFactoryById(factoryId) : undefined;
-        return await enrichedInventorySnapshot({
-            ...row,
-            factoryName: factory?.name ?? text(row.factoryName)
-        });
-    }
     async function listFactoryInventorySnapshotRows(filters: { cutoffDate?: string; factoryId?: string } = {}) {
         const cutoffDate = filters.cutoffDate ? normalizeDateInput(filters.cutoffDate) : '';
         const factoryId = text(filters.factoryId);
@@ -3334,7 +3340,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                 : factoryId
                     ? listJson<Record<string, unknown>>(await db.database.prepare('SELECT data_json FROM factory_inventory_snapshots WHERE factory_id = ? ORDER BY cutoff_date DESC, product_code').all(factoryId) as JsonRow[])
                     : listJson<Record<string, unknown>>(await db.database.prepare('SELECT data_json FROM factory_inventory_snapshots ORDER BY cutoff_date DESC, factory_id, product_code').all() as JsonRow[]);
-        return Promise.all(rows.map(enrichedFactoryInventorySnapshot));
+        return enrichedInventorySnapshots(rows, 'factory');
     }
     async function listProductRelations(productId: string) {
         const rows = await db.database

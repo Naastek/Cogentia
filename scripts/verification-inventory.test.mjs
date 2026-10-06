@@ -45,3 +45,14 @@ test('incomplete optional timing records cannot fail the verification or teardow
   f.file('phases/bad.jsonl', JSON.stringify({ phase: 'password=secret', durationMs: 4, status: 'success' }));
   assert.deepEqual(readTestPhases(join(f.root, 'phases')), []);
 });
+
+test('phase aggregation reads legacy and worker streams, preserving records before a truncated tail', t => {
+  const f = fixture(t);
+  f.file('phases/legacy.jsonl', '{"phase":"database.create","durationMs":1,"status":"success"}\n');
+  f.file('phases/worker.jsonl', '{"phase":"database.seed","durationMs":2,"status":"success"}\n{"phase":"database.migrate","durationMs":3,"status":"failure"}\n{"phase":');
+  assert.deepEqual(readTestPhases(join(f.root, 'phases')), [
+    { phase: 'database.create', durationMs: 1, status: 'success' },
+    { phase: 'database.seed', durationMs: 2, status: 'success' },
+    { phase: 'database.migrate', durationMs: 3, status: 'failure' }
+  ]);
+});

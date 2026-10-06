@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { isAbsolute, join } from 'node:path';
 
@@ -20,6 +20,9 @@ type TestTimingRecord = {
   status: TestTimingStatus;
 };
 
+// Evaluated independently in each worker/module instance, including workers sharing a PID.
+const outputFilename = `test-timing-${process.pid}-${randomUUID()}.jsonl`;
+
 const phasePattern = /^[a-z][a-z0-9._-]{0,79}$/;
 
 function outputDirectory() {
@@ -34,10 +37,9 @@ function writeRecord(record: TestTimingRecord) {
 
   try {
     mkdirSync(directory, { recursive: true, mode: 0o700 });
-    const filename = `test-timing-${process.pid}-${randomUUID()}.jsonl`;
-    writeFileSync(join(directory, filename), `${JSON.stringify(record)}\n`, {
+    appendFileSync(join(directory, outputFilename), `${JSON.stringify(record)}\n`, {
       encoding: 'utf8',
-      flag: 'wx',
+      flag: 'a',
       mode: 0o600
     });
   } catch {

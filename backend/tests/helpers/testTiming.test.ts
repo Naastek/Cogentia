@@ -1,4 +1,6 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { Worker } from 'node:worker_threads';
+import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -17,7 +19,7 @@ function createOutputDirectory() {
 }
 
 function records(directory: string) {
-  return readdirSync(directory).map(filename => JSON.parse(readFileSync(join(directory, filename), 'utf8')));
+  return readdirSync(directory).flatMap(filename => readFileSync(join(directory, filename), 'utf8').trim().split('\n').map(line => JSON.parse(line)));
 }
 
 afterEach(() => {
@@ -67,10 +69,53 @@ describe('test infrastructure timing', () => {
     expect(readFileSync(join(directory, readdirSync(directory)[0]), 'utf8')).not.toContain('secret');
   });
 
-  it('uses a distinct output file for each record in the same process', () => {
+  it('appends all records to one private file per worker instead of one file per phase', () => {
     const directory = createOutputDirectory();
     vi.stubEnv(testTimingOutputDirectoryEnvironmentVariable, directory);
     for (let index = 0; index < 8; index += 1) measureTestPhaseSync('database.create', () => undefined);
-    expect(readdirSync(directory)).toHaveLength(8);
+    expect(readdirSync(directory)).toHaveLength(1);
+    expect(records(directory)).toHaveLength(8);
+    expect(statSync(join(directory, readdirSync(directory)[0])).mode & 0o777).toBe(0o600);
   });
+  it('isolates concurrent workers with the same PID and preserves every completed phase', async () => {
+    const directory = createOutputDirectory();
+    const moduleUrl = new URL('../../src/observability/testTiming.ts', import.meta.url).href;
+    const code = `import('tsx/esm/api').then(async ({ tsImport }) => {
+      const { measureTestPhaseSync } = await tsImport(${JSON.stringify(moduleUrl)}, ${JSON.stringify(import.meta.url)});
+      for (let i = 0; i < 25; i++) measureTestPhaseSync('database.seed', () => {});
+    })`;
+    await Promise.all(Array.from({ length: 4 }, () => new Promise<void>((resolve, reject) => {
+      const worker = new Worker(code, { eval: true, env: { ...process.env, NODE_ENV: 'test', [testTimingOutputDirectoryEnvironmentVariable]: directory } });
+      worker.once('error', reject);
+      worker.once('exit', code => code === 0 ? resolve() : reject(new Error(`Timing worker exited ${code}`)));
+    })));
+    expect(readdirSync(directory)).toHaveLength(4);
+    expect(records(directory)).toHaveLength(100);
+  });
+
+  it('keeps completed and failed phases after an uncaught process failure without an exit flush', async () => {
+    const directory = createOutputDirectory();
+    const moduleUrl = new URL('../../src/observability/testTiming.ts', import.meta.url).href;
+    const code = `import('tsx/esm/api').then(async ({ tsImport }) => {
+      const { measureTestPhaseSync } = await tsImport(${JSON.stringify(moduleUrl)}, ${JSON.stringify(import.meta.url)});
+      measureTestPhaseSync('database.create', () => {});
+      measureTestPhaseSync('database.migrate', () => { throw new Error('synthetic failure'); });
+    })`;
+    const exit = await new Promise<number | null>((resolve, reject) => {
+      const child = spawn(process.execPath, ['--eval', code], { env: { ...process.env, NODE_ENV: 'test', [testTimingOutputDirectoryEnvironmentVariable]: directory }, stdio: 'ignore' });
+      child.once('error', reject); child.once('exit', resolve);
+    });
+    expect(exit).not.toBe(0);
+    expect(records(directory).map(record => record.status)).toEqual(['success', 'failure']);
+  });
+
+  it('does not change the result when timing output cannot be written', async () => {
+    const directory = createOutputDirectory();
+    const file = join(directory, 'not-a-directory');
+    writeFileSync(file, 'synthetic');
+    vi.stubEnv(testTimingOutputDirectoryEnvironmentVariable, file);
+    expect(measureTestPhaseSync('database.create', () => 42)).toBe(42);
+    await expect(measureTestPhase('database.create', async () => { throw new Error('original'); })).rejects.toThrow('original');
+  });
+
 });

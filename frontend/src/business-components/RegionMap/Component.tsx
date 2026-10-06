@@ -42,23 +42,34 @@ export function RegionMap({ groups, level, metric, onSelect, parentCode }: {
   onSelect: (group: RegionMapGroup) => void;
   parentCode?: string;
 }) {
-  const [collection, setCollection] = useState<GeoCollection | null>(null);
-  const [error, setError] = useState(false);
+  const nationalPath = `${import.meta.env.BASE_URL}geo/chn-level-${levelNumber(level)}.json`;
+  const parent = level === 'city' ? parentCode?.slice(0, 2) : level === 'district' ? parentCode?.slice(0, 4) : undefined;
+  const scopedParent = parent && (level === 'city' ? /^\d{2}$/.test(parent) : /^\d{4}$/.test(parent)) ? parent : undefined;
+  const resourcePath = scopedParent ? `${import.meta.env.BASE_URL}geo/chn-level-${levelNumber(level)}/${scopedParent}.json` : nationalPath;
+  const [loaded, setLoaded] = useState<{ path: string; collection: GeoCollection } | null>(null);
+  const [errorPath, setErrorPath] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    setCollection(null);
-    setError(false);
-    fetch(`${import.meta.env.BASE_URL}geo/chn-level-${levelNumber(level)}.json`)
-      .then((response) => {
-        if (!response.ok) throw new Error(`地图数据加载失败：${response.status}`);
-        return response.json() as Promise<GeoCollection>;
-      })
-      .then((data) => { if (active) setCollection(data); })
-      .catch(() => { if (active) setError(true); });
-    return () => { active = false; };
-  }, [level]);
+    const controller = new AbortController();
+    setErrorPath(null);
+    const load = async () => {
+      let response = await fetch(resourcePath, { signal: controller.signal });
+      if (!active) return;
+      if (response.status === 404 && resourcePath !== nationalPath) {
+        response = await fetch(nationalPath, { signal: controller.signal });
+      }
+      if (!active) return;
+      if (!response.ok) throw new Error(`地图数据加载失败：${response.status}`);
+      const collection = await response.json() as GeoCollection;
+      if (active) setLoaded({ path: resourcePath, collection });
+    };
+    void load().catch(() => { if (active && !controller.signal.aborted) setErrorPath(resourcePath); });
+    return () => { active = false; controller.abort(); };
+  }, [nationalPath, resourcePath]);
 
+  // Never render the previous parent's geometry during the effect handover.
+  const collection = loaded?.path === resourcePath ? loaded.collection : null;
   const visible = useMemo(() => collection ? {
     ...collection,
     features: collection.features.filter((feature) => Boolean(feature.properties.gb) && belongsToParent(feature, level, parentCode))
@@ -111,7 +122,7 @@ export function RegionMap({ groups, level, metric, onSelect, parentCode }: {
     }]
   }), [level, mapData, mapName, metricName]);
 
-  if (error) return <ErrorState description="地图边界数据未能加载，排行和明细表仍可正常使用。" errorCode="REGION_MAP_DATA_ERROR" />;
+  if (errorPath === resourcePath) return <ErrorState description="地图边界数据未能加载，排行和明细表仍可正常使用。" errorCode="REGION_MAP_DATA_ERROR" />;
   if (!visible) return <LoadingState label="正在加载地域地图" />;
   registerChartMap(mapName, visible as unknown as Parameters<typeof registerChartMap>[1]);
 
