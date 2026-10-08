@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import test from 'node:test';
+import { test } from 'vitest';
 import { pathToFileURL } from 'node:url';
 
-const backendRequire = createRequire(new URL('../backend/package.json', import.meta.url));
+const backendRequire = createRequire(new URL('../package.json', import.meta.url));
 const { fetchToken } = await import(pathToFileURL(backendRequire.resolve('@modelcontextprotocol/sdk/client/auth.js')));
 
 // Synthetic credentials only; fetch is intercepted and no network request is made.
