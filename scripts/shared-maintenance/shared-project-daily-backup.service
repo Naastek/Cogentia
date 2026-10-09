@@ -1,0 +1,16 @@
+[Unit]
+OnFailure=shared-backup-health.service
+Description=Verified daily backups for Cogentia, Trada (including Richer) and HWSC
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/shared-project-daily-backup
+UMask=0077
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+TimeoutStartSec=2h
+ExecStartPost=/usr/local/libexec/shared-maintenance/backup-health.py

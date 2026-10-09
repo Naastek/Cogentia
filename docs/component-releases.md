@@ -4,6 +4,8 @@ Cogentia 保持模块化单体。发布单元是整个 frontend 镜像与整个 
 
 ## 入口与范围
 
+仅在目标环境与范围已获授权、[阶段门槛](development-standards.md#阶段与交付终点)满足后执行。开发默认位于 Mac 独立 worktree；服务器接收已验证提交用于部署，不在发布 checkout 混入未完成改动。先核对 remote 用途，将提交传送至实际部署仓库，服务器 `git pull --ff-only` 后确认 `git rev-parse HEAD` 恰为目标完整 SHA；最终 GitHub 推送位于线上验证之后。明确只做分支备份时不执行部署。
+
 在服务器干净的 Git checkout 中核对完整 SHA，使用同一不可变归档生成本次所选镜像：
 
 ```bash
@@ -34,6 +36,20 @@ bash scripts/staging-release-up.sh <full-40-character-commit-sha> --scope all
 这里的依赖判断是保守的文件影响分析，不是 API 语义兼容性的自动证明。目标 SHA 必须先完成整库门禁、独立评审及本地业务验收。后端接口变化必须兼容仍在使用的旧前端和已打开的浏览器页面；需要破坏性接口变更时，先增加兼容接口，再迁移调用方，最后单独评估旧接口退出。联合发布也不等于浏览器端同时更新。
 
 ## 构建、数据与身份
+
+### 空间预检
+
+发布前对目标 checkout、Docker 数据目录和备份目录的实际文件系统核对剩余空间及 inode，并检查镜像/构建缓存占用。下列都是只读入口；路径变量须先根据目标主机确认，不能复制猜测值：
+
+```bash
+df -h "$server_checkout" "$docker_data_root" "$backup_root"
+df -i "$server_checkout" "$docker_data_root" "$backup_root"
+docker system df
+```
+
+预算应覆盖本次不可变源码归档、所选镜像构建、后端 custom-format 新备份，以及保留旧组件与恢复证据的空间。发布脚本不会自动证明这些空间足够，也不会自动清理旧镜像或备份。共享主机备份健康工具的 6 GiB 余量加 `max(3 GiB, 最近各应用每日副本总大小×2)` 只覆盖每日备份准入估算，不替代发布构建预算；入口和安装状态限制见[运维工具](shared-maintenance-tools.md)。不足时报告所需空间和候选处理方案；未经授权不执行 prune、删库、删卷或删除其他项目恢复点。
+
+### 不可变构建与记录
 
 前后端镜像分别带自己的完整 SHA 标签、镜像 revision label 和镜像内版本文件。选中服务先构建，核对镜像 ID 与 revision，再以固定镜像 ID 的 Compose override 执行 `up --no-build --no-deps` 更新，并等待就绪；启动不依赖可被改绑的镜像标签。前端 Nginx 通过 Docker DNS 定期重新解析后端地址，支持后端容器独立更换。
 

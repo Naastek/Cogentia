@@ -173,12 +173,7 @@ HTTP composition (app.ts)
 bash scripts/check-all.sh
 ```
 
-该命令会运行：
-
-1. 架构检查器的正反向测试。
-2. 全仓生产源码架构扫描。
-3. 前后端依赖安装、typecheck、test、build、lint。
-4. 前后端 `npm audit`。
+门禁内容、验证记录有效期与复用规则见[开发规范](development-standards.md#验证记录与复用)，包括架构/UI 契约、脚本回归、前后端检查、浏览器金丝雀与漏洞审计。
 
 Compose 配置另行校验：
 
@@ -206,4 +201,6 @@ docker compose -f docker-compose.staging.yml config --quiet
 
 ## 考核文档与飞书读取
 
-`backend/src/workflows/assessment` 承担飞书只读适配、字段规范化、快照同步与打印文档生成；`backend/src/http/assessmentRoutes.ts` 在应用身份中强制考核与集成权限。账号绑定在后端限制员工可见人员，来源ID不按名字合并。`server.ts` 启动每日拉取调度，数据库租约协调手动与自动任务。前端考核中心和飞书集成使用公共 Design System，文档在无脚本的 iframe 中预览。接入步骤、来源契约和上线授权见 [考核中心与飞书集成](assessment-center.md)。
+`backend/src/workflows/assessment` 承担飞书只读适配、字段规范化、快照同步与打印文档生成；`backend/src/http/assessmentRoutes.ts` 在应用身份中强制考核与集成权限。账号绑定在后端限制员工可见人员，来源ID不按名字合并。`server.ts` 启动调度轮询，实际拉取按 `syncSchedule.ts` 的时区、日期及时间窗口判断，数据库租约协调手动与自动任务。前端考核中心和飞书集成使用公共 Design System，文档在无脚本的 iframe 中预览。接入步骤、来源契约和上线授权见 [考核中心与飞书集成](assessment-center.md)。
+
+供应链以独立版本台账与校验引擎读取飞书数据，旧库存快照及外部 MCP 维持原语义，详见[供应链库存](supply-chain.md)。商务销售审批通过专用 HTTP 路由和 workflow 提交已有飞书流程，详见[商务销售审批](sales-approval.md)；两者均不改变通用平台连接中心的保留状态。

@@ -1,0 +1,265 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+umask 077
+
+lock_file=/run/lock/shared-project-backup.lock
+exec 9>"$lock_file"
+flock -n 9 || { echo 'daily-backup|skipped|another backup or retention run holds the lock'; exit 75; }
+
+/usr/local/libexec/shared-maintenance/backup-health.py --preflight
+
+business_date="$(TZ=Asia/Shanghai date +%Y%m%d)"
+created_at="$(TZ=Asia/Shanghai date --iso-8601=seconds)"
+verifier=/usr/local/libexec/shared-maintenance/verify-backup-manifest.mjs
+
+log() { printf '%s\n' "$*"; }
+fail() { log "daily-backup|failed|$*" >&2; exit 1; }
+
+ensure_root() {
+  local root="$1"
+  install -d -m 700 -- "$root"
+  [[ -d "$root" && ! -L "$root" ]] || fail "unsafe backup root: $root"
+}
+
+remove_stage() {
+  local stage="$1"
+  [[ "$stage" == */.stage-* && -d "$stage" && ! -L "$stage" ]] || return 0
+  find "$stage" -xdev -depth -delete
+}
+
+remove_richer_daily_component() {
+  local component="${1:-}"
+  [[ "$component" == "/var/backups/trada/richer/trada-richer-daily-$business_date" ]] || return 0
+  [[ -d "$component" && ! -L "$component" ]] || return 0
+  find "$component" -xdev -depth -delete
+}
+
+write_checksums() {
+  local directory="$1"
+  shift
+  (
+    cd "$directory"
+    sha256sum -- "$@" > SHA256SUMS
+    chmod 600 SHA256SUMS
+  )
+}
+
+verify_cogentia_daily() {
+  local directory="$1"
+  [[ -d "$directory" && ! -L "$directory" ]] || return 1
+  (cd "$directory" && sha256sum --check --strict --status SHA256SUMS) || return 1
+  docker exec -i cogentia-staging-postgres-1 pg_restore --list < "$directory/database.dump" >/dev/null || return 1
+}
+
+verify_trada_daily() {
+  local directory="$1"
+  [[ -d "$directory" && ! -L "$directory" ]] || return 1
+  local name="${directory##*/}" backup_date richer_component
+  if [[ "$name" =~ ^daily-([0-9]{8})$ ]]; then
+    backup_date="${BASH_REMATCH[1]}"
+  elif [[ "$name" =~ ^\.stage-daily-([0-9]{8})-[0-9]+$ ]]; then
+    backup_date="${BASH_REMATCH[1]}"
+  else
+    return 1
+  fi
+  richer_component="$directory/trada-richer-daily-$backup_date"
+  [[ -d "$richer_component" && ! -L "$richer_component" ]] || return 1
+  (cd "$directory" && sha256sum --check --strict --status SHA256SUMS) || return 1
+  # Policy v3 is the first daily set that includes Folio and Label. Older sets
+  # remain valid historical evidence but cannot satisfy today's coverage.
+  if grep -qx 'policy_version=3' "$directory/metadata.env"; then
+    grep -qx 'components=passauth,formdesk,seal,expenses,calculator,folio,label,stoka-postgresql,richer-postgresql,richer-attachments' "$directory/metadata.env" || return 1
+    local expected actual file
+    expected="$(printf '%s\n' \
+      passauth.sqlite formdesk.sqlite seal.sqlite expenses.sqlite calculator.sqlite \
+      folio.sqlite label.sqlite stoka.dump seal-files.tar.gz expenses-uploads.tar.gz metadata.env \
+      "trada-richer-daily-$backup_date/database.dump" \
+      "trada-richer-daily-$backup_date/attachments.tar" \
+      "trada-richer-daily-$backup_date/attachments-manifest.json" \
+      "trada-richer-daily-$backup_date/backup-manifest.json" | LC_ALL=C sort)" || return 1
+    actual="$(awk '{print $2}' "$directory/SHA256SUMS" | LC_ALL=C sort)" || return 1
+    [[ "$actual" == "$expected" ]] || return 1
+    while IFS= read -r file; do
+      [[ -f "$directory/$file" && ! -L "$directory/$file" && "$(stat -c %h "$directory/$file")" -eq 1 ]] || return 1
+    done <<< "$expected"
+    local actual_tree expected_tree
+    actual_tree="$(find "$directory" -mindepth 1 -printf '%P\n' | LC_ALL=C sort)" || return 1
+    expected_tree="$(printf '%s\n' SHA256SUMS "trada-richer-daily-$backup_date" "$expected" | LC_ALL=C sort)" || return 1
+    [[ "$actual_tree" == "$expected_tree" ]] || return 1
+  fi
+  docker exec -i stoka-postgres-1 pg_restore --list < "$directory/stoka.dump" >/dev/null || return 1
+  tar --list --gzip --file "$directory/seal-files.tar.gz" >/dev/null || return 1
+  tar --list --gzip --file "$directory/expenses-uploads.tar.gz" >/dev/null || return 1
+  verify_richer_daily "$richer_component" || return 1
+}
+
+verify_richer_daily() {
+  local directory="$1"
+  node "$verifier" richer "$directory" >/dev/null || return 1
+  docker exec -i richer-postgres-1 pg_restore --list < "$directory/database.dump" >/dev/null || return 1
+  tar --list --file "$directory/attachments.tar" >/dev/null || return 1
+}
+
+verify_hwsc_daily() {
+  local directory="$1"
+  [[ -d "$directory" && ! -L "$directory" ]] || return 1
+  (cd "$directory" && sha256sum --check --strict --status SHA256SUMS) || return 1
+  for file in catalog-snapshot.json admin-config.json; do
+    [[ -f "$directory/$file" ]] || continue
+    node -e 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))' "$directory/$file" || return 1
+  done
+}
+
+backup_cogentia() {
+  local root=/var/backups/cogentia/daily
+  local target="$root/daily-$business_date"
+  ensure_root "$root"
+  if [[ -e "$target" ]]; then
+    verify_cogentia_daily "$target" || fail "existing Cogentia daily backup failed validation: $target"
+    log "daily-backup|cogentia|already-verified|$target"
+    return
+  fi
+
+  local stage="$root/.stage-daily-$business_date-$$"
+  [[ ! -e "$stage" ]] || fail "Cogentia stage already exists: $stage"
+  install -d -m 700 -- "$stage"
+  trap 'remove_stage "${stage:-}"' RETURN EXIT
+  BACKUP_DIR="$stage" bash /opt/cogentia/current/scripts/backup-postgres.sh >/dev/null
+  mapfile -t dumps < <(find "$stage" -maxdepth 1 -type f -name 'cogentia-*.dump' -printf '%p\n')
+  [[ "${#dumps[@]}" -eq 1 ]] || fail 'Cogentia backup did not create exactly one dump'
+  mv -- "${dumps[0]}" "$stage/database.dump"
+  chmod 600 "$stage/database.dump"
+  local revision
+  revision="$(git -c safe.directory=/opt/cogentia/current -C /opt/cogentia/current rev-parse HEAD)"
+  printf 'policy_version=1\nproject=cogentia\nkind=daily\nretention_key=cogentia:daily:%s\ncreated_at=%s\nsource_revision=%s\n' \
+    "$business_date" "$created_at" "$revision" > "$stage/metadata.env"
+  chmod 600 "$stage/metadata.env"
+  write_checksums "$stage" database.dump metadata.env
+  verify_cogentia_daily "$stage" || fail 'new Cogentia daily backup failed validation'
+  mv -- "$stage" "$target"
+  sync -f "$root"
+  trap - RETURN EXIT
+  log "daily-backup|cogentia|created|$target"
+}
+
+tree_inventory() {
+  local source="$1" destination="$2"
+  find "$source" -xdev -printf '%P|%y|%s|%T@\n' | LC_ALL=C sort > "$destination"
+}
+
+backup_trada() {
+  local root=/var/backups/trada/daily
+  local target="$root/daily-$business_date"
+  ensure_root "$root"
+  if [[ -e "$target" ]]; then
+    verify_trada_daily "$target" || fail "existing Trada daily backup failed validation: $target"
+    if ! grep -qx 'policy_version=3' "$target/metadata.env"; then
+      fail "existing Trada daily backup predates Folio/Label coverage; preserved without overwrite: $target"
+    fi
+    log "daily-backup|trada|already-verified|$target"
+    return
+  fi
+
+  local release
+  release="$(readlink -f /opt/trada/.trada-deploy/current)"
+  [[ "$release" == /opt/trada/.trada-deploy/releases/* && -d "$release" ]] || fail 'Trada current release link is unsafe'
+  local helper="$release/scripts/ops/create-deploy-backups.mjs"
+  [[ -f "$helper" && ! -L "$helper" ]] || fail 'Trada online SQLite backup helper is missing'
+  local richer_root=/var/backups/trada/richer
+  ensure_root "$richer_root"
+  local richer_script="$release/backend/apps/richer/scripts/backup-production.sh"
+  [[ -f "$richer_script" && ! -L "$richer_script" ]] || fail 'Trada Richer backup script is missing'
+  local richer_component_name="trada-richer-daily-$business_date"
+  local richer_component="$richer_root/$richer_component_name"
+  [[ ! -e "$richer_component" && ! -L "$richer_component" ]] || fail "Trada Richer component stage already exists: $richer_component"
+
+  local stage="$root/.stage-daily-$business_date-$$"
+  [[ ! -e "$stage" ]] || fail "Trada stage already exists: $stage"
+  install -d -m 700 -- "$stage"
+  trap 'remove_stage "${stage:-}"; remove_richer_daily_component "${richer_component:-}"' RETURN EXIT
+
+  node "$helper" sqlite --source /var/lib/passauth/passauth.sqlite --destination "$stage/passauth.sqlite" --database-identity passauth --required-table shared_accounts >/dev/null
+  node "$helper" sqlite --source /var/lib/formdesk/formdesk.sqlite --destination "$stage/formdesk.sqlite" --database-identity formdesk --required-table users >/dev/null
+  node "$helper" sqlite --source /var/lib/seal/seal.sqlite --destination "$stage/seal.sqlite" --database-identity seal --required-table seal_cases >/dev/null
+  node "$helper" sqlite --source /var/lib/expenses/expenses.sqlite --destination "$stage/expenses.sqlite" --database-identity expenses --required-table custom_rule_categories >/dev/null
+  node "$helper" sqlite --source /var/lib/calculator/calculator.sqlite --destination "$stage/calculator.sqlite" --database-identity calculator --required-table calculator_saved_calculations >/dev/null
+  node "$helper" sqlite --source /var/lib/folio/folio.sqlite --destination "$stage/folio.sqlite" --database-identity folio --required-table folio_records >/dev/null
+  node "$helper" sqlite --source /var/lib/label/label.sqlite --destination "$stage/label.sqlite" --database-identity label --required-table label_user_templates >/dev/null
+
+  docker exec stoka-postgres-1 pg_dump --format=custom --compress=6 --no-owner --no-privileges --serializable-deferrable -U stoka -d stoka > "$stage/stoka.dump"
+  chmod 600 "$stage/stoka.dump"
+  docker exec -i stoka-postgres-1 pg_restore --list < "$stage/stoka.dump" >/dev/null
+
+  tree_inventory /var/lib/seal/files "$stage/.seal-before"
+  tar --create --gzip --file "$stage/seal-files.tar.gz" --directory /var/lib/seal files
+  tree_inventory /var/lib/seal/files "$stage/.seal-after"
+  cmp -s "$stage/.seal-before" "$stage/.seal-after" || fail 'Seal files changed during backup; retry later'
+  rm -f -- "$stage/.seal-before" "$stage/.seal-after"
+
+  tree_inventory /var/lib/expenses/uploads "$stage/.expenses-before"
+  tar --create --gzip --file "$stage/expenses-uploads.tar.gz" --directory /var/lib/expenses uploads
+  tree_inventory /var/lib/expenses/uploads "$stage/.expenses-after"
+  cmp -s "$stage/.expenses-before" "$stage/.expenses-after" || fail 'Expenses uploads changed during backup; retry later'
+  rm -f -- "$stage/.expenses-before" "$stage/.expenses-after"
+  chmod 600 "$stage/seal-files.tar.gz" "$stage/expenses-uploads.tar.gz"
+
+  bash "$richer_script" /etc/richer/richer.env "$richer_component" >/dev/null
+  verify_richer_daily "$richer_component" || fail 'new Trada Richer component failed validation'
+  mv -- "$richer_component" "$stage/$richer_component_name"
+
+  printf 'policy_version=3\nproject=trada\nkind=daily\nretention_key=trada:daily:%s\ncreated_at=%s\nsource_release=%s\ncomponents=passauth,formdesk,seal,expenses,calculator,folio,label,stoka-postgresql,richer-postgresql,richer-attachments\n' \
+    "$business_date" "$created_at" "$(basename "$release")" > "$stage/metadata.env"
+  chmod 600 "$stage/metadata.env"
+  write_checksums "$stage" \
+    passauth.sqlite formdesk.sqlite seal.sqlite expenses.sqlite calculator.sqlite folio.sqlite label.sqlite \
+    stoka.dump seal-files.tar.gz expenses-uploads.tar.gz metadata.env \
+    "$richer_component_name/database.dump" \
+    "$richer_component_name/attachments.tar" \
+    "$richer_component_name/attachments-manifest.json" \
+    "$richer_component_name/backup-manifest.json"
+  verify_trada_daily "$stage" || fail 'new Trada daily backup failed validation'
+  mv -- "$stage" "$target"
+  sync -f "$root"
+  trap - RETURN EXIT
+  log "daily-backup|trada|created|$target"
+}
+
+backup_hwsc() {
+  local root=/var/backups/hwsc/daily
+  local target="$root/daily-$business_date"
+  ensure_root "$root"
+  if [[ -e "$target" ]]; then
+    verify_hwsc_daily "$target" || fail "existing HWSC daily backup failed validation: $target"
+    log "daily-backup|hwsc|already-verified|$target"
+    return
+  fi
+  local stage="$root/.stage-daily-$business_date-$$"
+  [[ ! -e "$stage" ]] || fail "HWSC stage already exists: $stage"
+  install -d -m 700 -- "$stage"
+  trap 'remove_stage "${stage:-}"' RETURN EXIT
+  local copied=()
+  for file in catalog-snapshot.json admin-config.json; do
+    [[ -f "/var/lib/hwsc/$file" && ! -L "/var/lib/hwsc/$file" ]] || continue
+    node -e 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))' "/var/lib/hwsc/$file"
+    install -m 600 -- "/var/lib/hwsc/$file" "$stage/$file"
+    copied+=("$file")
+  done
+  [[ "${#copied[@]}" -gt 0 ]] || fail 'HWSC has no non-secret persistent JSON state to back up'
+  printf 'policy_version=1\nproject=hwsc\nkind=daily\nretention_key=hwsc:daily:%s\ncreated_at=%s\nsecret_policy=feishu-token-and-image-cache-excluded\n' \
+    "$business_date" "$created_at" > "$stage/metadata.env"
+  chmod 600 "$stage/metadata.env"
+  write_checksums "$stage" "${copied[@]}" metadata.env
+  verify_hwsc_daily "$stage" || fail 'new HWSC daily backup failed validation'
+  mv -- "$stage" "$target"
+  sync -f "$root"
+  trap - RETURN EXIT
+  log "daily-backup|hwsc|created|$target"
+}
+
+backup_cogentia
+backup_trada
+backup_hwsc
+/usr/local/sbin/shared-backup-retention --apply --lock-held
+log 'daily-backup|complete|Cogentia, Trada (including Richer), and HWSC verified; retention applied'

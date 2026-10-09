@@ -2,10 +2,12 @@
 
 “凝识”为公司名。凝识零售业务操作系统是公司内部正式使用的 Simplified Chinese 业务系统。前端为 Vite/React，后端为 Express + PostgreSQL，含真实登录/RBAC、持久化与审计。
 
-模块开放状态（1.0 进行中，权威状态见 `frontend/src/app/routes.ts`）：
+模块声明状态（1.0 进行中，权威状态见 `frontend/src/app/routes.ts`；`released` 不代表本次已核实生产部署）：
 
-- **已发布**：工作台、产品、货品、销售运营读取与工作流、内容管理工作台、库存履约、AI 数据分析与外部接口、飞书集成、账户/用户/角色/操作日志。内容管理的数据源页面会如实区分已接入、未配置和不可用状态。
+- **已发布**：工作台、产品、货品、销售运营读取与工作流、内容管理工作台、库存履约与供应链、考核文档、商务销售审批、AI 数据分析与外部接口、飞书集成、账户/用户/角色/操作日志。内容管理的数据源页面会如实区分已接入、未配置和不可用状态。
 - **预览/保留**：销售数据导入、导入模板、月结及平台连接等。部分后端读取和试算已经可用，但正式数据接入或未来阶段写接口仍未开放，不能按“页面存在”判断正式开放。
+
+按模块的实现依据与未验证项见 [功能状态与证据](docs/function-status.md)。
 
 当前模块分层、依赖方向和运行边界见 [docs/architecture.md](docs/architecture.md)；强制安全规则见 [AGENTS.md](AGENTS.md)。
 
@@ -23,14 +25,15 @@
 
 ## 本地开发
 
-先复制并编辑本地配置：
+默认在 Mac 对应目录的独立 worktree 开发；环境选择与交接规则见 [AGENTS.md](AGENTS.md)。先核查可复用服务及端口归属。仅在本工作树尚无 `.env` 时复制配置：
 
 ```bash
-cp .env.example .env
-# 编辑 .env，至少替换 POSTGRES_PASSWORD 和 AUTH_SECRET
+test -e .env || cp .env.example .env
+# 编辑 .env：COMPOSE_PROJECT_NAME=cogentia-local、POSTGRES_DB=cogentia-local
+# 替换 POSTGRES_PASSWORD 和 AUTH_SECRET，并核对空闲的 POSTGRES_PORT / STAGING_HTTP_PORT
 ```
 
-路径 A：直接用 Compose 启动完整环境。
+路径 A：用 Compose 启动隔离的完整环境。以上数据库名适用于新建本地卷；已有卷必须复用其真实库名，修改 env 不会重命名库，也不得因此重置数据卷。
 
 ```bash
 bash scripts/staging-up.sh
@@ -48,7 +51,7 @@ COGENTIA_DEPLOY_ENV=.env scripts/compose.sh --env-file .env \
 cd backend
 npm ci
 PGHOST=127.0.0.1 \
-PGPORT=5432 \
+PGPORT='<与 .env 的 POSTGRES_PORT 相同>' \
 PGUSER=cogentia \
 PGPASSWORD='<与 .env 的 POSTGRES_PASSWORD 相同>' \
 PGDATABASE=cogentia-local \
@@ -66,6 +69,8 @@ VITE_API_BASE_URL=http://127.0.0.1:8787/api npm run dev
 API 地址被占用时，以 package script 和当前环境变量为准，不要假设 Compose 的
 `STAGING_HTTP_PORT` 等于 Vite 开发端口。
 
+本地健康检查：后端 `http://127.0.0.1:8787/health`、Vite `http://127.0.0.1:5173/`；实际端口以本次启动值为准。交付用户验收页面前须按[本地角色预览](docs/development-standards.md#本地验收直接进入与角色切换)准备正式 API 示例会话，验证首次打开、刷新和重新打开均已登录。Compose 静态服务不加载开发角色预览，用户验收入口使用路径 B 的 Vite 开发服务器。`prepare-local-preview-accounts.ts` 当前限定 `cogentia-reconciliation-local`，对账样例须按该精确库名配置前后端与 fixture；考核、供应链使用各自文档中的本地 fixture，不能对任意数据库运行。
+
 首次管理员账号不再由 seed 自动创建。空库需要手动初始化首个管理员，且只允许在 `users` 为空时运行：
 
 ```bash
@@ -77,7 +82,7 @@ npm run db:bootstrap-admin -- \
   --role-id system_admin
 ```
 
-该命令不会在应用启动、Docker 启动、migration 或 seed 中自动运行。新账号首次登录后必须修改初始密码。
+该命令须沿用上述后端的同一组显式 `PG*` 环境参数，不会在应用启动、Docker 启动、migration 或 seed 中自动运行。新账号首次登录后必须修改初始密码。
 
 工作台和销售数据的 AI 分析默认使用 `gpt-6-astra`，仅在配置后端 `AI_API_KEY` 后启用。
 已有环境若显式设置了 `AI_MODEL`，仍使用该值；迁移时需将其改为 `gpt-6-astra`。
@@ -125,13 +130,13 @@ npm run db:bootstrap-admin -- \
 
 ```bash
 cd frontend
+npm ci
 npm run e2e:install # 首次运行或 Playwright 升级后执行一次
 cd ..
 bash scripts/check-all.sh
 ```
 
-该脚本会先运行架构边界检查及其正反向回归测试，再安装前后端依赖并运行
-typecheck、test、build、lint、Playwright 金丝雀和有界 npm audit；它不会在门禁中下载浏览器。
+该脚本运行架构/UI 契约、脚本回归、前后端 typecheck、test、build、lint、Playwright 金丝雀和有界 npm audit；依赖安装与耗时检查可复用有效记录，金丝雀及漏洞审计当次执行。首次需先安装前端依赖才能执行 `e2e:install`；门禁本身不下载浏览器。记录有效期及提交后 `--verify-sha` 入口见[验证记录与复用](docs/development-standards.md#验证记录与复用)。
 架构检查用于阻止前后端互相导入、
 Design System 反向依赖业务层、跨 Feature 深层导入、Repository/Workflow 泄漏
 HTTP 层依赖和文件循环依赖。详细规则见 [docs/architecture.md](docs/architecture.md)。
@@ -237,7 +242,7 @@ bash scripts/staging-release-up.sh <full-40-character-commit-sha>
 bash scripts/staging-build.sh
 ```
 
-停止：
+停止（仅限本任务独占的临时服务；共享服务按[清理规则](docs/development-standards.md#34-本地运行验收与示例数据)处理，保留数据卷）：
 
 ```bash
 bash scripts/staging-down.sh
@@ -277,13 +282,7 @@ COGENTIA_DEPLOY_ENV=/path/to/deploy.env scripts/compose.sh --env-file /path/to/d
 
 ## 更新部署
 
-支持 `--scope auto|frontend|backend|all`，默认按线上各端版本自动选择；`--plan-only` 只读展示计划。首次启用联合发布，后端更新自动完成数据库备份，未更新端保持原版本与容器。发布后必须用本次 `release.json` 独立核验，详见 [前后端选择性发布](docs/component-releases.md)。
-
-```bash
-git pull --ff-only
-git rev-parse HEAD
-bash scripts/staging-release-up.sh <full-40-character-commit-sha>
-```
+交付顺序和“push 到 GitHub”的范围解释统一见[阶段与交付终点](docs/development-standards.md#阶段与交付终点)。精确 SHA 发布、空间预检、组件身份、线上核验与恢复命令统一见[前后端选择性发布](docs/component-releases.md)。仅更新文档不自动触发生产部署。
 
 从旧 SQLite 部署首次升级到 PostgreSQL 版本时，不能直接执行普通 `staging-up.sh`。预检只检查当前 Cogentia Compose 项目的精确 PostgreSQL/SQLite 卷及其归属标签，不枚举或读取 Trada、HWSC 等其他项目的 SQL 卷。发现当前项目的遗留 SQLite 卷且未设置切换完成标志时会阻断启动。请先完整执行 [PostgreSQL 切换手册](docs/postgres-cutover.md)；只有迁移核数和后端验证全部通过后，才在部署 env 中设置 `COGENTIA_SQLITE_CUTOVER_DONE=true` 并启动。
 
@@ -294,7 +293,7 @@ bash scripts/staging-release-up.sh <full-40-character-commit-sha>
 路由与发布状态以 [`frontend/src/app/routes.ts`](frontend/src/app/routes.ts) 为准；实际访问还受角色页面范围与后端权限限制。
 
 - **已发布**：`/workbench`、`/profit`、`/performance`、`/goods`、`/products`；销售数据 `/sales/volume`、对账、异常、退款、销售归属、月度统计、店铺与报价；库存 `/inventory`；内容 `/content` 及货品/视频/账号/导入子页；考核 `/assessment/documents`；AI 分析 `/integration/ai-analysis`、外部接口 `/integration/external-api`、飞书集成；个人账户、用户、角色与操作日志。
-- **预览**：`/sales/data-import`、`/integration/import-templates`。
+- **预览**：`/sales/data-import`、`/integration/import-templates`、动态月结工作区 `/month-close/:settlementMonth`。
 - **保留**：`/month-close`、平台连接 `/integration/connectors` 及其他声明为 `reserved` 的入口，不因实现了部分后端能力而视为发布。
 - `/sales-units`、`/integration/api-keys` 等旧地址按路由规则重定向；新链接使用当前路径。
 
@@ -317,12 +316,16 @@ MCP 以目标日期/货品明细及同月包裹关联行计价，明细先在数
   “未配置/待验证”。本地验收数据只能由显式 fixture 写入且标记为手动来源。
   完整口径和接入边界见
   [docs/content-management.md](docs/content-management.md)。
-- 连接凭据只通过独立权限和 `INTEGRATION_CREDENTIALS_KEY` 加密保存，绝不回显；`.env` 不应提交。
+- 平台连接凭据按独立权限加密保存且不回显；个人 MCP API Key 有本人专用读取入口，列表和审计不返回原文，旧凭证无密文时不能恢复。两类凭据边界见 [MCP 契约](docs/api/mcp.md)，`.env` 不应提交。
 - 产品中心与货品中心已作为正式系统使用：产品承载成本/价格/单位/库存绑定，货品承载货品编号及组成产品；底层旧销售单元命名仍在兼容期，必须按 [CLAUDE.md](CLAUDE.md) 的“正式使用须知”执行备份与数据保护。
 - 利润和业绩读取页面已经发布，月结入口仍为保留状态；其中受控写操作仍由 `ENABLE_FUTURE_WRITE_APIS=false` 默认封口。正式开放这些写能力前必须完成口径确认、端到端 UAT、恢复演练和发布决策（见 [CLAUDE.md](CLAUDE.md)“财务写能力正式开放前必做”）。
-- 报价单 / OA 深度审批流程仍不在本阶段实现。
+- 商务销售审批已支持草稿、附件、本人映射及提交飞书已有流程，入口在销售月度统计页；不创建或修改飞书审批定义。实际第三方写权限与真实回执需单独核验，见[商务销售审批](docs/sales-approval.md)。
 
 ## 文档导航
+
+- [docs/function-status.md](docs/function-status.md)：模块实现依据、声明状态与待验证边界。
+- [docs/component-releases.md](docs/component-releases.md)：部署、容量与失败恢复。
+- [docs/shared-maintenance-tools.md](docs/shared-maintenance-tools.md)：已入库运维工具及未入库边界。
 
 - [AGENTS.md](AGENTS.md)：强制工程与数据安全契约。
 - [docs/development-standards.md](docs/development-standards.md)：日常开发、评审、验收与发布的统一执行入口。
@@ -335,3 +338,7 @@ MCP 以目标日期/货品明细及同月包裹关联行计价，明细先在数
 
 `docs/reports/`、`docs/superpowers/` 和 `.superpowers/` 保存历史报告与计划，可能出现
 旧 SQLite、旧路由或阶段性结论；阅读时以文件日期为上下文，不应覆盖上述活文档。
+
+## 共享主机备份运维
+
+七天每日保留、Cogentia 发布恢复点保护、容量预检与本机状态检测的现有源码范围见[运维工具边界](docs/shared-maintenance-tools.md)。完整安装/回退源码已纳入本次整合，入口见[运维说明](scripts/shared-maintenance/README.md)；源码入库不代表服务器已更新。运行容器生效、中断、特殊备份删除及外部存储/告警的授权规则统一见 [AGENTS.md](AGENTS.md#共享主机备份运维)。

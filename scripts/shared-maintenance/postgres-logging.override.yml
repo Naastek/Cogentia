@@ -1,0 +1,9 @@
+# Explicit opt-in only. Applying to an existing postgres service recreates it.
+# Never use down -v; inspect its compose identity and volume before applying.
+services:
+  postgres:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

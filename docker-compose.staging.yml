@@ -1,6 +1,11 @@
 services:
   postgres:
     image: postgres:17-alpine
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-cogentia}
       POSTGRES_DB: ${POSTGRES_DB:-cogentia}

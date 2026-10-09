@@ -12,9 +12,7 @@
 - 架构形态：单体仓库中的模块化单体，不是多 App / 微服务。当前模块、依赖方向和 Adapter seam 见 [docs/architecture.md](docs/architecture.md)。
 - 日常修改放置、用户旅程复查、评审和发布顺序统一见 [docs/development-standards.md](docs/development-standards.md)。
 
-**模块开放状态：**
-- **已发布业务面**：工作台、利润、业绩、产品中心、货品中心、销售数据/月度出库对账/异常/退款/店铺/规则/报价、销售月度统计、库存、月结、账户/用户/角色/审计。产品中心仅对产品经理、供应链和系统管理员开放；页面可见仍受 RBAC 和角色页面配置控制。
-- **预览或保留业务面**：销售数据独立导入页、API Key、导入模板和平台连接中心等。已发布读取页面中受 `ENABLE_FUTURE_WRITE_APIS=false` 保护的操作也不能据此视为写能力已经正式开放。具体状态以 `frontend/src/app/routes.ts` 为准。
+**模块开放状态：** 以路由声明、有效权限和能力开关分别判断；概览见 [README](README.md#当前主要路由)，逐模块依据与未验证项见 [功能状态与证据](docs/function-status.md)。`released` 是源码声明，不是线上发布凭证。环境选择和交付终点遵循 [AGENTS.md](AGENTS.md) 与 [开发流程](docs/development-standards.md#阶段与交付终点)。
 
 ## 2. 必跑校验命令（每次改动后）
 
@@ -77,8 +75,8 @@ npm run typecheck && npm test && npm run build && npm run lint && npm audit
 - 利润看板已不依赖不存在的 `profit_dashboard` 快照；当前由真实店铺报价、费用台账、成本版本和业绩归因在读取时派生。但这仍是试算模型，正式财务口径、历史版本冻结和业务验收未完成。
 - `frontend/src/lib/month-close/useMonthCloseLock.ts` 已读取 `/api/month-close/:settlementMonth` 的真实锁状态；请求失败时 UI 会安全退化为不阻断，最终写入仍由后端 409 权威拦截。
 - `backend/src/app.ts` 与 `backend/src/db/repositories/postgresRepositories.ts` 仍是大型组合热点。后续应按稳定 Workflow/Repository 接口渐进拆分，不得把 Express 或 SQL 细节横向扩散。
-- 平台连接中心当前支持能力目录、非密钥草稿、加密凭据和人工授权步骤，但没有真实第三方同步 Adapter；“连接已配置”不等于业务数据已同步。
-- `ENABLE_FUTURE_WRITE_APIS=false` 默认关闭退款、对账、经销商价、报价、利润费用、销售导入、月结、归因和提成等未来写能力；已发布的读取页面不表示这些写入已正式开放。
+- 通用平台连接中心仍为 reserved，支持能力目录、非密钥草稿和加密凭据，但尚无通用平台同步 Adapter。飞书考核、供应链和商务销售审批已有专用 Adapter；仍须逐项核验应用权限与来源配置，不能从“已配置”推断实际读写成功。
+- `ENABLE_FUTURE_WRITE_APIS=false` 关闭 `app.ts` 中显式受 `requireFutureWriteApi` 保护的写接口。已发布的出库、对账与销售审批等工作流各有权限和锁月边界，不可把此开关理解为所有业务写入总开关；逐端点以代码与测试为准。
 - 登录失败限流与登出吊销集合为内存态、按账号键，重启即失效；正式使用下建议升级为持久化 + IP 维度（见第 6 节）。
 - M9（下一版本决策）：库存估值/报价利润中的“当前成本”当前取最新版本行，不筛 `effective_from` / `effective_to` / `status`；未来生效的成本版本会立即影响估值。是否支持未来生效语义待下一版本决策，勿当作 bug 顺手改。
 - M10（下一版本决策）：销售导入/手工订单允许 `settlementMonth` 与 `orderDate` 属不同月份，锁账检查只看最终结算月；账期归属规则（订单日期是否强制决定结算月、允许的跨月偏移）待该功能实际开发时决策。

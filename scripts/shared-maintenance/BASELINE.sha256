@@ -1,0 +1,10 @@
+c3d2f5553b06e8d9c1b5ba966fbf7dd1feaebff44944b9790dc5dec9b2a9a75d  /etc/shared-project-backup-policy.conf
+b81913be892d80d9e073a7c1b5e0a750822ccfddea119c30455bff5603d094e8  /etc/systemd/system/shared-storage-gc.service
+58925c48e6250da6899b15b703b404e611d23dd4dfbb3d3e191e610fa0fa4bdd  /etc/systemd/system/shared-storage-gc.timer
+0a585dd0ced076367114e54ab4e4d127d18fc1aedd28ba5baf362c279e4f5369  /etc/systemd/system/shared-project-daily-backup.service
+bde18556357cdf403377baf513142d2289f48e96ba11f1750276ff59aa030d27  /etc/systemd/system/shared-project-daily-backup.timer
+38b96471bc45ad2ec53b8c84425f7b0fa487455eb1292fd87b072f7bea51dfed  /usr/local/sbin/shared-storage-gc
+55cd7500c2cc8372248cfeb5a76889e8db88869495b5b6936c9b33d343e15b64  /usr/local/sbin/shared-backup-retention
+9d8b3d24524a06cfcdd282f0c32f7c218e39a37cad62a19e2388abbc03147fa7  /usr/local/sbin/shared-project-daily-backup
+ef2dca14c19ae50252cd8a413033d9a598ecb850222d9b45f0e57d45af4488e9  /usr/local/libexec/shared-maintenance/verify-backup-manifest.mjs
+8b0806f345a08269441c442349df370563a7bd0b6a2e154ddebc3666ddb2757f  /usr/local/libexec/shared-maintenance/cogentia-release-retention-plan.py

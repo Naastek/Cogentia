@@ -1,0 +1,12 @@
+[Unit]
+Description=Run verified shared-project daily backups once per business day
+
+[Timer]
+OnCalendar=*-*-* 03:30:00 Asia/Shanghai
+RandomizedDelaySec=5m
+Persistent=true
+AccuracySec=1m
+Unit=shared-project-daily-backup.service
+
+[Install]
+WantedBy=timers.target

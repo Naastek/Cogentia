@@ -1,6 +1,6 @@
 # Cogentia 发布备份轮换清单
 
-`scripts/cogentia-backup-retention.mjs` 只检查 Cogentia 的 `.cogentia-releases/cogentia-staging/<run>/backup/cogentia-*.dump`。它不修改发布记录，不触及 daily、checkpoint、pre-restore、旧专项备份或其他项目，也不提供删除入口。当前发布记录只有备份路径和 SHA-256，缺少异地副本与隔离恢复证据；共享日备份锁的可调用契约也未在本仓库定义，因此清单始终标记 `actionable: false`。
+`scripts/cogentia-backup-retention.mjs` 只检查 Cogentia 的 `.cogentia-releases/cogentia-staging/<run>/backup/cogentia-*.dump`。它不修改发布记录，不触及 daily、checkpoint、pre-restore、旧专项备份或其他项目，也不提供删除入口。当前发布记录只有备份路径和 SHA-256，缺少异地副本与隔离恢复证据，因此清单始终标记 `actionable: false`。共享日备份锁与执行器源码现已纳入 [shared-maintenance](../scripts/shared-maintenance/README.md)，但服务器安装版本及锁的实际生效情况仍须现场核验；该只读清单不因此获得执行能力。
 
 ## 生成并复核清单
 
@@ -33,3 +33,7 @@ pin 文件本身必须是单链接普通文件且小于 1 MiB；格式不合法�
 5. 每删除一份，在发布目录外的独立、持久、限权台账写 tombstone：原路径、发布 ID、大小、哈希、清单 digest、删除时间、操作者、批准依据、异地副本和恢复证据位置。保留原 `release.json` 与备份哈希，不把新备份路径写成旧文件。核对实际磁盘释放、剩余恢复点、主服务健康及业务读路径，再进入下一批。
 
 目前没有自动化 `apply`。待共享锁、证据结构和原子审计写入明确后，应另行评审执行器；不能将本清单的 `candidates` 直接喂给 `rm`。
+
+## 共享主机边界
+
+本文的发布备份清单保持只读。主目录既有运维草稿记载：2026-10-06 经单独授权实施了共享主机定时保留、容量保护、锁及本机状态检测；本次文档核对保留这条历史记录，未重新核验服务器安装或运行状态。共享主机每日保留和状态检测是另一条运维流程，本次已接收源码、安装/回退入口及执行边界见[运维源码边界](shared-maintenance-tools.md)。两者不是同一删除入口，不得把旧清单直接当作未来删除许可；Trada 特殊历史备份仍须逐项授权，异地/付费存储与外部告警目标也须分别明确范围。

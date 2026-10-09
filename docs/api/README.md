@@ -34,9 +34,10 @@ Current implementation notes:
 - `GET /api/capabilities` exposes `futureWriteApis` and `integrationWrites`; UI write availability
   must follow that response, while the backend remains authoritative.
 - Platform connectors currently expose capability metadata, non-secret drafts, encrypted credential
-  writes and manual authorization steps. Real third-party synchronization Adapters are not connected.
-- Credential endpoints require `integration.credentials.manage`, never return plaintext, and require
+  writes and manual authorization steps. General platform synchronization Adapters are not connected. Dedicated Feishu assessment, supply-chain and sales-approval workflows have separate adapters and configuration; their live access must be verified independently.
+- Platform-connector credential endpoints require `integration.credentials.manage`, never return plaintext, and require
   `INTEGRATION_CREDENTIALS_KEY` when integration writes are enabled in production.
+- Personal MCP API keys have a separate owner-only secret access flow; ordinary lists and audit reads exclude plaintext. See [`mcp.md`](mcp.md) for live scope checks, encrypted storage and legacy-key limits.
 - Content management does not configure platform credentials or synchronizers. Confirmed content XLSX rows are retained in the raw import warehouse and projected transactionally into
   versioned `content_analysis_facts`. The content facts API returns only the current version for a logical
   source/report/period/entity fact; it never returns raw workbook JSON. Callers must select one `reportType`

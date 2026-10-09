@@ -1,0 +1,12 @@
+[Unit]
+OnFailure=shared-backup-health.service
+Description=Bound shared-host BuildKit and disposable build caches
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/shared-storage-gc
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=2h

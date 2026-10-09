@@ -1,0 +1,13 @@
+[Unit]
+Description=Local backup freshness, capacity and failure status (no outbound notification)
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/shared-maintenance/backup-health.py
+UMask=0077
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=2min
+StandardOutput=journal
+StandardError=journal
