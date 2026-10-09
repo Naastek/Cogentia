@@ -96,6 +96,19 @@ describe('FeishuIntegrationPage', () => {
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('http://integration.test/api/integration/feishu', expect.objectContaining({ method: 'PUT', body: expect.stringContaining('"periodRecordIds":["rec-period-next"]') })));
   });
 
+  it('saves empty optional summary and period table IDs without changing the people table', async () => {
+    installFetch();
+    render(<FeishuIntegrationPage route={route} />);
+    fireEvent.click(await screen.findByRole('button', { name: '连接设置' }));
+    fireEvent.change(screen.getByLabelText('月度汇总表 ID'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('月度绩效周期表 ID'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存设置' }));
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('http://integration.test/api/integration/feishu', expect.objectContaining({
+      method: 'PUT', body: expect.stringContaining('"periodTableId":"","summaryTableId":""')
+    })));
+    expect(globalThis.fetch).toHaveBeenCalledWith('http://integration.test/api/integration/feishu', expect.objectContaining({ body: expect.stringContaining('"peopleTableId":"tblPeople"') }));
+  });
+
   it('asks before closing settings after only the app secret changes', async () => {
     installFetch();
     render(<FeishuIntegrationPage route={route} />);

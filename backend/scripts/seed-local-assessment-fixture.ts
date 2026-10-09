@@ -161,6 +161,20 @@ try {
       detail.fields = table(detail.tableId, detail.records).fields;
     }
   }
+  if (process.env.LOCAL_ASSESSMENT_OPTIONAL_TABLES_FIXTURE === 'YES') {
+    if (!peopleLinkFixture) throw new Error('Optional-table fixture requires people-table mapping.');
+    const summary = tables.find(source => source.tableId === 'tblSummary')!;
+    summary.records = summary.records.filter(record => !['recSepA', 'recOctA', 'recOctB'].includes(record.record_id));
+    const period = tables.find(source => source.tableId === 'tblPeriod')!;
+    period.records = period.records.filter(record => !['recPeriodA10', 'recPeriodB10'].includes(record.record_id));
+    const detailA = tables.find(source => source.tableId === 'tblDetailA')!;
+    for (const record of detailA.records.filter(record => record.fields['月份'] === '2026-09')) {
+      record.fields['总评价分'] = 66.66;
+      record.fields['加权得分'] = 6.7;
+    }
+    const detailB = tables.find(source => source.tableId === 'tblDetailB')!;
+    detailB.records.push({ record_id: 'recInvalidNovember', fields: { ...detailB.records[0]!.fields, 月份: '2026-11', 权重: 'invalid' } });
+  }
   const syntheticClient: FeishuClient = {
     resolveWikiToken: async () => ({ objToken: 'LocalFixtureBase', objType: 'bitable', nodeToken: 'LocalFixtureWiki' }),
     listTables: async () => tables.map(source => ({ table_id: source.tableId, name: source.tableId })),

@@ -43,6 +43,57 @@ function client(secondDetailName = '错写的人名', secondLink: unknown = pers
 }
 
 describe('assessment people table source mapping', () => {
+  it('derives a month from detail when summary and period rows are absent, preserving other months', async () => {
+    const source = client('乙');
+    const original = source.listRecords;
+    source.listRecords = async (base, table) => {
+      const rows = await original(base, table);
+      if (table !== 'tblSecond') return rows;
+      return [...rows, record('recOctober', { ...rows[0]!.fields, 月份: '2026-10', 总评价分: 87.36, 加权得分: 87.4 })];
+    };
+    const pulled = await pullAssessmentSource(source, config);
+    expect(pulled.documents.filter(doc => doc.personRecordId === 'recSecond')).toMatchObject([
+      { month: '2026-09', finalScore: 100, businessScore: 100, abilityScore: 100 },
+      { month: '2026-10', finalScore: 87.4, weightTotal: 1, businessScore: null, abilityScore: null }
+    ]);
+  });
+
+  it('allows unconfigured optional tables and rounds the raw weighted sum only once', async () => {
+    const source = client('乙');
+    const original = source.listRecords;
+    source.listRecords = async (base, table) => {
+      const rows = await original(base, table);
+      if (table !== 'tblSecond') return rows;
+      return [0, 1].map(index => record(`recPrecision${index}`, { ...rows[0]!.fields, 权重: 0.5, 总评价分: 66.66, 加权得分: 33.3 }));
+    };
+    const pulled = await pullAssessmentSource(source, { ...config, summaryTableId: '', periodTableId: '' });
+    expect(pulled.documents.find(doc => doc.personRecordId === 'recSecond')).toMatchObject({ finalScore: 66.7, weightTotal: 1, businessScore: null, abilityScore: null });
+  });
+
+  it('preserves blank scores and prevents an unfinished month from being archived', async () => {
+    const source = client('乙');
+    const original = source.listRecords;
+    source.listRecords = async (base, table) => (await original(base, table)).map(row => table === 'tblSecond'
+      ? { ...row, fields: { ...row.fields, 总评价分: null, 加权得分: null } } : row);
+    const pulled = await pullAssessmentSource(source, { ...config, summaryTableId: '', periodTableId: '' });
+    const doc = pulled.documents.find(doc => doc.personRecordId === 'recSecond');
+    expect(doc).toMatchObject({ finalScore: null, readyToArchive: false });
+    expect(doc?.items[0]).toMatchObject({ totalScore: null, weightedScore: null });
+    expect(doc?.issues).toContain('“销售”尚未评分');
+  });
+
+  it('isolates invalid scoring to its person and month while retaining valid months', async () => {
+    const source = client('乙');
+    const original = source.listRecords;
+    source.listRecords = async (base, table) => {
+      const rows = await original(base, table);
+      return table === 'tblSecond' ? [...rows, record('recInvalidOctober', { ...rows[0]!.fields, 月份: '2026-10', 权重: 'invalid' })] : rows;
+    };
+    const pulled = await pullAssessmentSource(source, config);
+    expect(pulled.documents.map(doc => [doc.personRecordId, doc.month])).toEqual([['recFirst', '2026-09'], ['recSecond', '2026-09']]);
+    expect(pulled.sources[1]).toMatchObject({ identityVerified: true, status: 'needs-attention', monthIssues: [{ month: '2026-10' }] });
+  });
+
   it('ignores malformed scoring in a closed month only for the same source and person, while still validating identity', async () => {
     const source = client('乙');
     const original = source.listRecords;

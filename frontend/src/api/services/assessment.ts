@@ -96,6 +96,7 @@ export interface FeishuSyncResult {
 }
 
 export interface AssessmentSourcePerson {
+  monthIssues?: { month: string; message: string }[];
   id: string;
   personRecordId: string;
   name: string;

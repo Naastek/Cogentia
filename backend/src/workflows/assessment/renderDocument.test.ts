@@ -101,14 +101,17 @@ describe('renderAssessmentDocument', () => {
     expect(html).toContain('<td class="item-name"><span>短视频发布</span></td>');
   });
 
-  it('escapes all supplied strings and displays an empty total as an earned zero', () => {
+  it('escapes all supplied strings and displays an empty total as unfilled without a failing grade', () => {
     const html = renderAssessmentDocument({ ...document, finalScore: null, readyToArchive: false });
     expect(html).toContain('示例员工 &lt;img&gt;');
     expect(html).toContain('完成 &lt; 100 &amp; 100% &gt;');
     expect(html).not.toContain('<img>');
     expect(html).not.toContain('>合格</strong>');
-    expect(html).toContain('>不合格</strong>');
-    expect(html).toContain('<span>最终加权总分</span><strong>0</strong>');
+    expect(html).not.toContain('>不合格</strong>');
+    expect(html).toContain('<span>最终加权总分</span><strong>未填写</strong>');
+    const legacy = renderAssessmentDocument({ ...document, finalScore: null, readyToArchive: false }, true);
+    expect(legacy.includes('<span>最终加权总分</span><strong>0</strong>')).toBe(true);
+    expect(legacy.includes('单项总分未填写按 0 分计')).toBe(true);
   });
 
   it('uses page-safe print rules without fixed-height clipping', () => {

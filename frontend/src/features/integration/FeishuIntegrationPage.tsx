@@ -337,8 +337,8 @@ export function FeishuIntegrationPage({ route }: { route: RouteDefinition }) {
           <h3>数据表设置</h3>
           <div className="feishu-integration__form-grid feishu-integration__form-grid--three">
             <FormField label="人员配置表 ID"><Input aria-label="人员配置表 ID" disabled={!canEdit || !config.writesEnabled} onChange={(event) => setDraft((current) => current && { ...current, peopleTableId: event.target.value })} value={draft.peopleTableId} /></FormField>
-            <FormField label="月度绩效周期表 ID"><Input aria-label="月度绩效周期表 ID" disabled={!canEdit || !config.writesEnabled} onChange={(event) => setDraft((current) => current && { ...current, periodTableId: event.target.value })} value={draft.periodTableId} /></FormField>
-            <FormField label="月度汇总表 ID"><Input aria-label="月度汇总表 ID" disabled={!canEdit || !config.writesEnabled} onChange={(event) => setDraft((current) => current && { ...current, summaryTableId: event.target.value })} value={draft.summaryTableId} /></FormField>
+            <FormField label="月度绩效周期表 ID（选填）"><Input aria-label="月度绩效周期表 ID" disabled={!canEdit || !config.writesEnabled} onChange={(event) => setDraft((current) => current && { ...current, periodTableId: event.target.value })} value={draft.periodTableId} /></FormField>
+            <FormField label="月度汇总表 ID（选填）"><Input aria-label="月度汇总表 ID" disabled={!canEdit || !config.writesEnabled} onChange={(event) => setDraft((current) => current && { ...current, summaryTableId: event.target.value })} value={draft.summaryTableId} /></FormField>
           </div>
         </section>
         <section className="feishu-integration__advanced">

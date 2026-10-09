@@ -1,4 +1,4 @@
-import { withAssessmentZeroScores } from './scoreCompatibility.js';
+import { withAssessmentZeroScores, withAssessmentMissingScores } from './scoreCompatibility.js';
 import { createDecipheriv, createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
@@ -18,7 +18,7 @@ const configSchema = z.object({
   sourceUrl: z.string().url().max(500).refine(value => {
     const u = new URL(value);
     return u.protocol === 'https:' && /^[a-zA-Z0-9-]+\.feishu\.cn$/.test(u.hostname) && /^\/(wiki|base)\/[a-zA-Z0-9]+\/?$/.test(u.pathname) && !u.username && !u.password && !u.port;
-  }), peopleTableId: id, periodTableId: id, summaryTableId: id,
+  }), peopleTableId: id, periodTableId: id.or(z.literal('')).default(''), summaryTableId: id.or(z.literal('')).default(''),
   bindings: z.array(z.object({ personRecordId: id, detailTableId: id, summaryRecordIds: z.array(id).max(240).optional(), periodRecordIds: z.array(id).max(240).optional() })).max(200)
 }).strict();
 type Config = Omit<z.infer<typeof configSchema>, 'expectedRevision' | 'appSecret'>;
@@ -174,7 +174,7 @@ export async function syncAssessments(db: StagingDatabase, key: Uint8Array, acto
         const presentPeople = new Set(sources.map(source => source.id));
         const oldReport = current.source_report ? decode<SourceReport>(current.source_report) : null;
         for (const oldSource of sameSource ? oldReport?.sources ?? [] : []) {
-          if (!presentPeople.has(oldSource.id)) sources = [...sources, { ...oldSource, status: 'needs-attention', message: '人员记录已从来源消失，原考核文档已保留。', documentCount: 0 }];
+          if (!presentPeople.has(oldSource.id)) sources = [...sources, { ...oldSource, status: 'needs-attention', message: '人员记录已从来源消失，原考核文档已保留。', documentCount: 0, identityVerified: false, monthIssues: undefined }];
         }
         const knownIds = new Set(sources.map(source => source.id));
         for (const oldDocument of previous) {
@@ -189,18 +189,27 @@ export async function syncAssessments(db: StagingDatabase, key: Uint8Array, acto
           }];
           knownIds.add(oldDocument.employee_id);
         }
-        const reducedPeople = new Set<string>();
+        const reducedMonths = new Map<string, string[]>();
         for (const oldDocument of previous.filter(doc => presentPeople.has(doc.employee_id) && !incomingIds.has(doc.id))) {
-          const oldMonth = decode<AssessmentDocument>(oldDocument.data_json).month;
-          if (!snapshot.closedMonths.byPerson.get(decode<AssessmentDocument>(oldDocument.data_json).personRecordId)?.has(oldMonth)) reducedPeople.add(oldDocument.employee_id);
+          const old = decode<AssessmentDocument>(oldDocument.data_json);
+          if (!snapshot.closedMonths.byPerson.get(old.personRecordId)?.has(old.month)) {
+            reducedMonths.set(oldDocument.employee_id, [...(reducedMonths.get(oldDocument.employee_id) ?? []), old.month]);
+          }
         }
-        if (reducedPeople.size) {
-          sources = sources.map(source => reducedPeople.has(source.id) && source.status === 'ready'
-            ? { ...source, status: 'needs-attention', message: '来源返回的历史月份减少，原考核文档已保留，请核对。', documentCount: 0 }
-            : source);
-        }
-        const readyPeople = new Set(sources.filter(source => source.status === 'ready').map(source => source.personRecordId));
-        syncedDocuments = pulled.documents.filter(doc => readyPeople.has(doc.personRecordId));
+        sources = sources.map(source => {
+          const months = reducedMonths.get(source.id);
+          if (!months || (source.status !== 'ready' && !source.monthIssues?.length)) return source;
+          const monthIssues = [...(source.monthIssues ?? [])];
+          for (const month of months) if (!monthIssues.some(issue => issue.month === month)) {
+            monthIssues.push({ month, message: `${month} 来源未返回考核明细，原考核文档已保留，请核对。` });
+          }
+          return { ...source, status: 'needs-attention', message: monthIssues.map(issue => issue.message).join('；'), monthIssues };
+        });
+        syncedDocuments = pulled.documents.filter(doc => {
+          const source = sources.find(source => source.personRecordId === doc.personRecordId);
+          return source?.status === 'ready' || Boolean(source?.identityVerified && source.monthIssues?.length
+            && !source.monthIssues.some(issue => issue.month === doc.month));
+        });
       } else {
         const removedOpenDocument = previous.some(doc => {
           const old = decode<AssessmentDocument>(doc.data_json);
@@ -288,7 +297,7 @@ function hasLegacyImportedBinding(row: DocumentRow, doc: AssessmentDocument) {
   } catch { return false; }
 }
 function effectiveDocument(row: DocumentRow) {
-  const doc = withAssessmentZeroScores(decode<AssessmentDocument>(row.data_json));
+  const doc = (isArchived(row) ? withAssessmentZeroScores : withAssessmentMissingScores)(decode<AssessmentDocument>(row.data_json));
   if (row.config_revision !== row.current_revision || !doc.issues.includes(missingOwnershipIssue) || (!row.ownership_confirmed && !hasSavedSummaryBinding(row, doc) && !hasLegacyImportedBinding(row, doc))) return doc;
   const issues = doc.issues.filter(issue => issue !== missingOwnershipIssue);
   return { ...doc, issues, readyToArchive: issues.length === 0 };
@@ -299,6 +308,7 @@ function sourceIssue(row: DocumentRow) {
   const report = decode<SourceReport>(row.source_report);
   if (report.mappingMode !== 'people-table') return null;
   const source = report.sources.find(source => source.id === row.employee_id);
+  if (source?.identityVerified && source.monthIssues?.length) return source.monthIssues.find(issue => issue.month === row.month)?.message ?? null;
   return source?.status === 'ready' ? null : source?.message ?? '该人员的飞书来源尚未核对，原考核文档已保留。';
 }
 function metadata(row: DocumentRow, user: AssessmentViewer, writesEnabled = true) {
@@ -379,7 +389,7 @@ async function archiveHistory(db: PostgresExecutor, documentId: string): Promise
   let next = 1;
   for (const confirmation of confirmations) {
     const doc = decode<AssessmentDocument>(confirmation.data_json);
-    const html = renderAssessmentDocument(doc);
+    const html = renderAssessmentDocument(doc, true);
     const existing = exports.find(item => item.fingerprint === hash(`${confirmation.version}:${item.html}`));
     if (existing) { if (!existing.data_json) existing.data_json = confirmation.data_json; continue; }
     while (used.has(next)) next += 1;

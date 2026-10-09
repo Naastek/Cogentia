@@ -219,13 +219,13 @@ describe('Feishu assessment source mapping', () => {
       .toThrowError(expect.objectContaining({ code }));
   });
 
-  it('preserves empty values and reads total and final scores directly from their source fields', () => {
+  it('preserves source item scores and derives a blank monthly aggregate without summing rounded rows', () => {
     const [document] = normalizeAssessmentDocuments({ config, tables: sourceTables() });
     expect(document).toMatchObject({
       personRecordId: 'recPerson',
       month: '2026-10',
       employee: { name: '黄诗敏', employeeNo: 'GH00029', hireDate: '2026-09-02' },
-      finalScore: 0,
+      finalScore: 55.2,
       businessScore: null,
       abilityScore: null,
       weightTotal: 1,
@@ -242,7 +242,7 @@ describe('Feishu assessment source mapping', () => {
     });
   });
 
-  it.each([null, '', undefined, 0])('treats blank and zero totals as earned zero (%s)', (value) => {
+  it.each([null, '', undefined, 0])('distinguishes missing scores from explicitly earned zero (%s)', (value) => {
     const tables = sourceTables();
     const summary = tables[1]!.records[0]!.fields;
     summary['最终加权分数'] = value;
@@ -252,8 +252,9 @@ describe('Feishu assessment source mapping', () => {
       record.fields['加权得分'] = value;
     }
     const [document] = normalizeAssessmentDocuments({ config, tables });
-    expect(document).toMatchObject({ finalScore: 0, readyToArchive: true, issues: [] });
-    expect(document!.items.every(item => item.totalScore === 0 && item.weightedScore === 0)).toBe(true);
+    expect(document).toMatchObject({ finalScore: value === 0 ? 0 : null, readyToArchive: value === 0 });
+    expect(document!.items.every(item => item.totalScore === (value === 0 ? 0 : null) && item.weightedScore === (value === 0 ? 0 : null))).toBe(true);
+    if (value !== 0) expect(document!.issues).toContain('“短视频发布”尚未评分');
   });
 
   it('accepts 单项满分 and preserves missing values when both names exist', () => {
@@ -292,7 +293,7 @@ describe('Feishu assessment source mapping', () => {
     tables[1]!.records[0]!.fields['已评分项目数'] = 1;
     const [document] = normalizeAssessmentDocuments({ config, tables });
     expect(document!.readyToArchive).toBe(false);
-    expect(document!.issues).toContain('“短视频发布”总分与加权分不一致');
+    expect(document!.issues).toContain('“短视频发布”尚未评分');
     expect(document!.items[0]!.weightedScore).toBe(10);
   });
 

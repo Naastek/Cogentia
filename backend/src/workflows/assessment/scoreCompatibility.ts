@@ -24,3 +24,15 @@ export function withAssessmentZeroScores(document: AssessmentDocument): Assessme
   }
   return { ...document, items, finalScore: document.finalScore ?? 0, issues, readyToArchive: issues.length === 0 };
 }
+
+/** Current open documents retain unknown scores and cannot archive unfinished scoring. */
+export function withAssessmentMissingScores(document: AssessmentDocument): AssessmentDocument {
+  const issues = [...document.issues];
+  const add = (issue: string) => { if (!issues.includes(issue)) issues.push(issue); };
+  if (document.finalScore === null) add('最终加权分数尚未生成');
+  for (const item of document.items) {
+    if (item.weight > 0 && item.totalScore === null) add(`“${item.name}”尚未评分`);
+    if (item.weight > 0 && item.weightedScore === null) add(`“${item.name}”缺少加权分`);
+  }
+  return { ...document, issues, readyToArchive: issues.length === 0 };
+}

@@ -45,6 +45,42 @@ describe('assessment center and Feishu integration', () => {
     const login = await request(app).post('/api/auth/login').send({loginAccount:'junyu',password:'Admin123321'}).expect(200);
     return {app, db:app.locals.stagingDatabase, auth:`Bearer ${login.body.data.token}`};
   }
+  it('saves optional table configuration and isolates monthly failures without changing archived snapshots', async () => {
+    const { app, db, auth } = await setup();
+    await request(app).put('/api/integration/feishu').set('Authorization', auth)
+      .send({ ...source, summaryTableId: '', periodTableId: '', bindings: [] }).expect(200);
+    const person = {
+      id: '', personRecordId: document.personRecordId, ...document.employee,
+      detailTableId: 'tblAlice', detailTableName: '本地验收', detailUrl: `${source.sourceUrl}?table=tblAlice`,
+      status: 'ready' as const, message: null, documentCount: 3, identityVerified: true
+    };
+    await syncAssessments(db, key, 'test', async () => ({ baseToken: 'BaseToken123', mappingMode: 'people-table',
+      documents: ['2026-08', '2026-09', '2026-10'].map(month => ({ ...document, month })), sources: [person] }));
+    const admin = { id: 'U-ADMIN-01', permissions: ['assessment.view', 'assessment.viewAll'] };
+    const rows = await listAssessmentDocuments(db, admin);
+    const august = rows.find(row => row.month === '2026-08')!;
+    await confirmForExport(db, august);
+    const employee = { id: 'U-SALES-01', permissions: ['assessment.view'] };
+    const before = await getAssessmentDocument(db, august.id, employee);
+    expect(before.previewHtml.includes('未填写按 0 分')).toBe(false);
+    expect(before.previewHtml.includes('未填写')).toBe(true);
+    await syncAssessments(db, key, 'test', async () => ({ baseToken: 'BaseToken123', mappingMode: 'people-table',
+      documents: [{ ...document, finalScore: 95 }, { ...document, month: '2026-08', finalScore: 1 }],
+      sources: [{ ...person, status: 'needs-attention', message: '十月权重无效', monthIssues: [{ month: '2026-10', message: '十月权重无效' }] }] }));
+    const after = await listAssessmentDocuments(db, employee);
+    expect(after.find(row => row.month === '2026-09')).toMatchObject({ score: 95, status: 'ready', archive: { canArchive: true } });
+    expect(after.find(row => row.month === '2026-10')).toMatchObject({ score: 100, status: 'draft', archive: { canArchive: false } });
+    const october = after.find(row => row.month === '2026-10')!;
+    const bad = await getAssessmentDocument(db, october.id, employee);
+    expect(bad.readinessMessage).toContain('十月权重无效');
+    await expect(archiveAssessmentDocument(db, october.id, { expectedVersion: bad.archive.contentVersion }, employee))
+      .rejects.toMatchObject({ code: 'ASSESSMENT_SOURCE_UNVERIFIED' });
+    const unchanged = await getAssessmentDocument(db, august.id, employee);
+    expect(unchanged.score).toBe(100);
+    expect(unchanged.previewHtml === before.previewHtml).toBe(true);
+    expect(unchanged.archive.version).toBe(before.archive.version);
+  });
+
   it('lets HR read all employees while each employee alone prints their own archive', async () => {
     const { app, db, auth } = await setup();
     await request(app).put('/api/integration/feishu').set('Authorization', auth).send(source).expect(200);

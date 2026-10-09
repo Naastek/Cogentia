@@ -286,7 +286,10 @@ function recordsForBinding(
       selected = records.filter((record) => text(record.fields['员工编号']) === fallbackEmployeeNo);
     }
   }
-  if (selected.length === 0 && !allowMissing) {
+  const unresolvableIdentity = !configured.size && records.some(record =>
+    !PERSON_LINK_FIELDS.some(field => linkedRecordIds(record.fields[field]).length)
+    && (!fallbackEmployeeNo || !text(record.fields['员工编号'])));
+  if (selected.length === 0 && (!allowMissing || unresolvableIdentity)) {
     mappingError('ASSESSMENT_SOURCE_PERSON_LINK_MISSING', `${label}没有人员关联记录；请配置来源记录 ID 或在飞书表中增加人员关联字段。`);
   }
   for (const record of selected) {
@@ -315,7 +318,7 @@ function mapItem(record: FeishuRecord, targetField: string, actualField: string,
   const weight = numberOrNull(record.fields['权重'], `${label}的权重`);
   if (weight === null) mappingError('ASSESSMENT_SOURCE_VALUE_INVALID', `${label}：权重未填写，请在飞书补充。`);
   if (weight < 0 || weight > 1) mappingError('ASSESSMENT_SOURCE_VALUE_INVALID', `${label}：权重须在 0%～100% 之间，请在飞书检查。`);
-  const totalScore = nonNegativeNumberOrNull(record.fields['总评价分'], `${label}的总评价分`) ?? 0;
+  const totalScore = nonNegativeNumberOrNull(record.fields['总评价分'], `${label}的总评价分`);
   const dataCalculationPresent = scalar(record.fields['数据类计算结果']) !== null;
   return {
     recordId: record.record_id,
@@ -338,8 +341,8 @@ function mapItem(record: FeishuRecord, targetField: string, actualField: string,
 export function validateAssessmentSourceConfig(config: FeishuAssessmentSourceConfig) {
   parseFeishuSource(config.sourceUrl);
   requireId(config.peopleTableId, '人员配置表 ID');
-  requireId(config.summaryTableId, '月度汇总表 ID');
-  requireId(config.periodTableId, '绩效周期表 ID');
+  if (config.summaryTableId) requireId(config.summaryTableId, '月度汇总表 ID');
+  if (config.periodTableId) requireId(config.periodTableId, '绩效周期表 ID');
   if (config.bindings.length === 0) mappingError('ASSESSMENT_SOURCE_CONFIG_INVALID', '至少需要配置一名员工的数据表绑定。');
   const people = new Set<string>();
   const detailTables = new Set<string>();
@@ -361,16 +364,17 @@ export function normalizeAssessmentDocuments(input: {
   excludedMonths?: ReadonlyMap<string, ReadonlySet<string>>;
   expectedClosedSummaries?: ReadonlyMap<string, ReadonlyMap<string, string>>;
   identityOnly?: boolean;
+  onMonthIssue?: (issue: { month: string; message: string }) => void;
 }): AssessmentDocument[] {
   const config = validateAssessmentSourceConfig(input.config);
   const tables = tableMap(input.tables);
   const peopleTable = requiredTable(tables, config.peopleTableId, '人员配置表');
-  const summaryTable = requiredTable(tables, config.summaryTableId, '月度汇总表');
-  const periodTable = requiredTable(tables, config.periodTableId, '绩效周期表');
+  const summaryTable = config.summaryTableId ? requiredTable(tables, config.summaryTableId, '月度汇总表') : { tableId: '', fields: [], records: [] };
+  const periodTable = config.periodTableId ? requiredTable(tables, config.periodTableId, '绩效周期表') : { tableId: '', fields: [], records: [] };
   assertFields(peopleTable, PEOPLE_FIELDS, '人员配置表');
   if (!input.identityOnly) {
-    assertFields(summaryTable, SUMMARY_FIELDS, '月度汇总表');
-    assertFields(periodTable, config.mappingMode === 'people-table' ? PERIOD_FIELDS : [...PERIOD_FIELDS, '员工编号'], '绩效周期表', ['月份', '考核月份']);
+    if (config.summaryTableId) assertFields(summaryTable, SUMMARY_FIELDS, '月度汇总表');
+    if (config.periodTableId) assertFields(periodTable, config.mappingMode === 'people-table' ? PERIOD_FIELDS : [...PERIOD_FIELDS, '员工编号'], '绩效周期表', ['月份', '考核月份']);
   }
 
   const claimedSummaryIds = new Set<string>();
@@ -408,11 +412,11 @@ export function normalizeAssessmentDocuments(input: {
       }
     }
     const summaries = recordsForBinding(
-      summaryTable.records, binding.personRecordId, binding.summaryRecordIds, '月度汇总表', claimedSummaryIds, undefined, Boolean(expectedClosedSummaries?.size)
+      summaryTable.records, binding.personRecordId, binding.summaryRecordIds, '月度汇总表', claimedSummaryIds, undefined, true
     );
     const explicitSummaryIds = new Set((binding.summaryRecordIds ?? []).map((id) => requireId(id, '月度汇总表记录 ID')));
     const periods = recordsForBinding(
-      periodTable.records, binding.personRecordId, binding.periodRecordIds, '绩效周期表', claimedPeriodIds, config.mappingMode === 'people-table' ? undefined : employee.employeeNo
+      periodTable.records, binding.personRecordId, binding.periodRecordIds, '绩效周期表', claimedPeriodIds, config.mappingMode === 'people-table' ? undefined : employee.employeeNo, true
     );
     for (const period of periods) {
       const periodPersonLinks = PERSON_LINK_FIELDS.flatMap((field) => linkedRecordIds(period.fields[field]));
@@ -452,7 +456,9 @@ export function normalizeAssessmentDocuments(input: {
     }
     const missingDetailMonths = [...summaryByMonth.keys()].filter((month) => !detailByMonth.has(month) && !excludedMonths?.has(month));
     if (missingDetailMonths.length > 0 && !input.identityOnly) {
-      mappingError('ASSESSMENT_SOURCE_DETAIL_MONTH_MISSING', `${employee.name} ${missingDetailMonths.join('、')} 有月度汇总但没有考核明细。`);
+      if (input.onMonthIssue) {
+        for (const month of missingDetailMonths) input.onMonthIssue({ month, message: `${employee.name} ${month} 有月度汇总但没有考核明细。` });
+      } else mappingError('ASSESSMENT_SOURCE_DETAIL_MONTH_MISSING', `${employee.name} ${missingDetailMonths.join('、')} 有月度汇总但没有考核明细。`);
     }
 
     for (const [month, detailRecords] of detailByMonth) {
@@ -478,44 +484,51 @@ export function normalizeAssessmentDocuments(input: {
       // Closed scoring changes cannot replace a signed snapshot. Identity and
       // month checks above still run on source rows that remain present.
       if (input.identityOnly || excludedMonths?.has(month)) continue;
-      if (!summary) mappingError('ASSESSMENT_SOURCE_SUMMARY_MISSING', `${employee.name} ${month} 缺少月度汇总记录。`);
-      const period = periodByMonth.get(month);
-      if (!period) mappingError('ASSESSMENT_SOURCE_PERIOD_MISSING', `${employee.name} ${month} 缺少绩效周期记录。`);
-      const fieldNames = new Set(detailTable.fields.map(field => field.field_name));
-      const items = detailRecords.map(record => mapItem(record, fieldNames.has('考核目标（数值）') ? '考核目标（数值）' : '考核目标', fieldNames.has('考核结果（数值）') ? '考核结果（数值）' : '考核结果', fieldNames.has('单项满分') ? '单项满分' : '满分', detailRecordLabel(record, employee.name)));
-      const finalScore = nonNegativeNumberOrNull(summary.fields['最终加权分数'], `${employee.name} ${month} 的最终加权分数`) ?? 0;
-      const weightTotal = weightOrNull(summary.fields['权重合计'], `${employee.name} ${month} 的权重合计`)
-        ?? weightOrNull(period.fields['权重合计'], `${employee.name} ${month} 的周期权重合计`);
-      const issues: string[] = missingOwnership ? ['月度汇总缺少人员关联或员工编号，不能正式归档'] : [];
-      for (const item of items) {
-        if (item.totalScore === 0 && item.weightedScore !== null && item.weightedScore !== 0) issues.push(`“${item.name}”总分与加权分不一致`);
-        if (item.weight > 0 && item.weightedScore === null) issues.push(`“${item.name}”缺少加权分`);
+      try {
+        const period = periodByMonth.get(month);
+        const fieldNames = new Set(detailTable.fields.map(field => field.field_name));
+        const items = detailRecords.map(record => mapItem(record, fieldNames.has('考核目标（数值）') ? '考核目标（数值）' : '考核目标', fieldNames.has('考核结果（数值）') ? '考核结果（数值）' : '考核结果', fieldNames.has('单项满分') ? '单项满分' : '满分', detailRecordLabel(record, employee.name)));
+        const detailScore = items.every(item => item.weight === 0 || item.totalScore !== null)
+          ? Math.round(items.reduce((total, item) => total + (item.totalScore ?? 0) * item.weight, 0) * 10) / 10 : null;
+        const finalScore = detailScore === null ? null : nonNegativeNumberOrNull(summary?.fields['最终加权分数'], `${employee.name} ${month} 的最终加权分数`) ?? detailScore;
+        const weightTotal = weightOrNull(summary?.fields['权重合计'], `${employee.name} ${month} 的权重合计`)
+          ?? items.reduce((total, item) => total + item.weight, 0);
+        const issues: string[] = missingOwnership ? ['月度汇总缺少人员关联或员工编号，不能正式归档'] : [];
+        if (finalScore === null) issues.push('最终加权分数尚未生成');
+        for (const item of items) {
+          if (item.weight > 0 && item.totalScore === null) issues.push(`“${item.name}”尚未评分`);
+          if (item.totalScore === 0 && item.weightedScore !== null && item.weightedScore !== 0) issues.push(`“${item.name}”总分与加权分不一致`);
+          if (item.weight > 0 && item.weightedScore === null) issues.push(`“${item.name}”缺少加权分`);
+        }
+        if (weightTotal === null) issues.push('权重合计缺失');
+        else if (Math.abs(weightTotal - 1) > 1e-9) issues.push('权重合计不是 100%');
+        const itemWeightTotal = items.reduce((total, item) => total + item.weight, 0);
+        if (Math.abs(itemWeightTotal - 1) > 1e-9) issues.push('考核项目权重合计不是 100%');
+        else if (weightTotal !== null && Math.abs(itemWeightTotal - weightTotal) > 1e-9) issues.push('考核项目权重与月度汇总不一致');
+        const positiveItems = items.filter((item) => item.weight > 0);
+        const sourceItemCount = numberOrNull(summary?.fields['考核项目数'], `${employee.name} ${month} 的考核项目数`);
+        const sourceScoredCount = numberOrNull(summary?.fields['已评分项目数'], `${employee.name} ${month} 的已评分项目数`);
+        // Count explicitly entered scores; an empty score is not an earned zero.
+        const actualScoredCount = detailRecords.filter((record, index) => items[index]!.weight > 0 && scalar(record.fields['总评价分']) !== null).length;
+        if (sourceItemCount !== null && sourceItemCount !== positiveItems.length) issues.push('月度汇总的考核项目数与明细不一致');
+        if (sourceScoredCount !== null && sourceScoredCount !== actualScoredCount) issues.push('月度汇总的已评分项目数与明细不一致');
+        documents.push({
+          personRecordId: binding.personRecordId,
+          ...(summary ? { summaryRecordId: summary.record_id } : {}),
+          month,
+          employee,
+          items,
+          finalScore,
+          businessScore: numberOrNull(period?.fields['业务得分'], `${employee.name} ${month} 的业务得分`),
+          abilityScore: numberOrNull(period?.fields['能力态度得分'], `${employee.name} ${month} 的能力态度得分`),
+          weightTotal,
+          readyToArchive: issues.length === 0,
+          issues
+        });
+      } catch (error) {
+        if (!input.onMonthIssue || !(error instanceof AssessmentSourceMappingError)) throw error;
+        input.onMonthIssue({ month, message: error.publicMessage });
       }
-      if (weightTotal === null) issues.push('权重合计缺失');
-      else if (Math.abs(weightTotal - 1) > 1e-9) issues.push('权重合计不是 100%');
-      const itemWeightTotal = items.reduce((total, item) => total + item.weight, 0);
-      if (Math.abs(itemWeightTotal - 1) > 1e-9) issues.push('考核项目权重合计不是 100%');
-      else if (weightTotal !== null && Math.abs(itemWeightTotal - weightTotal) > 1e-9) issues.push('考核项目权重与月度汇总不一致');
-      const positiveItems = items.filter((item) => item.weight > 0);
-      const sourceItemCount = numberOrNull(summary.fields['考核项目数'], `${employee.name} ${month} 的考核项目数`);
-      const sourceScoredCount = numberOrNull(summary.fields['已评分项目数'], `${employee.name} ${month} 的已评分项目数`);
-      // The source count describes explicitly entered scores, not the zero-default projection.
-      const actualScoredCount = detailRecords.filter((record, index) => items[index]!.weight > 0 && scalar(record.fields['总评价分']) !== null).length;
-      if (sourceItemCount !== null && sourceItemCount !== positiveItems.length) issues.push('月度汇总的考核项目数与明细不一致');
-      if (sourceScoredCount !== null && sourceScoredCount !== actualScoredCount) issues.push('月度汇总的已评分项目数与明细不一致');
-      documents.push({
-        personRecordId: binding.personRecordId,
-        summaryRecordId: summary.record_id,
-        month,
-        employee,
-        items,
-        finalScore,
-        businessScore: numberOrNull(period.fields['业务得分'], `${employee.name} ${month} 的业务得分`),
-        abilityScore: numberOrNull(period.fields['能力态度得分'], `${employee.name} ${month} 的能力态度得分`),
-        weightTotal,
-        readyToArchive: issues.length === 0,
-        issues
-      });
     }
   }
   return documents.sort((left, right) => left.personRecordId.localeCompare(right.personRecordId) || left.month.localeCompare(right.month));
@@ -538,7 +551,7 @@ export async function pullAssessmentDocuments(client: FeishuClient, config: Feis
     config.summaryTableId,
     config.periodTableId,
     ...config.bindings.map((binding) => binding.detailTableId)
-  ]);
+  ].filter(Boolean));
   const availableIds = new Set(availableTables.map((table) => table.table_id));
   const missing = [...configuredTableIds].filter((tableId) => !availableIds.has(tableId));
   if (missing.length > 0) mappingError('ASSESSMENT_SOURCE_TABLE_MISSING', `飞书来源中找不到已配置的数据表：${missing.join('、')}。`);
@@ -566,6 +579,7 @@ export interface AssessmentSourcePerson {
   message: string | null;
   documentCount: number;
   identityVerified?: boolean;
+  monthIssues?: { month: string; message: string }[];
 }
 
 export interface PulledAssessmentSource {
@@ -617,7 +631,7 @@ export async function pullAssessmentSource(client: FeishuClient, config: FeishuA
   const expectedClosedSummaries = excludedMonths ? closedMonths?.summaryRecordIds : undefined;
   const availableTables = await client.listTables(baseToken);
   const tableNames = new Map(availableTables.map(table => [table.table_id, table.name]));
-  for (const tableId of [config.peopleTableId, config.summaryTableId, config.periodTableId]) {
+  for (const tableId of [config.peopleTableId, config.summaryTableId, config.periodTableId].filter(Boolean)) {
     if (!tableNames.has(tableId)) mappingError('ASSESSMENT_SOURCE_TABLE_MISSING', `飞书来源中找不到已配置的数据表：${tableId}。`);
   }
   const [peopleFields, peopleRecords] = await Promise.all([
@@ -644,14 +658,12 @@ export async function pullAssessmentSource(client: FeishuClient, config: FeishuA
     return { baseToken, mappingMode, documents: pulled.documents, sources };
   }
   assertFields({ tableId: config.peopleTableId, fields: peopleFields, records: peopleRecords }, PEOPLE_FIELDS, '人员配置表');
-  const [summaryFields, summaryRecords, periodFields, periodRecords] = await Promise.all([
-    client.listFields(baseToken, config.summaryTableId), client.listRecords(baseToken, config.summaryTableId),
-    client.listFields(baseToken, config.periodTableId), client.listRecords(baseToken, config.periodTableId)
-  ]);
+  const optionalTables = await Promise.all([config.summaryTableId, config.periodTableId].filter(Boolean).map(async tableId => {
+    const [fields, records] = await Promise.all([client.listFields(baseToken, tableId), client.listRecords(baseToken, tableId)]);
+    return { tableId, fields, records };
+  }));
   const coreTables: AssessmentSourceTable[] = [
-    { tableId: config.peopleTableId, fields: peopleFields, records: peopleRecords },
-    { tableId: config.summaryTableId, fields: summaryFields, records: summaryRecords },
-    { tableId: config.periodTableId, fields: periodFields, records: periodRecords }
+    { tableId: config.peopleTableId, fields: peopleFields, records: peopleRecords }, ...optionalTables
   ];
   const discovered: { person: FeishuRecord; link: { tableId: string; url: string } | null; error: string | null }[] = [];
   for (const person of peopleRecords) {
@@ -671,6 +683,7 @@ export async function pullAssessmentSource(client: FeishuClient, config: FeishuA
     if (targetPersonRecordId && person.record_id !== targetPersonRecordId) continue;
     let message = row.error;
     let identityVerified = false;
+    const monthIssues: { month: string; message: string }[] = [];
     let personDocuments: AssessmentDocument[] = [];
     if (!message && link && (claims.get(link.tableId)?.length ?? 0) > 1) message = '绩效明细表被多位人员重复绑定。';
     if (!message && link && !tableNames.has(link.tableId)) message = '当前多维表格中找不到对应的绩效明细表。';
@@ -685,9 +698,10 @@ export async function pullAssessmentSource(client: FeishuClient, config: FeishuA
         normalizeAssessmentDocuments({ ...personInput, identityOnly: true });
         identityVerified = true;
         personDocuments = normalizeAssessmentDocuments({
-          ...personInput
+          ...personInput, onMonthIssue: issue => monthIssues.push(issue)
         });
-        if (!personDocuments.length && !excludedMonths?.get(person.record_id)?.size) message = '该人员暂无可同步的考核文档。';
+        if (monthIssues.length) message = monthIssues.map(issue => issue.message).join('；');
+        if (!message && !personDocuments.length && !excludedMonths?.get(person.record_id)?.size) message = '该人员暂无可同步的考核文档。';
       } catch (error) {
         message = error instanceof AssessmentSourceMappingError ? error.publicMessage : error instanceof FeishuClientError ? error.publicMessage : '读取该人员的明细表失败。';
       }
@@ -699,7 +713,7 @@ export async function pullAssessmentSource(client: FeishuClient, config: FeishuA
       department: text(person.fields['部门']), position: text(person.fields['岗位']), detailTableId: link?.tableId ?? null,
       detailTableName: link ? tableNames.get(link.tableId) ?? null : null, detailUrl: link?.url ?? null,
       status: message ? 'needs-attention' : 'ready', message, documentCount: personDocuments.length,
-      identityVerified
+      identityVerified, ...(monthIssues.length ? { monthIssues } : {})
     });
   }
   return { baseToken, mappingMode, documents, sources };
