@@ -22,6 +22,7 @@ function createFixture({ composePs } = {}) {
   const scripts = join(directory, 'scripts');
   mkdirSync(scripts);
   writeFileSync(join(scripts, 'release-verify.mjs'), releaseVerifySource);
+  writeFileSync(join(scripts, 'release-timing.mjs'), readFileSync(join(process.cwd(), 'scripts/release-timing.mjs')));
   writeFileSync(join(scripts, 'release-plan.mjs'), releasePlanSource);
   const envFile = join(directory, 'deploy.env');
   const composeFile = join(directory, 'docker-compose.staging.yml');
@@ -112,6 +113,9 @@ test('preflight runs the immutable SHA, environment, and read-only Compose gates
   const result = await runFixture(fixture, baseArgs(fixture, 'preflight'));
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /preflight verification complete/);
+  const timings = result.stderr.split('\n').filter(line => line.startsWith('[release-timing] ')).map(line => JSON.parse(line.slice('[release-timing] '.length)));
+  assert.deepEqual(timings.map(entry => [entry.phase, entry.status]), [['checkout', 'passed'], ['environment-compose', 'passed']]);
+  assert.ok(timings.every(entry => Number.isFinite(entry.durationMs) && entry.durationMs >= 0));
   assert.deepEqual(readFileSync(fixture.callLog, 'utf8').trim().split('\n'), [
     'gate',
     'env',
@@ -170,6 +174,10 @@ test('child diagnostics redact deployment secrets', async (t) => {
   assert.equal(result.status, 1);
   assert.doesNotMatch(result.stderr, /do-not-print-this/);
   assert.match(result.stderr, /AUTH_SECRET=\[REDACTED\]/);
+  const timings = result.stderr.split('\n').filter(line => line.startsWith('[release-timing] ')).map(line => JSON.parse(line.slice('[release-timing] '.length)));
+  assert.equal(timings.at(-1).phase, 'environment-compose');
+  assert.equal(timings.at(-1).status, 'failed');
+  assert.doesNotMatch(JSON.stringify(timings), /AUTH_SECRET|REDACTED|env-file|do-not-print/);
 });
 
 test('postflight verifies container identity, public endpoints, asset types, and public/container hashes', async (t) => {
@@ -225,12 +233,19 @@ test('postflight verifies container identity, public endpoints, asset types, and
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /public asset hashes match the frontend container/);
   assert.match(result.stdout, /postflight verification complete/);
+  const timings = result.stderr.split('\n').filter(line => line.startsWith('[release-timing] ')).map(line => JSON.parse(line.slice('[release-timing] '.length)));
+  assert.deepEqual(timings.map(entry => entry.phase), ['checkout', 'environment-compose', 'container-state', 'public-health', 'protected-api', 'public-page-assets']);
+  assert.ok(timings.every(entry => entry.status === 'passed' && entry.durationMs >= 0));
+  assert.doesNotMatch(JSON.stringify(timings), /127\.0\.0\.1|cogentia|env-file|api\/products/);
   const stale = await runFixture(fixture, args, {
     FAKE_JS_HASH: '0'.repeat(64),
     FAKE_CSS_HASH: createHash('sha256').update(css).digest('hex')
   });
   assert.equal(stale.status, 1);
   assert.match(stale.stderr, /does not match the frontend container SHA-256/);
+  const staleTiming = stale.stderr.split('\n').filter(line => line.startsWith('[release-timing] ')).map(line => JSON.parse(line.slice('[release-timing] '.length))).at(-1);
+  assert.equal(staleTiming.phase, 'public-page-assets');
+  assert.equal(staleTiming.status, 'failed');
   const prefixed = await runFixture(fixture, [...args, '--service-prefix', 'acceptance-'], {
     FAKE_COMPOSE_PS: JSON.stringify([
       { ID: 'postgres-id', Image: 'postgres:image', Service: 'acceptance-postgres', State: 'running', Health: 'healthy' },

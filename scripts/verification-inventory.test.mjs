@@ -56,3 +56,17 @@ test('phase aggregation reads legacy and worker streams, preserving records befo
     { phase: 'database.migrate', durationMs: 3, status: 'failure' }
   ]);
 });
+
+test('timing summary distinguishes overlapping work, cache history, failure and orchestration', async () => {
+  const { summarizeStageTimings } = await import('./verification-inventory.mjs');
+  const result = summarizeStageTimings([
+    { name: 'frontend-test', startedAt: 0, finishedAt: 100, durationMs: 100, status: 'passed' },
+    { name: 'backend-test', startedAt: 50, finishedAt: 150, durationMs: 100, status: 'failed' },
+    { name: 'cached-test', durationMs: 0, actualDurationMs: 800, reused: true, status: 'passed' },
+    { name: 'nx-execution', startedAt: 0, finishedAt: 150, durationMs: 150, status: 'failed' },
+    { name: 'frontend-build', startedAt: 150, finishedAt: 170, durationMs: 20, status: 'passed' }
+  ]);
+  assert.deepEqual(result.groups.test, { executed: 2, failed: 1, reused: 1, workMs: 200, activeWindowMs: 150, reusedHistoricalMs: 800 });
+  assert.equal(result.groups.build.workMs, 20);
+  assert.equal(Object.hasOwn(result.groups, 'contracts'), false);
+});

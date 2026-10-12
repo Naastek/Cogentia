@@ -21,7 +21,7 @@ function fixture(t) {
     writeFileSync(join(root, side, 'package-lock.json'), '{}');
     writeFileSync(join(root, side, 'src/app.js'), 'original');
   }
-  for (const name of ['check-all.mjs', 'verification-cache.mjs', 'verification-inventory.mjs', 'verification-files.mjs', 'verification-tasks.mjs', 'verification-inputs.mjs', 'verification-plan.mjs', 'verification-task-cache.mjs', 'nx-projects.mjs', 'nx-task.mjs']) copyFileSync(join(scriptsRoot, name), join(root, 'scripts', name));
+  for (const name of ['check-all.mjs', 'verification-cache.mjs', 'verification-diagnostics.mjs', 'verification-inventory.mjs', 'verification-files.mjs', 'verification-tasks.mjs', 'verification-inputs.mjs', 'verification-plan.mjs', 'verification-task-cache.mjs', 'nx-projects.mjs', 'nx-task.mjs']) copyFileSync(join(scriptsRoot, name), join(root, 'scripts', name));
   for (const script of ['verify-architecture', 'verify-ui-contract', 'require-release-sha', 'npm-audit', 'verification-inventory', 'verification-cache', 'check-all', 'nx-projects', 'release-plan', 'release-deploy', 'release-verify']) {
     writeFileSync(join(root, 'scripts', `${script}.test.mjs`), '// fixture gate\n');
     if (!['verification-inventory', 'verification-cache', 'check-all', 'npm-audit', 'nx-projects'].includes(script)) writeFileSync(join(root, 'scripts', `${script}.mjs`), '// fixture contract\n');
@@ -156,6 +156,7 @@ test('committing already checked bytes reuses checks; a changed source reruns th
   writeFileSync(join(f.root, 'backend/src/app.js'), 'changed');
   assert.equal((await f.run()).code, 0);
   assert.equal(f.receipt().reusedChecks, false);
+  assert.ok(!f.events().some(event => event.endsWith('-install-start')), 'ordinary source edits must rerun checks without reinstalling unchanged dependencies');
 });
 
 test('missing build artifacts invalidate results; dependency corruption triggers clean installation', async t => {
@@ -181,6 +182,55 @@ test('failed fresh checks invalidate old green evidence and still settle the oth
   assert.ok(f.events().includes('frontend-audit'), 'other side must settle before lock release');
   assert.equal(existsSync(join(f.root, 'output/verification/receipt.json')), false);
   assert.equal(existsSync(join(f.root, 'output/verification/running.lock')), false);
+});
+
+test('shrinkwrap changes reject SHA reuse and reinstall only the affected dependency domain', async t => {
+  const f = fixture(t);
+  const first = await f.run();
+  assert.equal(first.code, 0, first.output);
+  f.clear();
+  writeFileSync(join(f.root, 'backend/npm-shrinkwrap.json'), '{"lockfileVersion":3}');
+  git(f.root, 'add', 'backend/npm-shrinkwrap.json');
+  git(f.root, 'commit', '--quiet', '-m', 'change dependency resolution');
+  const readOnly = await f.run('--verify-sha', git(f.root, 'rev-parse', 'HEAD'));
+  assert.notEqual(readOnly.code, 0);
+  assert.match(readOnly.output, /backend dependency receipt is missing or stale/);
+  assert.ok(!f.events().some(event => event.endsWith('-start')), 'SHA verification must not execute checks or install');
+  const checked = await f.run();
+  assert.equal(checked.code, 0, checked.output);
+  assert.ok(f.events().includes('backend-install-start'));
+  assert.ok(!f.events().includes('frontend-install-start'));
+  assert.ok(f.events().includes('backend-test-start'));
+  assert.ok(f.events().includes('frontend-e2e-start'));
+  assert.equal(f.receipt().reusedChecks, false);
+});
+
+test('corrupt dependency receipts fail closed when reinstall is unavailable', async t => {
+  const f = fixture(t);
+  const first = await f.run();
+  assert.equal(first.code, 0, first.output);
+  const receiptPath = join(f.root, 'output/verification/receipt.json');
+  const dependencyPath = join(f.root, 'output/verification/backend-dependencies.json');
+  const passedReceipt = readFileSync(receiptPath, 'utf8');
+  const dependencyReceipt = JSON.parse(readFileSync(dependencyPath, 'utf8'));
+  writeFileSync(join(f.root, 'output/fail-backend-install'), 'simulate unavailable install');
+  for (const corrupt of ['{invalid-json', JSON.stringify({ ...dependencyReceipt, installed: 'not-a-digest' })]) {
+    writeFileSync(receiptPath, passedReceipt);
+    writeFileSync(dependencyPath, corrupt);
+    f.clear();
+    const readOnly = await f.run('--verify-sha', git(f.root, 'rev-parse', 'HEAD'));
+    assert.notEqual(readOnly.code, 0, readOnly.output);
+    assert.match(readOnly.output, /backend dependency receipt is missing or stale/);
+    assert.equal(readFileSync(dependencyPath, 'utf8'), corrupt, 'readonly verification must not repair receipts');
+    assert.ok(!f.events().some(event => event.endsWith('-start')));
+    const failed = await f.run();
+    assert.notEqual(failed.code, 0, failed.output);
+    assert.ok(f.events().includes('backend-install-start'));
+    assert.ok(!f.events().includes('backend-test-start'));
+    assert.equal(existsSync(receiptPath), false, 'unavailable install must not fall back to old green checks');
+    assert.equal(existsSync(dependencyPath), false, 'failed install cannot publish dependency evidence');
+    assert.equal(existsSync(join(f.root, 'output/verification/running.lock')), false);
+  }
 });
 
 test('audit failures on cache hits and concurrent source edits cannot produce green receipts', async t => {
@@ -442,3 +492,35 @@ for (const kind of ['source', 'dependency', 'artifact']) {
     assert.equal(existsSync(join(f.root, 'output/verification/receipt.json')), false);
   });
 }
+
+test('safe environment diagnostics explain reruns while shadow planning never weakens the full gate', async t => {
+  const name = 'COGENTIA_DIAGNOSTIC_SYNTHETIC';
+  const previous = process.env[name];
+  t.after(() => { if (previous === undefined) delete process.env[name]; else process.env[name] = previous; });
+  const f = fixture(t);
+  process.env[name] = 'synthetic-private-before';
+  const first = await f.run();
+  assert.equal(first.code, 0, first.output);
+  const baseline = f.receipt();
+  assert.ok(baseline.environmentDiagnostic);
+  f.clear();
+  process.env[name] = 'synthetic-private-after';
+  const second = await f.run();
+  assert.equal(second.code, 0, second.output);
+  assert.equal(f.receipt().reusedChecks, false);
+  for (const side of ['frontend', 'backend']) assert.ok(f.events().includes(`${side}-test-start`));
+  const directory = join(f.root, 'output/verification');
+  const { readdirSync } = await import('node:fs');
+  const runs = readdirSync(directory).filter(name => existsSync(join(directory, name, 'timings.json'))).sort();
+  const latest = join(directory, runs.at(-1));
+  const changes = JSON.parse(readFileSync(join(latest, 'environment-changes.json'), 'utf8'));
+  assert.deepEqual(changes, { status: 'compared', added: [], removed: [], changed: [name] });
+  const shadow = JSON.parse(readFileSync(join(latest, 'shadow-plan.json'), 'utf8'));
+  assert.equal(shadow.authoritative, false);
+  assert.ok(shadow.tasks.some(task => task.id === 'backend-test'));
+  const timings = JSON.parse(readFileSync(join(latest, 'timings.json'), 'utf8'));
+  assert.ok(timings.stageSummary.groups.test.executed >= 2);
+  const published = JSON.stringify([f.receipt(), changes, timings, shadow, second.output]);
+  assert.equal(published.includes('synthetic-private-before'), false);
+  assert.equal(published.includes('synthetic-private-after'), false);
+});

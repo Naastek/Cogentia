@@ -5,8 +5,10 @@ import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { createReleaseTimer } from './release-timing.mjs';
 import { assertReleaseState, parseContainerState, readReleaseRecord, services } from './release-plan.mjs';
 
+const timing = createReleaseTimer();
 const scriptsDirectory = dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = dirname(scriptsDirectory);
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -451,82 +453,89 @@ async function verifyPublicEndpoints(config) {
   const protectedPath = parsePathOption('--protected-path', config.options['--protected-path']);
   const publicPrefix = parsePathOption('--public-asset-prefix', config.options['--public-asset-prefix'], { trailingSlash: true });
 
-  const healthUrl = new URL(healthPath, baseOrigin);
-  const healthRequest = await fetchSameOrigin(healthUrl, { baseOrigin, timeoutMs: config.timeoutMs });
-  const healthResponse = healthRequest.response;
-  const healthStatus = healthResponse.status;
-  if (healthStatus !== 200 || mediaType(healthResponse) !== 'application/json') {
-    await discardResponse(healthRequest);
-    throw new VerificationError(`Public health must return HTTP 200 JSON readiness; got HTTP ${healthStatus}.`);
-  }
-  let health;
-  try { health = JSON.parse((await readResponseBytes(healthRequest, MAX_HTML_BYTES, 'Public health')).toString('utf8')); }
-  catch { throw new VerificationError('Public health returned unreadable readiness JSON.'); }
-  if (health?.data?.status !== 'ready') throw new VerificationError('Public health does not report database readiness.');
-  process.stdout.write(`[ok] public health ${healthUrl.pathname} reports database readiness\n`);
-
-  const protectedUrl = new URL(protectedPath, baseOrigin);
-  const protectedRequest = await fetchSameOrigin(protectedUrl, { baseOrigin, timeoutMs: config.timeoutMs, maxRedirects: 0 });
-  const protectedResponse = protectedRequest.response;
-  const protectedStatus = protectedResponse.status;
-  await discardResponse(protectedRequest);
-  if (protectedStatus !== 401) {
-    throw new VerificationError(`Unauthenticated protected API returned HTTP ${protectedStatus}; expected 401.`);
-  }
-  process.stdout.write(`[ok] unauthenticated protected API ${protectedUrl.pathname} returned 401\n`);
-
-  const pageUrl = new URL(pagePath, baseOrigin);
-  const pageRequest = await fetchSameOrigin(pageUrl, { baseOrigin, timeoutMs: config.timeoutMs });
-  const pageResponse = pageRequest.response;
-  if (pageResponse.status !== 200) {
-    const status = pageResponse.status;
-    await discardResponse(pageRequest);
-    throw new VerificationError(`Public page returned HTTP ${status}; expected 200.`);
-  }
-  if (mediaType(pageResponse) !== 'text/html') {
-    await discardResponse(pageRequest);
-    throw new VerificationError('Public page did not return text/html.');
-  }
-  const html = (await readResponseBytes(pageRequest, MAX_HTML_BYTES, 'Public page')).toString('utf8');
-  const assets = extractAssets(html, pageResponse.url ? new URL(pageResponse.url) : pageUrl, baseOrigin);
-
-  for (const asset of assets) {
-    const request = await fetchSameOrigin(asset.url, { baseOrigin, timeoutMs: config.timeoutMs });
-    const response = request.response;
-    if (response.status !== 200) {
-      const status = response.status;
-      await discardResponse(request);
-      throw new VerificationError(`${asset.kind} asset ${asset.url.pathname} returned HTTP ${status}; expected 200.`);
+  await timing.async('public-health', async () => {
+    const healthUrl = new URL(healthPath, baseOrigin);
+    const healthRequest = await fetchSameOrigin(healthUrl, { baseOrigin, timeoutMs: config.timeoutMs });
+    const healthResponse = healthRequest.response;
+    const healthStatus = healthResponse.status;
+    if (healthStatus !== 200 || mediaType(healthResponse) !== 'application/json') {
+      await discardResponse(healthRequest);
+      throw new VerificationError(`Public health must return HTTP 200 JSON readiness; got HTTP ${healthStatus}.`);
     }
-    const type = mediaType(response);
-    if (!expectedAssetType(asset.kind, type)) {
-      await discardResponse(request);
-      throw new VerificationError(`${asset.kind} asset ${asset.url.pathname} returned unexpected content type ${type || '<missing>'}.`);
+    let health;
+    try { health = JSON.parse((await readResponseBytes(healthRequest, MAX_HTML_BYTES, 'Public health')).toString('utf8')); }
+    catch { throw new VerificationError('Public health returned unreadable readiness JSON.'); }
+    if (health?.data?.status !== 'ready') throw new VerificationError('Public health does not report database readiness.');
+    process.stdout.write(`[ok] public health ${healthUrl.pathname} reports database readiness\n`);
+  });
+
+  await timing.async('protected-api', async () => {
+    const protectedUrl = new URL(protectedPath, baseOrigin);
+    const protectedRequest = await fetchSameOrigin(protectedUrl, { baseOrigin, timeoutMs: config.timeoutMs, maxRedirects: 0 });
+    const protectedResponse = protectedRequest.response;
+    const protectedStatus = protectedResponse.status;
+    await discardResponse(protectedRequest);
+    if (protectedStatus !== 401) {
+      throw new VerificationError(`Unauthenticated protected API returned HTTP ${protectedStatus}; expected 401.`);
     }
-    const body = await readResponseBytes(request, MAX_ASSET_BYTES, `${asset.kind} asset`);
-    const publicPathPrefix = new URL(publicPrefix, baseOrigin).pathname;
-    const path = containerAssetPath(asset.url, publicPathPrefix);
-    const publicHash = createHash('sha256').update(body).digest('hex');
-    const containerHash = readContainerHash(config, path);
-    if (publicHash !== containerHash) {
-      throw new VerificationError(`${asset.kind} asset ${asset.url.pathname} does not match the frontend container SHA-256.`);
+    process.stdout.write(`[ok] unauthenticated protected API ${protectedUrl.pathname} returned 401\n`);
+  });
+
+  await timing.async('public-page-assets', async () => {
+    const pageUrl = new URL(pagePath, baseOrigin);
+    const pageRequest = await fetchSameOrigin(pageUrl, { baseOrigin, timeoutMs: config.timeoutMs });
+    const pageResponse = pageRequest.response;
+    if (pageResponse.status !== 200) {
+      const status = pageResponse.status;
+      await discardResponse(pageRequest);
+      throw new VerificationError(`Public page returned HTTP ${status}; expected 200.`);
     }
-  }
-  process.stdout.write(`[ok] public page and ${assets.length} same-origin JavaScript/CSS asset(s)\n`);
-  process.stdout.write('[ok] public asset hashes match the frontend container\n');
+    if (mediaType(pageResponse) !== 'text/html') {
+      await discardResponse(pageRequest);
+      throw new VerificationError('Public page did not return text/html.');
+    }
+    const html = (await readResponseBytes(pageRequest, MAX_HTML_BYTES, 'Public page')).toString('utf8');
+    const assets = extractAssets(html, pageResponse.url ? new URL(pageResponse.url) : pageUrl, baseOrigin);
+
+    for (const asset of assets) {
+      const request = await fetchSameOrigin(asset.url, { baseOrigin, timeoutMs: config.timeoutMs });
+      const response = request.response;
+      if (response.status !== 200) {
+        const status = response.status;
+        await discardResponse(request);
+        throw new VerificationError(`${asset.kind} asset ${asset.url.pathname} returned HTTP ${status}; expected 200.`);
+      }
+      const type = mediaType(response);
+      if (!expectedAssetType(asset.kind, type)) {
+        await discardResponse(request);
+        throw new VerificationError(`${asset.kind} asset ${asset.url.pathname} returned unexpected content type ${type || '<missing>'}.`);
+      }
+      const body = await readResponseBytes(request, MAX_ASSET_BYTES, `${asset.kind} asset`);
+      const publicPathPrefix = new URL(publicPrefix, baseOrigin).pathname;
+      const path = containerAssetPath(asset.url, publicPathPrefix);
+      const publicHash = createHash('sha256').update(body).digest('hex');
+      const containerHash = readContainerHash(config, path);
+      if (publicHash !== containerHash) {
+        throw new VerificationError(`${asset.kind} asset ${asset.url.pathname} does not match the frontend container SHA-256.`);
+      }
+    }
+    process.stdout.write(`[ok] public page and ${assets.length} same-origin JavaScript/CSS asset(s)\n`);
+    process.stdout.write('[ok] public asset hashes match the frontend container\n');
+  });
+
 }
 
 async function main() {
   const config = parseArguments(process.argv.slice(2));
   if (config.command === 'local') {
-    runStep('local validation receipt bound to SHA', process.execPath, [join(scriptsDirectory, 'check-all.mjs'), '--verify-sha', config.sha], { timeoutMs: config.timeoutMs });
+    timing.sync('local-checks', () => runStep('local validation receipt bound to SHA', process.execPath, [join(scriptsDirectory, 'check-all.mjs'), '--verify-sha', config.sha], { timeoutMs: config.timeoutMs }));
     process.stdout.write(`[ok] local verification complete for ${config.sha}\n`);
     return;
   }
-  verifyCheckout(config);
-  verifyEnvironmentAndCompose(config);
+  timing.sync('checkout', () => verifyCheckout(config));
+  timing.sync('environment-compose', () => verifyEnvironmentAndCompose(config));
   if (config.command === 'postflight') {
-    verifyContainerState(config);
+    timing.sync('container-state', () => verifyContainerState(config));
     await verifyPublicEndpoints(config);
   }
   process.stdout.write(`[ok] ${config.command} verification complete for ${config.sha}\n`);

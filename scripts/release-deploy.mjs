@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameS
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertReleaseState, parseComposeRows, parseContainerState, planRelease, releaseShaPattern, services } from './release-plan.mjs';
+import { createReleaseTimer } from './release-timing.mjs';
 import { readDeploymentBaseline } from './release-maintenance.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -47,6 +48,8 @@ function writeRecord(path, record) {
 let lockDirectory;
 let recordPath;
 let record;
+const timing = createReleaseTimer();
+const finishPreflight = timing.start('deploy-preflight');
 try {
   if (!releaseShaPattern.test(sha ?? '') || !sourceRoot ||
       readFileSync(join(root, '.cogentia-release-sha'), 'utf8').trim() !== sha || root === resolve(sourceRoot)) {
@@ -158,8 +161,9 @@ try {
     ...((bootstrap || previousRecord?.bootstrap) ? { bootstrap: true } : {}),
     ...(recover ? { recoveryOf: { targetSha: previousRecord.targetSha, startedAt: previousRecord.startedAt }, ...(previousRecord.initializedPostgres ? { initializedPostgres: previousRecord.initializedPostgres } : {}) } : {}),
     ...(previousRecord?.kind === 'postgres-log-maintenance' ? { maintenanceBaselineHash: hashFile(latestPath) } : {}),
-    environmentHash, startedAt: new Date().toISOString(), status: 'planned'
+    environmentHash, startedAt: new Date().toISOString(), status: 'planned', timings: timing.entries
   };
+  finishPreflight();
   process.stdout.write(`${JSON.stringify(record, null, 2)}\n`);
   if (!planOnly) {
     const runDirectory = join(stateDirectory, `${Date.now()}-${sha.slice(0, 12)}`);
@@ -173,57 +177,68 @@ try {
     };
     if (record.selected.length) {
       record.status = 'building'; save();
-      compose(['build', ...record.selected], { env, timeout: 30 * 60_000, inherit: true });
-      const builtConfiguration = JSON.parse(compose(['config', '--format', 'json'], { env }));
-      record.builtImages = Object.fromEntries(record.selected.map(service => [service, imageIdentity(builtConfiguration.services[service].image)]));
-      for (const service of record.selected) record.expected[service].imageId = record.builtImages[service].replace(/^sha256:/, '');
+      timing.sync('build', () => compose(['build', ...record.selected], { env, timeout: 30 * 60_000, inherit: true }));
+      timing.sync('image-identity', () => {
+        const builtConfiguration = JSON.parse(compose(['config', '--format', 'json'], { env }));
+        record.builtImages = Object.fromEntries(record.selected.map(service => [service, imageIdentity(builtConfiguration.services[service].image)]));
+        for (const service of record.selected) record.expected[service].imageId = record.builtImages[service].replace(/^sha256:/, '');
+      });
       // Compose receives immutable image IDs for startup, never mutable tags.
       const pinnedPath = join(runDirectory, 'images.json');
       writeRecord(pinnedPath, { services: Object.fromEntries(record.selected.map(service => [service, { image: record.builtImages[service] }])) });
       save();
       // Recheck the baseline after the slow build, immediately before any backup
       // or service mutation. Environment changes also invalidate the plan.
-      if (bootstrap) assertEmptyEnvironment();
-      else assertReleaseState(current, state(env, recover, allowMissingApplications));
-      if (hashFile(envFile) !== environmentHash) throw new Error('Deployment environment changed during the build.');
+      timing.sync('pre-backup-check', () => {
+        if (bootstrap) assertEmptyEnvironment();
+        else assertReleaseState(current, state(env, recover, allowMissingApplications));
+        if (hashFile(envFile) !== environmentHash) throw new Error('Deployment environment changed during the build.');
+      });
       if (bootstrap) {
         record.status = 'initializing-postgres'; save();
-        compose(['up', '-d', '--no-build', '--no-deps', '--wait', '--wait-timeout', '180', 'postgres'], { env, timeout: 210_000, inherit: true });
+        timing.sync('postgres-initialize', () => compose(['up', '-d', '--no-build', '--no-deps', '--wait', '--wait-timeout', '180', 'postgres'], { env, timeout: 210_000, inherit: true }));
         record.initializedPostgres = state(env, false, true).postgres;
         record.expected.postgres = record.initializedPostgres;
         save();
       }
       if (record.backupRequired) {
-        const backupDirectory = join(runDirectory, 'backup');
-        run('bash', [join(root, 'scripts/backup-postgres.sh')], {
-          env: { ...env, BACKUP_DIR: backupDirectory }, timeout: 10 * 60_000, inherit: true
+        timing.sync('backup-verify', () => {
+          const backupDirectory = join(runDirectory, 'backup');
+          run('bash', [join(root, 'scripts/backup-postgres.sh')], {
+            env: { ...env, BACKUP_DIR: backupDirectory }, timeout: 10 * 60_000, inherit: true
+          });
+          const files = readdirSync(backupDirectory).filter(file => file.endsWith('.dump'));
+          if (files.length !== 1) throw new Error('Expected exactly one verified PostgreSQL backup.');
+          const backupPath = join(backupDirectory, files[0]);
+          record.backup = { path: backupPath, sha256: hashFile(backupPath) };
         });
-        const files = readdirSync(backupDirectory).filter(file => file.endsWith('.dump'));
-        if (files.length !== 1) throw new Error('Expected exactly one verified PostgreSQL backup.');
-        const backupPath = join(backupDirectory, files[0]);
-        record.backup = { path: backupPath, sha256: hashFile(backupPath) };
       }
-      const applicationBaseline = bootstrap ? { ...current, postgres: record.initializedPostgres } : current;
-      assertReleaseState(applicationBaseline, state(env, recover, allowMissingApplications));
-      if (hashFile(envFile) !== environmentHash) throw new Error('Deployment environment changed before service update.');
+      timing.sync('pre-deploy-check', () => {
+        const applicationBaseline = bootstrap ? { ...current, postgres: record.initializedPostgres } : current;
+        assertReleaseState(applicationBaseline, state(env, recover, allowMissingApplications));
+        if (hashFile(envFile) !== environmentHash) throw new Error('Deployment environment changed before service update.');
+      });
       record.status = 'deploying'; save();
       for (const service of record.selected) {
-        compose(['-f', pinnedPath, 'up', '-d', '--no-build', '--no-deps', '--wait', '--wait-timeout', '180', service], { env, timeout: 210_000, inherit: true });
+        timing.sync(`deploy-${service}`, () => compose(['-f', pinnedPath, 'up', '-d', '--no-build', '--no-deps', '--wait', '--wait-timeout', '180', service], { env, timeout: 210_000, inherit: true }));
       }
     }
-    const observed = state(env);
-    assertReleaseState(record.expected, observed);
-    for (const service of record.selected) {
-      const marker = service === 'frontend' ? '/usr/share/nginx/html/.cogentia-release-sha' : '/app/backend/.cogentia-release-sha';
-      if (compose(['exec', '-T', service, 'cat', marker], { env }) !== sha) throw new Error(`${service} image revision does not match the target SHA.`);
-    }
-    record.expected = observed;
+    timing.sync('runtime-verify', () => {
+      const observed = state(env);
+      assertReleaseState(record.expected, observed);
+      for (const service of record.selected) {
+        const marker = service === 'frontend' ? '/usr/share/nginx/html/.cogentia-release-sha' : '/app/backend/.cogentia-release-sha';
+        if (compose(['exec', '-T', service, 'cat', marker], { env }) !== sha) throw new Error(`${service} image revision does not match the target SHA.`);
+      }
+      record.expected = observed;
+    });
     record.status = 'runtime-verified';
     record.completedAt = new Date().toISOString();
     save();
     process.stdout.write(`Release record: ${recordPath}\nRuntime verified. Run release-verify.mjs postflight with --release-record and the public URLs.\n`);
   }
 } catch (error) {
+  finishPreflight('failed');
   if (record && recordPath) {
     record.status = 'failed';
     record.failure = error.message;

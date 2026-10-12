@@ -94,3 +94,22 @@ export function formatPlan(plan) {
     ...plan.tasks.map(task => `${task.decision.padEnd(7)} ${task.id}: ${task.reason}; changed=${task.matchedFiles.length}; prior=${task.historicalDurationMs === null ? 'unknown' : `${(task.historicalDurationMs / 1000).toFixed(1)}s`}`),
     ...(plan.missing.length ? [`Unknown: ${plan.missing.join(', ')}`] : [])].join('\n');
 }
+
+/** Observation only: never prepares/publishes proof or chooses what the actual gate executes. */
+export function shadowTaskPlan(root, definitions, snapshot, options = {}) {
+  const cache = planTaskCache(root, definitions, snapshot, options);
+  const uncertain = definitions.some(task => {
+    const input = snapshot.tasks[task.id];
+    return !input || input.unknownFiles?.length > 0 || input.conservativeReasons?.length > 0;
+  });
+  return {
+    version: 1, mode: 'shadow', authoritative: false, requiresFullExecution: uncertain,
+    tasks: definitions.map(task => {
+      if (task.kind === 'install') return { id: task.id, decision: 'observe', reason: 'existing-install-policy' };
+      const entry = cache[task.id];
+      return { id: task.id,
+        decision: uncertain ? 'execute' : entry.decision,
+        reason: uncertain ? 'unknown-dependency-full-execution' : entry.reason };
+    })
+  };
+}

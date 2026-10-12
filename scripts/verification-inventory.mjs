@@ -47,3 +47,37 @@ export function readTestPhases(directory) {
     });
   } catch { return []; }
 }
+
+/** Overlapping task times are work, not elapsed release time; Nx parent time is not counted twice. */
+export function summarizeStageTimings(stages) {
+  const groups = {};
+  for (const stage of stages) {
+    if (stage.name === 'nx-execution' || !Number.isFinite(stage.durationMs) || stage.durationMs < 0) continue;
+    const category = stage.name.endsWith('-install') ? 'install'
+      : stage.name.endsWith('-audit') ? 'security'
+        : stage.name.endsWith('-e2e') ? 'browser'
+          : ['typecheck', 'build', 'lint'].find(kind => stage.name.endsWith(`-${kind}`))
+            ?? (/-tests?$/.test(stage.name) ? 'test' : 'contracts');
+    const group = groups[category] ??= { executed: 0, failed: 0, reused: 0, workMs: 0, activeWindowMs: 0, reusedHistoricalMs: 0, intervals: [] };
+    if (stage.reused) {
+      group.reused++;
+      if (Number.isFinite(stage.actualDurationMs) && stage.actualDurationMs >= 0) group.reusedHistoricalMs += stage.actualDurationMs;
+    } else {
+      group.executed++;
+      if (stage.status !== 'passed') group.failed++;
+      group.workMs += stage.durationMs;
+      if (Number.isFinite(stage.startedAt) && Number.isFinite(stage.finishedAt) && stage.finishedAt >= stage.startedAt) {
+        group.intervals.push([stage.startedAt, stage.finishedAt]);
+      }
+    }
+  }
+  for (const group of Object.values(groups)) {
+    let end = -Infinity;
+    for (const [start, finish] of group.intervals.sort(([a], [b]) => a - b)) {
+      group.activeWindowMs += Math.max(0, finish - Math.max(start, end));
+      end = Math.max(end, finish);
+    }
+    delete group.intervals;
+  }
+  return { version: 1, note: 'Group work and active windows can overlap; do not sum them as wall-clock duration.', groups };
+}

@@ -1,7 +1,9 @@
-import { hashPassword } from '../../src/auth/password.js';
+import { createTestPasswordHasher } from './testPasswordHashes.js';
 import { roles } from '../../src/data/seed.js';
 import type { StagingDatabase } from '../../src/db/connection.js';
 import { measureTestPhase } from './testTiming.js';
+const testPasswordHash = createTestPasswordHasher();
+
 function json(value: unknown) {
     return JSON.stringify(value);
 }
@@ -21,7 +23,8 @@ export async function seedDefaultTestUsers(db: StagingDatabase) {
     return measureTestPhase('test-users.prepare', async () => {
         const insertRole = db.database.prepare(`INSERT INTO roles (id, label, name, permissions_json, data_json, updated_at)
          VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP) ON CONFLICT (id) DO NOTHING`);
-        const insertPermission = db.database.prepare('INSERT INTO permissions (id, description) VALUES (?, ?) ON CONFLICT (id) DO NOTHING');
+        const insertPermissions = db.database.prepare(`INSERT INTO permissions (id, description)
+         SELECT unnest(?::text[]), NULL ON CONFLICT (id) DO NOTHING`);
         const upsertUser = db.database.prepare(`INSERT INTO users (id, email, name, role_id, password_hash, status, data_json, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
          ON CONFLICT(id) DO UPDATE SET
@@ -35,16 +38,16 @@ export async function seedDefaultTestUsers(db: StagingDatabase) {
         const rolesById = new Map(roles.map((role) => [role.id, role]));
         for (const role of roles) {
             await insertRole.run(role.id, role.label, role.name, json(role.permissions), json(role));
-            for (const permission of role.permissions) {
-                await insertPermission.run(permission, null);
-            }
         }
+        // Keep each database independent; only deduplicate identical inserts
+        // within this invocation. Existing permission descriptions stay intact.
+        await insertPermissions.run([...new Set(roles.flatMap(role => role.permissions))]);
         for (const user of defaultTestUsers) {
             const role = rolesById.get(user.roleId);
             if (!role) {
                 throw new Error(`Missing test role ${user.roleId}`);
             }
-            await upsertUser.run(user.id, user.loginAccount, user.name, role.id, hashPassword(user.password), '启用', json({
+            await upsertUser.run(user.id, user.loginAccount, user.name, role.id, testPasswordHash(user), '启用', json({
                 id: user.id,
                 loginAccount: user.loginAccount,
                 email: user.loginAccount,

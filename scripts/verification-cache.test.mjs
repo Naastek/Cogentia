@@ -4,7 +4,9 @@ import { lstatSync, mkdtempSync, readFileSync, mkdirSync, rmSync, symlinkSync, w
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { CACHE_VERSION, CHECK_TTL_MS, cacheMatches, cleanTaskBuildOutputs, environmentFingerprint, executionIdentity, fresh, sourceFingerprint, treeDigest } from './verification-cache.mjs';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import { CACHE_VERSION, CHECK_TTL_MS, cacheMatches, cleanTaskBuildOutputs, dependencyContentsForReuse, dependencyKey, environmentFingerprint, executionIdentity, fresh, sourceFingerprint, treeDigest } from './verification-cache.mjs';
 
 function directory(t) {
   const root = mkdtempSync(join(tmpdir(), 'cogentia-verification-cache-'));
@@ -14,6 +16,87 @@ function directory(t) {
 function git(root, ...args) {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
 }
+
+test('invalid dependency keys avoid byte reads but matching keys still detect same-size corruption', t => {
+  const root = directory(t);
+  const file = join(root, 'library.js');
+  writeFileSync(file, 'original');
+  const previous = { key: 'same', installed: treeDigest(root, { dependencies: true }) };
+  const originalRead = fs.readFileSync;
+  let reads = 0;
+  const spy = t.mock.method(fs, 'readFileSync', (...args) => {
+    if (args[0] === file) reads++;
+    return originalRead(...args);
+  });
+  syncBuiltinESMExports();
+  t.after(() => { spy.mock.restore(); syncBuiltinESMExports(); });
+  for (const options of [
+    { key: 'new', previous }, { key: 'same' }, { key: 'same', previous, freshInstall: true },
+    ...[null, {}, { key: 'same' }, { key: 'same', installed: 'corrupt' }, { key: 'same', installed: 123 }]
+      .map(receipt => ({ key: 'same', previous: receipt }))
+  ]) {
+    assert.equal(dependencyContentsForReuse(root, options), null);
+  }
+  assert.equal(reads, 0, 'trees destined for reinstall are validated without reading discarded file bytes');
+  assert.equal(dependencyContentsForReuse(root, { key: 'same', previous }), previous.installed);
+  assert.equal(reads, 1);
+  writeFileSync(file, 'modified');
+  assert.notEqual(dependencyContentsForReuse(root, { key: 'same', previous }), previous.installed);
+  assert.equal(reads, 2, 'matching metadata cannot conceal changed bytes');
+});
+
+test('reinstall candidates still reject external and cyclic dependency links', t => {
+  for (const freshInstall of [false, true]) {
+    const root = directory(t);
+    const outside = directory(t);
+    writeFileSync(join(outside, 'library.js'), 'outside');
+    symlinkSync(join(outside, 'library.js'), join(root, 'external'));
+    assert.throws(() => dependencyContentsForReuse(root, { key: 'new', freshInstall }), /external or cyclic/);
+    rmSync(join(root, 'external'));
+    symlinkSync(root, join(root, 'cycle'));
+    assert.throws(() => dependencyContentsForReuse(root, { key: 'new', freshInstall }), /external or cyclic/);
+  }
+});
+
+test('adding, changing or removing shrinkwrap invalidates each dependency domain', t => {
+  const root = directory(t);
+  for (const side of ['', 'frontend', 'backend']) {
+    mkdirSync(join(root, side), { recursive: true });
+    writeFileSync(join(root, side, 'package.json'), '{}');
+    writeFileSync(join(root, side, 'package-lock.json'), '{}');
+    const original = dependencyKey(root, side, { node: 'test-node', environment: 'test-env' });
+    const path = join(root, side, 'npm-shrinkwrap.json');
+    writeFileSync(path, '{"lockfileVersion":3}');
+    const added = dependencyKey(root, side, { node: 'test-node', environment: 'test-env' });
+    assert.notEqual(added, original);
+    writeFileSync(path, '{"lockfileVersion":2}');
+    assert.notEqual(dependencyKey(root, side, { node: 'test-node', environment: 'test-env' }), added);
+    rmSync(path);
+    assert.equal(dependencyKey(root, side, { node: 'test-node', environment: 'test-env' }), original);
+  }
+});
+
+test('ignored root shrinkwrap remains part of source identity', t => {
+  const root = directory(t);
+  git(root, 'init', '--quiet');
+  writeFileSync(join(root, '.gitignore'), 'npm-shrinkwrap.json\n');
+  const before = sourceFingerprint(root);
+  writeFileSync(join(root, 'npm-shrinkwrap.json'), '{"lockfileVersion":3}');
+  assert.notEqual(sourceFingerprint(root), before);
+});
+
+test('dependency and aggregate receipts reject changed platform, architecture and toolchain identity', t => {
+  const root = directory(t);
+  const runtime = { platform: 'darwin', arch: 'arm64', node: 'v26.10.0', npm: '11.19.1', host: 'checkout-a' };
+  const input = { runtime, docker: 'docker-a' };
+  const receipt = { version: CACHE_VERSION, status: 'passed', input, artifacts: 'built', checkedAt: Date.now() };
+  const key = dependencyKey(root, '', runtime);
+  for (const change of [{ platform: 'linux' }, { arch: 'x64' }, { node: 'v24.0.0' }, { npm: '11.20.0' }, { host: 'checkout-b' }]) {
+    const changed = { ...runtime, ...change };
+    assert.notEqual(dependencyKey(root, '', changed), key);
+    assert.equal(cacheMatches(receipt, { ...input, runtime: changed }, 'built'), false);
+  }
+});
 
 test('source identity survives committing unchanged bytes, including deletions', t => {
   const root = directory(t);

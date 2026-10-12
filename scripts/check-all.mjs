@@ -4,15 +4,16 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, 
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
+import { captureEnvironmentDiagnostic, describeEnvironmentChanges } from './verification-diagnostics.mjs';
 import { taskDefinitions } from './verification-tasks.mjs';
 import { changedInputFiles, createInputSnapshot } from './verification-inputs.mjs';
-import { formatPlan, planVerification } from './verification-plan.mjs';
+import { formatPlan, planVerification, shadowTaskPlan } from './verification-plan.mjs';
 import { beginTaskExecution, collectTaskProof, finishTaskExecution, prepareTaskCache, publishTaskProof, taskCacheToken, taskEnvName, verifyTaskQualification } from './verification-task-cache.mjs';
 import { nxTasks } from './nx-projects.mjs';
-import { dockerProfile, machineProfile, readTestPhases, taskInventory, testInventory } from './verification-inventory.mjs';
+import { dockerProfile, machineProfile, readTestPhases, summarizeStageTimings, taskInventory, testInventory } from './verification-inventory.mjs';
 import {
   CACHE_VERSION, LIVE_TTL_MS, artifactFingerprint, cacheMatches, cleanCommit,
-  cleanTaskBuildOutputs, command, dependencyKey, digest, dockerIdentity, fresh, repositoryRoot, sourceManifest, toolchain, treeDigest
+  cleanTaskBuildOutputs, command, dependencyContentsForReuse, dependencyKey, digest, dockerIdentity, fresh, repositoryRoot, sourceManifest, toolchain, treeDigest
 } from './verification-cache.mjs';
 
 function readJson(path) {
@@ -49,6 +50,8 @@ export async function verify({ root, force = false, freshInstall = false, verify
   const measurements = [];
   let profile;
   let baseline;
+  let environmentDiagnostic;
+  let environmentChanges;
   function measure(name, action) {
     const at = performance.now();
     try { return action(); }
@@ -155,6 +158,11 @@ export async function verify({ root, force = false, freshInstall = false, verify
     const manifest = measure('source-scan', () => sourceManifest(root));
     const source = digest(JSON.stringify(manifest));
     const runtime = measure('toolchain', () => toolchain(root));
+    if (!verifySha) {
+      environmentDiagnostic = measure('environment-diagnostic', () => captureEnvironmentDiagnostic(directory));
+      environmentChanges = describeEnvironmentChanges(old?.environmentDiagnostic, environmentDiagnostic);
+      writeJson(join(runDirectory, 'environment-changes.json'), environmentChanges);
+    }
     profile = { ...machineProfile(runtime), docker: verifySha ? undefined : dockerProfile() };
     baseline = { source, engine, commit: command('git', ['rev-parse', 'HEAD'], root), dirty: cleanCommit(root) === null, mode: freshInstall ? 'fresh' : force ? 'force' : old ? 'changed-or-expired' : 'first-run' };
     if (!verifySha) writeJson(join(runDirectory, 'inventory.json'), { ...testInventory(root), tasks: taskInventory(root) });
@@ -162,8 +170,8 @@ export async function verify({ root, force = false, freshInstall = false, verify
     await settle(domains.map(async side => {
       const path = join(directory, `${side}-dependencies.json`);
       const key = dependencyKey(root, side === 'root' ? '' : side, runtime);
-      const installed = measure(`${side}-dependency-scan`, () => treeDigest(join(domainDirectory(side), 'node_modules'), { dependencies: true }));
       const previous = readJson(path);
+      const installed = measure(`${side}-dependency-scan`, () => dependencyContentsForReuse(join(domainDirectory(side), 'node_modules'), { key, previous, freshInstall }));
       if (freshInstall || installed === null || previous?.key !== key || previous?.installed !== installed) {
         if (verifySha) throw new Error(`${side} dependency receipt is missing or stale; run check-all.sh.`);
         rmSync(path, { force: true });
@@ -221,6 +229,9 @@ export async function verify({ root, force = false, freshInstall = false, verify
     rmSync(receiptPath, { force: true });
     if (reuse) baseline.mode = 'reuse';
     if (reuse) console.log('[reuse] contracts + typecheck/test/build/lint (source, environment, dependencies and artifacts match)');
+    // Shadow observations cannot authorize a skip or modify task qualifications.
+    try { writeJson(join(runDirectory, 'shadow-plan.json'), shadowTaskPlan(root, definitions, inputSnapshot, { force, freshInstall })); }
+    catch { writeJson(join(runDirectory, 'shadow-plan.json'), { mode: 'shadow', authoritative: false, status: 'unavailable' }); }
     const taskPlan = prepareTaskCache(root, definitions, inputSnapshot, {
       force: force || (engine === 'legacy' && !reuse), freshInstall, runId
     });
@@ -347,7 +358,7 @@ export async function verify({ root, force = false, freshInstall = false, verify
     const receipt = {
       version: CACHE_VERSION, status: 'passed', input: finishedInput, inputSnapshot: finishedSnapshot, artifacts: finishedArtifacts,
       checkedAt: Math.min(...Object.values(taskQualifications).map(value => value.actualFinishedAt)), liveCheckedAt, taskQualifications,
-      commitSha, stages, reusedChecks: cacheable.every(task => taskEvidence[task.id].reused)
+      commitSha, stages, environmentDiagnostic, reusedChecks: cacheable.every(task => taskEvidence[task.id].reused)
     };
     writeJson(receiptPath, receipt);
     status = 'passed';
@@ -357,7 +368,7 @@ export async function verify({ root, force = false, freshInstall = false, verify
   } finally {
     if (!verifySha) {
       writeJson(join(runDirectory, 'timings.json'), { status, startedAt: started, durationMs: Date.now() - started,
-        profile, baseline, measurements, stages, testPhases: readTestPhases(join(runDirectory, 'test-phases')) });
+        profile, baseline, environmentChanges, measurements, stages, stageSummary: summarizeStageTimings(stages), testPhases: readTestPhases(join(runDirectory, 'test-phases')) });
       console.log(`Total: ${((Date.now() - started) / 1000).toFixed(1)}s; timings: ${join(runDirectory, 'timings.json')}`);
       process.removeListener('SIGINT', interrupt);
       process.removeListener('SIGTERM', interrupt);

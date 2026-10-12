@@ -21,6 +21,10 @@ export function command(commandName, args, root) {
 // Hash bytes, file names, executable bits and links, never mtimes. Exclude only
 // tool-generated incremental caches from installed dependency identity.
 export function treeDigest(directory, { dependencies = false } = {}) {
+  return scanTree(directory, { dependencies, readContents: true });
+}
+
+function scanTree(directory, { dependencies, readContents }) {
   const hash = createHash('sha256');
   if (!existsSync(directory)) return null;
   const boundary = realpathSync(directory);
@@ -42,11 +46,22 @@ export function treeDigest(directory, { dependencies = false } = {}) {
       }
     } else if (stat.isFile()) {
       hash.update(`file:${stat.size}:`);
-      hash.update(readFileSync(path));
+      if (readContents) hash.update(readFileSync(path));
     } else throw new Error('Verification encountered an unsupported input file type.');
   }
   visit(directory, '');
   return hash.digest('hex');
+}
+
+// An already-invalid installation must be replaced regardless of its bytes.
+// Still walk the old tree to enforce the same link/type safety checks. This
+// structure-only scan is never an identity that can authorize dependency reuse.
+export function dependencyContentsForReuse(directory, { key, previous, freshInstall = false }) {
+  if (freshInstall || previous?.key !== key || !/^[a-f0-9]{64}$/.test(previous?.installed ?? '')) {
+    scanTree(directory, { dependencies: true, readContents: false });
+    return null;
+  }
+  return treeDigest(directory, { dependencies: true });
 }
 
 function fileEntry(root, name) {
@@ -82,7 +97,7 @@ export function sourceManifest(root) {
   for (const folder of ['scripts', 'frontend', 'backend']) addDirectory(folder);
   for (const name of readdirSync(root)) {
     if (/^\.env(?:\.|$)/.test(name) || /^tsconfig.*\.json$/.test(name)
-      || ['.npmrc', 'nx.json', 'nx-projects.json', 'package.json', 'package-lock.json'].includes(name)) names.add(name);
+      || ['.npmrc', 'nx.json', 'nx-projects.json', 'package.json', 'package-lock.json', 'npm-shrinkwrap.json'].includes(name)) names.add(name);
   }
   return Object.fromEntries([...names].filter(name => existsSync(resolve(root, name))).sort().map(name => {
     const [, executable, hash] = fileEntry(root, name);
@@ -94,9 +109,13 @@ export function sourceFingerprint(root) {
   return digest(JSON.stringify(sourceManifest(root)));
 }
 
-export function environmentFingerprint(env = process.env) {
+export function verificationEnvironmentEntries(env = process.env) {
   const volatile = new Set(['PWD', 'OLDPWD', 'SHLVL', '_', 'TERM', 'COLORTERM', 'TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'TERM_SESSION_ID', 'LC_TERMINAL', 'LC_TERMINAL_VERSION']);
-  return digest(JSON.stringify(Object.entries(env).filter(([key]) => !volatile.has(key) && !/^COGENTIA_(?:NX_|TASK_CACHE_|VERIFICATION_TASK_)/.test(key) && key !== 'COGENTIA_TEST_TIMINGS_DIRECTORY').sort(([a], [b]) => a.localeCompare(b))));
+  return Object.entries(env).filter(([key]) => !volatile.has(key) && !/^COGENTIA_(?:NX_|TASK_CACHE_|VERIFICATION_TASK_)/.test(key) && key !== 'COGENTIA_TEST_TIMINGS_DIRECTORY').sort(([a], [b]) => a.localeCompare(b));
+}
+
+export function environmentFingerprint(env = process.env) {
+  return digest(JSON.stringify(verificationEnvironmentEntries(env)));
 }
 
 export function toolchain(root) {
@@ -113,7 +132,7 @@ export function toolchain(root) {
 
 export function dependencyKey(root, side, runtime) {
   return digest(JSON.stringify([CACHE_VERSION, runtime,
-    ...['package.json', 'package-lock.json', '.npmrc'].map(name => fileEntry(root, side ? `${side}/${name}` : name)),
+    ...['package.json', 'package-lock.json', 'npm-shrinkwrap.json', '.npmrc'].map(name => fileEntry(root, side ? `${side}/${name}` : name)),
     ...(side ? [fileEntry(root, '.npmrc')] : [])
   ]));
 }

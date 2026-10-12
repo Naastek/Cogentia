@@ -19,7 +19,7 @@ function fixture(t, changed = ['frontend/src/fixture.ts'], { empty = false } = {
   t.after(() => { if (existsSync(lockDirectory)) rmSync(lockDirectory, { recursive: true }); });
   const root = join(directory, 'checkout');
   mkdirSync(join(root, 'scripts'), { recursive: true });
-  for (const name of ['staging-release-up.sh', 'require-release-sha.sh', 'release-deploy.mjs', 'release-plan.mjs', 'release-maintenance.mjs']) {
+  for (const name of ['staging-release-up.sh', 'require-release-sha.sh', 'release-deploy.mjs', 'release-timing.mjs', 'release-plan.mjs', 'release-maintenance.mjs']) {
     copyFileSync(join(sourceRoot, 'scripts', name), join(root, 'scripts', name));
     chmodSync(join(root, 'scripts', name), 0o755);
   }
@@ -139,13 +139,25 @@ test('frontend release preserves backend/postgres, skips backup, records separat
 
 test('backend release verifies backup before replacing only backend', t => {
   const f = fixture(t, ['backend/src/fixture.ts']);
-  const result = deploy(f, ['--scope', 'backend']);
+  const result = deploy(f, ['--scope', 'backend'], { AUTH_SECRET: 'synthetic-timing-env-secret' });
   assert.equal(result.status, 0, result.stderr);
   const record = latest(f);
   assert.equal(record.backup.sha256.length, 64);
   assert.equal(existsSync(record.backup.path), true);
   assert.deepEqual(record.expected.frontend, f.current.frontend);
   assert(calls(f).indexOf('backup') < calls(f).indexOf('["up"'));
+  assert.deepEqual(record.timings.map(entry => entry.phase), [
+    'deploy-preflight', 'build', 'image-identity', 'pre-backup-check', 'backup-verify',
+    'pre-deploy-check', 'deploy-backend', 'runtime-verify'
+  ]);
+  for (const entry of record.timings) {
+    assert.deepEqual(Object.keys(entry).sort(), ['durationMs', 'finishedAt', 'phase', 'startedAt', 'status']);
+    assert.equal(entry.status, 'passed');
+    assert.ok(Number.isFinite(entry.durationMs) && entry.durationMs >= 0);
+  }
+  const logged = result.stderr.split('\n').filter(line => line.startsWith('[release-timing] ')).map(line => JSON.parse(line.slice('[release-timing] '.length)));
+  assert.deepEqual(logged, record.timings);
+  assert.doesNotMatch(result.stdout + result.stderr, /synthetic-timing-env-secret/);
 });
 
 test('incomplete explicit scope, unknown scope and downgrade fail without mutation', t => {
@@ -198,6 +210,9 @@ for (const failure of ['FAIL_BUILD', 'FAIL_BACKUP', 'DRIFT_DURING_BUILD', 'ENV_D
     const result = deploy(f, [], { [failure]: '1' });
     assert.notEqual(result.status, 0);
     assert.equal(latest(f).status, 'failed');
+    const failed = latest(f).timings.filter(entry => entry.status === 'failed');
+    assert.deepEqual(failed.map(entry => entry.phase), [failure === 'FAIL_BUILD' ? 'build' : failure === 'FAIL_BACKUP' ? 'backup-verify' : 'pre-backup-check']);
+    assert.equal(result.status, 1, 'timing must preserve the deployment failure exit code');
     assert.doesNotMatch(calls(f), /"up"/);
     assert.equal(existsSync(f.lockDirectory), false);
     if (failure === 'FAIL_BUILD' || failure === 'FAIL_BACKUP') assert.equal(deploy(f).status, 0, 'unchanged baseline can be retried');

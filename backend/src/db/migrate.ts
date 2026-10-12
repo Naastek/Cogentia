@@ -1510,24 +1510,25 @@ export async function applyIntegrityConstraints(db: PostgresExecutor) {
 }
 
 async function ensureAdditiveSchema(db: PostgresExecutor) {
-  await db.query('ALTER TABLE table_view_personal_defaults ADD COLUMN IF NOT EXISTS code_view_id TEXT');
-  await db.query('ALTER TABLE warehouse_outbound_import_batches ADD COLUMN IF NOT EXISTS source_file_id TEXT REFERENCES warehouse_outbound_source_files(id) ON DELETE RESTRICT');
-  await db.query(`CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_import_batches_source_file
+  const statements = [
+    'ALTER TABLE table_view_personal_defaults ADD COLUMN IF NOT EXISTS code_view_id TEXT',
+    'ALTER TABLE warehouse_outbound_import_batches ADD COLUMN IF NOT EXISTS source_file_id TEXT REFERENCES warehouse_outbound_source_files(id) ON DELETE RESTRICT',
+    `CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_import_batches_source_file
     ON warehouse_outbound_import_batches(source_file_id, created_at DESC, id DESC)
-    WHERE source_file_id IS NOT NULL`);
-  await db.query('ALTER TABLE content_import_batches ADD COLUMN IF NOT EXISTS ignored_summary_rows INTEGER NOT NULL DEFAULT 0 CHECK (ignored_summary_rows >= 0)');
-  await db.query('ALTER TABLE content_import_batches ADD COLUMN IF NOT EXISTS projected_facts INTEGER NOT NULL DEFAULT 0 CHECK (projected_facts >= 0)');
-  await db.query('ALTER TABLE content_import_batches ADD COLUMN IF NOT EXISTS failure_code TEXT');
-  await db.query('ALTER TABLE content_import_batches ADD COLUMN IF NOT EXISTS failure_message TEXT');
-  await db.query('ALTER TABLE content_import_batches ADD COLUMN IF NOT EXISTS content_fingerprint TEXT');
-  await db.query('ALTER TABLE content_import_batches ADD COLUMN IF NOT EXISTS failure_request_id TEXT');
-  await db.query("ALTER TABLE content_video_external_identities ADD COLUMN IF NOT EXISTS verification_status TEXT");
-  await db.query("ALTER TABLE content_video_external_identities ADD COLUMN IF NOT EXISTS verification_method TEXT");
-  await db.query("ALTER TABLE content_video_external_identities ADD COLUMN IF NOT EXISTS verified_by TEXT");
+    WHERE source_file_id IS NOT NULL`,
+    'ALTER TABLE content_import_batches ADD COLUMN IF NOT EXISTS ignored_summary_rows INTEGER NOT NULL DEFAULT 0 CHECK (ignored_summary_rows >= 0)',
+    'ALTER TABLE content_import_batches ADD COLUMN IF NOT EXISTS projected_facts INTEGER NOT NULL DEFAULT 0 CHECK (projected_facts >= 0)',
+    'ALTER TABLE content_import_batches ADD COLUMN IF NOT EXISTS failure_code TEXT',
+    'ALTER TABLE content_import_batches ADD COLUMN IF NOT EXISTS failure_message TEXT',
+    'ALTER TABLE content_import_batches ADD COLUMN IF NOT EXISTS content_fingerprint TEXT',
+    'ALTER TABLE content_import_batches ADD COLUMN IF NOT EXISTS failure_request_id TEXT',
+    "ALTER TABLE content_video_external_identities ADD COLUMN IF NOT EXISTS verification_status TEXT",
+    "ALTER TABLE content_video_external_identities ADD COLUMN IF NOT EXISTS verification_method TEXT",
+    "ALTER TABLE content_video_external_identities ADD COLUMN IF NOT EXISTS verified_by TEXT",
   // These tables and the nullable fact link are additive.  Existing imported
   // facts deliberately remain unlinked until a future explicit-ID projection;
   // title matching would create irreversible false joins.
-  await db.query(`CREATE TABLE IF NOT EXISTS content_canonical_entities (
+    `CREATE TABLE IF NOT EXISTS content_canonical_entities (
     id TEXT PRIMARY KEY,
     platform TEXT NOT NULL,
     content_id TEXT NOT NULL,
@@ -1536,8 +1537,8 @@ async function ensureAdditiveSchema(db: PostgresExecutor) {
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(platform, content_id)
-  )`);
-  await db.query(`CREATE TABLE IF NOT EXISTS content_canonical_identities (
+  )`,
+    `CREATE TABLE IF NOT EXISTS content_canonical_identities (
     id TEXT PRIMARY KEY,
     canonical_entity_id TEXT NOT NULL REFERENCES content_canonical_entities(id),
     platform TEXT NOT NULL,
@@ -1546,12 +1547,12 @@ async function ensureAdditiveSchema(db: PostgresExecutor) {
     first_seen_at TEXT NOT NULL,
     last_seen_at TEXT NOT NULL,
     UNIQUE(platform, external_content_id)
-  )`);
-  await db.query('ALTER TABLE content_analysis_facts ADD COLUMN IF NOT EXISTS canonical_entity_id TEXT REFERENCES content_canonical_entities(id)');
-  await db.query('CREATE INDEX IF NOT EXISTS idx_content_analysis_facts_canonical_entity ON content_analysis_facts(canonical_entity_id) WHERE canonical_entity_id IS NOT NULL');
-  await db.query('CREATE INDEX IF NOT EXISTS idx_content_canonical_entities_platform_content ON content_canonical_entities(platform, content_id)');
-  await db.query('CREATE INDEX IF NOT EXISTS idx_content_canonical_identities_entity ON content_canonical_identities(canonical_entity_id)');
-  await db.query(`CREATE TABLE IF NOT EXISTS content_object_classifications (
+  )`,
+    'ALTER TABLE content_analysis_facts ADD COLUMN IF NOT EXISTS canonical_entity_id TEXT REFERENCES content_canonical_entities(id)',
+    'CREATE INDEX IF NOT EXISTS idx_content_analysis_facts_canonical_entity ON content_analysis_facts(canonical_entity_id) WHERE canonical_entity_id IS NOT NULL',
+    'CREATE INDEX IF NOT EXISTS idx_content_canonical_entities_platform_content ON content_canonical_entities(platform, content_id)',
+    'CREATE INDEX IF NOT EXISTS idx_content_canonical_identities_entity ON content_canonical_identities(canonical_entity_id)',
+    `CREATE TABLE IF NOT EXISTS content_object_classifications (
     id TEXT PRIMARY KEY,
     object_kind TEXT NOT NULL CHECK (object_kind IN ('material', 'plan')),
     object_key TEXT NOT NULL CHECK (char_length(object_key) BETWEEN 1 AND 500),
@@ -1559,11 +1560,11 @@ async function ensureAdditiveSchema(db: PostgresExecutor) {
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(object_kind, object_key)
-  )`);
-  await db.query(`CREATE INDEX IF NOT EXISTS idx_content_object_classifications_product
+  )`,
+    `CREATE INDEX IF NOT EXISTS idx_content_object_classifications_product
     ON content_object_classifications(product_id)
-    WHERE product_id IS NOT NULL`);
-  await db.query(`CREATE TABLE IF NOT EXISTS content_object_change_logs (
+    WHERE product_id IS NOT NULL`,
+    `CREATE TABLE IF NOT EXISTS content_object_change_logs (
     id TEXT PRIMARY KEY,
     object_kind TEXT NOT NULL CHECK (object_kind IN ('material', 'plan')),
     object_key TEXT NOT NULL,
@@ -1571,10 +1572,10 @@ async function ensureAdditiveSchema(db: PostgresExecutor) {
     actor_name TEXT NOT NULL,
     summary_json TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-  )`);
-  await db.query(`CREATE INDEX IF NOT EXISTS idx_content_object_change_logs_object
-    ON content_object_change_logs(object_kind, object_key, created_at DESC)`);
-  await db.query(`CREATE TABLE IF NOT EXISTS content_shop_product_maps (
+  )`,
+    `CREATE INDEX IF NOT EXISTS idx_content_object_change_logs_object
+    ON content_object_change_logs(object_kind, object_key, created_at DESC)`,
+    `CREATE TABLE IF NOT EXISTS content_shop_product_maps (
     id TEXT PRIMARY KEY,
     shop_product_id TEXT NOT NULL UNIQUE,
     shop_product_name TEXT,
@@ -1583,11 +1584,11 @@ async function ensureAdditiveSchema(db: PostgresExecutor) {
     confirmed_at TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-  )`);
-  await db.query(`CREATE INDEX IF NOT EXISTS idx_content_shop_product_maps_product
+  )`,
+    `CREATE INDEX IF NOT EXISTS idx_content_shop_product_maps_product
     ON content_shop_product_maps(product_id)
-    WHERE product_id IS NOT NULL`);
-  await db.query(`CREATE TABLE IF NOT EXISTS warehouse_outbound_batch_affected_orders (
+    WHERE product_id IS NOT NULL`,
+    `CREATE TABLE IF NOT EXISTS warehouse_outbound_batch_affected_orders (
     batch_id TEXT NOT NULL REFERENCES warehouse_outbound_import_batches(id),
     platform TEXT NOT NULL,
     shop_id TEXT NOT NULL,
@@ -1595,8 +1596,8 @@ async function ensureAdditiveSchema(db: PostgresExecutor) {
     order_no TEXT NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (batch_id, platform, shop_id, normalized_order_no)
-  )`);
-  await db.query(`CREATE TABLE IF NOT EXISTS warehouse_outbound_line_regions (
+  )`,
+    `CREATE TABLE IF NOT EXISTS warehouse_outbound_line_regions (
     line_id TEXT PRIMARY KEY REFERENCES warehouse_outbound_lines(id) ON DELETE CASCADE,
     province_code TEXT,
     province_name TEXT,
@@ -1605,11 +1606,11 @@ async function ensureAdditiveSchema(db: PostgresExecutor) {
     district_code TEXT,
     district_name TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-  )`);
-  await db.query('CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_line_regions_province ON warehouse_outbound_line_regions(province_code)');
-  await db.query('CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_line_regions_city ON warehouse_outbound_line_regions(city_code)');
-  await db.query('CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_line_regions_district ON warehouse_outbound_line_regions(district_code)');
-  await db.query(`CREATE TABLE IF NOT EXISTS import_template_versions (
+  )`,
+    'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_line_regions_province ON warehouse_outbound_line_regions(province_code)',
+    'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_line_regions_city ON warehouse_outbound_line_regions(city_code)',
+    'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_line_regions_district ON warehouse_outbound_line_regions(district_code)',
+    `CREATE TABLE IF NOT EXISTS import_template_versions (
     id TEXT PRIMARY KEY,
     template_key TEXT NOT NULL,
     version_no INTEGER NOT NULL,
@@ -1627,8 +1628,8 @@ async function ensureAdditiveSchema(db: PostgresExecutor) {
     CONSTRAINT import_template_versions_version_check CHECK (version_no > 0),
     CONSTRAINT import_template_versions_header_row_check CHECK (header_row > 0),
     UNIQUE (template_key, version_no)
-  )`);
-  await db.query(`CREATE TABLE IF NOT EXISTS warehouse_import_template_bindings (
+  )`,
+    `CREATE TABLE IF NOT EXISTS warehouse_import_template_bindings (
     warehouse_id TEXT NOT NULL REFERENCES warehouses(id),
     import_kind TEXT NOT NULL,
     template_id TEXT NOT NULL REFERENCES import_template_versions(id),
@@ -1638,10 +1639,10 @@ async function ensureAdditiveSchema(db: PostgresExecutor) {
     CONSTRAINT warehouse_import_template_bindings_kind_check CHECK (import_kind IN ('inventory', 'outbound')),
     CONSTRAINT warehouse_import_template_bindings_version_check CHECK (binding_version > 0),
     PRIMARY KEY (warehouse_id, import_kind)
-  )`);
-  await db.query('CREATE INDEX IF NOT EXISTS idx_import_template_versions_kind_status ON import_template_versions(import_kind, status, created_at DESC)');
-  await db.query('CREATE INDEX IF NOT EXISTS idx_warehouse_import_template_bindings_template ON warehouse_import_template_bindings(template_id)');
-  await db.query(`CREATE TABLE IF NOT EXISTS integration_api_keys (
+  )`,
+    'CREATE INDEX IF NOT EXISTS idx_import_template_versions_kind_status ON import_template_versions(import_kind, status, created_at DESC)',
+    'CREATE INDEX IF NOT EXISTS idx_warehouse_import_template_bindings_template ON warehouse_import_template_bindings(template_id)',
+    `CREATE TABLE IF NOT EXISTS integration_api_keys (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     purpose TEXT NOT NULL DEFAULT 'external_api',
@@ -1661,13 +1662,13 @@ async function ensureAdditiveSchema(db: PostgresExecutor) {
     removed_by_user_id TEXT,
     removed_by_name TEXT,
     CONSTRAINT integration_api_keys_status_check CHECK (status IN ('active', 'revoked'))
-  )`);
-  await db.query("ALTER TABLE integration_api_keys ADD COLUMN IF NOT EXISTS purpose TEXT NOT NULL DEFAULT 'external_api'");
-  await db.query('ALTER TABLE integration_api_keys ADD COLUMN IF NOT EXISTS encrypted_secret TEXT');
-  await db.query('ALTER TABLE integration_api_keys ADD COLUMN IF NOT EXISTS removed_at TIMESTAMPTZ');
-  await db.query('ALTER TABLE integration_api_keys ADD COLUMN IF NOT EXISTS removed_by_user_id TEXT');
-  await db.query('ALTER TABLE integration_api_keys ADD COLUMN IF NOT EXISTS removed_by_name TEXT');
-  await db.query(`CREATE TABLE IF NOT EXISTS integration_api_access_logs (
+  )`,
+    "ALTER TABLE integration_api_keys ADD COLUMN IF NOT EXISTS purpose TEXT NOT NULL DEFAULT 'external_api'",
+    'ALTER TABLE integration_api_keys ADD COLUMN IF NOT EXISTS encrypted_secret TEXT',
+    'ALTER TABLE integration_api_keys ADD COLUMN IF NOT EXISTS removed_at TIMESTAMPTZ',
+    'ALTER TABLE integration_api_keys ADD COLUMN IF NOT EXISTS removed_by_user_id TEXT',
+    'ALTER TABLE integration_api_keys ADD COLUMN IF NOT EXISTS removed_by_name TEXT',
+    `CREATE TABLE IF NOT EXISTS integration_api_access_logs (
     id TEXT PRIMARY KEY,
     sequence_no BIGINT GENERATED BY DEFAULT AS IDENTITY,
     api_key_id TEXT NOT NULL REFERENCES integration_api_keys(id),
@@ -1682,74 +1683,74 @@ async function ensureAdditiveSchema(db: PostgresExecutor) {
     request_query_json TEXT NOT NULL DEFAULT '{}',
     client_contract_version TEXT,
     at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-  )`);
-  await db.query('ALTER TABLE integration_api_access_logs ADD COLUMN IF NOT EXISTS sequence_no BIGINT GENERATED BY DEFAULT AS IDENTITY');
-  await db.query("ALTER TABLE integration_api_access_logs ADD COLUMN IF NOT EXISTS request_query_json TEXT NOT NULL DEFAULT '{}'");
-  await db.query('ALTER TABLE integration_api_access_logs ADD COLUMN IF NOT EXISTS client_contract_version TEXT');
-  await db.query(`CREATE TABLE IF NOT EXISTS integration_api_rate_limits (
+  )`,
+    'ALTER TABLE integration_api_access_logs ADD COLUMN IF NOT EXISTS sequence_no BIGINT GENERATED BY DEFAULT AS IDENTITY',
+    "ALTER TABLE integration_api_access_logs ADD COLUMN IF NOT EXISTS request_query_json TEXT NOT NULL DEFAULT '{}'",
+    'ALTER TABLE integration_api_access_logs ADD COLUMN IF NOT EXISTS client_contract_version TEXT',
+    `CREATE TABLE IF NOT EXISTS integration_api_rate_limits (
     identity_hash TEXT NOT NULL,
     bucket_kind TEXT NOT NULL,
     window_started_at TIMESTAMPTZ NOT NULL,
     request_count INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (identity_hash, bucket_kind)
-  )`);
-  await db.query('CREATE INDEX IF NOT EXISTS idx_integration_api_keys_status_expiry ON integration_api_keys(status, expires_at)');
-  await db.query('CREATE INDEX IF NOT EXISTS idx_integration_api_access_logs_key_at ON integration_api_access_logs(api_key_id, at DESC)');
-  await db.query('CREATE UNIQUE INDEX IF NOT EXISTS idx_integration_api_access_logs_sequence_no_unique ON integration_api_access_logs(sequence_no)');
-  await db.query('CREATE INDEX IF NOT EXISTS idx_integration_api_access_logs_key_sequence ON integration_api_access_logs(api_key_id, sequence_no DESC)');
-  await db.query("ALTER TABLE factory_inventory_snapshots ADD COLUMN IF NOT EXISTS batch_no TEXT NOT NULL DEFAULT ''");
-  await db.query('CREATE UNIQUE INDEX IF NOT EXISTS idx_factory_inventory_day_factory_product_batch ON factory_inventory_snapshots(cutoff_date, factory_id, product_id, batch_no)');
-  await db.query('ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS session_jti TEXT');
-  await db.query('CREATE INDEX IF NOT EXISTS idx_audit_logs_session_jti ON audit_logs(session_jti)');
-  await db.query('CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action)');
-  await db.query('ALTER TABLE warehouse_outbound_import_batches ADD COLUMN IF NOT EXISTS source_type TEXT');
-  await db.query('ALTER TABLE warehouse_outbound_import_batches ADD COLUMN IF NOT EXISTS source_label TEXT');
-  await db.query('ALTER TABLE warehouse_outbound_import_batches ADD COLUMN IF NOT EXISTS settlement_month TEXT');
-  await db.query('ALTER TABLE warehouse_outbound_lines ADD COLUMN IF NOT EXISTS normalized_order_no TEXT');
-  await db.query('ALTER TABLE warehouse_outbound_lines ADD COLUMN IF NOT EXISTS source_document_no TEXT');
-  await db.query('ALTER TABLE warehouse_outbound_lines ADD COLUMN IF NOT EXISTS normalized_source_document_no TEXT');
-  await db.query('ALTER TABLE warehouse_outbound_lines ADD COLUMN IF NOT EXISTS source_line_key TEXT');
-  await db.query('ALTER TABLE warehouse_outbound_lines ADD COLUMN IF NOT EXISTS system_order_no TEXT');
-  await db.query('ALTER TABLE warehouse_outbound_lines ADD COLUMN IF NOT EXISTS normalized_system_order_no TEXT');
-  await db.query('ALTER TABLE warehouse_outbound_lines ADD COLUMN IF NOT EXISTS source_sub_order_no TEXT');
-  await db.query('ALTER TABLE warehouse_outbound_lines ADD COLUMN IF NOT EXISTS normalized_source_sub_order_no TEXT');
-  await db.query('ALTER TABLE warehouse_outbound_lines ADD COLUMN IF NOT EXISTS normalized_source_sku_code TEXT');
-  await db.query("ALTER TABLE outbound_line_remark_options ADD COLUMN IF NOT EXISTS amount_rule TEXT NOT NULL DEFAULT 'keep_source'");
-  await db.query('ALTER TABLE outbound_line_remark_options ADD COLUMN IF NOT EXISTS allow_amount_override BOOLEAN NOT NULL DEFAULT FALSE');
-  await db.query("ALTER TABLE outbound_line_remarks ADD COLUMN IF NOT EXISTS amount_rule_snapshot TEXT NOT NULL DEFAULT 'keep_source'");
-  await db.query('ALTER TABLE outbound_line_remarks ADD COLUMN IF NOT EXISTS imported_allocation_cents INTEGER');
-  await db.query('ALTER TABLE outbound_line_remarks ADD COLUMN IF NOT EXISTS allocation_is_explicit BOOLEAN NOT NULL DEFAULT FALSE');
-  await db.query('ALTER TABLE outbound_line_remarks ADD COLUMN IF NOT EXISTS reconciled_amount_cents INTEGER');
-  await db.query('ALTER TABLE outbound_line_remarks ADD COLUMN IF NOT EXISTS amount_is_manual BOOLEAN NOT NULL DEFAULT FALSE');
-  await db.query('ALTER TABLE platform_orders ADD COLUMN IF NOT EXISTS normalized_order_no TEXT');
-  await db.query('ALTER TABLE staged_sales_orders ADD COLUMN IF NOT EXISTS normalized_order_no TEXT');
-  await db.query('ALTER TABLE staged_sales_orders ADD COLUMN IF NOT EXISTS source_fingerprint TEXT');
-  await db.query('CREATE INDEX IF NOT EXISTS idx_platform_orders_normalized_identity ON platform_orders(platform, shop_id, normalized_order_no, status)');
-  await db.query('CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_normalized_identity ON warehouse_outbound_lines(shop_id, normalized_order_no, status)');
-  await db.query('CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_source_document ON warehouse_outbound_lines(warehouse_id, normalized_source_document_no, status)');
-  await db.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_active_source_line_unique
+  )`,
+    'CREATE INDEX IF NOT EXISTS idx_integration_api_keys_status_expiry ON integration_api_keys(status, expires_at)',
+    'CREATE INDEX IF NOT EXISTS idx_integration_api_access_logs_key_at ON integration_api_access_logs(api_key_id, at DESC)',
+    'CREATE UNIQUE INDEX IF NOT EXISTS idx_integration_api_access_logs_sequence_no_unique ON integration_api_access_logs(sequence_no)',
+    'CREATE INDEX IF NOT EXISTS idx_integration_api_access_logs_key_sequence ON integration_api_access_logs(api_key_id, sequence_no DESC)',
+    "ALTER TABLE factory_inventory_snapshots ADD COLUMN IF NOT EXISTS batch_no TEXT NOT NULL DEFAULT ''",
+    'CREATE UNIQUE INDEX IF NOT EXISTS idx_factory_inventory_day_factory_product_batch ON factory_inventory_snapshots(cutoff_date, factory_id, product_id, batch_no)',
+    'ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS session_jti TEXT',
+    'CREATE INDEX IF NOT EXISTS idx_audit_logs_session_jti ON audit_logs(session_jti)',
+    'CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action)',
+    'ALTER TABLE warehouse_outbound_import_batches ADD COLUMN IF NOT EXISTS source_type TEXT',
+    'ALTER TABLE warehouse_outbound_import_batches ADD COLUMN IF NOT EXISTS source_label TEXT',
+    'ALTER TABLE warehouse_outbound_import_batches ADD COLUMN IF NOT EXISTS settlement_month TEXT',
+    'ALTER TABLE warehouse_outbound_lines ADD COLUMN IF NOT EXISTS normalized_order_no TEXT',
+    'ALTER TABLE warehouse_outbound_lines ADD COLUMN IF NOT EXISTS source_document_no TEXT',
+    'ALTER TABLE warehouse_outbound_lines ADD COLUMN IF NOT EXISTS normalized_source_document_no TEXT',
+    'ALTER TABLE warehouse_outbound_lines ADD COLUMN IF NOT EXISTS source_line_key TEXT',
+    'ALTER TABLE warehouse_outbound_lines ADD COLUMN IF NOT EXISTS system_order_no TEXT',
+    'ALTER TABLE warehouse_outbound_lines ADD COLUMN IF NOT EXISTS normalized_system_order_no TEXT',
+    'ALTER TABLE warehouse_outbound_lines ADD COLUMN IF NOT EXISTS source_sub_order_no TEXT',
+    'ALTER TABLE warehouse_outbound_lines ADD COLUMN IF NOT EXISTS normalized_source_sub_order_no TEXT',
+    'ALTER TABLE warehouse_outbound_lines ADD COLUMN IF NOT EXISTS normalized_source_sku_code TEXT',
+    "ALTER TABLE outbound_line_remark_options ADD COLUMN IF NOT EXISTS amount_rule TEXT NOT NULL DEFAULT 'keep_source'",
+    'ALTER TABLE outbound_line_remark_options ADD COLUMN IF NOT EXISTS allow_amount_override BOOLEAN NOT NULL DEFAULT FALSE',
+    "ALTER TABLE outbound_line_remarks ADD COLUMN IF NOT EXISTS amount_rule_snapshot TEXT NOT NULL DEFAULT 'keep_source'",
+    'ALTER TABLE outbound_line_remarks ADD COLUMN IF NOT EXISTS imported_allocation_cents INTEGER',
+    'ALTER TABLE outbound_line_remarks ADD COLUMN IF NOT EXISTS allocation_is_explicit BOOLEAN NOT NULL DEFAULT FALSE',
+    'ALTER TABLE outbound_line_remarks ADD COLUMN IF NOT EXISTS reconciled_amount_cents INTEGER',
+    'ALTER TABLE outbound_line_remarks ADD COLUMN IF NOT EXISTS amount_is_manual BOOLEAN NOT NULL DEFAULT FALSE',
+    'ALTER TABLE platform_orders ADD COLUMN IF NOT EXISTS normalized_order_no TEXT',
+    'ALTER TABLE staged_sales_orders ADD COLUMN IF NOT EXISTS normalized_order_no TEXT',
+    'ALTER TABLE staged_sales_orders ADD COLUMN IF NOT EXISTS source_fingerprint TEXT',
+    'CREATE INDEX IF NOT EXISTS idx_platform_orders_normalized_identity ON platform_orders(platform, shop_id, normalized_order_no, status)',
+    'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_normalized_identity ON warehouse_outbound_lines(shop_id, normalized_order_no, status)',
+    'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_source_document ON warehouse_outbound_lines(warehouse_id, normalized_source_document_no, status)',
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_active_source_line_unique
     ON warehouse_outbound_lines(warehouse_id, normalized_source_document_no, source_line_key)
-    WHERE status = 'active' AND normalized_source_document_no IS NOT NULL AND source_line_key IS NOT NULL`);
-  await db.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_active_business_identity_unique
+    WHERE status = 'active' AND normalized_source_document_no IS NOT NULL AND source_line_key IS NOT NULL`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_active_business_identity_unique
     ON warehouse_outbound_lines(warehouse_id, normalized_system_order_no, normalized_source_sub_order_no, normalized_source_sku_code)
     WHERE status = 'active'
       AND normalized_system_order_no IS NOT NULL
       AND normalized_source_sub_order_no IS NOT NULL
-      AND normalized_source_sku_code IS NOT NULL`);
-  await db.query("CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_region_province ON warehouse_outbound_lines ((data_json #>> '{region,provinceCode}'))");
-  await db.query("CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_region_city ON warehouse_outbound_lines ((data_json #>> '{region,cityCode}'))");
-  await db.query("CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_region_district ON warehouse_outbound_lines ((data_json #>> '{region,districtCode}'))");
-  await db.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_staged_sales_orders_normalized_version_unique
-    ON staged_sales_orders(platform, shop_id, normalized_order_no, version_no) WHERE normalized_order_no IS NOT NULL`);
-  await db.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_staged_sales_orders_fingerprint_status_unique
+      AND normalized_source_sku_code IS NOT NULL`,
+    "CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_region_province ON warehouse_outbound_lines ((data_json #>> '{region,provinceCode}'))",
+    "CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_region_city ON warehouse_outbound_lines ((data_json #>> '{region,cityCode}'))",
+    "CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_region_district ON warehouse_outbound_lines ((data_json #>> '{region,districtCode}'))",
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_staged_sales_orders_normalized_version_unique
+    ON staged_sales_orders(platform, shop_id, normalized_order_no, version_no) WHERE normalized_order_no IS NOT NULL`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_staged_sales_orders_fingerprint_status_unique
     ON staged_sales_orders(platform, shop_id, normalized_order_no, source_fingerprint, status)
-    WHERE normalized_order_no IS NOT NULL AND source_fingerprint IS NOT NULL`);
-  await db.query('CREATE INDEX IF NOT EXISTS idx_integration_connectors_platform_status ON integration_connectors(platform_code, status)');
-  await db.query('CREATE INDEX IF NOT EXISTS idx_integration_capability_connector ON integration_capability_snapshots(connector_id, capability, created_at)');
-  await db.query('CREATE INDEX IF NOT EXISTS idx_integration_sync_jobs_connector ON integration_sync_jobs(connector_id, created_at)');
-  await db.query('CREATE UNIQUE INDEX IF NOT EXISTS idx_integration_sync_cursors_resource_unique ON integration_sync_cursors(connector_id, resource_type)');
-  await db.query('CREATE INDEX IF NOT EXISTS idx_integration_credentials_connector_status ON integration_credentials(connector_id, status, created_at)');
-  await db.query(`CREATE TABLE IF NOT EXISTS sales_monthly_stat_people (
+    WHERE normalized_order_no IS NOT NULL AND source_fingerprint IS NOT NULL`,
+    'CREATE INDEX IF NOT EXISTS idx_integration_connectors_platform_status ON integration_connectors(platform_code, status)',
+    'CREATE INDEX IF NOT EXISTS idx_integration_capability_connector ON integration_capability_snapshots(connector_id, capability, created_at)',
+    'CREATE INDEX IF NOT EXISTS idx_integration_sync_jobs_connector ON integration_sync_jobs(connector_id, created_at)',
+    'CREATE UNIQUE INDEX IF NOT EXISTS idx_integration_sync_cursors_resource_unique ON integration_sync_cursors(connector_id, resource_type)',
+    'CREATE INDEX IF NOT EXISTS idx_integration_credentials_connector_status ON integration_credentials(connector_id, status, created_at)',
+    `CREATE TABLE IF NOT EXISTS sales_monthly_stat_people (
     id TEXT PRIMARY KEY,
     settlement_month TEXT NOT NULL,
     salesperson_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
@@ -1765,8 +1766,8 @@ async function ensureAdditiveSchema(db: PostgresExecutor) {
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT sales_monthly_stat_people_month_check CHECK (settlement_month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$')
-  )`);
-  await db.query(`CREATE TABLE IF NOT EXISTS sales_monthly_stat_sheets (
+  )`,
+    `CREATE TABLE IF NOT EXISTS sales_monthly_stat_sheets (
     id TEXT PRIMARY KEY,
     person_id TEXT NOT NULL REFERENCES sales_monthly_stat_people(id) ON DELETE CASCADE,
     sheet_name TEXT NOT NULL,
@@ -1776,9 +1777,9 @@ async function ensureAdditiveSchema(db: PostgresExecutor) {
     amount NUMERIC(20, 6) NOT NULL,
     CONSTRAINT sales_monthly_stat_sheets_sort_check CHECK (sort_order >= 0),
     CONSTRAINT sales_monthly_stat_sheets_row_check CHECK (last_row_no > 0)
-  )`);
-  await db.query('ALTER TABLE sales_monthly_stat_sheets ADD COLUMN IF NOT EXISTS quantity NUMERIC(20, 6) NOT NULL DEFAULT 0');
-  await db.query(`CREATE TABLE IF NOT EXISTS sales_monthly_stat_fees (
+  )`,
+    'ALTER TABLE sales_monthly_stat_sheets ADD COLUMN IF NOT EXISTS quantity NUMERIC(20, 6) NOT NULL DEFAULT 0',
+    `CREATE TABLE IF NOT EXISTS sales_monthly_stat_fees (
     id TEXT PRIMARY KEY,
     person_id TEXT NOT NULL REFERENCES sales_monthly_stat_people(id) ON DELETE CASCADE,
     label TEXT NOT NULL,
@@ -1789,8 +1790,8 @@ async function ensureAdditiveSchema(db: PostgresExecutor) {
     CONSTRAINT sales_monthly_stat_fees_direction_check CHECK (direction IN ('add', 'subtract')),
     CONSTRAINT sales_monthly_stat_fees_amount_check CHECK (amount >= 0),
     CONSTRAINT sales_monthly_stat_fees_sort_check CHECK (sort_order >= 0)
-  )`);
-  await db.query(`CREATE TABLE IF NOT EXISTS sales_monthly_stat_previews (
+  )`,
+    `CREATE TABLE IF NOT EXISTS sales_monthly_stat_previews (
     id TEXT PRIMARY KEY,
     settlement_month TEXT NOT NULL,
     salesperson_user_id TEXT NOT NULL REFERENCES users(id),
@@ -1807,17 +1808,20 @@ async function ensureAdditiveSchema(db: PostgresExecutor) {
     confirmed_by TEXT,
     CONSTRAINT sales_monthly_stat_previews_month_check CHECK (settlement_month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
     CONSTRAINT sales_monthly_stat_previews_status_check CHECK (status IN ('previewed', 'confirmed', 'replaced'))
-  )`);
-  await db.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_monthly_stat_people_month_user
+  )`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_monthly_stat_people_month_user
     ON sales_monthly_stat_people (settlement_month, salesperson_user_id)
-    WHERE salesperson_user_id IS NOT NULL`);
-  await db.query('CREATE INDEX IF NOT EXISTS idx_sales_monthly_stat_people_month ON sales_monthly_stat_people (settlement_month, created_at)');
-  await db.query('CREATE INDEX IF NOT EXISTS idx_sales_monthly_stat_sheets_person ON sales_monthly_stat_sheets (person_id, sort_order)');
-  await db.query('CREATE INDEX IF NOT EXISTS idx_sales_monthly_stat_fees_person ON sales_monthly_stat_fees (person_id, sort_order)');
-  await db.query("ALTER TABLE sales_monthly_stat_fees ADD COLUMN IF NOT EXISTS attachments_json TEXT DEFAULT '[]'");
-  await db.query('ALTER TABLE sales_monthly_stat_previews ADD COLUMN IF NOT EXISTS raw_file BYTEA');
-  await db.query('ALTER TABLE sales_monthly_stat_people ADD COLUMN IF NOT EXISTS raw_file BYTEA');
-  await db.query('CREATE INDEX IF NOT EXISTS idx_sales_monthly_stat_previews_month_user ON sales_monthly_stat_previews (settlement_month, salesperson_user_id, created_at DESC)');
+    WHERE salesperson_user_id IS NOT NULL`,
+    'CREATE INDEX IF NOT EXISTS idx_sales_monthly_stat_people_month ON sales_monthly_stat_people (settlement_month, created_at)',
+    'CREATE INDEX IF NOT EXISTS idx_sales_monthly_stat_sheets_person ON sales_monthly_stat_sheets (person_id, sort_order)',
+    'CREATE INDEX IF NOT EXISTS idx_sales_monthly_stat_fees_person ON sales_monthly_stat_fees (person_id, sort_order)',
+    "ALTER TABLE sales_monthly_stat_fees ADD COLUMN IF NOT EXISTS attachments_json TEXT DEFAULT '[]'",
+    'ALTER TABLE sales_monthly_stat_previews ADD COLUMN IF NOT EXISTS raw_file BYTEA',
+    'ALTER TABLE sales_monthly_stat_people ADD COLUMN IF NOT EXISTS raw_file BYTEA',
+    'CREATE INDEX IF NOT EXISTS idx_sales_monthly_stat_previews_month_user ON sales_monthly_stat_previews (settlement_month, salesperson_user_id, created_at DESC)',
+  ];
+  // Every additive statement still runs, in order, within the outer migration transaction.
+  await db.query(statements.join('\n;\n'));
   await ensureExternalApiDataRevisionSchema(db);
 }
 
@@ -1834,11 +1838,12 @@ async function runMigrationsInternal(db: StagingDatabase) {
     locked = true;
     await client.query('BEGIN');
     try {
-    for (const migration of migrations) {
-      await client.query(migration);
-    }
-      await ensureAdditiveSchema(client);
-      await applyIntegrityConstraints(client);
+      // Static, parameter-free DDL keeps its original order and transaction.
+      // One simple-query message avoids a network round trip for every table
+      // and index; PostgreSQL still executes every statement on every startup.
+      await measureTestPhase('database.migrate.static', () => client.query(migrations.join('\n;\n')));
+      await measureTestPhase('database.migrate.additive', () => ensureAdditiveSchema(client));
+      await measureTestPhase('database.migrate.integrity', () => applyIntegrityConstraints(client));
       await client.query('COMMIT');
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined);

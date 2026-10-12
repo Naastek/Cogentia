@@ -146,3 +146,31 @@ test('planning has no side effects and symlinked outputs fail closed', t => {
 function readSafe(path) {
   try { return readFileSync(path); } catch { return null; }
 }
+
+test('shadow rules preserve real proof and require full execution for unknown dependencies', async t => {
+  const { shadowTaskPlan } = await import('./verification-plan.mjs');
+  const { root, task, input, snapshot } = fixture(t);
+  const first = prepareTaskCache(root, [task], snapshot, { runId: 'one' });
+  artifact(root);
+  const result = run(root, task, input, first.tasks[task.id]);
+  publish(root, task, input, first.tasks[task.id], result);
+  const before = readFileSync(statePath(root, task.id), 'utf8');
+  const proofBefore = readFileSync(proofPath(root, task.id), 'utf8');
+  const live = { ...task, id: 'security-live', live: true };
+  const definitions = [task, live];
+  const inputs = { tasks: { ...snapshot.tasks, [live.id]: { key, definition } } };
+  const plan = shadowTaskPlan(root, definitions, inputs);
+  assert.equal(plan.authoritative, false);
+  assert.deepEqual(plan.tasks.map(item => item.decision), ['reuse', 'execute']);
+  assert.equal(shadowTaskPlan(root, definitions, inputs, { force: true }).tasks[0].decision, 'execute');
+  for (const uncertainty of [{ unknownFiles: ['unregistered.input'] }, { conservativeReasons: ['dynamic-module-loading: synthetic.ts'] }]) {
+    const changed = { tasks: { ...inputs.tasks, [task.id]: { ...input, ...uncertainty } } };
+    const conservative = shadowTaskPlan(root, definitions, changed);
+    assert.equal(conservative.requiresFullExecution, true);
+    assert.ok(conservative.tasks.every(item => item.decision === 'execute'));
+  }
+  assert.equal(readFileSync(statePath(root, task.id), 'utf8'), before);
+  assert.equal(readFileSync(proofPath(root, task.id), 'utf8'), proofBefore);
+  writeFileSync(join(root, 'artifacts/result.txt'), 'tampered');
+  assert.equal(shadowTaskPlan(root, definitions, inputs).tasks[0].decision, 'execute');
+});

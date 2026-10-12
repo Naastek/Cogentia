@@ -28,7 +28,7 @@
     "maintenance:grant-content-roles": "node scripts/grant-content-roles.mjs",
     "maintenance:grant-assessment-roles": "node scripts/grant-assessment-roles.mjs",
     "maintenance:grant-sales-monthly-stats-roles": "node scripts/grant-sales-monthly-stats-roles.mjs",
-    "typecheck": "tsc -p tsconfig.json --pretty false",
+    "typecheck": "tsc -p tsconfig.json --pretty false --noEmit",
     "test": "vitest run --no-file-parallelism",
     "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
     "lint": "eslint . --max-warnings=0",

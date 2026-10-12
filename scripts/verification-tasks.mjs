@@ -32,7 +32,7 @@ export const INPUT_GROUPS = Object.freeze({
     category: 'documentation', description: '全任务必须遵守的工程、架构与 UI 规范。'
   }),
   'verification-execution': Object.freeze({
-    patterns: ['scripts/check-all.sh', 'scripts/check-all.mjs', 'scripts/verification-files.mjs', 'scripts/verification-inventory.mjs', 'scripts/verification-tasks.mjs', 'scripts/verification-inputs.mjs', 'scripts/verification-plan.mjs', 'scripts/verification-cache.mjs', 'scripts/verification-task-cache.mjs', 'scripts/nx-projects.mjs', 'scripts/nx-task.mjs', 'scripts/nx-plugin.cjs', 'nx.json', 'nx-projects.json', 'package.json', 'package-lock.json'],
+    patterns: ['scripts/check-all.sh', 'scripts/check-all.mjs', 'scripts/verification-files.mjs', 'scripts/verification-inventory.mjs', 'scripts/verification-tasks.mjs', 'scripts/verification-inputs.mjs', 'scripts/verification-plan.mjs', 'scripts/verification-cache.mjs', 'scripts/verification-diagnostics.mjs', 'scripts/verification-task-cache.mjs', 'scripts/nx-projects.mjs', 'scripts/nx-task.mjs', 'scripts/nx-plugin.cjs', 'nx.json', 'nx-projects.json', 'package.json', 'package-lock.json'],
     category: 'tool-config', description: '验证执行器、输入计划、收据和 Nx 编排的公共事实来源。'
   }),
   'root-tool-config': Object.freeze({

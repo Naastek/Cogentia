@@ -7,7 +7,7 @@ import { openStagingDatabase } from '../src/db/connection.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { createPostgresRepositories } from '../src/db/repositories/postgresRepositories.js';
 import { seedStagingDatabase } from '../src/db/seed.js';
-import { canonicalPermissions } from '../src/data/seed.js';
+import { canonicalPermissions, roles } from '../src/data/seed.js';
 import { backendLogger } from '../src/observability/logger.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
 // @ts-expect-error -- the standalone maintenance command is intentionally plain ESM.
@@ -140,6 +140,69 @@ describe('SQLite staging persistence', () => {
             expect(tables.map((row) => row.table_name)).toEqual(expect.arrayContaining(requiredTables));
         }
         finally {
+            await Promise.all([first.close(), second.close()]);
+        }
+    });
+    it.each(['static', 'additive'] as const)('rolls back the complete %s migration batch and releases its lock after a statement failure', async (phase) => {
+        const database = openStagingDatabase(await testDatabaseUrl());
+        try {
+            const connect = database.pool.connect.bind(database.pool);
+            const client = await connect();
+            const query = client.query.bind(client);
+            // Inject a PostgreSQL error after the real DDL has run, inside the same
+            // transaction. A subsequent unmodified migration must be able to retry.
+            const querySpy = vi.spyOn(client, 'query').mockImplementation(((text: string, ...args: unknown[]) => {
+                const isTarget = phase === 'static'
+                    ? text.includes('CREATE TABLE IF NOT EXISTS assessment_integrations')
+                    : text.startsWith('ALTER TABLE table_view_personal_defaults ADD COLUMN');
+                if (isTarget) {
+                    return query(`${text}\n; SELECT cogentia_missing_migration_function()`);
+                }
+                return (query as (...args: unknown[]) => unknown)(text, ...args);
+            }) as typeof client.query);
+            const migrationDatabase = { ...database, pool: { connect: async () => client } as typeof database.pool };
+            try {
+                await expect(runMigrations(migrationDatabase)).rejects.toMatchObject({ code: '42883' });
+            } finally {
+                querySpy.mockRestore();
+            }
+            const tables = await database.query("SELECT tablename FROM pg_tables WHERE schemaname = 'public'");
+            expect(tables.rows).toEqual([]);
+            // A different connection also verifies the session-level lock was
+            // released, rather than relying on reentrancy on the old session.
+            const retry = openStagingDatabase(database.databaseUrl);
+            try {
+                await runMigrations(retry);
+                const tables = await retry.query("SELECT tablename FROM pg_tables WHERE schemaname = 'public'");
+                expect(tables.rows.map(row => row.tablename)).toEqual(expect.arrayContaining(requiredTables));
+            } finally {
+                await retry.close();
+            }
+        } finally {
+            await database.close();
+        }
+    });
+    it('seeds all test permissions once per database without overwriting customized descriptions', async () => {
+        const first = openStagingDatabase(await testDatabaseUrl());
+        const second = openStagingDatabase(await testDatabaseUrl());
+        try {
+            await runMigrations(first);
+            await runMigrations(second);
+            await first.query('INSERT INTO permissions (id, description) VALUES ($1, $2)', ['product.view', 'local customized description']);
+            await seedDefaultTestUsers(first);
+            await seedDefaultTestUsers(first);
+            await seedDefaultTestUsers(second);
+            expect((await first.query('SELECT description FROM permissions WHERE id = $1', ['product.view'])).rows)
+                .toEqual([{ description: 'local customized description' }]);
+            const firstPermissions = (await first.query('SELECT id FROM permissions ORDER BY id')).rows;
+            const secondPermissions = (await second.query('SELECT id FROM permissions ORDER BY id')).rows;
+            expect(firstPermissions).toEqual(secondPermissions);
+            expect(new Set(firstPermissions.map(row => row.id))).toEqual(new Set(roles.flatMap(role => role.permissions)));
+            expect((await second.query('SELECT description FROM permissions WHERE id = $1', ['product.view'])).rows)
+                .toEqual([{ description: null }]);
+            expect((await first.query('SELECT COUNT(*)::int AS count FROM users')).rows).toEqual([{ count: 10 }]);
+            expect((await second.query('SELECT COUNT(*)::int AS count FROM users')).rows).toEqual([{ count: 10 }]);
+        } finally {
             await Promise.all([first.close(), second.close()]);
         }
     });
