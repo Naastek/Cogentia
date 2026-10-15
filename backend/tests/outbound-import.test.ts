@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { createApp } from '../src/app.js';
 import type { StagingDatabase } from '../src/db/connection.js';
 import { captureOutboundReconciliationSnapshot, getOutboundReconciliationSummary, confirmOutboundImport, getOutboundDashboardSummary, identifyWarehouseFromFilename, listOutboundDashboardProduct, listOutboundDashboardShopProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, normalizeLookupValue, queueOutboundImportConfirmation, resumeOutboundImportConfirmations, scheduleOutboundImportConfirmation } from '../src/workflows/outboundImport.js';
+import { hydrateOutboundLineSources, readOutboundSourceRows } from '../src/workflows/outboundSourceStorage.js';
 import { appendOutboundSourceFileAttempt, archiveOutboundSourceFile } from '../src/workflows/outboundSourceFiles.js';
 import { saveOutboundAmountAllocations } from '../src/workflows/outboundReconciliation.js';
 import { reaggregateAffectedOrders } from '../src/workflows/salesData/reconciliation.js';
@@ -349,14 +350,38 @@ describe('warehouse outbound import stage 1 backend', () => {
             rmSync(dir, { recursive: true, force: true });
         }
     });
-    async function appForTest(prefix = 'rbos-outbound-', futureWriteApisEnabled?: boolean) {
+    async function appForTest(prefix = 'rbos-outbound-', futureWriteApisEnabled?: boolean, outboundSourceReferencesEnabled?: boolean) {
         const dir = join(tmpdir(), `${prefix}${randomUUID()}`);
         dirs.push(dir);
-        const app = await createApp({ databaseUrl: await testDatabaseUrl(join(dir, 'staging.sqlite')), ...(futureWriteApisEnabled === undefined ? {} : { futureWriteApisEnabled }) });
+        const app = await createApp({ databaseUrl: await testDatabaseUrl(join(dir, 'staging.sqlite')), ...(futureWriteApisEnabled === undefined ? {} : { futureWriteApisEnabled }),
+            ...(outboundSourceReferencesEnabled === undefined ? {} : { outboundSourceReferencesEnabled }) });
         await seedDefaultTestUsers(app.locals.stagingDatabase);
         await seedOutboundMasterData(app);
         apps.push(app);
         return app;
+    }
+    // Fixture only: emulate a database written before versioned source storage.
+    // Immutable artifacts remain untouched; production never performs this rewrite.
+    async function legacyInlineBatchFixture(app: TestApp, batchId: string) {
+        const db = app.locals.stagingDatabase as StagingDatabase;
+        await db.transaction(async () => {
+            const stored = await db.query<{ row_no: number; source_json: unknown }>(
+                'SELECT row_no, source_json FROM warehouse_outbound_import_rows WHERE batch_id = $1 ORDER BY row_no', [batchId]);
+            const decoded = await readOutboundSourceRows(db, 'WH-RUNJIA', stored.rows.map(row => row.source_json));
+            for (const [index, row] of stored.rows.entries()) {
+                await db.query('UPDATE warehouse_outbound_import_rows SET source_json = $1 WHERE batch_id = $2 AND row_no = $3',
+                    [json(decoded[index]), batchId, row.row_no]);
+            }
+            const lines = await db.query<{ id: string; warehouse_id: string; data_json: unknown }>(
+                'SELECT id, warehouse_id, data_json FROM warehouse_outbound_lines WHERE batch_id = $1', [batchId]);
+            await hydrateOutboundLineSources(db, lines.rows);
+            for (const row of lines.rows) {
+                const data = jsonRecord(row.data_json);
+                delete data.sourceReference;
+                delete data.sourceHash;
+                await db.query('UPDATE warehouse_outbound_lines SET data_json = $1 WHERE id = $2', [json(data), row.id]);
+            }
+        });
     }
     async function adminToken(app: TestApp) {
         const response = await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200);
@@ -815,7 +840,7 @@ describe('warehouse outbound import stage 1 backend', () => {
           JOIN warehouse_outbound_import_rows import_row ON import_row.batch_id = batch.id
           WHERE batch.id = ?`).get(preview.body.data.batchId) as { data_json: string; source_json: string };
         expect(storedPreview.data_json).not.toContain('科苑路');
-        expect(jsonRecord(storedPreview.source_json)).toMatchObject({ regionMatch: { status: 'exact', provinceCode: '44', cityCode: '4403', districtCode: '440305' } });
+        expect((await readOutboundSourceRows(db, 'WH-RUNJIA', [storedPreview.source_json]))[0]).toMatchObject({ regionMatch: { status: 'exact', provinceCode: '44', cityCode: '4403', districtCode: '440305' } });
         await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
             .send({ batchId: preview.body.data.batchId }).expect(200);
         const stored = await db.database.prepare('SELECT id, normalized_order_no, data_json FROM warehouse_outbound_lines WHERE batch_id = ?').get(preview.body.data.batchId) as {
@@ -1797,8 +1822,8 @@ describe('warehouse outbound import stage 1 backend', () => {
             .expect(422)
             .expect((response) => expect(response.body.error.details.sourceFileId).toBe(replacementId));
     });
-    it.each(['evidence', 'legacy rows'])('rechecks archived original bytes into new linked previews without replaying confirmation or bypassing month locks (%s)', async (evidenceMode) => {
-        const app = await appForTest();
+    it.each(['evidence', 'legacy rows', 'mixed legacy/reference rows'])('rechecks archived original bytes into new linked previews without replaying confirmation or bypassing month locks (%s)', async (evidenceMode) => {
+        const app = await appForTest('rbos-outbound-evidence-', undefined, evidenceMode === 'mixed legacy/reference rows');
         const db = app.locals.stagingDatabase as StagingDatabase;
         const admin = await adminToken(app);
         const workbook = join(fixtureDir, `archive-original-${randomUUID()}.xlsx`);
@@ -1833,7 +1858,19 @@ describe('warehouse outbound import stage 1 backend', () => {
         const listed = await request(app).get('/api/outbound-import/source-files').set('Authorization', `Bearer ${admin}`).expect(200);
         expect(listed.body.data.files[0]).toMatchObject({ sourceFileId, batchId: second.body.data.batchId, batchStatus: 'confirmed' });
         const repeated = await request(app).post(`/api/outbound-import/preview-file?${query}`).set('Authorization', `Bearer ${admin}`).send({}).expect(201);
-        if (evidenceMode === 'legacy rows') {
+        if (evidenceMode !== 'evidence') {
+            const legacyBatchIds = evidenceMode === 'legacy rows'
+                ? [first.body.data.batchId, second.body.data.batchId, repeated.body.data.batchId]
+                : [first.body.data.batchId];
+            for (const batchId of legacyBatchIds) await legacyInlineBatchFixture(app, batchId as string);
+            if (evidenceMode === 'mixed legacy/reference rows') {
+                // JSONB numeric equality ignores scale. Old wire text must retain that equivalence.
+                await db.query(`UPDATE warehouse_outbound_import_rows SET source_json = jsonb_set(
+                  jsonb_set(source_json::jsonb, '{sourceIndex}', ((source_json::jsonb ->> 'sourceIndex') || '.0')::jsonb),
+                  '{rowNo}', ((source_json::jsonb ->> 'rowNo') || '.00')::jsonb)::text WHERE batch_id = $1`, [first.body.data.batchId]);
+                const scaled = (await db.query('SELECT source_json FROM warehouse_outbound_import_rows WHERE batch_id = $1', [first.body.data.batchId])).rows[0];
+                expect(scaled.source_json).toContain('"sourceIndex": 1.0');
+            }
             await db.query(`UPDATE warehouse_outbound_import_batches
               SET data_json = data_json - 'taskEvidence'
               WHERE id = ANY($1::text[])`, [[first.body.data.batchId, second.body.data.batchId, repeated.body.data.batchId]]);
@@ -1887,7 +1924,7 @@ describe('warehouse outbound import stage 1 backend', () => {
           WHERE batch_id = $1 AND stage = 'confirm'`, [first.body.data.batchId])).rows[0].count).toBe(0);
         const after = await request(app).get(`/api/outbound-import/source-files/${sourceFileId}/download`).set('Authorization', `Bearer ${admin}`).buffer(true).parse((response, callback) => { const chunks: Buffer[] = []; response.on('data', (chunk: Buffer) => chunks.push(chunk)); response.on('end', () => callback(null, Buffer.concat(chunks))); }).expect(200);
         expect(after.body).toEqual(bytes);
-        if (evidenceMode === 'legacy rows') {
+        if (evidenceMode !== 'evidence') {
             // Explicit JSON null is not missing evidence and must not enable the
             // legacy fallback that the previous assertions exercised.
             await db.query(`UPDATE warehouse_outbound_import_batches
@@ -1901,12 +1938,26 @@ describe('warehouse outbound import stage 1 backend', () => {
             await db.query(`UPDATE warehouse_outbound_import_batches
               SET data_json = data_json - 'taskEvidence'
               WHERE id = ANY($1::text[])`, [[first.body.data.batchId, second.body.data.batchId]]);
+            const beforeMismatch = await db.query<{ row_no: number; source_json: string }>(
+                'SELECT row_no, source_json FROM warehouse_outbound_import_rows WHERE batch_id = $1 ORDER BY row_no', [first.body.data.batchId]);
             await db.query(`UPDATE warehouse_outbound_import_rows
               SET source_json = jsonb_set(source_json::jsonb, '{quantity}', '999'::jsonb)::text
               WHERE batch_id = $1`, [first.body.data.batchId]);
             const differentRows = await request(app).get('/api/outbound-import/pending?view=history')
                 .set('Authorization', `Bearer ${importer}`).expect(200);
             expect(differentRows.body.data.batches).toEqual(expect.arrayContaining([
+                expect.objectContaining({ batchId: first.body.data.batchId, taskState: 'historical_review' }),
+                expect.objectContaining({ batchId: repeated.body.data.batchId, taskState: 'completed_elsewhere' })
+            ]));
+            // Raw-only changes are also semantic differences, even if the business projection is identical.
+            for (const row of beforeMismatch.rows) {
+                const original = jsonRecord(row.source_json);
+                await db.query('UPDATE warehouse_outbound_import_rows SET source_json = $1 WHERE batch_id = $2 AND row_no = $3',
+                    [json({ ...original, sourceValues: { ...jsonRecord(original.sourceValues), 备注: 'different-legacy-raw-only' } }), first.body.data.batchId, row.row_no]);
+            }
+            const differentRaw = await request(app).get('/api/outbound-import/pending?view=history')
+                .set('Authorization', `Bearer ${importer}`).expect(200);
+            expect(differentRaw.body.data.batches).toEqual(expect.arrayContaining([
                 expect.objectContaining({ batchId: first.body.data.batchId, taskState: 'historical_review' }),
                 expect.objectContaining({ batchId: repeated.body.data.batchId, taskState: 'completed_elsewhere' })
             ]));
@@ -2874,6 +2925,9 @@ describe('warehouse outbound import stage 1 backend', () => {
           FROM warehouse_outbound_import_rows WHERE batch_id = ? ORDER BY row_no`).all(preview.body.data.batchId) as Array<{ row_no: number; source_json: string; matched_json: string | null }>;
         expect(storedRows).toHaveLength(2);
         expect(storedRows[0]).toMatchObject({ row_no: 1, matched_json: null });
+        expect(await readOutboundSourceRows(app.locals.stagingDatabase, 'WH-RUNJIA', storedRows.map(row => row.source_json)))
+            .toEqual([expect.objectContaining({ sourceIndex: 1, rowNo: 1261 }),
+                expect.objectContaining({ sourceIndex: 2, rowNo: 1261, systemOrderNo: 'SYSTEM-ROW-ALIGN' })]);
         expect(jsonRecord(storedRows[1]!.matched_json)).toMatchObject({ sourceIndex: 2, rowNo: 1261, systemOrderNo: 'SYSTEM-ROW-ALIGN' });
     });
     it('keeps a pre-release JSONB row store compatible without a startup data rewrite', async () => {
@@ -2891,12 +2945,11 @@ describe('warehouse outbound import stage 1 backend', () => {
                 rows: [{ ...baseRow, systemOrderNo: 'SYSTEM-JSONB-COMPAT', sourceSubOrderNo: 'SUB-JSONB-COMPAT' }]
             });
         expect(preview.status, JSON.stringify(preview.body)).toBe(201);
-        expect(await db.prepare(`SELECT source_json->>'systemOrderNo' AS source_order,
-          matched_json->>'systemOrderNo' AS matched_order
-          FROM warehouse_outbound_import_rows WHERE batch_id = ?`).get(preview.body.data.batchId)).toEqual({
-            source_order: 'SYSTEM-JSONB-COMPAT',
-            matched_order: 'SYSTEM-JSONB-COMPAT'
-        });
+        const stored = await db.prepare(`SELECT source_json, matched_json
+          FROM warehouse_outbound_import_rows WHERE batch_id = ?`).get(preview.body.data.batchId) as { source_json: unknown; matched_json: unknown };
+        expect((await readOutboundSourceRows(app.locals.stagingDatabase, 'WH-RUNJIA', [stored.source_json]))[0])
+            .toMatchObject({ systemOrderNo: 'SYSTEM-JSONB-COMPAT' });
+        expect(jsonRecord(stored.matched_json)).toMatchObject({ systemOrderNo: 'SYSTEM-JSONB-COMPAT' });
     });
     it('streams a valid outbound workbook whose inflated worksheet exceeds the legacy 64 MB limit', () => {
         const file = join(fixtureDir, `large-valid-${randomUUID()}.xlsx`);
@@ -3737,7 +3790,7 @@ describe('warehouse outbound import stage 1 backend', () => {
             .get(preview.body.data.batchId) as {
             source_json: string;
         };
-        expect(jsonRecord(stored.source_json)).toMatchObject({
+        expect((await readOutboundSourceRows(app.locals.stagingDatabase, 'WH-RUNJIA', [stored.source_json]))[0]).toMatchObject({
             quantity: 'not-a-number',
             shippedAt: 'not-a-date'
         });
@@ -3933,7 +3986,7 @@ describe('warehouse outbound import stage 1 backend', () => {
         });
     });
     it('preserves complete source columns on the unique line without exposing them in import summaries', async () => {
-        const app = await appForTest();
+        const app = await appForTest('rbos-outbound-source-references-', undefined, true);
         const token = await adminToken(app);
         const rows = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows).map((row) => ({
             ...row,
@@ -3968,16 +4021,19 @@ describe('warehouse outbound import stage 1 backend', () => {
             .expect(200);
         expect(confirmed.body.data.rows).toBeUndefined();
         expectNoSensitiveOutboundData(confirmed.body);
-        const db = app.locals.stagingDatabase.database;
+        const database = app.locals.stagingDatabase as StagingDatabase;
+        const db = database.database;
         const storedSource = await db
             .prepare('SELECT source_json FROM warehouse_outbound_import_rows WHERE batch_id = ? ORDER BY row_no LIMIT 1')
             .get(preview.body.data.batchId) as {
             source_json: string;
         };
-        const lineRows = await db.prepare('SELECT raw_shop_name, source_sku_code, source_product_name, data_json FROM warehouse_outbound_lines').all();
-        expect(jsonRecord(storedSource.source_json)).toMatchObject({
+        const lineRows = await db.prepare('SELECT warehouse_id, raw_shop_name, source_sku_code, source_product_name, data_json FROM warehouse_outbound_lines').all<{ warehouse_id: string; data_json: unknown }>();
+        expect((await readOutboundSourceRows(app.locals.stagingDatabase, 'WH-RUNJIA', [storedSource.source_json]))[0]).toMatchObject({
             sourceValues: expect.objectContaining({ 收件人: 'SENSITIVE_NAME_SHOULD_NOT_LEAK' })
         });
+        expect(lineRows.every(row => !Object.hasOwn(jsonRecord(row.data_json), 'sourceValues'))).toBe(true);
+        await hydrateOutboundLineSources(app.locals.stagingDatabase, lineRows);
         expect(lineRows.map((row: Record<string, unknown>) => ({ ...row, data_json: jsonRecord(row.data_json as string) }))).toEqual([expect.objectContaining({
             data_json: expect.objectContaining({ sourceValues: expect.objectContaining({ 收货地址: 'SENSITIVE_ADDRESS_SHOULD_NOT_LEAK' }) })
         })]);
@@ -4020,11 +4076,215 @@ describe('warehouse outbound import stage 1 backend', () => {
             .expect(200);
         expect(restrictedSearch.body.meta.total).toBe(0);
         const quantityViewerToken = await activatedTokenFor(app, 'liuxiaoyang', 'SourceColumnsViewer123!');
-        const quantityOnlyView = await request(app)
-            .get('/api/outbound-dashboard/lines?dateFrom=2026-06-01&dateTo=2026-06-30')
-            .set('Authorization', `Bearer ${quantityViewerToken}`)
-            .expect(200);
-        expect(quantityOnlyView.body.data[0]).not.toHaveProperty('sourceValues');
+        // Observe real SQL without replacing the database or its results.
+        const sourceQuery = vi.spyOn(database, 'query');
+        const sourcePrepare = vi.spyOn(db, 'prepare');
+        try {
+            const quantityOnlyView = await request(app)
+                .get('/api/outbound-dashboard/lines?dateFrom=2026-06-01&dateTo=2026-06-30')
+                .set('Authorization', `Bearer ${quantityViewerToken}`)
+                .expect(200);
+            expect(quantityOnlyView.body.data[0]).not.toHaveProperty('sourceValues');
+            const hiddenSearch = await request(app).get('/api/outbound-dashboard/lines')
+                .query({ search: 'SENSITIVE_NAME_SHOULD_NOT_LEAK', pageSize: 1 })
+                .set('Authorization', `Bearer ${quantityViewerToken}`).expect(200);
+            expect(hiddenSearch.body).toMatchObject({ data: [], meta: { total: 0 } });
+            const sql = [...sourceQuery.mock.calls, ...sourcePrepare.mock.calls].map(call => call[0]);
+            expect(sql.some(statement => /warehouse_outbound_source_(artifacts|rows)\b/.test(statement))).toBe(false);
+        } finally {
+            sourceQuery.mockRestore();
+            sourcePrepare.mockRestore();
+        }
+    });
+    it('keeps versioned sources, legacy inline history, search pagination and complete exports equivalent', async () => {
+        const app = await appForTest('rbos-outbound-source-references-', undefined, true);
+        const token = await adminToken(app);
+        const db = app.locals.stagingDatabase as StagingDatabase;
+        const base = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0]!;
+        const rowsFor = (prefix: string) => Array.from({ length: 7 }, (_, index) => ({
+            ...base, rowNo: 42, systemOrderNo: `${prefix}-SYSTEM-${index}`,
+            sourceSubOrderNo: `${prefix}-SUB-${index}`, sourceDocumentNo: `${prefix}-DOCUMENT-${index}`,
+            orderNo: `${prefix}-ORDER-${index}`, expressNo: `${prefix}-EXPRESS-${index}`,
+            sourceValues: {
+                收件人: `${prefix}-recipient-${index}`,
+                备注: index > 0 ? 'RAW-MIXED-SEARCH-NEEDLE' : `${prefix}-note-${index}`,
+                产品成本: 'HIDDEN-SOURCE-COST', 利润: 'HIDDEN-SOURCE-PROFIT',
+                空值: null, 空白: '', 零: 0, 布尔: false,
+                ...(index === 6 ? { 稀疏原列: `${prefix}-sparse-value` } : {})
+            }
+        }));
+        const importRows = async (rows: StandardOutboundImportRow[], filename: string) => {
+            const preview = await request(app).post('/api/outbound-import/preview').set('Authorization', `Bearer ${token}`)
+                .send({ sourceFilename: filename, warehouseId: 'WH-RUNJIA', templateType: 'runjia_chuzhou', writeMode: 'incremental', rows }).expect(201);
+            const confirmed = await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
+                .send({ batchId: preview.body.data.batchId }).expect(200);
+            return { batchId: preview.body.data.batchId as string, result: confirmed.body.data };
+        };
+        const legacyRows = rowsFor('LEGACY'), referenceRows = rowsFor('VERSIONED');
+        const legacy = await importRows(legacyRows, '润佳历史来源.xlsx');
+        await legacyInlineBatchFixture(app, legacy.batchId);
+        const legacyBefore = await db.query('SELECT id, batch_id, data_json, source_artifact_id, source_artifact_index FROM warehouse_outbound_lines WHERE batch_id = $1 ORDER BY id', [legacy.batchId]);
+        expect(legacyBefore.rows.every(row => row.source_artifact_id === null && row.source_artifact_index === null)).toBe(true);
+        const reference = await importRows(referenceRows, '润佳版本化来源.xlsx');
+        expect(reference.result).toMatchObject({ insertedRows: 7, updatedRows: 0 });
+        const sourceRows = await db.query<{ row_no: number; source_json: unknown; source_artifact_id: string; source_artifact_index: number }>(
+            'SELECT row_no, source_json, source_artifact_id, source_artifact_index FROM warehouse_outbound_import_rows WHERE batch_id = $1 ORDER BY row_no', [reference.batchId]);
+        expect(sourceRows.rows).toHaveLength(7);
+        expect(sourceRows.rows.map(row => row.source_artifact_index)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+        expect(sourceRows.rows.every(row => Object.keys(jsonRecord(row.source_json)).join(',') === 'sourceStorage')).toBe(true);
+        const decoded = await readOutboundSourceRows(db, 'WH-RUNJIA', sourceRows.rows.map(row => row.source_json));
+        expect(decoded.map(row => ({ rowNo: row.rowNo, sourceIndex: row.sourceIndex, sourceValues: row.sourceValues })))
+            .toEqual(referenceRows.map((row, index) => ({ rowNo: 42, sourceIndex: index + 1, sourceValues: row.sourceValues })));
+        const lineBefore = await db.query('SELECT id, batch_id, data_json FROM warehouse_outbound_lines WHERE batch_id = $1 ORDER BY id', [reference.batchId]);
+        expect(lineBefore.rows.every(row => Object.hasOwn(jsonRecord(row.data_json), 'sourceReference') && !Object.hasOwn(jsonRecord(row.data_json), 'sourceValues'))).toBe(true);
+        expect((await importRows(referenceRows, '润佳版本化来源重复.xlsx')).result)
+            .toMatchObject({ insertedRows: 0, updatedRows: 0, unchangedRows: 7 });
+        expect((await db.query('SELECT id, batch_id, data_json FROM warehouse_outbound_lines WHERE batch_id = $1 ORDER BY id', [reference.batchId])).rows).toEqual(lineBefore.rows);
+        expect((await importRows(legacyRows, '润佳历史来源重复.xlsx')).result)
+            .toMatchObject({ insertedRows: 0, updatedRows: 0, unchangedRows: 7 });
+        expect((await db.query('SELECT id, batch_id, data_json, source_artifact_id, source_artifact_index FROM warehouse_outbound_lines WHERE batch_id = $1 ORDER BY id', [legacy.batchId])).rows).toEqual(legacyBefore.rows);
+
+        const query = { warehouseId: 'WH-RUNJIA', dateFrom: '2026-06-01', dateTo: '2026-06-30' };
+        const mixed = await request(app).get('/api/reconciliation/lines').query(query).set('Authorization', `Bearer ${token}`).expect(200);
+        expect(mixed.body.meta.total).toBe(14);
+        for (const row of [...legacyRows, ...referenceRows]) {
+            expect(mixed.body.data.find((line: { systemOrderNo: string }) => line.systemOrderNo === row.systemOrderNo)?.sourceValues).toEqual(row.sourceValues);
+        }
+        const pages = [];
+        for (const page of [1, 2, 3]) {
+            const response = await request(app).get('/api/reconciliation/lines')
+                .query({ ...query, search: 'RAW-MIXED-SEARCH-NEEDLE', pageSize: 10, page })
+                .set('Authorization', `Bearer ${token}`).expect(200);
+            expect(response.body.meta.total).toBe(12);
+            expect(response.body.data).toHaveLength(page === 1 ? 10 : page === 2 ? 2 : 0);
+            pages.push(...response.body.data);
+        }
+        expect(new Set(pages.map(row => row.id)).size).toBe(12);
+        expect(pages.map(row => row.systemOrderNo).sort()).toEqual([...legacyRows.slice(1), ...referenceRows.slice(1)].map(row => row.systemOrderNo).sort());
+        const sourceQuery = vi.spyOn(db, 'query');
+        const sourcePrepare = vi.spyOn(db.database, 'prepare');
+        try {
+            const summary = await request(app).get('/api/outbound-dashboard/reconciliation-summary').query(query)
+                .set('Authorization', `Bearer ${token}`).expect(200);
+            expect(summary.body.data.totalRows).toBe(14);
+            const sql = [...sourceQuery.mock.calls, ...sourcePrepare.mock.calls].map(call => call[0]);
+            expect(sql.some(statement => /warehouse_outbound_source_(artifacts|rows)\b/.test(statement))).toBe(false);
+        } finally {
+            sourceQuery.mockRestore();
+            sourcePrepare.mockRestore();
+        }
+        const searchedSummary = await request(app).get('/api/outbound-dashboard/reconciliation-summary')
+            .query({ ...query, search: 'RAW-MIXED-SEARCH-NEEDLE' }).set('Authorization', `Bearer ${token}`).expect(200);
+        expect(searchedSummary.body.data.totalRows).toBe(12);
+        const exported = await request(app).get('/api/outbound-dashboard/lines/export').query(query)
+            .set('Authorization', `Bearer ${token}`).buffer(true).parse((response, callback) => {
+                const chunks: Buffer[] = [];
+                response.on('data', (chunk: Buffer) => chunks.push(chunk));
+                response.on('end', () => callback(null, Buffer.concat(chunks)));
+            }).expect(200);
+        const xml = Object.entries(unzipSync(exported.body as Buffer))
+            .filter(([name]) => /worksheets\/sheet.*xml$|sharedStrings.xml$/.test(name)).map(([, bytes]) => strFromU8(bytes)).join('\n');
+        for (const column of ['收件人', '备注', '产品成本', '利润', '空值', '空白', '零', '布尔', '稀疏原列']) expect(xml).toContain(`原表 · ${column}`);
+        for (const row of [...legacyRows, ...referenceRows]) expect(xml).toContain(row.sourceValues.收件人);
+        expect(xml).toContain('LEGACY-sparse-value');
+        expect(xml).toContain('VERSIONED-sparse-value');
+        expect(xml).toContain('false');
+
+        const changed = [{ ...referenceRows[0]!, sourceValues: { ...referenceRows[0]!.sourceValues, 备注: 'RAW-ONLY-REVISION' } }];
+        expect((await importRows(changed, '润佳仅原字段更正.xlsx')).result).toMatchObject({ insertedRows: 0, updatedRows: 1, unchangedRows: 0 });
+        const changedRead = await request(app).get('/api/reconciliation/lines').query({ ...query, search: 'RAW-ONLY-REVISION' })
+            .set('Authorization', `Bearer ${token}`).expect(200);
+        expect(changedRead.body.meta.total).toBe(1);
+        expect(changedRead.body.data[0].sourceValues).toEqual(changed[0]!.sourceValues);
+        expect(changedRead.body.data[0].id).toBe(lineBefore.rows.find(row => jsonRecord(row.data_json).systemOrderNo === 'VERSIONED-SYSTEM-0')?.id);
+        expect(await readOutboundSourceRows(db, 'WH-RUNJIA', sourceRows.rows.map(row => row.source_json))).toEqual(decoded);
+    });
+    it('defaults to inline writes and can disable new references while retaining reads of existing versions', async () => {
+        const initial = await appForTest();
+        const db = initial.locals.stagingDatabase as StagingDatabase;
+        const base = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0]!;
+        const importRow = async (app: TestApp, tag: string, note = `gate-source-${tag}`) => {
+            const token = await adminToken(app);
+            const row = { ...base, systemOrderNo: `GATE-SYSTEM-${tag}`, sourceSubOrderNo: `GATE-SUB-${tag}`,
+                sourceDocumentNo: `GATE-DOCUMENT-${tag}`, orderNo: `GATE-ORDER-${tag}`, expressNo: `GATE-EXPRESS-${tag}`,
+                sourceValues: { 备注: note } };
+            const preview = await request(app).post('/api/outbound-import/preview').set('Authorization', `Bearer ${token}`)
+                .send({ sourceFilename: `润佳开关-${tag}.xlsx`, warehouseId: 'WH-RUNJIA', templateType: 'runjia_chuzhou', writeMode: 'incremental', rows: [row] }).expect(201);
+            const confirmed = await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
+                .send({ batchId: preview.body.data.batchId }).expect(200);
+            const source = (await db.query('SELECT source_json, source_artifact_id FROM warehouse_outbound_import_rows WHERE batch_id = $1', [preview.body.data.batchId])).rows[0]!;
+            const line = (await db.query("SELECT data_json, source_artifact_id FROM warehouse_outbound_lines WHERE system_order_no = $1 AND status = 'active'", [row.systemOrderNo])).rows[0]!;
+            return { source, line, result: confirmed.body.data };
+        };
+        const first = await importRow(initial, 'default');
+        expect(jsonRecord(first.source.source_json)).toMatchObject({ sourceValues: { 备注: 'gate-source-default' } });
+        expect(jsonRecord(first.line.data_json)).toMatchObject({ sourceValues: { 备注: 'gate-source-default' } });
+        expect(first.source.source_artifact_id).toBeNull();
+        expect(first.line.source_artifact_id).toBeNull();
+        expect((await db.query('SELECT COUNT(*)::integer AS count FROM warehouse_outbound_source_artifacts')).rows[0]!.count).toBe(0);
+
+        const enabled = await createApp({ databaseUrl: db.databaseUrl, outboundSourceReferencesEnabled: true });
+        apps.push(enabled);
+        const versioned = await importRow(enabled, 'enabled');
+        expect(jsonRecord(versioned.source.source_json)).toHaveProperty('sourceStorage');
+        expect(jsonRecord(versioned.line.data_json)).toHaveProperty('sourceReference');
+        expect(jsonRecord(versioned.line.data_json)).not.toHaveProperty('sourceValues');
+        // Preview under the enabled writer, then finish that same attempt after disabling it.
+        const enabledToken = await adminToken(enabled);
+        const pendingRow = { ...base, systemOrderNo: 'GATE-SYSTEM-PENDING', sourceSubOrderNo: 'GATE-SUB-PENDING',
+            sourceDocumentNo: 'GATE-DOCUMENT-PENDING', orderNo: 'GATE-ORDER-PENDING', expressNo: 'GATE-EXPRESS-PENDING',
+            sourceValues: { 备注: 'gate-source-pending' } };
+        const pending = await request(enabled).post('/api/outbound-import/preview').set('Authorization', `Bearer ${enabledToken}`)
+            .send({ sourceFilename: '润佳关闭前预览.xlsx', warehouseId: 'WH-RUNJIA', templateType: 'runjia_chuzhou', writeMode: 'incremental', rows: [pendingRow] }).expect(201);
+        const pendingBatchId = pending.body.data.batchId as string;
+        expect(pending.body.data).toMatchObject({ status: 'previewed', confirmable: true });
+        const storedPending = async () => (await db.query('SELECT source_json, source_artifact_id, source_artifact_index FROM warehouse_outbound_import_rows WHERE batch_id = $1', [pendingBatchId])).rows;
+        const pendingBefore = await storedPending();
+        expect(pendingBefore).toHaveLength(1);
+        expect(jsonRecord(pendingBefore[0]!.source_json)).toHaveProperty('sourceStorage');
+        expect((await db.query('SELECT COUNT(*)::integer AS count FROM warehouse_outbound_lines WHERE batch_id = $1', [pendingBatchId])).rows[0]!.count).toBe(0);
+        const artifactCount = (await db.query('SELECT COUNT(*)::integer AS count FROM warehouse_outbound_source_artifacts')).rows[0]!.count;
+        expect(artifactCount).toBeGreaterThan(0);
+
+        const disabled = await createApp({ databaseUrl: db.databaseUrl, outboundSourceReferencesEnabled: false });
+        apps.push(disabled);
+        const disabledToken = await adminToken(disabled);
+        const rechecked = await request(disabled).post(`/api/outbound-import/batches/${pendingBatchId}/recheck`)
+            .set('Authorization', `Bearer ${disabledToken}`).expect(200);
+        expect(rechecked.body.data).toMatchObject({ batchId: pendingBatchId, status: 'previewed', confirmable: true });
+        expect(await storedPending()).toEqual(pendingBefore);
+        const completed = await request(disabled).post('/api/outbound-import/confirm')
+            .set('Authorization', `Bearer ${disabledToken}`).send({ batchId: pendingBatchId }).expect(200);
+        expect(completed.body.data).toMatchObject({ batchId: pendingBatchId, status: 'confirmed', insertedRows: 1, updatedRows: 0 });
+        expect(await storedPending()).toEqual(pendingBefore);
+        const pendingLines = (await db.query('SELECT system_order_no, quantity, status, data_json, source_artifact_id, source_artifact_index FROM warehouse_outbound_lines WHERE batch_id = $1', [pendingBatchId])).rows;
+        expect(pendingLines).toHaveLength(1);
+        expect(pendingLines[0]).toMatchObject({ system_order_no: pendingRow.systemOrderNo, quantity: Number(pendingRow.quantity), status: 'active',
+            source_artifact_id: pendingBefore[0]!.source_artifact_id, source_artifact_index: pendingBefore[0]!.source_artifact_index });
+        expect(jsonRecord(pendingLines[0]!.data_json).sourceReference).toEqual(jsonRecord(pendingBefore[0]!.source_json).sourceStorage);
+        expect(jsonRecord(pendingLines[0]!.data_json)).not.toHaveProperty('sourceValues');
+        const pendingRead = await request(disabled).get('/api/reconciliation/lines').query({ search: 'gate-source-pending' })
+            .set('Authorization', `Bearer ${disabledToken}`).expect(200);
+        expect(pendingRead.body).toMatchObject({ data: [expect.objectContaining({ systemOrderNo: pendingRow.systemOrderNo, sourceValues: pendingRow.sourceValues })], meta: { total: 1 } });
+        const readable = await request(disabled).get('/api/reconciliation/lines').query({ search: 'gate-source-enabled' })
+            .set('Authorization', `Bearer ${disabledToken}`).expect(200);
+        expect(readable.body).toMatchObject({ data: [expect.objectContaining({ sourceValues: { 备注: 'gate-source-enabled' } })], meta: { total: 1 } });
+        const repeated = await importRow(disabled, 'enabled');
+        expect(repeated.result).toMatchObject({ insertedRows: 0, updatedRows: 0, unchangedRows: 1 });
+        expect(repeated.line).toEqual(versioned.line);
+        expect(jsonRecord(repeated.source.source_json)).toMatchObject({ sourceValues: { 备注: 'gate-source-enabled' } });
+        const changed = await importRow(disabled, 'enabled', 'gate-raw-only-changed');
+        expect(changed.result).toMatchObject({ insertedRows: 0, updatedRows: 1, unchangedRows: 0 });
+        expect(jsonRecord(changed.line.data_json)).toMatchObject({ sourceValues: { 备注: 'gate-raw-only-changed' } });
+        expect(jsonRecord(changed.line.data_json)).not.toHaveProperty('sourceReference');
+        expect((await readOutboundSourceRows(db, 'WH-RUNJIA', [versioned.source.source_json]))[0])
+            .toMatchObject({ sourceValues: { 备注: 'gate-source-enabled' } });
+        const third = await importRow(disabled, 'disabled');
+        expect(jsonRecord(third.source.source_json)).toMatchObject({ sourceValues: { 备注: 'gate-source-disabled' } });
+        expect(jsonRecord(third.line.data_json)).toMatchObject({ sourceValues: { 备注: 'gate-source-disabled' } });
+        expect(third.source.source_artifact_id).toBeNull();
+        expect(third.line.source_artifact_id).toBeNull();
+        expect((await db.query('SELECT COUNT(*)::integer AS count FROM warehouse_outbound_source_artifacts')).rows[0]!.count).toBe(artifactCount);
     });
     it('replaces every active row in the selected warehouse month, including rows omitted from the new file', async () => {
         const app = await appForTest();

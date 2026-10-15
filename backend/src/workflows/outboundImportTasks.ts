@@ -73,6 +73,15 @@ export function buildOutboundImportTaskEvidence(sourceRows: unknown[], matchedRo
 
 type TaskQueryRow = Record<string, unknown>;
 
+// Legacy task fallback compares exact JSONB semantics, independent of source
+// encoding. New immutable rows store the same PostgreSQL-computed SHA at write
+// time; no second dictionary decoder or weaker filename/count match is needed.
+function sourceSemanticHashSql(importAlias: string, sourceAlias: string) {
+  return `CASE WHEN ${importAlias}.source_json::jsonb ? 'sourceStorage'
+    THEN ${sourceAlias}.semantic_comparison_hash
+    ELSE encode(sha256(convert_to(cogentia_source_semantic_json(${importAlias}.source_json::jsonb)::text, 'UTF8')), 'hex') END`;
+}
+
 // Decode each pending snapshot once without carrying full source rows into the
 // materialized tasks. Keep completed candidates inline so history-only matches
 // can filter by warehouse/date/SHA before reading large legacy JSON snapshots.
@@ -195,10 +204,25 @@ WITH pending AS MATERIALIZED (
             LEFT JOIN warehouse_outbound_import_rows AS candidate_row
               ON candidate_row.batch_id = candidate.id
              AND candidate_row.row_no = pending_row.row_no
+            LEFT JOIN warehouse_outbound_source_artifacts pending_artifact
+              ON pending_artifact.id = pending_row.source_artifact_id
+             AND pending_artifact.warehouse_id = pending.warehouse_id AND pending_artifact.version = 1
+            LEFT JOIN warehouse_outbound_source_rows pending_source
+              ON pending_source.artifact_id = pending_artifact.id
+             AND pending_source.source_index = pending_row.source_artifact_index
+            LEFT JOIN warehouse_outbound_source_artifacts candidate_artifact
+              ON candidate_artifact.id = candidate_row.source_artifact_id
+             AND candidate_artifact.warehouse_id = candidate.warehouse_id AND candidate_artifact.version = 1
+            LEFT JOIN warehouse_outbound_source_rows candidate_source
+              ON candidate_source.artifact_id = candidate_artifact.id
+             AND candidate_source.source_index = candidate_row.source_artifact_index
             WHERE pending_row.batch_id = pending.id
               AND (
                 candidate_row.row_no IS NULL
-                OR candidate_row.source_json::jsonb IS DISTINCT FROM pending_row.source_json::jsonb
+                OR ${sourceSemanticHashSql('pending_row', 'pending_source')} IS NULL
+                OR ${sourceSemanticHashSql('candidate_row', 'candidate_source')} IS NULL
+                OR ${sourceSemanticHashSql('candidate_row', 'candidate_source')}
+                  IS DISTINCT FROM ${sourceSemanticHashSql('pending_row', 'pending_source')}
                 OR candidate_row.matched_json::jsonb IS DISTINCT FROM pending_row.matched_json::jsonb
               )
           )

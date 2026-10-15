@@ -6,7 +6,7 @@
 
 - 每日备份、保留规划与执行器、安装前哈希、systemd 单元、日志重建及恢复演练工具均已纳入；原主目录草稿保持原样。
 - 日期健康检查保留“上海时区、06:00 前尚未发布用昨日窗口、当日已发布用今日窗口”的修复及测试，不回退到旧草稿。
-- `test_compressed_restore.py` 仍只做合成数据实验。独立分支 `feat/bounded-gzip-materialization` 的压缩原型未纳入，也未获生产实施批准。
+- 已接收 `feat/bounded-gzip-materialization` 的 `compressed_restore.py` 和 `test_compressed_adapter.py`；原有 `test_compressed_restore.py` 仍保留。工具只为不超过 512 MiB 的自包含 Trada 备份生成额外 gzip 副本，保留原件，并拒绝 Richer 外部依赖；它不覆盖所有 Trada 日备份，也不改变保留策略。源码和合成恢复测试不等同于生产安装、运行或完整恢复验收，具体边界见[有界压缩副本](../scripts/shared-maintenance/README.md#有界压缩副本)。
 - 本次 Cogentia 应用发布不会运行 `install.sh`、保留清理、存储 GC、日志重建或恢复演练。数据库瘦身、跨项目维护及任何删除仍按各自授权处理。
 
 ## 校验与现场边界

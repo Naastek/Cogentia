@@ -110,7 +110,9 @@ export function sourceFingerprint(root) {
 }
 
 export function verificationEnvironmentEntries(env = process.env) {
-  const volatile = new Set(['PWD', 'OLDPWD', 'SHLVL', '_', 'TERM', 'COLORTERM', 'TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'TERM_SESSION_ID', 'LC_TERMINAL', 'LC_TERMINAL_VERSION']);
+  // Codex changes this correlation ID for each tool call; it is not a build or
+  // runtime setting. Keep all other CODEX_* and unknown environment inputs.
+  const volatile = new Set(['PWD', 'OLDPWD', 'SHLVL', '_', 'TERM', 'COLORTERM', 'TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'TERM_SESSION_ID', 'LC_TERMINAL', 'LC_TERMINAL_VERSION', 'CODEX_TOOL_CALL_ID']);
   return Object.entries(env).filter(([key]) => !volatile.has(key) && !/^COGENTIA_(?:NX_|TASK_CACHE_|VERIFICATION_TASK_)/.test(key) && key !== 'COGENTIA_TEST_TIMINGS_DIRECTORY').sort(([a], [b]) => a.localeCompare(b));
 }
 

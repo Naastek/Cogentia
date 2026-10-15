@@ -14,6 +14,7 @@ import { signAuthToken, verifyAuthToken } from './auth/token.js';
 import { updateAuditContext } from './audit/requestAuditContext.js';
 import { OUTBOUND_AMOUNT_GRANULARITY } from './data/salesAmountPolicy.js';
 import { loadConfig, type AiAnalysisConfig, type BackendConfig } from './config.js';
+import { configureOutboundSourceWrites } from './workflows/outboundSourceStoragePolicy.js';
 import { registerLocalPreviewHealth } from './localPreview.js';
 import { openStagingDatabase, type StagingDatabase } from './db/connection.js';
 import { runMigrations } from './db/migrate.js';
@@ -117,6 +118,7 @@ interface CreateAppOptions {
     databaseUrl?: string;
     futureWriteApisEnabled?: boolean;
     integrationWritesEnabled?: boolean;
+    outboundSourceReferencesEnabled?: boolean;
     integrationCredentialsKey?: Uint8Array;
     commissionPreviewTtlMs?: number;
     commissionPreviewCacheMaxEntries?: number;
@@ -1227,6 +1229,8 @@ export async function createApp(options: CreateAppOptions = {}) {
         ? { database: options.database, repositories: options.repositories }
         : await createDefaultRepositories(options.databaseUrl ?? options.database?.databaseUrl ?? config.databaseUrl);
     const repositories = initialized.repositories;
+    if (initialized.database) configureOutboundSourceWrites(initialized.database,
+        options.outboundSourceReferencesEnabled ?? config.outboundSourceReferencesEnabled);
     const app = express();
     const saveWarehouseShopMappingJob = repositories.platformShops.saveWarehouseShopFieldMappings;
     const reconcileConfirmedOutboundImport = async (batchId: string, operator: string) => {

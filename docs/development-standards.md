@@ -87,7 +87,7 @@ docker compose -f docker-compose.staging.yml config --quiet
 
 显式全量重跑用 `bash scripts/check-all.sh --force`，同时重装依赖用 `--fresh`；两者仍执行全部门禁。普通开发、提交和发布优先使用默认入口及 `--verify-sha`，不因进入下一个阶段而自动强制重跑。夜间完整检查使用 `--fresh`。
 
-依赖安装收据不等于检查通过收据。普通源码变动在安装输入不变时可复用依赖，但必须按原源码/配置/产物规则失效检查；环境变化仍进入原指纹，不因它可能来自代理会话就忽略。双锁文件存在时由 `npm ci` 按 npm 规则优先使用 `npm-shrinkwrap.json`，门禁保守地核验两份锁文件，任一变化都失效。损坏收据要求重新安装；安装或当次漏洞审计失败时不能离线沿用旧通过记录。前端门禁已先运行完整 typecheck，再调用 `npm run bundle`，无需再手动执行一次含 typecheck 的 `npm run build`。发布镜像与本机 dist 的复用边界见[构建一次与制品晋升](component-releases.md#构建一次与制品晋升)；这不减少权限、安全、迁移、回滚、UI 或真实业务验收要求。
+依赖安装收据不等于检查通过收据。普通源码变动在安装输入不变时可复用依赖，但必须按原源码/配置/产物规则失效检查；环境变化仍进入原指纹，不因它可能来自代理会话就忽略。明确的调用关联标识 `CODEX_TOOL_CALL_ID` 不影响执行配置，因此不进入指纹；仅排除这个精确名称，其他 `CODEX_*`、未知变量及实际构建/运行配置仍参与核验。双锁文件存在时由 `npm ci` 按 npm 规则优先使用 `npm-shrinkwrap.json`，门禁保守地核验两份锁文件，任一变化都失效。损坏收据要求重新安装；安装或当次漏洞审计失败时不能离线沿用旧通过记录。前端门禁已先运行完整 typecheck，再调用 `npm run bundle`，无需再手动执行一次含 typecheck 的 `npm run build`。发布镜像与本机 dist 的复用边界见[构建一次与制品晋升](component-releases.md#构建一次与制品晋升)；这不减少权限、安全、迁移、回滚、UI 或真实业务验收要求。
 
 首次运行或 Playwright 升级后，先在 `frontend` 执行一次 `npm run e2e:install`。`check-all.sh` 不在门禁中下载浏览器；浏览器缺失会让 E2E 明确失败，避免 CDN 不可用时把其他检查无限挂起。随后脚本会运行使用动态空闲端口的隔离前端金丝雀；它验证登录、首次改密校验和权限边界的浏览器交互，但其 API fixture 不代表真实 PostgreSQL，也不证明后端 RBAC 或改密成功。CI 的浏览器安装有 10 分钟上限，失败时 trace/screenshot 统一上传自 `output/playwright`。数据库就绪和完整用户旅程仍必须按下一节使用 `cogentia-local` 的真实 backend/frontend/PostgreSQL 验收。
 

@@ -1,3 +1,4 @@
+import { outboundSourceStorageSchemaSql } from './outboundSourceStorageSchema.js';
 import { salesApprovalSchemaSql } from '../workflows/salesApproval/schema.js';
 import { outboundPackageIdentitySql } from './outboundPackageSql.js';
 import { measureTestPhase } from '../observability/testTiming.js';
@@ -1822,6 +1823,7 @@ async function ensureAdditiveSchema(db: PostgresExecutor) {
   ];
   // Every additive statement still runs, in order, within the outer migration transaction.
   await db.query(statements.join('\n;\n'));
+  await db.query(outboundSourceStorageSchemaSql.join('\n;\n'));
   await ensureExternalApiDataRevisionSchema(db);
 }
 

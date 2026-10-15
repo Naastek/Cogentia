@@ -129,6 +129,10 @@ HTTP composition (app.ts)
 报价、成本和导入记录。后续若增加稳定 `goods_id` 或回填兼容关系，必须使用加法式 schema，
 并把数据回填放在默认关闭、备份优先、可核数和可审计的一次性流程中。
 
+## 出库来源存储
+
+出库 workflow 通过 `outboundSourceStorage.ts` 统一读取旧内嵌来源和版本化 artifact，保留现有事务、仓库隔离、权限与锁月边界。追加式迁移不回填历史；新格式 writer 默认关闭，兼容 reader 始终可用。协议、启用条件及回退限制见[出库来源存储](outbound-source-storage.md)，不能把结构已加入代码当作新格式已上线或已验证节省空间。
+
 ## 店铺档案读取与删除检查
 
 `GET /api/platform-shops` 只读取已保存的店铺档案，不计算业务引用，也不返回

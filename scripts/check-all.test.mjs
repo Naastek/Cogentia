@@ -11,7 +11,7 @@ const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' 
 function git(root, ...args) {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
 }
-function fixture(t) {
+function fixture(t, { env = {} } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'cogentia-check-all-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   for (const folder of ['scripts', 'fake-bin', 'frontend/src', 'backend/src', 'output']) mkdirSync(join(root, folder), { recursive: true });
@@ -105,7 +105,7 @@ function fixture(t) {
     clear: () => writeFileSync(join(root, 'output/events'), ''),
     run: (...args) => new Promise((resolvePromise, reject) => {
       const child = spawn(process.execPath, [join(root, 'scripts/check-all.mjs'), ...args], {
-        cwd: root, env: { ...process.env, PATH: `${join(root, 'fake-bin')}:${process.env.PATH}` }
+        cwd: root, env: { ...process.env, ...env, PATH: `${join(root, 'fake-bin')}:${process.env.PATH}` }
       });
       let output = '';
       child.stdout.on('data', data => output += data);
@@ -140,6 +140,44 @@ test('full run runs both sides, caches unchanged work, and always reruns browser
   assert.ok(f.events().includes('backend-audit'));
   const bound = await f.run('--verify-sha', git(f.root, 'rev-parse', 'HEAD'));
   assert.equal(bound.code, 0, bound.output);
+});
+
+test('different tool-call IDs preserve SHA verification while real environment and dependency changes reject reuse', async t => {
+  const env = { CODEX_TOOL_CALL_ID: 'synthetic-call-a', AUTH_SECRET: 'synthetic-secret' };
+  const f = fixture(t, { env });
+  writeFileSync(join(f.root, 'package.json'), JSON.stringify({ name: 'engineering', private: true }));
+  writeFileSync(join(f.root, 'package-lock.json'), '{}');
+  git(f.root, 'add', '.');
+  git(f.root, 'commit', '--quiet', '-m', 'root dependency fixture');
+  const first = await f.run();
+  assert.equal(first.code, 0, first.output);
+  const sha = git(f.root, 'rev-parse', 'HEAD');
+  const receiptPath = join(f.root, 'output/verification/receipt.json');
+  const receiptBytes = readFileSync(receiptPath, 'utf8');
+  env.CODEX_TOOL_CALL_ID = 'synthetic-call-b';
+  f.clear();
+  const bound = await f.run('--verify-sha', sha);
+  assert.equal(bound.code, 0, bound.output);
+  assert.equal(readFileSync(receiptPath, 'utf8'), receiptBytes, 'SHA verification cannot rewrite evidence');
+  assert.deepEqual(f.events(), [''], 'SHA verification must not install or execute checks');
+
+  env.AUTH_SECRET = 'different-synthetic-secret';
+  const changedEnvironment = await f.run('--verify-sha', sha);
+  assert.notEqual(changedEnvironment.code, 0);
+  assert.match(changedEnvironment.output, /dependency receipt is missing or stale/);
+  env.AUTH_SECRET = 'synthetic-secret';
+  for (const side of ['', 'frontend', 'backend']) {
+    const file = join(f.root, side, 'node_modules/library.js');
+    const original = readFileSync(file);
+    writeFileSync(file, 'dirty');
+    const changedDependency = await f.run('--verify-sha', sha);
+    assert.notEqual(changedDependency.code, 0, `${side || 'root'} changed dependency accepted`);
+    assert.match(changedDependency.output, /dependency receipt is missing or stale/);
+    writeFileSync(file, original);
+  }
+  assert.equal(readFileSync(receiptPath, 'utf8'), receiptBytes, 'rejected reuse must preserve the original evidence');
+  const restored = await f.run('--verify-sha', sha);
+  assert.equal(restored.code, 0, restored.output);
 });
 
 test('committing already checked bytes reuses checks; a changed source reruns them', async t => {

@@ -1,5 +1,11 @@
 # 共享主机备份运维源码
 
+## 仅补备份，不清理
+
+`shared-project-daily-backup --backup-only` 显式生成或重新校验当天 Cogentia、Trada（含共享登录与 Richer）、HWSC 集合，沿用同一共享锁、权限、容量预检及所有组件验证。全部通过后记录 `retention-skipped`，不调用保留清理；无参数时保留原来的备份后清理行为。未知或多余参数在取得锁前以 2 退出。
+
+该模式不补造历史日期，不改变七天策略；缺日告警仍需如实保留。执行隔离恢复演练前须核对当天集合、校验和、空间与内存余量。`python3 -B -m unittest test_backup_only.py` 在 Linux 上使用合成 worker 与真实 flock 验证参数、互斥、失败退出和无清理分支，不访问生产数据。
+
 这组文件管理现有 Cogentia/Trada/HWSC 主机的备份，不属于业务应用启动 seed。来源是 2026-10-06 服务器已安装脚本；`BASELINE.sha256` 固定安装前版本。不得将本目录直接应用到其他主机。
 
 本次整合只接收源码，不自动运行安装、清理、恢复或跨项目维护。`backup-health.py` 已包含 `0d26e1c` 的上海时区及当日副本发布窗口修复；服务器安装版本须另外核验。下文 2026-10-06 的结果保留历史语境，不作为当前主机状态或后续执行授权。
@@ -26,6 +32,17 @@ sudo /usr/local/libexec/shared-maintenance/backup-health.py --preflight
 ```
 
 没有配置外部通知目标；本机状态不代表有人收到告警。异地和付费存储延期，不上传数据库、附件或秘密。恢复密钥需要单独授权的保管与演练方案，不得打印或提交。
+
+## 有界压缩副本
+
+`compressed_restore.py` 接收单个自包含 Trada 备份目录，创建额外 gzip 副本，或恢复到新的空目标路径；两种写入都要求显式 `--apply`。原备份和已有目标不覆盖、不删除。默认共享备份锁；最多 512 MiB 输入，至少保留 9 GiB 空间；所有文件须为调用方持有的限权普通文件。恢复还要求调用方保存的可信 index SHA256，并通过原备份 manifest 验证器。
+
+该工具拒绝含 Richer 外部依赖的集合，不适用于超过限额的完整日备份。它未接入每日备份、保留或安装脚本，也未自动获得生产执行资格；不能把额外压缩副本大小当作已释放空间。扩展外部依赖闭环或容量限制须先完成设计、测试和范围确认。
+
+```sh
+python3 -B -m unittest discover -s scripts/shared-maintenance -p test_compressed_adapter.py
+python3 scripts/shared-maintenance/compressed_restore.py --help
+```
 
 ## 安装与回退
 

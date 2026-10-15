@@ -183,6 +183,18 @@ test('environment identity tracks execution settings without storing plaintext s
   assert.match(before, /^[a-f0-9]{64}$/);
 });
 
+test('tool-call correlation IDs do not invalidate receipts but other environment inputs still do', () => {
+  const base = { PATH: '/one', AUTH_SECRET: 'synthetic', NODE_OPTIONS: '--no-warnings' };
+  const fingerprint = environmentFingerprint(base);
+  for (const id of ['synthetic-call-a', 'synthetic-call-b']) {
+    assert.equal(environmentFingerprint({ ...base, CODEX_TOOL_CALL_ID: id }), fingerprint);
+  }
+  for (const change of [
+    { PATH: '/two' }, { AUTH_SECRET: 'changed' }, { NODE_OPTIONS: '--trace-warnings' },
+    { CODEX_OTHER_SETTING: 'unknown' }, { CODEX_TOOL_CALL_ID_SUFFIX: 'unknown' }
+  ]) assert.notEqual(environmentFingerprint({ ...base, ...change }), fingerprint);
+});
+
 
 test('ignored runtime databases and backups do not become source while tool-readable scripts remain inputs', t => {
   const root = directory(t);

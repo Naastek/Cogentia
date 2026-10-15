@@ -1,3 +1,7 @@
+import { createOutboundSourceReadCache, hydrateOutboundLineSources, readOutboundSourceRows,
+    outboundSourceHash, parseSourceReference, referenceOutboundLineData, saveOutboundSourceRows,
+    validateSourceRowReference, type SourceReference } from './outboundSourceStorage.js';
+import { outboundSourceReferenceWritesEnabled } from './outboundSourceStoragePolicy.js';
 import { normalizeLookupValue, resolveWarehouseShopValues } from './warehouseShopResolution.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { insertAuditLog } from '../audit/requestAuditContext.js';
@@ -882,6 +886,32 @@ async function persistOutboundImportRows(
 ) {
     const matchedBySourceIndex = new Map(matchedRows.map((row) => [row.sourceIndex, matchedRowWithoutSourceValues(row)]));
     const sanitized = sanitizedSourceRows(sourceRows);
+    const batch = await db.database.prepare(`SELECT warehouse_id, template_type, data_json
+      FROM warehouse_outbound_import_batches WHERE id = ?`).get<{ warehouse_id: string; template_type: string; data_json: unknown }>(batchId);
+    if (!batch) fail(409, 'OUTBOUND_IMPORT_SOURCE_FILE_REQUIRED', '来源批次不存在。');
+    const existing = await db.database.prepare(`SELECT row_no, source_json FROM warehouse_outbound_import_rows
+      WHERE batch_id = ?`).all<{ row_no: number; source_json: unknown }>(batchId);
+    const priorByIndex = new Map(existing.map(row => [row.row_no, plainRecord(jsonValue(row.source_json))]));
+    // Old inline rows retain their representation. Only new source-bearing rows
+    // or rows already using the versioned reader are saved as immutable artifacts.
+    const hasRawCells = sanitized.some(row => row.sourceValues !== undefined);
+    const referenceWritesEnabled = outboundSourceReferenceWritesEnabled(db);
+    const needsArtifact = referenceWritesEnabled && sanitized.some(row => {
+        const prior = priorByIndex.get(row.sourceIndex);
+        return prior ? Boolean(prior.sourceStorage) : hasRawCells;
+    });
+    const batchData = plainRecord(jsonValue(batch.data_json));
+    const references: Array<SourceReference | undefined> = needsArtifact ? await saveOutboundSourceRows(db, batch.warehouse_id,
+        JSON.parse(JSON.stringify(sanitized)) as Record<string, unknown>[], {
+            parserVersion: 'outbound-source-v1', schemaVersion: 'outbound-source-v1',
+            templateType: batch.template_type, mappingSnapshot: batchData?.mappingSnapshot ?? null
+        }) : sanitized.map(row => {
+            const prior = priorByIndex.get(row.sourceIndex)?.sourceStorage;
+            if (!prior) return undefined;
+            // Disabling new writes never rewrites existing references. The
+            // unchanged immutable source can still be rechecked and confirmed.
+            return validateSourceRowReference(JSON.parse(JSON.stringify(row)) as Record<string, unknown>, prior);
+        });
     // This table is new in the current release. Keep local/pre-release databases
     // created by an earlier iteration readable without rewriting a potentially
     // large payload column during normal startup migration.
@@ -901,7 +931,9 @@ async function persistOutboundImportRows(
             // number. Programmatic imports can legally contain repeated rowNo values,
             // and skipped summary rows must not consume a matched data-row result.
             storageRowNo: sourceRow.sourceIndex ?? offset + index + 1,
-            source: sourceRow,
+            source: references[offset + index] && (priorByIndex.get(sourceRow.sourceIndex)?.sourceStorage
+                || !priorByIndex.has(sourceRow.sourceIndex))
+                ? { sourceStorage: references[offset + index] } : sourceRow,
             matched: matchedBySourceIndex.get(sourceRow.sourceIndex) ?? null
         }));
         await db.query(`INSERT INTO warehouse_outbound_import_rows
@@ -918,12 +950,24 @@ async function persistOutboundImportRows(
 }
 
 async function persistedOutboundImportSourceRows(db: StagingDatabase, batchId: string) {
-    const rows = await db.database.prepare(`SELECT source_json
-      FROM warehouse_outbound_import_rows
-      WHERE batch_id = ?
-      ORDER BY row_no`).all(batchId) as Array<{ source_json: unknown }>;
+    const rows = await db.database.prepare(`SELECT source.source_json, batch.warehouse_id
+      FROM warehouse_outbound_import_rows source
+      JOIN warehouse_outbound_import_batches batch ON batch.id = source.batch_id
+      WHERE source.batch_id = ?
+      ORDER BY source.row_no`).all(batchId) as Array<{ source_json: unknown; warehouse_id: string }>;
     if (rows.length === 0) return undefined;
-    return sourceRowsFromInput({ rows: rows.map((row) => jsonValue(row.source_json)) });
+    const decoded = await readOutboundSourceRows(db, rows[0]!.warehouse_id, rows.map(row => jsonValue(row.source_json)));
+    return sourceRowsFromInput({ rows: decoded });
+}
+async function outboundImportSourceReferences(db: StagingDatabase, batchId: string) {
+    const rows = await db.database.prepare(`SELECT row_no, source_json FROM warehouse_outbound_import_rows
+      WHERE batch_id = ? ORDER BY row_no`).all<{ row_no: number; source_json: unknown }>(batchId);
+    const references = new Map<number, SourceReference>();
+    for (const row of rows) {
+        const data = plainRecord(jsonValue(row.source_json));
+        if (data?.sourceStorage) references.set(row.row_no, data.sourceStorage as SourceReference);
+    }
+    return references;
 }
 
 async function sourceRowsForStoredBatch(db: StagingDatabase, batchId: string, storedData: Record<string, unknown>) {
@@ -1439,7 +1483,8 @@ async function applyIncrementalOutboundDetails(
     db: StagingDatabase,
     warehouseId: string,
     rows: MatchedOutboundRow[],
-    replacementBatchId: string
+    replacementBatchId: string,
+    sourceReferences: Map<number, SourceReference>
 ): Promise<IncrementalWriteResult> {
     const grouped = new Map<string, MatchedOutboundRow[]>();
     for (const row of rows) {
@@ -1468,7 +1513,7 @@ async function applyIncrementalOutboundDetails(
           OR source_sub_order_no IS DISTINCT FROM ? OR normalized_source_sub_order_no IS DISTINCT FROM ?
           OR normalized_source_document_no IS DISTINCT FROM ? OR source_line_key IS DISTINCT FROM ? OR quantity IS DISTINCT FROM ?
           OR outbound_date IS DISTINCT FROM ? OR paid_date IS DISTINCT FROM ? OR order_no IS DISTINCT FROM ?
-          OR normalized_order_no IS DISTINCT FROM ? OR express_no IS DISTINCT FROM ? OR data_json IS DISTINCT FROM ?::jsonb)`);
+          OR normalized_order_no IS DISTINCT FROM ? OR express_no IS DISTINCT FROM ? OR (data_json - 'sourceReference') IS DISTINCT FROM (?::jsonb - 'sourceReference'))`);
     for (const [groupIdentity, incomingRows] of [...grouped].sort(([left], [right]) => left.localeCompare(right))) {
         const existingRows = await db.database.prepare(`SELECT id, source_line_key, outbound_date, order_no, express_no, source_sku_code,
             system_order_no, source_sub_order_no, data_json
@@ -1503,12 +1548,19 @@ async function applyIncrementalOutboundDetails(
         for (const row of incomingRows.sort((left, right) => left.sourceLineKey.localeCompare(right.sourceLineKey))) {
             const normalizedSystemOrderNo = normalizedOrderIdentity(row.systemOrderNo);
             const normalizedSourceDocumentNo = normalizedSourceDocumentIdentity(row.sourceDocumentNo);
-            const data = json(outboundLineData(row));
             const businessIdentityMatches = existingByBusinessIdentity.get(row.sourceLineKey) ?? [];
             if (businessIdentityMatches.length > 1) {
                 fail(409, 'OUTBOUND_INCREMENTAL_SOURCE_IDENTITY_AMBIGUOUS', '同一仓库内存在多条系统单号、明细子单号和货品编号完全相同的历史明细，请先核对数据。');
             }
             const existing = existingByLineKey.get(row.sourceLineKey) ?? businessIdentityMatches[0];
+            const existingReferenceValue = existing && plainRecord(jsonValue(existing.data_json))?.sourceReference;
+            const existingReference = existingReferenceValue ? parseSourceReference(existingReferenceValue) : undefined;
+            const lineData = outboundLineData(row);
+            const reference = sourceReferences.get(row.sourceIndex)
+                ?? (existingReference && outboundSourceHash(lineData.sourceValues) === existingReference.sourceHash
+                    ? existingReference : undefined);
+            const referenced = reference && (!existing || existingReference);
+            const data = json(referenced ? referenceOutboundLineData(lineData, reference) : lineData);
             if (!existing) {
                 await insert.run(
                     lineId(), replacementBatchId, warehouseId, row.shopId, row.salesUnitId, row.shopName, row.skuCode, normalizedOrderIdentity(row.skuCode), row.productName,
@@ -2666,6 +2718,7 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
             ...(replacementScope ? monthsInDateRange(replacementScope.start, replacementScope.end) : [])
         ].filter(Boolean));
         for (const month of protectedMonths) await lockOpenSettlementMonth(db, month);
+        const sourceReferences = await outboundImportSourceReferences(db, id);
         await preserveOutboundReconciliationDuring(db, stored.warehouse_id, protectedMonths, async () => {
             if (isOverwriteWriteMode(writeMode)) {
                 if (writeMode === 'replace_month' && !settlementMonth) {
@@ -2681,7 +2734,7 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
                 deletedRemarkCount = replacement.deletedRemarkCount;
             }
             else if (incrementalIdentity) {
-                const result = await applyIncrementalOutboundDetails(db, stored.warehouse_id, rows, id);
+                const result = await applyIncrementalOutboundDetails(db, stored.warehouse_id, rows, id, sourceReferences);
                 insertedRows = result.insertedRows;
                 updatedRows = result.updatedRows;
                 unchangedRows = result.unchangedRows;
@@ -2709,7 +2762,9 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
                         hasBusinessIdentity ? row.sourceDocumentNo : null, hasBusinessIdentity ? normalizedSourceDocumentIdentity(row.sourceDocumentNo) : null,
                         hasBusinessIdentity ? row.sourceLineKey : null,
                         row.quantity, row.outboundDate, row.paidDate, row.orderNo, normalizedOrderIdentity(row.orderNo),
-                        row.expressNo, json(outboundLineData(row))
+                        row.expressNo, json(sourceReferences.has(row.sourceIndex)
+                            ? referenceOutboundLineData(outboundLineData(row), sourceReferences.get(row.sourceIndex)!)
+                            : outboundLineData(row))
                     );
                     insertedRows += 1;
                 }
@@ -3780,11 +3835,11 @@ function visibleSourceValues(value: unknown, access: OutboundDashboardFieldAcces
         return access[permission];
     }));
 }
-function outboundDetailRow(row: OutboundDetailSourceRow, state: OutboundDetailAmountState | undefined, states: Map<string, OutboundDetailAmountState>, rowsById: Map<string, OutboundDetailSourceRow>, access: OutboundDashboardFieldAccess) {
+function outboundDetailRow(row: OutboundDetailSourceRow, state: OutboundDetailAmountState | undefined, states: Map<string, OutboundDetailAmountState>, rowsById: Map<string, OutboundDetailSourceRow>, access: OutboundDashboardFieldAccess, summaryOnly = false) {
     const canViewAmounts = access.canViewQuoteAmounts;
     const storedData = plainRecord(jsonValue(row.data_json));
     const sourceValues = visibleSourceValues(storedData?.sourceValues, access);
-    const peerRows = canViewAmounts && state?.peerIds ? state.peerIds.map((id) => rowsById.get(id)).filter((peer): peer is OutboundDetailSourceRow => Boolean(peer)).map((peer) => {
+    const peerRows = canViewAmounts && !summaryOnly && state?.peerIds ? state.peerIds.map((id) => rowsById.get(id)).filter((peer): peer is OutboundDetailSourceRow => Boolean(peer)).map((peer) => {
         const peerState = states.get(peer.id);
         return {
             id: peer.id, batchId: peer.batch_id, sourceFilename: peer.source_filename, outboundDate: peer.outbound_date,
@@ -3845,7 +3900,7 @@ export async function listOutboundDashboardLines(
     db: StagingDatabase,
     query: Record<string, unknown>,
     accessInput: OutboundDashboardFieldAccess | boolean,
-    options: { allRows?: boolean; maxRows?: number; confirmedOnly?: boolean } = {}
+    options: { allRows?: boolean; maxRows?: number; confirmedOnly?: boolean; materializeSourceValues?: boolean; summaryOnly?: boolean } = {}
 ) {
     const access = typeof accessInput === 'boolean'
         ? {
@@ -3887,7 +3942,9 @@ export async function listOutboundDashboardLines(
          line_remark.imported_allocation_cents AS remark_imported_allocation_cents,
          line_remark.allocation_is_explicit AS remark_allocation_is_explicit,
          line_remark.reconciled_amount_cents AS remark_reconciled_amount_cents,
-         line_remark.amount_is_manual AS remark_amount_is_manual, line.data_json,
+         line_remark.amount_is_manual AS remark_amount_is_manual,
+         ${access.canViewSourceValues && (options.materializeSourceValues !== false || text(query.search))
+            ? 'line.data_json' : "(line.data_json - 'sourceValues')"} AS data_json,
          region_correction.data_json AS region_correction_json
        FROM warehouse_outbound_lines line
        LEFT JOIN warehouse_outbound_import_batches batch ON batch.id = line.batch_id
@@ -3903,6 +3960,9 @@ export async function listOutboundDashboardLines(
        LEFT JOIN ${salesUnitLookupSql} unit ON unit.id = line.sales_unit_id
        ${baseFilter.whereSql}
        ORDER BY line.outbound_date, line.id`).all(...baseFilter.params) as OutboundDetailSourceRow[];
+    // Keep one parsed hot object per row for amount grouping, search and DTOs.
+    // Reference hydration adds sourceValues only to the permitted result rows.
+    for (const row of baseRows) row.data_json = jsonValue(row.data_json);
     const states = canViewAmounts ? analyzeOutboundDetailAmounts(baseRows) : new Map<string, OutboundDetailAmountState>();
     const selectedFilter = lineFilters(filters);
     const selectedRows = filters.productId || filters.salesUnitId
@@ -3915,8 +3975,10 @@ export async function listOutboundDashboardLines(
     if (remarkOptionId === '__set__') visibleRows = visibleRows.filter((row) => Boolean(text(row.remark_option_id)));
     else if (remarkOptionId === '__none__') visibleRows = visibleRows.filter((row) => !text(row.remark_option_id));
     else if (remarkOptionId) visibleRows = visibleRows.filter((row) => text(row.remark_option_id) === remarkOptionId);
+    const sourceReadCache = createOutboundSourceReadCache();
     const search = text(query.search).toLocaleLowerCase();
     if (search) {
+        if (access.canViewSourceValues) await hydrateOutboundLineSources(db, visibleRows, sourceReadCache);
         const terms = search.split(/\s+/).filter(Boolean);
         visibleRows = visibleRows.filter((row) => {
             const storedData = plainRecord(jsonValue(row.data_json));
@@ -3942,9 +4004,13 @@ export async function listOutboundDashboardLines(
             ? Math.min(100, Math.max(1, total))
             : Math.min(100, Math.max(10, Math.trunc(Number(query.pageSize ?? query.page_size) || 50)));
     const pageRows = options.allRows ? visibleRows : visibleRows.slice((page - 1) * pageSize, page * pageSize);
+    if (access.canViewSourceValues && options.materializeSourceValues !== false) {
+        await hydrateOutboundLineSources(db, pageRows, sourceReadCache);
+    }
     const rowsById = new Map(baseRows.map((row) => [row.id, row]));
+    const resultAccess = options.materializeSourceValues === false ? { ...access, canViewSourceValues: false } : access;
     return {
-        rows: pageRows.map((row) => outboundDetailRow(row, states.get(row.id), states, rowsById, access)),
+        rows: pageRows.map((row) => outboundDetailRow(row, states.get(row.id), states, rowsById, resultAccess, options.summaryOnly === true)),
         total, page, pageSize
     };
 }
@@ -3978,7 +4044,7 @@ export async function getOutboundReconciliationSummary(
     const snapshotFacts = Array.isArray(reconciliationSnapshot?.facts)
         ? reconciliationSnapshot.facts.map(plainRecord).filter((fact): fact is Record<string, unknown> => Boolean(fact))
         : [];
-    const result = snapshotFacts.length > 0 ? undefined : await listOutboundDashboardLines(db, query, access, { allRows: true });
+    const result = snapshotFacts.length > 0 ? undefined : await listOutboundDashboardLines(db, query, access, { allRows: true, materializeSourceValues: false, summaryOnly: true });
     const searchTerms = text(query.search).normalize('NFKC').toLocaleLowerCase('zh-CN').split(/\s+/).filter(Boolean);
     const remarkOptionId = text(query.remarkOptionId ?? query.remark_option_id);
     const amountIssue = text(query.amountIssue ?? query.amount_issue);

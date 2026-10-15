@@ -8,6 +8,7 @@ export interface BackendConfig {
   authSecret: string;
   authTokenTtlSeconds: number;
   integrationWritesEnabled: boolean;
+  outboundSourceReferencesEnabled: boolean;
   integrationCredentialsKey: Buffer;
   aiAnalysis: AiAnalysisConfig;
 }
@@ -191,6 +192,7 @@ export function loadConfig(): BackendConfig {
     authSecret,
     authTokenTtlSeconds: positiveIntEnv(process.env.AUTH_TOKEN_TTL_SECONDS, 90 * 60),
     integrationWritesEnabled,
+    outboundSourceReferencesEnabled: process.env.ENABLE_OUTBOUND_SOURCE_REFERENCES === 'true',
     integrationCredentialsKey: resolveIntegrationCredentialsKey(environment, authSecret, integrationWritesEnabled),
     aiAnalysis: resolveAiAnalysisConfig(environment)
   };
