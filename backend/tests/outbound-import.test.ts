@@ -1,4 +1,4 @@
-import { testDatabaseUrl } from "./helpers/postgresTestDatabase.js";
+import { cleanupTestDatabases, testDatabaseUrl } from "./helpers/postgresTestDatabase.js";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -346,6 +346,7 @@ describe('warehouse outbound import stage 1 backend', () => {
     });
     afterEach(async () => {
         await Promise.all(apps.splice(0).map(async (app) => app.locals.stagingDatabase?.close()));
+        await cleanupTestDatabases();
         for (const dir of dirs.splice(0)) {
             rmSync(dir, { recursive: true, force: true });
         }

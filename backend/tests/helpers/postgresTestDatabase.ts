@@ -5,30 +5,42 @@ import { measureTestPhase } from './testTiming.js';
 
 const databases = new Map<string, Promise<string>>();
 const testDatabaseNamePattern = /^test_[a-f0-9]{24}$/;
+let cleanupInFlight: Promise<void> | undefined;
 
-afterAll(async () => {
+async function cleanRegisteredDatabases() {
   const adminUrl = process.env.TEST_POSTGRES_ADMIN_URL;
   if (!adminUrl || databases.size === 0) return;
 
-  await Promise.allSettled(databases.values());
+  const pending = [...databases.entries()];
+  await Promise.allSettled(pending.map(([, creation]) => creation));
   const client = new Client({ connectionString: adminUrl });
-  await client.connect();
   try {
-    for (const databaseName of databases.keys()) {
+    await client.connect();
+    for (const [databaseName] of pending) {
       if (!testDatabaseNamePattern.test(databaseName)) {
         throw new Error(`Refusing to clean an unexpected test database name: ${databaseName}`);
       }
-      await client.query(
+      await measureTestPhase('database.cleanup.terminate', () => client.query(
         'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()',
         [databaseName]
-      );
-      await client.query(`DROP DATABASE IF EXISTS "${databaseName}"`);
+      ));
+      await measureTestPhase('database.cleanup.drop', () => client.query(`DROP DATABASE IF EXISTS "${databaseName}"`));
+      // Failed/unattempted databases remain registered for the suite fallback.
+      databases.delete(databaseName);
     }
   } finally {
-    databases.clear();
     await client.end();
   }
-});
+}
+
+/** Call after closing per-test application pools; shared suite fixtures use the fallback. */
+export function cleanupTestDatabases() {
+  cleanupInFlight ??= measureTestPhase('database.cleanup', cleanRegisteredDatabases)
+    .finally(() => { cleanupInFlight = undefined; });
+  return cleanupInFlight;
+}
+
+afterAll(cleanupTestDatabases);
 
 export function testDatabaseUrl(logicalName: string = randomUUID()) {
   const adminUrl = process.env.TEST_POSTGRES_ADMIN_URL;

@@ -1,4 +1,4 @@
-import { testDatabaseUrl } from "./helpers/postgresTestDatabase.js";
+import { cleanupTestDatabases, testDatabaseUrl } from "./helpers/postgresTestDatabase.js";
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -22,6 +22,7 @@ describe('backend API foundation', () => {
         for (const app of apps.splice(0)) {
             await app.locals.stagingDatabase?.close();
         }
+        await cleanupTestDatabases();
         for (const dir of dirs.splice(0)) {
             rmSync(dir, { recursive: true, force: true });
         }
