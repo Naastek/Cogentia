@@ -4,7 +4,7 @@ Cogentia 保持模块化单体。发布单元是整个 frontend 镜像与整个 
 
 ## 入口与范围
 
-仅在目标环境与范围已获授权、[阶段门槛](development-standards.md#阶段与交付终点)满足后执行。开发默认位于 Mac 独立 worktree；服务器接收已验证提交用于部署，不在发布 checkout 混入未完成改动。先核对 remote 用途，将提交传送至实际部署仓库，服务器 `git pull --ff-only` 后确认 `git rev-parse HEAD` 恰为目标完整 SHA；最终 GitHub 推送位于线上验证之后。明确只做分支备份时不执行部署。
+仅在目标环境与范围已获授权、[阶段门槛](development-standards.md#阶段与交付终点)满足后执行。开发默认复用 Mac 项目主工作区，额外工作区条件见 [AGENTS.md](../AGENTS.md)；服务器接收已验证提交用于部署，不在发布 checkout 混入未完成改动。先核对 remote 用途，将提交传送至实际部署仓库，服务器 `git pull --ff-only` 后确认 `git rev-parse HEAD` 恰为目标完整 SHA；最终 GitHub 推送位于线上验证之后。明确只做分支备份时不执行部署。
 
 在服务器干净的 Git checkout 中核对完整 SHA，使用同一不可变归档生成本次所选镜像：
 
