@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto';
 import { outboundPackageIdentitySql } from '../../db/outboundPackageSql.js';
+import { getOutboundReportReadiness } from '../outboundCoverage.js';
 import type { StagingDatabase } from '../../db/connection.js';
 import { analyzeOutboundDetailAmounts, type OutboundAmountAnalysisRow, type OutboundDetailAmountStatus } from '../outboundImport.js';
 import { ExternalReadContractError, parseExternalPagination, parseExternalSearch } from './externalReadContract.js';
@@ -11,7 +13,7 @@ const reportReadiness = {
   formalReportEligible: false,
   expectedWarehouseDates: null,
   zeroActivityConfirmed: false,
-  reason: '尚未配置并核实应到仓库和日期；已导入金额完整不代表全仓数据到齐，无记录不代表零出库。'
+  reason: '请指定业务日期后查询覆盖核验；已观察到的导入记录不代表应到范围，无记录不代表零出库。'
 } as const;
 
 function sourceCoverageStatus(lineCount: number) {
@@ -51,6 +53,7 @@ type Selection = {
   warehouseId: string;
   shopId: string;
   goodsId: string;
+  productId: string;
   platform: string;
 };
 
@@ -106,6 +109,7 @@ function selectionFromQuery(query: Record<string, unknown>): Selection {
     warehouseId: singleText(query.warehouseId, 'warehouseId'),
     shopId: singleText(query.shopId, 'shopId'),
     goodsId: singleText(query.goodsId, 'goodsId'),
+    productId: singleText(query.productId, 'productId'),
     platform: singleText(query.platform, 'platform')
   };
 }
@@ -220,6 +224,13 @@ function sourceSelectionSql(selection: Selection) {
     if (value === '__unlinked__' && column !== 'line.warehouse_id') filters.push(`(${column} IS NULL OR ${column} = '')`);
     else { filters.push(`${column} = ?`); params.push(value); }
   }
+  if (selection.productId) {
+    filters.push(`EXISTS (SELECT 1 FROM sales_units filter_unit
+      LEFT JOIN sales_unit_components filter_component ON filter_component.sales_unit_id = filter_unit.id
+      WHERE filter_unit.id = line.sales_unit_id
+        AND (filter_unit.product_id = ? OR filter_component.product_id = ?))`);
+    params.push(selection.productId, selection.productId);
+  }
   return { where: filters.join(' AND '), params };
 }
 
@@ -303,6 +314,7 @@ function publicFilters(selection: Selection) {
     warehouseId: selection.warehouseId || null,
     shopId: selection.shopId || null,
     goodsId: selection.goodsId || null,
+    productId: selection.productId || null,
     platform: selection.platform || null
   };
 }
@@ -469,7 +481,7 @@ function calculateOutbound(rows: SourceRow[], selection: Selection, groupBy: Gro
     }
   }
 
-  return { selectedRows, summary, trend, groups, lineAmount, lineStatus, completeness };
+  return { selectedRows, summary, trend, groups, lineAmount, lineStatus, completeness, states, byId, selectedIds };
 }
 
 function completenessOutput(calculated: CalculatedOutbound) {
@@ -583,12 +595,15 @@ export async function getMcpOutboundSummary(db: StagingDatabase, query: Record<s
   const calculated = calculateOutbound(rows, selection, groupBy, granularity);
   const sortedGroups = sortGroups(Array.from(calculated.groups.values()), sorting.sortBy, sorting.sortDirection);
   const grouped = paginate(sortedGroups, query);
+  const readiness = await getOutboundReportReadiness(db, selection.dateFrom, selection.dateTo);
+  const amount = completenessOutput(calculated).amount;
+  const reportReadiness = { ...readiness, formalReportEligible: readiness.coverageVerified && amount.amountComplete && amount.groupedAmountComplete && amount.trendAmountComplete };
   return {
     metricBasis: METRIC_BASIS,
     dateRange: { dateFrom: selection.dateFrom, dateTo: selection.dateTo },
     filters: { ...publicFilters(selection), granularity, groupBy, ...sorting },
     units: { quantity: 'units', importedAmount: 'cents' },
-    sourceCoverage: coverage(calculated.selectedRows),
+    sourceCoverage: { ...coverage(calculated.selectedRows), reportReadiness },
     completeness: completenessOutput(calculated),
     summary: { quantity: calculated.summary.quantity, ...amountOutput(calculated.summary) },
     trend: Array.from(calculated.trend.values()).sort((left, right) => left.periodStart.localeCompare(right.periodStart)).map((cell) => ({ periodStart: cell.periodStart, periodEnd: cell.periodEnd, quantity: cell.quantity, ...amountOutput(cell) })),
@@ -614,20 +629,25 @@ export async function getMcpOutboundLines(db: StagingDatabase, query: Record<str
     JOIN warehouse_outbound_import_batches batch ON batch.id = line.batch_id AND batch.status = 'confirmed'
     LEFT JOIN platform_shops shop ON shop.id = line.shop_id
     WHERE ${where}`).get(...params) as { total: number; batches: number; latest_confirmed_at: string | null };
-  const rows = await loadContextRows(db, selection, page);
+  const issue = singleText(query.amountStatus, 'amountStatus');
+  if (issue && !['conflict','missing','unallocated','package_shared','any'].includes(issue)) throw new McpOutboundValidationError('MCP_OUTBOUND_AMOUNT_STATUS_INVALID', '金额状态筛选无效。');
+  const rows = await loadContextRows(db, selection, issue ? undefined : page);
   const calculated = calculateOutbound(rows, selection, 'goods', 'day');
-  const ordered = [...calculated.selectedRows].sort((left, right) => right.outbound_date.localeCompare(left.outbound_date) || right.id.localeCompare(left.id));
-  const totalPages = Math.ceil(Number(totalRow.total) / page.pageSize);
+  const matching = [...calculated.selectedRows].filter(row => !issue || (issue === 'any' ? calculated.lineStatus.get(row.id) !== 'included' : issue === 'unallocated' ? ['unallocated','package_shared'].includes(calculated.lineStatus.get(row.id) ?? '') : calculated.lineStatus.get(row.id) === issue)).sort((left, right) => right.outbound_date.localeCompare(left.outbound_date) || right.id.localeCompare(left.id));
+  const total = issue ? matching.length : Number(totalRow.total);
+  const ordered = issue ? matching.slice((page.page-1)*page.pageSize,page.page*page.pageSize) : matching;
+  const totalPages = Math.ceil(total / page.pageSize);
+  const readiness = await getOutboundReportReadiness(db, selection.dateFrom, selection.dateTo);
   return {
     metricBasis: METRIC_BASIS,
     dateRange: { dateFrom: selection.dateFrom, dateTo: selection.dateTo },
     filters: publicFilters(selection),
     units: { quantity: 'units', importedAmount: 'cents' },
     sourceCoverage: {
-      ...coverage(calculated.selectedRows), status: sourceCoverageStatus(Number(totalRow.total)),
+      ...coverage(calculated.selectedRows), reportReadiness: { ...readiness, formalReportEligible: false, reason: readiness.reason + ' 明细分页不能单独证明整份报表金额完整，请使用汇总资格。' }, status: sourceCoverageStatus(Number(totalRow.total)),
       activeLineCount: Number(totalRow.total), confirmedBatchCount: Number(totalRow.batches), latestConfirmedAt: totalRow.latest_confirmed_at
     },
-    completeness: { ...completenessOutput(calculated), scope: 'returned_page_with_package_context' },
+    completeness: { ...completenessOutput(calculated), scope: issue ? 'filtered_range_with_package_context' : 'returned_page_with_package_context' },
     rows: ordered.map((row) => ({
       id: row.id,
       outboundDate: row.outbound_date,
@@ -637,8 +657,24 @@ export async function getMcpOutboundLines(db: StagingDatabase, query: Record<str
       platform: row.platform || null,
       quantity: Number(row.quantity),
       importedAmountCents: calculated.lineAmount.get(row.id) ?? null,
-      amountStatus: calculated.lineStatus.get(row.id) ?? 'missing'
+      amountStatus: calculated.lineStatus.get(row.id) ?? 'missing',
+      ...amountDiagnostics(row, calculated)
     })),
-    pagination: { ...page, total: Number(totalRow.total), totalPages, returned: ordered.length, hasMore: page.page < totalPages, nextPage: page.page < totalPages ? page.page + 1 : null }
+    pagination: { ...page, total, totalPages, returned: ordered.length, hasMore: page.page < totalPages, nextPage: page.page < totalPages ? page.page + 1 : null }
   };
+}
+
+function amountDiagnostics(row: SourceRow, calculated: CalculatedOutbound) {
+  const state=calculated.states.get(row.id);
+  const peerIds=state?.peerIds??[row.id];
+  const packageId=peerIds.length>1 || state?.amountGroupId
+    ? createHash('sha256').update(state?.amountGroupId??[...peerIds].sort().join('\u001f')).digest('hex') : null;
+  return { packageId, amountIssueType:state?.issueType??null,
+    amountIssueMessage:state?.issueMessage??(calculated.lineStatus.get(row.id)==='unallocated'?'同包裹部分行在本次筛选之外，金额尚未显式分配。':state?.status==='package_shared'?'金额按包裹记录；总额去重，不代表已按货品或行分配。':null),
+    packagePeerCount:peerIds.length, packagePeersTruncated:peerIds.length>100,
+    packagePeers:peerIds.slice(0,100).map(id=>calculated.byId.get(id)).filter((peer):peer is SourceRow=>Boolean(peer)).map(peer=>({
+      id:peer.id,outboundDate:peer.outbound_date,warehouse:{id:peer.warehouse_id,name:peer.warehouse_name},
+      goods:peer.sales_unit_id?{id:peer.sales_unit_id,code:peer.sales_unit_code,name:peer.sales_unit_name}:null,
+      quantity:Number(peer.quantity),selected:calculated.selectedIds.has(peer.id)
+    })) };
 }

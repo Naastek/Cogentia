@@ -3,7 +3,8 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { createPortal } from 'react-dom';
 import type { CSSProperties, KeyboardEvent } from 'react';
 import { precisionRangeLabel, precisionRangeOptions, type PrecisionRangeOption } from './precisionRanges';
-import type { DatePickerProps, DatePickerRangeProps, DateRangePrecision, DateRangeValue } from './types';
+import type { CalendarDatePickerProps, DatePickerProps, DatePickerRangeProps, DateRangePrecision, DateRangeValue } from './types';
+import { Select } from '../Select';
 
 const panelGap = 4;
 const weekdayLabels = ['一', '二', '三', '四', '五', '六', '日'];
@@ -198,7 +199,7 @@ function rangeLabel(value: DateRangeValue, placeholder: string) {
   return placeholder;
 }
 
-function HiddenInput({ disabled, mode, name, value }: { disabled?: boolean; mode: 'date' | 'month' | 'range'; name?: string; value: string | DateRangeValue }) {
+function HiddenInput({ disabled, mode, name, value }: { disabled?: boolean; mode: 'date' | 'month' | 'range' | 'time'; name?: string; value: string | DateRangeValue }) {
   if (!name || disabled) {
     return null;
   }
@@ -214,6 +215,26 @@ function HiddenInput({ disabled, mode, name, value }: { disabled?: boolean; mode
 }
 
 export function DatePicker(props: DatePickerProps) {
+  if (props.mode !== 'time') return <CalendarDatePicker {...props} />;
+  const [hour, minute] = props.value.split(':');
+  const fieldAria = {
+    'aria-describedby': props['aria-describedby'],
+    'aria-errormessage': props['aria-errormessage'],
+    'aria-invalid': props['aria-invalid'] ?? props.invalid
+  };
+  return <span className={classNames('ds-field', props.className)} style={props.style} role="group" aria-label={props.ariaLabel ?? '时间'}>
+    <HiddenInput disabled={props.disabled} mode="time" name={props.name} value={props.value} />
+    <Select {...fieldAria} id={props.id} ariaLabel={`${props.ariaLabel ?? '时间'}小时`} disabled={props.disabled || props.readOnly} value={hour ?? ''}
+      options={Array.from({ length: 24 }, (_, i) => ({ value: String(i).padStart(2, '0'), label: String(i).padStart(2, '0') }))}
+      placeholder="时" onValueChange={(value) => props.onValueChange?.(`${value}:${minute || '00'}`)} />
+    <span aria-hidden="true">:</span>
+    <Select {...fieldAria} ariaLabel={`${props.ariaLabel ?? '时间'}分钟`} disabled={props.disabled || props.readOnly} value={minute ?? ''}
+      options={Array.from({ length: 60 }, (_, i) => ({ value: String(i).padStart(2, '0'), label: String(i).padStart(2, '0') }))}
+      placeholder="分" onValueChange={(value) => props.onValueChange?.(`${hour || '00'}:${value}`)} />
+  </span>;
+}
+
+function CalendarDatePicker(props: CalendarDatePickerProps) {
   const {
     ariaLabel,
     className,

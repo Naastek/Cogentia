@@ -1,6 +1,7 @@
 import { registerSalesApprovalRoutes } from './http/salesApprovalRoutes.js';
 import type { SalesApprovalApiFactory } from './workflows/salesApproval/service.js';
 import { registerAssessmentRoutes } from './http/assessmentRoutes.js';
+import { registerOutboundCoverageRoutes } from './http/outboundCoverageRoutes.js';
 import { registerSupplyChainRoutes } from './http/supplyChainRoutes.js';
 import cors, { type CorsOptions } from 'cors';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
@@ -1322,6 +1323,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         next();
     });
     registerAssessmentRoutes(app, initialized.database, integrationCredentialsKey, integrationWritesEnabled);
+    registerOutboundCoverageRoutes(app, initialized.database);
     registerSalesApprovalRoutes(app, initialized.database, integrationCredentialsKey, integrationWritesEnabled, options.salesApprovalApiFactory);
     registerSupplyChainRoutes(app, initialized.database, integrationCredentialsKey, integrationWritesEnabled);
     app.get('/live', (_request, response) => {

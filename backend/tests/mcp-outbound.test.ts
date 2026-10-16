@@ -126,6 +126,30 @@ describe('MCP outbound coverage readers', () => {
     ]));
   });
 
+  it('drills into conflicts and shared packages without exposing source identities or changing report totals', async () => {
+    const db=await setup();
+    const query={dateFrom:'2026-09-01',dateTo:'2026-09-30',pageSize:1};
+    const conflict=await getMcpOutboundLines(db,{...query,amountStatus:'conflict'});
+    expect(conflict.pagination.total).toBe(1);
+    expect(conflict.rows[0]).toMatchObject({id:'CONFLICT',amountIssueType:'missing_identity',amountStatus:'conflict'});
+    const first=await getMcpOutboundLines(db,{...query,amountStatus:'unallocated'});
+    const next=await getMcpOutboundLines(db,{...query,amountStatus:'unallocated',page:2});
+    expect(first.pagination).toMatchObject({total:2,hasMore:true});
+    expect(first.rows[0]!.packageId).toMatch(/^[a-f0-9]{64}$/);
+    expect(next.rows[0]!.packageId).toBe(first.rows[0]!.packageId);
+    expect(first.rows[0]!.packagePeers).toHaveLength(2);
+    expect(first.rows[0]!.packagePeers.every(peer=>peer.selected)).toBe(true);
+    const restricted=await getMcpOutboundLines(db,{...query,goodsId:'SU-B',amountStatus:'unallocated'});
+    expect(restricted.rows[0]!.packagePeers.some(peer=>!peer.selected)).toBe(true);
+    const productRestricted=await getMcpOutboundLines(db,{...query,productId:'P-SU-B',amountStatus:'unallocated'});
+    expect(productRestricted.rows.map(row=>row.id)).toEqual(restricted.rows.map(row=>row.id));
+    expect(productRestricted.rows[0]!.packagePeers.some(peer=>!peer.selected)).toBe(true);
+    const unknownProduct=await getMcpOutboundLines(db,{...query,productId:'unknown',amountStatus:'any'});
+    expect(unknownProduct.pagination.total).toBe(0);
+    for(const forbidden of ['orderNo','expressNo','sourceValues','private-a.xlsx','PK-MIXED']) expect(JSON.stringify(first)).not.toContain(forbidden);
+    await expect(getMcpOutboundLines(db,{...query,amountStatus:'made-up'})).rejects.toMatchObject({code:'MCP_OUTBOUND_AMOUNT_STATUS_INVALID'});
+  });
+
   it('provides bounded active identity filters and never returns source, order, contact, reconciliation or price fields', async () => {
     const db = await setup();
     await db.database.prepare("INSERT INTO sales_units_optional (id, product_id, sales_unit_code, status, data_json) VALUES ('SU-A', NULL, 'DUPLICATE-SKU-A', '启用', '{\"name\":\"重复货品\"}')").run();

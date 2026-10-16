@@ -76,6 +76,8 @@ import { OutboundImportWorkspace, type OutboundImportState } from './OutboundImp
 import { RegionAnalysisPanel } from './RegionAnalysisPanel';
 import { SHOP_SERIES_COLOR_COUNT, assignShopSeriesColorIndices, initialMonthZoomStart, shouldShowShopPointLabels, trendValueLabelLayout, weekendDayLabel } from './salesTrendPresentation';
 import { OutboundImportTasks } from './OutboundImportTasks';
+import { OutboundCoveragePanel } from './OutboundCoveragePanel';
+import { OutboundAmountIssuesPanel } from './OutboundAmountIssuesPanel';
 import './OutboundPages.css';
 
 type WorkspaceView = 'overview' | 'regions' | 'details' | 'dimensions' | 'corrections';
@@ -2072,7 +2074,10 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
             <OperationNotification message={optionsError} title="部分筛选暂不可用" tone="warning" />
             {!resource.loaded && resource.loading ? <LoadingState label="正在加载销售数据" skeleton={{ rows: 8, variant: 'table' }} /> : <>
             {resource.summaryLoaded ? <SummaryBand compact={view === 'details'} amountsUnavailable={Boolean(resource.amountsError || resource.error)} amounts={resource.amounts} canViewAmounts={canViewAmounts} filters={filters} summary={resource.summary} metric={trendMetric} ranking={rankingData} shops={allShopSeries} unattributedRankingCount={unattributedRankingCount} showContributions={view === 'overview' && analysisDataReady} /> : resource.summaryError ? null : <LoadingState label="正在更新销售汇总" skeleton={{ rows: 2, variant: 'kpi' }} />}
-            <ContextNote tone="caution" title="覆盖未核验">不可作为正式全仓日报：尚未核实应到仓库和日期，无记录不代表零出库。</ContextNote>
+            {filters.dateFrom && filters.dateFrom === filters.dateTo
+              ? <OutboundCoveragePanel date={filters.dateFrom} canManage={hasAnyPermission(['inventory.manage'])} reloadToken={reloadToken} />
+              : <ContextNote tone="caution" title="逐日覆盖核验">请选择单个业务日查看或维护应到范围；多日汇总须逐日覆盖完整才能作为正式日报依据。</ContextNote>}
+            {hasAnyPermission(['quote.field.view']) ? <OutboundAmountIssuesPanel products={options.products} filters={filters} reloadToken={reloadToken} /> : null}
             {optionsLoading ? <LoadingState label="正在加载筛选条件" /> : (
               <FilterPanel
                 canViewAmounts={canViewAmounts}

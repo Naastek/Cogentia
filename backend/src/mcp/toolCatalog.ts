@@ -125,7 +125,7 @@ export function createMcpToolCatalog(): McpToolDefinition[] {
   const outboundSelectors = {
     dateFrom: calendarDate, dateTo: calendarDate,
     warehouseId: identifier.optional(), shopId: identifier.optional(),
-    goodsId: identifier.optional(), platform: identifier.optional()
+    goodsId: identifier.optional(), productId: identifier.optional(), platform: identifier.optional()
   };
   const outboundFiltersInput = z.object({
     dimension: z.enum(['warehouse', 'shop', 'goods', 'platform']).optional(),
@@ -139,7 +139,7 @@ export function createMcpToolCatalog(): McpToolDefinition[] {
     sortDirection: z.enum(['asc', 'desc']).optional(), ...optionalPagination
   }).strict().refine(hasValidDateRange, { message: 'dateFrom 不能晚于 dateTo' })
     .refine(hasAtMost366Days, { message: '单次查询范围不能超过 366 天' });
-  const outboundLinesInput = z.object({ ...outboundSelectors, ...optionalPagination }).strict()
+  const outboundLinesInput = z.object({ ...outboundSelectors, amountStatus: z.enum(['conflict','missing','unallocated','package_shared','any']).optional(), ...optionalPagination }).strict()
     .refine(hasValidDateRange, { message: 'dateFrom 不能晚于 dateTo' })
     .refine(hasAtMost366Days, { message: '单次查询范围不能超过 366 天' });
   const inventoryHistoryInput = z.object({
@@ -193,12 +193,12 @@ export function createMcpToolCatalog(): McpToolDefinition[] {
     },
     {
       name: 'cogentia_get_outbound_summary', title: '读取出库销量、金额与趋势',
-      description: '出库日报首选：按日期范围、仓库、店铺、货品、平台查询出库数量和导入金额，返回日/周/月趋势及货品/店铺/平台/仓库排名。仅当前有效已确认出库，不扣退款，不读取人员业绩。金额单位分；包裹金额去重，缺失、冲突或无法分摊时完整金额为 null，knownAmountCents 仅为已知部分。sourceCoverage.reportReadiness 标明覆盖未核验，不可作为正式全仓日报；groups 分页不改变全范围 summary，不能重复累加 summary 或跨粒度累加。',
+      description: '出库日报首选：按日期范围、仓库、店铺、货品、平台查询出库数量和导入金额，返回日/周/月趋势及货品/店铺/平台/仓库排名。仅当前有效已确认出库，不扣退款，不读取人员业绩。金额单位分；包裹金额去重，缺失、冲突或无法分摊时完整金额为 null，knownAmountCents 仅为已知部分。sourceCoverage.reportReadiness 核验逐日应到覆盖；formalReportEligible 仅在覆盖、总额、分组和趋势金额完整时成立；groups 分页不改变全范围 summary，不能重复累加 summary 或跨粒度累加。',
       path: MCP_OPERATION_PATHS.outboundSummary, scope: SALES_METRICS_READ_SCOPE, inputSchema: outboundSummaryInput
     },
     {
       name: 'cogentia_get_outbound_lines', title: '读取出库明细与金额完整性',
-      description: '按日期及出库维度分页读取安全明细，包含仓库、店铺、货品、数量与金额状态。金额缺失/冲突/包裹未分摊为 null；不可用零替代。completeness 仅覆盖当前返回页及同包裹上下文，不代表整份筛选或全仓覆盖；用于解释汇总，包裹行金额不可盲目相加；不含订单号、运单号、收件信息、人员业绩或对账金额。',
+      description: '按日期及出库维度分页读取安全明细，包含仓库、店铺、货品、数量、金额状态、安全原因和包裹关联摘要。amountStatus 可筛选冲突、缺失、未分配（含共享包裹）或全部待核对。金额缺失/冲突/包裹未分摊为 null；不可用零替代。无状态筛选时 completeness 仅覆盖当前页；有状态筛选时覆盖业务筛选范围，具体看 scope。关联摘要最多100行，packagePeersTruncated表明截断，计算仍保留完整上下文；用于解释汇总，包裹行金额不可盲目相加；不含订单号、运单号、收件信息、人员业绩或对账金额。',
       path: MCP_OPERATION_PATHS.outboundLines, scope: SALES_METRICS_READ_SCOPE, inputSchema: outboundLinesInput
     },
     {

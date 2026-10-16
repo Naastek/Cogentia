@@ -1,4 +1,5 @@
 import { outboundSourceStorageSchemaSql } from './outboundSourceStorageSchema.js';
+import { outboundCoverageSchemaSql } from '../workflows/outboundCoverage.js';
 import { salesApprovalSchemaSql } from '../workflows/salesApproval/schema.js';
 import { outboundPackageIdentitySql } from './outboundPackageSql.js';
 import { measureTestPhase } from '../observability/testTiming.js';
@@ -11,6 +12,7 @@ import { ensureExternalApiDataRevisionSchema } from './externalApiDataRevision.j
 const productVersionNumericOrderSql = "CASE WHEN version_no ~ '^[Vv][0-9]+$' THEN CAST(SUBSTR(version_no, 2) AS NUMERIC) ELSE -1 END";
 
 const migrations = [
+  ...outboundCoverageSchemaSql,
   ...supplyChainSchemaSql,
   `CREATE TABLE IF NOT EXISTS assessment_integrations (
     id TEXT PRIMARY KEY, config_json JSONB NOT NULL, secret TEXT NOT NULL, revision INTEGER NOT NULL,

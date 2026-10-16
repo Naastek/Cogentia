@@ -3,6 +3,30 @@ import { DatePicker } from './Component';
 import { precisionRangeOptions } from './precisionRanges';
 
 describe('DatePicker', () => {
+  it('selects time through the public picker and respects read-only state', () => {
+    const onValueChange=vi.fn();
+    const view=render(<DatePicker mode="time" ariaLabel="截止时间" value="09:30" onValueChange={onValueChange}/>);
+    fireEvent.click(screen.getByRole('combobox',{name:'截止时间小时'}));
+    fireEvent.click(screen.getByRole('option',{name:'10'}));
+    expect(onValueChange).toHaveBeenCalledWith('10:30');
+    view.rerender(<DatePicker mode="time" ariaLabel="截止时间" value="10:30" readOnly onValueChange={onValueChange}/>);
+    expect(screen.getByRole('combobox',{name:'截止时间小时'})).toBeDisabled();
+    expect(screen.getByRole('combobox',{name:'截止时间分钟'})).toBeDisabled();
+  });
+  it('submits a read-only time and links errors, but omits disabled values', () => {
+    const view=render(<form aria-label="时间表单"><DatePicker mode="time" id="cutoff" name="cutoff" value="09:30" readOnly invalid aria-describedby="hint" aria-errormessage="error" /></form>);
+    const form=screen.getByRole('form') as HTMLFormElement;
+    expect(new FormData(form).get('cutoff')).toBe('09:30');
+    expect(screen.getByRole('combobox',{name:'时间小时'})).toHaveAttribute('id','cutoff');
+    for (const field of screen.getAllByRole('combobox')) {
+      expect(field).toHaveAttribute('aria-invalid','true');
+      expect(field).toHaveAttribute('aria-describedby','hint');
+      expect(field).toHaveAttribute('aria-errormessage','error');
+    }
+    view.rerender(<form aria-label="时间表单"><DatePicker mode="time" name="cutoff" value="09:30" disabled /></form>);
+    expect(new FormData(form).has('cutoff')).toBe(false);
+    expect(screen.getAllByRole('combobox').every(field=>(field as HTMLButtonElement).disabled)).toBe(true);
+  });
   it('resolves complete months to 28, 29, 30, or 31 days as the calendar requires', () => {
     const regularYear = precisionRangeOptions(2025, 'month');
     const leapYear = precisionRangeOptions(2024, 'month');

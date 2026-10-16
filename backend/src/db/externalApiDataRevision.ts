@@ -4,6 +4,8 @@ import { queryOne, type PostgresExecutor } from './connection.js';
 const EXTERNAL_API_REVISION_SCOPE = 'business';
 
 export const externalApiRevisionTables = [
+  'outbound_coverage_plans',
+  'outbound_coverage_confirmations',
   'users',
   'roles',
   'products',

@@ -1,6 +1,6 @@
 import type { AriaAttributes, CSSProperties } from 'react';
 
-export type DatePickerMode = 'date' | 'month' | 'range';
+export type DatePickerMode = 'date' | 'month' | 'range' | 'time';
 
 export type DateRangePrecision = 'week' | 'biweek' | 'month' | 'quarter' | 'halfyear' | 'year';
 
@@ -59,4 +59,10 @@ export interface DatePickerRangeProps extends DatePickerBaseProps {
   value: DateRangeValue;
 }
 
-export type DatePickerProps = DatePickerDateProps | DatePickerMonthProps | DatePickerRangeProps;
+export interface DatePickerTimeProps extends Omit<DatePickerBaseProps, 'disabledDate' | 'clearable' | 'placeholder'> {
+  mode: 'time';
+  value: string;
+  onValueChange?: (value: string) => void;
+}
+export type CalendarDatePickerProps = DatePickerDateProps | DatePickerMonthProps | DatePickerRangeProps;
+export type DatePickerProps = CalendarDatePickerProps | DatePickerTimeProps;
