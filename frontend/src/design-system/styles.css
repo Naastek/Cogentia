@@ -4896,6 +4896,11 @@ button.ds-status-badge:focus-visible:not(:disabled) {
     --control-menu-item-height: var(--control-touch-height);
   }
 
+  /* Keep editable text readable without iOS focus zoom; preserve pinch zoom. */
+  .ds-input {
+    font-size: max(16px, var(--font-size-lg));
+  }
+
   .ds-button,
   .ds-input,
   .ds-select,
