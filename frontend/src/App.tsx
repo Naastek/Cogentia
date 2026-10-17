@@ -54,6 +54,7 @@ import { OutboundDashboardPage } from './features/inventory/OutboundDashboardPag
 import { OutboundImportConflictPage } from './features/inventory/OutboundImportConflictPage';
 import { OutboundMappingsPage } from './features/inventory/OutboundMappingsPage';
 import { ChannelQuotePage } from './features/sales-ops/ChannelQuotePage';
+import { PriceCalendarPage } from './features/price-calendar/PriceCalendarPage';
 import { DataImportSettingsPage } from './features/sales-ops/DataImportSettingsPage';
 import { SalesDataImportPage } from './features/sales-ops/SalesDataImportPage';
 import { SalesExceptionPage } from './features/sales-ops/SalesExceptionPage';
@@ -962,6 +963,10 @@ function AppContent() {
 
   if (route?.id === 'sales-quotes') {
     return renderAuthenticatedPage(<ChannelQuotePage futureWriteApis={capabilities.status === 'ready' && capabilities.futureWriteApis} />);
+  }
+
+  if (route?.id === 'price-calendar') {
+    return renderAuthenticatedPage(<PriceCalendarPage />);
   }
 
   if (route?.id === 'profit-dashboard') {

@@ -571,6 +571,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             count: number;
         } | undefined)?.count ?? 0);
         return {
+            priceCalendars: await singleCount('SELECT COUNT(*) AS count FROM price_calendar_product_links WHERE product_id = ?'),
             costVersions: await singleCount('SELECT COUNT(*) AS count FROM product_cost_versions WHERE product_id = ?'),
             priceVersions: await singleCount('SELECT COUNT(*) AS count FROM product_price_versions WHERE product_id = ?'),
             salesUnits: await singleCount('SELECT COUNT(*) AS count FROM sales_units WHERE product_id = ?') + await singleCount('SELECT COUNT(*) AS count FROM sales_units_optional WHERE product_id = ?'),
@@ -1360,6 +1361,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
       )
     `;
         return {
+            priceCalendars: await singleCount(`SELECT COUNT(*) AS count FROM price_calendar_plans WHERE shop_id IN (${placeholders(idParams)})`, ...idParams),
             warehouseOutboundLines: await singleCount(`SELECT COUNT(*) AS count FROM warehouse_outbound_lines WHERE ${warehouseWhere}`, ...idParams, ...shopNameParams),
             activeWarehouseOutboundLines: await singleCount(`SELECT COUNT(*) AS count FROM warehouse_outbound_lines WHERE status = 'active' AND ${warehouseWhere}`, ...idParams, ...shopNameParams),
             previewedWarehouseOutboundImportBatches: await singleCount(`SELECT COUNT(DISTINCT batch.id) AS count
@@ -3778,6 +3780,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     db.database.prepare(`WITH referenced_products AS (
                       SELECT product_id FROM product_cost_versions
                       UNION SELECT product_id FROM product_price_versions
+                      UNION SELECT product_id FROM price_calendar_product_links
                       UNION SELECT product_id FROM sales_units
                       UNION SELECT product_id FROM sales_units_optional WHERE product_id IS NOT NULL
                       UNION SELECT product_id FROM sales_unit_components
@@ -3802,6 +3805,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     db.database.prepare(`WITH referenced_products AS (
                       SELECT product_id FROM product_cost_versions
                       UNION SELECT product_id FROM product_price_versions
+                      UNION SELECT product_id FROM price_calendar_product_links
                       UNION SELECT product_id FROM sales_units
                       UNION SELECT product_id FROM sales_units_optional WHERE product_id IS NOT NULL
                       UNION SELECT product_id FROM sales_unit_components

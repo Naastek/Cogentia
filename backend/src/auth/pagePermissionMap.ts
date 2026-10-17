@@ -218,8 +218,8 @@ export const permissionMetadata = {
     description: '新增店铺报价并提交报价基础信息。'
   },
   'quote.edit': {
-    label: '店铺报价编辑(暂未使用)',
-    description: '编辑店铺报价信息；当前页面能力暂未开放使用。'
+    label: '店铺报价编辑',
+    description: '编辑价格日历的上架价、促销活动和计算顺序；还需报价查看及字段查看权限。'
   },
   'quote.void': {
     label: '店铺报价作废(暂未使用)',

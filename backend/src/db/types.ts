@@ -216,6 +216,7 @@ export type CreatePlatformShopResult = {
     conflicts: PlatformShopRecord[];
 };
 export type PlatformShopReferenceCounts = {
+    priceCalendars: number;
     warehouseOutboundLines: number;
     activeWarehouseOutboundLines: number;
     previewedWarehouseOutboundImportBatches: number;

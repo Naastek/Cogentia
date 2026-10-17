@@ -10,6 +10,13 @@ const DEFAULT_ERROR_MESSAGE = '操作失败，请稍后重试。';
 // Only reviewed, application-owned copy may reach user feedback. A recognized
 // code is not permission to echo the server message or its diagnostic details.
 const BUSINESS_ERROR_MESSAGES: Readonly<Record<string, string>> = {
+  PRICE_CALENDAR_INVALID: '请检查日期范围、重复或重叠的上架价、活动数值及适用范围。活动和上架价时段最多一年，查看范围最多 93 天。',
+  PRICE_CALENDAR_DEPENDENCY: '引用的步骤必须存在、未归档且排在当前步骤之前；请检查循环依赖和规则顺序。',
+  PRICE_CALENDAR_CALCULATION: '活动在部分日期或客群下无法计算：请检查引用步骤的日期、客群及互斥组，优惠不得使金额低于零。',
+  PRICE_CALENDAR_NEGATIVE: '计算后金额低于零，请减少优惠或修改计算基准。',
+  PRICE_CALENDAR_CHANGED: '价格日历已被其他窗口更新；当前修改已保留，请核对并刷新后重试。',
+  PRICE_CALENDAR_SHOP_NOT_FOUND: '店铺不存在，请刷新店铺列表。',
+  PRICE_CALENDAR_SHOP_ARCHIVED: '店铺已归档，不能修改价格日历。',
   INVALID_APPROVAL_DRAFT: '草稿中的金额、日期或附件无效，请检查后保存。',
   INVALID_APPROVAL_FILE: '附件无效或不属于当前草稿，请重新选择。',
   APPROVAL_DRAFT_CHANGED: '草稿已被其他窗口更新，当前填写内容仍保留，请核对最新版本。',

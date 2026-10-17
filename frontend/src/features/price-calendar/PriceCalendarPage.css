@@ -1,0 +1,32 @@
+.price-calendar__split { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(300px, 1fr); gap: var(--layout-section-gap); align-items: start; align-content: start; }
+.price-calendar__stack, .price-calendar__editor { display: grid; gap: var(--space-4); min-width: 0; align-content: start; }
+.price-calendar__form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); align-content: start; }
+.price-calendar__basis { display: grid; gap: var(--space-3); align-content: start; }
+.price-calendar__product-options { display: grid; gap: var(--space-2); max-height: 240px; overflow: auto; align-content: start; }
+.price-calendar__chart-scroll { max-width: 100%; overflow: auto; }
+.price-calendar__chart { display: grid; gap: var(--space-3); align-content: start; }
+.price-calendar__chart-row { display: grid; grid-template-columns: 160px minmax(0, 1fr); align-content: start; }
+.price-calendar__axis { display: flex; flex-direction: column; justify-content: space-between; align-items: end; padding: var(--space-3); }
+.price-calendar__plot { cursor: crosshair; min-width: 0; outline-offset: 2px; }
+.price-calendar__plot:focus-visible { outline: 2px solid var(--chart-primary); }
+.price-calendar__price-svg { display: block; width: 100%; height: 195px; }
+.price-calendar__activity-svg { display: block; width: 100%; }
+.price-calendar__activity-name { display: flex; align-items: center; height: 36px; overflow: hidden; }
+.price-calendar__day-axis { display: flex; color: var(--chart-label); font-size: var(--font-size-xs); }
+.price-calendar__day-axis > span { flex: 1; min-width: 0; text-align: center; }
+.price-calendar__tooltip { display: grid; gap: var(--space-2); align-content: start; }
+.price-calendar__tooltip-selected { font-weight: var(--font-weight-semibold); background: var(--color-bg-subtle); }
+.price-calendar__bill { display: grid; gap: var(--space-4); padding: var(--space-4); background: var(--color-bg-subtle); border-radius: var(--radius-md); align-content: start; }
+.price-calendar__bill-row { display: flex; justify-content: space-between; gap: var(--space-4); }
+.price-calendar__bill-total { font-size: var(--font-size-xl); font-weight: var(--font-weight-semibold); }
+.price-calendar__scope { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-4); }
+@media (max-width: 960px) { .price-calendar__split { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) { .price-calendar__form-grid { grid-template-columns: minmax(0, 1fr); } }
+
+.price-calendar__product-code { white-space: nowrap; }
+
+.price-calendar__legend, .price-calendar__legend > span { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.price-calendar__legend > span { margin-inline-start: var(--space-3); }
+.price-calendar__legend i { width: 16px; height: 3px; }
+
+.price-calendar__tooltip-muted { opacity: .65; }

@@ -2889,6 +2889,12 @@ button.ds-status-badge:focus-visible:not(:disabled) {
   pointer-events: none;
 }
 
+.ds-floating-layer[role='tooltip'].ds-tooltip--chart {
+  background: var(--chart-tooltip-bg);
+  color: var(--chart-tooltip-text);
+  border-color: var(--chart-tooltip-border);
+}
+
 .ds-tabs {
   display: flex;
   align-items: center;

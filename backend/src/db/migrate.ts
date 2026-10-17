@@ -1,3 +1,4 @@
+import { priceCalendarSchemaSql } from './priceCalendarSchema.js';
 import { outboundSourceStorageSchemaSql } from './outboundSourceStorageSchema.js';
 import { outboundCoverageSchemaSql } from '../workflows/outboundCoverage.js';
 import { salesApprovalSchemaSql } from '../workflows/salesApproval/schema.js';
@@ -267,6 +268,7 @@ const migrations = [
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
+  ...priceCalendarSchemaSql,
   `CREATE TABLE IF NOT EXISTS integration_connectors (
     id TEXT PRIMARY KEY,
     platform_code TEXT NOT NULL,

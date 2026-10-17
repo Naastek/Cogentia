@@ -1268,6 +1268,7 @@ export function ChannelQuotePage({ futureWriteApis = false }: { futureWriteApis?
             variant: 'primary'
           }}
           secondaryActions={[
+            { key: 'price-calendar', label: '电商价格日历', onClick: () => window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href: '/sales/quotes/calendar' } })) },
             {
               key: 'export',
               label: '导出',

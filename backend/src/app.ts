@@ -1,3 +1,4 @@
+import { registerPriceCalendarRoutes } from './http/priceCalendarRoutes.js';
 import { registerSalesApprovalRoutes } from './http/salesApprovalRoutes.js';
 import type { SalesApprovalApiFactory } from './workflows/salesApproval/service.js';
 import { registerAssessmentRoutes } from './http/assessmentRoutes.js';
@@ -1324,6 +1325,7 @@ export async function createApp(options: CreateAppOptions = {}) {
     });
     registerAssessmentRoutes(app, initialized.database, integrationCredentialsKey, integrationWritesEnabled);
     registerOutboundCoverageRoutes(app, initialized.database);
+    registerPriceCalendarRoutes(app, initialized.database);
     registerSalesApprovalRoutes(app, initialized.database, integrationCredentialsKey, integrationWritesEnabled, options.salesApprovalApiFactory);
     registerSupplyChainRoutes(app, initialized.database, integrationCredentialsKey, integrationWritesEnabled);
     app.get('/live', (_request, response) => {
@@ -3518,8 +3520,9 @@ export async function createApp(options: CreateAppOptions = {}) {
                 counts.salesOrders +
                 counts.channelQuotes +
                 counts.quoteHistory +
+                counts.priceCalendars +
                 counts.ownerAssignmentRules;
-            sendError(response, 409, 'PLATFORM_SHOP_HAS_REFERENCES', `店铺 ${result.shop.shop} 已被业务数据引用 ${totalReferences} 条：出库明细 ${counts.warehouseOutboundLines} 条（启用中 ${counts.activeWarehouseOutboundLines} 条）、未确认的出库导入 ${counts.previewedWarehouseOutboundImportBatches} 个、销售订单 ${counts.salesOrders} 条、店铺报价 ${counts.channelQuotes} 条、报价历史 ${counts.quoteHistory} 条、负责人规则 ${counts.ownerAssignmentRules} 条。建议保持归档状态，而不是彻底删除。`, counts);
+            sendError(response, 409, 'PLATFORM_SHOP_HAS_REFERENCES', `店铺 ${result.shop.shop} 已被业务数据引用 ${totalReferences} 条：出库明细 ${counts.warehouseOutboundLines} 条（启用中 ${counts.activeWarehouseOutboundLines} 条）、未确认的出库导入 ${counts.previewedWarehouseOutboundImportBatches} 个、销售订单 ${counts.salesOrders} 条、店铺报价 ${counts.channelQuotes} 条、报价历史 ${counts.quoteHistory} 条、价格日历版本 ${counts.priceCalendars} 条、负责人规则 ${counts.ownerAssignmentRules} 条。建议保持归档状态，而不是彻底删除。`, counts);
             return;
         }
         sendData(response, result.shop, {

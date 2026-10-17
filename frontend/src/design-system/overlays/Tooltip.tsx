@@ -33,6 +33,7 @@ export type TooltipProps = {
   open: boolean;
   placement?: FloatingPlacement;
   trigger: ReactNode;
+  tone?: 'default' | 'chart';
 };
 
 function mergeRefs<T>(...refs: Array<Ref<T> | undefined>) {
@@ -57,7 +58,8 @@ export function Tooltip({
   onOpenChange,
   open,
   placement = 'top',
-  trigger
+  trigger,
+  tone = 'default'
 }: TooltipProps) {
   const generatedId = useId();
   const tooltipId = id ?? generatedId;
@@ -103,7 +105,7 @@ export function Tooltip({
       {enhancedTrigger}
       <FloatingLayer
         anchorRef={anchorRef}
-        className={className}
+        className={[className, tone === 'chart' ? 'ds-tooltip--chart' : undefined].filter(Boolean).join(' ')}
         contentClassName={contentClassName}
         id={tooltipId}
         offset={offset}

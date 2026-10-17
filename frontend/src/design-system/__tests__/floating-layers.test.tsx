@@ -245,6 +245,11 @@ describe('design-system floating layers', () => {
     expect(trigger).not.toHaveAttribute('aria-describedby');
   });
 
+  it('provides the chart surface for structured numeric tooltip content', () => {
+    render(<Tooltip open tone="chart" trigger={<button type="button">价格曲线</button>}><span>价格与日期</span></Tooltip>);
+    expect(screen.getByRole('tooltip')).toHaveClass('ds-tooltip--chart');
+  });
+
   it('supports an externally owned trigger without rendering a duplicate trigger or stealing pointer focus', () => {
     render(<ExternalAnchorMenuHarness />);
 
