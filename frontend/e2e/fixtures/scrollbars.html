@@ -1,13 +1,15 @@
 <!doctype html>
 <html lang="zh-CN">
-  <head><meta charset="UTF-8" /><link rel="icon" href="data:," /><title>本地验收·自定义滚动条</title></head>
+  <head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><link rel="icon" href="data:," /><title>本地验收·自定义滚动条</title></head>
   <body>
     <div id="root"></div>
     <script type="module">
       import React from 'react';
       import { createRoot } from 'react-dom/client';
-      import { Button, DataTable, Modal, ScrollbarsProvider, Textarea, Combobox } from '/src/design-system/index.ts';
-      const columns = [{ key: 'name', title: '验收名称', width: 260, frozen: 'left' }, ...Array.from({length: 8}, (_, i) => ({key: `c${i}`, title: `测试列 ${i + 1}`, width: 180}))];
+      import { Button, Checkbox, Input, GlobalFloatingAction, DataTable, Modal, ScrollbarsProvider, Textarea, Combobox } from '/src/design-system/index.ts';
+      const columns = [{ key: 'name', title: '验收名称', width: 260, frozen: 'left', render: row => row.id === '0'
+        ? React.createElement('div', {id: 'cell-scroll', className: 'ds-scrollarea', style: {width: 180, height: 48, overflow: 'auto'}}, React.createElement('div', {style: {width: 500, height: 100}}, '嵌套可滚动内容'))
+        : row.id === '1' ? React.createElement(Input, {'aria-label': '表格内编辑', defaultValue: '可选择编辑的表格文本'}) : row.name }, ...Array.from({length: 8}, (_, i) => ({key: `c${i}`, title: `测试列 ${i + 1}`, width: 180}))];
       const rows = Array.from({length: 60}, (_, i) => ({id: String(i), name: `本地验收·滚动条·${i+1}`, ...Object.fromEntries(Array.from({length: 8}, (_, j) => [`c${j}`, `示例 ${i+1}-${j+1}`]))}));
       const filterOptions = Array.from({length: 60}, (_, i) => ({label: `筛选项 ${i + 1}`, value: `filter-${i + 1}`}));
       function Fixture() {
@@ -16,9 +18,11 @@
         return React.createElement(ScrollbarsProvider, null,
           React.createElement('main', {style: {padding: 24}},
             React.createElement('h1', null, '本地验收·自定义滚动条'),
+            React.createElement(Checkbox, {label: '保留历史记录'}),
             React.createElement(Button, {onClick: () => setOpen(true)}, '打开滚动弹窗'),
             React.createElement(Button, {onClick: () => setLong(value => !value)}, '切换内容长度'),
             React.createElement(DataTable, {columns, filters: [{field: 'name', key: 'scrollFilter', label: '滚动筛选', options: filterOptions, type: 'multiSelect'}], rows, rowKey: 'id', fit: 'content'}),
+            React.createElement(GlobalFloatingAction, {style: {position: 'fixed', right: 24, bottom: 24}}, React.createElement(Button, {onClick: () => setOpen(true)}, '固定操作')),
             React.createElement('div', {id: 'nested-outer', className: 'ds-scrollarea', style: {height: 180, width: 500, maxWidth: '100%', overflow: 'auto', marginTop: 24}},
               React.createElement('div', {id: 'nested-inner', className: 'ds-scrollarea', style: {height: 140, width: 450, overflow: 'auto', marginTop: 80}},
                 React.createElement('div', {style: {width: long ? 900 : 100, height: long ? 600 : 40}}, '嵌套滚动示例'))),

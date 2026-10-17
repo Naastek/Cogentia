@@ -1,5 +1,6 @@
 import { SCROLLBAR_HIT_SIZE, SCROLLBAR_IDLE_MS, scrollbarGeometry, scrollbarKeyOffset } from './geometry';
 import { registerScrollbarRail, unregisterScrollbarRail } from './scrollbarTarget';
+import { attachRailTouch, attachTableTouch, scrollChain, wheelIntent } from './scrollIntent';
 
 const candidates = '.ds-scrollarea,textarea';
 const scrollable = /^(auto|scroll|overlay)$/;
@@ -110,14 +111,25 @@ function attachScrollbars(viewport: HTMLElement, schedule: () => void) {
   }
   const abort = new AbortController();
   const options = { signal: abort.signal };
+  const tableWheel = wheelIntent(viewport, show);
+  const table = viewport.matches('.ds-table-wrap');
+  if (table) {
+    attachTableTouch(viewport, abort.signal);
+    viewport.addEventListener('wheel', event => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest('[data-ds-scrollport]') !== viewport) return;
+      tableWheel(event);
+    }, { ...options, passive: false });
+  }
   for (const bar of bars) {
     const { track, thumb, horizontal } = bar;
+    attachRailTouch(track, viewport, abort.signal);
     track.addEventListener('pointerenter', () => { hovering = true; show(); }, options);
     track.addEventListener('pointerleave', () => { hovering = false; show(); }, options);
     // Body-level rails must not bubble into outside-click dismissal handlers.
     track.addEventListener('click', event => event.stopPropagation(), options);
     track.addEventListener('pointerdown', event => {
-      if (event.button !== 0) return;
+      if (event.button !== 0 || event.pointerType === 'touch') return;
       event.preventDefault();
       event.stopPropagation();
       show();
@@ -143,28 +155,15 @@ function attachScrollbars(viewport: HTMLElement, schedule: () => void) {
     }, options);
     // Wheel events over the enlarged target must continue scrolling its owner.
     track.addEventListener('wheel', event => {
+      if (table) { tableWheel(event); return; }
+      if (event.ctrlKey || event.metaKey) return;
       const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewport.clientHeight : 1;
       const dx = (event.deltaX || (event.shiftKey ? event.deltaY : 0)) * scale;
       const dy = (event.shiftKey ? 0 : event.deltaY) * scale;
       let handled = false;
       for (const [axis, delta] of [[true, dx], [false, dy]] as const) {
         if (!delta) continue;
-        for (let target: HTMLElement | null = viewport; target; target = target.parentElement) {
-          const style = getComputedStyle(target);
-          const maximum = axis ? target.scrollWidth - target.clientWidth : target.scrollHeight - target.clientHeight;
-          const current = axis ? target.scrollLeft : target.scrollTop;
-          const eligible = target === doc.documentElement || scrollable.test(axis ? style.overflowX : style.overflowY);
-          if (eligible && maximum > 0 && ((delta < 0 && current > 0) || (delta > 0 && current < maximum))) {
-            if (axis) target.scrollLeft += delta;
-            else target.scrollTop += delta;
-            handled = true;
-            break;
-          }
-          if (eligible && /^(contain|none)$/.test(axis ? style.overscrollBehaviorX : style.overscrollBehaviorY)) {
-            handled = true;
-            break;
-          }
-        }
+        handled = scrollChain(viewport, axis, delta) || handled;
       }
       if (handled) { event.preventDefault(); show(); }
     }, { ...options, passive: false });
@@ -231,6 +230,13 @@ function attachScrollbars(viewport: HTMLElement, schedule: () => void) {
 /** Returns complete cleanup, including observers, listeners, pointer handlers and idle timers. */
 export function installScrollbars(doc: Document) {
   if (typeof ResizeObserver === 'undefined') return () => {};
+  const previousPointer = doc.documentElement.getAttribute('data-ds-scrollbar-pointer');
+  function updatePointer(event: PointerEvent) {
+    doc.documentElement.dataset.dsScrollbarPointer = event.pointerType;
+  }
+  // pointerover precedes pointerdown, so touch hits content and a later external
+  // mouse can still activate the same rails on a touch-first device.
+  doc.addEventListener('pointerover', updatePointer, true);
   const ports = new Map<HTMLElement, Scrollport>();
   let frame = 0;
   const pending = new Set<HTMLElement>([doc.body]);
@@ -290,6 +296,9 @@ export function installScrollbars(doc: Document) {
   doc.addEventListener('transitionend', reposition, true);
   doc.addEventListener('animationend', reposition, true);
   return () => {
+    doc.removeEventListener('pointerover', updatePointer, true);
+    if (previousPointer === null) doc.documentElement.removeAttribute('data-ds-scrollbar-pointer');
+    else doc.documentElement.setAttribute('data-ds-scrollbar-pointer', previousPointer);
     mutations.disconnect();
     window.removeEventListener('resize', resized);
     doc.removeEventListener('scroll', ancestorScrolled, true);

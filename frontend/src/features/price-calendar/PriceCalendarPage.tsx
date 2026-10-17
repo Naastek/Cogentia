@@ -134,7 +134,7 @@ export function PriceCalendarPage() {
         </div>
       </div> },
       { key: 'rules', title: '活动与计算顺序', content: <div className="price-calendar__stack">
-        <ActionGroup><Checkbox label="显示已归档活动" checked={showArchived} onChange={event => setShowArchived(event.target.checked)} /><Button disabled={!editable || !shopId} onClick={newRule}>新增活动</Button></ActionGroup>
+        <ActionGroup className="price-calendar__rule-actions"><Checkbox label="显示已归档活动" checked={showArchived} onChange={event => setShowArchived(event.target.checked)} /><Button disabled={!editable || !shopId} onClick={newRule}>新增活动</Button></ActionGroup>
         <DataTable preferenceKey="price-calendar-rules" manualFiltering="all" preferences={false} density="compact" rowKey="id" rows={plan.rules.filter(rule => showArchived || !rule.archived)} columns={ruleColumns} />
       </div> }
     ]} />

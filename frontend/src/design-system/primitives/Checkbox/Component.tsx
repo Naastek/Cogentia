@@ -36,7 +36,7 @@ export function Checkbox({
   }
 
   return (
-    <label className="ds-field" htmlFor={id}>
+    <label className="ds-field ds-checkbox-field" htmlFor={id}>
       {control}
       <span>{label}</span>
       {description ? <span className="ds-value ds-value--muted">{description}</span> : null}

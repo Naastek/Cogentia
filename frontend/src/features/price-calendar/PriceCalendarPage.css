@@ -23,6 +23,18 @@
 @media (max-width: 960px) { .price-calendar__split { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 640px) { .price-calendar__form-grid { grid-template-columns: minmax(0, 1fr); } }
 
+@media (max-width: 640px) {
+  .price-calendar__stack, .price-calendar__editor, .price-calendar__bill {
+    gap: var(--space-2);
+  }
+  .price-calendar__stack > .ds-state { padding: var(--space-4); }
+  .price-calendar__rule-actions {
+    display: flex;
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+
 .price-calendar__product-code { white-space: nowrap; }
 
 .price-calendar__legend, .price-calendar__legend > span { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }

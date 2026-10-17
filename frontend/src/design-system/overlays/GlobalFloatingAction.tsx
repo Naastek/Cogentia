@@ -174,7 +174,7 @@ export function GlobalFloatingAction({
         data-floating-action-avoidance-offset={avoidanceOffset || undefined}
         className={joinClassNames('ds-global-floating-action', className)}
         ref={setRoot}
-        style={{ ...style, zIndex: 'var(--z-raised)' }}
+        style={{ ...style, zIndex: 'var(--z-dropdown)' }}
       >
         {children}
       </div>

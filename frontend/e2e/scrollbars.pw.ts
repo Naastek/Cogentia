@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { devices, expect, test, type Locator, type Page } from '@playwright/test';
 
 async function rail(page: Page, viewport: Locator, axis: 'x' | 'y') {
   await expect(viewport).toHaveAttribute('data-ds-scrollport', '');
@@ -133,3 +133,142 @@ test('nested clips, shrinking content, textarea and portaled dialog retain scrol
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test('wheel remainder reaches the page and a trackpad gesture stays on its initial axis', async ({ page }) => {
+  await page.goto('/e2e/fixtures/scrollbars.html');
+  const viewport = page.locator('.ds-table-wrap');
+  await expect(viewport).toHaveAttribute('data-ds-scrollport', '');
+  for (const overRail of [false, true]) {
+    await page.evaluate(() => scrollTo(0, 0));
+    await viewport.evaluate(e => { e.scrollTop = e.scrollHeight - e.clientHeight - 10; e.scrollLeft = 0; });
+    const box = (await viewport.boundingBox())!;
+    await page.mouse.move(box.x + box.width - (overRail ? 8 : 70), box.y + 80);
+    await page.waitForTimeout(200);
+    await page.mouse.wheel(0, 160);
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(100);
+    expect(await viewport.evaluate(e => e.scrollHeight - e.clientHeight - e.scrollTop)).toBeLessThan(2);
+  }
+  await page.evaluate(() => scrollTo(0, 0));
+  await viewport.evaluate(e => { e.scrollTop = 100; e.scrollLeft = 100; });
+  const box = (await viewport.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + 100);
+  await page.waitForTimeout(200);
+  await page.mouse.wheel(100, 150);
+  await expect.poll(() => viewport.evaluate(e => e.scrollTop)).toBeGreaterThan(200);
+  expect(await viewport.evaluate(e => e.scrollLeft)).toBe(100);
+  await page.waitForTimeout(200);
+  await page.mouse.wheel(150, 80);
+  await expect.poll(() => viewport.evaluate(e => e.scrollLeft)).toBeGreaterThan(200);
+  expect(await viewport.evaluate(e => e.scrollTop)).toBe(250);
+  // Zoom wheel gestures are left uncancelled, including over a custom rail.
+  const prevented = await viewport.evaluate(e => {
+    const event = new WheelEvent('wheel', { deltaY: 100, ctrlKey: true, cancelable: true, bubbles: true });
+    e.dispatchEvent(event); return event.defaultPrevented;
+  });
+  expect(prevented).toBe(false);
+});
+
+for (const width of [320, 390, 430, 844]) {
+  test(`touch keeps horizontal intent, chains vertical scrolling, and aligns controls at ${width}px`, async ({ browser, baseURL }) => {
+    const context = await browser.newContext({ ...devices['iPhone 13'], viewport: { width, height: 844 }, baseURL });
+    const page = await context.newPage();
+    try {
+      await page.goto('/e2e/fixtures/scrollbars.html');
+      const table = page.locator('.ds-table-wrap');
+      await expect(table).toHaveAttribute('data-ds-scrollport', '');
+      const client = await context.newCDPSession(page);
+      const swipe = async (x: number, y: number, dx: number, dy: number) => {
+        await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+        for (let n = 1; n <= 8; n++) {
+          await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx * n / 8, y: y + dy * n / 8 }] });
+          await page.waitForTimeout(20);
+        }
+        await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await page.waitForTimeout(250);
+      };
+      const resizer = page.getByRole('separator', { name: '调整验收名称列宽' });
+      const resizeBox = (await resizer.boundingBox())!;
+      const header = resizer.locator('..');
+      const originalWidth = (await header.boundingBox())!.width;
+      await swipe(resizeBox.x + resizeBox.width / 2, resizeBox.y + resizeBox.height / 2, -40, 0);
+      expect((await header.boundingBox())!.width).toBeLessThan(originalWidth - 20);
+      expect(await table.evaluate(e => e.scrollLeft)).toBe(0);
+      await expect(resizer).not.toHaveAttribute('data-resizing', 'true');
+      // A subsequent table gesture must work after the resize capture is released.
+      await table.evaluate(e => { e.scrollTop = 100; e.scrollLeft = 0; });
+      let bounds = (await table.boundingBox())!;
+      await swipe(bounds.x + bounds.width - 40, bounds.y + 100, -140, -25);
+      await expect.poll(() => table.evaluate(e => e.scrollLeft)).toBeGreaterThan(100);
+      expect(await table.evaluate(e => e.scrollTop)).toBe(100);
+      expect(await page.evaluate(() => scrollY)).toBe(0);
+      await table.evaluate(e => { e.scrollTop = 0; e.scrollLeft = 0; });
+      const nested = page.locator('#cell-scroll');
+      const nestedBox = (await nested.boundingBox())!;
+      await swipe(nestedBox.x + 140, nestedBox.y + 20, -90, 0);
+      expect(await nested.evaluate(e => e.scrollLeft)).toBeGreaterThan(30);
+      expect(await table.evaluate(e => e.scrollLeft)).toBe(0);
+      const input = page.getByRole('textbox', { name: '表格内编辑' });
+      const inputBox = (await input.boundingBox())!;
+      await input.evaluate(e => { e.dataset.cancelledTouch = 'false'; document.addEventListener('touchmove', event => { if (event.target === e && event.defaultPrevented) e.dataset.cancelledTouch = 'true'; }); });
+      await swipe(inputBox.x + 120, inputBox.y + inputBox.height / 2, -60, 0);
+      await expect(input).toHaveAttribute('data-cancelled-touch', 'false');
+      await input.fill('选择与编辑保持可用');
+      await expect(input).toHaveValue('选择与编辑保持可用');
+      await input.blur();
+      await table.evaluate(e => { e.scrollTop = 0; e.scrollLeft = 0; });
+      const textCell = table.locator('tbody tr').nth(3).locator('td').first();
+      const textBox = (await textCell.boundingBox())!;
+      await page.mouse.move(textBox.x + 20, textBox.y + textBox.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(textBox.x + 100, textBox.y + textBox.height / 2, { steps: 6 });
+      await page.mouse.up();
+      expect(await table.evaluate(e => e.scrollLeft)).toBe(0);
+      expect(await page.evaluate(() => getSelection()!.toString().length)).toBeGreaterThan(0);
+      await page.evaluate(() => getSelection()!.removeAllRanges());
+      // Start within the visual bottom rail: it must not capture touch as a thumb drag.
+      await table.evaluate(e => { e.scrollTop = e.scrollHeight; });
+      bounds = (await table.boundingBox())!;
+      const left = await table.evaluate(e => e.scrollLeft);
+      // Mouse activity makes the rail hittable even in a coarse-pointer context.
+      const vertical = await rail(page, table, 'y');
+      await drag(page, vertical, false, -30);
+      expect(await table.evaluate(e => e.scrollTop)).toBeLessThan(await table.evaluate(e => e.scrollHeight - e.clientHeight));
+      await table.evaluate(e => { e.scrollTop = e.scrollHeight; });
+      await swipe(bounds.x + bounds.width / 2, Math.min(800, bounds.y + bounds.height - 8), -20, -180);
+      await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(30);
+      expect(await table.evaluate(e => e.scrollLeft)).toBe(left);
+      await page.evaluate(() => scrollTo(0, 0));
+      const checkbox = page.getByRole('checkbox', { name: '保留历史记录' });
+      const layout = await checkbox.evaluate(e => {
+        const label = e.closest('label')!; const text = label.querySelector('span')!;
+        const a = e.getBoundingClientRect(); const b = text.getBoundingClientRect();
+        return { centerDelta: Math.abs(a.y + a.height / 2 - b.y - b.height / 2), height: label.getBoundingClientRect().height };
+      });
+      expect(layout.centerDelta).toBeLessThan(2); expect(layout.height).toBeGreaterThanOrEqual(44);
+      const launcher = page.getByRole('button', { name: '固定操作', exact: true });
+      // Place the launcher over a real sticky table header to catch stacking regressions.
+      const tableTop = (await table.boundingBox())!.y;
+      await launcher.evaluate((e, top) => { const root = e.closest<HTMLElement>('.ds-global-floating-action')!; root.style.top = `${top}px`; root.style.bottom = 'auto'; }, tableTop);
+      expect(await launcher.evaluate(e => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })).toBe(true);
+      await launcher.click();
+      const dialog = page.getByRole('dialog', { name: '滚动弹窗' });
+      await expect(dialog).toBeVisible();
+      const dialogBounds = (await dialog.boundingBox())!;
+      expect(Math.abs(dialogBounds.x - (width - dialogBounds.x - dialogBounds.width))).toBeLessThan(2);
+      expect(dialogBounds.x).toBeGreaterThanOrEqual(12);
+      expect(dialogBounds.y).toBeGreaterThanOrEqual(12);
+      await page.getByRole('button', { name: '关闭滚动弹窗' }).click();
+      await expect(dialog).toBeHidden();
+      await page.evaluate(() => scrollTo(0, 0));
+      const pinchBounds = (await table.boundingBox())!;
+      await client.send('Input.synthesizePinchGesture', {
+        x: pinchBounds.x + pinchBounds.width / 2, y: pinchBounds.y + 150,
+        scaleFactor: 1.3, relativeSpeed: 800, gestureSourceType: 'touch'
+      });
+      await expect.poll(() => page.evaluate(() => visualViewport!.scale)).toBeGreaterThan(1.1);
+      await client.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      expect(await page.locator('meta[name="viewport"]').getAttribute('content')).not.toMatch(/user-scalable=no|maximum-scale/);
+    } finally { await context.close(); }
+  });
+}

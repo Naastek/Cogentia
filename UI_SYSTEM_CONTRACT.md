@@ -358,6 +358,11 @@ Alignment is owned by the shared component:
   4px painted thumb, 16px hit band, minimum 32px draggable length, idle-hide after 700ms.
   Scrolling, approaching the rail and keyboard focus reveal feedback; wheel, touch scrolling,
   track clicks, pointer dragging and viewport keyboard navigation must remain available.
+  DataTable wheel gestures choose one axis and pass unconsumed movement to eligible ancestors;
+  contained overlays and body scroll locks remain boundaries. Touch tables keep native vertical
+  scrolling and pinch zoom, with horizontal dragging handled separately. Touch input passes through
+  visual rails to content; mouse input can still drag them on the same device. Column resize handles,
+  editable controls, nested scrollports and text selection retain ownership of their own gestures.
   Render rails outside React-owned scroll content so listboxes and textareas retain valid semantics.
   No feature CSS may define native scrollbar selectors, colors, widths or reserved gutters.
   Form controls use public Design System components, never unstyled browser-native controls.
