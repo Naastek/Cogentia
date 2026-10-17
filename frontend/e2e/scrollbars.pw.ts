@@ -186,14 +186,30 @@ for (const width of [320, 390, 430, 844]) {
         await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         await page.waitForTimeout(250);
       };
+      // Native input sizing varies with platform fonts. Exercise the 245px
+      // content floor seen in Linux CI on macOS too (225px input + cell padding).
+      await page.getByRole('textbox', { name: '表格内编辑' }).evaluate(element => {
+        element.style.minWidth = '225px';
+      });
       const resizer = page.getByRole('separator', { name: '调整验收名称列宽' });
-      const resizeBox = (await resizer.boundingBox())!;
       const header = resizer.locator('..');
       const originalWidth = (await header.boundingBox())!.width;
-      await swipe(resizeBox.x + resizeBox.width / 2, resizeBox.y + resizeBox.height / 2, -40, 0);
-      expect((await header.boundingBox())!.width).toBeLessThan(originalWidth - 20);
-      expect(await table.evaluate(e => e.scrollLeft)).toBe(0);
-      await expect(resizer).not.toHaveAttribute('data-resizing', 'true');
+      const originalValue = Number(await resizer.getAttribute('aria-valuenow'));
+      // Grow, then return above the auto-layout content floor. Keep the handle
+      // inside its scrollport so the second real touch can reach it at 320px.
+      const initialHandle = (await resizer.boundingBox())!;
+      const tableBounds = (await table.boundingBox())!;
+      const growth = Math.min(24, Math.floor(tableBounds.x + tableBounds.width - initialHandle.x - initialHandle.width / 2) - 4);
+      expect(growth).toBeGreaterThan(5);
+      for (const delta of [growth, -growth]) {
+        const resizeBox = (await resizer.boundingBox())!;
+        await swipe(resizeBox.x + resizeBox.width / 2, resizeBox.y + resizeBox.height / 2, delta, 0);
+        const offset = delta > 0 ? delta : 0;
+        await expect(resizer).toHaveAttribute('aria-valuenow', String(originalValue + offset));
+        await expect.poll(async () => Math.abs((await header.boundingBox())!.width - originalWidth - offset)).toBeLessThan(1);
+        expect(await table.evaluate(e => e.scrollLeft)).toBe(0);
+        await expect(resizer).not.toHaveAttribute('data-resizing', 'true');
+      }
       // A subsequent table gesture must work after the resize capture is released.
       await table.evaluate(e => { e.scrollTop = 100; e.scrollLeft = 0; });
       let bounds = (await table.boundingBox())!;
