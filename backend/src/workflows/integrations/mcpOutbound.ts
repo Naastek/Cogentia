@@ -658,19 +658,19 @@ export async function getMcpOutboundLines(db: StagingDatabase, query: Record<str
       quantity: Number(row.quantity),
       importedAmountCents: calculated.lineAmount.get(row.id) ?? null,
       amountStatus: calculated.lineStatus.get(row.id) ?? 'missing',
-      ...amountDiagnostics(row, calculated)
+      ...amountDiagnostics(row, calculated, Boolean(issue))
     })),
     pagination: { ...page, total, totalPages, returned: ordered.length, hasMore: page.page < totalPages, nextPage: page.page < totalPages ? page.page + 1 : null }
   };
 }
 
-function amountDiagnostics(row: SourceRow, calculated: CalculatedOutbound) {
+function amountDiagnostics(row: SourceRow, calculated: CalculatedOutbound, filteredRange: boolean) {
   const state=calculated.states.get(row.id);
   const peerIds=state?.peerIds??[row.id];
   const packageId=peerIds.length>1 || state?.amountGroupId
     ? createHash('sha256').update(state?.amountGroupId??[...peerIds].sort().join('\u001f')).digest('hex') : null;
   return { packageId, amountIssueType:state?.issueType??null,
-    amountIssueMessage:state?.issueMessage??(calculated.lineStatus.get(row.id)==='unallocated'?'同包裹部分行在本次筛选之外，金额尚未显式分配。':state?.status==='package_shared'?'金额按包裹记录；总额去重，不代表已按货品或行分配。':null),
+    amountIssueMessage:state?.issueMessage??(calculated.lineStatus.get(row.id)==='unallocated'?(filteredRange?'同包裹部分行在当前筛选范围之外，金额尚未显式分配。':'本页未覆盖同包裹全部行；相关行已参与包裹核对，但不能把本页金额当作整包金额。'):state?.status==='package_shared'?'金额按包裹记录；总额去重，不代表已按货品或行分配。':null),
     packagePeerCount:peerIds.length, packagePeersTruncated:peerIds.length>100,
     packagePeers:peerIds.slice(0,100).map(id=>calculated.byId.get(id)).filter((peer):peer is SourceRow=>Boolean(peer)).map(peer=>({
       id:peer.id,outboundDate:peer.outbound_date,warehouse:{id:peer.warehouse_id,name:peer.warehouse_name},

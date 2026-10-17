@@ -6,6 +6,24 @@ import { setRuntimePermissions } from '../../lib/permission';
 import { OutboundDashboardPage } from './OutboundDashboardPage';
 
 const history = vi.hoisted(() => ({ restored: [] as string[], restoredSourceFiles: [] as string[] }));
+vi.mock('../../api/services/outboundCoverage', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../api/services/outboundCoverage')>();
+  const day = (businessDate: string) => ({
+    businessDate, version: 0, plan: null, warehouses: [], expected: [],
+    catalogToken: 'a'.repeat(64), defaultWarehouseIds: [], snapshotAvailability: 'not_configured',
+    catalogChanged: null, reasonCodes: ['plan_missing'], unexpectedWarehouseIds: [],
+    sourcePending: false, deadlinePassed: false, verified: false
+  });
+  return {
+    ...actual,
+    getOutboundCoverageDay: vi.fn(async (date: string) => ({ data: day(date) })),
+    getOutboundCoverageRange: vi.fn(async (from: string, to: string) => ({ data: {
+      from, to, days: Array.from({ length: (Date.parse(to) - Date.parse(from)) / 86400000 + 1 },
+        (_, index) => day(new Date(Date.parse(from) + index * 86400000).toISOString().slice(0, 10))),
+      warehouses: [], defaultWarehouseIds: [], catalogToken: 'a'.repeat(64), verified: false
+    } }))
+  };
+});
 vi.mock('./OutboundImportPage', () => ({
   OutboundImportWorkspace: ({ restoreBatchId, restoreSourceFileId, onStateChange, onConfirmed }: {
     restoreBatchId: string;

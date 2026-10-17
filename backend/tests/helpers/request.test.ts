@@ -33,20 +33,20 @@ function errorCode(error: unknown) {
   return error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
 }
 
-describe('HTTP test request helper', () => {
-  it('sends requests to the same address family as the tracked server', async ({ skip }) => {
+describe.each(['::1', '::'])('HTTP test request helper (%s)', host => {
+  it('sends requests to the tracked IPv6 server despite an IPv4 decoy', async ({ skip }) => {
     const expectedApp: http.RequestListener = (_incoming, response) => {
       response.setHeader('Content-Type', 'application/json');
       response.end(JSON.stringify({ source: 'expected-app' }));
     };
     const ipv6Server = http.createServer(expectedApp);
     const ipv4Decoy = http.createServer((_incoming, response) => {
-      response.statusCode = 404;
+      response.statusCode = 501;
       response.end();
     });
     try {
       try {
-        await listen(ipv6Server, { port: 0, host: '::1', ipv6Only: true });
+        await listen(ipv6Server, { port: 0, host, ipv6Only: host === '::1' });
       } catch (error) {
         if (['EAFNOSUPPORT', 'EADDRNOTAVAIL', 'EPROTONOSUPPORT', 'EINVAL'].includes(errorCode(error))) {
           skip('IPv6 loopback is unavailable on this host.');

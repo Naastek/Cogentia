@@ -171,17 +171,18 @@ for (const cancellation of ['SIGINT', 'SIGTERM', 'request']) {
     const childFile = join(root, 'output/child.mjs');
     writeFileSync(childFile, `
       import {writeFileSync} from 'node:fs';
-      writeFileSync(${JSON.stringify(join(root, 'output/child.pid'))}, String(process.pid));
       process.on('SIGTERM', () => setTimeout(() => {
         writeFileSync(${JSON.stringify(join(root, 'output/cleaned'))}, 'cleaned'); process.exit(0);
       }, 250));
+      // Publishing readiness must mean cancellation cleanup is already installed.
+      writeFileSync(${JSON.stringify(join(root, 'output/child.pid'))}, String(process.pid));
       setInterval(() => {}, 1000);
     `);
     writeFileSync(join(root, 'fake-bin/npm'), `#!/usr/bin/env node
       const fs=require('node:fs');
+      process.on('SIGTERM', () => setTimeout(() => process.exit(0), 10));
       fs.writeFileSync(${JSON.stringify(join(root, 'output/command.pid'))}, String(process.pid));
       require('node:child_process').spawn(process.execPath, [${JSON.stringify(childFile)}], {stdio:'ignore'});
-      process.on('SIGTERM', () => setTimeout(() => process.exit(0), 10));
       setInterval(() => {}, 1000);
     `);
     const proc = spawn(process.execPath, [join(root, 'scripts/nx-task.mjs'), 'frontend-test'], {

@@ -77,6 +77,7 @@ import { RegionAnalysisPanel } from './RegionAnalysisPanel';
 import { SHOP_SERIES_COLOR_COUNT, assignShopSeriesColorIndices, initialMonthZoomStart, shouldShowShopPointLabels, trendValueLabelLayout, weekendDayLabel } from './salesTrendPresentation';
 import { OutboundImportTasks } from './OutboundImportTasks';
 import { OutboundCoveragePanel } from './OutboundCoveragePanel';
+import { OutboundCoverageRangePanel } from './OutboundCoverageRangePanel';
 import { OutboundAmountIssuesPanel } from './OutboundAmountIssuesPanel';
 import './OutboundPages.css';
 
@@ -2076,7 +2077,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
             {resource.summaryLoaded ? <SummaryBand compact={view === 'details'} amountsUnavailable={Boolean(resource.amountsError || resource.error)} amounts={resource.amounts} canViewAmounts={canViewAmounts} filters={filters} summary={resource.summary} metric={trendMetric} ranking={rankingData} shops={allShopSeries} unattributedRankingCount={unattributedRankingCount} showContributions={view === 'overview' && analysisDataReady} /> : resource.summaryError ? null : <LoadingState label="正在更新销售汇总" skeleton={{ rows: 2, variant: 'kpi' }} />}
             {filters.dateFrom && filters.dateFrom === filters.dateTo
               ? <OutboundCoveragePanel date={filters.dateFrom} canManage={hasAnyPermission(['inventory.manage'])} reloadToken={reloadToken} />
-              : <ContextNote tone="caution" title="逐日覆盖核验">请选择单个业务日查看或维护应到范围；多日汇总须逐日覆盖完整才能作为正式日报依据。</ContextNote>}
+              : filters.dateFrom && filters.dateTo ? <OutboundCoverageRangePanel key={`${filters.dateFrom}:${filters.dateTo}`} from={filters.dateFrom} to={filters.dateTo} canManage={hasAnyPermission(['inventory.manage'])} reloadToken={reloadToken} /> : <ContextNote tone="caution" title="逐日覆盖核验">请选择业务日期范围查看应到缺口。</ContextNote>}
             {hasAnyPermission(['quote.field.view']) ? <OutboundAmountIssuesPanel products={options.products} filters={filters} reloadToken={reloadToken} /> : null}
             {optionsLoading ? <LoadingState label="正在加载筛选条件" /> : (
               <FilterPanel

@@ -3709,7 +3709,7 @@ export function analyzeOutboundDetailAmounts(rows: OutboundAmountAnalysisRow[]) 
             const issueId = amountIssueId('missing_identity', row.id);
             states.set(row.id, {
                 status: 'conflict', amountCents: snapshot.amountCents, issueId, issueType: 'missing_identity', peerIds: [row.id],
-                issueMessage: '店铺、订单号或快递单号不完整，系统无法确定金额属于哪个包裹。'
+                issueMessage: `缺少${[!row.shop_id ? '已关联店铺' : '', !normalizedOrder ? '订单号' : '', !normalizedExpress ? '快递单号' : ''].filter(Boolean).join('、')}，系统无法确定金额属于哪个包裹。数量已保留，金额未计入。`
             });
             continue;
         }

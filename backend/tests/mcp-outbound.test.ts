@@ -132,6 +132,8 @@ describe('MCP outbound coverage readers', () => {
     const conflict=await getMcpOutboundLines(db,{...query,amountStatus:'conflict'});
     expect(conflict.pagination.total).toBe(1);
     expect(conflict.rows[0]).toMatchObject({id:'CONFLICT',amountIssueType:'missing_identity',amountStatus:'conflict'});
+    expect(conflict.rows[0]!.amountIssueMessage).toContain('缺少订单号、快递单号');
+    expect(conflict.rows[0]!.amountIssueMessage).not.toContain('已关联店铺');
     const first=await getMcpOutboundLines(db,{...query,amountStatus:'unallocated'});
     const next=await getMcpOutboundLines(db,{...query,amountStatus:'unallocated',page:2});
     expect(first.pagination).toMatchObject({total:2,hasMore:true});
@@ -141,6 +143,10 @@ describe('MCP outbound coverage readers', () => {
     expect(first.rows[0]!.packagePeers.every(peer=>peer.selected)).toBe(true);
     const restricted=await getMcpOutboundLines(db,{...query,goodsId:'SU-B',amountStatus:'unallocated'});
     expect(restricted.rows[0]!.packagePeers.some(peer=>!peer.selected)).toBe(true);
+    expect(restricted.rows[0]!.amountIssueMessage).toContain('当前筛选范围之外');
+    const pageOnly=await getMcpOutboundLines(db,{dateFrom:'2026-09-02',dateTo:'2026-09-02',pageSize:1});
+    expect(pageOnly.rows[0]!.amountIssueMessage).toContain('本页未覆盖');
+    expect(pageOnly.rows[0]!.importedAmountCents).toBeNull();
     const productRestricted=await getMcpOutboundLines(db,{...query,productId:'P-SU-B',amountStatus:'unallocated'});
     expect(productRestricted.rows.map(row=>row.id)).toEqual(restricted.rows.map(row=>row.id));
     expect(productRestricted.rows[0]!.packagePeers.some(peer=>!peer.selected)).toBe(true);
@@ -270,4 +276,14 @@ describe('MCP outbound coverage readers', () => {
     await db.query("UPDATE warehouse_outbound_lines SET quantity = quantity + 1 WHERE id = 'PACKAGE-A'");
     await expect(consistentExternalRead(db, { warehouseId: 'WH-A', dataRevision: result.dataRevision }, read, guard)).rejects.toMatchObject({ code: 'EXTERNAL_DATA_REVISION_CHANGED' });
   });
+  it('names only the missing identity fields without returning their source values',async()=>{
+    const db=await setup();
+    await db.database.prepare("UPDATE warehouse_outbound_lines SET shop_id=NULL,order_no='synthetic-order',express_no='synthetic-express' WHERE id='CONFLICT'").run();
+    const result=await getMcpOutboundLines(db,{dateFrom:'2026-09-01',dateTo:'2026-09-30',amountStatus:'conflict'});
+    const row=result.rows.find(row=>row.id==='CONFLICT')!;
+    expect(row.amountIssueMessage).toContain('缺少已关联店铺');
+    expect(row.amountIssueMessage).not.toMatch(/订单号|快递单号|synthetic/);
+    expect(row.importedAmountCents).toBeNull();
+  });
+
 });

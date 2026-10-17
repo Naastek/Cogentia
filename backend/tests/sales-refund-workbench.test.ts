@@ -11,6 +11,40 @@ import { getRefundWorkbenchSummary } from '../src/workflows/salesData/refundSumm
 import type { StagingDatabase } from '../src/db/connection.js';
 import request from './helpers/request.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
+
+function expectSafeDraftAuditMetadata(data: unknown, recordIds: string[]) {
+    // Match the complete metadata contract. Do not search serialized IDs for amount digits.
+    expect(data).toEqual({
+        refundRecordId: expect.any(String), postedOrderId: 'ORDER-POSTED-1',
+        status: expect.stringMatching(/^(draft|pending)$/),
+        refundType: expect.stringMatching(/^(return_refund|refund_only)$/),
+        handler: '王娇娇', lineCount: expect.any(Number), actorId: 'U-SA-01'
+    });
+    const metadata = data as { refundRecordId: string; lineCount: number };
+    expect(recordIds).toContain(metadata.refundRecordId);
+    expect([1, 2]).toContain(metadata.lineCount);
+}
+
+describe('refund audit metadata assertion', () => {
+    const recordId = 'SRR-56d97e66-5000-4249-be3a-ee130dad1da2';
+    const safe = { refundRecordId: recordId, postedOrderId: 'ORDER-POSTED-1', status: 'draft',
+        refundType: 'return_refund', handler: '王娇娇', lineCount: 1, actorId: 'U-SA-01' };
+    it('accepts an issued opaque ID containing the amount digits', () => {
+        expect(() => expectSafeDraftAuditMetadata(safe, [recordId])).not.toThrow();
+    });
+    it.each([
+        { refundAmountCents: 5000 },
+        { totalRefundAmountCents: '5000' },
+        { details: { refundAmountCents: 5000 } },
+        { notes: '退款金额 5000' },
+        { handler: '退款金额 5000' },
+        { lineCount: 5000 },
+        { refundRecordId: '5000' }
+    ])('rejects leaked amount data or overwritten metadata: %j', leaked => {
+        expect(() => expectSafeDraftAuditMetadata({ ...safe, ...leaked }, [recordId])).toThrow();
+    });
+});
+
 describe('sales refund workbench', () => {
     const apps: Array<Awaited<ReturnType<typeof createApp>>> = [];
     const dirs: string[] = [];
@@ -191,7 +225,10 @@ describe('sales refund workbench', () => {
         expect(await db.database.prepare('SELECT event_type FROM sales_refund_events WHERE refund_record_id = ? ORDER BY created_at, id').all(first.body.data.id))
             .toEqual(expect.arrayContaining([{ event_type: 'created' }, { event_type: 'updated' }, { event_type: 'submitted' }]));
         expect(await db.database.prepare("SELECT COUNT(*) AS count FROM sales_refund_lines WHERE refund_record_id = ? AND status = 'archived'").get(first.body.data.id)).toEqual({ count: 2 });
-        expect(JSON.stringify(await db.database.prepare("SELECT data_json FROM audit_logs WHERE action LIKE '%退款%' ORDER BY at").all())).not.toContain('5000');
+        const auditRows = await db.database.prepare("SELECT data_json FROM audit_logs WHERE action LIKE '%退款%' ORDER BY at")
+            .all<{ data_json: string }>();
+        expect(auditRows).toHaveLength(4);
+        for (const row of auditRows) expectSafeDraftAuditMetadata(JSON.parse(row.data_json), [first.body.data.id, second.body.data.id]);
     });
     it('rejects unmatched, non-posted, foreign-line, invalid amount, and post-submit edits', async () => {
         const { app } = await setup();

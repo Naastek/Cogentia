@@ -10,7 +10,7 @@ const columns:Column<OutboundAmountIssue>[]=[
   {key:'warehouse',title:'仓库',render:row=>row.warehouse.name},
   {key:'goods',title:'货品',render:row=>row.goods?.name??'未关联货品'},
   {key:'quantity',title:'数量',type:'quantity',width:100},
-  {key:'amountStatus',title:'金额状态',render:row=>labels[row.amountStatus]??row.amountStatus}
+  {key:'amountStatus',title:'金额状态',render:row=>row.amountIssueType==='missing_identity'?'包裹标识不完整':labels[row.amountStatus]??row.amountStatus}
 ];
 export function OutboundAmountIssuesPanel({filters,reloadToken,products=[]}:{filters:OutboundDashboardFilters;reloadToken:number;products?:OutboundDashboardFilterOption[]}) {
   const [open,setOpen]=useState(false),[status,setStatus]=useState('any'),[page,setPage]=useState(1),[retry,setRetry]=useState(0);

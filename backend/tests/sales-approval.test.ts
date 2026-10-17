@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import request from 'supertest';
+import request from './helpers/request.js';
 import { createApp } from '../src/app.js';
 import { openStagingDatabase } from '../src/db/connection.js';
 import { createSalesApprovalService } from '../src/workflows/salesApproval/service.js';

@@ -1,6 +1,7 @@
 .price-calendar__split { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(300px, 1fr); gap: var(--layout-section-gap); align-items: start; align-content: start; }
 .price-calendar__stack, .price-calendar__editor { display: grid; gap: var(--space-4); min-width: 0; align-content: start; }
 .price-calendar__form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); align-content: start; }
+.price-calendar__editor .ds-field > .ds-value { white-space: normal; overflow-wrap: anywhere; }
 .price-calendar__basis { display: grid; gap: var(--space-3); align-content: start; }
 .price-calendar__product-options { display: grid; gap: var(--space-2); max-height: 240px; overflow: auto; align-content: start; }
 .price-calendar__chart-scroll { max-width: 100%; overflow: auto; }

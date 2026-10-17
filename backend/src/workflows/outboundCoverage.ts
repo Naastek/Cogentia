@@ -30,9 +30,27 @@ const planSchema = z.object({
   warehouseIds: z.array(z.string().trim().min(1).max(120)).min(1).max(200),
   timeZone: z.string().min(1).max(100),
   cutoffLocal: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/),
-  scopeConfirmed: z.literal(true)
+  scopeConfirmed: z.literal(true),
+  catalogToken: z.string().regex(/^[a-f0-9]{64}$/).optional()
 }).strict();
-type Plan = { warehouseIds: string[]; timeZone: string; cutoffLocal: string; cutoffAt: string };
+type Warehouse = { id:string; name:string; status:string };
+type Plan = {
+  warehouseIds:string[]; timeZone:string; cutoffLocal:string; cutoffAt:string;
+  schemaVersion?:2; warehouseSnapshots?:Array<Warehouse & {snapshotAt:string}>;
+  configurationBatchId?:string; effectiveRange?:{from:string;to:string}; catalogToken?:string;
+};
+function warehouseCatalogToken(warehouses:Warehouse[]) {
+  return createHash('sha256').update(JSON.stringify([...warehouses].sort((a,b)=>a.id.localeCompare(b.id)))).digest('hex');
+}
+async function warehouseCatalog(db:StagingDatabase,lock=false) {
+  return db.database.prepare(`SELECT id,name,status FROM warehouses ORDER BY id${lock?' FOR SHARE':''}`).all<Warehouse>();
+}
+function snapshotPlan(plan:Plan,warehouses:Warehouse[],batchId:string,range:{from:string;to:string},snapshotAt:string):Plan {
+  const selected=plan.warehouseIds.map(id=>warehouses.find(row=>row.id===id));
+  if(selected.some(row=>!row)) fail(422,'OUTBOUND_COVERAGE_WAREHOUSE_INVALID','应到范围包含不存在的仓库。');
+  return {...plan,schemaVersion:2,warehouseSnapshots:selected.map(row=>({...row!,snapshotAt})),
+    configurationBatchId:batchId,effectiveRange:range,catalogToken:warehouseCatalogToken(warehouses)};
+}
 type PlanRow = { version: number; data_json: string };
 
 function dates(from: unknown, to: unknown) {
@@ -85,7 +103,7 @@ async function loadCoverageContext(db: StagingDatabase, from: string, to: string
     FROM outbound_coverage_confirmations WHERE business_date>=? AND business_date<=?
     ORDER BY business_date,plan_version,warehouse_id,created_at DESC,id DESC`)
     .all<{business_date:string;plan_version:number;warehouse_id:string;outcome:'complete'|'zero';source_token:string;confirmed_at:string}>(from,to);
-  const warehouses = await db.database.prepare('SELECT id,name FROM warehouses ORDER BY name,id').all<{id:string;name:string}>();
+  const warehouses = await warehouseCatalog(db);
   return {plans,rows,unsupported,pending,confirmations,warehouses};
 }
 function token(date:string,warehouse:string,count:number,source:string) {
@@ -107,11 +125,27 @@ function coverageDay(context: CoverageContext,date:string,now:Date) {
     const confirmation=confirmations.find(item=>item.warehouse_id===warehouseId);
     const state=!deadlinePassed ? 'before_cutoff' : blocked ? 'source_pending' : !confirmation ? 'unverified'
       : confirmation.source_token!==sourceToken ? 'source_changed' : 'verified';
-    return {warehouseId,warehouseName:warehouses.find(w=>w.id===warehouseId)?.name??warehouseId,lineCount,sourceToken,state,
+    const snapshot=plan?.warehouseSnapshots?.find(w=>w.id===warehouseId);
+    const current=warehouses.find(w=>w.id===warehouseId);
+    const observedState=blocked?'source_pending':lineCount>0?'imported':'no_valid_import';
+    return {warehouseId,warehouseName:snapshot?.name??current?.name??warehouseId,
+      warehouseNameSource:snapshot?'configuration_snapshot':'current_catalog',warehouseStatus:snapshot?.status??current?.status??null,
+      observedState,zeroActivityConfirmed:state==='verified'&&confirmation?.outcome==='zero',lineCount,sourceToken,state,
       outcome:confirmation?.outcome??null,confirmedAt:confirmation?.confirmed_at??null};
   });
   const verified=Boolean(plan && expected.length && !blocked && !unexpectedWarehouseIds.length && expected.every(row=>row.state==='verified'));
-  return {businessDate:date,version:record?.version??0,plan,warehouses,expected,unexpectedWarehouseIds,sourcePending:blocked,deadlinePassed,verified};
+  const reasonCodes:string[]=[];
+  if(!plan)reasonCodes.push('plan_missing');
+  if(plan&&!deadlinePassed)reasonCodes.push('before_cutoff');
+  if(blocked)reasonCodes.push('source_pending');
+  if(plan?.warehouseIds.some(id=>!confirmations.some(row=>row.warehouse_id===id)))reasonCodes.push('confirmation_missing');
+  if(expected.some(row=>confirmations.some(c=>c.warehouse_id===row.warehouseId&&c.source_token!==row.sourceToken)))reasonCodes.push('source_changed');
+  if(plan&&unexpectedWarehouseIds.length)reasonCodes.push('unexpected_warehouse');
+  const catalogToken=warehouseCatalogToken(warehouses);
+  return {businessDate:date,version:record?.version??0,plan,warehouses,expected,unexpectedWarehouseIds,sourcePending:blocked,deadlinePassed,verified,
+    catalogToken,defaultWarehouseIds:warehouses.filter(row=>row.status==='启用').map(row=>row.id),
+    snapshotAvailability:!plan?'not_configured':plan.warehouseSnapshots?'available':'legacy_missing',
+    catalogChanged:plan?.catalogToken?plan.catalogToken!==catalogToken:null,reasonCodes};
 }
 
 export async function getOutboundCoverageDay(db:StagingDatabase,date:string,now=new Date()) {
@@ -121,14 +155,16 @@ export async function getOutboundCoverageDay(db:StagingDatabase,date:string,now=
 
 export async function getOutboundReportReadiness(db:StagingDatabase,from:string,to:string) {
   const range=dates(from,to);
-  const plans=await db.database.prepare('SELECT COUNT(DISTINCT business_date) AS count FROM outbound_coverage_plans WHERE business_date>=? AND business_date<=?').get<{count:number}>(from,to);
-  if(Number(plans?.count)!==range.length) return {status:'unverified_expected_coverage',coverageVerified:false,formalReportEligible:false,expectedWarehouseDates:null,zeroActivityConfirmed:false,reason:'尚未建立完整的逐日应到范围，请在出库页面的覆盖核验中配置并核实；无记录不代表零出库。'};
   const context=await loadCoverageContext(db,from,to);
   const now=new Date();
   const days=range.map(date=>coverageDay(context,date,now));
   const verified=days.every(day=>day.verified);
   const configured=days.every(day=>day.plan);
-  return {status:verified?'verified_expected_coverage':'unverified_expected_coverage',coverageVerified:verified,
+  const coverageDays=days.map(day=>({businessDate:day.businessDate,planState:day.plan?'configured':'missing',planVersion:day.version,
+    snapshotAvailability:day.snapshotAvailability,cutoffAt:day.plan?.cutoffAt??null,deadlinePassed:day.deadlinePassed,
+    sourcePending:day.sourcePending,expectedCount:day.plan?day.expected.length:null,
+    verifiedCount:day.expected.filter(row=>row.state==='verified').length,unexpectedWarehouseIds:day.unexpectedWarehouseIds,reasonCodes:day.reasonCodes}));
+  return {coverageDays,coverageGaps:coverageDays.filter(day=>day.reasonCodes.length>0),status:verified?'verified_expected_coverage':'unverified_expected_coverage',coverageVerified:verified,
     formalReportEligible:verified, expectedWarehouseDates:configured ? days.flatMap(day=>day.expected.map(row=>({
       businessDate:day.businessDate,warehouseId:row.warehouseId,state:row.state,outcome:row.outcome
     }))) : null,
@@ -138,12 +174,15 @@ export async function getOutboundReportReadiness(db:StagingDatabase,from:string,
       :'应到范围尚未全部核验、未到截止时间或来源已变化；不可作为正式全仓日报。'};
 }
 
-async function lockDay(db:StagingDatabase,date:string) {
-  await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`settlement-month:${date.slice(0,7)}`]);
+async function lockMonth(db:StagingDatabase,month:string) {
+  await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`settlement-month:${month}`]);
   const locked=await db.database.prepare(`SELECT 1 AS present FROM month_close_batches WHERE settlement_month=? AND locked=1
-    UNION ALL SELECT 1 AS present FROM month_close_snapshots WHERE settlement_month=? AND snapshot_type='month_close' AND locked=1 LIMIT 1`).get(date.slice(0,7),date.slice(0,7));
+    UNION ALL SELECT 1 AS present FROM month_close_snapshots WHERE settlement_month=? AND snapshot_type='month_close' AND locked=1 LIMIT 1`).get(month,month);
   if(locked) fail(409,'SETTLEMENT_MONTH_LOCKED','该月份已锁定，不能修改覆盖核验。');
-  await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`outbound-coverage:${date}`]);
+}
+async function lockCoverageDays(db:StagingDatabase,range:string[]) {
+  for(const month of [...new Set(range.map(date=>date.slice(0,7)))].sort())await lockMonth(db,month);
+  for(const date of [...range].sort())await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`outbound-coverage:${date}`]);
 }
 
 export async function saveOutboundCoveragePlan(db:StagingDatabase,date:string,input:unknown,actorId:string) {
@@ -157,12 +196,12 @@ export async function saveOutboundCoveragePlan(db:StagingDatabase,date:string,in
   if(data.cutoffLocal.slice(0,10)<nextDate)
     fail(422,'OUTBOUND_COVERAGE_TIME_INVALID','截止时间须在业务日结束后。');
   return db.transaction(async()=>{
-    await lockDay(db,date);
+    await lockCoverageDays(db,[date]);
     const prior=await currentPlan(db,date);
     if((prior?.version??0)!==data.expectedVersion) fail(409,'OUTBOUND_COVERAGE_CHANGED','核验范围已更新，请刷新后重试。');
-    const known=await db.database.prepare('SELECT id FROM warehouses WHERE id=ANY(?::text[])').all<{id:string}>(warehouseIds);
-    if(known.length!==warehouseIds.length) fail(422,'OUTBOUND_COVERAGE_WAREHOUSE_INVALID','应到范围包含不存在的仓库。');
-    const plan:Plan={warehouseIds,timeZone:data.timeZone,cutoffLocal:data.cutoffLocal,cutoffAt};
+    const catalog=await warehouseCatalog(db,true);
+    if(data.catalogToken&&data.catalogToken!==warehouseCatalogToken(catalog))fail(409,'OUTBOUND_COVERAGE_CATALOG_CHANGED','仓库目录已变化，请刷新后核对应到范围。');
+    const plan=snapshotPlan({warehouseIds,timeZone:data.timeZone,cutoffLocal:data.cutoffLocal,cutoffAt},catalog,randomUUID(),{from:date,to:date},new Date().toISOString());
     await db.database.prepare('INSERT INTO outbound_coverage_plans(business_date,version,data_json,actor_id) VALUES(?,?,?,?)').run(date,data.expectedVersion+1,JSON.stringify(plan),actorId);
     return getOutboundCoverageDay(db,date);
   });
@@ -174,7 +213,7 @@ export async function confirmOutboundCoverage(db:StagingDatabase,date:string,inp
     outcome:z.enum(['complete','zero']),confirmed:z.literal(true)}).strict().safeParse(input);
   if(!parsed.success) fail(422,'OUTBOUND_COVERAGE_CONFIRMATION_INVALID','请核对仓库、来源状态并明确确认到齐或零出库。');
   return db.transaction(async()=>{
-    await lockDay(db,date);
+    await lockCoverageDays(db,[date]);
     const day=await getOutboundCoverageDay(db,date);
     const data=parsed.data,row=day.expected.find(item=>item.warehouseId===data.warehouseId);
     if(day.version!==data.expectedVersion || !row || row.sourceToken!==data.sourceToken) fail(409,'OUTBOUND_COVERAGE_CHANGED','来源或应到范围已更新，请刷新后重新核验。');
@@ -184,4 +223,83 @@ export async function confirmOutboundCoverage(db:StagingDatabase,date:string,inp
       VALUES(?,?,?,?,?,?,?)`).run(randomUUID(),date,day.version,data.warehouseId,data.outcome,data.sourceToken,actorId);
     return getOutboundCoverageDay(db,date);
   });
+}
+
+const batchDraftSchema=z.object({
+  from:coverageDate,to:coverageDate,warehouseIds:planSchema.shape.warehouseIds,
+  timeZone:planSchema.shape.timeZone,cutoffTime:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+}).strict();
+const batchSaveSchema=batchDraftSchema.extend({
+  expectedVersions:z.record(z.string(),z.number().int().nonnegative()),
+  catalogToken:z.string().regex(/^[a-f0-9]{64}$/),scopeConfirmed:z.literal(true)
+}).strict();
+function batchPlans(data:z.infer<typeof batchDraftSchema>) {
+  const range=dates(data.from,data.to),warehouseIds=[...new Set(data.warehouseIds)].sort();
+  return range.map(businessDate=>{
+    const nextDate=new Date(Date.parse(businessDate)+86400000).toISOString().slice(0,10);
+    const cutoffLocal=`${nextDate}T${data.cutoffTime}`;
+    return {businessDate,plan:{warehouseIds,timeZone:data.timeZone,cutoffLocal,cutoffAt:cutoffInstant(cutoffLocal,data.timeZone)}};
+  });
+}
+export async function getOutboundCoverageRange(db:StagingDatabase,from:string,to:string) {
+  const range=dates(from,to),context=await loadCoverageContext(db,from,to),now=new Date();
+  const days=range.map(date=>{
+    const day=coverageDay(context,date,now);
+    return {businessDate:day.businessDate,version:day.version,plan:day.plan,expected:day.expected,
+      unexpectedWarehouseIds:day.unexpectedWarehouseIds,sourcePending:day.sourcePending,deadlinePassed:day.deadlinePassed,
+      verified:day.verified,snapshotAvailability:day.snapshotAvailability,catalogChanged:day.catalogChanged,reasonCodes:day.reasonCodes};
+  });
+  return {from,to,days,warehouses:context.warehouses,catalogToken:warehouseCatalogToken(context.warehouses),
+    defaultWarehouseIds:context.warehouses.filter(row=>row.status==='启用').map(row=>row.id),verified:days.every(day=>day.verified)};
+}
+export async function previewOutboundCoveragePlans(db:StagingDatabase,input:unknown) {
+  const parsed=batchDraftSchema.safeParse(input);
+  if(!parsed.success)fail(422,'OUTBOUND_COVERAGE_PLAN_INVALID','请选择有效的日期范围、应到仓库、时区和次日截止时间。');
+  const plans=batchPlans(parsed.data),catalog=await warehouseCatalog(db);
+  if(parsed.data.warehouseIds.some(id=>!catalog.some(row=>row.id===id)))fail(422,'OUTBOUND_COVERAGE_WAREHOUSE_INVALID','应到范围包含不存在的仓库。');
+  const current=await db.database.prepare(`SELECT business_date,MAX(version) AS version FROM outbound_coverage_plans
+    WHERE business_date>=? AND business_date<=? GROUP BY business_date`).all<{business_date:string;version:number}>(parsed.data.from,parsed.data.to);
+  return {...parsed.data,catalogToken:warehouseCatalogToken(catalog),warehouses:catalog,
+    expectedVersions:Object.fromEntries(plans.map(row=>[row.businessDate,Number(current.find(day=>day.business_date===row.businessDate)?.version??0)])),
+    days:plans.map(row=>({businessDate:row.businessDate,cutoffLocal:row.plan.cutoffLocal,cutoffAt:row.plan.cutoffAt}))};
+}
+export async function saveOutboundCoveragePlans(db:StagingDatabase,input:unknown,actorId:string) {
+  const parsed=batchSaveSchema.safeParse(input);
+  if(!parsed.success)fail(422,'OUTBOUND_COVERAGE_PLAN_INVALID','请预览日期范围，并明确确认完整的逐日应到范围。');
+  const data=parsed.data,plans=batchPlans(data),range=plans.map(row=>row.businessDate);
+  if(Object.keys(data.expectedVersions).length!==range.length||range.some(date=>data.expectedVersions[date]===undefined))
+    fail(422,'OUTBOUND_COVERAGE_PLAN_INVALID','预览版本必须覆盖区间内每一个业务日。');
+  return db.transaction(async()=>{
+    await lockCoverageDays(db,range);
+    const catalog=await warehouseCatalog(db,true);
+    if(warehouseCatalogToken(catalog)!==data.catalogToken)fail(409,'OUTBOUND_COVERAGE_CATALOG_CHANGED','仓库目录已变化，请重新预览应到范围。');
+    for(const date of range){
+      const prior=await currentPlan(db,date);
+      if(Number(prior?.version??0)!==data.expectedVersions[date])fail(409,'OUTBOUND_COVERAGE_CHANGED','区间内的核验范围已更新，请重新预览；本批未保存。');
+    }
+    const batchId=randomUUID(),snapshotAt=new Date().toISOString();
+    for(const row of plans){
+      const plan=snapshotPlan(row.plan,catalog,batchId,{from:data.from,to:data.to},snapshotAt);
+      await db.database.prepare('INSERT INTO outbound_coverage_plans(business_date,version,data_json,actor_id) VALUES(?,?,?,?)')
+        .run(row.businessDate,data.expectedVersions[row.businessDate]!+1,JSON.stringify(plan),actorId);
+    }
+    return getOutboundCoverageRange(db,data.from,data.to);
+  });
+}
+export async function getOutboundCoverageHistory(db:StagingDatabase,date:string,beforeVersion?:unknown) {
+  dates(date,date);
+  const cursor=beforeVersion===undefined?undefined:z.coerce.number().int().positive().max(2147483647).safeParse(beforeVersion);
+  if(cursor&&!cursor.success)fail(422,'OUTBOUND_COVERAGE_HISTORY_INVALID','历史版本游标无效。');
+  const rows=await db.database.prepare(`SELECT version,data_json,created_at::text AS created_at FROM outbound_coverage_plans
+    WHERE business_date=? ${cursor?'AND version<?':''} ORDER BY version DESC LIMIT 21`)
+    .all<PlanRow & {created_at:string}>(...[date,...(cursor?[cursor.data]:[])]);
+  const visible=rows.slice(0,20);
+  const confirmations=visible.length?await db.database.prepare(`SELECT plan_version,warehouse_id,outcome,created_at::text AS confirmed_at
+    FROM outbound_coverage_confirmations WHERE business_date=? AND plan_version=ANY(?::int[]) ORDER BY created_at,id`)
+    .all<{plan_version:number;warehouse_id:string;outcome:'complete'|'zero';confirmed_at:string}>(date,visible.map(row=>row.version)):[];
+  return {businessDate:date,versions:visible.map(row=>{
+    const plan=JSON.parse(row.data_json) as Plan;
+    return {version:row.version,plan,createdAt:row.created_at,snapshotAvailability:plan.warehouseSnapshots?'available':'legacy_missing',
+      confirmations:confirmations.filter(item=>item.plan_version===row.version).map(item=>({warehouseId:item.warehouse_id,outcome:item.outcome,confirmedAt:item.confirmed_at}))};
+  }),nextBeforeVersion:rows.length>20?visible.at(-1)!.version:null};
 }

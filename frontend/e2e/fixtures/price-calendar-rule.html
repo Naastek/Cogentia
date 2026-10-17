@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><link rel="icon" href="data:," /><title>本地验收·价格日历活动规则</title></head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      import React from 'react';
+      import { createRoot } from 'react-dom/client';
+      import { ScrollbarsProvider } from '/src/design-system/index.ts';
+      import { CalendarRuleEditor } from '/src/features/price-calendar/CalendarRuleEditor.tsx';
+      import '/src/features/price-calendar/PriceCalendarPage.css';
+      const products = Array.from({length: 5}, (_, index) => ({id: `LOCAL-${index}`, code: `LOCAL-${index}`, name: '本地合成价格日历产品', specification: '350ml', brand: '合成验收', status: '启用'}));
+      const initial = {id: 'LOCAL-RULE', name: '', productIds: ['LOCAL-0'], from: '2026-10-01', to: '2026-10-31', audiences: ['regular', 'new', 'returning'], kind: 'percent', value: 1000, basis: {kind: 'previous'}, thresholdCents: 0, thresholdBasis: {kind: 'previous'}, exclusiveGroup: '', archived: false};
+      function Fixture() {
+        const [open, setOpen] = React.useState(true);
+        return React.createElement(ScrollbarsProvider, null, open
+          ? React.createElement(CalendarRuleEditor, {initial, rules: [], products, readOnly: false, onClose: () => setOpen(false), onApply: () => {throw new Error('This layout fixture must not apply business changes');}})
+          : React.createElement('p', null, '规则编辑已关闭'));
+      }
+      createRoot(document.getElementById('root')).render(React.createElement(Fixture));
+    </script>
+  </body>
+</html>
