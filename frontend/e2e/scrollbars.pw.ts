@@ -277,10 +277,28 @@ for (const width of [320, 390, 430, 844]) {
       await expect(dialog).toBeHidden();
       await page.evaluate(() => scrollTo(0, 0));
       const pinchBounds = (await table.boundingBox())!;
-      await client.send('Input.synthesizePinchGesture', {
-        x: pinchBounds.x + pinchBounds.width / 2, y: pinchBounds.y + 150,
-        scaleFactor: 1.3, relativeSpeed: 800, gestureSourceType: 'touch'
-      });
+      // The synthesized pinch can leave scale at 1 on Linux even on a bare page.
+      // Move two real touch points apart; keep the browser's actual zoom assertion.
+      const pinch = async () => {
+        const points = (distance: number) => [
+          { id: 1, x: pinchBounds.x + pinchBounds.width / 2 - distance, y: pinchBounds.y + 150 },
+          { id: 2, x: pinchBounds.x + pinchBounds.width / 2 + distance, y: pinchBounds.y + 150 }
+        ];
+        await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: points(60) });
+        for (let step = 1; step <= 12; step++) {
+          await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: points(60 + step * 5) });
+          await page.waitForTimeout(20);
+        }
+        await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      };
+      // Negative control: the same gesture must respect a surface that blocks zoom.
+      await table.evaluate(element => { element.style.touchAction = 'none'; });
+      await expect(table).toHaveCSS('touch-action', 'none');
+      await pinch();
+      expect(await page.evaluate(() => visualViewport!.scale)).toBe(1);
+      await table.evaluate(element => { element.style.removeProperty('touch-action'); });
+      await expect(table).toHaveCSS('touch-action', 'auto');
+      await pinch();
       await expect.poll(() => page.evaluate(() => visualViewport!.scale)).toBeGreaterThan(1.1);
       await client.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
