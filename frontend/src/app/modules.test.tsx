@@ -345,14 +345,14 @@ describe('AppShell layout contract', () => {
 
   it('does not render the retired month-close topbar status when live status data is provided', () => {
     render(
-      <AppShell activeCenter="workbench" activePage="workbench" monthClose={{ month: '2026-07', status: '已锁账' }} navModel={appNavCenters}>
+      <AppShell activeCenter="workbench" activePage="workbench" monthClose={{ month: '2026-07', status: '历史月结记录' }} navModel={appNavCenters}>
         <div>content</div>
       </AppShell>
     );
 
     expect(screen.getByRole('complementary')).toHaveClass('ds-sidebar');
     expect(screen.queryByRole('button', { name: /月结状态/ })).not.toBeInTheDocument();
-    expect(screen.queryByText('已锁账')).not.toBeInTheDocument();
+    expect(screen.queryByText('历史月结记录')).not.toBeInTheDocument();
   });
 
   it('keeps mobile content in the single-row shell after topbar removal', () => {

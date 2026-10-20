@@ -45,7 +45,7 @@ npm run typecheck && npm test && npm run build && npm run lint && npm audit
 - 鉴权：自定义 HMAC-SHA256 令牌（`backend/src/auth/token.ts`），claims 含 `tokenVersion`（改密码后递增使旧 token 失效）与 `jti`（登出吊销，内存集合）。口令用 scrypt（`backend/src/auth/password.ts`）。
 - 数据与业务层：`backend/src/db/repositories/postgresRepositories.ts` 承担参数化 SQL 和数据投影；`backend/src/workflows` 承担导入、退款、销售、对账、月结等跨表业务流程。Repository/Workflow 不得依赖 Express。
 - 事务：多语句写入必须绑定同一 `pg` client；读改写按业务键使用 `FOR UPDATE`、事务 advisory lock 或 SERIALIZABLE 重试，禁止事务外 check-then-write。
-- 月结锁：`backend/src/workflows/trialWorkflows.ts` 的 `isSettlementMonthLocked` / `assertSettlementMonthOpen`，以及 `app.ts` 的 `rejectLockedSettlementMonth`。
+- 月结历史：`trialWorkflows.ts` 保留 `isSettlementMonthLocked` 只读历史状态查询、`getMonthCloseBatch` 与提成快照能力；月结 GET 和预检继续提供，创建/锁月操作已移除，历史状态不再拦截业务写入。
 - 敏感字段脱敏：`app.ts` 中 `sanitizeQuoteRows` / `sanitizeProfitRecord` / `sanitizeProductDetail` / `sanitizeAuditPayload`，按查看者权限在响应（含写入响应、审计日志读取）层做。
 - 页面-权限抑制：`backend/src/auth/pagePermissionMap.ts` 是权威映射；每请求按角色 `visiblePages` 计算生效权限，角色管理与用户管理同样受页面范围限制。未映射权限及有效操作所需的查看依赖仍按映射规则保留。修改岗位默认值、角色授权或用户分配前，阅读 [角色与权限](docs/roles-and-permissions.md)。
 - 迁移与种子：`backend/src/db/migrate.ts` 只做加法式表/列/索引迁移；`backend/src/db/seed.ts` 幂等补齐角色、权限和两条基础仓库主数据，使用 `ON CONFLICT DO NOTHING` 保留已有业务值。
@@ -58,7 +58,7 @@ npm run typecheck && npm test && npm run build && npm run lint && npm audit
 1. **迁移不得破坏数据**：`migrate.ts` 只能新增表/列/索引；默认路径下不得 `DROP`、`DELETE`、`UPDATE` 或重写用户数据。任何一次性修复都必须移入独立维护脚本，默认只读预演，并在执行前要求精确确认和经 `pg_restore --list` 校验的 `pg_dump -Fc` 备份。
 2. **种子只补缺失基础数据**：`seed.ts` 只能用 `ON CONFLICT DO NOTHING` 或在“表为空/全新库”判定下补齐角色、权限、字典等基础数据，**不得覆盖或污染已有业务数据**；新增种子逻辑必须保留 `staging_seed_initialized` / 计数判定。
 3. **财务写入必须后端校验 + 事务**：财务、成本、报价、利润、提成、费用、月结相关写入，金额/数量/比例必须在后端校验（有效数字、非负、范围），且多表写入用事务包裹。前端校验只是体验，不构成边界。
-4. **锁账期不可写**：月结锁定后，对该 `settlementMonth` 的报价、费用、校正、业绩归因、提成快照等写入必须返回 409（`SETTLEMENT_MONTH_LOCKED`）。新增任何按月归属的写接口，必须接入锁检查。专用仓库店铺错误匹配纠正遵循 AGENTS.md 的有审计例外，覆盖已锁定月份；其他写接口不因此放开。
+4. **月结历史只读**：月结记录和快照保留为历史事实，历史上曾锁定的月份快照仍可读取；不再提供创建月结、锁月或解锁操作，不得重新引入基于月结状态的 409。报价、费用、校正、归属、提成等财务功能保留，写入仍须满足权限、数值校验、事务与审计要求。
 5. **敏感字段不外泄**：成本、价格、利润、提成、佣金、密钥等敏感字段不得出现在普通 API 响应、写入响应、导出文件、审计日志读取结果中——除非查看者具备对应 `*.field.view` / 管理权限。新增敏感字段时，必须同步更新 `app.ts` 的脱敏键集合。**明文密码、口令哈希、令牌一律不得写入审计日志或任何响应。**
 6. **Token 不得持久化**：前端只允许将令牌保存在当前文档或 SharedWorker 的易失内存（见 `frontend/src/api/client.ts` 与 `volatileSessionBridge.ts`）。`sessionStorage` 只能保存不含令牌的标签页标识；**禁止** `localStorage` / `sessionStorage` / cookie 持久化令牌（已有回归测试守护）。
 7. **生产/预发拒绝弱密钥**：`AUTH_SECRET` 在 production 下必须非占位、≥32 字符（`backend/src/config.ts` 的 `resolveAuthSecret`，以及 `scripts/require-staging-env.sh` 预检；两处占位名单需保持一致）。不得在生产放行默认/占位密钥。
@@ -73,13 +73,13 @@ npm run typecheck && npm test && npm run build && npm run lint && npm audit
 ## 5. 已知边界 / 技术债
 
 - 利润看板已不依赖不存在的 `profit_dashboard` 快照；当前由真实店铺报价、费用台账、成本版本和业绩归因在读取时派生。但这仍是试算模型，正式财务口径、历史版本冻结和业务验收未完成。
-- `frontend/src/lib/month-close/useMonthCloseLock.ts` 已读取 `/api/month-close/:settlementMonth` 的真实锁状态；请求失败时 UI 会安全退化为不阻断，最终写入仍由后端 409 权威拦截。
+- `frontend/src/lib/month-close/` 锁状态模块已随锁月操作移除；月结页面只读取历史月结记录与预检，不再依据月结状态阻断写入，后端也不再返回 `SETTLEMENT_MONTH_LOCKED`。
 - `backend/src/app.ts` 与 `backend/src/db/repositories/postgresRepositories.ts` 仍是大型组合热点。后续应按稳定 Workflow/Repository 接口渐进拆分，不得把 Express 或 SQL 细节横向扩散。
 - 通用平台连接中心仍为 reserved，支持能力目录、非密钥草稿和加密凭据，但尚无通用平台同步 Adapter。飞书考核、供应链和商务销售审批已有专用 Adapter；仍须逐项核验应用权限与来源配置，不能从“已配置”推断实际读写成功。
-- `ENABLE_FUTURE_WRITE_APIS=false` 关闭 `app.ts` 中显式受 `requireFutureWriteApi` 保护的写接口。已发布的出库、对账与销售审批等工作流各有权限和锁月边界，不可把此开关理解为所有业务写入总开关；逐端点以代码与测试为准。
-- 登录失败限流与登出吊销集合为内存态、按账号键，重启即失效；正式使用下建议升级为持久化 + IP 维度（见第 6 节）。
+- `ENABLE_FUTURE_WRITE_APIS=false` 关闭 `app.ts` 中显式受 `requireFutureWriteApi` 保护的写接口。已发布的出库、对账与销售审批等工作流各有权限和数据校验边界，不可把此开关理解为所有业务写入总开关；逐端点以代码与测试为准。
+- 登录失败限流与登出吊销为**有界内存 + TTL**结构：失败/在途按账号与来源 IP 双维度限流，吊销按 token 过期时间清理；重启仍会清空且不跨实例共享，正式使用下建议升级为持久化（见第 6 节）。反向代理后默认不信任转发头，来源 IP 限流会看到代理地址；受信代理方案需结合部署拓扑单独配置。
 - M9（下一版本决策）：库存估值/报价利润中的“当前成本”当前取最新版本行，不筛 `effective_from` / `effective_to` / `status`；未来生效的成本版本会立即影响估值。是否支持未来生效语义待下一版本决策，勿当作 bug 顺手改。
-- M10（下一版本决策）：销售导入/手工订单允许 `settlementMonth` 与 `orderDate` 属不同月份，锁账检查只看最终结算月；账期归属规则（订单日期是否强制决定结算月、允许的跨月偏移）待该功能实际开发时决策。
+- M10（下一版本决策）：销售导入/手工订单允许 `settlementMonth` 与 `orderDate` 属不同月份，最终结算月用于业务归属，不再用于拦截写入；账期归属规则（订单日期是否强制决定结算月、允许的跨月偏移）待该功能实际开发时决策。
 
 ## 6. 正式使用须知（产品/货品中心已上线，强制）
 
@@ -89,7 +89,7 @@ npm run typecheck && npm test && npm run build && npm run lint && npm audit
 - **历史数据修复不随启动执行**：`maintenance:repair-legacy-data` 默认只读预演；应用仅支持明确标识的本地/预发目标，并要求 `--apply`、精确确认和经 `pg_restore --list` 校验的 `pg_dump -Fc` 备份。生产部署没有启动开关。
 - **数据库完整性约束**：兼容存储中的 `products.product_code`、`sales_units.sales_unit_code`、`sales_unit_warehouse_codes.shipping_code` 与 `(product_catalog_options.kind, code)` 仍由迁移中的完整性检查守护。产品编码和货品编号必须各自唯一；若发现这些兼容字段中的历史冲突，只能报告并人工确认，不得在默认迁移中覆盖历史值。
 - **本阶段不做破坏性合并**：不得因货品模型统一而删除旧表、重写历史外键、重算历史金额，或把旧货品编号映射批量改成新的事实来源。任何后续显式回填都必须先备份、先只读核数、默认关闭并可审计。
-- **限流/吊销持久化**：正式使用建议把登录失败限流与令牌吊销改为持久化 + IP 维度，避免重启失效与单账号锁定。
+- **限流/吊销持久化**：当前已是有界内存 + TTL、账号与来源 IP 双维度；正式使用仍建议把登出吊销改为持久化并处理受信代理头，避免重启失效与单账号锁定。
 - **生产密钥**：`AUTH_SECRET` 必须强随机 ≥32 位；删除/重置所有种子默认口令（`Demo123!` 等）。
 
 ## 7. 财务写能力正式开放前必做（开放前逐项确认）
@@ -98,6 +98,6 @@ npm run typecheck && npm test && npm run build && npm run lint && npm audit
 
 1. 由业务负责人确认利润、成本、费用、退款、佣金和账期归属口径，验证读取时派生模型与历史冻结策略。
 2. 在隔离数据上完成平台订单/仓库出库 → 销售落账 → 退款/校正 → 对账 → 月结的端到端 UAT，证明幂等、并发和失败回滚。
-3. 对所有按月写入复核后端锁检查，并验证锁前、锁后、跨月和历史调整链路；UI 状态不能替代 409。
+3. 对所有按月写入复核权限、数值校验、事务与审计边界，并验证跨月、历史月份和调整链路；历史月结状态只作为只读事实，不得重新引入写入拦截。
 4. 复核全部金额、数量、日期、枚举校验，以及写入响应、导出、审计读取的敏感字段脱敏。
 5. 完成 PostgreSQL 备份与隔离恢复演练、权限矩阵审计、能力开关回滚方案和上线后监控，再由明确发布决策开启。

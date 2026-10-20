@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { notification } from '@ds';
+import * as feedback from '../../app/feedbackAdapter';
 import { configureApiClient } from '../../api/client';
 import { setRuntimePermissions } from '../../lib/permission';
 import { SalesExceptionPage } from './SalesExceptionPage';
@@ -223,6 +225,100 @@ describe('SalesExceptionPage', () => {
     expect(await screen.findByText('该异常已不在当前异常列表中')).toBeInTheDocument();
     expect(screen.queryByText('异常详情暂时不可用')).not.toBeInTheDocument();
     expect(calls.some((url) => url.includes('page=3') && url.includes('state=reference_amount_warning'))).toBe(true);
+  });
+
+  function mockHistory(options: { resolvable?: boolean; resolutionActions?: Array<'apply' | 'dismiss'>; fail?: boolean } = {}) {
+    let resolved = false;
+    const row = { ...exampleException('HISTORY'), resolvable: options.resolvable ?? true, resolutionActions: options.resolutionActions, recalculable: false };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('filter-options')) return jsonResponse({ data: {} });
+      if (url.endsWith('/resolve')) {
+        if (options.fail) return jsonResponse({ error: { code: 'INTERNAL_ERROR', message: '处理失败' } }, 500);
+        resolved = true;
+        return jsonResponse({ data: { id: row.id, status: 'resolved', outcome: JSON.parse(String(init?.body)).action } });
+      }
+      if (url.includes('/exception%3A')) return jsonResponse({ data: { ...row, resolvable: !resolved && row.resolvable } });
+      return jsonResponse({ data: resolved ? [] : [row], summary: { total: resolved ? 0 : 1, blocking: 0, warning: 1 } });
+    });
+    globalThis.fetch = fetchMock as typeof fetch;
+    return fetchMock;
+  }
+
+  it.each([
+    { capable: false, resolvable: true, permission: true, visible: false },
+    { capable: true, resolvable: false, permission: true, visible: false },
+    { capable: true, resolvable: true, permission: false, visible: true },
+    { capable: true, resolvable: true, permission: true, visible: true }
+  ])('gates history actions by capability, item and permission: %j', async ({ capable, resolvable, permission, visible }) => {
+    setRuntimePermissions(permission ? ['salesException.manage'] : []);
+    mockHistory({ resolvable });
+    render(<SalesExceptionPage futureWriteApis={capable} />);
+    fireEvent.click((await screen.findByText('HISTORY')).closest('tr')!);
+    const drawer = await screen.findByRole('dialog', { name: '异常详情' });
+    await within(drawer).findByText('经销商价格缺失');
+    for (const name of ['应用历史调整', '忽略']) {
+      const button = within(drawer).queryByRole('button', { name });
+      if (!visible) expect(button).not.toBeInTheDocument();
+      else if (permission) expect(button).toBeEnabled();
+      else expect(button).toBeDisabled();
+    }
+    if (visible && !permission) expect(within(drawer).getByText(/缺少销售异常管理权限/)).toBeInTheDocument();
+  });
+
+  it('only offers actions allowed by resolutionActions', async () => {
+    setRuntimePermissions(['salesException.manage']);
+    mockHistory({ resolutionActions: ['dismiss'] });
+    render(<SalesExceptionPage futureWriteApis />);
+    fireEvent.click((await screen.findByText('HISTORY')).closest('tr')!);
+    expect(await screen.findByRole('button', { name: '忽略' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: '应用历史调整' })).not.toBeInTheDocument();
+  });
+
+  it.each(['apply', 'dismiss'] as const)('confirms %s and refreshes list and selected detail on success', async (action) => {
+    setRuntimePermissions(['salesException.manage']);
+    const requests = mockHistory();
+    const success = vi.spyOn(notification, 'success');
+    render(<SalesExceptionPage futureWriteApis />);
+    fireEvent.click((await screen.findByText('HISTORY')).closest('tr')!);
+    fireEvent.click(await screen.findByRole('button', { name: action === 'apply' ? '应用历史调整' : '忽略' }));
+    const confirm = screen.getByRole('dialog', { name: action === 'apply' ? '应用历史调整' : '忽略历史调整' });
+    expect(within(confirm).getByText(action === 'apply' ? /按当前来源重新聚合/ : /保留记录但不重算/)).toBeInTheDocument();
+    expect(requests.mock.calls.filter(([url]) => String(url).endsWith('/resolve'))).toHaveLength(0);
+    fireEvent.click(within(confirm).getByRole('button', { name: action === 'apply' ? '确认应用' : '确认忽略' }));
+    await waitFor(() => expect(success).toHaveBeenCalledWith(action === 'apply' ? '历史调整已应用，历史订单已按当前来源重新聚合。' : '已忽略历史调整，记录保留且未重新计算。'));
+    await waitFor(() => expect(screen.queryByRole('button', { name: '应用历史调整' })).not.toBeInTheDocument());
+    const writes = requests.mock.calls.filter(([url]) => String(url).endsWith('/resolve'));
+    expect(writes).toHaveLength(1);
+    expect(writes[0][0]).toBe('http://sales-exception.test/api/sales-exceptions/exception%3AHISTORY/resolve');
+    expect(writes[0][1]?.method).toBe('POST');
+    expect(JSON.parse(String(writes[0][1]?.body))).toEqual({ action });
+    expect(requests.mock.calls.filter(([url]) => String(url).includes('/sales-exceptions?'))).toHaveLength(2);
+    expect(requests.mock.calls.filter(([url]) => String(url).endsWith('/exception%3AHISTORY'))).toHaveLength(2);
+    success.mockRestore();
+  });
+
+  it('retains the confirmation and detail after failure and allows retry without duplicate pending writes', async () => {
+    setRuntimePermissions(['salesException.manage']);
+    const requests = mockHistory({ fail: true });
+    const failure = vi.spyOn(feedback, 'notifyApiError');
+    render(<SalesExceptionPage futureWriteApis />);
+    fireEvent.click((await screen.findByText('HISTORY')).closest('tr')!);
+    fireEvent.click(await screen.findByRole('button', { name: '应用历史调整' }));
+    const confirm = screen.getByRole('dialog', { name: '应用历史调整' });
+    fireEvent.click(within(confirm).getByRole('button', { name: '确认应用' }));
+    expect(within(confirm).getByRole('button', { name: '确认应用' })).toBeDisabled();
+    expect(within(confirm).getByRole('button', { name: '确认应用' })).toHaveAttribute('aria-busy', 'true');
+    fireEvent.click(within(confirm).getByRole('button', { name: '确认应用' }));
+    expect(within(confirm).getByRole('button', { name: '取消' })).toBeDisabled();
+    await waitFor(() => expect(failure).toHaveBeenCalled());
+    expect(within(confirm).getByRole('button', { name: '确认应用' })).toBeEnabled();
+    expect(screen.getByRole('dialog', { name: '异常详情' })).toHaveTextContent('HISTORY');
+    expect(requests.mock.calls.filter(([url]) => String(url).includes('/sales-exceptions?'))).toHaveLength(1);
+    fireEvent.click(within(confirm).getByRole('button', { name: '确认应用' }));
+    await waitFor(() => expect(failure).toHaveBeenCalledTimes(2));
+    expect(requests.mock.calls.filter(([url]) => String(url).endsWith('/resolve'))).toHaveLength(2);
+    failure.mockRestore();
   });
 
 });

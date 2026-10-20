@@ -1,3 +1,4 @@
+import { seedHistoricalMonthClose } from './helpers/historicalMonthClose.js';
 import { cleanupTestDatabases, testDatabaseUrl } from "./helpers/postgresTestDatabase.js";
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -1612,13 +1613,13 @@ describe('backend API foundation', () => {
             warehouseId: 'WH-AH-CZ',
             rows: [{ goodsId: firstGoods.body.data.goodsId, importedGoodsCode: 'GOODS-INV-001', importedGoodsName: '自动匹配货品', quantity: 99 }]
         })
-            .expect(409);
-        const unchangedAfterLock = await request(app)
+            .expect(201);
+        const updatedHistoricalMonth = await request(app)
             .get('/api/inventory/goods-snapshots?cutoffDate=2026-07-08&warehouseId=WH-AH-CZ')
             .set('Authorization', `Bearer ${admin}`)
             .expect(200);
-        expect(unchangedAfterLock.body.data).toHaveLength(1);
-        expect(unchangedAfterLock.body.data[0]).toMatchObject({ goodsId: firstGoods.body.data.goodsId, quantity: 3 });
+        expect(updatedHistoricalMonth.body.data).toHaveLength(1);
+        expect(updatedHistoricalMonth.body.data[0]).toMatchObject({ goodsId: firstGoods.body.data.goodsId, quantity: 99 });
 
         const archived = await request(app).delete(`/api/goods/${firstGoods.body.data.goodsId}`).set('Authorization', `Bearer ${admin}`).expect(200);
         expect(archived.body.data).toMatchObject({ goodsId: firstGoods.body.data.goodsId, deleteMode: 'archived', hasReferences: true });
@@ -3182,7 +3183,7 @@ describe('backend API foundation', () => {
             .send({ shopId: activeShop.id, rawShopName: '普通销售不可写' })
             .expect(403);
     });
-    it('blocks platform shop cascades when affected quote settlement months are locked', async () => {
+    it('allows platform shop cascades for historically locked quote months', async () => {
         const app = await appForTest('rbos-api-', { futureWriteApisEnabled: true });
         const token = await adminToken(app);
         const fixture = await createProductFixture(app, token);
@@ -3220,7 +3221,7 @@ describe('backend API foundation', () => {
         })
             .expect(201);
         await seedConfirmedMonth(app, '2026-06');
-        await request(app).post('/api/month-close/2026-06/lock').set('Authorization', `Bearer ${token}`).send({}).expect(200);
+        await seedHistoricalMonthClose(app.locals.stagingDatabase, '2026-06');
         await request(app)
             .patch('/api/platform-shops/SHOP-LOCKED')
             .set('Authorization', `Bearer ${token}`)
@@ -3232,24 +3233,21 @@ describe('backend API foundation', () => {
             owner: 'U-ECM-01 / 陈君权',
             status: '启用'
         })
-            .expect(409)
-            .expect((response) => {
-            expect(response.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED');
-        });
-        const shopsAfterBlockedUpdate = await request(app).get('/api/platform-shops').set('Authorization', `Bearer ${token}`).expect(200);
-        const quotesAfterBlockedUpdate = await request(app).get('/api/channel-quotes').set('Authorization', `Bearer ${token}`).expect(200);
-        const unchangedQuote = quotesAfterBlockedUpdate.body.data.find((row: {
+            .expect(200);
+        const shopsAfterUpdate = await request(app).get('/api/platform-shops').set('Authorization', `Bearer ${token}`).expect(200);
+        const quotesAfterUpdate = await request(app).get('/api/channel-quotes').set('Authorization', `Bearer ${token}`).expect(200);
+        const updatedQuote = quotesAfterUpdate.body.data.find((row: {
             id: string;
         }) => row.id === quote.body.data.id);
-        expect(shopsAfterBlockedUpdate.body.data.some((row: {
+        expect(shopsAfterUpdate.body.data.some((row: {
             shopCode: string;
-        }) => row.shopCode === 'SHOP-LOCKED-NEW')).toBe(false);
-        expect(shopsAfterBlockedUpdate.body.data.some((row: {
+        }) => row.shopCode === 'SHOP-LOCKED-NEW')).toBe(true);
+        expect(shopsAfterUpdate.body.data.some((row: {
             shopCode: string;
-        }) => row.shopCode === 'SHOP-LOCKED')).toBe(true);
-        expect(unchangedQuote).toEqual(expect.objectContaining({ shopCode: 'SHOP-LOCKED', shop: '锁账前店铺', settlementMonth: '2026-06' }));
+        }) => row.shopCode === 'SHOP-LOCKED')).toBe(false);
+        expect(updatedQuote).toEqual(expect.objectContaining({ shopCode: 'SHOP-LOCKED-NEW', shop: '锁账后店铺', settlementMonth: '2026-06' }));
     });
-    it('blocks platform shop code cascades when outbound rows belong to a locked month', async () => {
+    it('allows platform shop code cascades for historically locked outbound months', async () => {
         const app = await appForTest('rbos-api-platform-shop-outbound-lock-');
         const token = await adminToken(app);
         const database = app.locals.stagingDatabase.database;
@@ -3287,15 +3285,12 @@ describe('backend API foundation', () => {
             .patch('/api/platform-shops/SHOP-OUTBOUND-LOCKED')
             .set('Authorization', `Bearer ${token}`)
             .send({ shopCode: 'SHOP-OUTBOUND-LOCKED-NEW', shop: '锁账出库店铺改名' })
-            .expect(409)
-            .expect((response) => {
-            expect(response.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED');
-        });
+            .expect(200);
         expect(await database.prepare('SELECT shop_id FROM warehouse_outbound_lines WHERE id = ?').get('WOL-OUTBOUND-LOCKED')).toEqual({
-            shop_id: 'SHOP-OUTBOUND-LOCKED'
+            shop_id: 'SHOP-OUTBOUND-LOCKED-NEW'
         });
-        expect(await database.prepare('SELECT id FROM platform_shops WHERE id = ?').get('SHOP-OUTBOUND-LOCKED')).toEqual({ id: 'SHOP-OUTBOUND-LOCKED' });
-        expect(await database.prepare('SELECT id FROM platform_shops WHERE id = ?').get('SHOP-OUTBOUND-LOCKED-NEW')).toBeUndefined();
+        expect(await database.prepare('SELECT id FROM platform_shops WHERE id = ?').get('SHOP-OUTBOUND-LOCKED')).toBeUndefined();
+        expect(await database.prepare('SELECT id FROM platform_shops WHERE id = ?').get('SHOP-OUTBOUND-LOCKED-NEW')).toEqual({ id: 'SHOP-OUTBOUND-LOCKED-NEW' });
     });
     it('does not block legacy shop cascades for unrelated locked quotes without shop codes', async () => {
         const app = await appForTest();
@@ -3948,7 +3943,7 @@ describe('backend API foundation', () => {
             message: '只有系统管理员可以查看操作日志。'
         }));
     });
-    it('rejects locked-month writes and invalid numeric values on financial APIs', async () => {
+    it('allows historical-month financial writes while rejecting invalid numeric values', async () => {
         const app = await appForTest('rbos-api-', { futureWriteApisEnabled: true });
         const admin = await adminToken(app);
         const fixture = await createProductFixture(app, admin);
@@ -3986,7 +3981,7 @@ describe('backend API foundation', () => {
             .send({ expenseDate: '2026-06-03', category: '平台服务费', amount: -1200, settlementMonth: '2026-06', source: '接口测试', owner: '系统管理员' })
             .expect(400);
         await seedConfirmedMonth(app, '2026-06');
-        await request(app).post('/api/month-close/2026-06/lock').set('Authorization', `Bearer ${admin}`).send({}).expect(200);
+        await seedHistoricalMonthClose(app.locals.stagingDatabase, '2026-06');
         await request(app)
             .post('/api/channel-quotes')
             .set('Authorization', `Bearer ${admin}`)
@@ -4001,12 +3996,12 @@ describe('backend API foundation', () => {
             settlementMonth: '2026-06',
             ownerUser: '系统管理员'
         })
-            .expect(409);
+            .expect(201);
         await request(app)
             .post('/api/profit-dashboard/expense-ledger')
             .set('Authorization', `Bearer ${admin}`)
             .send({ expenseDate: '2026-06-04', category: '平台服务费', amount: 1200, settlementMonth: '2026-06', source: '接口测试', owner: '系统管理员' })
-            .expect(409);
+            .expect(201);
         await request(app)
             .post('/api/inventory/snapshots/confirm')
             .set('Authorization', `Bearer ${admin}`)
@@ -4023,17 +4018,14 @@ describe('backend API foundation', () => {
                 }
             ]
         })
-            .expect(409)
-            .expect((response) => {
-            expect(response.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED');
-        });
+            .expect(201);
     });
-    it('derives lock months from date-scoped write fields and rejects mismatched explicit settlement months', async () => {
+    it('allows historical date-scoped writes and rejects mismatched explicit settlement months', async () => {
         const app = await appForTest('rbos-api-', { futureWriteApisEnabled: true });
         const admin = await adminToken(app);
         const fixture = await createProductFixture(app, admin);
         await seedConfirmedMonth(app, '2026-07');
-        await request(app).post('/api/month-close/2026-07/lock').set('Authorization', `Bearer ${admin}`).send({}).expect(200);
+        await seedHistoricalMonthClose(app.locals.stagingDatabase, '2026-07');
         await request(app)
             .post('/api/inventory/snapshots/confirm')
             .set('Authorization', `Bearer ${admin}`)
@@ -4050,10 +4042,7 @@ describe('backend API foundation', () => {
                 }
             ]
         })
-            .expect(409)
-            .expect((response) => {
-            expect(response.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED');
-        });
+            .expect(201);
         await request(app)
             .post('/api/channel-quotes')
             .set('Authorization', `Bearer ${admin}`)

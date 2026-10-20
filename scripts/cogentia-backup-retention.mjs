@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 
-// Read-only inventory for Cogentia's immutable release backups. This tool has
-// deliberately no apply mode: current release records do not contain verified
-// off-host/restore evidence, and the shared backup lock contract is not local.
+// Release recovery points remain protected. Apply is restricted to a separate ordinary backup directory.
+import { spawnSync } from 'node:child_process';
+import { verifyChecksum } from './backup-integrity.mjs';
 import { createHash } from 'node:crypto';
-import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readSync, readdirSync } from 'node:fs';
+import { realpathSync, mkdirSync, rmSync, unlinkSync, closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readSync, readdirSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -164,13 +164,72 @@ export function buildPlan(root = defaultRoot) {
   return { ...manifest, digest };
 }
 
-function main(args) {
-  if (args.includes('--apply')) throw new Error('This tool has no apply mode; off-host and isolated-restore evidence are not represented by release.json.');
-  if (args.length > 2 || (args.length && (args[0] !== '--release-root' || !args[1]))) throw new Error('Usage: node scripts/cogentia-backup-retention.mjs [--release-root <absolute-Cogentia-release-root>]');
-  process.stdout.write(`${JSON.stringify(buildPlan(args[1]), null, 2)}\n`);
+export async function ordinaryPlan(directory, now = Date.now()) {
+  directory = resolve(directory);
+  assertNoLinkPath(directory);
+  if (directory.split('/').includes('.cogentia-releases')) throw new Error('Release recovery points may never be deleted by apply.');
+  const items = [];
+  for (const name of readdirSync(directory).sort()) {
+    if (!name.endsWith('.dump')) continue;
+    const path = join(directory, name);
+    const reasons = [];
+    if (!dumpName.test(name)) reasons.push('special-recovery-point');
+    const metadata = readJson(`${path}.manifest.json`);
+    const file = inspectDump(path);
+    const checksum = await verifyChecksum(path);
+    if (metadata.format !== 1 || metadata.file !== name || metadata.sha256 !== file.sha256 || metadata.bytes !== file.bytes || checksum.sha256 !== file.sha256 || metadata.pgRestoreList !== 'passed' || !Number.isFinite(Date.parse(metadata.createdAt)) || !metadata.postgres?.version || !metadata.postgres?.user || !metadata.postgres?.database) throw new Error(`Invalid manifest: ${path}`);
+    if (metadata.purpose !== 'ordinary') reasons.push('unknown-or-special-purpose');
+    if (metadata.release || metadata.releaseId || metadata.pin || metadata.recoveryOf) reasons.push('release-or-pin');
+    if (now - Date.parse(metadata.createdAt) < 7 * 86400000) reasons.push('seven-day-window');
+    items.push({ path, ...file, createdAt: metadata.createdAt, reasons });
+  }
+  items.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.path.localeCompare(a.path));
+  for (const item of items.slice(0, 4)) item.reasons.push('latest-four');
+  return { directory, items, candidates: items.filter(item => !item.reasons.length), retained: items.filter(item => item.reasons.length) };
+}
+export async function applyOrdinaryRetention(directory, { confirmation = process.env.CONFIRM_BACKUP_RETENTION, pgRestore = 'pg_restore' } = {}) {
+  if (confirmation !== 'YES') throw new Error('Apply requires CONFIRM_BACKUP_RETENTION=YES.');
+  directory = resolve(directory);
+  assertNoLinkPath(directory);
+  if (directory.split('/').includes('.cogentia-releases')) throw new Error('Release recovery points may never be deleted by apply.');
+  const lock = join(directory, '.retention.lock');
+  mkdirSync(lock, { mode: 0o700 });
+  try {
+    const plan = await ordinaryPlan(directory);
+    // Validate ALL archives and freeze the complete plan before deleting anything.
+    for (const item of plan.items) {
+      const result = spawnSync(pgRestore, ['--list', item.path], { stdio: 'ignore', timeout: 60000 });
+      if (result.error || result.status !== 0) throw new Error(`pg_restore --list failed: ${item.path}`);
+    }
+    const fresh = await ordinaryPlan(directory);
+    if (JSON.stringify(plan) !== JSON.stringify(fresh)) throw new Error('Backup inventory changed; nothing deleted.');
+    const deleted = [];
+    try {
+      for (const item of plan.candidates) {
+        // Leave checksum/manifest as audit evidence; never recursively remove folders.
+        unlinkSync(item.path);
+        deleted.push(item.path);
+      }
+    } catch (error) {
+      error.retentionResult = { error: error.message, deleted, retained: plan.items.filter(item => !deleted.includes(item.path)) };
+      throw error;
+    }
+    return { deleted, retained: plan.retained };
+  } finally { rmSync(lock, { recursive: true }); }
+}
+async function main(args) {
+  const apply = args.includes('--apply');
+  const rest = args.filter(arg => arg !== '--apply');
+  if (rest.length === 2 && rest[0] === '--backup-dir') {
+    process.stdout.write(`${JSON.stringify(apply ? await applyOrdinaryRetention(rest[1]) : await ordinaryPlan(rest[1]), null, 2)}\n`);
+    return;
+  }
+  if (apply) throw new Error('--apply requires --backup-dir; release recovery points are protected.');
+  if (rest.length > 2 || (rest.length && (rest[0] !== '--release-root' || !rest[1]))) throw new Error('Usage: cogentia-backup-retention.mjs [--release-root <path> | --backup-dir <path> [--apply]]');
+  process.stdout.write(`${JSON.stringify(buildPlan(rest[1]), null, 2)}\n`);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try { main(process.argv.slice(2)); }
-  catch (error) { process.stderr.write(`${error.message}\n`); process.exitCode = 1; }
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try { await main(process.argv.slice(2)); }
+  catch (error) { process.stderr.write(`${error.retentionResult ? JSON.stringify(error.retentionResult, null, 2) : error.message}\n`); process.exitCode = 1; }
 }

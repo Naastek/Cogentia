@@ -53,7 +53,7 @@ describe('sales attribution role maintenance', () => {
     const assistant = await after.database.prepare("SELECT permissions_json FROM roles WHERE id = 'sales_assistant'").get<{ permissions_json: string }>();
     const assistantData = await after.database.prepare("SELECT data_json FROM roles WHERE id = 'sales_assistant'").get<{ data_json: string }>();
     const finance = await after.database.prepare("SELECT permissions_json FROM roles WHERE id = 'finance'").get<{ permissions_json: string }>();
-    expect(JSON.parse(assistant!.permissions_json)).toEqual(expect.arrayContaining(['outbound.view', 'sales.attribution.manage', 'monthClose.lock']));
+    expect(JSON.parse(assistant!.permissions_json)).toEqual(expect.arrayContaining(['outbound.view', 'sales.attribution.manage']));
     expect(JSON.parse(assistantData!.data_json).visiblePages).toEqual(expect.arrayContaining(['sales.sales-volume', 'sales.sales-attribution', 'month-close.month-close']));
     expect(JSON.parse(finance!.permissions_json)).toEqual(expect.arrayContaining(['profit.view', 'sales.attribution.view']));
     expect(JSON.parse(finance!.permissions_json)).not.toContain('monthClose.lock');

@@ -200,13 +200,9 @@ function optionRecord(row: RemarkOptionRow) {
     };
 }
 
-async function lockOpenSettlementMonth(db: StagingDatabase, settlementMonth: string) {
+async function serializeSettlementMonthWrites(db: StagingDatabase, settlementMonth: string) {
+    // Serialize writes without treating historical month-close state as a write restriction.
     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`settlement-month:${settlementMonth}`]);
-    const batch = await db.database.prepare('SELECT locked FROM month_close_batches WHERE settlement_month = ? FOR UPDATE').get<{ locked: number }>(settlementMonth);
-    const snapshot = await db.database.prepare("SELECT locked FROM month_close_snapshots WHERE settlement_month = ? AND snapshot_type = 'month_close' FOR UPDATE").get<{ locked: number }>(settlementMonth);
-    if (batch?.locked || snapshot?.locked) {
-        fail(409, 'SETTLEMENT_MONTH_LOCKED', `结算月份 ${settlementMonth} 已锁账，不能继续写入。`);
-    }
 }
 
 export async function listOutboundRemarkOptions(db: StagingDatabase) {
@@ -262,10 +258,8 @@ export async function updateOutboundRemarkOption(db: StagingDatabase, optionIdVa
           FROM outbound_line_remarks remark
           JOIN warehouse_outbound_lines line ON line.id = remark.line_id AND line.status = 'active'
           WHERE remark.option_id = ?
-            AND NOT EXISTS (SELECT 1 FROM month_close_batches batch WHERE batch.settlement_month = LEFT(line.outbound_date, 7) AND batch.locked = 1)
-            AND NOT EXISTS (SELECT 1 FROM month_close_snapshots snapshot WHERE snapshot.settlement_month = LEFT(line.outbound_date, 7) AND snapshot.snapshot_type = 'month_close' AND snapshot.locked = 1)
           ORDER BY settlement_month`).all(optionId) as Array<{ settlement_month: string }>;
-        for (const month of affectedMonths) await lockOpenSettlementMonth(db, month.settlement_month);
+        for (const month of affectedMonths) await serializeSettlementMonthWrites(db, month.settlement_month);
         const previous = await db.database.prepare(`SELECT id, label, amount_rule, allow_amount_override, created_by, created_at, updated_at
           FROM outbound_line_remark_options WHERE id = ? AND status = 'active' FOR UPDATE`).get<RemarkOptionRow>(optionId);
         if (!previous) fail(404, 'OUTBOUND_REMARK_OPTION_NOT_FOUND', '对账项目不存在或已停用。');
@@ -279,22 +273,18 @@ export async function updateOutboundRemarkOption(db: StagingDatabase, optionIdVa
             COUNT(*) FILTER (WHERE remark.amount_is_manual = FALSE)::integer AS automatic_line_count
           FROM outbound_line_remarks remark
           JOIN warehouse_outbound_lines line ON line.id = remark.line_id AND line.status = 'active'
-          WHERE remark.option_id = ?
-            AND NOT EXISTS (SELECT 1 FROM month_close_batches batch WHERE batch.settlement_month = LEFT(line.outbound_date, 7) AND batch.locked = 1)
-            AND NOT EXISTS (SELECT 1 FROM month_close_snapshots snapshot WHERE snapshot.settlement_month = LEFT(line.outbound_date, 7) AND snapshot.snapshot_type = 'month_close' AND snapshot.locked = 1)`)
+          WHERE remark.option_id = ?`)
           .get<{ line_count: number; manual_line_count: number; automatic_line_count: number }>(optionId)
           ?? { line_count: 0, manual_line_count: 0, automatic_line_count: 0 };
         if (ruleChanged && activeImpact.line_count > 0 && !confirmActiveDraftRecalculation) {
             throw new WorkflowError(409, 'OUTBOUND_RECONCILIATION_PROJECT_CHANGE_CONFIRMATION_REQUIRED',
-                `新规则将重算 ${activeImpact.automatic_line_count} 行未锁账草稿；${activeImpact.manual_line_count} 行人工金额保持不变。`, activeImpact);
+                `新规则将重算 ${activeImpact.automatic_line_count} 行当前对账草稿；${activeImpact.manual_line_count} 行人工金额保持不变。`, activeImpact);
         }
         if (ruleChanged) {
             const automaticRows = await db.database.prepare(`SELECT line.id
               FROM outbound_line_remarks remark
               JOIN warehouse_outbound_lines line ON line.id = remark.line_id AND line.status = 'active'
               WHERE remark.option_id = ? AND remark.amount_is_manual = FALSE
-                AND NOT EXISTS (SELECT 1 FROM month_close_batches batch WHERE batch.settlement_month = LEFT(line.outbound_date, 7) AND batch.locked = 1)
-                AND NOT EXISTS (SELECT 1 FROM month_close_snapshots snapshot WHERE snapshot.settlement_month = LEFT(line.outbound_date, 7) AND snapshot.snapshot_type = 'month_close' AND snapshot.locked = 1)
               ORDER BY line.id`).all(optionId) as Array<{ id: string }>;
             for (const candidate of automaticRows) {
                 const line = await loadReconciliationLine(db, candidate.id, true);
@@ -331,9 +321,7 @@ export async function updateOutboundRemarkOption(db: StagingDatabase, optionIdVa
                 'amountIsManual', remark.amount_is_manual
               )
           FROM warehouse_outbound_lines line
-          WHERE line.id = remark.line_id AND line.status = 'active' AND remark.option_id = ?
-            AND NOT EXISTS (SELECT 1 FROM month_close_batches batch WHERE batch.settlement_month = LEFT(line.outbound_date, 7) AND batch.locked = 1)
-            AND NOT EXISTS (SELECT 1 FROM month_close_snapshots snapshot WHERE snapshot.settlement_month = LEFT(line.outbound_date, 7) AND snapshot.snapshot_type = 'month_close' AND snapshot.locked = 1)`)
+          WHERE line.id = remark.line_id AND line.status = 'active' AND remark.option_id = ?`)
           .run(label, ruleInput, ruleInput, ruleInput, ruleInput, operator, label, ruleInput, ruleInput, ruleInput, ruleInput, optionId);
         await insertAuditLog(db, operator, '更新出库对账项目', `对账项目 ${optionId}`, {
             optionId, fromLabel: previous.label, label, fromAmountRule: previous.amount_rule,
@@ -366,7 +354,7 @@ export async function saveOutboundLineRemark(
         const settlementMonth = candidate.outbound_date.slice(0, 7);
         // Keep the global lock order aligned with outbound replacement: settlement month before outbound rows.
         // Locking the row first can deadlock with a replacement that already owns the month lock.
-        await lockOpenSettlementMonth(db, settlementMonth);
+        await serializeSettlementMonthWrites(db, settlementMonth);
         const line = await loadReconciliationLine(db, lineId, true);
         if (!line) fail(404, 'OUTBOUND_REMARK_LINE_NOT_FOUND', '需要备注的出库行不存在或已被替换。');
         if (line.outbound_date.slice(0, 7) !== settlementMonth) {
@@ -472,7 +460,7 @@ export async function saveOutboundAmountAllocations(db: StagingDatabase, groupId
     return await db.transaction(async () => {
         const target = await loadReconciliationLine(db, parsed[0]!.lineId);
         if (!target) fail(404, 'OUTBOUND_RECONCILIATION_LINE_NOT_FOUND', '需要分配金额的出库明细不存在或已被替换。');
-        await lockOpenSettlementMonth(db, target.outbound_date.slice(0, 7));
+        await serializeSettlementMonthWrites(db, target.outbound_date.slice(0, 7));
         const group = await loadAmountGroup(db, target, true);
         if (group.length < 2 || outboundAmountGroupId(groupIdentity(target)) !== groupId) fail(409, 'OUTBOUND_RECONCILIATION_GROUP_CHANGED', '包裹明细已经变化，请刷新后重新分配。');
         const expectedIds = new Set(group.map((row) => row.id));

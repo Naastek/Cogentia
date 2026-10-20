@@ -4,7 +4,7 @@ const phases = new Set([
   'deploy-preflight', 'build', 'image-identity', 'pre-backup-check', 'postgres-initialize',
   'backup-verify', 'pre-deploy-check', 'deploy-backend', 'deploy-frontend', 'runtime-verify',
   'local-checks', 'checkout', 'environment-compose', 'container-state',
-  'public-health', 'protected-api', 'public-page-assets'
+  'public-health', 'public-live', 'protected-api', 'public-page-assets'
 ]);
 
 function emit(record) {

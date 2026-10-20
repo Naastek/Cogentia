@@ -118,7 +118,7 @@ const importFieldDefinitions: Array<{ key: OutboundImportFieldKey; label: string
   { key: 'skuCode', label: '货品编号', description: '用于匹配货品主数据', required: true },
   { key: 'quantity', label: '出库数量', description: '进入销量统计', required: true },
   { key: 'orderNo', label: '订单号', description: '原表核对字段，不作为唯一标识' },
-  { key: 'shippedAt', label: '出库日期', description: '决定数据月份与锁账范围', required: true },
+  { key: 'shippedAt', label: '出库日期', description: '决定数据所属月份', required: true },
   { key: 'productName', label: '货品名称', description: '辅助核对，可不匹配' },
   { key: 'expressNo', label: '快递单号', description: '原表核对字段；缺失时留空并继续导入' },
   { key: 'paidAt', label: '付款日期', description: '用于销售时间核对，可不匹配' },
@@ -1435,7 +1435,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', restoreSou
       if (confirmationResponseIsUncertain(error) || (error instanceof ApiError && error.code === 'OUTBOUND_IMPORT_BACKGROUND_TIMEOUT')) {
         setUncertainConfirmationBatchId(preview.batchId);
       }
-      const errorMessage = getApiErrorMessage(error, '确认导入失败，请检查批次状态或锁账状态。');
+      const errorMessage = getApiErrorMessage(error, '确认导入失败，请检查批次状态。');
       operation.dismiss();
       notifyApiError(error, errorMessage, { dedupeKey: 'outbound-import-confirm' });
     } finally {

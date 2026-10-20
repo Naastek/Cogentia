@@ -66,7 +66,7 @@ describe('RefundWorkbenchPage', () => {
 
     render(<RefundWorkbenchPage futureWriteApis />);
     expect(await screen.findByRole('heading', { name: '退款处理' })).toBeInTheDocument();
-    expect(screen.getByText('TM-001')).toBeInTheDocument();
+    expect(await screen.findByText('TM-001')).toBeInTheDocument();
     chooseSelectOption('退款平台筛选', '天猫');
     chooseSelectOption('退款店铺筛选', '凝识旗舰店');
     fireEvent.change(screen.getByLabelText('订单或货品搜索'), { target: { value: 'SKU-A' } });

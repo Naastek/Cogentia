@@ -1,3 +1,4 @@
+import { seedHistoricalMonthClose } from './helpers/historicalMonthClose.js';
 import { mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -74,17 +75,18 @@ describe('sales attribution and month close', () => {
     const ready = await request(app).get('/api/month-close/2026-06/preflight').set('Authorization', `Bearer ${assistant}`).expect(200);
     expect(ready.body.data).toMatchObject({ canClose: true, assignedOrders: 1, unassignedOrders: 0 });
 
-    await request(app).post('/api/month-close/2026-06/lock').set('Authorization', `Bearer ${assistant}`).send({}).expect(403);
-    const finance = await activatedToken(app, 'tina', 'Finance123!');
-    await request(app).post('/api/month-close/2026-06/lock').set('Authorization', `Bearer ${finance}`).send({}).expect(200);
+    await request(app).post('/api/month-close/2026-06/lock').set('Authorization', `Bearer ${assistant}`).send({}).expect(404);
+    const historical = await seedHistoricalMonthClose(app.locals.stagingDatabase, '2026-06');
+    const read = await request(app).get('/api/month-close/2026-06').set('Authorization', `Bearer ${assistant}`).expect(200);
+    expect(read.body.data).toEqual(historical);
     await request(app).post('/api/sales-attributions/assign').set('Authorization', `Bearer ${assistant}`)
       .send({ settlementMonth: '2026-06', userId: 'U-SA-01', orderNumbers: 'ORDER-1001', changeReason: '月结后改派' })
-      .expect(409).expect((response) => expect(response.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED'));
+      .expect(200);
   });
 
-  it('does not let sales assistants lock a month with view-only access', async () => {
+  it('returns 404 for the retired month lock route', async () => {
     const app = await appForTest();
     const assistant = await activatedToken(app, 'wangjiaojiao', 'Assistant123!');
-    await request(app).post('/api/month-close/2026-06/lock').set('Authorization', `Bearer ${assistant}`).send({}).expect(403);
+    await request(app).post('/api/month-close/2026-06/lock').set('Authorization', `Bearer ${assistant}`).send({}).expect(404);
   });
 });

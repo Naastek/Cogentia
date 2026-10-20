@@ -18,7 +18,7 @@ export interface SalesOrderKey {
 export interface SalesReconciliationActor {
     id?: string;
     name: string;
-    auditAction?: '重新计算经销商销售订单' | '重新计算销售异常';
+    auditAction?: '重新计算经销商销售订单' | '重新计算销售异常' | '处理历史来源调整';
 }
 export class SalesReconciliationError extends Error {
     constructor(public readonly code: string, public readonly statusCode: number, public readonly publicMessage: string) {
@@ -802,65 +802,6 @@ async function updateReaggregationException(db: StagingDatabase, stored: StoredR
        VALUES (?, ?, ?, 'blocking', 'open', ?, ?, ?)`).run(id, exceptionType, identity, JSON.stringify(data), updatedAt, updatedAt);
     }
 }
-async function createHistoricalSourceAdjustment(db: StagingDatabase, input: {
-    key: SalesOrderKey;
-    settlementMonth: string;
-    sourceFingerprintValue: string;
-    sourceOutboundLineIds: string[];
-    actor: SalesReconciliationActor;
-    original?: StoredReconciliation;
-    projection: StoredReconciliation;
-}) {
-    const identity = orderKey(input.key);
-    const existing = await db.database.prepare('SELECT id, data_json FROM sales_historical_source_adjustments WHERE order_key = ? AND source_fingerprint = ?').get(identity, input.sourceFingerprintValue) as {
-        id: string;
-        data_json: string;
-    } | undefined;
-    if (existing)
-        return { id: existing.id, data: parseObject(existing.data_json) };
-    const id = `HSA-${randomUUID()}`;
-    const createdAt = nowIso();
-    const projection: StoredReconciliation = {
-        ...input.projection,
-        id,
-        version: input.original?.version ?? 0,
-        status: 'historical_adjustment_pending',
-        postedLineCount: 0,
-        settlementMonth: input.settlementMonth,
-        historicalAdjustmentPending: true
-    };
-    const data = {
-        id,
-        type: 'historical_source_change',
-        platform: input.key.platform,
-        shopId: input.key.shopId,
-        orderNo: input.key.orderNo,
-        settlementMonth: input.settlementMonth,
-        ...(input.original ? { originalStagedOrderId: input.original.id, originalSourceFingerprint: input.original.sourceFingerprint } : {}),
-        sourceFingerprint: input.sourceFingerprintValue,
-        sourceOutboundLineIds: [...input.sourceOutboundLineIds].sort(),
-        projection,
-        allowedAction: 'review_historical_source_change',
-        status: 'pending_review',
-        createdAt,
-        createdBy: input.actor.name,
-        createdById: input.actor.id
-    };
-    await db.database.prepare(`INSERT INTO sales_historical_source_adjustments
-     (id, order_key, settlement_month, source_fingerprint, status, data_json, created_at, updated_at)
-     VALUES (?, ?, ?, ?, 'pending_review', ?, ?, ?)`).run(id, identity, input.settlementMonth, input.sourceFingerprintValue, JSON.stringify(data), createdAt, createdAt);
-    await insertAuditLog(db, input.actor.name, '\u521b\u5efa\u5386\u53f2\u9500\u552e\u6765\u6e90\u8c03\u6574\u8bf7\u6c42', `\u9500\u552e\u8ba2\u5355 ${input.key.orderNo}`, {
-        adjustmentId: id,
-        stagedOrderId: input.original?.id,
-        platform: input.key.platform,
-        shopId: input.key.shopId,
-        orderNo: input.key.orderNo,
-        settlementMonth: input.settlementMonth,
-        sourceOutboundLineCount: input.sourceOutboundLineIds.length,
-        actorId: input.actor.id
-    });
-    return { id, data };
-}
 async function nextVersion(db: StagingDatabase, key: SalesOrderKey) {
     const rows = await db.database.prepare(`SELECT order_no, normalized_order_no, version_no FROM staged_sales_orders
      WHERE platform = ? AND shop_id = ? AND (normalized_order_no = ? OR normalized_order_no IS NULL)`).all(key.platform, key.shopId, normalizedIdentity(key.orderNo)) as Array<{
@@ -946,16 +887,9 @@ async function insertReconciliationAudit(db: StagingDatabase, actor: SalesReconc
     };
     await insertAuditLog(db, actor.name, action, `销售订单 ${stored.orderNo}`, data);
 }
-async function lockSettlementMonthState(db: StagingDatabase, settlementMonth: string) {
-    // Month advisory lock covers absent status rows; FOR UPDATE keeps the lock decision stable through reconciliation writes.
-    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`settlement-month:${settlementMonth}`]);
-    const batch = await db.database.prepare('SELECT locked FROM month_close_batches WHERE settlement_month = ? FOR UPDATE').get<{ locked: number }>(settlementMonth);
-    const snapshot = await db.database.prepare("SELECT locked FROM month_close_snapshots WHERE settlement_month = ? AND snapshot_type = 'month_close' FOR UPDATE").get<{ locked: number }>(settlementMonth);
-    return Boolean(batch?.locked || snapshot?.locked);
-}
 export async function reconcileSalesOrder(db: StagingDatabase, key: SalesOrderKey, actor: SalesReconciliationActor, options: {
     reaggregatePostedSources?: boolean;
-    /** Only a ledger created by the current transaction may override month-close protection. */
+    /** Identity corrections must reference an audit ledger created in this transaction. */
     shopMappingCorrectionId?: string;
 } = {}): Promise<SalesReconciliationOrder> {
     return db.transaction(async () => {
@@ -1109,30 +1043,6 @@ export async function reconcileSalesOrder(db: StagingDatabase, key: SalesOrderKe
             sourceOutboundLineIds: outbound.map((row) => row.id).sort(),
             shopTypeSnapshot: shop?.shopType ?? 'missing'
         };
-        if (settlementMonth && await lockSettlementMonthState(db, settlementMonth) && !options.shopMappingCorrectionId) {
-            const projection: StoredReconciliation = {
-                id: existingLatest?.id ?? '',
-                ...baseStored,
-                version: existingLatest?.version ?? 0,
-                status: calculatedStatus,
-                postedLineCount: 0
-            };
-            const adjustment = await createHistoricalSourceAdjustment(db, {
-                key: normalizedKey,
-                settlementMonth,
-                sourceFingerprintValue: fingerprint,
-                sourceOutboundLineIds: outbound.map((row) => row.id),
-                actor,
-                original: existingLatest,
-                projection
-            });
-            const storedProjection = adjustment.data.projection;
-            return existingLatest
-                ? publicOrder({ ...existingLatest, historicalAdjustmentPending: true })
-                : publicOrder(storedProjection && typeof storedProjection === 'object' && !Array.isArray(storedProjection)
-                    ? storedProjection as StoredReconciliation
-                    : { ...projection, id: adjustment.id, status: 'historical_adjustment_pending', historicalAdjustmentPending: true });
-        }
         if (existingActivePosting && postedShopTypeChanged) {
             if (options.shopMappingCorrectionId) {
                 throw new SalesReconciliationError('SHOP_MAPPING_CORRECTION_SHOP_TYPE_CHANGED', 409,

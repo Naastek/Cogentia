@@ -266,8 +266,9 @@ describe('staging auth and RBAC', async () => {
                 return originalLookup(loginAccount);
             };
             const caseApp = await createApp({ database, repositories });
-            const responses = await Promise.all(Array.from({ length: 20 }, () => request(caseApp)
+            const responses = await Promise.all(Array.from({ length: 20 }, (_, index) => request(caseApp)
                 .post('/api/auth/login')
+                .set('X-Forwarded-For', `198.51.100.${index + 1}`)
                 .send({ loginAccount: 'junyu', password: 'wrong-password' })));
             expect(lookupCount).toBe(5);
             expect(responses.filter((response) => response.status === 401)).toHaveLength(5);
@@ -279,10 +280,32 @@ describe('staging auth and RBAC', async () => {
             rmSync(dir, { recursive: true, force: true });
         }
     });
+    it('limits rotating accounts from the same source without trusting forwarded IPs', async () => {
+        const { app: caseApp, cleanup } = await freshApp();
+        try {
+            expect(caseApp.get('trust proxy')).toBe(false);
+            for (let index = 0; index < 50; index++) {
+                await request(caseApp).post('/api/auth/login')
+                    .set('X-Forwarded-For', `198.51.100.${index + 1}`)
+                    .send({ loginAccount: `unknown-account-${index}`, password: 'wrong-password' }).expect(401);
+            }
+            const limited = await request(caseApp).post('/api/auth/login')
+                .set('X-Forwarded-For', '203.0.113.1')
+                .send({ loginAccount: 'another-account', password: 'wrong-password' }).expect(429);
+            expect(limited.body.error.code).toBe('LOGIN_RATE_LIMITED');
+        } finally {
+            await cleanup();
+        }
+    });
     it('supports stateless logout acknowledgement', async () => {
         const session = await login();
+        const renewed = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${session.token}`).expect(200);
+        const renewedToken = renewed.headers['x-renewed-auth-token'];
+        expect(renewedToken).toBeTruthy();
         const response = await request(app).post('/api/auth/logout').set('Authorization', `Bearer ${session.token}`).expect(200);
         expect(response.body.data.message).toBe('已退出登录，前端已清除本地登录凭证。');
+        await request(app).get('/api/auth/me').set('Authorization', `Bearer ${session.token}`).expect(401);
+        await request(app).get('/api/auth/me').set('Authorization', `Bearer ${renewedToken}`).expect(401);
     });
     it('rejects exit-switch for a normal non-switched session without issuing a new token', async () => {
         const { app: caseApp, cleanup } = await freshApp();

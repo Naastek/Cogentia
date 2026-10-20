@@ -172,7 +172,7 @@ describe('sales operations center backend phase 1', () => {
             expect(serialized).not.toContain('敏感地址');
         }
     });
-    it('validates manual sales orders and rejects locked months', async () => {
+    it('validates manual sales orders and allows historically locked months', async () => {
         const app = await appForTest();
         const token = await adminToken(app);
         await request(app)
@@ -199,12 +199,9 @@ describe('sales operations center backend phase 1', () => {
             .post('/api/sales-orders')
             .set('Authorization', `Bearer ${token}`)
             .send({ orderNo: 'SO-MANUAL-LOCKED', amount: 120, quantity: 1, settlementMonth: '2026-06', orderDate: '2026-06-04' })
-            .expect(409)
-            .expect((response) => {
-            expect(response.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED');
-        });
+            .expect(201);
     });
-    it('rejects manual sales orders when a locked month-close snapshot is hidden behind an unlocked batch', async () => {
+    it('allows manual sales orders with historical locked snapshots', async () => {
         const app = await appForTest();
         const token = await adminToken(app);
         const database = app.locals.stagingDatabase.database;
@@ -220,10 +217,7 @@ describe('sales operations center backend phase 1', () => {
             .post('/api/sales-orders')
             .set('Authorization', `Bearer ${token}`)
             .send({ orderNo: 'SO-SALES-SNAPSHOT-LOCKED', amount: 120, quantity: 1, settlementMonth: '2026-07', orderDate: '2026-07-04' })
-            .expect(409)
-            .expect((response) => {
-            expect(response.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED');
-        });
+            .expect(201);
     });
     it('rejects duplicate manual sales orders by order number, platform, and shop', async () => {
         const app = await appForTest();
@@ -397,7 +391,7 @@ describe('sales operations center backend phase 1', () => {
             expect(response.body.error.code).toBe('INVALID_SETTLEMENT_MONTH');
         });
     });
-    it('rejects import preview when an order date derives a locked month', async () => {
+    it('allows import preview when an order date derives a historical month', async () => {
         const app = await appForTest();
         const token = await adminToken(app);
         await app.locals.stagingDatabase.database
@@ -409,12 +403,12 @@ describe('sales operations center backend phase 1', () => {
             .post('/api/sales-import/preview')
             .set('Authorization', `Bearer ${token}`)
             .send({ csv, settlementMonth: '2026-05' })
-            .expect(409);
-        expect(preview.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED');
+            .expect(201);
+        expect(preview.body.data.validationErrors).toEqual([]);
         const batchCount = await app.locals.stagingDatabase.database.prepare('SELECT COUNT(*) AS count FROM sales_import_batches').get() as {
             count: number;
         };
-        expect(batchCount.count).toBe(0);
+        expect(batchCount.count).toBe(1);
     });
     it('persists import rows without row dates to the preview fallback settlement month', async () => {
         const app = await appForTest();

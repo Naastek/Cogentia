@@ -112,3 +112,59 @@ test('rejects a symlinked release root', t => {
   assert.throws(() => buildPlan(join(link, 'anything')), /Unsafe directory|ENOENT/);
   assert.match(readFileSync(join(root, 'latest.json'), 'utf8'), /runtime-verified/);
 });
+
+async function ordinaryFixture(t) {
+  const { writeIntegrity } = await import('./backup-integrity.mjs');
+  const base = mkdtempSync(join(realpathSync(tmpdir()), 'ordinary-backups-'));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const paths = [];
+  for (let i = 1; i <= 6; i++) {
+    const path = join(base, `cogentia-2020010${i}-010101.dump`);
+    writeFileSync(path, `PGDMP ordinary fixture ${i}`);
+    await writeIntegrity(path, { version: '17', user: 'synthetic', database: 'synthetic' });
+    const manifest = JSON.parse(readFileSync(`${path}.manifest.json`));
+    manifest.createdAt = `2020-01-0${i}T00:00:00Z`;
+    writeFileSync(`${path}.manifest.json`, JSON.stringify(manifest));
+    paths.push(path);
+  }
+  const validator = join(base, 'pg-restore-stub');
+  writeFileSync(validator, '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+  return { base, paths, validator };
+}
+test('apply refuses no confirmation and every release directory', async t => {
+  const { applyOrdinaryRetention } = await import('./cogentia-backup-retention.mjs');
+  const { root } = fixture(t);
+  await assert.rejects(applyOrdinaryRetention(root, { confirmation: '' }), /CONFIRM/);
+  await assert.rejects(applyOrdinaryRetention(root, { confirmation: 'YES' }), /Release recovery/);
+});
+test('apply only deletes old ordinary archives; keeps newest four and pins', async t => {
+  const { applyOrdinaryRetention } = await import('./cogentia-backup-retention.mjs');
+  const f = await ordinaryFixture(t);
+  const manifest = JSON.parse(readFileSync(`${f.paths[0]}.manifest.json`)); manifest.pin = 'special';
+  writeFileSync(`${f.paths[0]}.manifest.json`, JSON.stringify(manifest));
+  const result = await applyOrdinaryRetention(f.base, { confirmation: 'YES', pgRestore: f.validator });
+  assert.deepEqual(result.deleted, [f.paths[1]]);
+  assert.equal(result.retained.length, 5);
+  assert.equal(readFileSync(`${f.paths[1]}.manifest.json`, 'utf8').length > 0, true);
+});
+test('any manifest or pg_restore failure aborts the entire batch before deleting', async t => {
+  const { applyOrdinaryRetention } = await import('./cogentia-backup-retention.mjs');
+  for (const mode of ['manifest', 'decode']) {
+    const f = await ordinaryFixture(t);
+    if (mode === 'manifest') writeFileSync(`${f.paths[5]}.manifest.json`, '{}');
+    else writeFileSync(f.validator, '#!/bin/sh\nexit 1\n');
+    await assert.rejects(applyOrdinaryRetention(f.base, { confirmation: 'YES', pgRestore: f.validator }));
+    for (const path of f.paths) assert.match(readFileSync(path, 'utf8'), /PGDMP/);
+  }
+});
+
+test('copied release archives and unknown purpose manifests remain protected in ordinary directory', async t => {
+  const { applyOrdinaryRetention } = await import('./cogentia-backup-retention.mjs');
+  const f = await ordinaryFixture(t);
+  const release = JSON.parse(readFileSync(`${f.paths[0]}.manifest.json`)); release.purpose = 'release'; release.release = true;
+  writeFileSync(`${f.paths[0]}.manifest.json`, JSON.stringify(release));
+  const unknown = JSON.parse(readFileSync(`${f.paths[1]}.manifest.json`)); delete unknown.purpose;
+  writeFileSync(`${f.paths[1]}.manifest.json`, JSON.stringify(unknown));
+  const result = await applyOrdinaryRetention(f.base, { confirmation: 'YES', pgRestore: f.validator });
+  assert.deepEqual(result.deleted, []); assert.equal(result.retained.length, 6);
+});

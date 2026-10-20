@@ -76,7 +76,7 @@ HTTP composition (app.ts)
 
 - `backend/src/app.ts`：HTTP 路由组合、权限门、响应 envelope、脱敏和错误映射。
 - `backend/src/middleware`：请求身份、RBAC 和统一错误处理。
-- `backend/src/workflows`：导入、销售、退款、对账、锁账、销售月度统计等跨表业务流程。
+- `backend/src/workflows`：导入、销售、退款、对账、月结历史读取、销售月度统计等跨表业务流程。
 - `backend/src/db/repositories/postgresRepositories.ts`：参数化 SQL、事务内数据访问和投影。
 - `backend/src/db/migrate.ts`：加法式 schema 迁移。
 - `backend/src/db/seed.ts`：幂等补齐基础角色、权限及基础仓库行，不覆盖已有数据。
@@ -87,7 +87,7 @@ HTTP composition (app.ts)
 - Repository 不得依赖 `app.ts` 或 middleware。
 - 权限必须由后端 `requirePermission` / `requireAnyPermission` 强制。
 - 多表写入必须在同一事务中完成；并发写使用行锁、advisory lock 或受测的重试策略。
-- 月结锁、敏感字段脱敏和 `ENABLE_FUTURE_WRITE_APIS` 均是后端边界，前端只能同步展示。
+- 敏感字段脱敏和 `ENABLE_FUTURE_WRITE_APIS` 均是后端边界，前端只能同步展示。
 - CSV/XLSX 业务导入必须以后端保存的仓库当前模板（工作表、表头行、字段映射和版本）为唯一解析依据；
   前端不得用另一套解析器重新猜测或覆盖映射。XLSX 的 `dimension` 只可作为提示，真实单元格超出声明范围时仍须按模板读取并校验。
 
@@ -131,7 +131,7 @@ HTTP composition (app.ts)
 
 ## 出库来源存储
 
-出库 workflow 通过 `outboundSourceStorage.ts` 统一读取旧内嵌来源和版本化 artifact，保留现有事务、仓库隔离、权限与锁月边界。追加式迁移不回填历史；新格式 writer 默认关闭，兼容 reader 始终可用。协议、启用条件及回退限制见[出库来源存储](outbound-source-storage.md)，不能把结构已加入代码当作新格式已上线或已验证节省空间。
+出库 workflow 通过 `outboundSourceStorage.ts` 统一读取旧内嵌来源和版本化 artifact，保留现有事务、仓库隔离、权限与数据校验边界。追加式迁移不回填历史；新格式 writer 默认关闭，兼容 reader 始终可用。协议、启用条件及回退限制见[出库来源存储](outbound-source-storage.md)，不能把结构已加入代码当作新格式已上线或已验证节省空间。
 
 ## 店铺档案读取与删除检查
 

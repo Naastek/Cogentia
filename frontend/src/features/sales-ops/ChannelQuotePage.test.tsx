@@ -159,7 +159,7 @@ function installChannelQuoteFetch({
     }
 
     if (url.includes('/month-close/') && method === 'GET') {
-      return jsonResponse({ error: { code: 'NOT_FOUND', message: '未锁账' } }, 404);
+      return jsonResponse({ data: { settlementMonth: '2026-07', locked: true } });
     }
 
     throw new Error(`Unexpected ChannelQuotePage fetch: ${method} ${url}`);
@@ -409,6 +409,15 @@ describe('ChannelQuotePage', () => {
     fireEvent.click(screen.getByRole('combobox', { name: '货品编号' }));
     expect(screen.getByRole('option', { name: 'SU-MASTER-01 / 商品主数据候选' })).toBeInTheDocument();
     expect(requests.some((request) => request.url.endsWith('/sales-units'))).toBe(true);
+  });
+
+  it('allows new quotes without consulting historical month locks', async () => {
+    const { requests } = installChannelQuoteFetch({ quotes: [quoteFixture()] });
+    setRuntimePermissions(['quote.view', 'quote.create', 'salesUnit.view']);
+    render(<ChannelQuotePage futureWriteApis />);
+    fireEvent.click(await screen.findByText('CQ-001'));
+    expect(screen.getByRole('button', { name: '新增报价' })).toBeEnabled();
+    expect(requests.some((request) => request.url.includes('/month-close/'))).toBe(false);
   });
 
   it('hides future quote writes and explains read-only mode when capabilities are disabled', async () => {

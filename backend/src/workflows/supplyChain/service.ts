@@ -348,10 +348,6 @@ async function validatePeriodHistory(tx: PostgresExecutor, previous: SupplyChain
   for (const month of [...changedMonths].sort())
     await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [`settlement-month:${month}`]);
   if (unknownMonthChange) await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('supply-chain-unknown-month',0))");
-  const locked = await queryRows<{ settlement_month: string }>(tx, `SELECT settlement_month FROM month_close_batches WHERE locked=1
-    UNION SELECT settlement_month FROM month_close_snapshots WHERE snapshot_type='month_close' AND locked=1`);
-  if (unknownMonthChange && locked.length || locked.some(row => changedMonths.has(row.settlement_month)))
-    throw new SupplyChainError(409, 'LOCKED_MONTH_CHANGED', '飞书来源改动了已锁定月份的记录，已保留上次成功数据。');
 }
 
 export async function syncSupplyChain(db: StagingDatabase, key: Uint8Array, actorId: string, loader: SupplyChainSourceLoader = defaultSourceLoader, dueOnly = false) {

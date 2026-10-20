@@ -262,14 +262,9 @@ async function loadBatch(db: StagingDatabase, batchId: string, forUpdate = false
         throw new PlatformOrderImportError('PLATFORM_ORDER_BATCH_NOT_FOUND', 404, '找不到这次平台订单导入。');
     return (typeof row.data_json === 'string' ? JSON.parse(row.data_json) : row.data_json) as StoredBatch;
 }
-async function lockOpenSettlementMonth(db: StagingDatabase, settlementMonth: string) {
-    // Advisory lock covers missing month rows; FOR UPDATE makes lock check and order writes one atomic transaction.
+async function serializeSettlementMonthWrites(db: StagingDatabase, settlementMonth: string) {
+    // Serialize writes without treating historical month-close state as a write restriction.
     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`settlement-month:${settlementMonth}`]);
-    const batch = await db.database.prepare('SELECT locked FROM month_close_batches WHERE settlement_month = ? FOR UPDATE').get<{ locked: number }>(settlementMonth);
-    const snapshot = await db.database.prepare("SELECT locked FROM month_close_snapshots WHERE settlement_month = ? AND snapshot_type = 'month_close' FOR UPDATE").get<{ locked: number }>(settlementMonth);
-    if (batch?.locked || snapshot?.locked) {
-        throw new PlatformOrderImportError('SETTLEMENT_MONTH_LOCKED', 409, `结算月份 ${settlementMonth} 已锁账，不能继续写入。`);
-    }
 }
 export function parsePlatformOrderWorkbookBuffer(buffer: Buffer | Uint8Array): PlatformOrderImportRow[] {
     const parsed = parseXlsxWorksheet(buffer, '平台订单', OUTBOUND_WORKBOOK_UPLOAD_LIMITS);
@@ -324,7 +319,7 @@ export async function confirmPlatformOrderImport(db: StagingDatabase, batchId: s
         // Batch row lock serializes confirmation; shop advisory lock stabilizes source-version fingerprint and inserts.
         const stored = await loadBatch(db, batchId, true);
         await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`platform-orders:${stored.platform}:${stored.shopId}`]);
-        await lockOpenSettlementMonth(db, stored.settlementMonth);
+        await serializeSettlementMonthWrites(db, stored.settlementMonth);
         if (stored.status === 'confirmed') {
             return stored;
         }

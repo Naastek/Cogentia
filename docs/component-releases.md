@@ -6,6 +6,26 @@ Cogentia 保持模块化单体。发布单元是整个 frontend 镜像与整个 
 
 仅在目标环境与范围已获授权、[阶段门槛](development-standards.md#阶段与交付终点)满足后执行。开发默认复用 Mac 项目主工作区，额外工作区条件见 [AGENTS.md](../AGENTS.md)；服务器接收已验证提交用于部署，不在发布 checkout 混入未完成改动。先核对 remote 用途，将提交传送至实际部署仓库，服务器 `git pull --ff-only` 后确认 `git rev-parse HEAD` 恰为目标完整 SHA；最终 GitHub 推送位于线上验证之后。明确只做分支备份时不执行部署。
 
+服务器发布必须提供 HMAC 验证证明。发布入口在 `git archive`、Compose 和构建之前校验完整 SHA、HMAC、必需字段和有效期（最多 15 分钟）；缺失、过期、错 SHA 或签名不符均拒绝，包括 `--plan-only`。证明绑定源码与依赖指纹及当次通过的浏览器金丝雀、漏洞审计。它不是独立构建制品证明，也不替代业务验收与上线后的独立核验。
+
+在可信验证机的干净、已提交 checkout 中生成（环境中已由密钥管理系统注入 `RELEASE_ATTESTATION_KEY`）：
+
+```bash
+bash scripts/check-all.sh --emit-attestation /secure/release-attestation.json
+node scripts/release-attestation.mjs verify /secure/release-attestation.json "$(git rev-parse HEAD)"
+# 仅传证明，不在命令参数、仓库或日志中携带密钥
+scp /secure/release-attestation.json deploy@server:/secure/release-attestation.json
+```
+
+服务器部署 env 必须设置同一独立强随机 `RELEASE_ATTESTATION_KEY`（至少 32 字符，建议 `openssl rand -hex 32`），不得与 `AUTH_SECRET` 相同；校验密钥只从部署 env 读取。验证机若已有 `AUTH_SECRET` 也会执行相等检查；无需为了比较而额外复制生产认证密钥。HMAC 的信任边界是持有密钥的验证机和服务器：任一持有者均能签发，因此只向可信发布身份授予读取权限。轮换时同步更新两端，再重新运行检查签发证明；旧证明立即失效，不做旧密钥静默回退。证明文件以 0600 原子写入，密钥及部署 env 保持限权。
+
+```bash
+export RELEASE_ATTESTATION_FILE=/secure/release-attestation.json
+# 或每次显式指定 --attestation /secure/release-attestation.json
+```
+
+`--verify-sha` 仍只核对本机收据，不能生成证明；`--emit-attestation` 必须运行当次 live 检查，不能与 `--verify-sha` 或 `--plan` 合用。
+
 在服务器干净的 Git checkout 中核对完整 SHA，使用同一不可变归档生成本次所选镜像：
 
 ```bash
@@ -23,7 +43,7 @@ bash scripts/staging-release-up.sh <full-40-character-commit-sha> --scope all
 
 普通发布更新已有、健康的 PostgreSQL/backend/frontend 环境，不会创建、重建或升级 PostgreSQL。未建立完整源版本身份的旧环境需要先核实部署来源；不得把 `local` 或猜测的 SHA 当成已验证版本。
 
-全新环境使用 `--bootstrap --scope all`（可先加 `--plan-only` 预演）。它只接受三个规范服务均不存在、且精确 PostgreSQL 数据卷不存在的环境：先构建并固定两端镜像，再首次创建 PostgreSQL、验证就绪、备份新库，最后启动应用并建立完整版本记录。已有任一服务或数据卷时拒绝初始化，不能借此覆盖旧库或跳过旧 SQLite 切换流程。
+全新环境也默认要求证明。只有明确授权首次初始化且无证明时，才可设置 `CONFIRM_BOOTSTRAP_WITHOUT_ATTESTATION=YES` 并使用 `--bootstrap --scope all`（可先加 `--plan-only` 预演）。它只接受三个规范服务均不存在、且精确 PostgreSQL 数据卷不存在的环境：先构建并固定两端镜像，再首次创建 PostgreSQL、验证就绪、备份新库，最后启动应用并建立完整版本记录。已有任一服务或数据卷时拒绝初始化，不能借此覆盖旧库或跳过旧 SQLite 切换流程。
 
 首次采用本流程时没有环境基线，必须联合发布。此后分别从线上 frontend/backend 自己的 SHA 比较到目标 SHA：
 
@@ -86,7 +106,7 @@ node scripts/release-verify.mjs postflight <full-40-character-commit-sha> \
   --env-file <absolute-env-path> \
   --release-record <absolute-release-json-path> \
   --base-url <public-origin> \
-  --health-path /cogentia/health --page-path /cogentia/ \
+  --health-path /cogentia/health --live-path /cogentia/live --page-path /cogentia/ \
   --protected-path /cogentia/api/products --public-asset-prefix /cogentia/
 ```
 
@@ -122,3 +142,7 @@ sudo node scripts/release-maintenance.mjs <full-tool-commit-sha> \
 - 发布工具拒绝目标提交落后于任一运行端或来自分叉历史。优先用经过验证的向前修复提交恢复；旧镜像 ID 是恢复证据，不是数据库兼容性的证明。
 - 确需回退镜像或恢复数据库时，先明确兼容性、影响和授权范围。数据库恢复继续使用原来的停服、备份校验和显式确认流程；不得把发布失败当成数据库恢复授权。
 - 发布锁残留时，先核对对应锁目录内的 `owner.json` 与进程，仅清理已确认退出任务的锁。保留失败记录和备份，不用删除它们来绕过版本检查。
+
+## 本轮安全边界
+
+postflight 同时检查 `/health` 的 `data.status === 'ready'` 和 `/live` 的 `data.status === 'ok'`；子路径部署须显式传 `--live-path /cogentia/live`。备份附带校验和、manifest 与可选加密/异地复制，详见 [备份保留规则](release-backup-retention.md)。本轮没有运行 Docker 构建，未调整基础镜像 digest、容器运行用户或 capability；现有 tag 基础镜像和 root 运行仍需另行完成 `staging-build.sh` 与运行验收后加固。

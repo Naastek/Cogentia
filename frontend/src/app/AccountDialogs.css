@@ -1,0 +1,40 @@
+/* Shell dialogs must not depend on a lazy page's stylesheet. */
+.account-dialog__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  align-content: start;
+  gap: var(--space-4);
+}
+
+.account-dialog__card {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--space-10);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-sunken);
+  padding: var(--space-4);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.account-dialog__card > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.account-dialog__card .ds-value {
+  white-space: normal;
+}
+
+.account-dialog__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  gap: var(--space-3);
+}

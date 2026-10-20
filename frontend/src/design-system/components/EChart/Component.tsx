@@ -6,10 +6,13 @@ import { AriaComponent, DataZoomComponent, GridComponent, LegendComponent, MarkA
 import { LabelLayout } from 'echarts/features';
 import { SVGRenderer } from 'echarts/renderers';
 import type { ChartAxisPointerEvent, ChartClickEvent, ChartMouseEvent, EChartProps } from './types';
+import { connectChartMapRegistry } from './mapRegistry';
 import { Button } from '../../primitives';
 import { createColdWhiteTechTheme, preserveChartInteractionState, resolveChartTheme } from './theme';
 
 echarts.use([AriaComponent, BarChart, DataZoomComponent, GridComponent, LabelLayout, LegendComponent, LineChart, MapChart, MarkAreaComponent, SVGRenderer, TooltipComponent, VisualMapComponent]);
+
+connectChartMapRegistry(echarts.registerMap);
 
 // Embedded charts leave the ordinary wheel to the page. Range sliders,
 // pointer dragging and explicit zoom controls remain available.

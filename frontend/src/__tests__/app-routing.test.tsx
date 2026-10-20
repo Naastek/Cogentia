@@ -740,7 +740,7 @@ describe('app routing', () => {
 
     render(<App />);
 
-    expect(await screen.findByRole('heading', { name: '店铺管理' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('heading', { name: '店铺管理' })).toBeInTheDocument());
     expect((await screen.findAllByText('SHOP-DY-FZGH')).length).toBeGreaterThan(0);
     expect(requests.some((request) => request.url.endsWith('/platform-shops'))).toBe(true);
   });
@@ -1124,7 +1124,7 @@ describe('app routing', () => {
     render(<App />);
 
     expect(await screen.findByRole('button', { name: /月份.*2026-07/ })).toHaveAttribute('value', '2026-07');
-    expect(screen.getByRole('heading', { name: '月结校正工作台' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '月结记录' })).toBeInTheDocument();
 
     act(() => {
       window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href: '/month-close' } }));
@@ -1235,7 +1235,7 @@ describe('app routing', () => {
     render(<App />);
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: '月结与校正' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: '月结记录' })).toBeInTheDocument();
       expect(screen.getByText('当前仅支持查看，编辑功能尚未开放。')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: '锁定月份' })).not.toBeInTheDocument();
     });
@@ -1287,43 +1287,65 @@ describe('app routing', () => {
     expect(capabilityCalls).toBe(2);
   });
 
-  it('requires confirmation before locking a settlement month', async () => {
-    const route = routeDefinitions.find((item) => item.id === 'month-close');
-    if (!route) {
-      throw new Error('month-close route is missing');
-    }
-    setRuntimePermissions(['monthClose.lock']);
-    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
+  it.each([true, false])('reads month-close history and preflight without write actions (history: %s)', async (hasHistory) => {
+    const route = routeDefinitions.find((item) => item.id === 'month-close')!;
+    setRuntimePermissions(['monthClose.view']);
+    const requests: Array<{ method: string; url: string }> = [];
     globalThis.fetch = (async (input, init) => {
       const url = String(input);
-      const method = init?.method ?? 'GET';
-      requests.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-      if (url.endsWith('/month-close/2026-07') && method === 'GET') {
-        return jsonResponse({ data: { settlementMonth: '2026-07', locked: false, status: 'open' } });
+      requests.push({ method: init?.method ?? 'GET', url });
+      if (url.endsWith('/month-close/2026-07/preflight')) {
+        return jsonResponse({ data: { settlementMonth: '2026-07', locked: true, canClose: true, confirmedImportBatches: 1, pendingImportBatches: 0, totalOrders: 2, assignedOrders: 2, unassignedOrders: 0, missingOrderNumberLines: 0, latestConfirmedAt: null, blockers: [] } });
       }
-      if (url.endsWith('/month-close/2026-07/preflight') && method === 'GET') {
-        return jsonResponse({ data: { settlementMonth: '2026-07', locked: false, canClose: true, confirmedImportBatches: 1, pendingImportBatches: 0, totalOrders: 2, assignedOrders: 2, unassignedOrders: 0, missingOrderNumberLines: 0, latestConfirmedAt: '2026-07-31T08:00:00Z', blockers: [] } });
-      }
-      if (url.endsWith('/month-close/2026-07/lock') && method === 'POST') {
-        return jsonResponse({ data: { settlementMonth: '2026-07', locked: true, status: 'locked' } });
+      if (url.endsWith('/month-close/2026-07') && hasHistory) {
+        return jsonResponse({ data: { id: 'MC-HISTORY-07', settlementMonth: '2026-07', locked: true, status: '历史快照', lockedBy: '历史操作人' } });
       }
       return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
     }) as typeof fetch;
-
     render(<MonthClosePage initialSettlementMonth="2026-07" route={route} />);
+    expect(await screen.findByText(hasHistory ? '记录编号：MC-HISTORY-07' : '无历史月结记录')).toBeInTheDocument();
+    expect(await screen.findByText('已确认导入 1 个 · 订单 2 个 · 已归属 2 个 · 未归属 0 个')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '确认月结' })).not.toBeInTheDocument();
+    expect(screen.queryByText('锁账状态')).not.toBeInTheDocument();
+    expect(requests.every((request) => request.method === 'GET')).toBe(true);
+    expect(requests.some((request) => request.url.endsWith('/month-close/2026-07'))).toBe(true);
+    expect(requests.some((request) => request.url.endsWith('/month-close/2026-07/preflight'))).toBe(true);
+  });
 
-    await screen.findByText('2026-07 未锁账，可正常写入。');
-    const closeButton = await screen.findByRole('button', { name: '确认月结' });
-    await waitFor(() => expect(closeButton).toBeEnabled());
-    fireEvent.click(closeButton);
+  it.each(['verified', 'unverified', 'legacy'] as const)('shows persistent month-close coverage status for %s responses', async (mode) => {
+    const route = routeDefinitions.find((item) => item.id === 'month-close')!;
+    setRuntimePermissions(['monthClose.view']);
+    globalThis.fetch = (async (input) => {
+      if (String(input).endsWith('/preflight')) return jsonResponse({ data: {
+        settlementMonth: '2026-07', canClose: false, confirmedImportBatches: 1, totalOrders: 2, assignedOrders: 1, unassignedOrders: 1,
+        blockers: ['仍有订单未归属'], warnings: ['请核对迟到来源'],
+        ...(mode === 'legacy' ? {} : { coverage: { verified: mode === 'verified', status: mode === 'verified' ? 'verified_expected_coverage' : 'unverified_expected_coverage', reasonCodes: [], reason: mode === 'verified' ? '应到仓库和业务日已核对' : '缺少应到仓库清单' } })
+      } });
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+    render(<MonthClosePage initialSettlementMonth="2026-07" route={route} />);
+    expect(await screen.findByText(mode === 'verified' ? '覆盖已核验' : '覆盖未核验')).toBeInTheDocument();
+    expect(screen.getByText(mode === 'verified' ? '应到仓库和业务日已核对' : mode === 'unverified' ? '缺少应到仓库清单' : '当前响应未提供覆盖核验依据。')).toBeInTheDocument();
+    if (mode === 'verified') expect(screen.queryByText('覆盖未核验，不可作为正式全仓日报。')).not.toBeInTheDocument();
+    else expect(screen.getByText('覆盖未核验，不可作为正式全仓日报。')).toBeInTheDocument();
+    expect(screen.getByText('请核对迟到来源')).toBeInTheDocument();
+    expect(screen.getByText('仍有订单未归属。')).toBeInTheDocument();
+    expect(screen.getByText('已确认导入 1 个 · 订单 2 个 · 已归属 1 个 · 未归属 1 个')).toBeInTheDocument();
+  });
 
-    expect(requests.some((request) => request.method === 'POST' && request.url.endsWith('/month-close/2026-07/lock'))).toBe(false);
-    const dialog = screen.getByRole('dialog', { name: '确认月结 2026-07' });
-    expect(within(dialog).getByText(/销售数据和销售归属不能直接修改/)).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: '确认月结' }));
-
-    await waitFor(() => expect(requests.some((request) => request.method === 'POST' && request.url.endsWith('/month-close/2026-07/lock'))).toBe(true));
-    await expectFloatingNotification('月份已锁账。');
+  it('does not mistake a history read failure for an absent month-close record', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'month-close')!;
+    setRuntimePermissions(['monthClose.view']);
+    globalThis.fetch = (async (input) => {
+      if (String(input).endsWith('/preflight')) {
+        return jsonResponse({ data: { settlementMonth: '2026-07', canClose: true, confirmedImportBatches: 1, totalOrders: 2, assignedOrders: 2, unassignedOrders: 0, blockers: [] } });
+      }
+      return jsonResponse({ error: { code: 'INTERNAL_ERROR' } }, 500);
+    }) as typeof fetch;
+    render(<MonthClosePage initialSettlementMonth="2026-07" route={route} />);
+    expect(await screen.findByText('历史月结记录读取失败。')).toBeInTheDocument();
+    expect(await screen.findByText('已确认导入 1 个 · 订单 2 个 · 已归属 2 个 · 未归属 0 个')).toBeInTheDocument();
+    expect(screen.queryByText('无历史月结记录')).not.toBeInTheDocument();
   });
 
   it('applies source route role gating after source pages move under sales operations', async () => {
@@ -5244,7 +5266,7 @@ describe('app routing', () => {
     render(<App />);
 
     await waitFor(() => expect(screen.getByRole('heading', { name: '成本与利润' })).toBeInTheDocument());
-    expect(screen.getByText(/当前仅支持查看，编辑功能尚未开放。/)).toBeInTheDocument();
+    expect(await screen.findByText(/当前仅支持查看，编辑功能尚未开放。/)).toBeInTheDocument();
     expect(screen.getByText(/退款口径尚未完整纳入/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '新增费用记录' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '刷新数据' }));

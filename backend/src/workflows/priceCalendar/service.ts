@@ -36,7 +36,7 @@ function affectedMonths(oldPlan: PricePlan, newPlan: PricePlan) {
   for (const row of newRows) if (!isDeepStrictEqual(row, oldRows.find(prior => prior.id === row.id))) changed.push(row);
   // Insertion/removal is already covered above. Existing rules only change
   // calculation order when their relative order reverses in a shared scenario.
-  // Do not make a new October rule rewrite an untouched, locked September.
+  // Keep unaffected months outside the transaction lock set.
   const common = oldPlan.rules.filter(rule => !rule.archived && newPlan.rules.some(next => next.id === rule.id && !next.archived));
   const newIndices = new Map(newPlan.rules.map((rule, index) => [rule.id, index]));
   for (let i = 0; i < common.length; i++) for (let j = i + 1; j < common.length; j++) {
@@ -62,9 +62,6 @@ export async function savePriceCalendar(db: StagingDatabase, shopId: string, inp
     if (current.version !== envelope.data.expectedVersion) fail(409, 'PRICE_CALENDAR_CHANGED', '价格日历已被其他人更新，请刷新后重新编辑。');
     for (const month of affectedMonths(current.plan, plan)) {
       await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [`settlement-month:${month}`]);
-      const lock = await db.database.prepare(`SELECT 1 AS present FROM month_close_batches WHERE settlement_month=? AND locked=1
-        UNION ALL SELECT 1 AS present FROM month_close_snapshots WHERE settlement_month=? AND snapshot_type='month_close' AND locked=1 LIMIT 1`).get(month, month);
-      if (lock) fail(409, 'SETTLEMENT_MONTH_LOCKED', `${month} 已锁定，不能修改影响该月份的上架价、活动或顺序。`);
     }
     await validateCalendarProducts(db, plan);
     const productIds = [...new Set([...plan.listings.map(row => row.productId), ...plan.rules.flatMap(rule => rule.productIds)])];

@@ -3,7 +3,7 @@ import { WorkflowError } from '../../workflows/trialWorkflows.js';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { insertAuditLog } from '../../audit/requestAuditContext.js';
 import { deriveAccessProfile } from '../../auth/accessProfile.js';
-import { hashPassword, verifyPassword } from '../../auth/password.js';
+import { hashPasswordAsync, verifyPasswordAsync } from '../../auth/password.js';
 import { auditActionDisplayLabel, effectivePermissionsForPages, resolveAuditActionPage } from '../../auth/pagePermissionMap.js';
 import { canonicalPermissions } from '../../auth/permissionCatalog.js';
 import { OUTBOUND_AMOUNT_GRANULARITY } from '../../data/salesAmountPolicy.js';
@@ -11,7 +11,7 @@ import type { ProductRecord, RoleRecord, VersionRecord } from '../../data/seed.j
 import { normalizeLookupValue, resolveWarehouseShopValues } from '../../workflows/warehouseShopResolution.js';
 import { businessDateInShanghai } from '../../workflows/salesData/businessDate.js';
 import { acquireAdvisoryTransactionLocks, type StagingDatabase } from '../connection.js';
-import { isUniqueViolation, SettlementMonthLockedError } from '../postgresErrors.js';
+import { isUniqueViolation } from '../postgresErrors.js';
 import type { AuthenticatedUser, AuditListOptions, AuditLogRecord, AuditPageSummary, CreatePlatformShopAliasResult, CreateWarehouseShopMappingResult, LoginRecord, ManagementAuthorization, PlatformShopAliasRecord, PlatformShopDeletionCheck, PlatformShopRecord, PlatformShopType, ProductCatalogKind, ProductCatalogOption, ProductListProjection, ProductListRecord, RepositoryBundle, SalesUnitWarehouseCodeMapping, SalesUnitWarehouseCodePreview, SalesUnitWarehouseCodePreviewRow, WarehouseSalesAmountGranularity, WarehouseSalesRuleRecord, WarehouseSalesRuleStatus, WarehouseShopFieldValueRecord, WarehouseShopMappingRecord, TablePreferenceValue, UserWithPassword } from '../types.js';
 type JsonRow = {
     data_json: unknown;
@@ -422,13 +422,9 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
         }
         return db.transaction(async () => operation());
     }
-    async function lockOpenSettlementMonth(settlementMonth: string) {
-        // Advisory lock covers absent month rows; FOR UPDATE makes the month check atomic with repository writes.
+    async function serializeSettlementMonthWrites(settlementMonth: string) {
+        // Serialize writes without treating historical month-close state as a write restriction.
         await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`settlement-month:${settlementMonth}`]);
-        const batch = await db.database.prepare('SELECT locked FROM month_close_batches WHERE settlement_month = ? FOR UPDATE').get<{ locked: number }>(settlementMonth);
-        const snapshot = await db.database.prepare("SELECT locked FROM month_close_snapshots WHERE settlement_month = ? AND snapshot_type = 'month_close' FOR UPDATE").get<{ locked: number }>(settlementMonth);
-        if (batch?.locked || snapshot?.locked)
-            throw new SettlementMonthLockedError(settlementMonth);
     }
     async function ownerLabelByRole(roleLabel: string, requestedOwner: unknown, fallback = '') {
         const owners = await ownerOptionsByRole(roleLabel);
@@ -5026,7 +5022,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                 if (previewRows.length === 0) throw new Error('EMPTY_INVENTORY_GOODS_ROWS');
                 let confirmedRows: Record<string, unknown>[] = [];
                 await withTransaction(async () => {
-                    await lockOpenSettlementMonth(cutoffDate.slice(0, 7));
+                    await serializeSettlementMonthWrites(cutoffDate.slice(0, 7));
                     await acquireAdvisoryTransactionLocks(db, [
                         `goods-inventory-snapshot:${cutoffDate}:${warehouseId}`,
                         ...previewRows.map((row) => `sales-unit:${row.goodsId}`)
@@ -5134,7 +5130,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     uniqueKeys.add(key);
                 }
                 await withTransaction(async () => {
-                    await lockOpenSettlementMonth(cutoffDate.slice(0, 7));
+                    await serializeSettlementMonthWrites(cutoffDate.slice(0, 7));
                     // Cutoff/warehouse advisory locks serialize replace-all inventory snapshot scopes.
                     await acquireAdvisoryTransactionLocks(db, scopes.map((warehouseId) => `inventory-snapshot:${cutoffDate}:${warehouseId}`));
                     for (const warehouseId of scopes) {
@@ -5272,7 +5268,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     uniqueKeys.add(key);
                 }
                 await withTransaction(async () => {
-                    await lockOpenSettlementMonth(cutoffDate.slice(0, 7));
+                    await serializeSettlementMonthWrites(cutoffDate.slice(0, 7));
                     await acquireAdvisoryTransactionLocks(db, scopes.map((factoryId) => `factory-inventory:${cutoffDate}:${factoryId}`));
                     for (const factoryId of scopes) await db.database.prepare('DELETE FROM factory_inventory_snapshots WHERE cutoff_date = ? AND factory_id = ?').run(cutoffDate, factoryId);
                     const insert = db.database.prepare(`INSERT INTO factory_inventory_snapshots
@@ -5795,9 +5791,9 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                         const nameConflicts = (await activePlatformShopsByExactName(nextShop.shop)).filter((shop) => shop.id !== shopId);
                         if (nameConflicts.length > 0) throw new Error('PLATFORM_SHOP_DUPLICATE_NAME');
                     }
-                    // Month-scoped advisory/status-row locks keep every quote/outbound cascade in the same transaction as its lock checks.
+                    // Month-scoped advisory locks serialize quote/outbound cascades in the same transaction.
                     for (const settlementMonth of await settlementMonthsAffectedByPlatformShopCascade(previous, nextShop)) {
-                        await lockOpenSettlementMonth(settlementMonth);
+                        await serializeSettlementMonthWrites(settlementMonth);
                     }
                     await db.database
                         .prepare(`UPDATE platform_shops
@@ -5958,7 +5954,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     auditLog: []
                 };
                 await withTransaction(async () => {
-                    await lockOpenSettlementMonth(quote.settlementMonth);
+                    await serializeSettlementMonthWrites(quote.settlementMonth);
                     if (platformShop) {
                         // Shop FOR SHARE plus locked reread keeps the active identity stable until the quote insert commits.
                         const lockedShopRow = parseJson<PlatformShopRecord>(await db.database.prepare('SELECT data_json FROM platform_shops WHERE id = ? FOR SHARE').get(platformShop.id) as JsonRow | undefined);
@@ -6111,7 +6107,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     locked: false
                 };
                 await withTransaction(async () => {
-                    await lockOpenSettlementMonth(row.settlementMonth);
+                    await serializeSettlementMonthWrites(row.settlementMonth);
                     await db.database
                         .prepare(`INSERT INTO profit_expense_ledger (id, expense_date, category, amount, status, data_json)
                VALUES (?, ?, ?, ?, ?, ?)`)
@@ -6160,7 +6156,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     const managerUserId = await validateManagerChange(input, user.id, null, authorization, true);
                     if (await loginAccountExists(user.loginAccount)) throw new Error('DUPLICATE_LOGIN_ACCOUNT');
                     const password = text(input.initialPassword);
-                    const passwordHash = password ? hashPassword(password) : null;
+                    const passwordHash = password ? await hashPasswordAsync(password) : null;
                     await db.database
                         .prepare(`INSERT INTO users (id, email, name, role_id, password_hash, status, data_json, manager_user_id, updated_at)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`)
@@ -6195,7 +6191,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`user-login:${user.loginAccount.toLocaleLowerCase()}`]);
                     if (await loginAccountExists(user.loginAccount, userId)) throw new Error('DUPLICATE_LOGIN_ACCOUNT');
                     const password = text(input.initialPassword);
-                    const passwordHash = password ? hashPassword(password) : lockedRow?.password_hash ?? null;
+                    const passwordHash = password ? await hashPasswordAsync(password) : lockedRow?.password_hash ?? null;
                     await db.database
                         .prepare(`UPDATE users
                SET email = ?, name = ?, role_id = ?, password_hash = ?, status = ?, data_json = ?, manager_user_id = ?, updated_at = CURRENT_TIMESTAMP
@@ -6216,7 +6212,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     const existingRow = await db.database.prepare(`${userSelect} WHERE users.id = ? FOR UPDATE OF users`).get(userId) as UserAuthRow | undefined;
                     const existingUser = toUser(existingRow);
                     if (!existingRow || !existingUser) return { status: 'not_found' as const };
-                    if (!verifyPassword(currentPassword, existingRow.password_hash)) return { status: 'invalid_current_password' as const };
+                    if (!await verifyPasswordAsync(currentPassword, existingRow.password_hash)) return { status: 'invalid_current_password' as const };
                     const existing = jsonValue(existingRow.data_json) as Record<string, unknown>;
                     const user = {
                         ...existing,
@@ -6230,7 +6226,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                         tokenVersion: existingUser.tokenVersion + 1,
                         passwordResetRequired: false
                     };
-                    const passwordHash = hashPassword(newPassword);
+                    const passwordHash = await hashPasswordAsync(newPassword);
                     await db.database
                     .prepare(`UPDATE users
              SET password_hash = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP

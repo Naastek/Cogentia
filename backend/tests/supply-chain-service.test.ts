@@ -70,16 +70,18 @@ describe('supply-chain Feishu snapshots', () => {
     expect((await db.query('SELECT id FROM supply_chain_versions')).rows).toHaveLength(1);
   });
 
-  it('rejects removal of a confirmed period and changes to a locked month', async () => {
+  it('rejects removal of a confirmed period but permits updates in historical months', async () => {
     const db = await setup();
     await saveSupplyChainConfig(db, configuration, 'test-user');
     const first = await syncSupplyChain(db, key, 'test-user', loader());
     const replacement = { ...period, record_id: 'recReplacement', fields: { ...period.fields, 开始日期: '2026-09-08', 结束日期: '2026-09-14' } };
     await expect(syncSupplyChain(db, key, 'test-user', loader({ periodRecords: [replacement] }))).rejects.toMatchObject({ code: 'CONFIRMED_PERIOD_REMOVED' });
     await db.query("INSERT INTO month_close_batches (id,settlement_month,locked,status,diff_json,data_json) VALUES ('CLOSE-1','2026-09',1,'已锁账','{}'::jsonb,'{}'::jsonb)");
-    const changedPeriod = { ...period, fields: { ...period.fields, 盘点结存: 10 } };
-    await expect(syncSupplyChain(db, key, 'test-user', loader({ periodRecords: [changedPeriod] }))).rejects.toMatchObject({ code: 'LOCKED_MONTH_CHANGED' });
-    expect((await getSupplyChainDashboard(db, '2026-09-08')).versionId).toBe(first?.versionId);
+    const invalidPeriod = { ...period, fields: { ...period.fields, 盘点结存: 10 } };
+    await expect(syncSupplyChain(db, key, 'test-user', loader({ periodRecords: [invalidPeriod] }))).rejects.toMatchObject({ code: 'LEDGER_INVALID' });
+    const changedPeriod = { ...period, fields: { ...period.fields, 销售出库: 2, 盘点结存: 10 } };
+    await expect(syncSupplyChain(db, key, 'test-user', loader({ periodRecords: [changedPeriod] }))).resolves.toMatchObject({ versionId: expect.any(String) });
+    expect((await getSupplyChainDashboard(db, '2026-09-08')).versionId).not.toBe(first?.versionId);
   });
 
   it('serializes concurrent pulls and permits historical good renames while rejecting changed composition or units', async () => {
@@ -127,7 +129,7 @@ describe('supply-chain Feishu snapshots', () => {
     expect(await getSupplyChainDashboard(archivedProductDb, '2026-09-08')).toMatchObject({ versionId: null, reliable: false });
   });
 
-  it('does not publish invalid source records or first-time imports into a locked month', async () => {
+  it('rejects invalid source records but permits first imports into historical months', async () => {
     const db = await setup();
     await saveSupplyChainConfig(db, configuration, 'test-user');
     const badBatch = { ...batch, fields: { ...batch.fields, 货品编号: 'UNKNOWN-GOOD' } };
@@ -135,8 +137,8 @@ describe('supply-chain Feishu snapshots', () => {
     expect((await getSupplyChainDashboard(db)).issues.length).toBeGreaterThan(0);
     expect((await db.query('SELECT id FROM supply_chain_versions')).rows).toHaveLength(0);
     await db.query("INSERT INTO month_close_batches (id,settlement_month,locked,status,diff_json,data_json) VALUES ('CLOSE-2','2026-09',1,'已锁账','{}'::jsonb,'{}'::jsonb)");
-    await expect(syncSupplyChain(db, key, 'test-user', loader())).rejects.toMatchObject({ code: 'LOCKED_MONTH_CHANGED' });
-    expect((await db.query('SELECT id FROM supply_chain_versions')).rows).toHaveLength(0);
+    await expect(syncSupplyChain(db, key, 'test-user', loader())).resolves.toMatchObject({ versionId: expect.any(String) });
+    expect((await db.query('SELECT id FROM supply_chain_versions')).rows).toHaveLength(1);
   });
 
   it('ignores unrelated incomplete sales units while retaining source record links', async () => {

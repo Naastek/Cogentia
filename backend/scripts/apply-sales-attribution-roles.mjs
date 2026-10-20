@@ -25,8 +25,8 @@ if (!databaseUrl && (!Number.isInteger(discreteDatabaseConfig.port) || discreteD
 await requireApplySafety({ apply, confirmationVariable: 'CONFIRM_SALES_ATTRIBUTION_ROLE_UPDATE' });
 
 const changes = new Map([
-  ['sales_assistant', { add: ['sales.attribution.view', 'sales.attribution.manage', 'monthClose.view', 'monthClose.lock'], remove: [], pages: ['sales.sales-attribution', 'month-close.month-close'] }],
-  ['system_admin', { add: ['sales.attribution.view', 'sales.attribution.manage', 'monthClose.view', 'monthClose.lock'], remove: [], pages: ['sales.sales-attribution', 'month-close.month-close'] }],
+  ['sales_assistant', { add: ['sales.attribution.view', 'sales.attribution.manage', 'monthClose.view'], remove: ['monthClose.lock'], pages: ['sales.sales-attribution', 'month-close.month-close'] }],
+  ['system_admin', { add: ['sales.attribution.view', 'sales.attribution.manage', 'monthClose.view'], remove: ['monthClose.lock'], pages: ['sales.sales-attribution', 'month-close.month-close'] }],
   ['finance', { add: ['sales.attribution.view'], remove: ['sales.attribution.manage', 'monthClose.lock'], pages: ['sales.sales-attribution'] }],
   ['sales', { add: ['sales.attribution.view'], remove: ['sales.attribution.manage', 'monthClose.lock'], pages: ['sales.sales-attribution'] }]
 ]);
@@ -48,7 +48,7 @@ await client.connect();
 try {
   await client.query('BEGIN');
   if (apply) {
-    for (const permission of ['sales.attribution.view', 'sales.attribution.manage', 'monthClose.view', 'monthClose.lock']) {
+    for (const permission of ['sales.attribution.view', 'sales.attribution.manage', 'monthClose.view']) {
       await client.query('INSERT INTO permissions (id, description) VALUES ($1, NULL) ON CONFLICT (id) DO NOTHING', [permission]);
     }
   }

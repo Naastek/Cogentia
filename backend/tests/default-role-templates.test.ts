@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { defaultRoleTemplates } from '../src/auth/defaultRoleTemplates.js';
 import { canonicalPermissions } from '../src/auth/permissionCatalog.js';
-import { missingPermissionDependencies } from '../src/auth/pagePermissionMap.js';
+import { missingPermissionDependencies, pagePermissionMap, permissionMetadata, permissionDependencies } from '../src/auth/pagePermissionMap.js';
 import { roles } from '../src/data/seed.js';
 
 describe('default role templates', () => {
@@ -39,16 +39,27 @@ describe('default role templates', () => {
     expect(salesAssistant.permissions).toEqual(expect.arrayContaining(['reconciliation.view', 'reconciliation.edit', 'salesRefund.manage']));
     expect(salesAssistant.permissions).not.toEqual(expect.arrayContaining([
       'reconciliation.source.field.view', 'reconciliation.amount.field.view', 'reconciliation.settings.manage',
-      'reconciliation.export', 'salesRefund.approve', 'monthClose.lock', 'dealerPrice.manage'
+      'reconciliation.export', 'salesRefund.approve', 'dealerPrice.manage'
     ]));
     expect(marketing.permissions).not.toEqual(expect.arrayContaining(['api.view', 'profit.view']));
     expect(supervisor.permissions.some((permission) => permission.endsWith('.field.view'))).toBe(false);
     expect(supervisor.permissions).not.toContain('export.excel');
     expect(finance.permissions).toEqual(expect.arrayContaining([
       'reconciliation.amount.field.view', 'reconciliation.edit', 'reconciliation.export',
-      'salesData.view', 'salesRefund.manage', 'salesRefund.approve', 'monthClose.lock'
+      'salesData.view', 'salesRefund.manage', 'salesRefund.approve'
     ]));
     expect(finance.permissions).not.toContain('sales.import');
+  });
+
+  it('retires month-close writes while retaining historical read permissions and metadata', () => {
+    expect(canonicalPermissions).not.toContain('monthClose.lock');
+    expect(canonicalPermissions).toContain('monthClose.view');
+    expect(pagePermissionMap).not.toHaveProperty('monthClose.lock');
+    expect(permissionMetadata).not.toHaveProperty('monthClose.lock');
+    expect(permissionDependencies).not.toHaveProperty('monthClose.lock');
+    expect(pagePermissionMap['monthClose.view']).toContain('month-close.month-close');
+    for (const role of defaultRoleTemplates) expect(role.permissions).not.toContain('monthClose.lock');
+    expect(defaultRoleTemplates.find(role => role.id === 'finance')?.permissions).toContain('monthClose.view');
   });
 
   it('derives seed roles from the templates without personal names', () => {

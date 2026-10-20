@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { validateAttestationKey, writeReleaseAttestation, MAX_AGE_MS } from './release-attestation.mjs';
 import { spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -25,8 +26,13 @@ function writeJson(path, value) {
   renameSync(temporary, path);
 }
 
-export async function verify({ root, force = false, freshInstall = false, verifySha, engine } = {}) {
+export async function verify({ root, force = false, freshInstall = false, verifySha, engine, emitAttestation } = {}) {
   root = repositoryRoot(root ?? dirname(dirname(fileURLToPath(import.meta.url))));
+  if (emitAttestation) {
+    if (verifySha) throw new Error('--emit-attestation requires current live checks; cannot combine with --verify-sha.');
+    validateAttestationKey(process.env.RELEASE_ATTESTATION_KEY);
+    if (!cleanCommit(root)) throw new Error('--emit-attestation requires a clean committed checkout.');
+  }
   const directory = join(root, 'output/verification');
   const receiptPath = join(directory, 'receipt.json');
   const sides = ['frontend', 'backend'].filter(side => existsSync(join(root, side, 'package.json')));
@@ -361,6 +367,10 @@ export async function verify({ root, force = false, freshInstall = false, verify
       commitSha, stages, environmentDiagnostic, reusedChecks: cacheable.every(task => taskEvidence[task.id].reused)
     };
     writeJson(receiptPath, receipt);
+    if (emitAttestation) {
+      if (!commitSha || cleanCommit(root) !== commitSha || !fresh(liveCheckedAt, LIVE_TTL_MS)) throw new Error('Cannot attest changed checkout or expired live evidence.');
+      writeReleaseAttestation(emitAttestation, { format: 1, sha: commitSha, input: { source: finishedInput.source, dependencies: finishedInput.dependencies }, live: { canary: 'passed', audit: 'passed' }, issuedAt: new Date(liveCheckedAt).toISOString(), expiresAt: new Date(liveCheckedAt + MAX_AGE_MS).toISOString() }, process.env.RELEASE_ATTESTATION_KEY);
+    }
     status = 'passed';
     console.log(`All checks completed. ${reuse ? 'Reused verified checks; live checks passed.' : 'Full checks passed.'}`);
     console.log(`Receipt: ${receiptPath}`);
@@ -389,12 +399,17 @@ function options(args) {
       result.engine = args[++index];
       if (!['legacy', 'nx'].includes(result.engine)) throw new Error('--engine must be legacy or nx.');
     }
+    else if (arg === '--emit-attestation') {
+      result.emitAttestation = args[++index];
+      if (!result.emitAttestation || result.emitAttestation.startsWith('--')) throw new Error('--emit-attestation requires a path.');
+    }
     else if (arg === '--verify-sha') result.verifySha = args[++index] ?? '';
     else if (arg === '--help') return null;
     else if (!arg.startsWith('-') && !result.root) result.root = arg;
     else throw new Error(`Unknown argument: ${arg}`);
   }
   if ('verifySha' in result && (!result.verifySha || result.force || result.freshInstall)) throw new Error('--verify-sha requires a SHA and cannot be combined with --force/--fresh.');
+  if (result.emitAttestation && (result.plan || result.verifySha)) throw new Error('--emit-attestation cannot combine with --plan/--verify-sha.');
   if (result.json && !result.plan) throw new Error('--json requires --plan.');
   if (result.plan && result.verifySha) throw new Error('--plan cannot be combined with --verify-sha.');
   return result;
@@ -403,7 +418,7 @@ function options(args) {
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const args = options(process.argv.slice(2));
-    if (!args) console.log('Usage: bash scripts/check-all.sh [repository-root] [--force | --fresh | --verify-sha <full-sha>] [--engine legacy|nx] [--plan [--json]]');
+    if (!args) console.log('Usage: bash scripts/check-all.sh [repository-root] [--force | --fresh | --verify-sha <full-sha>] [--engine legacy|nx] [--emit-attestation <path>] [--plan [--json]]');
     else if (args.plan) {
       const plan = planVerification(args.root ?? dirname(dirname(fileURLToPath(import.meta.url))), args);
       console.log(args.json ? JSON.stringify(plan, null, 2) : formatPlan(plan));

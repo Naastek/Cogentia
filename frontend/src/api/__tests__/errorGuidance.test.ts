@@ -12,10 +12,9 @@ describe('getApiErrorGuidance', () => {
     expect(getApiErrorMessage(new ApiError(409, code, 'private backend detail'))).toBe(expected);
   });
 
-  it('guides locked settlement month write failures to month close', () => {
-    expect(getApiErrorGuidance(new ApiError(409, 'SETTLEMENT_MONTH_LOCKED', '后端锁账提示'))).toEqual({
-      message: '该月份已锁账，不能再写入。如需调整请前往 月结与锁账 页面查看状态',
-      actionHint: '前往月结与锁账页面查看锁账状态'
+  it('uses the ordinary fallback for retired settlement conflicts', () => {
+    expect(getApiErrorGuidance(new ApiError(409, 'SETTLEMENT_MONTH_LOCKED', 'private detail'), '保存失败，请重试。')).toEqual({
+      message: '保存失败，请重试。'
     });
   });
 

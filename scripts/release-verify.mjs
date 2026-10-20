@@ -25,7 +25,7 @@ function usage() {
     'Usage:',
     '  node scripts/release-verify.mjs local <full-40-character-commit-sha> [--timeout-ms <ms>]',
     '  node scripts/release-verify.mjs preflight <full-40-character-commit-sha> --env-file <path> [--compose-file <path>] [--timeout-ms <ms>]',
-    '  node scripts/release-verify.mjs postflight <full-40-character-commit-sha> --env-file <path> --base-url <http(s)://host> --health-path </path> --page-path </path> --protected-path </path> --public-asset-prefix </path/> [--release-record <path>] [--service-prefix <prefix>] [--compose-file <path>] [--timeout-ms <ms>]',
+    '  node scripts/release-verify.mjs postflight <full-40-character-commit-sha> --env-file <path> --base-url <http(s)://host> --health-path </path> --page-path </path> --protected-path </path> --public-asset-prefix </path/> [--live-path </path> (default /live)] [--release-record <path>] [--service-prefix <prefix>] [--compose-file <path>] [--timeout-ms <ms>]',
     '',
     'All commands are read-only. They do not deploy, restart services, create backups, or change data.'
   ].join('\n');
@@ -50,6 +50,7 @@ function parseArguments(argv) {
     '--timeout-ms',
     '--base-url',
     '--health-path',
+    '--live-path',
     '--page-path',
     '--protected-path',
     '--public-asset-prefix',
@@ -72,7 +73,7 @@ function parseArguments(argv) {
     throw new VerificationError('--env-file is required.');
   }
   if (command === 'preflight') {
-    for (const postflightOnly of ['--base-url', '--health-path', '--page-path', '--protected-path', '--public-asset-prefix', '--service-prefix', '--release-record']) {
+    for (const postflightOnly of ['--base-url', '--health-path', '--live-path', '--page-path', '--protected-path', '--public-asset-prefix', '--service-prefix', '--release-record']) {
       if (options[postflightOnly] !== undefined) {
         throw new VerificationError(`${postflightOnly} is valid only for postflight.`);
       }
@@ -114,7 +115,7 @@ function resolveFromRepository(path) {
 
 function sanitizeDiagnostic(value) {
   return String(value ?? '')
-    .replace(/\b(AUTH_SECRET|POSTGRES_PASSWORD|PGPASSWORD|DATABASE_URL|INTEGRATION_CREDENTIALS_KEY|AI_API_KEY)\s*[:=]\s*[^\s]+/gi, '$1=[REDACTED]')
+    .replace(/\b(AUTH_SECRET|RELEASE_ATTESTATION_KEY|POSTGRES_PASSWORD|PGPASSWORD|DATABASE_URL|INTEGRATION_CREDENTIALS_KEY|AI_API_KEY)\s*[:=]\s*[^\s]+/gi, '$1=[REDACTED]')
     .replace(/(https?:\/\/)[^\s/@:]+:[^\s/@]+@/gi, '$1[REDACTED]@')
     .replace(/[A-Za-z0-9_-]{80,}/g, '[REDACTED]')
     .replace(/\s+/g, ' ')
@@ -467,6 +468,20 @@ async function verifyPublicEndpoints(config) {
     catch { throw new VerificationError('Public health returned unreadable readiness JSON.'); }
     if (health?.data?.status !== 'ready') throw new VerificationError('Public health does not report database readiness.');
     process.stdout.write(`[ok] public health ${healthUrl.pathname} reports database readiness\n`);
+  });
+
+  await timing.async('public-live', async () => {
+    const path = parsePathOption('--live-path', config.options['--live-path'] ?? '/live');
+    const request = await fetchSameOrigin(new URL(path, baseOrigin), { baseOrigin, timeoutMs: config.timeoutMs });
+    if (request.response.status !== 200 || mediaType(request.response) !== 'application/json') {
+      await discardResponse(request);
+      throw new VerificationError('Public live must return HTTP 200 JSON.');
+    }
+    let body;
+    try { body = JSON.parse((await readResponseBytes(request, MAX_HTML_BYTES, 'Public live')).toString('utf8')); }
+    catch { throw new VerificationError('Public live returned unreadable JSON.'); }
+    if (body?.data?.status !== 'ok') throw new VerificationError('Public live does not report ok.');
+    process.stdout.write(`[ok] public live ${path} reports ok\n`);
   });
 
   await timing.async('protected-api', async () => {

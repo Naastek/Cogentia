@@ -228,7 +228,9 @@ cp .env.example .env
 
 编辑 `.env`，填入该服务器自己的真实部署值和强随机 `AUTH_SECRET`。`.env` 必须留在服务器本地，不能提交、不能复制到仓库文档或审计日志中。
 
-全新服务器在确认该项目没有容器和 PostgreSQL 数据卷后，使用 `bash scripts/staging-release-up.sh <完整40位SHA> --bootstrap --scope all` 首次初始化，可先加 `--plan-only` 预演。已有资源时该入口会拒绝初始化；后续更新使用下方普通发布入口。
+服务器发布必须提供 HMAC 验证证明。可信验证机先在干净提交上执行 `bash scripts/check-all.sh --emit-attestation /secure/release-attestation.json`，再用 `scp /secure/release-attestation.json deploy@server:/secure/release-attestation.json` 传递证明；可用 `node scripts/release-attestation.mjs verify /secure/release-attestation.json <完整40位SHA>` 校验。验证机环境与服务器部署 env 分别从密钥管理系统注入同一 `RELEASE_ATTESTATION_KEY`（至少 32 字符的独立强随机值，禁止共用 `AUTH_SECRET`）。轮换须同步两端并重新签发；签名不符、SHA 不符、缺失或超过 15 分钟均失败关闭。详见 [发布流程](docs/component-releases.md)。
+
+全新服务器在确认该项目没有容器和 PostgreSQL 数据卷后，使用 `bash scripts/staging-release-up.sh <完整40位SHA> --bootstrap --scope all` 首次初始化，可先加 `--plan-only` 预演。首次发布缺失证明也默认拒绝，只有显式设置 `CONFIRM_BOOTSTRAP_WITHOUT_ATTESTATION=YES` 才允许无证明 bootstrap。已有资源时该入口会拒绝初始化；后续更新使用下方普通发布入口。
 
 隔离本地环境（`COMPOSE_PROJECT_NAME=cogentia-local`）启动：
 
@@ -240,7 +242,7 @@ bash scripts/staging-up.sh
 
 ```bash
 git rev-parse HEAD
-bash scripts/staging-release-up.sh <full-40-character-commit-sha>
+bash scripts/staging-release-up.sh <full-40-character-commit-sha> --attestation /secure/release-attestation.json
 ```
 
 构建但不启动：
@@ -271,16 +273,16 @@ Compose 中的 PostgreSQL 服务使用命名卷持久化。备份脚本在容器
 COGENTIA_DEPLOY_ENV=/path/to/deploy.env bash scripts/backup-postgres.sh
 ```
 
-恢复前必须停止 backend。恢复脚本先验证传入档案，要求输入 `RESTORE`，再为目标库当前状态创建并用 `pg_restore --list` 校验一份独立的 `pg_dump -Fc` 回滚备份；只有这份新备份成功后，才会终止目标库的其他连接并完整重建 `public` schema，然后以 `--clean --if-exists --exit-on-error --single-transaction` 恢复：
+备份同时生成并验证 `.sha256` 和 `.manifest.json`（哈希、字节数、时间、PostgreSQL 版本与身份、解码结果）。恢复前必须停止 backend，且来档必须有匹配的 `.sha256`；旧档仅能用 `--allow-unverified-archive` 显式接受缺失校验和，错误校验和不能绕过。恢复前还会检查宿主机与数据库卷的空间余量。恢复脚本先验证传入档案，要求输入 `RESTORE`，再为目标库当前状态创建并用 `pg_restore --list` 校验一份独立的 `pg_dump -Fc` 回滚备份；只有这份新备份成功后，才会终止目标库的其他连接并完整重建 `public` schema，然后以 `--clean --if-exists --exit-on-error --single-transaction` 恢复：
 
 ```bash
 COGENTIA_DEPLOY_ENV=/path/to/deploy.env scripts/compose.sh --env-file /path/to/deploy.env -f docker-compose.staging.yml stop backend
 COGENTIA_DEPLOY_ENV=/path/to/deploy.env scripts/compose.sh --env-file /path/to/deploy.env -f docker-compose.staging.yml up -d postgres
-COGENTIA_DEPLOY_ENV=/path/to/deploy.env bash scripts/restore-postgres.sh backend/backups/cogentia-YYYYMMDD-HHMMSS.dump
+COGENTIA_DEPLOY_ENV=/path/to/deploy.env bash scripts/restore-postgres.sh backend/backups/cogentia-YYYYMMDD-HHMMSS.dump && \
 COGENTIA_DEPLOY_ENV=/path/to/deploy.env scripts/compose.sh --env-file /path/to/deploy.env -f docker-compose.staging.yml start backend
 ```
 
-不要在恢复前执行 `staging-down.sh` 或 `docker compose down`：恢复依赖正在运行且挂载原 `postgres-data` 卷的 PostgreSQL 服务。恢复脚本会拒绝 PostgreSQL 未运行、未就绪、backend 仍在运行，或当前库回滚备份创建/校验失败的环境。`public` schema 会被整体删除并重建，因此备份之后新增的表、索引及数据不会混入恢复态。档案导入在单个事务内完成；若导入失败，事务会回滚且不会留下半恢复对象，此时目标 `public` schema 保持为空，脚本会输出并保留刚创建的回滚备份路径，要求继续停住 backend、修复或更换档案后重试。
+不要在恢复前执行 `staging-down.sh` 或 `docker compose down`：恢复依赖正在运行且挂载原 `postgres-data` 卷的 PostgreSQL 服务。恢复脚本会拒绝 PostgreSQL 未运行、未就绪、backend 仍在运行，或当前库回滚备份创建/校验失败的环境。`public` schema 会被整体删除并重建，因此备份之后新增的表、索引及数据不会混入恢复态。档案导入在单个事务内完成；若导入失败，事务会回滚且不会留下半恢复对象，失败 trap 会重新校验回滚档并自动尝试一次恢复；无论回滚成功或失败，原恢复操作都保持非零退出并明确报告结果。回滚失败仍可能留下空 schema，必须保持 backend 停止并人工恢复；SIGKILL、主机断电不能被 trap 保证覆盖。
 
 两个脚本均按部署约定解析 `COGENTIA_DEPLOY_ENV`/`.env`，并将同一个、已验证项目身份的 env 文件交给 Compose。容器内的 `pg_dump`/`pg_restore` 始终使用初始化 Compose PostgreSQL 服务的 `POSTGRES_USER` 和 `POSTGRES_DB`；如果文件内同时设置的 `PGUSER`/`PGDATABASE` 与之不同，脚本会明确拒绝，不会静默备份或恢复到另一个目标。调用 shell 中残留的同名变量不会覆盖该文件。后端容器使用离散 `PG*` 参数连接数据库，`POSTGRES_PASSWORD` 即使包含 `/`、`#`、`?`、`%` 等 URL 保留字符也无需手工编码。
 
@@ -353,3 +355,5 @@ MCP 以目标日期/货品明细及同月包裹关联行计价，明细先在数
 ## 共享主机备份运维
 
 七天每日保留、Cogentia 发布恢复点保护、容量预检与本机状态检测的现有源码范围见[运维工具边界](docs/shared-maintenance-tools.md)。完整安装/回退源码已纳入本次整合，入口见[运维说明](scripts/shared-maintenance/README.md)；源码入库不代表服务器已更新。运行容器生效、中断、特殊备份删除及外部存储/告警的授权规则统一见 [AGENTS.md](AGENTS.md#共享主机备份运维)。
+
+备份可配置 `BACKUP_REMOTE_TARGET`（rsync 目标）、`BACKUP_REMOTE_REQUIRED=true`（目标缺失/复制失败使整次备份失败，但保留本地档）、`BACKUP_ENCRYPTION_KEY_FILE`（限权口令文件，用 GPG AES256 生成 `.dump.gpg`）。加密时远端只复制密文及校验元数据，本地明文仍保留；未配置时仍为本地明文备份。普通备份可用 `node scripts/cogentia-backup-retention.mjs --backup-dir /absolute/backup-dir` 预览，获批后用 `CONFIRM_BACKUP_RETENTION=YES node scripts/cogentia-backup-retention.mjs --backup-dir /absolute/backup-dir --apply` 执行；最近四份、七天窗口、pin、特殊恢复点与所有发布目录受保护。失败语义和解密说明见 [备份保留规则](docs/release-backup-retention.md)。这些是脚本能力，未证明异地存储已配置或恢复演练已完成。

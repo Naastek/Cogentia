@@ -75,35 +75,86 @@ describe('locked-month sales refund adjustments', () => {
         await db.database.prepare("UPDATE roles SET permissions_json = ?, data_json = ? WHERE id = 'sales_assistant'")
             .run(JSON.stringify(permissions), JSON.stringify(role));
     }
-    it('confirms a locked refund into an immutable derived pending adjustment without changing locked facts', async () => {
+    async function seedLegacyAdjustment(db: StagingDatabase, refundId: string) {
+        const id = `SRA-HISTORY-${refundId}`;
+        const adjustment = { id, refundRecordId: refundId, settlementMonth: '2026-06', status: 'pending_adjustment',
+            totalRefundAmountCents: 3000, totalReturnQuantity: 1,
+            effects: [{ postedSalesLineId: 'LINE-L', salesUnitId: 'SU-L', settlementMonth: '2026-06', refundAmountCents: 3000, returnQuantity: 1 }],
+            requestedAt: '2026-07-01', requestedBy: '历史操作员', requestedById: 'U-SA-01' };
+        await db.query(`INSERT INTO sales_refund_adjustments (id,refund_record_id,settlement_month,status,data_json)
+            VALUES ($1,$2,'2026-06','pending_adjustment',$3)`, [id, refundId, JSON.stringify(adjustment)]);
+        return id;
+    }
+    it('confirms refunds in historical locked months without creating adjustments or changing snapshots', async () => {
         const { app, db, snapshot } = await setup();
         const assistant = await activate(app, 'wangjiaojiao', 'Assistant123!');
         const refundId = await createPendingRefund(app, assistant);
-        const lineBefore = await db.database.prepare("SELECT version_no, status, data_json FROM posted_sales_lines WHERE id = 'LINE-L'").get();
         const confirmed = await request(app).post(`/api/sales-refund-records/${refundId}/confirm`)
             .set('Authorization', `Bearer ${assistant}`).send({ confirm: true }).expect(200);
         expect(confirmed.body.data).toMatchObject({ id: refundId, status: 'confirmed', effectSettlementMonths: ['2026-06'] });
-        expect(await db.database.prepare("SELECT version_no, status, data_json FROM posted_sales_lines WHERE id = 'LINE-L'").get()).toEqual(lineBefore);
+        expect(await db.database.prepare('SELECT COUNT(*) AS count FROM sales_refund_adjustments').get()).toEqual({ count: 0 });
+        const summary = await request(app).get('/api/sales-dashboard-v2/summary').set('Authorization', `Bearer ${assistant}`).expect(200);
+        expect(summary.body.data).toMatchObject({ grossSalesCents: 10000, confirmedRefundCents: 3000, returnedQuantity: 1, netSalesCents: 7000, netQuantity: 1 });
         expect(await monthCloseSnapshot(db)).toEqual(jsonRecord(snapshot));
-        const adjustment = await db.database.prepare("SELECT id, settlement_month, status, data_json FROM sales_refund_adjustments WHERE refund_record_id = ?").get(refundId) as Record<string, string>;
-        expect(adjustment).toMatchObject({ settlement_month: '2026-06', status: 'pending_adjustment' });
-        expect(jsonRecord(adjustment.data_json)).toMatchObject({
-            refundRecordId: refundId, settlementMonth: '2026-06', status: 'pending_adjustment', totalRefundAmountCents: 3000,
-            totalReturnQuantity: 1, effects: [{ postedSalesLineId: 'LINE-L', refundAmountCents: 3000, returnQuantity: 1 }]
-        });
-        expect(await db.database.prepare('SELECT COUNT(*) AS count FROM sales_adjustment_versions').get()).toEqual({ count: 0 });
+    });
+    it('preserves historical adjustment reads, masking and approval authorization', async () => {
+        const { app, db, snapshot } = await setup();
+        const assistant = await activate(app, 'wangjiaojiao', 'Assistant123!');
+        const refundId = await createPendingRefund(app, assistant);
+        await request(app).post(`/api/sales-refund-records/${refundId}/confirm`).set('Authorization', `Bearer ${assistant}`).send({ confirm: true }).expect(200);
+        const id = await seedLegacyAdjustment(db, refundId);
         const detail = await request(app).get('/api/refund-workbench/orders/ORDER-L').set('Authorization', `Bearer ${assistant}`).expect(200);
-        expect(detail.body.data.refundRecords[0].adjustments[0]).toMatchObject({
-            id: adjustment.id, totalRefundAmountCents: 3000, totalReturnQuantity: 1,
-            effects: [{ postedSalesLineId: 'LINE-L', settlementMonth: '2026-06', refundAmountCents: 3000, returnQuantity: 1 }]
-        });
+        expect(detail.body.data.refundRecords[0].adjustments[0]).toMatchObject({ id, totalRefundAmountCents: 3000, totalReturnQuantity: 1 });
+        await request(app).post(`/api/sales-refund-adjustments/${id}/approve`).set('Authorization', `Bearer ${assistant}`).send({confirm:true,reason:'无审批权限'}).expect(403);
         await db.database.prepare("UPDATE roles SET permissions_json = ?, data_json = ? WHERE id = 'supervisor'")
             .run(JSON.stringify(['salesData.view']), JSON.stringify({ id: 'supervisor', label: '主管', permissions: ['salesData.view'] }));
         const reader = await activate(app, 'liangpan', 'Supervisor123!');
         const masked = await request(app).get('/api/refund-workbench/orders/ORDER-L').set('Authorization', `Bearer ${reader}`).expect(200);
-        const maskedAdjustment = masked.body.data.refundRecords[0].adjustments[0];
-        expect(maskedAdjustment).toMatchObject({ totalReturnQuantity: 1, amountMasked: true, effects: [{ postedSalesLineId: 'LINE-L', returnQuantity: 1, amountMasked: true }] });
-        expect(JSON.stringify(maskedAdjustment)).not.toContain('refundAmountCents');
+        expect(masked.body.data.refundRecords[0].adjustments[0]).toMatchObject({ totalReturnQuantity: 1, amountMasked: true });
+        expect(JSON.stringify(masked.body.data.refundRecords[0].adjustments[0])).not.toContain('refundAmountCents');
+        expect(await monthCloseSnapshot(db)).toEqual(jsonRecord(snapshot));
+    });
+    it('reverses a refund directly and idempotently while retaining historical snapshots', async () => {
+        const { app, db, snapshot } = await setup();
+        const assistant = await activate(app, 'wangjiaojiao', 'Assistant123!');
+        const refundId = await createPendingRefund(app, assistant);
+        await request(app).post(`/api/sales-refund-records/${refundId}/confirm`).set('Authorization', `Bearer ${assistant}`).send({ confirm: true }).expect(200);
+        for (let i=0;i<2;i++) {
+            const reversed = await request(app).post(`/api/sales-refund-records/${refundId}/reverse`).set('Authorization', `Bearer ${assistant}`).send({confirm:true,reason:'更正错误登记'}).expect(200);
+            expect(reversed.body.data.status).toBe('reversed');
+        }
+        expect(await db.database.prepare('SELECT COUNT(*) AS count FROM sales_refund_adjustments').get()).toEqual({ count: 0 });
+        const summary = await request(app).get('/api/sales-dashboard-v2/summary').set('Authorization', `Bearer ${assistant}`).expect(200);
+        expect(summary.body.data).toMatchObject({confirmedRefundCents:0,returnedQuantity:0,netSalesCents:10000,netQuantity:2});
+        expect(await monthCloseSnapshot(db)).toEqual(jsonRecord(snapshot));
+    });
+    it('corrects a refund directly and creates exactly one linked draft in a historical month', async () => {
+        const { app, db, snapshot } = await setup();
+        const assistant = await activate(app, 'wangjiaojiao', 'Assistant123!');
+        const refundId = await createPendingRefund(app, assistant);
+        await request(app).post(`/api/sales-refund-records/${refundId}/confirm`).set('Authorization', `Bearer ${assistant}`).send({ confirm: true }).expect(200);
+        const body={confirm:true,reason:'金额登记错误',correction:{postedOrderId:'ORDER-L',refundType:'refund_only',handler:'销售助理',notes:'更正',lines:[{postedSalesLineId:'LINE-L',refundAmountCents:2000,returnQuantity:0}]}};
+        const corrected=await request(app).post(`/api/sales-refund-records/${refundId}/correct`).set('Authorization', `Bearer ${assistant}`).send(body).expect(200);
+        expect(corrected.body.data).toMatchObject({original:{id:refundId,status:'reversed'},correction:{status:'draft'}});
+        const replay=await request(app).post(`/api/sales-refund-records/${refundId}/correct`).set('Authorization', `Bearer ${assistant}`).send(body).expect(200);
+        expect(replay.body.data.correction.id).toBe(corrected.body.data.correction.id);
+        expect(await db.database.prepare("SELECT COUNT(*) AS count FROM sales_refund_records WHERE data_json ->> 'correctedFromRefundRecordId' = ?").get(refundId)).toEqual({count:1});
+        expect(await db.database.prepare('SELECT COUNT(*) AS count FROM sales_refund_adjustments').get()).toEqual({count:0});
+        expect(await monthCloseSnapshot(db)).toEqual(jsonRecord(snapshot));
+    });
+    it('appends inverse versions for already approved legacy adjustments without creating new approvals', async () => {
+        const { app, db }=await setup();
+        await grantAssistantApproval(db);
+        const assistant=await activate(app,'wangjiaojiao','Assistant123!');
+        const refundId=await createPendingRefund(app,assistant);
+        await request(app).post(`/api/sales-refund-records/${refundId}/confirm`).set('Authorization',`Bearer ${assistant}`).send({confirm:true}).expect(200);
+        const id=await seedLegacyAdjustment(db,refundId);
+        await request(app).post(`/api/sales-refund-adjustments/${id}/approve`).set('Authorization',`Bearer ${assistant}`).send({confirm:true,reason:'历史调整核对'}).expect(200);
+        await request(app).post(`/api/sales-refund-records/${refundId}/reverse`).set('Authorization',`Bearer ${assistant}`).send({confirm:true,reason:'冲销历史调整'}).expect(200);
+        const versions=await db.database.prepare('SELECT version_no,data_json FROM sales_adjustment_versions WHERE adjustment_id=? ORDER BY version_no').all<{version_no:number;data_json:unknown}>(id);
+        expect(versions.map(row=>row.version_no)).toEqual([1,2]);
+        expect(jsonRecord(versions[1]!.data_json)).toMatchObject({kind:'refund_reversal',totalRefundAmountCents:-3000,totalReturnQuantity:-1});
+        expect(await db.database.prepare('SELECT COUNT(*) AS count FROM sales_refund_adjustments').get()).toEqual({count:1});
     });
     it('lets the same sales-assistant approve once, rejects arbitrary effects, and appends a successor version', async () => {
         const { app, db, snapshot } = await setup();
@@ -111,6 +162,7 @@ describe('locked-month sales refund adjustments', () => {
         const assistant = await activate(app, 'wangjiaojiao', 'Assistant123!');
         const refundId = await createPendingRefund(app, assistant);
         await request(app).post(`/api/sales-refund-records/${refundId}/confirm`).set('Authorization', `Bearer ${assistant}`).send({ confirm: true }).expect(200);
+        await seedLegacyAdjustment(db, refundId);
         const adjustment = await db.database.prepare('SELECT id FROM sales_refund_adjustments WHERE refund_record_id = ?').get(refundId) as {
             id: string;
         };
@@ -128,175 +180,5 @@ describe('locked-month sales refund adjustments', () => {
         expect(await db.database.prepare('SELECT COUNT(*) AS count FROM sales_adjustment_versions WHERE adjustment_id = ?').get(adjustment.id)).toEqual({ count: 1 });
         expect(await monthCloseSnapshot(db)).toEqual(jsonRecord(snapshot));
         expect(JSON.stringify(await db.database.prepare('SELECT data_json FROM audit_logs ORDER BY created_at').all())).not.toContain('3000');
-    });
-    it('requires the approval permission and reverses through an append-only inverse version', async () => {
-        const { app, db } = await setup();
-        await db.database.prepare("UPDATE roles SET permissions_json = ?, data_json = ? WHERE id = 'supervisor'")
-            .run(JSON.stringify(['salesData.view', 'salesRefund.manage']), JSON.stringify({ id: 'supervisor', label: '主管', permissions: ['salesData.view', 'salesRefund.manage'] }));
-        await grantAssistantApproval(db);
-        const assistant = await activate(app, 'wangjiaojiao', 'Assistant123!');
-        const supervisor = await activate(app, 'liangpan', 'Supervisor123!');
-        const refundId = await createPendingRefund(app, assistant);
-        await request(app).post(`/api/sales-refund-records/${refundId}/confirm`).set('Authorization', `Bearer ${assistant}`).send({ confirm: true }).expect(200);
-        const adjustment = await db.database.prepare('SELECT id FROM sales_refund_adjustments WHERE refund_record_id = ?').get(refundId) as {
-            id: string;
-        };
-        await request(app).post(`/api/sales-refund-adjustments/${adjustment.id}/approve`)
-            .set('Authorization', `Bearer ${supervisor}`).send({ confirm: true, reason: '越权' }).expect(403);
-        await request(app).post(`/api/sales-refund-adjustments/${adjustment.id}/approve`)
-            .set('Authorization', `Bearer ${assistant}`).send({ confirm: true, reason: '同岗审核' }).expect(200);
-        const approvedSummary = await request(app).get('/api/sales-dashboard-v2/summary').set('Authorization', `Bearer ${assistant}`).expect(200);
-        expect(approvedSummary.body.data).toMatchObject({ grossSalesCents: 10000, confirmedRefundCents: 3000, returnedQuantity: 1, netSalesCents: 7000, netQuantity: 1 });
-        const reversed = await request(app).post(`/api/sales-refund-records/${refundId}/reverse`)
-            .set('Authorization', `Bearer ${assistant}`).send({ confirm: true, reason: '原退款登记错误' }).expect(200);
-        expect(reversed.body.data).toMatchObject({ id: refundId, status: 'confirmed' });
-        const reversal = await db.database.prepare("SELECT id FROM sales_refund_adjustments WHERE refund_record_id = ? AND data_json ->> 'action' = 'reverse'").get(refundId) as {
-            id: string;
-        };
-        await request(app).post(`/api/sales-refund-adjustments/${reversal.id}/approve`).set('Authorization', `Bearer ${assistant}`)
-            .send({ confirm: true, reason: '批准冲销' }).expect(200);
-        const versions = await db.database.prepare('SELECT version_no, data_json FROM sales_adjustment_versions WHERE adjustment_id = ? ORDER BY version_no').all(reversal.id) as Array<{
-            version_no: number;
-            data_json: string;
-        }>;
-        expect(versions.map((row) => row.version_no)).toEqual([1]);
-        expect(jsonRecord(versions[0]!.data_json)).toMatchObject({ kind: 'refund_reversal', totalRefundAmountCents: -3000, totalReturnQuantity: -1 });
-        const reversedSummary = await request(app).get('/api/sales-dashboard-v2/summary').set('Authorization', `Bearer ${assistant}`).expect(200);
-        expect(reversedSummary.body.data).toMatchObject({ grossSalesCents: 10000, confirmedRefundCents: 0, returnedQuantity: 0, netSalesCents: 10000, netQuantity: 2 });
-        await request(app).post(`/api/sales-refund-records/${refundId}/reverse`)
-            .set('Authorization', `Bearer ${assistant}`).send({ confirm: true, reason: '原退款登记错误' }).expect(200);
-        expect(await db.database.prepare('SELECT COUNT(*) AS count FROM sales_adjustment_versions WHERE adjustment_id = ?').get(reversal.id)).toEqual({ count: 1 });
-    });
-    it('atomically corrects an approved locked refund by reversing it and creating a linked draft exactly once', async () => {
-        const { app, db } = await setup();
-        await grantAssistantApproval(db);
-        const assistant = await activate(app, 'wangjiaojiao', 'Assistant123!');
-        const refundId = await createPendingRefund(app, assistant);
-        await request(app).post(`/api/sales-refund-records/${refundId}/confirm`).set('Authorization', `Bearer ${assistant}`).send({ confirm: true }).expect(200);
-        const adjustment = await db.database.prepare('SELECT id FROM sales_refund_adjustments WHERE refund_record_id = ?').get(refundId) as {
-            id: string;
-        };
-        await request(app).post(`/api/sales-refund-adjustments/${adjustment.id}/approve`)
-            .set('Authorization', `Bearer ${assistant}`).send({ confirm: true, reason: '原退款已核对' }).expect(200);
-        const body = {
-            confirm: true,
-            reason: '原退款金额登记错误',
-            correction: {
-                postedOrderId: 'ORDER-L', refundType: 'refund_only', handler: '销售助理', notes: '更正为仅退款 20 元',
-                lines: [{ postedSalesLineId: 'LINE-L', refundAmountCents: 2000, returnQuantity: 0 }]
-            }
-        };
-        const corrected = await request(app).post(`/api/sales-refund-records/${refundId}/correct`)
-            .set('Authorization', `Bearer ${assistant}`).send(body).expect(200);
-        expect(corrected.body.data).toMatchObject({ original: { id: refundId, status: 'confirmed' }, correction: null, pendingAdjustment: true });
-        const replay = await request(app).post(`/api/sales-refund-records/${refundId}/correct`)
-            .set('Authorization', `Bearer ${assistant}`).send(body).expect(200);
-        expect(replay.body.data).toMatchObject({ correction: null, pendingAdjustment: true });
-        const correctionAdjustment = await db.database.prepare("SELECT id FROM sales_refund_adjustments WHERE refund_record_id = ? AND data_json ->> 'action' = 'correct'").get(refundId) as {
-            id: string;
-        };
-        await request(app).post(`/api/sales-refund-adjustments/${correctionAdjustment.id}/approve`).set('Authorization', `Bearer ${assistant}`)
-            .send({ confirm: true, reason: '批准更正' }).expect(200);
-        const correctedOriginal = await db.database.prepare('SELECT data_json FROM sales_refund_records WHERE id = ?').get(refundId) as {
-            data_json: string;
-        };
-        const correctionId = jsonRecord(correctedOriginal.data_json).correctionRecordId as string;
-        expect(await db.database.prepare("SELECT COUNT(*) AS count FROM sales_refund_records WHERE data_json ->> 'correctedFromRefundRecordId' = ?").get(refundId)).toEqual({ count: 1 });
-        expect(await db.database.prepare('SELECT COUNT(*) AS count FROM sales_adjustment_versions WHERE adjustment_id = ?').get(correctionAdjustment.id)).toEqual({ count: 1 });
-        await request(app).post(`/api/sales-refund-records/${correctionId}/submit`).set('Authorization', `Bearer ${assistant}`).send({}).expect(200);
-        await request(app).post(`/api/sales-refund-records/${correctionId}/confirm`).set('Authorization', `Bearer ${assistant}`).send({ confirm: true }).expect(200);
-        expect(await db.database.prepare("SELECT status FROM sales_refund_adjustments WHERE refund_record_id = ?").get(correctionId)).toEqual({ status: 'pending_adjustment' });
-    });
-    it('routes a reversal through pending approval when the month is locked after open-month confirmation', async () => {
-        const { app, db, snapshot } = await setup();
-        await grantAssistantApproval(db);
-        await db.database.prepare("DELETE FROM month_close_snapshots WHERE id = 'MC-SNAPSHOT-L'").run();
-        const assistant = await activate(app, 'wangjiaojiao', 'Assistant123!');
-        const refundId = await createPendingRefund(app, assistant);
-        await request(app).post(`/api/sales-refund-records/${refundId}/confirm`).set('Authorization', `Bearer ${assistant}`).send({ confirm: true }).expect(200);
-        expect(await db.database.prepare('SELECT COUNT(*) AS count FROM sales_refund_adjustments WHERE refund_record_id = ?').get(refundId)).toEqual({ count: 0 });
-        await db.database.prepare(`INSERT INTO month_close_snapshots (id, settlement_month, locked, snapshot_type, data_json, created_at)
-      VALUES ('MC-SNAPSHOT-L', '2026-06', 1, 'month_close', ?, '2026-07-01')`).run(snapshot);
-        const requested = await request(app).post(`/api/sales-refund-records/${refundId}/reverse`)
-            .set('Authorization', `Bearer ${assistant}`).send({ confirm: true, reason: '锁账后冲销' }).expect(200);
-        expect(requested.body.data).toMatchObject({ id: refundId, status: 'confirmed' });
-        const adjustment = await db.database.prepare('SELECT id, status, data_json FROM sales_refund_adjustments WHERE refund_record_id = ?').get(refundId) as {
-            id: string;
-            status: string;
-            data_json: string;
-        };
-        expect(adjustment.status).toBe('pending_adjustment');
-        expect(jsonRecord(adjustment.data_json)).toMatchObject({ action: 'reverse', totalRefundAmountCents: -3000, totalReturnQuantity: -1 });
-        expect(await monthCloseSnapshot(db)).toEqual(jsonRecord(snapshot));
-        await request(app).post(`/api/sales-refund-adjustments/${adjustment.id}/approve`)
-            .set('Authorization', `Bearer ${assistant}`).send({ confirm: true, reason: '批准锁账冲销' }).expect(200);
-        expect(await db.database.prepare('SELECT status FROM sales_refund_records WHERE id = ?').get(refundId)).toEqual({ status: 'reversed' });
-        expect(await monthCloseSnapshot(db)).toEqual(jsonRecord(snapshot));
-    });
-    it('routes a correction through approval when the month locks after confirmation', async () => {
-        const { app, db, snapshot } = await setup();
-        await grantAssistantApproval(db);
-        await db.database.prepare("DELETE FROM month_close_snapshots WHERE id = 'MC-SNAPSHOT-L'").run();
-        const assistant = await activate(app, 'wangjiaojiao', 'Assistant123!');
-        const refundId = await createPendingRefund(app, assistant);
-        await request(app).post(`/api/sales-refund-records/${refundId}/confirm`).set('Authorization', `Bearer ${assistant}`).send({ confirm: true }).expect(200);
-        await db.database.prepare(`INSERT INTO month_close_snapshots (id, settlement_month, locked, snapshot_type, data_json, created_at)
-      VALUES ('MC-SNAPSHOT-L', '2026-06', 1, 'month_close', ?, '2026-07-01')`).run(snapshot);
-        const requested = await request(app).post(`/api/sales-refund-records/${refundId}/correct`).set('Authorization', `Bearer ${assistant}`).send({
-            confirm: true, reason: '锁账后更正', correction: { postedOrderId: 'ORDER-L', refundType: 'refund_only', handler: '销售助理', notes: '更正', lines: [{ postedSalesLineId: 'LINE-L', refundAmountCents: 2000, returnQuantity: 0 }] }
-        }).expect(200);
-        expect(requested.body.data).toMatchObject({ original: { status: 'confirmed' }, correction: null, pendingAdjustment: true });
-        const adjustment = await db.database.prepare('SELECT id, data_json FROM sales_refund_adjustments WHERE refund_record_id = ?').get(refundId) as {
-            id: string;
-            data_json: string;
-        };
-        expect(jsonRecord(adjustment.data_json)).toMatchObject({ action: 'correct', totalRefundAmountCents: -3000 });
-        await request(app).post(`/api/sales-refund-adjustments/${adjustment.id}/approve`).set('Authorization', `Bearer ${assistant}`).send({ confirm: true, reason: '批准更正' }).expect(200);
-        const original = await db.database.prepare('SELECT status, data_json FROM sales_refund_records WHERE id = ?').get(refundId) as {
-            status: string;
-            data_json: string;
-        };
-        expect(original.status).toBe('reversed');
-        const correctionId = jsonRecord(original.data_json).correctionRecordId as string;
-        expect(await db.database.prepare('SELECT status FROM sales_refund_records WHERE id = ?').get(correctionId)).toEqual({ status: 'draft' });
-        expect(await monthCloseSnapshot(db)).toEqual(jsonRecord(snapshot));
-    });
-    it('waits for complete inverse successor chains across initially and subsequently locked months', async () => {
-        const { app, db } = await setup();
-        await grantAssistantApproval(db);
-        await db.database.prepare(`INSERT INTO posted_sales_lines (id, staged_order_id, sales_unit_id, settlement_month, version_no, status, data_json)
-      VALUES ('LINE-M', 'ORDER-L', 'SU-M', '2026-05', 1, 'active', ?)`)
-            .run(JSON.stringify({ id: 'LINE-M', stagedOrderId: 'ORDER-L', salesUnitId: 'SU-M', sourceSkuCode: 'SKU-M', quantity: 1, sourceAmountCents: 5000, settlementMonth: '2026-05', status: 'active' }));
-        const assistant = await activate(app, 'wangjiaojiao', 'Assistant123!');
-        const created = await request(app).post('/api/sales-refund-records').set('Authorization', `Bearer ${assistant}`).send({
-            postedOrderId: 'ORDER-L', refundType: 'return_refund', handler: '销售助理', notes: '跨月退款', lines: [
-                { postedSalesLineId: 'LINE-L', refundAmountCents: 3000, returnQuantity: 1 },
-                { postedSalesLineId: 'LINE-M', refundAmountCents: 2000, returnQuantity: 1 }
-            ]
-        }).expect(200);
-        const refundId = created.body.data.id as string;
-        await request(app).post(`/api/sales-refund-records/${refundId}/submit`).set('Authorization', `Bearer ${assistant}`).send({}).expect(200);
-        await request(app).post(`/api/sales-refund-records/${refundId}/confirm`).set('Authorization', `Bearer ${assistant}`).send({ confirm: true }).expect(200);
-        const initial = await db.database.prepare("SELECT id FROM sales_refund_adjustments WHERE refund_record_id = ? AND settlement_month = '2026-06'").get(refundId) as {
-            id: string;
-        };
-        await request(app).post(`/api/sales-refund-adjustments/${initial.id}/approve`).set('Authorization', `Bearer ${assistant}`).send({ confirm: true, reason: '批准初始锁月退款' }).expect(200);
-        await db.database.prepare(`INSERT INTO month_close_snapshots (id, settlement_month, locked, snapshot_type, data_json)
-      VALUES ('MC-2026-05', '2026-05', 1, 'month_close', '{}')`).run();
-        await request(app).post(`/api/sales-refund-records/${refundId}/reverse`).set('Authorization', `Bearer ${assistant}`)
-            .send({ confirm: true, reason: '跨月冲销' }).expect(200);
-        const reversals = await db.database.prepare("SELECT id, settlement_month FROM sales_refund_adjustments WHERE refund_record_id = ? AND data_json ->> 'action' = 'reverse' ORDER BY settlement_month")
-            .all(refundId) as Array<{
-            id: string;
-            settlement_month: string;
-        }>;
-        expect(reversals.map((row) => row.settlement_month)).toEqual(['2026-05', '2026-06']);
-        await request(app).post(`/api/sales-refund-adjustments/${reversals[0]!.id}/approve`).set('Authorization', `Bearer ${assistant}`).send({ confirm: true, reason: '批准五月冲销' }).expect(200);
-        expect(await db.database.prepare('SELECT status FROM sales_refund_records WHERE id = ?').get(refundId)).toEqual({ status: 'confirmed' });
-        await request(app).post(`/api/sales-refund-adjustments/${reversals[1]!.id}/approve`).set('Authorization', `Bearer ${assistant}`).send({ confirm: true, reason: '批准六月冲销' }).expect(200);
-        expect(await db.database.prepare('SELECT status FROM sales_refund_records WHERE id = ?').get(refundId)).toEqual({ status: 'reversed' });
-        for (const reversal of reversals) {
-            expect(await db.database.prepare('SELECT COUNT(*) AS count FROM sales_adjustment_versions WHERE adjustment_id = ?').get(reversal.id)).toEqual({ count: 1 });
-        }
     });
 });

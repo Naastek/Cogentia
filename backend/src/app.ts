@@ -10,7 +10,10 @@ import express from 'express';
 import { accessCapabilities, applyAccessProfile, deriveAccessProfile, type AccessProfile } from './auth/accessProfile.js';
 import { canonicalPermissions } from './auth/permissionCatalog.js';
 import { defaultRoleTemplates } from './auth/defaultRoleTemplates.js';
-import { verifyPassword } from './auth/password.js';
+import { verifyPasswordAsync } from './auth/password.js';
+import { TokenRevocations } from './auth/boundedTtlMap.js';
+import { LoginAttemptLimiter } from './auth/loginAttemptLimiter.js';
+import { canViewSensitiveField, classifySensitiveField } from './security/sensitiveFields.js';
 import { effectivePermissionsForPages, mappedPagesForPermission, metadataForPermission, missingPermissionDependencies, permissionDependencies, resolveAuditActionPage, withEffectivePermissions } from './auth/pagePermissionMap.js';
 import { signAuthToken, verifyAuthToken } from './auth/token.js';
 import { updateAuditContext } from './audit/requestAuditContext.js';
@@ -20,7 +23,7 @@ import { configureOutboundSourceWrites } from './workflows/outboundSourceStorage
 import { registerLocalPreviewHealth } from './localPreview.js';
 import { openStagingDatabase, type StagingDatabase } from './db/connection.js';
 import { runMigrations } from './db/migrate.js';
-import { isUniqueViolation, SettlementMonthLockedError } from './db/postgresErrors.js';
+import { isUniqueViolation } from './db/postgresErrors.js';
 import { createPostgresRepositories } from './db/repositories/postgresRepositories.js';
 import { seedStagingDatabase } from './db/seed.js';
 import type { AuthenticatedUser, PlatformShopType, ProductCatalogKind, ProductListProjection, RepositoryBundle } from './db/types.js';
@@ -37,7 +40,7 @@ import { createTableViewService, TableViewError, type TableViewActor } from './w
 import { getWorkbenchTasks, WorkbenchTaskQueryError } from './workflows/workbenchTasks.js';
 import type { ExternalReadOperation } from './workflows/integrations/externalReadOperation.js';
 import { EXTERNAL_MCP_PATH } from './workflows/integrations/mcpContract.js';
-import { confirmSalesImport, createCorrection, createMonthCloseBatch, createPerformanceAttribution, getMonthCloseBatch, lockMonthClose, previewCommission, previewSalesImport, snapshotCommission, WorkflowError } from './workflows/trialWorkflows.js';
+import { confirmSalesImport, createCorrection, createPerformanceAttribution, getMonthCloseBatch, previewCommission, previewSalesImport, snapshotCommission, WorkflowError } from './workflows/trialWorkflows.js';
 import { createManualSalesOrders, createOwnerAssignmentRule, listOwnerAssignmentRules, listSalesDashboardSummary, listSalesOrders, listSalesRefunds, SalesOperationError, updateOwnerAssignmentRule } from './workflows/salesOperations.js';
 import { assignSalesAttributions, getSalesMonthClosePreflight, listSalesAttributions, listSalesAttributionUsers, previewSalesAttributions, SalesAttributionError } from './workflows/salesAttribution.js';
 import {
@@ -51,7 +54,7 @@ import {
     previewSalesMonthlyStatsImport,
     replaceSalesMonthlyStatsFees
 } from './workflows/salesMonthlyStats.js';
-import { captureOutboundReconciliationSnapshot, confirmOutboundImport, finalizeOutboundImportConfirmation, getOutboundDashboardSummary, getOutboundImportBatch, getOutboundReconciliationSummary, getSalesDataWorkspaceAmounts, listOutboundImportTaskHistory, listPendingOutboundImports, listOutboundDashboardFilters, listOutboundDashboardLines, listOutboundDashboardProduct, listOutboundDashboardRegions, listOutboundDashboardShopProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, listOutboundDashboardWarehouse, listOutboundRegionCorrections, OUTBOUND_ASYNC_CONFIRM_ROW_THRESHOLD, OUTBOUND_ASYNC_PREVIEW_ROW_THRESHOLD, previewOutboundImport, queueOutboundImportConfirmation, queueOutboundImportPreview, queueOutboundImportRecheck, readOnlyOutboundImportBatch, recheckOutboundImport, resolveOutboundDuplicateIssue, resumeOutboundImportConfirmations, resumeOutboundImportPreviews, sanitizeOutboundImportBatch, saveOutboundRegionCorrection, scheduleOutboundImportConfirmation, scheduleOutboundImportPreview } from './workflows/outboundImport.js';
+import { confirmOutboundImport, finalizeOutboundImportConfirmation, getOutboundDashboardSummary, getOutboundImportBatch, getOutboundReconciliationSummary, getSalesDataWorkspaceAmounts, listOutboundImportTaskHistory, listPendingOutboundImports, listOutboundDashboardFilters, listOutboundDashboardLines, listOutboundDashboardProduct, listOutboundDashboardRegions, listOutboundDashboardShopProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, listOutboundDashboardWarehouse, listOutboundRegionCorrections, OUTBOUND_ASYNC_CONFIRM_ROW_THRESHOLD, OUTBOUND_ASYNC_PREVIEW_ROW_THRESHOLD, previewOutboundImport, queueOutboundImportConfirmation, queueOutboundImportPreview, queueOutboundImportRecheck, readOnlyOutboundImportBatch, recheckOutboundImport, resolveOutboundDuplicateIssue, resumeOutboundImportConfirmations, resumeOutboundImportPreviews, sanitizeOutboundImportBatch, saveOutboundRegionCorrection, scheduleOutboundImportConfirmation, scheduleOutboundImportPreview } from './workflows/outboundImport.js';
 import { createOutboundRemarkOption, listOutboundRemarkOptions, saveOutboundLineRemark, updateOutboundRemarkOption } from './workflows/outboundReconciliation.js';
 import { buildOutboundReconciliationWorkbook, outboundReconciliationFilename } from './workflows/outboundReconciliationXlsx.js';
 import { listSalesRegionOptions } from './workflows/salesRegions.js';
@@ -63,7 +66,7 @@ import { bindWarehouseImportTemplate, createImportTemplate, getImportTemplate, g
 import { archiveDealerPriceVersion, checkDealerPriceImport, confirmDealerPriceImport, createDealerPriceVersion, DealerPriceError, listDealerPrices, parseDealerPriceWorkbookBuffer, type CreateDealerPriceInput, type DealerPriceRecord } from './workflows/salesData/dealerPrices.js';
 import { checkPlatformOrderImport, confirmPlatformOrderImport, getPlatformOrder, listPlatformOrderBatches, parsePlatformOrderWorkbookBuffer, PlatformOrderImportError } from './workflows/salesData/platformOrders.js';
 import { listSalesReconciliationHistory, listSalesReconciliationOrders, reaggregateAffectedOrders, reconcileSalesOrder, SalesReconciliationError, sanitizeSalesReconciliationOrder } from './workflows/salesData/reconciliation.js';
-import { getSalesException, listSalesExceptionFilterOptions, listSalesExceptions, recalculateSalesException, SalesExceptionError } from './workflows/salesData/exceptions.js';
+import { getSalesException, listSalesExceptionFilterOptions, listSalesExceptions, recalculateSalesException, resolveHistoricalSourceAdjustment, SalesExceptionError } from './workflows/salesData/exceptions.js';
 import { getNetSalesDataQuality, getNetSalesSummary, listNetSalesDimensions, listNetSalesFilterOptions, listNetSalesTrend } from './workflows/salesData/dashboard.js';
 import { confirmRefundRecord, correctRefundRecord, approveRefundAdjustment, createRefundDraft, getRefundWorkbenchOrder, listRefundWorkbenchOrders, reverseRefundRecord, SalesRefundError, submitRefundDraft, updateRefundDraft } from './workflows/salesData/refunds.js';
 import { getRefundWorkbenchSummary } from './workflows/salesData/refundSummary.js';
@@ -795,7 +798,8 @@ const auditProfitKeys = profitFieldKeys;
 function canViewAuditValue(response: Response, key: string) {
     const normalizedKey = key.replace(/[^a-z0-9]/gi, '').toLowerCase();
     if (
-        auditAlwaysRedactedKeys.has(normalizedKey)
+        classifySensitiveField(key) === 'credential'
+        || auditAlwaysRedactedKeys.has(normalizedKey)
         || normalizedKey.endsWith('secret')
         || normalizedKey.endsWith('token')
         || normalizedKey.endsWith('privatekey')
@@ -814,7 +818,7 @@ function canViewAuditValue(response: Response, key: string) {
     if (key === 'permissions') {
         return hasApiPermission(response, 'role.manage');
     }
-    return true;
+    return canViewSensitiveField(key, (permission) => hasApiPermission(response, permission));
 }
 function redactAuditValue(value: unknown) {
     return typeof value === 'number' ? null : '[redacted]';
@@ -1125,14 +1129,6 @@ function dateScopedSettlementMonthFromBody(body: unknown, response: Response, da
     }
     return derivedMonth;
 }
-function sendSettlementMonthLockedError(response: Response, error: unknown, fallbackMonth = '') {
-    if (!(error instanceof SettlementMonthLockedError) && (!(error instanceof Error) || error.message !== 'SETTLEMENT_MONTH_LOCKED')) {
-        return false;
-    }
-    const settlementMonth = error instanceof SettlementMonthLockedError ? error.settlementMonth : fallbackMonth;
-    sendError(response, 409, 'SETTLEMENT_MONTH_LOCKED', `结算月份 ${settlementMonth} 已锁账，不能继续写入。`);
-    return true;
-}
 function futureWriteApisEnabledAtStartup() {
     return process.env.ENABLE_FUTURE_WRITE_APIS === 'true';
 }
@@ -1240,14 +1236,8 @@ export async function createApp(options: CreateAppOptions = {}) {
         await reaggregateAffectedOrders(initialized.database, { type: 'outbound_batch', batchId }, { name: operator });
     };
     installAsyncRouteErrorHandling(app);
-    const revokedTokenIds = new Set<string>();
-    const failedLoginAttempts = new Map<string, {
-        count: number;
-        lockedUntil?: number;
-    }>();
-    const inFlightLoginAttempts = new Map<string, number>();
-    const maxFailedLoginAttempts = 5;
-    const loginLockMs = 3 * 60 * 1000;
+    const revokedTokenIds = new TokenRevocations();
+    const loginAttempts = new LoginAttemptLimiter();
     const futureWriteApisEnabled = options.futureWriteApisEnabled ?? futureWriteApisEnabledAtStartup();
     const integrationWritesEnabled = options.integrationWritesEnabled ?? config.integrationWritesEnabled;
     const integrationCredentialsKey = options.integrationCredentialsKey ?? config.integrationCredentialsKey;
@@ -1305,7 +1295,9 @@ export async function createApp(options: CreateAppOptions = {}) {
         return true;
     };
     app.locals.stagingDatabase = initialized.database;
-    app.set('trust proxy', ['loopback', 'linklocal', 'uniquelocal']);
+    // Do not trust caller-controlled forwarding headers, including from private networks.
+    // Deployments behind a proxy must explicitly configure a verified trust boundary before enabling it.
+    app.set('trust proxy', false);
     app.use(requestIdContext);
     app.use(requestLogging());
     app.use(cors({ origin: corsOrigin(config), exposedHeaders: ['x-renewed-auth-token'] }));
@@ -1468,46 +1460,29 @@ export async function createApp(options: CreateAppOptions = {}) {
             return;
         }
         const normalizedAccount = account.trim().toLowerCase();
-        const attempt = failedLoginAttempts.get(normalizedAccount);
-        if (attempt?.lockedUntil && attempt.lockedUntil <= Date.now()) {
-            failedLoginAttempts.delete(normalizedAccount);
-        }
-        const activeAttempt = failedLoginAttempts.get(normalizedAccount);
-        const inFlightAttempts = inFlightLoginAttempts.get(normalizedAccount) ?? 0;
-        if ((activeAttempt?.count ?? 0) + inFlightAttempts >= maxFailedLoginAttempts) {
+        // Express trust proxy remains disabled: caller-supplied X-Forwarded-For cannot rotate this key.
+        const reservation = loginAttempts.reserve(normalizedAccount, request.ip ?? 'unknown');
+        if (!reservation) {
             await repositories.audit.record(account.trim() || '匿名', 'auth.login.failed', account.trim(), requestAuditPayload(request, { reason: 'LOGIN_RATE_LIMITED' }));
             sendError(response, 429, 'LOGIN_RATE_LIMITED', '登录失败次数过多，请稍后再试。');
             return;
         }
-        // Reserve a verification slot synchronously so concurrent requests cannot all pass the pre-await rate-limit check.
-        inFlightLoginAttempts.set(normalizedAccount, inFlightAttempts + 1);
+        let failed = true;
         try {
             const user = await repositories.users.getUserByLoginAccount(account.trim());
-            if (!user || user.roleStatus !== '启用' || !verifyPassword(password, user.passwordHash)) {
-                const previous = failedLoginAttempts.get(normalizedAccount);
-                const nextCount = (previous?.count ?? 0) + 1;
-                failedLoginAttempts.set(normalizedAccount, {
-                    count: nextCount,
-                    lockedUntil: nextCount >= maxFailedLoginAttempts ? Date.now() + loginLockMs : previous?.lockedUntil
-                });
+            if (!user || user.roleStatus !== '启用' || !await verifyPasswordAsync(password, user.passwordHash)) {
                 await repositories.audit.record(account.trim() || '匿名', 'auth.login.failed', account.trim(), requestAuditPayload(request, { reason: 'INVALID_CREDENTIALS' }));
                 sendError(response, 401, 'INVALID_CREDENTIALS', '登录账号或密码不正确。');
                 return;
             }
-            failedLoginAttempts.delete(normalizedAccount);
+            failed = false;
             const token = signSessionToken(user, config);
             updateAuditContext({ sessionJti: sessionJtiFromToken(token, config) });
             await repositories.audit.record(user.name, 'auth.login', user.loginAccount, requestAuditPayload(request, { userId: user.id, loginAccount: user.loginAccount }));
             sendData(response, { token, user: sanitizeUser(user, { canSwitchAccount: canSwitchAccount(response, user) }) });
         }
         finally {
-            const remaining = (inFlightLoginAttempts.get(normalizedAccount) ?? 1) - 1;
-            if (remaining > 0) {
-                inFlightLoginAttempts.set(normalizedAccount, remaining);
-            }
-            else {
-                inFlightLoginAttempts.delete(normalizedAccount);
-            }
+            reservation.complete(failed);
         }
     });
     app.get('/api/auth/me', sendCurrentUser);
@@ -1643,7 +1618,9 @@ export async function createApp(options: CreateAppOptions = {}) {
             }));
         }
         if (response.locals.authClaims?.jti) {
-            revokedTokenIds.add(response.locals.authClaims.jti);
+            // Renewals share a jti. Cover any already-issued renewed copy as well as this token.
+            revokedTokenIds.revoke(response.locals.authClaims.jti,
+                Math.max(response.locals.authClaims.exp * 1000 + 1000, Date.now() + config.authTokenTtlSeconds * 1000 + 1000));
         }
         sendData(response, { message: '已退出登录，前端已清除本地登录凭证。' });
     });
@@ -2723,6 +2700,30 @@ export async function createApp(options: CreateAppOptions = {}) {
             throw error;
         }
     });
+    app.post('/api/sales-exceptions/:id/resolve', requirePermission('salesException.manage'), async (request, response) => {
+        if (!requireFutureWriteApi(response, futureWriteApisEnabled))
+            return;
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        try {
+            const actor = {
+                name: operatorName(response),
+                id: (response.locals.user as AuthenticatedUser | undefined)?.id,
+                auditAction: '处理历史来源调整' as const
+            };
+            const canViewAmounts = hasApiPermission(response, 'quote.field.view');
+            const body = (request.body ?? {}) as Record<string, unknown>;
+            sendData(response, await resolveHistoricalSourceAdjustment(database, request.params.id, body.action, actor, canViewAmounts));
+        }
+        catch (error) {
+            if (error instanceof SalesExceptionError || error instanceof SalesReconciliationError) {
+                sendError(response, error.statusCode, error.code, error.publicMessage);
+                return;
+            }
+            throw error;
+        }
+    });
     app.get('/api/sales-data/reconciliation', requirePermission('salesData.view'), async (_request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database)
@@ -3581,9 +3582,6 @@ export async function createApp(options: CreateAppOptions = {}) {
                 sendError(response, 409, 'PLATFORM_SHOP_DUPLICATE_NAME', '已存在同名启用店铺，请刷新店铺档案后重试。');
                 return;
             }
-            if (sendSettlementMonthLockedError(response, error)) {
-                return;
-            }
             if (isUniqueViolation(error, ['idx_platform_shops_active_name_unique'])) {
                 sendError(response, 409, 'PLATFORM_SHOP_DUPLICATE_NAME', '已存在同名启用店铺，请刷新店铺档案后重试。');
                 return;
@@ -4157,7 +4155,6 @@ export async function createApp(options: CreateAppOptions = {}) {
             sendData(response, rows, { total: rows.length });
         } catch (error) {
             if (sendImportTemplateError(response, error)) return;
-            if (sendSettlementMonthLockedError(response, error, settlementMonth)) return;
             throw error;
         }
     });
@@ -4173,14 +4170,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         if (!settlementMonth) {
             return;
         }
-        let confirmedRows;
-        try {
-            confirmedRows = await repositories.inventory.confirmSnapshots(request.body as Record<string, unknown>, operatorName(response));
-        }
-        catch (error) {
-            if (sendSettlementMonthLockedError(response, error, settlementMonth)) return;
-            throw error;
-        }
+        const confirmedRows = await repositories.inventory.confirmSnapshots(request.body as Record<string, unknown>, operatorName(response));
         const rows = sanitizeInventoryRows(confirmedRows, { cost: canViewProductCost(response), price: canViewProductPrice(response) });
         response.status(201);
         sendData(response, rows, { total: rows.length });
@@ -4219,15 +4209,10 @@ export async function createApp(options: CreateAppOptions = {}) {
     app.post('/api/inventory/factory-snapshots/confirm', requirePermission('inventory.manage'), async (request, response) => {
         const settlementMonth = dateScopedSettlementMonthFromBody(request.body, response, 'cutoffDate');
         if (!settlementMonth) return;
-        try {
-            const confirmed = await repositories.inventory.confirmFactorySnapshots(request.body as Record<string, unknown>, operatorName(response));
-            const rows = sanitizeInventoryRows(confirmed, { cost: canViewProductCost(response), price: canViewProductPrice(response) });
-            response.status(201);
-            sendData(response, rows, { total: rows.length });
-        } catch (error) {
-            if (sendSettlementMonthLockedError(response, error, settlementMonth)) return;
-            throw error;
-        }
+        const confirmed = await repositories.inventory.confirmFactorySnapshots(request.body as Record<string, unknown>, operatorName(response));
+        const rows = sanitizeInventoryRows(confirmed, { cost: canViewProductCost(response), price: canViewProductPrice(response) });
+        response.status(201);
+        sendData(response, rows, { total: rows.length });
     });
     app.get('/api/channel-quotes', requirePermission('quote.view'), async (_request, response) => {
         const rows = sanitizeQuoteRows(await repositories.channelQuotes.listQuotes(), hasApiPermission(response, 'quote.field.view'));
@@ -4255,14 +4240,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             sendError(response, 400, 'INVALID_QUOTE_PAYLOAD', '报价、底价和佣金字段必须是有效的非负数字，报价和底价必须大于 0。');
             return;
         }
-        let quote;
-        try {
-            quote = await repositories.channelQuotes.createQuote({ ...(request.body as Record<string, unknown>), settlementMonth }, operatorName(response));
-        }
-        catch (error) {
-            if (sendSettlementMonthLockedError(response, error, settlementMonth)) return;
-            throw error;
-        }
+        const quote = await repositories.channelQuotes.createQuote({ ...(request.body as Record<string, unknown>), settlementMonth }, operatorName(response));
         response.status(201);
         sendData(response, sanitizeQuoteRows([quote], hasApiPermission(response, 'quote.field.view'))[0]);
     });
@@ -4321,14 +4299,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             sendError(response, 400, 'INVALID_EXPENSE_PAYLOAD', '费用金额必须大于 0。');
             return;
         }
-        let row;
-        try {
-            row = await repositories.profit.addExpenseLedger({ ...(request.body as Record<string, unknown>), settlementMonth }, operatorName(response));
-        }
-        catch (error) {
-            if (sendSettlementMonthLockedError(response, error, settlementMonth)) return;
-            throw error;
-        }
+        const row = await repositories.profit.addExpenseLedger({ ...(request.body as Record<string, unknown>), settlementMonth }, operatorName(response));
         response.status(201);
         sendData(response, sanitizeProfitRecord(row, hasApiPermission(response, 'profit.field.view')));
     });
@@ -5193,7 +5164,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         }
     });
     app.put('/api/outbound-dashboard/amount-groups/:groupId/allocations', requirePermission('reconciliation.edit'), (_request, response) => {
-        sendError(response, 410, 'OUTBOUND_ALLOCATION_RETIRED', '手动拆分包裹金额功能已停用，历史分配和锁账金额保持不变。');
+        sendError(response, 410, 'OUTBOUND_ALLOCATION_RETIRED', '手动拆分包裹金额功能已停用，历史分配和月结快照金额保持不变。');
     });
     app.post('/api/outbound-dashboard/duplicate-issues/:issueId/resolve', requirePermission('sales.view'), requireAnyPermission(['outbound.import', 'salesData.import', 'inventory.manage']), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
@@ -5358,18 +5329,6 @@ export async function createApp(options: CreateAppOptions = {}) {
         response.status(201);
         sendData(response, row);
     });
-    app.post('/api/month-close', requirePermission('monthClose.lock'), async (request, response) => {
-        if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
-            return;
-        }
-        const database = requireDatabase(initialized.database, response);
-        if (!database) {
-            return;
-        }
-        const batch = await createMonthCloseBatch(database, request.body as Record<string, unknown>, operatorName(response));
-        response.status(201);
-        sendData(response, batch);
-    });
     app.get('/api/month-close/:settlementMonth', requirePermission('monthClose.view'), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) {
@@ -5387,20 +5346,6 @@ export async function createApp(options: CreateAppOptions = {}) {
         if (!database) return;
         try {
             sendData(response, await getSalesMonthClosePreflight(database, request.params.settlementMonth));
-        } catch (error) {
-            if (!sendWorkflowError(response, error)) throw error;
-        }
-    });
-    app.post('/api/month-close/:settlementMonth/lock', requirePermission('monthClose.lock'), async (request, response) => {
-        if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
-            return;
-        }
-        const database = requireDatabase(initialized.database, response);
-        if (!database) {
-            return;
-        }
-        try {
-            sendData(response, await lockMonthClose(database, request.params.settlementMonth, operatorName(response), captureOutboundReconciliationSnapshot));
         } catch (error) {
             if (!sendWorkflowError(response, error)) throw error;
         }
@@ -5503,7 +5448,6 @@ export async function createApp(options: CreateAppOptions = {}) {
             response.status(201);
             sendData(response, result);
         } catch (error) {
-            if (sendSettlementMonthLockedError(response, error, queryText(request.query.settlementMonth) ?? '')) return;
             if (sendWorkflowError(response, error)) return;
             if (error instanceof Error && (error.message.startsWith('XLSX ') || error.message === 'INVALID_XLSX_ZIP')) {
                 sendError(response, 422, 'SALES_MONTHLY_STATS_XLSX_INVALID', error.message === 'INVALID_XLSX_ZIP' ? 'XLSX 文件读取失败，请确认文件格式为有效的 xlsx。' : error.message);
@@ -5519,7 +5463,6 @@ export async function createApp(options: CreateAppOptions = {}) {
         try {
             sendData(response, await confirmSalesMonthlyStatsPreview(database, request.params.previewId, { id: operator.id, name: operatorName(response) }));
         } catch (error) {
-            if (sendSettlementMonthLockedError(response, error)) return;
             if (!sendWorkflowError(response, error)) throw error;
         }
     });
@@ -5531,7 +5474,6 @@ export async function createApp(options: CreateAppOptions = {}) {
             const body = (request.body ?? {}) as Record<string, unknown>;
             sendData(response, await replaceSalesMonthlyStatsFees(database, request.params.personId, body.fees, { id: operator.id, name: operatorName(response) }));
         } catch (error) {
-            if (sendSettlementMonthLockedError(response, error)) return;
             if (!sendWorkflowError(response, error)) throw error;
         }
     });
@@ -5542,7 +5484,6 @@ export async function createApp(options: CreateAppOptions = {}) {
         try {
             sendData(response, await deleteSalesMonthlyStatsPerson(database, request.params.personId, { id: operator.id, name: operatorName(response) }));
         } catch (error) {
-            if (sendSettlementMonthLockedError(response, error)) return;
             if (!sendWorkflowError(response, error)) throw error;
         }
     });

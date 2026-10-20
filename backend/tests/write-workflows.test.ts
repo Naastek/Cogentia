@@ -1403,10 +1403,7 @@ describe('core write workflows', () => {
             .post('/api/sales-import/confirm')
             .set('Authorization', `Bearer ${token}`)
             .send({ batchId: validPreview.body.data.batchId })
-            .expect(409)
-            .expect((response) => {
-            expect(response.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED');
-        });
+            .expect(200);
         await app.locals.stagingDatabase.close();
     });
 });

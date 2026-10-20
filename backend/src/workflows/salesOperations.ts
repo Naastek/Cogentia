@@ -173,14 +173,9 @@ export async function isSettlementMonthLockedForSales(db: StagingDatabase, settl
     } | undefined;
     return Boolean(row?.locked);
 }
-async function lockOpenSettlementMonth(db: StagingDatabase, settlementMonth: string) {
-    // Advisory lock handles a month with no status row; FOR UPDATE protects existing lock rows through the write.
+async function serializeSettlementMonthWrites(db: StagingDatabase, settlementMonth: string) {
+    // Serialize writes without treating historical month-close state as a write restriction.
     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`settlement-month:${settlementMonth}`]);
-    const batch = await db.database.prepare('SELECT locked FROM month_close_batches WHERE settlement_month = ? FOR UPDATE').get<{ locked: number }>(settlementMonth);
-    const snapshot = await db.database.prepare("SELECT locked FROM month_close_snapshots WHERE settlement_month = ? AND snapshot_type = 'month_close' FOR UPDATE").get<{ locked: number }>(settlementMonth);
-    if (batch?.locked || snapshot?.locked) {
-        fail(409, 'SETTLEMENT_MONTH_LOCKED', `结算月份 ${settlementMonth} 已锁账，不能继续写入。`);
-    }
 }
 async function ownerRules(db: StagingDatabase) {
     return listJson<OwnerAssignmentRule>(await db.database
@@ -424,7 +419,7 @@ export async function createManualSalesOrders(db: StagingDatabase, input: Record
     const saved: SalesOrderRecord[] = [];
     await db.transaction(async () => {
         for (const settlementMonth of Array.from(new Set(orders.map((order) => order.settlementMonth))).sort()) {
-            await lockOpenSettlementMonth(db, settlementMonth);
+            await serializeSettlementMonthWrites(db, settlementMonth);
         }
         // Pre-acquire every order scope in sorted order before duplicate checks so reverse-order manual batches cannot deadlock.
         await acquireAdvisoryTransactionLocks(db, orders.map((order) => `sales-order:${salesOrderScopeKey(order)}`));

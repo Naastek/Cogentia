@@ -43,7 +43,7 @@ export const defaultRoleTemplates: DefaultRoleTemplate[] = [
     id: 'sales_assistant',
     label: '销售助理',
     code: 'SA',
-    description: '处理订单导入、异常、归属、退款制单和月度统计；可编辑对账明细，但默认不看原表或金额、不导出、不审批退款、不锁月结。',
+    description: '处理订单导入、异常、归属、退款制单和月度统计；可编辑对账明细，但默认不看原表或金额、不导出、不审批退款。',
     permissions: ['reconciliation.view', 'reconciliation.edit', 'dashboard.view', 'sales.view', 'salesData.view', 'salesData.import', 'outbound.view', 'outbound.import', 'sales.attribution.view', 'sales.attribution.manage', 'monthClose.view', 'salesRefund.manage', 'salesException.manage', 'quote.view', 'salesUnit.view', 'salesMonthlyStats.view', 'salesMonthlyStats.manage', ownAssessmentPermission]
   },
   {
@@ -57,7 +57,7 @@ export const defaultRoleTemplates: DefaultRoleTemplate[] = [
     id: 'supply_chain',
     label: '供应链经理',
     code: 'SCM',
-    description: '查看产品测算成本，维护库存和仓库资料，并查看货品、出库和月结状态。',
+    description: '查看产品测算成本，维护库存和仓库资料，并查看货品、出库和月结历史。',
     permissions: ['dashboard.view', 'product.view', 'cost.field.view', 'inventory.view', 'inventory.manage', 'outbound.view', 'monthClose.view', 'salesUnit.view', ownAssessmentPermission]
   },
   {
@@ -71,8 +71,8 @@ export const defaultRoleTemplates: DefaultRoleTemplate[] = [
     id: 'finance',
     label: '财务',
     code: 'FIN',
-    description: '处理利润费用、对账金额和导出、退款审批及月结锁定，并查看销售、库存、业绩和月度统计。',
-    permissions: ['dashboard.view', 'sales.view', 'sales.attribution.view', 'salesData.view', 'inventory.view', 'profit.view', 'profit.field.view', 'performance.view', 'monthClose.view', 'monthClose.lock', 'profit.expense.edit', 'commission.preview', 'export.excel', 'salesMonthlyStats.view', 'salesMonthlyStats.manage', 'reconciliation.view', 'reconciliation.amount.field.view', 'reconciliation.edit', 'reconciliation.export', 'salesRefund.manage', 'salesRefund.approve', ownAssessmentPermission]
+    description: '处理利润费用、对账金额和导出、退款审批及月结历史查看，并查看销售、库存、业绩和月度统计。',
+    permissions: ['dashboard.view', 'sales.view', 'sales.attribution.view', 'salesData.view', 'inventory.view', 'profit.view', 'profit.field.view', 'performance.view', 'monthClose.view', 'profit.expense.edit', 'commission.preview', 'export.excel', 'salesMonthlyStats.view', 'salesMonthlyStats.manage', 'reconciliation.view', 'reconciliation.amount.field.view', 'reconciliation.edit', 'reconciliation.export', 'salesRefund.manage', 'salesRefund.approve', ownAssessmentPermission]
   },
   {
     id: 'human_resources',

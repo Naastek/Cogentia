@@ -55,12 +55,11 @@ import { IntegrationScopePicker, IntegrationScopeSummary } from './IntegrationSc
 import { PlatformShopDeleteDialog } from './PlatformShopDeleteDialog';
 import type { PermissionDto } from '../../api/types';
 import { getRuntimeUser, hasAnyPermission, setRuntimeUser, usePermission, type RuntimeUser } from '@lib/permission';
-import { useMonthCloseLock } from '@lib/month-close';
 import { useUnsavedChangesWarning } from '../../lib/navigation/useUnsavedChangesWarning';
 import { useNavigationGuard, type PendingNavigation } from '../../lib/navigation/useNavigationGuard';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
-import { createPerformanceAttribution, getMonthClosePreflight, lockMonthClose, type MonthClosePreflight } from '../../api/services/trialWorkflows';
+import { createPerformanceAttribution, getMonthCloseBatch, getMonthClosePreflight, type MonthClosePreflight } from '../../api/services/trialWorkflows';
 import {
   createAccountRole,
   createAccountUser,
@@ -3212,123 +3211,99 @@ function currentLocalSettlementMonth() {
 const defaultSettlementMonth = currentLocalSettlementMonth();
 
 export function MonthClosePage({ route, initialSettlementMonth }: { route: RouteDefinition; initialSettlementMonth?: string }) {
-  const canLockMonth = usePermission('monthClose.lock');
   const [settlementMonth, setSettlementMonth] = useState(initialSettlementMonth || defaultSettlementMonth);
-  const [monthCloseResult, setMonthCloseResult] = useState<Record<string, unknown> | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
-  const [lockConfirmOpen, setLockConfirmOpen] = useState(false);
-  const [lockSaving, setLockSaving] = useState(false);
+  const [reloadToken, setReloadToken] = useState(0);
+  const [batch, setBatch] = useState<Record<string, unknown> | null>(null);
+  const [batchLoading, setBatchLoading] = useState(true);
+  const [batchError, setBatchError] = useState<string | null>(null);
   const [preflight, setPreflight] = useState<MonthClosePreflight | null>(null);
   const [preflightLoading, setPreflightLoading] = useState(true);
-  const monthLock = useMonthCloseLock(settlementMonth);
+  const [preflightError, setPreflightError] = useState<string | null>(null);
   useEffect(() => {
     setSettlementMonth(initialSettlementMonth || defaultSettlementMonth);
-    setMonthCloseResult(null);
-    setMessage(null);
-    setLockConfirmOpen(false);
   }, [initialSettlementMonth]);
   useEffect(() => {
     let active = true;
+    setBatch(null);
+    setBatchError(null);
+    setBatchLoading(true);
+    setPreflight(null);
+    setPreflightError(null);
     setPreflightLoading(true);
-    getMonthClosePreflight(settlementMonth)
-      .then((response) => active && setPreflight(response.data))
-      .catch((error) => {
-        if (active) {
-          setPreflight(null);
-          setMessage(getApiErrorMessage(error, '月结检查失败。'));
+    void getMonthCloseBatch(settlementMonth)
+      .then((response) => { if (active) setBatch(response.data ?? null); })
+      .catch((error: unknown) => {
+        if (active && !(error instanceof ApiError && error.status === 404)) {
+          setBatchError(getApiErrorMessage(error, '历史月结记录读取失败。'));
         }
       })
-      .finally(() => active && setPreflightLoading(false));
+      .finally(() => { if (active) setBatchLoading(false); });
+    void getMonthClosePreflight(settlementMonth)
+      .then((response) => { if (active) setPreflight(response.data); })
+      .catch((error: unknown) => { if (active) setPreflightError(getApiErrorMessage(error, '月结检查失败。')); })
+      .finally(() => { if (active) setPreflightLoading(false); });
     return () => { active = false; };
-  }, [monthCloseResult, settlementMonth]);
-  // A fresh create/lock action is authoritative for the month the user just acted on;
-  // otherwise fall back to the backend state fetched for the queried month.
-  const lockedForView =
-    monthCloseResult && monthCloseResult.settlementMonth === settlementMonth ? Boolean(monthCloseResult.locked) : monthLock.locked;
-
-  async function lockBatch() {
-    setLockSaving(true);
-    try {
-      const response = await lockMonthClose(settlementMonth);
-      setMonthCloseResult(response.data);
-      setLockConfirmOpen(false);
-      setMessage('月份已锁账。');
-    } catch (error) {
-      setMessage(`锁账失败：${getApiErrorMessage(error, '请检查锁账权限和月份状态。')}`);
-    } finally {
-      setLockSaving(false);
-    }
-  }
+  }, [settlementMonth, reloadToken]);
 
   return (
     <PageFrame route={route}>
-      <Section title="月结">
-        <div className="core-page__write-grid">
-          <FormField label="月份">
-            <DatePicker ariaLabel="月份" mode="month" onValueChange={setSettlementMonth} value={settlementMonth} />
-          </FormField>
-          <Button disabled={!canLockMonth || lockSaving || preflightLoading || !preflight?.canClose} loading={lockSaving} loadingLabel="正在月结" onClick={() => setLockConfirmOpen(true)} variant="primary">
-            确认月结
-          </Button>
-        </div>
-        {monthCloseResult ? (
-          <div className="core-page__inline">
-            <StatusBadge status={monthCloseResult.locked ? '已锁账' : '待确认'} />
-            <span>{String(monthCloseResult.settlementMonth)} · {String(monthCloseResult.status)}</span>
+      <Section title="月份选择">
+        <FormField label="月份">
+          <DatePicker ariaLabel="月份" mode="month" onValueChange={setSettlementMonth} value={settlementMonth} />
+        </FormField>
+      </Section>
+      <Section title="历史月结记录">
+        {batchLoading ? <LoadingState label="正在读取历史月结记录…" /> : batchError ? (
+          <ErrorState description={batchError} onRetry={() => setReloadToken((value) => value + 1)} title="历史月结记录读取失败" />
+        ) : batch ? (
+          <div className="core-page__stack">
+            <span>{String(batch.settlementMonth ?? settlementMonth)} · {String(batch.status ?? '历史记录')}</span>
+            {batch.id ? <span>记录编号：{String(batch.id)}</span> : null}
+            {batch.lockedAt ? <span>记录时间：{String(batch.lockedAt)}</span> : null}
+            {batch.lockedBy ? <span>记录人：{String(batch.lockedBy)}</span> : null}
           </div>
-        ) : null}
-        <OperationNotification message={message} tone={feedbackToneForText(message ?? '')} />
+        ) : <p>无历史月结记录</p>}
       </Section>
       <Section title="月结前检查">
+        {preflightError ? <ErrorState description={preflightError} onRetry={() => setReloadToken((value) => value + 1)} title="月结检查加载失败" /> : null}
         {preflightLoading ? <LoadingState label="正在检查本月销售数据和销售归属…" /> : preflight ? (
           <div className="core-page__stack">
             <div className="core-page__inline">
-              <StatusBadge status={preflight.locked ? '已锁账' : preflight.canClose ? '校验通过' : '待复核'} />
+              <StatusBadge status={preflight.canClose ? '校验通过' : '待复核'} />
               <span>已确认导入 {preflight.confirmedImportBatches} 个 · 订单 {preflight.totalOrders} 个 · 已归属 {preflight.assignedOrders} 个 · 未归属 {preflight.unassignedOrders} 个</span>
             </div>
+            {preflight.coverage?.verified === true && preflight.coverage.status === 'verified_expected_coverage' ? (
+              <div className="core-page__inline">
+                <StatusBadge status="success" label="覆盖已核验" />
+                <span>{preflight.coverage.reason}</span>
+              </div>
+            ) : (
+              <FeedbackNotice tone="warning" title="覆盖未核验">
+                <p>覆盖未核验，不可作为正式全仓日报。</p>
+                <p>{preflight.coverage?.reason || '当前响应未提供覆盖核验依据。'}</p>
+              </FeedbackNotice>
+            )}
+            {(() => {
+              // The coverage block above already states the coverage issue; keep the
+              // warning list for independent warnings instead of repeating it.
+              const warnings = (preflight.warnings ?? []).filter((warning) => !warning.startsWith('本月出库覆盖尚未核验'));
+              return warnings.length ? <FeedbackNotice tone="warning" title="月结预检风险提示">
+                <ul>{warnings.map((warning, index) => <li key={`${index}:${warning}`}>{warning}</li>)}</ul>
+              </FeedbackNotice> : null;
+            })()}
             {preflight.blockers.length > 0 ? <FeedbackNotice tone="warning">{preflight.blockers.join('；')}。</FeedbackNotice> : (
               <div className="core-page__inline">
                 <StatusBadge status="success" />
-                <span>本月销售数据已完成导入，所有订单均已设置销售归属，可以月结。</span>
+                <span>本月销售数据已完成导入，所有订单均已设置销售归属。</span>
               </div>
             )}
           </div>
         ) : null}
       </Section>
-      <Section title="锁账状态">
-        <div className="core-page__inline">
-          {monthLock.loading ? (
-            <LoadingState label={`正在查询 ${settlementMonth} 锁账状态…`} />
-          ) : (
-            <>
-              <StatusBadge status={lockedForView ? '已锁账' : '待锁账'} />
-              <span>
-                {lockedForView
-                  ? `${settlementMonth} 已锁账，所有校正均以调整记录处理。`
-                  : `${settlementMonth} 未锁账，可正常写入。`}
-              </span>
-            </>
-          )}
-        </div>
-      </Section>
-      <Section title="校正批次列表">{table('corrections.batches', correctionBatchRows, [{ key: 'batchType', title: '批次类型' }, { key: 'records', title: '记录数', type: 'quantity' }, { key: 'amount', title: '金额', type: 'money' }, { key: 'settlementMonth', title: '月份' }, statusColumn], { title: '暂无校正批次', description: '创建月结批次或发起校正后，会显示在这里。' })}</Section>
+      <Section title="校正批次列表">{table('corrections.batches', correctionBatchRows, [{ key: 'batchType', title: '批次类型' }, { key: 'records', title: '记录数', type: 'quantity' }, { key: 'amount', title: '金额', type: 'money' }, { key: 'settlementMonth', title: '月份' }, statusColumn], { title: '暂无校正批次', description: '历史校正批次会显示在这里。' })}</Section>
       <Section title="销售校正">{table('corrections.sales', salesCorrectionRows, [{ key: 'orderNo', title: '订单' }, { key: 'fieldName', title: '字段' }, { key: 'before', title: '调整前' }, { key: 'after', title: '调整后' }, statusColumn], { title: '暂无销售校正', description: '当前月份没有销售数据调整记录。' })}</Section>
       <Section title="退款校正">{table('corrections.refunds', refundCorrectionRows, [{ key: 'orderNo', title: '订单' }, { key: 'fieldName', title: '字段' }, { key: 'before', title: '调整前' }, { key: 'after', title: '调整后' }, statusColumn], { title: '暂无退款校正', description: '当前月份没有退款数据调整记录。' })}</Section>
       <Section title="快递成本校正">{table('corrections.express-costs', expressCorrectionRows, [{ key: 'packageNo', title: '包裹' }, { key: 'before', title: '调整前' }, { key: 'after', title: '调整后' }, statusColumn], { title: '暂无快递成本校正', description: '当前月份没有快递成本调整记录。' })}</Section>
-      <ConfirmDialog
-        confirmText="确认月结"
-        description={`确认对 ${settlementMonth} 执行月结？月结后该月销售数据和销售归属不能直接修改，差异只能通过校正记录处理。`}
-        loading={lockSaving}
-        onCancel={() => {
-          if (!lockSaving) {
-            setLockConfirmOpen(false);
-          }
-        }}
-        onConfirm={() => void lockBatch()}
-        open={lockConfirmOpen}
-        risk="danger"
-        title={`确认月结 ${settlementMonth}`}
-      />
     </PageFrame>
   );
 }

@@ -21,7 +21,7 @@ describe('SalesAttributionPage', () => {
     setRuntimePermissions([]);
   });
 
-  it('loads assignable users, user sales totals, and monthly order attribution', async () => {
+  it.each([false, true])('loads attribution and permits assignment regardless of historical month state: %s', async (locked) => {
     let amountRequested = false;
     globalThis.fetch = (async (input) => {
       const url = String(input);
@@ -30,7 +30,7 @@ describe('SalesAttributionPage', () => {
       }
       if (url.includes('/sales-attributions?month=')) {
         return response({
-          settlementMonth: '2026-08', locked: false,
+          settlementMonth: '2026-08', locked,
           summary: { totalOrders: 1, assignedOrders: 1, unassignedOrders: 0, missingOrderNumberLines: 0 },
           userSummary: [{ userId: 'U-PM-01', userName: '蔡燕', roleLabel: '产品经理', orderCount: 1, quantity: 2 }],
           rows: [{ id: 'SHOP-1:order-1001', shopId: 'SHOP-1', shopName: '测试店铺', orderNo: 'ORDER-1001', quantity: 2, firstDate: '2026-08-01', lastDate: '2026-08-01', attributedUserId: 'U-PM-01', attributedUserName: '蔡燕', attributedUserRole: '产品经理', version: 1 }]

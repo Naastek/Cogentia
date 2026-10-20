@@ -101,10 +101,10 @@ test('archives the approved checkout when invoked by absolute path from another 
   run('git', ['commit', '--quiet', '-m', 'release wrapper fixture'], directory);
   const sha = run('git', ['rev-parse', 'HEAD'], directory);
 
-  const result = spawnSync('bash', [join(scriptsDirectory, 'staging-release-up.sh'), sha], {
+  const result = spawnSync('bash', [join(scriptsDirectory, 'staging-release-up.sh'), sha, '--bootstrap'], {
     cwd: outsideDirectory,
     encoding: 'utf8',
-    env: { ...process.env, COGENTIA_DEPLOY_ENV: deployEnv }
+    env: { ...process.env, COGENTIA_DEPLOY_ENV: deployEnv, CONFIRM_BOOTSTRAP_WITHOUT_ATTESTATION: 'YES' }
   });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, new RegExp(`archive-ok:${sha}`));

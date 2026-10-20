@@ -36,7 +36,6 @@ export const canonicalPermissions: string[] = [
   'integration.view',
   'inventory.manage',
   'inventory.view',
-  'monthClose.lock',
   'monthClose.view',
   'outbound.import',
   'outbound.view',

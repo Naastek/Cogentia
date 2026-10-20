@@ -1,4 +1,3 @@
-import { getSalesMonthClosePreflight } from './salesAttribution.js';
 import { randomUUID } from 'node:crypto';
 import type { StagingDatabase } from '../db/connection.js';
 import { insertAuditLog } from '../audit/requestAuditContext.js';
@@ -12,7 +11,7 @@ type Assignment = { normalizedSourceShopValue: string; shopId: string };
 type Line = { id: string; shop_id: string | null; raw_shop_name: string; outbound_date: string; order_no: string | null; normalized_order_no: string | null; platform: string | null };
 
 /** Runs in the mapping transaction, after the warehouse import lock is acquired.
- * Ordinary month writes remain locked; this is an audited identity correction. */
+ * Preserve the original facts in the audit ledger for this identity correction. */
 export async function correctWarehouseShopHistory(db: StagingDatabase, warehouseId: string, assignments: Assignment[], operator: string) {
     const targets = new Map(assignments.map((row) => [row.normalizedSourceShopValue, row.shopId]));
     const allLines = await db.database.prepare(`SELECT line.id, line.shop_id, line.raw_shop_name,
@@ -107,17 +106,6 @@ export async function correctWarehouseShopHistory(db: StagingDatabase, warehouse
     for (const row of originalSnapshots.rows) {
         const month = String(row.settlement_month);
         await captureOutboundReconciliationSnapshot(db, month, id);
-    }
-    // Preserve the original close documents in the immutable correction record, retaining their locked state.
-    for (const month of months) {
-        const preflight = await getSalesMonthClosePreflight(db, month);
-        for (const table of ['month_close_batches', 'month_close_snapshots']) {
-            await db.query(`UPDATE ${table} SET data_json = data_json || jsonb_build_object('shopCorrectionId', $1::text,
-                'shopCorrectedAt', CURRENT_TIMESTAMP, 'preflight', $3::jsonb, 'outboundReconciliation', COALESCE((SELECT jsonb_build_object(
-                'version', snapshot_version, 'capturedAt', captured_at, 'factCount', jsonb_array_length(data_json->'facts'))
-                FROM outbound_reconciliation_month_snapshots snapshot WHERE snapshot.settlement_month = ${table}.settlement_month), data_json->'outboundReconciliation'))
-                WHERE settlement_month = $2 ${table === 'month_close_snapshots' ? "AND snapshot_type = 'month_close'" : ''}`, [id, month, JSON.stringify(preflight)]);
-        }
     }
     await insertAuditLog(db, operator, '纠正仓库店铺历史归属', `仓库 ${warehouseId}`, { correctionId: id, warehouseId, lineCount: lines.length, months });
 }

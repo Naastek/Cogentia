@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
+import { writeReleaseAttestation } from './release-attestation.mjs';
+const attestationKey = 'b704d19aaf620b8c3f1e792d4a5c680f69a1be203d4f5678a9b0cd1234ef5678';
 import { bytesHash, registerMaintenance } from './release-maintenance.mjs';
 
 const sourceRoot = process.cwd();
@@ -19,7 +21,7 @@ function fixture(t, changed = ['frontend/src/fixture.ts'], { empty = false } = {
   t.after(() => { if (existsSync(lockDirectory)) rmSync(lockDirectory, { recursive: true }); });
   const root = join(directory, 'checkout');
   mkdirSync(join(root, 'scripts'), { recursive: true });
-  for (const name of ['staging-release-up.sh', 'require-release-sha.sh', 'release-deploy.mjs', 'release-timing.mjs', 'release-plan.mjs', 'release-maintenance.mjs']) {
+  for (const name of ['release-attestation.mjs', 'staging-release-up.sh', 'require-release-sha.sh', 'release-deploy.mjs', 'release-timing.mjs', 'release-plan.mjs', 'release-maintenance.mjs']) {
     copyFileSync(join(sourceRoot, 'scripts', name), join(root, 'scripts', name));
     chmodSync(join(root, 'scripts', name), 0o755);
   }
@@ -66,7 +68,7 @@ else if (args[0] === 'build') {
 } else if (args[0] === 'exec') console.log(process.env.BAD_MARKER ? 'local' : state[args[2]].sha);
 else process.exit(8);
 `);
-  write(root, 'scripts/compose.sh', '#!/bin/sh\nexec node "$(dirname "$0")/fake-compose.mjs" "$@"\n');
+  write(root, 'scripts/compose.sh', '#!/bin/sh\nexec node -- "$(dirname "$0")/fake-compose.mjs" "$@"\n');
   chmodSync(join(root, 'scripts/compose.sh'), 0o755);
   write(root, 'frontend/src/fixture.ts', 'export const fixture = 1;\n');
   write(root, 'backend/src/fixture.ts', 'export const fixture = 1;\n');
@@ -80,7 +82,9 @@ else process.exit(8);
   if (changed.length) { git(root, 'add', '.'); git(root, 'commit', '-qm', 'target'); }
   const sha = git(root, 'rev-parse', 'HEAD');
   const envFile = join(directory, 'deploy.env');
-  writeFileSync(envFile, 'COGENTIA_DEPLOYMENT_ID=cogentia\nCOMPOSE_PROJECT_NAME=cogentia-local\n');
+  writeFileSync(envFile, 'COGENTIA_DEPLOYMENT_ID=cogentia\nCOMPOSE_PROJECT_NAME=cogentia-local\nRELEASE_ATTESTATION_KEY=' + attestationKey + '\n');
+  const attestation = join(directory, 'attestation.json');
+  writeReleaseAttestation(attestation, { format: 1, sha, input: { source: 'a'.repeat(64), dependencies: { root: 'b'.repeat(64) } }, live: { canary: 'passed', audit: 'passed' }, issuedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 600000).toISOString() }, attestationKey);
   const current = Object.fromEntries(['postgres', 'backend', 'frontend'].map(service => [service, {
     id: service + '-old', image: service + ':old', imageId: 'c'.repeat(64), sha: service === 'postgres' ? null : oldSha
   }]));
@@ -112,11 +116,11 @@ if (args[0] === 'container' && args[1] === 'inspect') {
 console.log('sha256:' + 'd'.repeat(64) + '|' + process.env.COGENTIA_RELEASE_SHA);
 `);
   const log = join(directory, 'calls.log');
-  return { root, directory, sha, oldSha, current, stateFile, releaseDir, latestPath, envFile, log, projectName, lockDirectory, fakeDocker, volumeName };
+  return { attestation, root, directory, sha, oldSha, current, stateFile, releaseDir, latestPath, envFile, log, projectName, lockDirectory, fakeDocker, volumeName };
 }
 function deploy(f, args = [], env = {}) {
   return spawnSync('bash', [join(f.root, 'scripts/staging-release-up.sh'), f.sha, ...args], {
-    cwd: f.directory, encoding: 'utf8', env: { ...process.env, COGENTIA_DEPLOY_ENV: f.envFile, FIXTURE_STATE: f.stateFile, FIXTURE_LOG: f.log, COGENTIA_DOCKER: `${process.execPath} ${f.fakeDocker}`, FAKE_POSTGRES_VOLUME_NAME: f.volumeName, ...env }
+    cwd: f.directory, encoding: 'utf8', env: { ...process.env, RELEASE_ATTESTATION_FILE: f.attestation, COGENTIA_DEPLOY_ENV: f.envFile, FIXTURE_STATE: f.stateFile, FIXTURE_LOG: f.log, COGENTIA_DOCKER: `${process.execPath} ${f.fakeDocker}`, FAKE_POSTGRES_VOLUME_NAME: f.volumeName, ...env }
   });
 }
 function calls(f) { return existsSync(f.log) ? readFileSync(f.log, 'utf8') : ''; }
@@ -127,7 +131,7 @@ test('frontend release preserves backend/postgres, skips backup, records separat
   const result = deploy(f);
   assert.equal(result.status, 0, result.stderr);
   const record = latest(f);
-  assert.deepEqual(record.selected, ['frontend']);
+  assert.deepEqual(record.selected, ['frontend'], result.stdout + result.stderr);
   assert.equal(record.status, 'runtime-verified');
   assert.equal(record.expected.backend.sha, f.oldSha);
   assert.equal(record.expected.frontend.sha, f.sha);
@@ -242,6 +246,8 @@ test('cross-side rename includes both the removed backend source and added front
   git(f.root, 'mv', 'backend/src/fixture.ts', 'frontend/src/moved.ts');
   git(f.root, 'commit', '-qm', 'move across deployment units');
   f.sha = git(f.root, 'rev-parse', 'HEAD');
+  const renewed = JSON.parse(readFileSync(f.attestation));
+  writeReleaseAttestation(f.attestation, { ...renewed, sha: f.sha }, attestationKey);
   const result = deploy(f);
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(latest(f).selected, ['backend', 'frontend']);
@@ -387,4 +393,28 @@ test('formal deployment accepts verified maintenance evidence, preserves Postgre
   assert.deepEqual(latest(f).expected.postgres, maintained.expected.postgres);
   assert.deepEqual(latest(f).selected, ['frontend']);
   assert.doesNotMatch(calls(f), /backup|"up"[^\n]*"postgres"/);
+});
+
+test('wrapper refuses missing or tampered attestation before any compose action', t => {
+  const f = fixture(t);
+  rmSync(f.attestation);
+  const missing = deploy(f);
+  assert.notEqual(missing.status, 0); assert.match(missing.stderr, /Missing release attestation/); assert.equal(calls(f), '');
+  writeFileSync(f.attestation, '{}');
+  const tampered = deploy(f);
+  assert.notEqual(tampered.status, 0); assert.equal(calls(f), '');
+});
+
+test('bootstrap without proof requires explicit confirmation; invalid provided proof cannot bypass', t => {
+  const f = fixture(t, ['frontend/src/fixture.ts'], { empty: true });
+  rmSync(f.attestation);
+  const denied = deploy(f, ['--bootstrap', '--scope', 'all'], { CONFIRM_BOOTSTRAP_WITHOUT_ATTESTATION: '' });
+  assert.notEqual(denied.status, 0); assert.equal(calls(f), '');
+  writeFileSync(f.attestation, '{}');
+  const invalid = deploy(f, ['--bootstrap', '--scope', 'all'], { CONFIRM_BOOTSTRAP_WITHOUT_ATTESTATION: 'YES' });
+  assert.notEqual(invalid.status, 0); assert.equal(calls(f), '');
+  rmSync(f.attestation);
+  const allowed = deploy(f, ['--bootstrap', '--scope', 'all', '--plan-only'], { CONFIRM_BOOTSTRAP_WITHOUT_ATTESTATION: 'YES' });
+  assert.equal(allowed.status, 0, allowed.stderr); assert.match(allowed.stderr, /bootstrap without attestation/);
+  assert.doesNotMatch(calls(f), /"build"|"up"|backup/);
 });

@@ -101,7 +101,7 @@ describe('Sidebar', () => {
       '集成中心',
       '系统管理'
     ]);
-    expect(screen.queryByRole('link', { name: '月结与校正' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '月结记录' })).not.toBeInTheDocument();
     expect(screen.queryByText(/(?:1\.0|development|2\.0|3\.0|4\.0) 版本/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '集成中心' })).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByRole('button', { name: '内容数据' })).toHaveAttribute('aria-expanded', 'false');

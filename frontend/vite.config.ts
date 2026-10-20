@@ -23,6 +23,7 @@ export default defineConfig((configEnv) => {
     build: {
       rollupOptions: {
         output: {
+          onlyExplicitManualChunks: true,
           manualChunks(id) {
             if (id.includes('/node_modules/')) {
               if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/scheduler/')) {
@@ -39,22 +40,7 @@ export default defineConfig((configEnv) => {
               }
               return 'vendor';
             }
-            if (id.includes('/src/features/product/SalesUnitFormControl')) {
-              return 'sales-unit-form-controls';
-            }
-            if (id.includes('/src/features/core/')) {
-              return 'core-pages';
-            }
-            if (id.includes('/src/features/product/')) {
-              return 'product-pages';
-            }
-            if (id.includes('/src/features/profit/')) {
-              return 'profit-pages';
-            }
-            if (id.includes('/src/features/sales-ops/')) {
-              return 'sales-ops-pages';
-            }
-            if (id.includes('/src/design-system/')) {
+            if (id.includes('/src/design-system/') && !/\/EChart\/(Component|theme)\./.test(id)) {
               return 'design-system';
             }
           }

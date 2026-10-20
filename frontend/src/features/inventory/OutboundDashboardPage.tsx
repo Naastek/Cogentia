@@ -2162,7 +2162,6 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
                   manualFiltering="all"
                   onFilterChange={applyLineViewFilters}
                   onRowClick={selectDetailLine}
-                  pagination={{ page: linePage, pageSize: lineResource.pageSize, total: lineResource.total, mode: 'paged' }}
                   preferenceKey="sales-volume.lines"
                   rowActivationDescription={(row) => `查看订单 ${row.orderNo || '未填写'} 的逐行明细`}
                   rowActivationHasPopup="dialog"

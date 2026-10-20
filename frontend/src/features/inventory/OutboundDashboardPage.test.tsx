@@ -406,7 +406,7 @@ describe('OutboundDashboardPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /SKU-EXTRA-01.*金额按包裹记录/ }));
     expect(screen.getByRole('button', { name: '货品销量' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText('该货品的金额按包裹记录，无法可靠拆分；已切换到销量趋势。')).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: /SKU-EXTRA-01 · 补充货品 1的销量时间趋势图/ })).toBeInTheDocument();
+    expect(await screen.findByRole('img', { name: /SKU-EXTRA-01 · 补充货品 1的销量时间趋势图/ })).toBeInTheDocument();
 
   });
 

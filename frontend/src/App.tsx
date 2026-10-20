@@ -1,7 +1,5 @@
-import { AssessmentCenterPage } from './features/assessment/AssessmentCenterPage';
-import { SupplyChainPage } from './features/supply-chain/SupplyChainPage';
-import { FeishuIntegrationPage } from './features/integration/FeishuIntegrationPage';
-import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from 'react';
+import './app/AccountDialogs.css';
+import { type FormEvent, type ReactNode, lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { AuthenticatedShell } from './app/AuthenticatedShell';
 import { stripAppBasePath, toAppHistoryPath, withAppBasePath } from './app/basePath';
 import { appNavCenters, isLegacyRedirect, matchRoute, routeDefinitions, type RouteDefinition } from './app/routes';
@@ -37,39 +35,42 @@ import { getApiErrorMessage } from './api/errorGuidance';
 import { listAccountUsers, type AccountUserDto } from './api/services/users';
 import { futureWritesReadOnlyMessage, getCapabilities } from './api/services/capabilities';
 import type { CurrentUserDto } from './api/types';
-import {
-  ApiKeysPage,
-  DashboardPage as CoreDashboardPage,
-  MonthClosePage,
-  MyAccountPage,
-  PlatformBrandPage,
-  PerformanceCommissionPage,
-  RoleManagementPage,
-  SkuChannelPage,
-  UserListPage
-} from './features/core/CorePages';
-import { ProductDetailPage, ProductListPage } from './features/product/ProductDetailPage';
-import { ProfitDashboardPage } from './features/profit/ProfitDashboardPage';
-import { OutboundDashboardPage } from './features/inventory/OutboundDashboardPage';
-import { OutboundImportConflictPage } from './features/inventory/OutboundImportConflictPage';
-import { OutboundMappingsPage } from './features/inventory/OutboundMappingsPage';
-import { ChannelQuotePage } from './features/sales-ops/ChannelQuotePage';
-import { PriceCalendarPage } from './features/price-calendar/PriceCalendarPage';
-import { DataImportSettingsPage } from './features/sales-ops/DataImportSettingsPage';
-import { SalesDataImportPage } from './features/sales-ops/SalesDataImportPage';
-import { SalesExceptionPage } from './features/sales-ops/SalesExceptionPage';
-import { SalesReconciliationPage } from './features/sales-ops/SalesReconciliationPage';
-import { SalesAttributionPage } from './features/sales-ops/SalesAttributionPage';
-import { SalesMonthlyStatsPage } from './features/sales-ops/SalesMonthlyStatsPage';
-import { SalesMonthlyStatsImportPage } from './features/sales-ops/SalesMonthlyStatsImportPage';
-import { RefundWorkbenchPage } from './features/sales-ops/RefundWorkbenchPage';
-import { SystemAuditLogsPage } from './features/system/SystemAuditLogsPage';
-import { ContentManagementPage } from './features/content/ContentManagementPage';
 import { zhCN } from './i18n/zhCN';
 import { resolveRuntimePermissions, setRuntimeUser } from './lib/permission';
 import { installAppNavigation, replaceAppHistory } from './lib/navigation/appNavigation';
 import { tablePreferenceAdapter } from './app/tablePreferenceAdapter';
 import { AiInsightsAssistant, AiInsightsProvider, type AiInsightsPageContext } from './business-components';
+
+const AssessmentCenterPage = lazy(() => import('./features/assessment/AssessmentCenterPage').then((module) => ({ default: module.AssessmentCenterPage })));
+const SupplyChainPage = lazy(() => import('./features/supply-chain/SupplyChainPage').then((module) => ({ default: module.SupplyChainPage })));
+const FeishuIntegrationPage = lazy(() => import('./features/integration/FeishuIntegrationPage').then((module) => ({ default: module.FeishuIntegrationPage })));
+const ApiKeysPage = lazy(() => import('./features/core/CorePages').then((module) => ({ default: module.ApiKeysPage })));
+const CoreDashboardPage = lazy(() => import('./features/core/CorePages').then((module) => ({ default: module.DashboardPage })));
+const MonthClosePage = lazy(() => import('./features/core/CorePages').then((module) => ({ default: module.MonthClosePage })));
+const MyAccountPage = lazy(() => import('./features/core/CorePages').then((module) => ({ default: module.MyAccountPage })));
+const PlatformBrandPage = lazy(() => import('./features/core/CorePages').then((module) => ({ default: module.PlatformBrandPage })));
+const PerformanceCommissionPage = lazy(() => import('./features/core/CorePages').then((module) => ({ default: module.PerformanceCommissionPage })));
+const RoleManagementPage = lazy(() => import('./features/core/CorePages').then((module) => ({ default: module.RoleManagementPage })));
+const SkuChannelPage = lazy(() => import('./features/core/CorePages').then((module) => ({ default: module.SkuChannelPage })));
+const UserListPage = lazy(() => import('./features/core/CorePages').then((module) => ({ default: module.UserListPage })));
+const ProductDetailPage = lazy(() => import('./features/product/ProductDetailPage').then((module) => ({ default: module.ProductDetailPage })));
+const ProductListPage = lazy(() => import('./features/product/ProductDetailPage').then((module) => ({ default: module.ProductListPage })));
+const ProfitDashboardPage = lazy(() => import('./features/profit/ProfitDashboardPage').then((module) => ({ default: module.ProfitDashboardPage })));
+const OutboundDashboardPage = lazy(() => import('./features/inventory/OutboundDashboardPage').then((module) => ({ default: module.OutboundDashboardPage })));
+const OutboundImportConflictPage = lazy(() => import('./features/inventory/OutboundImportConflictPage').then((module) => ({ default: module.OutboundImportConflictPage })));
+const OutboundMappingsPage = lazy(() => import('./features/inventory/OutboundMappingsPage').then((module) => ({ default: module.OutboundMappingsPage })));
+const ChannelQuotePage = lazy(() => import('./features/sales-ops/ChannelQuotePage').then((module) => ({ default: module.ChannelQuotePage })));
+const PriceCalendarPage = lazy(() => import('./features/price-calendar/PriceCalendarPage').then((module) => ({ default: module.PriceCalendarPage })));
+const DataImportSettingsPage = lazy(() => import('./features/sales-ops/DataImportSettingsPage').then((module) => ({ default: module.DataImportSettingsPage })));
+const SalesDataImportPage = lazy(() => import('./features/sales-ops/SalesDataImportPage').then((module) => ({ default: module.SalesDataImportPage })));
+const SalesExceptionPage = lazy(() => import('./features/sales-ops/SalesExceptionPage').then((module) => ({ default: module.SalesExceptionPage })));
+const SalesReconciliationPage = lazy(() => import('./features/sales-ops/SalesReconciliationPage').then((module) => ({ default: module.SalesReconciliationPage })));
+const SalesAttributionPage = lazy(() => import('./features/sales-ops/SalesAttributionPage').then((module) => ({ default: module.SalesAttributionPage })));
+const SalesMonthlyStatsPage = lazy(() => import('./features/sales-ops/SalesMonthlyStatsPage').then((module) => ({ default: module.SalesMonthlyStatsPage })));
+const SalesMonthlyStatsImportPage = lazy(() => import('./features/sales-ops/SalesMonthlyStatsImportPage').then((module) => ({ default: module.SalesMonthlyStatsImportPage })));
+const RefundWorkbenchPage = lazy(() => import('./features/sales-ops/RefundWorkbenchPage').then((module) => ({ default: module.RefundWorkbenchPage })));
+const SystemAuditLogsPage = lazy(() => import('./features/system/SystemAuditLogsPage').then((module) => ({ default: module.SystemAuditLogsPage })));
+const ContentManagementPage = lazy(() => import('./features/content/ContentManagementPage').then((module) => ({ default: module.ContentManagementPage })));
 
 const appNavigationAdapter = {
   resolveHref: (path: string) => withAppBasePath(path) ?? path,
@@ -289,7 +290,7 @@ function InitialPasswordResetDialog({
       title="首次登录修改密码"
       width="md"
     >
-      <div className="core-page__write-grid">
+      <div className="account-dialog__grid">
         <FormField label="当前密码">
           <Input autoComplete="current-password" onChange={(event) => setCurrentPassword(event.target.value)} type="password" value={currentPassword} />
         </FormField>
@@ -336,7 +337,7 @@ function AccountSwitchDialog({
       title="切换账户"
       width="md"
     >
-      <div className="core-page__write-grid">
+      <div className="account-dialog__grid">
         {error ? <FeedbackNotice tone="error">{error}</FeedbackNotice> : null}
         {visibleUsers.map((user) => {
           const passwordUnavailable = !user.passwordSet || Boolean(user.passwordResetRequired);
@@ -346,11 +347,11 @@ function AccountSwitchDialog({
           const disabled = passwordUnavailable || roleDisabled || exceedsPermissionCeiling;
           const isCurrent = user.id === currentUser.id;
           return (
-            <div className="core-page__template-card core-page__write-field--wide" key={user.id}>
+            <div className="account-dialog__card" key={user.id}>
               <span className="ds-value ds-value--muted">{user.role}</span>
               <strong>{user.name}</strong>
               <span className="ds-value ds-value--muted">{user.loginAccount ?? user.email ?? user.id}</span>
-              <div className="core-page__inline">
+              <div className="account-dialog__actions">
                 <Button
                   disabled={disabled || isCurrent || switchingUserId === user.id}
                   loading={switchingUserId === user.id}
@@ -897,7 +898,9 @@ function AppContent() {
             user={{ id: currentUser.id, name: currentUser.name, role: currentUser.roleLabel, roleId: currentUser.roleId, visiblePages: currentUser.visiblePages ?? null }}
           >
             <div className="ds-route-surface" data-route={route?.id ?? 'not-found'} key={path}>
-              {page}
+              <Suspense fallback={<LoadingState label="正在加载页面" skeleton={{ rows: 4, variant: 'detail' }} />}>
+                {page}
+              </Suspense>
             </div>
             {canUseAiInsights ? <AiInsightsAssistant /> : null}
           </AppShell>

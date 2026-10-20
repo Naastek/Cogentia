@@ -256,15 +256,16 @@ describe('SalesMonthlyStatsPage', () => {
     expect(document.querySelector('.sales-monthly-stats__settlement-copy')).toHaveTextContent('抖音投流费1,250');
   });
 
-  it.each([{ locked: true, manage: true }, { locked: false, manage: false }])('disables editing for locked or view-only accounts: %j', async ({ locked, manage }) => {
+  it.each([{ locked: true, manage: true }, { locked: false, manage: false }])('uses manage permission regardless of historical month state: %j', async ({ locked, manage }) => {
     if (!manage) setRuntimePermissions(['salesMonthlyStats.view']);
     globalThis.fetch = (async () => response({ ...overview, locked })) as typeof fetch;
     render(<SalesMonthlyStatsPage />);
     await screen.findByText('陈君权');
     fireEvent.click(screen.getByRole('button', { name: '投流与费用' }));
-    expect(screen.getByRole('button', { name: '保存费用' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: '添加费用' })).toBeDisabled();
-    expect(screen.getByRole('textbox', { name: '金额' })).toBeDisabled();
+    for (const control of [screen.getByRole('button', { name: '保存费用' }), screen.getByRole('button', { name: '添加费用' }), screen.getByRole('textbox', { name: '金额' })]) {
+      if (manage) expect(control).toBeEnabled();
+      else expect(control).toBeDisabled();
+    }
   });
 
   it('supports deleting a person record with confirmation dialog', async () => {

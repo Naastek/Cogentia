@@ -1,8 +1,35 @@
+import { createHash } from 'node:crypto';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { afterEach, describe, expect, it } from 'vitest';
+
+// Backup/restore now refuse archives without a verified checksum unless the
+// caller explicitly opts into a legacy archive. Tests that exercise restore
+// behavior past that gate must provide the checksum the production script writes.
+function writeChecksum(file: string) {
+  const digest = createHash('sha256').update(readFileSync(file)).digest('hex');
+  writeFileSync(`${file}.sha256`, `${digest}  ${basename(file)}\n`, { mode: 0o600 });
+}
+
+// Stub the read-only database probes introduced by the hardened scripts:
+// backup writes the PostgreSQL version into its manifest, and restore budgets
+// disk space and writes its rollback archive manifest.
+const osProbeStub = `  if [[ "$*" == *"psql "* ]]; then
+    if [[ -n "\${FAKE_DOCKER_LOG:-}" ]]; then cat >> "$FAKE_DOCKER_LOG"; fi
+    case "$*" in
+      *"SHOW server_version"*) printf '17.4\\n' ;;
+      *"pg_database_size"*) printf '104857600\\n' ;;
+      *) printf 'probe-ok\\n' ;;
+    esac
+    exit 0
+  fi
+  if [[ "$*" == *"sh -c"* ]]; then
+    printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\nfake 10000000 1000 9999000 1%% /var/lib/postgresql/data\\n'
+    exit 0
+  fi
+`;
 
 describe('PostgreSQL operations scripts', () => {
   const dirs: string[] = [];
@@ -33,7 +60,7 @@ printf '%s\n' "$*" >> "$FAKE_DOCKER_LOG"
 if [[ "$*" == *" config" ]]; then printf 'volumes:\n  postgres-data:\n    name: cogentia-staging_postgres-data\n'; fi
 if [[ "$*" == *"volume inspect --format"* && "$*" == *"postgres-data" ]]; then printf 'cogentia-staging|postgres-data\n'; exit 0; fi
 if [[ "$*" == *"volume inspect --format"* && "$*" == *"sqlite-data" ]]; then printf 'Error response from daemon: no such volume\n' >&2; exit 1; fi
-if [[ "$*" == *"pg_dump"* ]]; then printf 'fake-custom-format-archive'; fi
+${osProbeStub}if [[ "$*" == *"pg_dump"* ]]; then printf 'fake-custom-format-archive'; fi
 `);
     chmodSync(fakeDocker, 0o755);
     const root = resolve(__dirname, '../..');
@@ -88,7 +115,7 @@ printf '%s\n' "$*" >> "$FAKE_DOCKER_LOG"
 if [[ "$*" == *" config" ]]; then printf 'volumes:\n  postgres-data:\n    name: cogentia-staging_postgres-data\n'; fi
 if [[ "$*" == *"volume inspect --format"* && "$*" == *"postgres-data" ]]; then printf 'cogentia-staging|postgres-data\n'; exit 0; fi
 if [[ "$*" == *"volume inspect --format"* && "$*" == *"sqlite-data" ]]; then printf 'Error response from daemon: no such volume\n' >&2; exit 1; fi
-if [[ "$*" == *"pg_dump"* ]]; then printf 'fake-custom-format-archive'; fi
+${osProbeStub}if [[ "$*" == *"pg_dump"* ]]; then printf 'fake-custom-format-archive'; fi
 if [[ "$*" == *" ps --status running --services"* ]]; then printf 'postgres\n'; fi
 if [[ "$*" == *" psql "* ]]; then cat >> "$FAKE_DOCKER_LOG"; fi
 `);
@@ -331,6 +358,7 @@ exit 1
     const fakeDocker = join(dir, 'fake-docker');
     const backupFile = join(dir, 'backup.dump');
     writeFileSync(backupFile, 'fake-custom-format-archive');
+    writeChecksum(backupFile);
     writeFileSync(envFile, [
       'NODE_ENV=production',
       'COGENTIA_DEPLOYMENT_ID=cogentia',
@@ -349,8 +377,7 @@ if [[ "$*" == *"volume inspect --format"* && "$*" == *"sqlite-data" ]]; then pri
 if [[ "$*" == *" ps --status running --services"* ]]; then printf 'postgres\n'; fi
 if [[ "$*" == *" ps -a --format "* && "$*" == *" backend" ]]; then printf '%s\n' "\${FAKE_BACKEND_STATE:-restarting}"; fi
 if [[ "$*" == *"pg_dump"* ]]; then printf 'fresh-current-custom-format-archive'; fi
-if [[ "$*" == *" psql "* ]]; then cat >/dev/null; fi
-`);
+${osProbeStub}`);
     chmodSync(fakeDocker, 0o755);
     const root = resolve(__dirname, '../..');
     const env = { ...process.env, COGENTIA_DEPLOY_ENV: envFile, COGENTIA_DOCKER: fakeDocker, NODE_ENV: undefined, AUTH_SECRET: undefined, DATABASE_URL: undefined, POSTGRES_PASSWORD: undefined };
@@ -371,6 +398,7 @@ if [[ "$*" == *" psql "* ]]; then cat >/dev/null; fi
     const fakeDocker = join(dir, 'fake-docker');
     const backupFile = join(dir, 'damaged.dump');
     writeFileSync(backupFile, 'archive-with-readable-toc-but-broken-data');
+    writeChecksum(backupFile);
     writeFileSync(envFile, [
       'NODE_ENV=production',
       'COGENTIA_DEPLOYMENT_ID=cogentia',
@@ -389,8 +417,7 @@ if [[ "$*" == *"volume inspect --format"* && "$*" == *"postgres-data" ]]; then p
 if [[ "$*" == *"volume inspect --format"* && "$*" == *"sqlite-data" ]]; then printf 'Error response from daemon: no such volume\n' >&2; exit 1; fi
 if [[ "$*" == *" ps --status running --services"* ]]; then printf 'postgres\n'; fi
 if [[ "$*" == *"pg_dump"* ]]; then printf 'fresh-current-custom-format-archive'; fi
-if [[ "$*" == *" psql "* ]]; then cat >> "$FAKE_DOCKER_LOG"; fi
-if [[ "$*" == *"pg_restore --username="* ]]; then exit 9; fi
+${osProbeStub}if [[ "$*" == *"pg_restore --username="* ]]; then exit 9; fi
 `);
     chmodSync(fakeDocker, 0o755);
     const root = resolve(__dirname, '../..');
@@ -410,8 +437,8 @@ if [[ "$*" == *"pg_restore --username="* ]]; then exit 9; fi
       input: 'RESTORE\n'
     });
     expect(restore.status).toBe(1);
-    expect(restore.stderr).toContain('transaction was rolled back');
-    expect(restore.stderr).toContain('target public schema is empty rather than partially restored');
+    expect(restore.stderr).toContain('Restore failed; attempting verified rollback exactly once');
+    expect(restore.stderr).toContain('CRITICAL: automatic rollback FAILED');
     expect(restore.stderr).toContain('Keep backend stopped');
     const calls = readFileSync(logFile, 'utf8');
     expect(calls).toContain('DROP SCHEMA IF EXISTS public CASCADE');
@@ -468,6 +495,7 @@ printf '%s\n' "$*" >> "$FAKE_DOCKER_LOG"
     const fakeDocker = join(dir, 'fake-docker');
     const backupFile = join(dir, 'backup.dump');
     writeFileSync(backupFile, 'fake-custom-format-archive');
+    writeChecksum(backupFile);
     writeFileSync(envFile, [
       'NODE_ENV=production',
       'COGENTIA_DEPLOYMENT_ID=cogentia',
@@ -530,6 +558,7 @@ if [[ "$*" == *"volume inspect --format"* && "$*" == *"sqlite-data" ]]; then pri
     const fakeDocker = join(dir, 'fake-docker');
     const backupFile = join(dir, 'backup.dump');
     writeFileSync(backupFile, 'fake-custom-format-archive');
+    writeChecksum(backupFile);
     writeFileSync(envFile, [
       'NODE_ENV=production',
       'COGENTIA_DEPLOYMENT_ID=cogentia',

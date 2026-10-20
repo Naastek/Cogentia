@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { insertAuditLog } from '../audit/requestAuditContext.js';
 import type { StagingDatabase } from '../db/connection.js';
 import { loadOwnerResolutionContext, materializeImportedSalesOrders, resolveOwnerForImportRowFromContext } from './salesOperations.js';
-import { getSalesMonthClosePreflight } from './salesAttribution.js';
 function json(value: unknown) {
     return JSON.stringify(value);
 }
@@ -101,34 +100,6 @@ export async function isSettlementMonthLocked(db: StagingDatabase, settlementMon
     } | undefined;
     return Boolean(row?.locked);
 }
-async function assertSettlementMonthOpen(db: StagingDatabase, settlementMonth: string) {
-    const normalizedSettlementMonth = requireSettlementMonth(settlementMonth);
-    if (await isSettlementMonthLocked(db, normalizedSettlementMonth)) {
-        fail(409, 'SETTLEMENT_MONTH_LOCKED', `结算月份 ${normalizedSettlementMonth} 已锁账，不能继续写入。`);
-    }
-    return normalizedSettlementMonth;
-}
-async function lockSettlementMonthState(db: StagingDatabase, settlementMonth: string) {
-    // Advisory lock covers the no-row-yet case; FOR UPDATE locks any existing month status rows before check-and-write.
-    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`settlement-month:${settlementMonth}`]);
-    const batch = await db.database
-        .prepare('SELECT locked FROM month_close_batches WHERE settlement_month = ? FOR UPDATE')
-        .get<{ locked: number }>(settlementMonth);
-    const snapshot = await db.database
-        .prepare("SELECT locked FROM month_close_snapshots WHERE settlement_month = ? AND snapshot_type = 'month_close' FOR UPDATE")
-        .get<{ locked: number }>(settlementMonth);
-    return Boolean(batch?.locked || snapshot?.locked);
-}
-export async function assertSettlementMonthOpenForWrite(db: StagingDatabase, settlementMonth: string) {
-    const normalizedSettlementMonth = requireSettlementMonth(settlementMonth);
-    if (!db.database.isTransaction) {
-        throw new Error('Settlement-month write checks must run inside a transaction.');
-    }
-    if (await lockSettlementMonthState(db, normalizedSettlementMonth)) {
-        fail(409, 'SETTLEMENT_MONTH_LOCKED', `结算月份 ${normalizedSettlementMonth} 已锁账，不能继续写入。`);
-    }
-    return normalizedSettlementMonth;
-}
 async function audit(db: StagingDatabase, operator: string, action: string, target: string, payload: Record<string, unknown>) {
     await insertAuditLog(db, operator, action, target, payload);
 }
@@ -156,9 +127,6 @@ export async function previewSalesImport(db: StagingDatabase, input: Record<stri
     }));
     if (rows.length === 0) {
         fail(400, 'EMPTY_SALES_IMPORT', '销售导入文件没有可导入的数据行。');
-    }
-    if (hasExplicitFallbackSettlementMonth) {
-        await assertSettlementMonthOpen(db, fallbackSettlementMonth);
     }
     const validationErrors = rows.flatMap((row) => {
         const errors: Array<{
@@ -193,9 +161,6 @@ export async function previewSalesImport(db: StagingDatabase, input: Record<stri
         return errors;
     });
     const settlementMonths = Array.from(new Set(rows.map((row) => settlementMonthValue(row, fallbackSettlementMonth)).filter(Boolean)));
-    for (const settlementMonth of settlementMonths) {
-        await assertSettlementMonthOpen(db, settlementMonth);
-    }
     const mapping = [
         { sourceField: 'order_no', targetField: '订单号', required: true },
         { sourceField: 'platform', targetField: '平台', required: false },
@@ -222,9 +187,6 @@ export async function previewSalesImport(db: StagingDatabase, input: Record<stri
         createdBy: operator
     };
     await withTransaction(db, async () => {
-        for (const settlementMonth of Array.from(new Set(settlementMonths)).sort()) {
-            await assertSettlementMonthOpenForWrite(db, settlementMonth);
-        }
         await db.database
             .prepare(`INSERT INTO sales_import_batches (id, status, rows_json, mapping_json, validation_json, data_json)
          VALUES (?, ?, ?, ?, ?, ?)`)
@@ -256,9 +218,6 @@ export async function confirmSalesImport(db: StagingDatabase, input: Record<stri
     const settlementMonths = Array.isArray(existingBatch.settlementMonths)
         ? existingBatch.settlementMonths.map((month) => text(month)).filter(Boolean)
         : [];
-    for (const settlementMonth of Array.from(new Set(settlementMonths)).sort()) {
-        await assertSettlementMonthOpenForWrite(db, settlementMonth);
-    }
     const batch = { ...existingBatch, status: '已保存', postedAt: nowIso(), postedBy: operator };
     const importedRows = Array.isArray(existingBatch.rows) ? (existingBatch.rows as Array<Record<string, unknown>>) : [];
     const fallbackSettlementMonth = text(existingBatch.fallbackSettlementMonth) ||
@@ -290,7 +249,6 @@ export async function createCorrection(db: StagingDatabase, input: Record<string
         createdBy: operator
     };
     await withTransaction(db, async () => {
-        await assertSettlementMonthOpenForWrite(db, settlementMonth);
         await db.database
             .prepare(`INSERT INTO correction_rows (id, order_no, settlement_month, partial_refund_amount, reason, status, data_json)
          VALUES (?, ?, ?, ?, ?, ?, ?)`)
@@ -298,69 +256,6 @@ export async function createCorrection(db: StagingDatabase, input: Record<string
         await audit(db, operator, '新增退款校正', `校正 ${correction.id}`, { correctionId: correction.id, orderNo: correction.orderNo });
     });
     return correction;
-}
-async function createMonthCloseBatchInTransaction(db: StagingDatabase, settlementMonth: string, operator: string) {
-    const existing = await db.database.prepare('SELECT data_json FROM month_close_batches WHERE settlement_month = ?').get(settlementMonth) as {
-        data_json: unknown;
-    } | undefined;
-    if (existing) {
-        return parseJson<Record<string, unknown>>(existing.data_json);
-    }
-    const diffSummary = { salesAmountDiff: 0, refundDiff: 0, expenseDiff: 0, pendingCorrections: 1 };
-    const batch = {
-        id: `MC-${settlementMonth}`,
-        settlementMonth,
-        locked: false,
-        status: '待锁账',
-        diffSummary,
-        createdBy: operator
-    };
-    await db.database
-        .prepare(`INSERT INTO month_close_batches (id, settlement_month, locked, status, diff_json, data_json)
-       VALUES (?, ?, ?, ?, ?, ?)`)
-        .run(batch.id, settlementMonth, 0, batch.status, json(diffSummary), json(batch));
-    await audit(db, operator, '创建月结批次', `月结 ${settlementMonth}`, { settlementMonth });
-    return batch;
-}
-export async function createMonthCloseBatch(db: StagingDatabase, input: Record<string, unknown>, operator: string) {
-    const settlementMonth = requireSettlementMonth(input.settlementMonth);
-    return await withTransaction(db, async () => {
-        // Serialize creation with a concurrent lock request even before the month row exists.
-        await lockSettlementMonthState(db, settlementMonth);
-        return createMonthCloseBatchInTransaction(db, settlementMonth, operator);
-    });
-}
-export async function lockMonthClose(
-    db: StagingDatabase,
-    settlementMonth: string,
-    operator: string,
-    captureOutboundReconciliation: (database: StagingDatabase, month: string) => Promise<Record<string, unknown>>
-) {
-    const normalizedSettlementMonth = requireSettlementMonth(settlementMonth);
-    return await withTransaction(db, async () => {
-        // Serialize month-close creation and locking on the same month-scoped advisory/status-row locks.
-        const alreadyLocked = await lockSettlementMonthState(db, normalizedSettlementMonth);
-        if (alreadyLocked) {
-            return (await getMonthCloseBatch(db, normalizedSettlementMonth)) ?? { settlementMonth: normalizedSettlementMonth, locked: true, status: '已锁账' };
-        }
-        const preflight = await getSalesMonthClosePreflight(db, normalizedSettlementMonth);
-        if (!preflight.canClose) {
-            fail(409, 'MONTH_CLOSE_NOT_READY', `本月尚不能月结：${preflight.blockers.join('；')}`);
-        }
-        const batch = await createMonthCloseBatchInTransaction(db, normalizedSettlementMonth, operator);
-        const outboundReconciliation = await captureOutboundReconciliation(db, normalizedSettlementMonth);
-        const locked = { ...batch, locked: true, status: '已锁账', lockedAt: nowIso(), lockedBy: operator, preflight, outboundReconciliation };
-        await db.database
-            .prepare('UPDATE month_close_batches SET locked = 1, status = ?, data_json = ?, locked_at = CURRENT_TIMESTAMP WHERE settlement_month = ?')
-            .run('已锁账', json(locked), normalizedSettlementMonth);
-        await db.database
-            .prepare(`INSERT INTO month_close_snapshots (id, settlement_month, locked, snapshot_type, data_json)
-         VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT (id) DO NOTHING`)
-            .run(`month-close-${normalizedSettlementMonth}`, normalizedSettlementMonth, 1, 'month_close', json(locked));
-        await audit(db, operator, '锁定月结', `月结 ${normalizedSettlementMonth}`, { settlementMonth: normalizedSettlementMonth });
-        return locked;
-    });
 }
 export async function getMonthCloseBatch(db: StagingDatabase, settlementMonth: string) {
     const row = await db.database.prepare('SELECT data_json FROM month_close_batches WHERE settlement_month = ?').get(settlementMonth) as {
@@ -383,7 +278,6 @@ export async function createPerformanceAttribution(db: StagingDatabase, input: R
         status: '待确认'
     };
     await withTransaction(db, async () => {
-        await assertSettlementMonthOpenForWrite(db, settlementMonth);
         await db.database
             .prepare(`INSERT INTO performance_attributions (id, owner, attribution_ratio, attribution_amount, status, data_json)
          VALUES (?, ?, ?, ?, ?, ?)`)
@@ -457,7 +351,6 @@ export async function snapshotCommission(db: StagingDatabase, input: Record<stri
         createdBy: operator
     };
     await withTransaction(db, async () => {
-        await assertSettlementMonthOpenForWrite(db, settlementMonth);
         await db.database
             .prepare(`INSERT INTO commission_settlement_snapshots (id, settlement_month, status, data_json)
          VALUES (?, ?, ?, ?)`)

@@ -119,15 +119,13 @@ export function SalesAttributionPage() {
         <PageHeader
           title="销售归属"
           description="按结算月份把一批订单归属到指定系统用户。销售归属用于销售统计以及后续利润、工资和提成计算。"
-          locked={data?.locked}
-          primaryAction={canManage ? { key: 'assign', label: '批量设置归属', disabled: loading || Boolean(data?.locked) || Boolean(loadError), onClick: () => setAssignmentOpen(true) } : undefined}
+          primaryAction={canManage ? { key: 'assign', label: '批量设置归属', disabled: loading || Boolean(loadError), onClick: () => setAssignmentOpen(true) } : undefined}
           secondaryActions={[{ key: 'refresh', label: '刷新', onClick: () => setReload((value) => value + 1) }]}
         />
         <div className="sales-attribution__scope">
           <FormField label="结算月份"><DatePicker ariaLabel="结算月份" mode="month" value={month} onValueChange={setMonth} /></FormField>
           {!loading && data ? <div className="sales-attribution__chips"><span className="ds-chip">订单 {data.summary.totalOrders}</span><span className="ds-chip">已分配 {data.summary.assignedOrders}</span><StatusBadge label={`未分配 ${data.summary.unassignedOrders}`} status={data.summary.unassignedOrders > 0 ? 'warning' : 'normal'} /></div> : null}
         </div>
-        {data?.locked ? <FeedbackNotice tone="warning">{month} 已月结，本页只读。</FeedbackNotice> : null}
         {!canManage ? <FeedbackNotice tone="info">当前账号可查看销售归属，但没有批量设置权限。</FeedbackNotice> : null}
         <OperationNotification message={message} tone={message?.includes('失败') ? 'error' : 'success'} />
         <section className="sales-attribution__panel">
@@ -144,10 +142,9 @@ export function SalesAttributionPage() {
               <FormField className="sales-attribution__reason" label="改派原因（仅改派时必填）"><Input value={changeReason} onChange={(event) => setChangeReason(event.target.value)} /></FormField>
             </div>
             <div className="sales-attribution__actions">
-              <Button disabled={!canManage || Boolean(data?.locked) || !userId || !orderText.trim()} loading={checking} loadingLabel="正在检查" onClick={() => void checkOrders()}>检查订单</Button>
-              <Button disabled={!preview || preview.summary.blocked > 0 || (preview.summary.reassign > 0 && !changeReason.trim()) || Boolean(data?.locked)} onClick={() => setConfirmOpen(true)} variant="primary">确认归属</Button>
+              <Button disabled={!canManage || !userId || !orderText.trim()} loading={checking} loadingLabel="正在检查" onClick={() => void checkOrders()}>检查订单</Button>
+              <Button disabled={!preview || preview.summary.blocked > 0 || (preview.summary.reassign > 0 && !changeReason.trim())} onClick={() => setConfirmOpen(true)} variant="primary">确认归属</Button>
             </div>
-            {data?.locked ? <FeedbackNotice tone="warning">{month} 已月结，本页只读。如需处理差异，请通过月结校正流程追加记录。</FeedbackNotice> : null}
             {!canManage ? <FeedbackNotice tone="info">当前账号可查看销售归属，但没有批量设置权限。</FeedbackNotice> : null}
             {preview ? (
               <div className="sales-attribution__preview">

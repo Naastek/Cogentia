@@ -138,7 +138,7 @@ scope 时，由管理员补授对应只读范围。
 - 显式 `warehouseId` 的出库汇总和明细只被本仓或归属未知的 confirming/reconciling 批次阻断；其他销售投影、全仓请求和筛选工具仍保持全局阻断。筛选范围内失败重聚合仍拒绝读取，数据 revision 在前后两次校验，禁止拼接不同版本。
 - `sourceCoverage.reportReadiness` 从逐日覆盖核验记录计算。缺少任一天计划时 `expectedWarehouseDates=null`；未到截止、存在处理中的来源、范围外记录、尚未核验或来源变化时 `coverageVerified=false`，不可作为正式全仓日报。应到范围来自明确核实的计划，不从已导入仓库推断。
 - 汇总只有覆盖、总金额、分组金额及趋势金额全部完整时才返回 `formalReportEligible=true`。明细分页始终不授予整份报表资格；`zeroActivityConfirmed` 只在全部预期仓库均显式核实零出库且来源仍一致时成立。未配置或未核验时，报告正文保留“覆盖未核验，不可作为正式全仓日报”。
-- 出库页面 `/sales/volume` 选择单个业务日后提供“查看覆盖核验”。具有 `inventory.manage` 的账号明确应到仓库、时区与业务日结束后的截止时间，再逐仓确认到齐或零出库。修改计划保留旧版本并使旧确认失效；来源变化须重新核验，锁月返回 409。内部入口为 `GET/PUT /api/outbound-coverage/:date` 与 `POST /api/outbound-coverage/:date/confirmations`；MCP 不提供写入或客户端强制放行参数。
+- 出库页面 `/sales/volume` 选择单个业务日后提供“查看覆盖核验”。具有 `inventory.manage` 的账号明确应到仓库、时区与业务日结束后的截止时间，再逐仓确认到齐或零出库。修改计划保留旧版本并使旧确认失效；来源变化须重新核验；历史月结状态不再拦截覆盖核验写入。内部入口为 `GET/PUT /api/outbound-coverage/:date` 与 `POST /api/outbound-coverage/:date/confirmations`；MCP 不提供写入或客户端强制放行参数。
 - `cogentia_get_outbound_lines` 可用 `amountStatus=conflict|missing|unallocated|package_shared|any` 筛选；`unallocated` 包含共享包裹行，`any` 包含所有非 included 行。筛选后再分页，保留完整同月计价上下文；筛选路径仍受 50,000 行上限保护。此时 `completeness.scope=filtered_range_with_package_context` 描述业务筛选范围，不能当作当前返回页合计。
 - 明细增加安全的原因类型、原因说明、哈希化 `packageId`、关联行日期/仓库/货品/数量。`packagePeerCount` 是完整关联数，`packagePeersTruncated=true` 表示关联摘要仅展示前 100 行；这只限制展示，金额计算不裁剪上下文。不返回订单号、运单号、来源文件或原始数据。`unallocatedLineCount` 是行数，`unallocatedGoodsPackages` 是包裹数，不能相加。
 - 网页“查看金额冲突与未分配”可进一步选择产品与金额状态，先按完整业务范围筛选再分页，与 MCP 共用同月包裹分析和 revision 校验，内部只读入口为 `GET /api/outbound-dashboard/amount-issues`，另需 `quote.field.view`。保留原“逐行明细”来源详情入口；该旧入口按选择的日期加载，跨日问题应查同月上下文，不能直接比较单日状态。

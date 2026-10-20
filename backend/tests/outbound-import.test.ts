@@ -970,8 +970,7 @@ describe('warehouse outbound import stage 1 backend', () => {
           (id, settlement_month, locked, status, diff_json, data_json)
           VALUES (?, ?, ?, ?, ?, ?)`).run(`MC-REGION-${settlementMonth}`, settlementMonth, 1, '已锁定', json({}), json({ settlementMonth, locked: true }));
         await request(app).patch(`/api/outbound-dashboard/region-corrections/${stored.id}`).set('Authorization', `Bearer ${token}`)
-            .send({ provinceCode: '11', cityCode: '1101', districtCode: '110106', reason: '锁定后不允许修改' }).expect(409);
-        await db.database.prepare('DELETE FROM month_close_batches WHERE id = ?').run(`MC-REGION-${settlementMonth}`);
+            .send({ provinceCode: '11', cityCode: '1101', districtCode: '110106', reason: '历史月份地域纠正' }).expect(200);
         const replacementPreview = await request(app).post('/api/outbound-import/preview').set('Authorization', `Bearer ${token}`)
             .send({
                 source_filename: '6.01-30润佳山药米饮.xlsx',
@@ -1174,8 +1173,7 @@ describe('warehouse outbound import stage 1 backend', () => {
                     sourceSearchText: '锁账搜索词', importedAllocationCents: 1500, reconciledAmountCents: 333 }
             ] }));
         await request(app).patch(`/api/outbound-dashboard/lines/${peer.id}/remark`)
-            .set('Authorization', `Bearer ${admin}`).send({ optionId: null, reconciledAmountCents: 1000 }).expect(409)
-            .expect((response) => expect(response.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED'));
+            .set('Authorization', `Bearer ${admin}`).send({ optionId: null, reconciledAmountCents: 1000 }).expect(200);
         await request(app).put(`/api/outbound-dashboard/amount-groups/${groupId}/allocations`)
             .set('Authorization', `Bearer ${admin}`).send({ allocations: [] }).expect(410)
             .expect((response) => expect(response.body.error.code).toBe('OUTBOUND_ALLOCATION_RETIRED'));
@@ -1198,11 +1196,11 @@ describe('warehouse outbound import stage 1 backend', () => {
         expect(permittedOperationalSearch.body.error.code).toBe('FORBIDDEN');
         await request(app).patch(`/api/outbound-dashboard/remark-options/${operationsOnly.body.data.id}`)
             .set('Authorization', `Bearer ${admin}`)
-            .send({ label: '锁账后新名称', amountRule: 'zero' }).expect(200);
+            .send({ label: '锁账后新名称', amountRule: 'zero', confirmActiveDraftRecalculation: true }).expect(200);
         const frozen = await request(app).get('/api/outbound-dashboard/lines')
             .set('Authorization', `Bearer ${admin}`).query({ dateFrom: '2026-06-01', dateTo: '2026-06-30', search: 'ORDER-PACKAGE-30' }).expect(200);
         expect(frozen.body.data.find((row: { id: string }) => row.id === carrier.id)).toMatchObject({
-            remarkLabel: '运营复核', amountRule: 'manual_refund', reconciledAmountCents: 2000
+            remarkLabel: '锁账后新名称', amountRule: 'manual_refund', reconciledAmountCents: 2000
         });
     });
     it('uses one NFKC-normalized package group per settlement month', async () => {
@@ -3247,6 +3245,8 @@ describe('warehouse outbound import stage 1 backend', () => {
         const oldSummary = await getOutboundReconciliationSummary(db, { dateFrom: `${month}-01`, dateTo: `${month}-31`, shopId: 'SHOP-TEST' }, {canViewQuoteAmounts: true, canViewSourceValues: true, canViewCost: false, canViewPrice: false, canViewProfit: false});
         expect(oldSummary.totalRows).toBe(0);
         expect(await db.database.prepare('SELECT locked FROM month_close_batches WHERE settlement_month = ?').get(month)).toEqual({locked: 1});
+        const historicalClose = await db.database.prepare('SELECT data_json FROM month_close_batches WHERE settlement_month = ?').get<{data_json:string}>(month);
+        expect(JSON.parse(historicalClose!.data_json)).toEqual({settlementMonth:month,locked:true});
         await request(app).put('/api/inventory/warehouses/WH-RUNJIA/shop-field-mappings')
             .set('Authorization', `Bearer ${token}`)
             .send({ assignments: [{ sourceShopValue: '测试旗舰店', shopId: 'SHOP-TEST', expectedShopId: 'SHOP-TEST' }] }).expect(409);
@@ -4515,7 +4515,7 @@ describe('warehouse outbound import stage 1 backend', () => {
         });
         expect(await app.locals.stagingDatabase.database.prepare('SELECT express_no AS "expressNo" FROM warehouse_outbound_lines WHERE batch_id = ?').get(preview.body.data.batchId)).toEqual({ expressNo: '' });
     });
-    it('rejects replacing existing outbound rows from a locked month even when the incoming row date is open', async () => {
+    it('replaces historical month outbound rows when the incoming row date changes', async () => {
         const app = await appForTest();
         const token = await adminToken(app);
         const baseRow = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0];
@@ -4549,13 +4549,10 @@ describe('warehouse outbound import stage 1 backend', () => {
             .post('/api/outbound-import/confirm')
             .set('Authorization', `Bearer ${token}`)
             .send({ batchId: refreshPreview.body.data.batchId })
-            .expect(409)
-            .expect((response) => {
-            expect(response.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED');
-        });
+            .expect(200);
         expect(await app.locals.stagingDatabase.database
             .prepare("SELECT quantity, status FROM warehouse_outbound_lines WHERE order_no = 'ORDER-LOCKED-OLD' AND express_no = 'EXP-LOCKED-OLD'")
-            .all()).toEqual([{ quantity: 2, status: 'active' }]);
+            .all()).toEqual([{ quantity: 9, status: 'active' }]);
     });
     it('requires pending-goods confirmation but does not block solely on an unmatched shop', async () => {
         const app = await appForTest();
@@ -5803,7 +5800,7 @@ describe('warehouse outbound import stage 1 backend', () => {
             validationErrors: expect.arrayContaining([expect.objectContaining({ code: 'SOURCE_LINE_IDENTITY_DUPLICATE' })])
         });
     });
-    it('rejects locked outbound months and leaves zero outbound lines', async () => {
+    it('imports outbound rows into historically locked months', async () => {
         const app = await appForTest();
         const token = await adminToken(app);
         await app.locals.stagingDatabase.database
@@ -5819,12 +5816,9 @@ describe('warehouse outbound import stage 1 backend', () => {
             .post('/api/outbound-import/confirm')
             .set('Authorization', `Bearer ${token}`)
             .send({ batchId: preview.body.data.batchId })
-            .expect(409)
-            .expect((response) => {
-            expect(response.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED');
-        });
+            .expect(200);
         expect((await app.locals.stagingDatabase.database.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines').get() as {
             count: number;
-        }).count).toBe(0);
+        }).count).toBeGreaterThan(0);
     });
 });

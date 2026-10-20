@@ -226,6 +226,8 @@ export interface SalesExceptionItem extends Record<string, unknown> {
   settlementMonth: string;
   updatedAt: string;
   recalculable: boolean;
+  resolvable?: boolean;
+  resolutionActions?: Array<'apply' | 'dismiss'>;
   amountMasked?: boolean;
   platformAmountCents?: number | null;
   warehouseAmountCents?: number | null;
@@ -276,6 +278,10 @@ export interface SalesExceptionRecalculation extends Record<string, unknown> {
 
 export function recalculateSalesException(id: string): Promise<ApiResponse<SalesExceptionRecalculation>> {
   return apiPost(`/sales-exceptions/${encodeURIComponent(id)}/recalculate`, {});
+}
+
+export function resolveSalesExceptionHistory(id: string, action: 'apply' | 'dismiss'): Promise<ApiResponse<{ id: string; status: string; outcome: string }>> {
+  return apiPost(`/sales-exceptions/${encodeURIComponent(id)}/resolve`, { action });
 }
 
 export function listSalesDataTasks(): Promise<ApiResponse<SalesDataTaskHistoryItem[]>> {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppShell, Button, DataTable, DatePicker, DetailDrawer, ErrorState, FeedbackNotice, FormField, Input, KpiCard, LoadingState, PageHeader, Select, StatusBadge } from '@ds';
+import { AppShell, Button, ConfirmDialog, ContextNote, notification, DataTable, DatePicker, DetailDrawer, ErrorState, FeedbackNotice, FormField, Input, KpiCard, LoadingState, PageHeader, Select, StatusBadge } from '@ds';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
 import type { Column } from '@ds';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
@@ -9,6 +9,7 @@ import {
   getSalesExceptionFilterOptions,
   listSalesExceptions,
   recalculateSalesException,
+  resolveSalesExceptionHistory,
   type SalesExceptionFilters,
   type SalesExceptionFilterOptions,
   type SalesExceptionItem
@@ -52,6 +53,7 @@ function sourceLabel(item: SalesExceptionItem) {
 
 export function SalesExceptionPage({ route, futureWriteApis = false }: { route?: RouteDefinition; futureWriteApis?: boolean }) {
   const initialWorkspaceFilters = useMemo(() => workspaceFiltersFromUrl(), []);
+  const canResolve = usePermission('salesException.manage');
   const canRecalculate = usePermission('salesData.import');
   const [rows, setRows] = useState<SalesExceptionItem[]>([]);
   const [summary, setSummary] = useState(emptySummary);
@@ -68,6 +70,9 @@ export function SalesExceptionPage({ route, futureWriteApis = false }: { route?:
   const [detailUnavailable, setDetailUnavailable] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
   const [recalculating, setRecalculating] = useState(false);
+  const [resolutionAction, setResolutionAction] = useState<'apply' | 'dismiss' | null>(null);
+  const [resolving, setResolving] = useState(false);
+  const resolutionPending = useRef(false);
   const mounted = useRef(true);
   const listRequest = useRef(0);
   const detailRequest = useRef(0);
@@ -156,6 +161,8 @@ export function SalesExceptionPage({ route, futureWriteApis = false }: { route?:
   }
 
   function closeDetail() {
+    if (resolutionPending.current) return;
+    setResolutionAction(null);
     detailRequest.current += 1;
     setSelectedId('');
     setSelected(null);
@@ -178,6 +185,27 @@ export function SalesExceptionPage({ route, futureWriteApis = false }: { route?:
       notifyApiError(failure, '重新计算失败，请稍后重试。', { dedupeKey: `sales-exception-recalculate-${selected.id}` });
     } finally {
       if (mounted.current) setRecalculating(false);
+    }
+  }
+
+  async function resolveHistory() {
+    if (!selected || !resolutionAction || !canResolve || !futureWriteApis || !selected.resolvable || resolutionPending.current || recalculating) return;
+    if (selected.resolutionActions && !selected.resolutionActions.includes(resolutionAction)) return;
+    const id = selected.id;
+    const action = resolutionAction;
+    resolutionPending.current = true;
+    setResolving(true);
+    try {
+      await resolveSalesExceptionHistory(id, action);
+      if (!mounted.current) return;
+      setResolutionAction(null);
+      notification.success(action === 'apply' ? '历史调整已应用，历史订单已按当前来源重新聚合。' : '已忽略历史调整，记录保留且未重新计算。');
+      await Promise.all([load(filters), loadDetail(id)]);
+    } catch (failure) {
+      if (mounted.current) notifyApiError(failure, '历史调整处理失败，请稍后重试。');
+    } finally {
+      resolutionPending.current = false;
+      if (mounted.current) setResolving(false);
     }
   }
 
@@ -238,7 +266,7 @@ export function SalesExceptionPage({ route, futureWriteApis = false }: { route?:
         {error ? <ErrorState description={error} onRetry={() => void load(filters)} title="销售异常暂时不可用" /> : null}
         {loading ? <LoadingState label="正在加载销售异常" skeleton={{ rows: 6, variant: 'table' }} /> : !error ? (
           <>
-            <DataTable columns={columns} density="compact" emptyState={{ title: hasActiveFilters ? '当前筛选没有异常' : '暂无销售异常', description: hasActiveFilters ? '可以清空筛选查看全部记录。' : undefined }} manualFiltering="all" pagination={{ ...meta, mode: 'paged' }} preferenceKey="sales-ops.sales-exceptions" rowKey="id" rows={rows} onRowClick={openDetail} />
+            <DataTable columns={columns} density="compact" emptyState={{ title: hasActiveFilters ? '当前筛选没有异常' : '暂无销售异常', description: hasActiveFilters ? '可以清空筛选查看全部记录。' : undefined }} manualFiltering="all" preferenceKey="sales-ops.sales-exceptions" rowKey="id" rows={rows} onRowClick={openDetail} />
             {meta.total > meta.pageSize ? <nav aria-label="异常列表分页" className="sales-exception-page__pagination" data-floating-action-avoidance>
               <Button disabled={meta.page <= 1} onClick={() => setFilters((current) => ({ ...current, page: Math.max(1, meta.page - 1) }))} variant="secondary">上一页</Button>
               <span>第 {meta.page} 页</span>
@@ -255,8 +283,9 @@ export function SalesExceptionPage({ route, futureWriteApis = false }: { route?:
           status={selected?.severity === 'blocking' ? 'danger' : 'warning'}
           onClose={closeDetail}
           footerActions={selected && !detailLoading && !detailError ? [
-            ...(selected.resolutionTarget ? [{ key: 'target', label: `前往${selected.resolutionTarget.label}`, onClick: () => navigateTo(selected.resolutionTarget.href), variant: 'secondary' as const }] : []),
-            ...(canRecalculate && futureWriteApis && selected.recalculable ? [{ key: 'recalculate', label: '重新计算', loading: recalculating, loadingLabel: '正在重新计算', onClick: () => void recalculate(), variant: 'primary' as const }] : [])
+            ...(selected.resolutionTarget ? [{ key: 'target', label: `前往${selected.resolutionTarget.label}`, disabled: resolving, onClick: () => navigateTo(selected.resolutionTarget.href), variant: 'secondary' as const }] : []),
+            ...(canRecalculate && futureWriteApis && selected.recalculable ? [{ key: 'recalculate', label: '重新计算', disabled: resolving, loading: recalculating, loadingLabel: '正在重新计算', onClick: () => void recalculate(), variant: 'primary' as const }] : []),
+            ...(selected.resolvable && futureWriteApis ? (selected.resolutionActions ?? ['apply', 'dismiss'] as const).map((action) => ({ key: action, label: action === 'apply' ? '应用历史调整' : '忽略', disabled: !canResolve || resolving || recalculating, loading: resolving && resolutionAction === action, onClick: () => setResolutionAction(action), variant: action === 'apply' ? 'primary' as const : 'secondary' as const })) : [])
           ] : []}
         >
           {detailUnavailable ? <FeedbackNotice tone="info" title="该异常已不在当前异常列表中">服务器未找到该异常，可能已解决；请核对最新列表及来源记录。</FeedbackNotice> : null}
@@ -264,12 +293,22 @@ export function SalesExceptionPage({ route, futureWriteApis = false }: { route?:
           {selected ? <div className="sales-exception-page__detail">
             <StatusBadge label={selected.severity === 'blocking' ? '阻断异常' : '提示异常'} status={selected.severity === 'blocking' ? 'danger' : 'warning'} />
             <h3>{selected.title}</h3>
+            {selected.resolvable && futureWriteApis && !canResolve ? <ContextNote>缺少销售异常管理权限（salesException.manage），无法处理历史调整。</ContextNote> : null}
             <dl><dt>店铺</dt><dd>{selected.shopName || selected.shopId || '—'}</dd><dt>平台订单号</dt><dd>{selected.orderNo}</dd><dt>货品编号</dt><dd>{selected.skuCodes.join('、') || '—'}</dd><dt>仓库</dt><dd>{selected.warehouses.join('、') || '—'}</dd><dt>结算月份</dt><dd>{selected.settlementMonth || '—'}</dd><dt>来源</dt><dd>{sourceLabel(selected)}</dd></dl>
             <FeedbackNotice tone="warning">{canRecalculate && futureWriteApis && selected.recalculable
               ? '维护来源数据后，可在此重新计算并检查异常状态。'
               : '维护来源数据后，返回此页检查最新状态；若仍阻断，请联系销售数据负责人核对。'}</FeedbackNotice>
           </div> : null}
         </DetailDrawer>
+        <ConfirmDialog
+          open={resolutionAction !== null}
+          title={resolutionAction === 'apply' ? '应用历史调整' : '忽略历史调整'}
+          description={resolutionAction === 'apply' ? '将按当前来源重新聚合该历史订单，更新相关销售结果。确认应用历史调整？' : '将忽略该调整记录，保留记录但不重算历史订单。确认忽略？'}
+          confirmText={resolutionAction === 'apply' ? '确认应用' : '确认忽略'}
+          loading={resolving}
+          onConfirm={() => void resolveHistory()}
+          onCancel={() => setResolutionAction(null)}
+        />
       </div>
     </AppShell>
   );

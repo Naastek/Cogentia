@@ -397,7 +397,7 @@ describe('sales data workspace amounts', () => {
             .set('Authorization', `Bearer ${admin}`).send({ decision: 'independent' }).expect(409);
     });
 
-    it('creates reusable reconciliation remarks, exposes them on searched lines, audits changes, and respects month close', async () => {
+    it('creates reusable reconciliation remarks, exposes them on searched lines, audits changes, and permits historical-month writes', async () => {
         const app = await setup();
         const db = app.locals.stagingDatabase as StagingDatabase;
         const admin = await login(app, 'junyu', 'Admin123321');
@@ -440,9 +440,8 @@ describe('sales data workspace amounts', () => {
           (id, settlement_month, locked, status, diff_json, data_json)
           VALUES ('MC-LOCKED-2026-07', '2026-07', 1, 'locked', '{}', '{}')`).run();
         await request(app).patch('/api/outbound-dashboard/lines/OUT-LINE/remark')
-            .set('Authorization', `Bearer ${admin}`).send({ optionId: '' }).expect(409)
-            .expect((response) => expect(response.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED'));
-        expect(await db.database.prepare('SELECT option_label_snapshot FROM outbound_line_remarks WHERE line_id = ?').get('OUT-LINE')).toEqual({ option_label_snapshot: '破损' });
+            .set('Authorization', `Bearer ${admin}`).send({ optionId: '' }).expect(200);
+        expect(await db.database.prepare('SELECT option_label_snapshot FROM outbound_line_remarks WHERE line_id = ?').get('OUT-LINE')).toEqual({ option_label_snapshot: null });
     });
 
     it('takes the settlement-month lock before the outbound row when saving a remark', async () => {

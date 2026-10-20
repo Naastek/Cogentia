@@ -183,13 +183,6 @@ export function getApiErrorGuidance(error: ApiError, fallback = DEFAULT_ERROR_ME
     return { message: '目标用户需要先完成个人密码设置。' };
   }
 
-  if (error.code === 'SETTLEMENT_MONTH_LOCKED') {
-    return {
-      message: '该月份已锁账，不能再写入。如需调整请前往 月结与锁账 页面查看状态',
-      actionHint: '前往月结与锁账页面查看锁账状态'
-    };
-  }
-
   if (error.status === 401 || error.code === 'UNAUTHORIZED' || error.code === 'UNAUTHENTICATED') {
     return { message: '登录状态已失效，请重新登录' };
   }

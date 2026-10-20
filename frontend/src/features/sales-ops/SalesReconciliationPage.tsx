@@ -133,7 +133,7 @@ function amountRuleExplanation({
   const base = row.importedAllocationCents;
   const currentInput = inputCents ?? rowAmountInput(row);
   const amount = (value: number | undefined) => value === undefined ? '—' : `${moneyInput(value)} 元`;
-  const lockedText = locked ? '本月已锁账，显示的是锁账快照，不会按现行项目规则重算。' : '';
+  const lockedText = locked ? '当前展示历史月结快照的计算口径。' : '';
   const calculatedResult = rule === 'keep_source' ? base
     : rule === 'zero' ? 0
       : rule === 'negate_source' ? base === undefined ? undefined : -Math.abs(base)
@@ -398,7 +398,7 @@ function ProjectSettingsDrawer({
   }
 
   return (
-    <DetailDrawer onClose={onClose} open={open} subtitle="设置每个项目的对账金额如何生成。规则变更会重算未锁账草稿；手工金额和已锁账月份不受影响。" title="对账项目设置" width="lg">
+    <DetailDrawer onClose={onClose} open={open} subtitle="设置每个项目的对账金额如何生成。规则变更会重算自动金额；手工金额保持不变，历史月结快照保留。" title="对账项目设置" width="lg">
       <div className="sales-reconciliation__settings">
         {error ? <FeedbackNotice title="项目设置未保存" tone="error">{error}</FeedbackNotice> : null}
         <section aria-labelledby="new-project-title" className="sales-reconciliation__settings-card">
@@ -438,7 +438,7 @@ function ProjectSettingsDrawer({
       <ConfirmDialog
         confirmText="应用新规则并重算"
         description={changeConfirmation
-          ? `将重算 ${changeConfirmation.automaticLineCount} 行未锁账草稿；${changeConfirmation.manualLineCount} 行人工金额保持不变。已锁账月份不会变化。`
+          ? `将重算 ${changeConfirmation.automaticLineCount} 行自动金额；${changeConfirmation.manualLineCount} 行人工金额保持不变。历史月结快照保留。`
           : undefined}
         loading={Boolean(changeConfirmation && pendingId === changeConfirmation.optionId)}
         onCancel={() => setChangeConfirmation(undefined)}
@@ -668,7 +668,6 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
       frozen: 'right',
       render: (row) => {
         if (!canEdit) return row.remarkLabel || '无对账项目';
-        const locked = summary.statisticsSource === 'locked';
         const draft = currentDraft(row);
         const identity = row.systemOrderNo && row.sourceSubOrderNo && row.sourceSkuCode
           ? `${row.systemOrderNo} / ${row.sourceSubOrderNo} / ${row.sourceSkuCode}`
@@ -676,7 +675,7 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
         return (
           <Select
             ariaLabel={`出库明细 ${identity} 的对账项目`}
-            disabled={pendingLineIds.has(row.id) || locked}
+            disabled={pendingLineIds.has(row.id)}
             menuFooter={canManageSettings ? <Button leadingIcon={<Icons.Settings2 aria-hidden size={16} />} onClick={() => setSettingsOpen(true)} type="button" variant="ghost">管理对账项目</Button> : undefined}
             onValueChange={(value) => selectLineProject(row, value)}
             options={[{ value: '', label: '无对账项目' }, ...remarkOptions.map((option) => ({ value: option.id, label: option.label }))]}
@@ -698,10 +697,10 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
         const rule = optionRule(option);
         const preservedManualSnapshot = Boolean(!draft.dirty && row.amountIsManual && row.amountRule !== undefined && row.amountRule !== rule);
         const draftInputCents = /^-?\d+(?:\.\d{1,2})?$/.test(draft.amountText.trim()) ? Math.round(Number(draft.amountText) * 100) : undefined;
-        const locked = summary.statisticsSource === 'locked';
+        const locked = !draft.dirty && summary.statisticsSource === 'locked';
         const explainedRule = (locked || preservedManualSnapshot) && row.amountRule ? row.amountRule : rule;
         const amountExplanation = amountRuleExplanation({
-          inputCents: draft.dirty && !locked ? draftInputCents : undefined,
+          inputCents: draft.dirty ? draftInputCents : undefined,
           locked,
           preservedManualSnapshot,
           row,
@@ -716,7 +715,7 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
             </div>
           );
         }
-        const editable = !locked && isManualEntryRule(rule);
+        const editable = isManualEntryRule(rule);
         const amountLabel = rule === 'manual_refund' ? '退款金额' : rule === 'manual_actual' ? '实际收款金额' : '对账金额';
         const pending = pendingLineIds.has(row.id);
         return (
@@ -725,7 +724,7 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
               <div className="sales-reconciliation__amount-input">
                 <Input
                   aria-label={`出库明细 ${row.systemOrderNo || row.orderNo || row.id} 的${amountLabel}`}
-                  disabled={pending || locked}
+                  disabled={pending}
                   inputMode="decimal"
                   onChange={(event) => changeLineAmount(row, event.target.value)}
                   placeholder={editable ? `${amountLabel}（元）` : undefined}
@@ -736,7 +735,7 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
               </div>
               <Button
                 aria-label={`保存出库明细 ${row.systemOrderNo || row.orderNo || row.id} 的对账`}
-                disabled={!draft.dirty || pending || locked}
+                disabled={!draft.dirty || pending}
                 leadingIcon={<Icons.Save aria-hidden size={16} />}
                 loading={pending}
                 loadingLabel="保存中"
@@ -868,7 +867,7 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
                 </div>
                 {summary.statisticsSource !== 'locked' ? <div className="sales-reconciliation__draft-status">
                   <StatusBadge label="实时草稿统计" size="sm" status="pending" />
-                  <InfoTooltip content="本月未锁账，金额与订单统计会随每次对账操作实时更新。" label="统计口径" />
+                  <InfoTooltip content="金额与订单统计会随每次对账操作实时更新。" label="统计口径" />
                 </div> : null}
               </>
             )}
@@ -881,7 +880,7 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
           </KpiGroup>
         </section>
       ) : null}
-      {canView && canViewAmounts && summary.statisticsSource === 'locked' ? <FeedbackNotice title="锁账统计" tone="info">本月已锁账，金额与订单统计使用冻结口径。</FeedbackNotice> : null}
+      {canView && canViewAmounts && summary.statisticsSource === 'locked' ? <FeedbackNotice title="历史月结统计" tone="info">当前金额与订单统计展示历史月结快照。</FeedbackNotice> : null}
       <OperationNotification message={summaryError} title="金额汇总暂不可用" tone="warning" />
       <OperationNotification message={optionsError} title="筛选项暂不可用" tone="warning" />
       {canView && !canEdit ? <FeedbackNotice title="只读模式" tone="info">当前账号可以查看{canExport ? '和导出' : ''}对账明细，不能修改对账项目或对账金额。</FeedbackNotice> : null}
@@ -932,7 +931,6 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
             error: error ? { message: error } : null,
             loading,
             manualFiltering: 'all',
-            pagination: { ...meta, mode: 'paged' },
             preferenceKey: 'sales-ops.monthly-outbound-reconciliation',
             rowKey: 'id',
             rows,

@@ -1,3 +1,4 @@
+import { seedHistoricalMonthClose } from './helpers/historicalMonthClose.js';
 import { testDatabaseUrl } from "./helpers/postgresTestDatabase.js";
 import { mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
@@ -76,7 +77,7 @@ describe('sales import, month close, and commission trial workflows', () => {
             token: (await request(app).post('/api/auth/login').send({ loginAccount, password: settledPassword }).expect(200)).body.data.token as string
         };
     }
-    it('previews and posts sales import, locks month, and snapshots commission trial', async () => {
+    it('previews and posts sales import, reads historical month close, and snapshots commission trial', async () => {
         const app = await appForTest({ futureWriteApisEnabled: true });
         const token = (await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)).body.data.token as string;
         const csv = 'order_no,amount,owner,refund_amount\nSO-001,1000,王娇娇,0\nSO-002,880,黄诗敏,120';
@@ -91,13 +92,11 @@ describe('sales import, month close, and commission trial workflows', () => {
             .expect(201);
         expect(correction.body.data.reason).toBe('客户部分退款');
         await seedConfirmedMonth(app, '2026-06');
-        await request(app).post('/api/month-close').set('Authorization', `Bearer ${token}`).send({ settlementMonth: '2026-06' }).expect(201);
-        const locked = await request(app).post('/api/month-close/2026-06/lock').set('Authorization', `Bearer ${token}`).send({}).expect(200);
-        expect(locked.body.data.locked).toBe(true);
-        expect(locked.body.data.outboundReconciliation).toMatchObject({ version: 1, factCount: 0 });
-        expect(locked.body.data.outboundReconciliation).not.toHaveProperty('facts');
-        expect(await app.locals.stagingDatabase.database.prepare(`SELECT snapshot_version FROM outbound_reconciliation_month_snapshots
-          WHERE settlement_month = ?`).get('2026-06')).toEqual({ snapshot_version: 1 });
+        const historical = await seedHistoricalMonthClose(app.locals.stagingDatabase, '2026-06');
+        await request(app).post('/api/month-close').set('Authorization', `Bearer ${token}`).send({ settlementMonth: '2026-06' }).expect(404);
+        await request(app).post('/api/month-close/2026-06/lock').set('Authorization', `Bearer ${token}`).send({}).expect(404);
+        const read = await request(app).get('/api/month-close/2026-06').set('Authorization', `Bearer ${token}`).expect(200);
+        expect(read.body.data).toEqual(historical);
         const previewCommission = await request(app)
             .post('/api/commission/preview')
             .set('Authorization', `Bearer ${token}`)
@@ -108,16 +107,40 @@ describe('sales import, month close, and commission trial workflows', () => {
             .post('/api/performance-attributions')
             .set('Authorization', `Bearer ${token}`)
             .send({ owner: '王娇娇', role: '销售', salesAmount: 1000, ratio: 60, settlementMonth: '2026-06' })
-            .expect(409);
+            .expect(201);
         await request(app)
             .post('/api/commission/snapshot')
             .set('Authorization', `Bearer ${token}`)
             .send({ settlementMonth: '2026-06', previewId: previewCommission.body.data.previewId })
-            .expect(409);
+            .expect(201);
         const auditLogs = await request(app).get('/api/audit-logs').set('Authorization', `Bearer ${token}`).expect(200);
         expect(auditLogs.body.data.some((row: {
             action: string;
-        }) => row.action === '锁定月结')).toBe(true);
+        }) => row.action === '锁定月结')).toBe(false);
+        await app.locals.stagingDatabase.close();
+    });
+    it('writes sales orders, corrections and commission snapshots in a historical locked month while GET preserves the record', async () => {
+        const app = await appForTest();
+        const token = await adminToken(app);
+        const auth = `Bearer ${token}`;
+        const history = await seedHistoricalMonthClose(app.locals.stagingDatabase, '2026-06');
+        const order = await request(app).post('/api/sales-orders').set('Authorization', auth)
+            .send({ orderNo: 'HISTORY-WRITE-001', amount: 120, quantity: 1, settlementMonth: '2026-06', orderDate: '2026-06-04' }).expect(201);
+        expect(order.body.data[0]).toMatchObject({ orderNo: 'HISTORY-WRITE-001', settlementMonth: '2026-06' });
+        const correction = await request(app).post('/api/corrections').set('Authorization', auth)
+            .send({ orderNo: 'HISTORY-WRITE-001', partialRefundAmount: 12, reason: '历史月份正常校正', settlementMonth: '2026-06' }).expect(201);
+        expect(correction.body.data.partialRefundAmount).toBe(12);
+        const preview = await request(app).post('/api/commission/preview').set('Authorization', auth)
+            .send({ planName: '历史月份提成', baseAmount: 120, tiers: [{ threshold: 0, rate: 0.1 }] }).expect(200);
+        const snapshot = await request(app).post('/api/commission/snapshot').set('Authorization', auth)
+            .send({ settlementMonth: '2026-06', previewId: preview.body.data.previewId }).expect(201);
+        expect(snapshot.body.data.commissionAmount).toBe(12);
+        const read = await request(app).get('/api/month-close/2026-06').set('Authorization', auth).expect(200);
+        expect(read.body.data).toEqual(history);
+        const storedSnapshot = await app.locals.stagingDatabase.database.prepare('SELECT locked, data_json FROM month_close_snapshots WHERE id = ?')
+            .get('SNAP-HISTORY-2026-06') as {locked:number;data_json:string};
+        expect(storedSnapshot?.locked).toBe(1);
+        expect(JSON.parse(storedSnapshot!.data_json)).toEqual(history);
         await app.locals.stagingDatabase.close();
     });
     it('rejects invalid sales import confirmation before posting rows', async () => {
@@ -130,7 +153,7 @@ describe('sales import, month close, and commission trial workflows', () => {
         expect(response.body.error.code).toBe('IMPORT_BATCH_NOT_CONFIRMABLE');
         await app.locals.stagingDatabase.close();
     });
-    it('rejects sales import preview before persistence when any parsed settlement month is locked', async () => {
+    it('allows sales import preview for historically locked months', async () => {
         const app = await appForTest();
         const token = await adminToken(app);
         const database = app.locals.stagingDatabase.database;
@@ -144,18 +167,15 @@ describe('sales import, month close, and commission trial workflows', () => {
             .send({
             csv: 'order_no,amount,settlement_month\nSO-PREVIEW-OPEN,100,2026-05\nSO-PREVIEW-LOCKED,200,2026-06'
         })
-            .expect(409)
-            .expect((response) => {
-            expect(response.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED');
-        });
+            .expect(201);
         const batchCount = await database.prepare('SELECT COUNT(*) AS count FROM sales_import_batches').get() as {
             count: number;
         };
         const auditCount = await database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action = '检查销售导入文件'").get() as {
             count: number;
         };
-        expect(batchCount.count).toBe(0);
-        expect(auditCount.count).toBe(0);
+        expect(batchCount.count).toBe(1);
+        expect(auditCount.count).toBe(1);
         await app.locals.stagingDatabase.close();
     });
     it('rejects zero-row sales import previews without creating a batch or audit log', async () => {
@@ -214,7 +234,7 @@ describe('sales import, month close, and commission trial workflows', () => {
         expect(auditCount.count).toBe(0);
         await app.locals.stagingDatabase.close();
     });
-    it('rejects a locked explicit fallback settlement month before persistence even when rows declare an open month', async () => {
+    it('allows a historical fallback settlement month when rows declare another month', async () => {
         const app = await appForTest();
         const token = await adminToken(app);
         const database = app.locals.stagingDatabase.database;
@@ -229,18 +249,15 @@ describe('sales import, month close, and commission trial workflows', () => {
             settlementMonth: '2026-06',
             csv: 'order_no,amount,settlement_month\nSO-OPEN-ROW,100,2026-05'
         })
-            .expect(409)
-            .expect((response) => {
-            expect(response.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED');
-        });
+            .expect(201);
         const batchCount = await database.prepare('SELECT COUNT(*) AS count FROM sales_import_batches').get() as {
             count: number;
         };
         const auditCount = await database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action = '检查销售导入文件'").get() as {
             count: number;
         };
-        expect(batchCount.count).toBe(0);
-        expect(auditCount.count).toBe(0);
+        expect(batchCount.count).toBe(1);
+        expect(auditCount.count).toBe(1);
         await app.locals.stagingDatabase.close();
     });
     it('rejects invalid numeric values in trial workflow writes', async () => {
@@ -440,7 +457,7 @@ describe('sales import, month close, and commission trial workflows', () => {
             .expect(201);
         await sessionBoundedApp.locals.stagingDatabase.close();
     });
-    it('rejects correction writes when a locked month-close snapshot is hidden behind an unlocked batch', async () => {
+    it('allows corrections with historical locked snapshots', async () => {
         const app = await appForTest();
         const token = await adminToken(app);
         const database = app.locals.stagingDatabase.database;
@@ -456,35 +473,17 @@ describe('sales import, month close, and commission trial workflows', () => {
             .post('/api/corrections')
             .set('Authorization', `Bearer ${token}`)
             .send({ orderNo: 'SO-SNAPSHOT-LOCKED', partialRefundAmount: 12, reason: '快照锁账', settlementMonth: '2026-06' })
-            .expect(409)
-            .expect((response) => {
-            expect(response.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED');
-        });
+            .expect(201);
         await app.locals.stagingDatabase.close();
     });
-    it('rolls back month-close lock state when lock audit logging fails', async () => {
-        const app = await appForTest({ futureWriteApisEnabled: true });
+    it('keeps historical month records unchanged when retired write routes are called', async () => {
+        const app = await appForTest();
         const token = await adminToken(app);
-        const database = app.locals.stagingDatabase.database;
-        await seedConfirmedMonth(app, '2026-06');
-        await request(app).post('/api/month-close').set('Authorization', `Bearer ${token}`).send({ settlementMonth: '2026-06' }).expect(201);
-        await installFailingAuditTrigger(database, 'fail_month_close_lock_audit', '锁定月结');
-        await request(app).post('/api/month-close/2026-06/lock').set('Authorization', `Bearer ${token}`).send({}).expect(500);
-        const batch = await database.prepare('SELECT locked, status FROM month_close_batches WHERE settlement_month = ?').get('2026-06') as {
-            locked: number;
-            status: string;
-        };
-        const snapshotCount = await database
-            .prepare("SELECT COUNT(*) AS count FROM month_close_snapshots WHERE settlement_month = ? AND snapshot_type = 'month_close'")
-            .get('2026-06') as {
-            count: number;
-        };
-        const lockAuditCount = await database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action = '锁定月结'").get() as {
-            count: number;
-        };
-        expect(batch).toMatchObject({ locked: 0, status: '待锁账' });
-        expect(snapshotCount.count).toBe(0);
-        expect(lockAuditCount.count).toBe(0);
+        const historical = await seedHistoricalMonthClose(app.locals.stagingDatabase, '2026-06');
+        await request(app).post('/api/month-close').set('Authorization', `Bearer ${token}`).send({ settlementMonth: '2026-06' }).expect(404);
+        await request(app).post('/api/month-close/2026-06/lock').set('Authorization', `Bearer ${token}`).send({}).expect(404);
+        const read = await request(app).get('/api/month-close/2026-06').set('Authorization', `Bearer ${token}`).expect(200);
+        expect(read.body.data).toEqual(historical);
         await app.locals.stagingDatabase.close();
     });
     it('rolls back performance attribution when audit logging fails', async () => {

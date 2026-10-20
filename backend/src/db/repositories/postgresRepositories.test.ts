@@ -442,7 +442,7 @@ describe('PostgreSQL transaction regressions', () => {
         expect(priceVersions.map((version) => version?.versionNo).sort()).toEqual(['v1', 'v2']);
     });
 
-    it('checks the settlement lock inside the quote transaction after waiting for the month lock', async () => {
+    it('allows quote writes after waiting for a historical month record transaction', async () => {
         const { database, repositories } = await openSeededRepositories();
         const blocker = await database.pool.connect();
         await blocker.query('BEGIN');
@@ -467,8 +467,8 @@ describe('PostgreSQL transaction regressions', () => {
             VALUES ('MC-LOCK-RACE', '2026-09', 1, 'locked', '{}', '{}')`);
         await blocker.query('COMMIT');
         blocker.release();
-        await expect(create).rejects.toThrow('SETTLEMENT_MONTH_LOCKED');
-        expect((await database.query<{ count: number }>('SELECT COUNT(*)::int AS count FROM channel_quotes')).rows[0].count).toBe(0);
+        await expect(create).resolves.toMatchObject({ settlementMonth: '2026-09' });
+        expect((await database.query<{ count: number }>('SELECT COUNT(*)::int AS count FROM channel_quotes')).rows[0].count).toBe(1);
     });
 
     it('rereads the warehouse-rule version only after acquiring its advisory lock', async () => {

@@ -223,7 +223,7 @@ describe('销售月度统计中心', () => {
       .toThrow('附件里没有可用的工作表金额合计');
   });
 
-  it('previews, confirms, keeps fees on re-import, and rejects locked months and missing permissions', async () => {
+  it('previews, confirms, keeps fees on re-import, allows historical months and rejects missing permissions', async () => {
     const app = await appForTest();
     const database = app.locals.stagingDatabase as StagingDatabase;
     const admin = await token(app, 'junyu', 'Admin123321');
@@ -302,17 +302,17 @@ describe('销售月度统计中心', () => {
       .set('Authorization', `Bearer ${admin}`)
       .set('Content-Type', 'application/octet-stream')
       .send(salesWorkbook([{ name: '销量', amount: '4537.17' }]))
-      .expect(409);
-    expect(lockedPreview.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED');
+      .expect(201);
+    expect(lockedPreview.body.data).toBeDefined();
     await request(app)
       .put(`/api/sales-monthly-stats/people/${personId}/fees`)
       .set('Authorization', `Bearer ${admin}`)
       .send({ fees: [] })
-      .expect(409);
+      .expect(200);
     await request(app)
       .delete(`/api/sales-monthly-stats/people/${personId}`)
       .set('Authorization', `Bearer ${admin}`)
-      .expect(409);
+      .expect(200);
   });
 
   it('previews workbooks even when the browser sends zip or legacy excel content types', async () => {
@@ -345,7 +345,7 @@ describe('销售月度统计中心', () => {
     expect(parsed.grossAmount).toBe('165015.2141');
   });
 
-  it('supports deleting sales monthly stats person record with audit log and month lock guard', async () => {
+  it('supports deleting sales monthly stats person records with audit logging', async () => {
     const app = await appForTest();
     const database = app.locals.stagingDatabase as StagingDatabase;
     const admin = await token(app, 'junyu', 'Admin123321');

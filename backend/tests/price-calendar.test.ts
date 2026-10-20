@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { calculate, preview, validatePlan, type PricePlan, type PriceRule } from '../src/workflows/priceCalendar/model.js';
 import { getPriceCalendar, savePriceCalendar } from '../src/workflows/priceCalendar/service.js';
-import { lockMonthClose } from '../src/workflows/trialWorkflows.js';
 import { testDatabaseUrl } from './helpers/postgresTestDatabase.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
 import request from './helpers/request.js';
@@ -85,8 +84,8 @@ describe('price calendar persistence and authorization', () => {
     await expect(db.query("DELETE FROM products WHERE product_id='P-1'")).rejects.toThrow();
     await expect(db.query("DELETE FROM platform_shops WHERE id='S-1'")).rejects.toThrow();
     await db.database.prepare("INSERT INTO month_close_snapshots(id,settlement_month,locked,snapshot_type,data_json) VALUES('CAL-LOCK','2026-10',1,'month_close','{}')").run();
-    await expect(savePriceCalendar(db, 'S-1', { expectedVersion: 2, plan: plan() }, 'a')).rejects.toMatchObject({ status: 409, code: 'SETTLEMENT_MONTH_LOCKED' });
-    expect((await getPriceCalendar(db, 'S-1')).version).toBe(2);
+    await expect(savePriceCalendar(db, 'S-1', { expectedVersion: 2, plan: plan() }, 'a')).resolves.toMatchObject({ version: 3 });
+    expect((await getPriceCalendar(db, 'S-1')).version).toBe(3);
   });
   it('requires view plus sensitive-field permissions on reads/preview and edit on writes', async () => {
     const { app, db } = await setup();
@@ -122,7 +121,7 @@ describe('price calendar persistence and authorization', () => {
     expect(denied.body.error.code).toBe('PRICE_CALENDAR_SHOP_ARCHIVED');
     expect((await getPriceCalendar(db, 'S-1')).version).toBe(1);
   });
-  it('serializes a save behind a real month-close transaction and rejects it after the lock commits', async () => {
+  it('serializes a save behind a real month-close transaction and succeeds after the historical record commits', async () => {
     const { db } = await setup();
     // Synthetic confirmed import satisfies the actual close preflight; no lock/check is mocked.
     await db.query(`INSERT INTO warehouse_outbound_import_batches
@@ -131,18 +130,22 @@ describe('price calendar persistence and authorization', () => {
     let entered!: () => void, release!: () => void;
     const holding = new Promise<void>(resolve => { entered = resolve; });
     const continueLock = new Promise<void>(resolve => { release = resolve; });
-    const locking = lockMonthClose(db, '2026-10', 'synthetic-admin', async () => { entered(); await continueLock; return {}; });
+    const locking = db.transaction(async () => {
+      await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", ['settlement-month:2026-10']);
+      await db.query("INSERT INTO month_close_snapshots(id,settlement_month,locked,snapshot_type,data_json) VALUES('CAL-RACE','2026-10',1,'month_close','{}')");
+      entered(); await continueLock;
+    });
     await Promise.race([holding, locking.then(() => { throw new Error('lock callback not reached'); })]);
     const saving = savePriceCalendar(db, 'S-1', { expectedVersion: 0, plan: plan() }, 'synthetic-admin');
-    const rejection = expect(saving).rejects.toMatchObject({ code: 'SETTLEMENT_MONTH_LOCKED', status: 409 });
+    const saved = expect(saving).resolves.toMatchObject({ version: 1 });
     try {
       await vi.waitFor(async () => {
         const waiting = await db.query("SELECT count(*) AS count FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid WHERE a.datname=current_database() AND l.locktype='advisory' AND NOT l.granted");
         expect(Number(waiting.rows[0].count)).toBeGreaterThan(0);
       });
     } finally { release(); }
-    await locking; await rejection;
-    expect((await getPriceCalendar(db, 'S-1')).version).toBe(0);
+    await locking; await saved;
+    expect((await getPriceCalendar(db, 'S-1')).version).toBe(1);
     expect((await getPriceCalendar(db, 'S-1')).lockedMonths).toContain('2026-10');
   });
 
@@ -158,8 +161,8 @@ describe('price calendar persistence and authorization', () => {
     const reordered = { ...added, rules: [historical, added.rules[2]!, october] };
     expect((await savePriceCalendar(db, 'S-1', { expectedVersion: 2, plan: reordered }, 'a')).version).toBe(3);
     await expect(savePriceCalendar(db, 'S-1', { expectedVersion: 3, plan: { ...reordered, rules: reordered.rules.map(row => row.id === historical.id ? { ...row, value: 200 } : row) } }, 'a'))
-      .rejects.toMatchObject({ code: 'SETTLEMENT_MONTH_LOCKED' });
+      .resolves.toMatchObject({ version: 4 });
     await db.database.prepare("INSERT INTO month_close_snapshots(id,settlement_month,locked,snapshot_type,data_json) VALUES('CAL-NEW-LOCK','2026-10',1,'month_close','{}')").run();
-    await expect(savePriceCalendar(db, 'S-1', { expectedVersion: 3, plan: added }, 'a')).rejects.toMatchObject({ code: 'SETTLEMENT_MONTH_LOCKED' });
+    await expect(savePriceCalendar(db, 'S-1', { expectedVersion: 4, plan: added }, 'a')).resolves.toMatchObject({ version: 5 });
   });
 });

@@ -77,7 +77,7 @@ export const reservedCenters: NavCenter[] = [
   {
     id: 'month-close',
     label: zhCN.nav.monthClose,
-    description: '执行月结锁定、差异校正和回溯检查',
+    description: '查看历史月结记录、差异校正和数据检查',
     developmentStage: '1.0',
     developmentOrder: 7,
     permission: 'monthClose.view',

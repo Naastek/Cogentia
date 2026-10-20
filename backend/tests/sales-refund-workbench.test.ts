@@ -337,7 +337,7 @@ describe('sales refund workbench', () => {
             })
         ]));
     });
-    it('rolls back failed confirmation, makes replay idempotent, routes locked months to adjustments, and rejects unauthorized actors', async () => {
+    it('rolls back failed confirmation, makes replay idempotent, confirms historical months without adjustments, and rejects unauthorized actors', async () => {
         const { app, db } = await setup();
         const assistant = await activatedToken(app, 'wangjiaojiao', 'Assistant123!');
         const supervisor = await activatedToken(app, 'liangpan', 'Supervisor123!');
@@ -372,7 +372,7 @@ describe('sales refund workbench', () => {
         const lockedConfirm = await request(app).post(`/api/sales-refund-records/${locked.body.data.id}/confirm`).set(headers).send({ confirm: true }).expect(200);
         expect(lockedConfirm.body.data).toMatchObject({ status: 'confirmed', effectSettlementMonths: ['2026-06'] });
         expect(await db.database.prepare('SELECT settlement_month, status FROM sales_refund_adjustments WHERE refund_record_id = ?').get(locked.body.data.id))
-            .toEqual({ settlement_month: '2026-06', status: 'pending_adjustment' });
+            .toBeUndefined();
     });
     it('owns refund draft audit actions under the refund page', () => {
         for (const action of ['创建销售退款草稿', '更新销售退款草稿', '提交销售退款待核实', '确认销售退款']) {

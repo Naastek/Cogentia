@@ -21,7 +21,7 @@ function fixture(t, { env = {} } = {}) {
     writeFileSync(join(root, side, 'package-lock.json'), '{}');
     writeFileSync(join(root, side, 'src/app.js'), 'original');
   }
-  for (const name of ['check-all.mjs', 'verification-cache.mjs', 'verification-diagnostics.mjs', 'verification-inventory.mjs', 'verification-files.mjs', 'verification-tasks.mjs', 'verification-inputs.mjs', 'verification-plan.mjs', 'verification-task-cache.mjs', 'nx-projects.mjs', 'nx-task.mjs']) copyFileSync(join(scriptsRoot, name), join(root, 'scripts', name));
+  for (const name of ['release-attestation.mjs', 'check-all.mjs', 'verification-cache.mjs', 'verification-diagnostics.mjs', 'verification-inventory.mjs', 'verification-files.mjs', 'verification-tasks.mjs', 'verification-inputs.mjs', 'verification-plan.mjs', 'verification-task-cache.mjs', 'nx-projects.mjs', 'nx-task.mjs']) copyFileSync(join(scriptsRoot, name), join(root, 'scripts', name));
   for (const script of ['verify-architecture', 'verify-ui-contract', 'require-release-sha', 'npm-audit', 'verification-inventory', 'verification-cache', 'check-all', 'nx-projects', 'release-plan', 'release-deploy', 'release-verify']) {
     writeFileSync(join(root, 'scripts', `${script}.test.mjs`), '// fixture gate\n');
     if (!['verification-inventory', 'verification-cache', 'check-all', 'npm-audit', 'nx-projects'].includes(script)) writeFileSync(join(root, 'scripts', `${script}.mjs`), '// fixture contract\n');
@@ -561,4 +561,22 @@ test('safe environment diagnostics explain reruns while shadow planning never we
   const published = JSON.stringify([f.receipt(), changes, timings, shadow, second.output]);
   assert.equal(published.includes('synthetic-private-before'), false);
   assert.equal(published.includes('synthetic-private-after'), false);
+});
+
+ test('emit attestation requires key and a fresh successful live run', async t => {
+  const key = '6f913d2ab8c704e59376adf120cb845eaf134ac78905c2dbea609734f18e2dc5';
+  const f = fixture(t, { env: { RELEASE_ATTESTATION_KEY: key } });
+  const path = join(f.root, 'output/proof.json');
+  const result = await f.run('--emit-attestation', path);
+  assert.equal(result.code, 0, result.output);
+  const { verifyReleaseAttestation } = await import('./release-attestation.mjs');
+  assert.equal(verifyReleaseAttestation(path, key, { sha: git(f.root, 'rev-parse', 'HEAD') }).live.audit, 'passed');
+  const combined = await f.run('--verify-sha', git(f.root, 'rev-parse', 'HEAD'), '--emit-attestation', path);
+  assert.notEqual(combined.code, 0);
+  writeFileSync(join(f.root, 'output/fail-audit'), 'fail');
+  const failed = await f.run('--emit-attestation', join(f.root, 'output/failed-proof.json'));
+  assert.notEqual(failed.code, 0);
+  assert.equal(existsSync(join(f.root, 'output/failed-proof.json')), false);
+  const weak = fixture(t, { env: { RELEASE_ATTESTATION_KEY: '' } });
+  assert.notEqual((await weak.run('--emit-attestation', join(weak.root, 'output/proof.json'))).code, 0);
 });

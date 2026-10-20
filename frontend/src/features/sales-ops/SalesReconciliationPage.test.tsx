@@ -164,7 +164,7 @@ describe('SalesReconciliationPage', () => {
     expect(screen.getByText('实时草稿统计')).toBeInTheDocument();
     const statisticsHelp = screen.getByRole('button', { name: '统计口径' });
     fireEvent.mouseEnter(statisticsHelp);
-    expect(document.getElementById(statisticsHelp.getAttribute('aria-describedby') ?? '')).toHaveTextContent('本月未锁账，金额与订单统计会随每次对账操作实时更新。');
+    expect(document.getElementById(statisticsHelp.getAttribute('aria-describedby') ?? '')).toHaveTextContent('金额与订单统计会随每次对账操作实时更新。');
     fireEvent.mouseLeave(statisticsHelp);
     expect(container.querySelector('.ds-filter-bar__header')).toBeNull();
     expect(screen.getByRole('button', { name: '对账项目设置' })).toBeInTheDocument();
@@ -258,18 +258,22 @@ describe('SalesReconciliationPage', () => {
     }
   });
 
-  it('explains locked rows using their amount-rule snapshot and prevents edits', async () => {
-    installFetch({ currentDamagedRule: 'zero', locked: true });
+  it('preserves historical amount explanations while allowing reconciliation edits', async () => {
+    const calls = installFetch({ currentDamagedRule: 'zero', locked: true });
     render(<SalesReconciliationPage />);
 
     expect(await screen.findByText('ORDER-1001')).toBeInTheDocument();
-    expect(screen.getByText('锁账统计')).toBeInTheDocument();
+    expect(screen.getByText('历史月结统计')).toBeInTheDocument();
     expect(screen.queryByText('实时草稿统计')).not.toBeInTheDocument();
     const help = screen.getAllByRole('button', { name: '对账金额计算说明' })[0]!;
     fireEvent.mouseEnter(help);
-    expect(document.getElementById(help.getAttribute('aria-describedby') ?? '')).toHaveTextContent('使用导入金额：导入分配金额 198.00 元，对账金额 = 198.00 元。本月已锁账，显示的是锁账快照，不会按现行项目规则重算。');
-    expect(screen.getByRole('combobox', { name: '出库明细 SYSTEM-1001 / SUB-1001 / YMD-01 的对账项目' })).toBeDisabled();
+    expect(document.getElementById(help.getAttribute('aria-describedby') ?? '')).toHaveTextContent('使用导入金额：导入分配金额 198.00 元，对账金额 = 198.00 元。当前展示历史月结快照的计算口径。');
+    expect(screen.getByRole('combobox', { name: '出库明细 SYSTEM-1001 / SUB-1001 / YMD-01 的对账项目' })).toBeEnabled();
     expect(screen.getByRole('button', { name: '保存出库明细 SYSTEM-1001 的对账' })).toBeDisabled();
+    chooseSelectOption('出库明细 SYSTEM-1001 / SUB-1001 / YMD-01 的对账项目', '待补证');
+    expect(screen.getByRole('button', { name: '保存出库明细 SYSTEM-1001 的对账' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: '保存出库明细 SYSTEM-1001 的对账' }));
+    await waitFor(() => expect(calls.some((call) => call.method === 'PATCH' && call.url.endsWith('/lines/OBL-1/remark'))).toBe(true));
   });
 
   it('keeps missing imported amounts pending instead of displaying a fabricated zero formula', async () => {
@@ -365,7 +369,7 @@ describe('SalesReconciliationPage', () => {
     expect(screen.getByText('未保存')).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('button', { name: '保存修改' })[0]!);
 
-    expect(await screen.findByRole('dialog', { name: '确认更新活跃月份的对账规则？' })).toHaveTextContent('将重算 2 行未锁账草稿；1 行人工金额保持不变。已锁账月份不会变化。');
+    expect(await screen.findByRole('dialog', { name: '确认更新活跃月份的对账规则？' })).toHaveTextContent('将重算 2 行自动金额；1 行人工金额保持不变。历史月结快照保留。');
     fireEvent.click(screen.getByRole('button', { name: '应用新规则并重算' }));
     await waitFor(() => expect(calls.some((call) => call.method === 'PATCH'
       && call.url.endsWith('/outbound-dashboard/remark-options/ORO-DAMAGED')

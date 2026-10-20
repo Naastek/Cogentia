@@ -99,7 +99,6 @@ function commissionTrial(rawRate: string, base: string) {
 function PersonCard({
   person,
   canManage,
-  locked,
   expanded,
   onToggle,
   onDelete,
@@ -108,7 +107,6 @@ function PersonCard({
 }: {
   person: SalesMonthlyStatsPerson;
   canManage: boolean;
-  locked: boolean;
   expanded: boolean;
   onToggle: () => void;
   onDelete: (person: SalesMonthlyStatsPerson) => void;
@@ -191,7 +189,7 @@ function PersonCard({
             >
               {person.hasRawFile ? '下载原始附件' : '下载明细表格'}
             </button>
-            {canManage && !locked ? (
+            {canManage ? (
               <button onClick={() => { setMoreOpen(false); onDelete(person); }} role="menuitem" type="button">
                 删除记录
               </button>
@@ -224,7 +222,7 @@ function PersonCard({
             <div className="sales-monthly-stats__fee-row" key={fee.key}>
               <FormField label="费用名称">
                 <Input
-                  disabled={!canManage || locked}
+                  disabled={!canManage}
                   onChange={(event) => setFees((current) => current.map((item) => item.key === fee.key ? { ...item, label: event.target.value } : item))}
                   placeholder="如：抖音投流费、拼多多补贴"
                   value={fee.label}
@@ -232,7 +230,7 @@ function PersonCard({
               </FormField>
               <FormField label="金额">
                 <Input
-                  disabled={!canManage || locked}
+                  disabled={!canManage}
                   inputMode="decimal"
                   onChange={(event) => setFees((current) => current.map((item) => item.key === fee.key ? { ...item, amount: event.target.value } : item))}
                   value={fee.amount}
@@ -241,7 +239,7 @@ function PersonCard({
               <FormField label="方向">
                 <SegmentedControl
                   ariaLabel={`${fee.label || '费用'}方向`}
-                  disabled={!canManage || locked}
+                  disabled={!canManage}
                   onValueChange={(value) => setFees((current) => current.map((item) => item.key === fee.key ? { ...item, direction: value as FeeDraft['direction'] } : item))}
                   options={[{ value: 'subtract', label: '减' }, { value: 'add', label: '加' }]}
                   value={fee.direction}
@@ -250,7 +248,7 @@ function PersonCard({
               <FormField label="凭证图片">
                 <FeeAttachmentUploader
                   attachments={fee.attachments}
-                  disabled={!canManage || locked}
+                  disabled={!canManage}
                   onChange={(newAttachments) =>
                     setFees((current) =>
                       current.map((item) =>
@@ -261,7 +259,7 @@ function PersonCard({
                 />
               </FormField>
               <Button
-                disabled={!canManage || locked}
+                disabled={!canManage}
                 onClick={() => setFees((current) => current.filter((item) => item.key !== fee.key))}
                 variant="ghost"
               >
@@ -271,13 +269,13 @@ function PersonCard({
           ))}
           <div className="sales-monthly-stats__actions">
             <Button
-              disabled={!canManage || locked}
+              disabled={!canManage}
               onClick={() => setFees((current) => [...current, { key: `draft-${Date.now()}-${current.length + 1}`, label: '', amount: '', direction: 'subtract', attachments: [], note: '' }])}
             >
               添加费用
             </Button>
             <Button
-              disabled={!canManage || locked}
+              disabled={!canManage}
               loading={saving}
               loadingLabel="正在保存"
               onClick={() => void saveFees()}
@@ -416,7 +414,6 @@ export function SalesMonthlyStatsPage() {
         {canViewSalesApproval && salesApprovalOpen ? <SalesApprovalDrawer open onClose={() => setSalesApprovalOpen(false)} month={month} initialRows={approvalRows} referenceBases={people.map(person => ({name:person.salespersonName,month,amount:formatMoneyAmount(person.commissionAmount).replace(/[¥,]/g, '')}))} sourceFiles={people.filter(person => person.hasRawFile).map(person => ({ personId: person.id, filename: `${month}_${person.salespersonName}_${person.id}_${person.sourceFilename}` }))} /> : null}
         <PageHeader
           description="按月查看销售、费用和提成，提交销售审批。"
-          locked={data?.locked}
           primaryAction={canManage ? { key: 'import', label: '导入销量附件', onClick: () => setImportModalOpen(true) } : undefined}
           secondaryActions={[
             ...(canViewSalesApproval ? [{ key: 'sales-approval', label: '商务销售审批', onClick: () => setSalesApprovalOpen(true) }] : []),
@@ -439,7 +436,6 @@ export function SalesMonthlyStatsPage() {
               <DatePicker ariaLabel="结算月份" mode="month" onValueChange={setMonth} value={month} />
             </FormField>
           </div>
-          {data?.locked ? <FeedbackNotice tone="warning">{month} 已月结，本页只读。如需处理差异，请通过月结校正流程追加记录。</FeedbackNotice> : null}
           {!canManage ? <ContextNote>当前账号可查看销售月度统计，但不能导入附件或维护费用。</ContextNote> : null}
           <KpiGroup variant="compact">
             <KpiCard title="当月销售总额" value={data?.summary.grossAmount == null ? null : formatMoneyAmount(data.summary.grossAmount)} />
@@ -471,7 +467,6 @@ export function SalesMonthlyStatsPage() {
                   canManage={canManage}
                   expanded={expanded[person.id] === true}
                   key={person.id}
-                  locked={Boolean(data?.locked)}
                   onDelete={(p) => setPersonToDelete(p)}
                   onError={setMessage}
                   onSaved={(overview) => setData(overview)}

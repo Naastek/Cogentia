@@ -406,7 +406,7 @@ paths:
         '404': { description: FUTURE_MODULE_NOT_ENABLED or posted order not found }
   /sales-refund-records/{id}/confirm:
     post:
-      summary: Confirm an open-month refund or derive a locked-month pending adjustment
+      summary: Confirm a refund regardless of historical month-close state
       x-required-permission: salesRefund.manage
       responses:
         '200': { description: Confirmed refund with derived effect months }
@@ -416,7 +416,7 @@ paths:
         '422': { description: Over-refund or over-return }
   /sales-refund-adjustments/{id}/approve:
     post:
-      summary: Approve an immutable locked-month successor adjustment
+      summary: Approve an existing historical successor adjustment
       x-required-permission: salesRefund.approve
       responses:
         '200': { description: Approved or idempotently replayed successor version }
@@ -580,15 +580,13 @@ paths:
         '200':
           description: Channel quote list
     post:
-      summary: Create a channel quote unless the settlement month is locked
+      summary: Create a channel quote
       x-required-permission: quote.create
       responses:
         '201':
           description: Created quote
         '400':
           description: Invalid quote payload
-        '409':
-          description: Settlement month locked
   /channel-quotes/history:
     get:
       summary: List channel quote history
@@ -632,15 +630,13 @@ paths:
         '200':
           description: Expense ledger list
     post:
-      summary: Add expense ledger row unless the settlement month is locked
+      summary: Add expense ledger row
       x-required-permission: profit.expense.edit
       responses:
         '201':
           description: Created expense row
         '400':
           description: Invalid expense payload
-        '409':
-          description: Settlement month locked
   /sales-import/preview:
     post:
       summary: Preview CSV sales import and validation errors
@@ -661,22 +657,13 @@ paths:
           description: Batch still has validation errors or is not confirmable
   /corrections:
     post:
-      summary: Create a refund correction unless the settlement month is locked
+      summary: Create a refund correction
       x-required-permission: sales.import
       responses:
         '201':
           description: Created correction
         '400':
           description: Invalid numeric payload
-        '409':
-          description: Settlement month locked
-  /month-close:
-    post:
-      summary: Create or return a month close batch
-      x-required-permission: monthClose.lock
-      responses:
-        '201':
-          description: Month close batch
   /month-close/{settlementMonth}:
     get:
       summary: Get month close batch
@@ -692,10 +679,10 @@ paths:
           description: Month close batch
         '404':
           description: Batch not found
-  /month-close/{settlementMonth}/lock:
-    post:
-      summary: Lock a settlement month
-      x-required-permission: monthClose.lock
+  /month-close/{settlementMonth}/preflight:
+    get:
+      summary: Read month reconciliation preflight without locking the month
+      x-required-permission: monthClose.view
       parameters:
         - name: settlementMonth
           in: path
@@ -704,18 +691,16 @@ paths:
             type: string
       responses:
         '200':
-          description: Locked month close batch
+          description: Current month reconciliation preflight
   /performance-attributions:
     post:
-      summary: Create performance attribution unless the settlement month is locked
+      summary: Create performance attribution
       x-required-permission: performance.edit
       responses:
         '201':
           description: Created attribution
         '400':
           description: Invalid numeric payload
-        '409':
-          description: Settlement month locked
   /commission/preview:
     post:
       summary: Preview commission amount from tiers
@@ -727,13 +712,11 @@ paths:
           description: Invalid tier payload
   /commission/snapshot:
     post:
-      summary: Create commission snapshot unless the settlement month is locked
+      summary: Create commission snapshot
       x-required-permission: commission.preview
       responses:
         '201':
           description: Created commission snapshot
-        '409':
-          description: Settlement month locked
   /users/me:
     get:
       summary: Get current user

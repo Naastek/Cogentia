@@ -39,7 +39,6 @@ export function PriceCalendarPage() {
   const selectedShop = catalog.shops.find(shop => shop.id === shopId);
   const selectedProduct = catalog.products.find(product => product.id === productId);
   const editable = canEdit && !state.saving && !document?.archived;
-  const locked = document?.lockedMonths.includes(date.slice(0, 7)) ?? false;
   const calculation = state.days.find(day => day.date === date)?.scenarios[audience];
   const productRows = useMemo(() => {
     const grouped = new Map<string, ProductRow>();
@@ -110,13 +109,12 @@ export function PriceCalendarPage() {
           { key: 'price', title: '上架价', width: 100, minWidth: 80, align: 'right', render: row => <MoneyText value={yuan(row.price)} /> },
           { key: 'pending', title: '状态', width: 64, minWidth: 48 }
         ]} />
-        <Button variant="secondary" disabled={!editable || !productId || !shopId || locked} onClick={editPrice}>编辑所选店铺上架价</Button>
+        <Button variant="secondary" disabled={!editable || !productId || !shopId} onClick={editPrice}>编辑所选店铺上架价</Button>
         {!catalog.shops.length || !catalog.products.length ? <FeedbackNotice tone="warning">请先在产品中心和平台店铺中维护真实目录。</FeedbackNotice> : null}
       </div>
     </div>} sections={[
       { key: 'calendar', title: '价格与活动', content: <div className="price-calendar__stack">
         <div className="price-calendar__scope"><FormField label="查看日期"><DatePicker mode="range" ariaLabel="查看日期" defaultView="exact" value={range} onValueChange={next => { setRange(next); if (date < next.from || date > next.to) setDate(next.from); }} /></FormField><span>{selectedShop ? `${selectedShop.platform} · ${selectedShop.name}` : ''} {selectedProduct ? `${selectedProduct.name} · ${selectedProduct.specification || selectedProduct.code}` : ''}</span></div>
-        {locked ? <FeedbackNotice tone="warning">所选月份已锁定，影响锁定月份的修改不能保存。</FeedbackNotice> : null}
         {document?.archived ? <FeedbackNotice tone="warning">店铺已归档，价格日历仅供查看。</FeedbackNotice> : null}
         {state.issue || state.previewError ? <FeedbackNotice tone="error">{state.issue ?? state.previewError ?? ''}</FeedbackNotice> : null}
         {state.previewLoading ? <LoadingState label="正在计算每日价格…" /> : <PriceCalendarCharts days={state.days} rules={plan.rules.filter(rule => !rule.productIds.length || rule.productIds.includes(productId))} selectedDate={date} audience={audience} onDate={setDate} onRule={setRuleEditor} />}

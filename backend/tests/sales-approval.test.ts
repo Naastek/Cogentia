@@ -200,16 +200,17 @@ describe('sales approval API',()=>{
       await request(app).post(`${base}/${d.id}/preview`).set(auth()).expect(403);
     } finally { await db.query("UPDATE roles SET permissions_json=$1::jsonb WHERE id='system_admin'",[JSON.stringify(parsed)]); }
   });
-  it('keeps a draft editable if month locking wins before the external create',async()=>{
+  it('submits normally with a historical locked month before the external create',async()=>{
     const {d,p}=await prepared();
     const db=app.locals.stagingDatabase;
     api.upload.mockImplementationOnce(async()=>{await db.query("INSERT INTO month_close_batches(id,settlement_month,locked,status,diff_json,data_json) VALUES('SA-FINAL-LOCK','2026-08',1,'已锁账','{}','{}')");return 'uploaded-file';});
     const count=api.create.mock.calls.length;
+    api.create.mockResolvedValueOnce('historical-month-approval-instance');
     try {
-      await request(app).post(`${base}/${d.id}/submit`).set(auth()).send({revision:d.revision,token:p.token}).expect(409);
+      await request(app).post(`${base}/${d.id}/submit`).set(auth()).send({revision:d.revision,token:p.token}).expect(200);
       const result=await request(app).get(`${base}/${d.id}`).set(auth()).expect(200);
-      expect(result.body.data.status).toBe('DRAFT');
-      expect(api.create.mock.calls.length).toBe(count);
+      expect(result.body.data.status).toBe('PENDING');
+      expect(api.create.mock.calls.length).toBe(count+1);
     } finally {await db.query("UPDATE month_close_batches SET locked=0 WHERE id='SA-FINAL-LOCK'");}
   });
   it('does not overwrite a terminal receipt recovered while create is returning',async()=>{
@@ -227,21 +228,21 @@ describe('sales approval API',()=>{
     } finally { release(); }
     const result=await pending;expect(result.status).toBe(200);expect(result.body.data.status).toBe('APPROVED');
   });
-  it('checks the source month when uploading and creating',async()=>{
-    const d=await draft('2026-07');
+  it('allows draft creation, attachment, editing and archival in a historical month',async()=>{
+    let d=await draft('2026-07');
     await app.locals.stagingDatabase.query("INSERT INTO month_close_batches(id,settlement_month,locked,status,diff_json,data_json) VALUES('SA-LOCK','2026-07',1,'已锁账','{}','{}')");
-    await request(app).post(`${base}/${d.id}/files?filename=details.pdf&kind=attachment&revision=1`).set(auth()).set('Content-Type','application/octet-stream').send(Buffer.from('%PDF-1.4')).expect(409);
-    await request(app).post(base).set(auth()).send({month:'2026-07',salespersonUserId:'U-ADMIN-01'}).expect(409);
-    await request(app).post(`${base}/${d.id}/archive`).set(auth()).send({revision:d.revision}).expect(409);
-    await request(app).put(`${base}/${d.id}/draft`).set(auth()).send({revision:d.revision,input:{description:'',paymentMethod:'',rows:[],fileIds:[]}}).expect(409);
+    d=(await request(app).post(`${base}/${d.id}/files?filename=details.pdf&kind=attachment&revision=${d.revision}`).set(auth()).set('Content-Type','application/octet-stream').send(Buffer.from('%PDF-1.4')).expect(200)).body.data;
+    await request(app).post(base).set(auth()).send({month:'2026-07',salespersonUserId:'U-ADMIN-01'}).expect(201);
+    d=(await request(app).put(`${base}/${d.id}/draft`).set(auth()).send({revision:d.revision,input:{description:'',paymentMethod:'',rows:[],fileIds:[]}}).expect(200)).body.data;
+    await request(app).post(`${base}/${d.id}/archive`).set(auth()).send({revision:d.revision}).expect(200);
   });
-  it('also checks every settlement month before saving a batch',async()=>{
+  it('saves a batch with a historical settlement month',async()=>{
     let d=await draft('2026-08');
     d=(await request(app).post(`${base}/${d.id}/files?filename=details.pdf&kind=attachment&revision=${d.revision}`).set(auth()).set('Content-Type','application/octet-stream').send(Buffer.from('%PDF-1.4\nfixture')).expect(200)).body.data;
     const db=app.locals.stagingDatabase;
     await db.query("INSERT INTO month_close_batches(id,settlement_month,locked,status,diff_json,data_json) VALUES('SA-SETTLEMENT-LOCK','2026-09',1,'已锁账','{}','{}')");
     try {
-      await request(app).put(`${base}/${d.id}`).set(auth()).send({revision:d.revision,input:{paymentMethod:'salary',fileIds:[d.files[0].id],rows:[{platform:'抖音',startDate:'2026-08-01',endDate:'2026-08-31',salesAmount:'100.00',commissionAmount:'2.00',settlement:{personName:'张三',month:'2026-09',grossAmount:'100.00',addAmount:'0.00',deductAmount:'0.00'}}]}}).expect(409);
+      await request(app).put(`${base}/${d.id}`).set(auth()).send({revision:d.revision,input:{paymentMethod:'salary',fileIds:[d.files[0].id],rows:[{platform:'抖音',startDate:'2026-08-01',endDate:'2026-08-31',salesAmount:'100.00',commissionAmount:'2.00',settlement:{personName:'张三',month:'2026-09',grossAmount:'100.00',addAmount:'0.00',deductAmount:'0.00'}}]}}).expect(200);
     } finally { await db.query("UPDATE month_close_batches SET locked=0 WHERE id='SA-SETTLEMENT-LOCK'"); }
   });
 });

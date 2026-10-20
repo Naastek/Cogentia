@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { insertAuditLog } from '../audit/requestAuditContext.js';
 import { acquireAdvisoryTransactionLocks, type StagingDatabase } from '../db/connection.js';
 import { inspectOutboundWorkbookBuffer, OUTBOUND_WORKBOOK_UPLOAD_LIMITS, parseXlsxWorksheet } from './outboundXlsx.js';
-import { assertSettlementMonthOpenForWrite, isSettlementMonthLocked, WorkflowError } from './trialWorkflows.js';
+import { isSettlementMonthLocked, WorkflowError } from './trialWorkflows.js';
 
 const AMOUNT_SCALE = 6;
 const AMOUNT_FACTOR = 1_000_000n;
@@ -594,7 +594,6 @@ export async function previewSalesMonthlyStatsImport(
   const parsed = parseSalesMonthlyStatsWorkbook(buffer, text(input.sourceFilename, '销量附件.xlsx'));
   return db.transaction(async () => {
     await acquireAdvisoryTransactionLocks(db, [`sales-monthly-stats:${settlementMonth}:${salesperson.id}`]);
-    await assertSettlementMonthOpenForWrite(db, settlementMonth);
     const previewId = `SMSP-${randomUUID()}`;
     await db.query(
       `INSERT INTO sales_monthly_stat_previews (
@@ -753,7 +752,6 @@ export async function confirmSalesMonthlyStatsPreview(
       fail(404, 'SALES_MONTHLY_STATS_PREVIEW_NOT_FOUND', '预览不存在。');
     }
     await acquireAdvisoryTransactionLocks(db, [`sales-monthly-stats:${preview.settlement_month}:${preview.salesperson_user_id}`]);
-    await assertSettlementMonthOpenForWrite(db, preview.settlement_month);
     if (preview.status !== 'previewed') {
       fail(409, 'SALES_MONTHLY_STATS_PREVIEW_STALE', '该预览已确认或已被更新，请重新上传核对。');
     }
@@ -858,7 +856,6 @@ export async function replaceSalesMonthlyStatsFees(
       fail(404, 'SALES_MONTHLY_STATS_PERSON_NOT_FOUND', '该月度统计人员不存在。');
     }
     await acquireAdvisoryTransactionLocks(db, [`sales-monthly-stats:${person.settlement_month}:${person.id}`]);
-    await assertSettlementMonthOpenForWrite(db, person.settlement_month);
     await replacePersonFees(db, person.id, fees);
     await persistPersonTotals(db, person.id, amountFromDb(person.gross_amount), fees);
     await insertAuditLog(db, operator.name, '更新销售月度统计费用', person.id, {
@@ -900,7 +897,6 @@ export async function deleteSalesMonthlyStatsPerson(
       fail(404, 'SALES_MONTHLY_STATS_PERSON_NOT_FOUND', '该月度统计人员不存在或已被删除。');
     }
     await acquireAdvisoryTransactionLocks(db, [`sales-monthly-stats:${person.settlement_month}:${person.id}`]);
-    await assertSettlementMonthOpenForWrite(db, person.settlement_month);
 
     await db.query('DELETE FROM sales_monthly_stat_people WHERE id = $1', [person.id]);
 

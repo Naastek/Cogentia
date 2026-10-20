@@ -530,13 +530,9 @@ async function withTransaction<T>(db: StagingDatabase, work: () => Promise<T>): 
 function parseJson<T>(row: JsonRow | undefined) {
     return row ? ((typeof row.data_json === 'string' ? JSON.parse(row.data_json) : row.data_json) as T) : undefined;
 }
-async function lockOpenSettlementMonth(db: StagingDatabase, settlementMonth: string) {
-    // Advisory lock covers absent month rows; FOR UPDATE makes the month lock check atomic with outbound replacement writes.
+async function serializeSettlementMonthWrites(db: StagingDatabase, settlementMonth: string) {
+    // Serialize writes without treating historical month-close state as a write restriction.
     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`settlement-month:${settlementMonth}`]);
-    const batch = await db.database.prepare('SELECT locked FROM month_close_batches WHERE settlement_month = ? FOR UPDATE').get<{ locked: number }>(settlementMonth);
-    const snapshot = await db.database.prepare("SELECT locked FROM month_close_snapshots WHERE settlement_month = ? AND snapshot_type = 'month_close' FOR UPDATE").get<{ locked: number }>(settlementMonth);
-    if (batch?.locked || snapshot?.locked)
-        fail(409, 'SETTLEMENT_MONTH_LOCKED', `结算月份 ${settlementMonth} 已锁账，不能继续写入。`);
 }
 async function allWarehouses(db: StagingDatabase) {
     return await db.database
@@ -1531,7 +1527,7 @@ async function applyIncrementalOutboundDetails(
             data_json: unknown;
         }>;
         for (const month of uniqueSorted(existingRows.map((row) => text(row.outbound_date).slice(0, 7)).filter(Boolean))) {
-            await lockOpenSettlementMonth(db, month);
+            await serializeSettlementMonthWrites(db, month);
         }
         const existingByLineKey = new Map(existingRows.map((row) => [text(row.source_line_key), row]));
         const existingByBusinessIdentity = new Map<string, typeof existingRows>();
@@ -2694,7 +2690,7 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
         if (refreshedMapping) previewSummary.mapping = refreshedMapping;
         outboundDates = uniqueSorted(rows.map((row) => text(row.outboundDate)));
         for (const month of uniqueSorted(outboundDates.map((date) => date.slice(0, 7))))
-            await lockOpenSettlementMonth(db, month);
+            await serializeSettlementMonthWrites(db, month);
         const settlementMonth = text(previewSummary.settlementMonth);
         const writeMode = previewSummary.writeMode ?? 'incremental';
         const replacementScope = writeMode === 'replace_scope'
@@ -2706,7 +2702,7 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
         affectedOrders = await affectedOrdersForConfirmation(db, rows, stored.warehouse_id, settlementMonth, replacementScope);
         await persistOutboundBatchAffectedOrders(db, id, affectedOrders);
         for (const month of uniqueSorted(overwriteImpact.scopes.map((scope) => text(scope.outboundDate).slice(0, 7)).filter(Boolean)))
-            await lockOpenSettlementMonth(db, month);
+            await serializeSettlementMonthWrites(db, month);
         const dateRange = {
             start: replacementScope?.start ?? outboundDates[0] ?? null,
             end: replacementScope?.end ?? outboundDates[outboundDates.length - 1] ?? null
@@ -2717,7 +2713,7 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
             ...overwriteImpact.scopes.map((scope) => text(scope.outboundDate).slice(0, 7)),
             ...(replacementScope ? monthsInDateRange(replacementScope.start, replacementScope.end) : [])
         ].filter(Boolean));
-        for (const month of protectedMonths) await lockOpenSettlementMonth(db, month);
+        for (const month of protectedMonths) await serializeSettlementMonthWrites(db, month);
         const sourceReferences = await outboundImportSourceReferences(db, id);
         await preserveOutboundReconciliationDuring(db, stored.warehouse_id, protectedMonths, async () => {
             if (isOverwriteWriteMode(writeMode)) {
@@ -4602,7 +4598,7 @@ export async function saveOutboundRegionCorrection(db: StagingDatabase, lineIdVa
             (SELECT correction.data_json FROM outbound_line_region_corrections correction WHERE correction.line_id = line.id) AS correction_json
           FROM warehouse_outbound_lines line WHERE line.id = ? AND line.status = 'active' FOR UPDATE`).get(lineIdValueText) as { id: string; outbound_date: string; data_json: unknown; correction_json?: unknown } | undefined;
         if (!row) fail(404, 'REGION_CORRECTION_LINE_NOT_FOUND', '需要修正的出库行不存在或已被替换。');
-        await lockOpenSettlementMonth(db, row.outbound_date.slice(0, 7));
+        await serializeSettlementMonthWrites(db, row.outbound_date.slice(0, 7));
         const sourceRegion = regionFromDataJson(row.data_json);
         const previousRegion = effectiveRegion(row.data_json, row.correction_json);
         const correctionData = { region, reason, sourceStatus: sourceRegion?.status, sourceReason: sourceRegion?.reason };

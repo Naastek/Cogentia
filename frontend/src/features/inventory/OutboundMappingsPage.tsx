@@ -336,7 +336,7 @@ export function OutboundMappingsPage({ route }: { route?: RouteDefinition }) {
               />
             </FormField>
             <FeedbackNotice tone="warning" title="此次保存不会改写历史销量">
-              保存后只更新后续导入识别规则。历史绑定不同的记录仍按原确认结果统计；如需更正锁账或历史数据，应走独立的审核更正流程。
+              保存后只更新后续导入识别规则。历史绑定不同的记录仍按原确认结果统计；如需更正历史数据，应走独立的审核更正流程。
             </FeedbackNotice>
             <OperationNotification message={saveError} tone="error" />
             <footer className="ds-modal__footer">

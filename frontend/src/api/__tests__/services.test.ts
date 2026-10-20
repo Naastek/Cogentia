@@ -496,8 +496,8 @@ describe('API services', () => {
       jsonResponse(
         {
           error: {
-            code: 'SETTLEMENT_MONTH_LOCKED',
-            message: '结算月份 2026-05 已锁账，不能继续写入。'
+            code: 'VERSION_CONFLICT',
+            message: '记录版本已变化，请刷新后重试。'
           }
         },
         409
@@ -506,8 +506,8 @@ describe('API services', () => {
 
     await expect(listProducts()).rejects.toMatchObject({
       status: 409,
-      code: 'SETTLEMENT_MONTH_LOCKED',
-      message: '结算月份 2026-05 已锁账，不能继续写入。'
+      code: 'VERSION_CONFLICT',
+      message: '记录版本已变化，请刷新后重试。'
     });
   });
 

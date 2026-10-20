@@ -108,7 +108,7 @@ describe('sales exception center', () => {
         expect(JSON.stringify(detail.body.data)).not.toContain('OUT-SECRET');
         expect(JSON.stringify(detail.body.data)).not.toContain('9900');
     });
-    it('requires salesData.import and the future gate for server recalculation, and exposes no manual resolve endpoint', async () => {
+    it('requires salesData.import and the future gate for server recalculation, and rejects unknown adjustment ids', async () => {
         const enabled = await setup(true);
         await insertFixtures(enabled.db);
         const admin = await token(enabled.app, 'junyu', 'Admin123321');
@@ -125,13 +125,41 @@ describe('sales exception center', () => {
         };
         expect(audit.action).toBe('重新计算销售异常');
         expect(audit.data_json).not.toContain('OUT-SECRET');
-        await request(enabled.app).post('/api/sales-exceptions/exception%3ASDE-BLOCK/resolve')
-            .set('Authorization', `Bearer ${admin}`).send({}).expect(404);
+        const unknown = await request(enabled.app).post('/api/sales-exceptions/exception%3ASDE-BLOCK/resolve')
+            .set('Authorization', `Bearer ${admin}`).send({ action: 'dismiss' }).expect(404);
+        expect(unknown.body.error.code).toBe('SALES_HISTORICAL_ADJUSTMENT_NOT_FOUND');
         const disabled = await setup(false);
         await insertFixtures(disabled.db);
         const disabledAdmin = await token(disabled.app, 'junyu', 'Admin123321');
         const gated = await request(disabled.app).post('/api/sales-exceptions/exception%3ASDE-BLOCK/recalculate')
             .set('Authorization', `Bearer ${disabledAdmin}`).send({}).expect(404);
+        expect(gated.body.error.code).toBe('FUTURE_MODULE_NOT_ENABLED');
+    });
+    it('resolves a pending historical source adjustment through the guarded endpoint', async () => {
+        const { app, db } = await setup(true);
+        await insertFixtures(db);
+        const admin = await token(app, 'junyu', 'Admin123321');
+        const applied = await request(app).post('/api/sales-exceptions/adjustment%3AHSA-LOCKED/resolve')
+            .set('Authorization', `Bearer ${admin}`).send({ action: 'apply' }).expect(200);
+        expect(applied.body.data).toMatchObject({ id: 'adjustment:HSA-LOCKED', status: 'applied' });
+        const stored = await db.database.prepare("SELECT status FROM sales_historical_source_adjustments WHERE id = 'HSA-LOCKED'")
+            .get() as { status: string };
+        expect(stored.status).toBe('applied');
+        const audit = await db.database.prepare("SELECT action, data_json FROM audit_logs WHERE action = '应用历史来源调整' ORDER BY at DESC LIMIT 1")
+            .get() as { action: string; data_json: string };
+        expect(audit.action).toBe('应用历史来源调整');
+        expect(audit.data_json).toContain('HSA-LOCKED');
+        const repeat = await request(app).post('/api/sales-exceptions/adjustment%3AHSA-LOCKED/resolve')
+            .set('Authorization', `Bearer ${admin}`).send({ action: 'dismiss' }).expect(409);
+        expect(repeat.body.error.code).toBe('SALES_HISTORICAL_ADJUSTMENT_NOT_PENDING');
+        const supervisor = await activatedToken(app, 'liangpan', 'Supervisor123!');
+        await request(app).post('/api/sales-exceptions/adjustment%3AHSA-LOCKED/resolve')
+            .set('Authorization', `Bearer ${supervisor}`).send({ action: 'dismiss' }).expect(403);
+        const disabled = await setup(false);
+        await insertFixtures(disabled.db);
+        const disabledAdmin = await token(disabled.app, 'junyu', 'Admin123321');
+        const gated = await request(disabled.app).post('/api/sales-exceptions/adjustment%3AHSA-LOCKED/resolve')
+            .set('Authorization', `Bearer ${disabledAdmin}`).send({ action: 'dismiss' }).expect(404);
         expect(gated.body.error.code).toBe('FUTURE_MODULE_NOT_ENABLED');
     });
 });

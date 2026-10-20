@@ -294,7 +294,7 @@ describe('dealer sales reconciliation', () => {
         });
         expect(await db.database.prepare("SELECT COUNT(*) AS count FROM posted_sales_lines WHERE status = 'active'").get()).toEqual({ count: 2 });
     });
-    it('keeps a locked dealer price-missing stage unchanged when the missing price is later added', async () => {
+    it('posts a historical dealer stage when the missing price is added', async () => {
         const { db } = await database();
         await addOutbound(db, {
             batchId: 'OBI-DEALER-LOCKED-MISSING', orderNo: 'ORDER-DEALER-LOCKED-MISSING', salesUnitId: 'SU-2', quantity: 1,
@@ -307,11 +307,11 @@ describe('dealer sales reconciliation', () => {
        VALUES ('MC-DEALER-LOCKED-MISSING', '2026-06', 1, 'locked', '{}', '{}')`).run();
         await addPrice(db, 'SU-2', 2000);
         expect((await reaggregateAffectedOrders(db, { type: 'orders', keys: [key('ORDER-DEALER-LOCKED-MISSING')] }, actor))[0]).toMatchObject({
-            id: staged.id, status: 'price_missing', historicalAdjustmentPending: true
+            status: 'posted', postedLineCount: 1
         });
-        expect(await db.database.prepare('SELECT id, version_no, status, data_json FROM staged_sales_orders WHERE order_no = ?').all('ORDER-DEALER-LOCKED-MISSING')).toEqual(before);
-        expect(await db.database.prepare("SELECT COUNT(*) AS count FROM posted_sales_lines WHERE status = 'active'").get()).toEqual({ count: 0 });
-        expect(await db.database.prepare("SELECT COUNT(*) AS count FROM sales_historical_source_adjustments WHERE status = 'pending_review'").get()).toEqual({ count: 1 });
+        expect(await db.database.prepare('SELECT id, version_no, status, data_json FROM staged_sales_orders WHERE order_no = ?').all('ORDER-DEALER-LOCKED-MISSING')).not.toEqual(before);
+        expect(await db.database.prepare("SELECT COUNT(*) AS count FROM posted_sales_lines WHERE status = 'active'").get()).toEqual({ count: 1 });
+        expect(await db.database.prepare("SELECT COUNT(*) AS count FROM sales_historical_source_adjustments WHERE status = 'pending_review'").get()).toEqual({ count: 0 });
     });
     it('requires the server future-write gate and salesData.import for manual recalculation', async () => {
         const { app, db } = await database();

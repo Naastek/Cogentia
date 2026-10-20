@@ -290,7 +290,6 @@ export interface DataTableProps<T = Record<string, unknown>> {
   onFilteredRowsChange?: (rows: T[]) => void;
   filterPredicate?: (row: T, value: DataTableFilterValue) => boolean;
   selection?: SelectionState<T>;
-  pagination?: { page: number; pageSize: number; total: number; mode?: 'paged' | 'virtual' };
   loading?: boolean;
   error?: { message: string; code?: string } | null;
   noPermission?: boolean;

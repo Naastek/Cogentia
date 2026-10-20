@@ -69,14 +69,14 @@ describe('sales operations release permission matrix', () => {
             }).permissions_json) as string[];
             if (role.id === 'sales_assistant') {
                 expect(assigned).toEqual(expect.arrayContaining(['salesData.import', 'salesRefund.manage', 'salesException.manage']));
-                expect(assigned).not.toEqual(expect.arrayContaining(['dealerPrice.manage', 'salesRefund.approve', 'monthClose.lock']));
+                expect(assigned).not.toEqual(expect.arrayContaining(['dealerPrice.manage', 'salesRefund.approve']));
             }
             else if (role.id === 'finance') {
-                expect(assigned).toEqual(expect.arrayContaining(['salesRefund.manage', 'salesRefund.approve', 'monthClose.lock']));
+                expect(assigned).toEqual(expect.arrayContaining(['salesRefund.manage', 'salesRefund.approve']));
                 expect(assigned).not.toEqual(expect.arrayContaining(['salesData.import', 'dealerPrice.manage']));
             }
             else {
-                expect(assigned).not.toEqual(expect.arrayContaining(['salesData.import', 'dealerPrice.manage', 'salesRefund.manage', 'salesRefund.approve', 'monthClose.lock']));
+                expect(assigned).not.toEqual(expect.arrayContaining(['salesData.import', 'dealerPrice.manage', 'salesRefund.manage', 'salesRefund.approve']));
             }
         }
     });

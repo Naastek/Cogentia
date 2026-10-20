@@ -8,8 +8,7 @@ import { createApp } from '../src/app.js';
 import type { StagingDatabase } from '../src/db/connection.js';
 import { persistOutboundBatchAffectedOrders } from '../src/workflows/outboundBatchAffectedOrders.js';
 import { listSalesReconciliationOrders, reaggregateAffectedOrders, reconcileSalesOrder, type SalesOrderKey } from '../src/workflows/salesData/reconciliation.js';
-import request from './helpers/request.js';
-import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
+import { listSalesExceptions, resolveHistoricalSourceAdjustment } from '../src/workflows/salesData/exceptions.js';
 function jsonRecord(value: unknown) {
     return (typeof value === 'string' ? JSON.parse(value) : value) as Record<string, unknown>;
 }
@@ -95,6 +94,75 @@ describe('sales order reaggregation', () => {
      WHERE staged.order_no = ? AND posted.status = 'active' ORDER BY posted.id`).all(orderNo)).map((row) => jsonRecord((row as {
         data_json: string;
     }).data_json));
+    async function historicalAdjustment(db: StagingDatabase, orderNo: string) {
+        const data = { ...key(orderNo), projection: { platformAmountCents: 1000, evidence: 'original' }, platformAmountCents: 1000 };
+        await db.database.prepare(`INSERT INTO sales_historical_source_adjustments
+            (id, order_key, settlement_month, source_fingerprint, status, data_json)
+            VALUES (?, ?, '2026-06', ?, 'pending_review', ?)`)
+            .run(orderNo, orderNo, orderNo, JSON.stringify(data));
+        return data;
+    }
+    it('applies a pending historical adjustment using current sources and preserves evidence', async () => {
+        const db = await database();
+        const orderNo = 'HIST-APPLY';
+        await addPlatform(db, orderNo, 1000);
+        await addOutbound(db, { batchId: 'HIST-A', orderNo, expressNo: 'HIST-A', amountCents: 600 });
+        expect(await reconcileSalesOrder(db, key(orderNo), actor)).toMatchObject({ status: 'amount_short' });
+        const evidence = await historicalAdjustment(db, orderNo);
+        for (const visible of [true, false]) {
+            const item = (await listSalesExceptions(db, {}, visible)).rows.find(row => row.id === `adjustment:${orderNo}`);
+            expect(item).toMatchObject({ resolvable: true, resolutionActions: ['apply', 'dismiss'], recalculable: false });
+            if (!visible) {
+                expect(item).toMatchObject({ amountMasked: true });
+                expect(item).not.toHaveProperty('platformAmountCents');
+            }
+        }
+        await addOutbound(db, { batchId: 'HIST-B', orderNo, expressNo: 'HIST-B', amountCents: 400 });
+        const result = await resolveHistoricalSourceAdjustment(db, `adjustment:${orderNo}`, 'apply', actor, false);
+        expect(result).toMatchObject({ status: 'applied', amountMasked: true, resolution: { action: 'apply', resolvedBy: actor.name, resolvedById: actor.id } });
+        expect(result).not.toHaveProperty('projection');
+        expect(await activePosted(db, orderNo)).toHaveLength(2);
+        const stored = await db.database.prepare('SELECT status, data_json FROM sales_historical_source_adjustments WHERE id = ?')
+            .get<{ status: string; data_json: string }>(orderNo);
+        expect(stored?.status).toBe('applied');
+        expect(jsonRecord(stored?.data_json)).toMatchObject({ ...evidence, resolution: result.resolution });
+        expect(await db.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action = '应用历史来源调整'").get()).toEqual({ count: 1 });
+        expect((await listSalesExceptions(db, {}, true)).rows.some(row => row.id === result.id)).toBe(false);
+        await expect(resolveHistoricalSourceAdjustment(db, orderNo, 'apply', actor, true)).rejects.toMatchObject({ statusCode: 409 });
+    });
+    it('dismisses without changing orders and rejects unknown ids and invalid actions', async () => {
+        const db = await database();
+        const orderNo = 'HIST-DISMISS';
+        await addPlatform(db, orderNo, 1000);
+        await addOutbound(db, { batchId: 'HIST-D', orderNo, expressNo: 'HIST-D', amountCents: 1000 });
+        await reconcileSalesOrder(db, key(orderNo), actor);
+        const before = await activePosted(db, orderNo);
+        await historicalAdjustment(db, orderNo);
+        await expect(resolveHistoricalSourceAdjustment(db, orderNo, 'invalid', actor, true)).rejects.toMatchObject({ statusCode: 422 });
+        await expect(resolveHistoricalSourceAdjustment(db, 'unknown', 'apply', actor, true)).rejects.toMatchObject({ statusCode: 404 });
+        expect(await resolveHistoricalSourceAdjustment(db, orderNo, 'dismiss', actor, true)).toMatchObject({ status: 'dismissed' });
+        expect(await activePosted(db, orderNo)).toEqual(before);
+        expect(await db.database.prepare('SELECT status FROM sales_historical_source_adjustments WHERE id = ?').get(orderNo)).toEqual({ status: 'dismissed' });
+        expect(await db.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action = '忽略历史来源调整'").get()).toEqual({ count: 1 });
+        await expect(resolveHistoricalSourceAdjustment(db, orderNo, 'dismiss', actor, true)).rejects.toMatchObject({ statusCode: 409 });
+    });
+    it('rolls back the resolution and reaggregation together when its audit fails', async () => {
+        const db = await database();
+        const orderNo = 'HIST-ROLLBACK';
+        await addPlatform(db, orderNo, 1000);
+        await addOutbound(db, { batchId: 'HIST-R', orderNo, expressNo: 'HIST-R', amountCents: 1000 });
+        const evidence = await historicalAdjustment(db, orderNo);
+        await db.database.exec(`CREATE FUNCTION reject_resolution_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN IF NEW.action = '应用历史来源调整' THEN RAISE EXCEPTION 'resolution audit failed'; END IF; RETURN NEW; END; $$;
+            CREATE TRIGGER reject_resolution_audit BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION reject_resolution_audit();`);
+        await expect(resolveHistoricalSourceAdjustment(db, orderNo, 'apply', actor, true)).rejects.toThrow('resolution audit failed');
+        expect(await activePosted(db, orderNo)).toHaveLength(0);
+        expect(await db.database.prepare('SELECT COUNT(*) AS count FROM staged_sales_orders WHERE order_no = ?').get(orderNo)).toEqual({ count: 0 });
+        const row = await db.database.prepare('SELECT status, data_json FROM sales_historical_source_adjustments WHERE id = ?')
+            .get<{ status: string; data_json: string }>(orderNo);
+        expect(row?.status).toBe('pending_review');
+        expect(jsonRecord(row?.data_json)).toEqual(evidence);
+    });
     it('appends a recalculation version when warehouse B arrives after warehouse A', async () => {
         const db = await database();
         await addPlatform(db, 'ORDER-CROSS-WH', 1000);
@@ -333,44 +401,21 @@ describe('sales order reaggregation', () => {
         };
         expect(jsonRecord(data.data_json)).toMatchObject({ reason: 'combination_ambiguous', candidateSalesUnitIds: ['SU-COMBO', 'SU-COMBO-2'] });
     });
-    it('creates and projects a constrained historical-source adjustment request for a locked month without mutating its posting', async () => {
+    it('reaggregates a historical month normally when late sources no longer reconcile', async () => {
         const db = await database();
         await addPlatform(db, 'ORDER-LOCKED-LATE', 1500);
-        const initialLineId = await addOutbound(db, { batchId: 'OBI-LOCKED-INITIAL', orderNo: 'ORDER-LOCKED-LATE', expressNo: 'EXP-1', amountCents: 1500 });
-        const initial = await reconcileSalesOrder(db, key('ORDER-LOCKED-LATE'), actor);
-        expect(initial.status).toBe('posted');
+        await addOutbound(db, { batchId: 'OBI-LOCKED-INITIAL', orderNo: 'ORDER-LOCKED-LATE', expressNo: 'EXP-1', amountCents: 1500 });
+        expect((await reconcileSalesOrder(db, key('ORDER-LOCKED-LATE'), actor)).status).toBe('posted');
         await db.database.prepare(`INSERT INTO month_close_batches (id, settlement_month, locked, status, diff_json, data_json)
-       VALUES ('MC-LOCKED-SALES', '2026-06', 1, 'locked', '{}', '{}')`).run();
-        const lateLineId = await addOutbound(db, { batchId: 'OBI-LOCKED-LATE', warehouseId: 'WH-B', orderNo: 'ORDER-LOCKED-LATE', expressNo: 'EXP-2', salesUnitId: 'SU-B', amountCents: 500 });
-        expect(await reaggregateAffectedOrders(db, { type: 'outbound_batch', batchId: 'OBI-LOCKED-LATE' }, actor)).toEqual([
-            expect.objectContaining({ id: initial.id, status: 'posted', historicalAdjustmentPending: true })
-        ]);
-        expect(await activePosted(db, 'ORDER-LOCKED-LATE')).toEqual([expect.objectContaining({ sourceOutboundLineId: initialLineId })]);
-        expect(await db.database.prepare('SELECT COUNT(*) AS count FROM staged_sales_orders WHERE order_no = ?').get('ORDER-LOCKED-LATE')).toEqual({ count: 2 });
-        const adjustment = await db.database.prepare("SELECT settlement_month, status, data_json FROM sales_historical_source_adjustments WHERE status = 'pending_review'").get() as {
-            settlement_month: string;
-            status: string;
-            data_json: string;
-        };
-        expect(adjustment.settlement_month).toBe('2026-06');
-        expect(jsonRecord(adjustment.data_json)).toMatchObject({
-            type: 'historical_source_change', platform: '抖音', shopId: 'SHOP-SELF', orderNo: 'ORDER-LOCKED-LATE',
-            originalStagedOrderId: initial.id, sourceOutboundLineIds: expect.arrayContaining([initialLineId, lateLineId])
-        });
-        expect((await listSalesReconciliationOrders(db, true)).find((row) => row.orderNo === 'ORDER-LOCKED-LATE')).toMatchObject({
-            id: initial.id, status: 'posted', historicalAdjustmentPending: true
-        });
-        await seedDefaultTestUsers(db);
-        const app = apps.at(-1)!;
-        const token = (await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)).body.data.token as string;
-        const response = await request(app).get('/api/sales-data/reconciliation').set('Authorization', `Bearer ${token}`).expect(200);
-        expect(response.body.data.find((row: {
-            orderNo: string;
-        }) => row.orderNo === 'ORDER-LOCKED-LATE')).toMatchObject({
-            id: initial.id, status: 'posted', historicalAdjustmentPending: true
-        });
+            VALUES ('MC-LOCKED-SALES', '2026-06', 1, 'locked', '{}', '{}')`).run();
+        await addOutbound(db, { batchId: 'OBI-LOCKED-LATE', warehouseId: 'WH-B', orderNo: 'ORDER-LOCKED-LATE', expressNo: 'EXP-2', salesUnitId: 'SU-B', amountCents: 500 });
+        const result=await reaggregateAffectedOrders(db, { type: 'outbound_batch', batchId: 'OBI-LOCKED-LATE' }, actor);
+        expect(result).toEqual([expect.objectContaining({status:'amount_over',postedLineCount:0})]);
+        expect(await activePosted(db,'ORDER-LOCKED-LATE')).toHaveLength(0);
+        expect(await db.database.prepare('SELECT COUNT(*) AS count FROM sales_historical_source_adjustments').get()).toEqual({count:0});
+        expect((await listSalesReconciliationOrders(db,true)).find(row=>row.orderNo==='ORDER-LOCKED-LATE')).toMatchObject({status:'amount_over'});
     });
-    it('awaits historical-adjustment auditing and rolls back the adjustment when the audit insert fails', async () => {
+    it('rolls back normal reconciliation in a historical month when its audit insert fails', async () => {
         const db = await database();
         await db.database.prepare(`INSERT INTO month_close_batches (id, settlement_month, locked, status, diff_json, data_json)
        VALUES ('MC-AUDIT-FAIL', '2026-06', 1, 'locked', '{}', '{}')`).run();
@@ -378,14 +423,14 @@ describe('sales order reaggregation', () => {
         await addOutbound(db, { batchId: 'OBI-AUDIT-FAIL', orderNo: 'ORDER-AUDIT-FAIL', expressNo: 'EXP-1', amountCents: 1000 });
         await db.database.exec(`
           CREATE FUNCTION fail_historical_adjustment_audit_fn() RETURNS trigger LANGUAGE plpgsql AS $$
-          BEGIN IF NEW.action = '创建历史销售来源调整请求' THEN RAISE EXCEPTION 'forced historical adjustment audit failure'; END IF; RETURN NEW; END; $$;
+          BEGIN IF NEW.action = '确认自营销售入账' THEN RAISE EXCEPTION 'forced historical adjustment audit failure'; END IF; RETURN NEW; END; $$;
           CREATE TRIGGER fail_historical_adjustment_audit BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION fail_historical_adjustment_audit_fn();
         `);
         await expect(reaggregateAffectedOrders(db, { type: 'outbound_batch', batchId: 'OBI-AUDIT-FAIL' }, actor))
             .rejects.toThrow('forced historical adjustment audit failure');
         expect(await db.database.prepare("SELECT COUNT(*) AS count FROM sales_historical_source_adjustments WHERE order_key LIKE '%ORDER-AUDIT-FAIL%'").get()).toEqual({ count: 0 });
     });
-    it('keeps a locked amount-short stage exact and requests one adjustment when a late warehouse resolves it', async () => {
+    it('posts a historical amount-short stage when a late warehouse resolves it', async () => {
         const db = await database();
         await addPlatform(db, 'ORDER-LOCKED-SHORT', 1000);
         await addOutbound(db, { batchId: 'OBI-LOCKED-SHORT-A', orderNo: 'ORDER-LOCKED-SHORT', expressNo: 'EXP-A', amountCents: 600 });
@@ -397,14 +442,14 @@ describe('sales order reaggregation', () => {
         await addOutbound(db, { batchId: 'OBI-LOCKED-SHORT-B', warehouseId: 'WH-B', orderNo: 'ORDER-LOCKED-SHORT', expressNo: 'EXP-B', salesUnitId: 'SU-B', amountCents: 400 });
         const first = await reaggregateAffectedOrders(db, { type: 'outbound_batch', batchId: 'OBI-LOCKED-SHORT-B' }, actor);
         const second = await reaggregateAffectedOrders(db, { type: 'outbound_batch', batchId: 'OBI-LOCKED-SHORT-B' }, actor);
-        expect(first).toEqual([expect.objectContaining({ id: staged.id, status: 'amount_short', historicalAdjustmentPending: true })]);
+        expect(first).toEqual([expect.objectContaining({ status: 'posted', postedLineCount: 2 })]);
         expect(second).toEqual(first);
-        expect(await db.database.prepare('SELECT id, version_no, status, data_json FROM staged_sales_orders WHERE order_no = ?').all('ORDER-LOCKED-SHORT')).toEqual(before);
-        expect(await activePosted(db, 'ORDER-LOCKED-SHORT')).toHaveLength(0);
-        expect(await db.database.prepare("SELECT COUNT(*) AS count FROM sales_historical_source_adjustments WHERE status = 'pending_review'").get()).toEqual({ count: 1 });
-        expect(await db.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action = '创建历史销售来源调整请求'").get()).toEqual({ count: 1 });
+        expect(await db.database.prepare('SELECT id, version_no, status, data_json FROM staged_sales_orders WHERE order_no = ?').all('ORDER-LOCKED-SHORT')).not.toEqual(before);
+        expect(await activePosted(db, 'ORDER-LOCKED-SHORT')).toHaveLength(2);
+        expect(await db.database.prepare("SELECT COUNT(*) AS count FROM sales_historical_source_adjustments WHERE status = 'pending_review'").get()).toEqual({ count: 0 });
+        expect(await db.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action = '创建历史销售来源调整请求'").get()).toEqual({ count: 0 });
     });
-    it('keeps a locked attribution-pending stage unchanged when combination configuration later resolves it', async () => {
+    it('posts a historical attribution-pending stage when combination configuration resolves it', async () => {
         const db = await database();
         await addPlatform(db, 'ORDER-LOCKED-ATTR', 1000);
         await addOutbound(db, { batchId: 'OBI-LOCKED-ATTR', orderNo: 'ORDER-LOCKED-ATTR', expressNo: 'EXP-A', salesUnitId: 'SU-A', quantity: 2, amountCents: 1000, granularity: 'package' });
@@ -415,12 +460,12 @@ describe('sales order reaggregation', () => {
        VALUES ('MC-LOCKED-ATTR', '2026-06', 1, 'locked', '{}', '{}')`).run();
         await addCombination(db);
         expect((await reaggregateAffectedOrders(db, { type: 'orders', keys: [key('ORDER-LOCKED-ATTR')] }, actor))[0]).toMatchObject({
-            id: staged.id, status: 'amount_attribution_pending', historicalAdjustmentPending: true
+            status: 'posted', postedLineCount: 1
         });
-        expect(await db.database.prepare('SELECT COUNT(*) AS count FROM staged_sales_orders WHERE order_no = ?').get('ORDER-LOCKED-ATTR')).toEqual({ count: 1 });
-        expect(await activePosted(db, 'ORDER-LOCKED-ATTR')).toHaveLength(0);
+        expect(await db.database.prepare('SELECT COUNT(*) AS count FROM staged_sales_orders WHERE order_no = ?').get('ORDER-LOCKED-ATTR')).toEqual({ count: 3 });
+        expect(await activePosted(db, 'ORDER-LOCKED-ATTR')).toHaveLength(1);
     });
-    it('creates an idempotent pending adjustment without stage or active lines for a first-time locked order', async () => {
+    it('posts a first-time historical month order idempotently without creating adjustments', async () => {
         const db = await database();
         await db.database.prepare(`INSERT INTO month_close_batches (id, settlement_month, locked, status, diff_json, data_json)
        VALUES ('MC-FIRST-LOCKED', '2026-06', 1, 'locked', '{}', '{}')`).run();
@@ -429,14 +474,14 @@ describe('sales order reaggregation', () => {
         const first = await reaggregateAffectedOrders(db, { type: 'outbound_batch', batchId: 'OBI-FIRST-LOCKED' }, actor);
         const second = await reaggregateAffectedOrders(db, { type: 'outbound_batch', batchId: 'OBI-FIRST-LOCKED' }, actor);
         expect(first).toEqual([expect.objectContaining({
-                orderNo: 'ORDER-FIRST-LOCKED', settlementMonth: '2026-06', status: 'historical_adjustment_pending', historicalAdjustmentPending: true
+                orderNo: 'ORDER-FIRST-LOCKED', settlementMonth: '2026-06', status: 'posted'
             })]);
         expect(second).toEqual(first);
-        expect(await db.database.prepare('SELECT COUNT(*) AS count FROM staged_sales_orders WHERE order_no = ?').get('ORDER-FIRST-LOCKED')).toEqual({ count: 0 });
-        expect(await activePosted(db, 'ORDER-FIRST-LOCKED')).toHaveLength(0);
-        expect(await db.database.prepare("SELECT COUNT(*) AS count FROM sales_historical_source_adjustments WHERE status = 'pending_review'").get()).toEqual({ count: 1 });
+        expect(await db.database.prepare('SELECT COUNT(*) AS count FROM staged_sales_orders WHERE order_no = ?').get('ORDER-FIRST-LOCKED')).toEqual({ count: 2 });
+        expect(await activePosted(db, 'ORDER-FIRST-LOCKED')).toHaveLength(1);
+        expect(await db.database.prepare("SELECT COUNT(*) AS count FROM sales_historical_source_adjustments WHERE status = 'pending_review'").get()).toEqual({ count: 0 });
         expect((await listSalesReconciliationOrders(db, true)).find((row) => row.orderNo === 'ORDER-FIRST-LOCKED')).toMatchObject({
-            status: 'historical_adjustment_pending', historicalAdjustmentPending: true
+            status: 'posted'
         });
     });
 });

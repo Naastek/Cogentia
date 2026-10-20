@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { insertAuditLog } from '../audit/requestAuditContext.js';
 import type { StagingDatabase } from '../db/connection.js';
+import { getOutboundReportReadiness } from './outboundCoverage.js';
 
 export class SalesAttributionError extends Error {
   constructor(public readonly statusCode: number, public readonly code: string, public readonly publicMessage: string) {
@@ -34,13 +35,9 @@ function orderNumbers(value: unknown) {
   });
 }
 
-async function lockMonth(db: StagingDatabase, settlementMonth: string) {
+async function serializeSettlementMonthWrites(db: StagingDatabase, settlementMonth: string) {
+  // Serialize writes without treating historical month-close state as a write restriction.
   await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`settlement-month:${settlementMonth}`]);
-  const state = await db.query<{ locked: boolean }>(`SELECT (
-    EXISTS(SELECT 1 FROM month_close_batches WHERE settlement_month = $1 AND locked = 1)
-    OR EXISTS(SELECT 1 FROM month_close_snapshots WHERE settlement_month = $1 AND snapshot_type = 'month_close' AND locked = 1)
-  ) AS locked`, [settlementMonth]);
-  if (state.rows[0]?.locked) fail(409, 'SETTLEMENT_MONTH_LOCKED', `结算月份 ${settlementMonth} 已月结，不能修改销售归属。`);
 }
 
 type OrderRow = {
@@ -178,7 +175,7 @@ export async function assignSalesAttributions(db: StagingDatabase, input: Record
   const changeReason = typeof input.changeReason === 'string' ? input.changeReason.trim() : '';
   if (!userId || orders.length === 0) fail(400, 'INVALID_ASSIGNMENT', '请选择用户并至少输入一个订单号。');
   return db.transaction(async () => {
-    await lockMonth(db, settlementMonth);
+    await serializeSettlementMonthWrites(db, settlementMonth);
     const user = (await listSalesAttributionUsers(db)).find((candidate) => candidate.id === userId);
     if (!user) fail(404, 'TARGET_USER_NOT_FOUND', '所选用户不存在或已停用。');
     const rows = await preview(db, settlementMonth, userId, orders);
@@ -219,6 +216,17 @@ export async function assignSalesAttributions(db: StagingDatabase, input: Record
 
 export async function getSalesMonthClosePreflight(db: StagingDatabase, settlementMonthInput: unknown) {
   const settlementMonth = month(settlementMonthInput);
+  const dateFrom = `${settlementMonth}-01`;
+  const monthEnd = new Date(`${dateFrom}T00:00:00.000Z`);
+  monthEnd.setUTCMonth(monthEnd.getUTCMonth() + 1, 0);
+  const readiness = await getOutboundReportReadiness(db, dateFrom, monthEnd.toISOString().slice(0, 10));
+  const coverage = {
+    verified: readiness.coverageVerified,
+    status: readiness.coverageVerified ? 'verified_expected_coverage' as const : 'unverified_expected_coverage' as const,
+    reasonCodes: [...new Set(readiness.coverageGaps.flatMap(day => day.reasonCodes))],
+    reason: readiness.reason
+  };
+  const warnings = coverage.verified ? [] : [`本月出库覆盖尚未核验：${coverage.reason}月结条件通过不代表本月出库数据齐全。`];
   const attribution = await listSalesAttributions(db, settlementMonth);
   const batches = await db.query<{ confirmed: number; pending: number; latest_posted_at: string | null }>(`SELECT
       COUNT(*) FILTER (WHERE status = 'confirmed')::int AS confirmed,
@@ -236,11 +244,13 @@ export async function getSalesMonthClosePreflight(db: StagingDatabase, settlemen
   return {
     settlementMonth,
     locked: attribution.locked,
-    canClose: !attribution.locked && blockers.length === 0,
+    canClose: blockers.length === 0,
     confirmedImportBatches: row.confirmed,
     pendingImportBatches: row.pending,
     latestConfirmedAt: row.latest_posted_at,
     ...attribution.summary,
-    blockers
+    blockers,
+    coverage,
+    warnings
   };
 }

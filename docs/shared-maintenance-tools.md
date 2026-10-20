@@ -18,3 +18,9 @@ bash scripts/shared-maintenance/test-storage-gc.sh # Linux / GNU tools，仅合�
 ```
 
 服务器上的只读容量入口为 `python3 scripts/shared-maintenance/backup-health.py --preflight`，仅在目标主机的目录及服务已核实后使用。它保留 6 GiB 余量并预算新备份空间；应用构建还须按[发布规程](component-releases.md#空间预检)测量峰值。配置文件、Git 提交、模拟测试和历史报告均不能替代现场运行身份与健康核验。
+
+## Cogentia 独立脚本的新边界
+
+Cogentia 备份增加 `.sha256`、manifest、可选 `BACKUP_REMOTE_TARGET`/`BACKUP_REMOTE_REQUIRED` 与 `BACKUP_ENCRYPTION_KEY_FILE`；恢复默认要求 checksum 并在失败时自动尝试一次已校验回滚，始终保留原操作失败状态。普通备份保留入口为 `cogentia-backup-retention.mjs --backup-dir <目录> --apply`，需 `CONFIRM_BACKUP_RETENTION=YES`，保留最新四份与七天窗口，拒绝发布目录并保护 pin/特殊恢复点。详情与命令见 [保留规则](release-backup-retention.md)。
+
+目录锁只协调这些 Cogentia 脚本；共享主机执行前仍须核实共享备份锁、外部写入者、批准范围和独立审计输出。未修改或安装共享 systemd 定时任务，未配置实际远端/付费存储，未执行真实清理或恢复演练。Trada 特殊备份仍逐项授权，绝不复用 Cogentia 确认变量作为跨项目删除授权。

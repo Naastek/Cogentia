@@ -1,5 +1,6 @@
 import type { StagingDatabase } from '../../db/connection.js';
-import { reconcileSalesOrder, type SalesReconciliationActor, type SalesReconciliationState } from './reconciliation.js';
+import { insertAuditLog } from '../../audit/requestAuditContext.js';
+import { reaggregateAffectedOrders, reconcileSalesOrder, type SalesReconciliationActor, type SalesReconciliationState } from './reconciliation.js';
 export type SalesExceptionSeverity = 'blocking' | 'warning';
 export interface SalesExceptionItem extends Record<string, unknown> {
     id: string;
@@ -17,6 +18,8 @@ export interface SalesExceptionItem extends Record<string, unknown> {
     settlementMonth: string;
     updatedAt: string;
     recalculable: boolean;
+    resolvable?: boolean;
+    resolutionActions?: Array<'apply' | 'dismiss'>;
     amountMasked?: boolean;
     platformAmountCents?: number | null;
     warehouseAmountCents?: number | null;
@@ -80,7 +83,7 @@ const titles: Record<string, string> = {
     identity_conflict: '订单或来源身份冲突',
     price_missing: '经销商价格缺失',
     reference_amount_warning: '参考金额与入账价格不同',
-    historical_adjustment_pending: '锁定月份来源调整待审核'
+    historical_adjustment_pending: '历史来源调整待处理'
 };
 function resolution(type: string, data: JsonObject, shopId: string) {
     if (type === 'dealer_price_missing' || type === 'price_missing') {
@@ -227,7 +230,7 @@ async function collect(db: StagingDatabase, canViewAmounts: boolean) {
     }>;
     for (const row of adjustments) {
         const data = { ...object(row.data_json), settlementMonth: row.settlement_month };
-        items.push(commonItem({
+        items.push({ ...commonItem({
             id: `adjustment:${row.id}`,
             type: 'historical_adjustment_pending',
             severity: 'warning',
@@ -236,7 +239,7 @@ async function collect(db: StagingDatabase, canViewAmounts: boolean) {
             canViewAmounts,
             fallbackUpdatedAt: row.updated_at,
             recalculable: false
-        }));
+        }), resolvable: true, resolutionActions: ['apply', 'dismiss'] });
     }
     return items.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt) || left.id.localeCompare(right.id));
 }
@@ -305,4 +308,32 @@ export async function recalculateSalesException(db: StagingDatabase, id: string,
     const order = await reconcileSalesOrder(db, { platform: item.platform, shopId: item.shopId, orderNo: item.orderNo }, actor, { reaggregatePostedSources: true });
     const remaining = (await collect(db, canViewAmounts)).find((candidate) => candidate.platform === item.platform && candidate.shopId === item.shopId && candidate.orderNo === item.orderNo) ?? null;
     return { authoritative: true, outcome: remaining ? 'open' as const : 'resolved' as const, exception: remaining, order };
+}
+
+export async function resolveHistoricalSourceAdjustment(db: StagingDatabase, id: string, action: unknown, actor: SalesReconciliationActor, canViewAmounts: boolean) {
+    if (action !== 'apply' && action !== 'dismiss')
+        throw new SalesExceptionError('SALES_HISTORICAL_ADJUSTMENT_ACTION_INVALID', 422, '请选择应用或忽略历史来源调整。');
+    const adjustmentId = id.startsWith('adjustment:') ? id.slice('adjustment:'.length) : id;
+    return db.transaction(async () => {
+        const row = await db.database.prepare(`SELECT id, status, data_json FROM sales_historical_source_adjustments WHERE id = ? FOR UPDATE`)
+            .get<{ id: string; status: string; data_json: string }>(adjustmentId);
+        if (!row)
+            throw new SalesExceptionError('SALES_HISTORICAL_ADJUSTMENT_NOT_FOUND', 404, '历史来源调整不存在。');
+        if (row.status !== 'pending_review')
+            throw new SalesExceptionError('SALES_HISTORICAL_ADJUSTMENT_NOT_PENDING', 409, '该历史来源调整已处理，请刷新后查看。');
+        const data = object(row.data_json);
+        if (action === 'apply') {
+            const key = { platform: text(data.platform), shopId: text(data.shopId), orderNo: text(data.orderNo) };
+            if (!key.platform || !key.shopId || !key.orderNo)
+                throw new SalesExceptionError('SALES_HISTORICAL_ADJUSTMENT_SOURCE_INVALID', 422, '历史来源调整缺少有效的订单身份，无法应用。');
+            await reaggregateAffectedOrders(db, { type: 'orders', keys: [key] }, actor);
+        }
+        const status = action === 'apply' ? 'applied' as const : 'dismissed' as const;
+        const resolution = { action, resolvedAt: new Date().toISOString(), resolvedBy: actor.name, resolvedById: actor.id ?? null };
+        await db.database.prepare(`UPDATE sales_historical_source_adjustments SET status = ?, data_json = ?, updated_at = ? WHERE id = ?`)
+            .run(status, JSON.stringify({ ...data, resolution }), resolution.resolvedAt, adjustmentId);
+        await insertAuditLog(db, actor.name, action === 'apply' ? '应用历史来源调整' : '忽略历史来源调整',
+            `历史来源调整 ${adjustmentId}`, { adjustmentId, status, resolution });
+        return { id: `adjustment:${adjustmentId}`, status, resolution, ...(!canViewAmounts ? { amountMasked: true } : {}) };
+    });
 }

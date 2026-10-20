@@ -184,8 +184,13 @@ test('postflight verifies container identity, public endpoints, asset types, and
   const javascript = Buffer.from('console.log("release");\n');
   const css = Buffer.from('body { color: #123; }\n');
   let healthReady = true;
+  let liveOk = true;
   const server = createServer((request, response) => {
     switch (request.url) {
+      case '/live':
+      case '/cogentia/live':
+        response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ data: { status: liveOk ? 'ok' : 'ready' } }));
+        break;
       case '/cogentia/health':
         response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ data: { status: healthReady ? 'ready' : 'unknown' } }));
         break;
@@ -234,7 +239,7 @@ test('postflight verifies container identity, public endpoints, asset types, and
   assert.match(result.stdout, /public asset hashes match the frontend container/);
   assert.match(result.stdout, /postflight verification complete/);
   const timings = result.stderr.split('\n').filter(line => line.startsWith('[release-timing] ')).map(line => JSON.parse(line.slice('[release-timing] '.length)));
-  assert.deepEqual(timings.map(entry => entry.phase), ['checkout', 'environment-compose', 'container-state', 'public-health', 'protected-api', 'public-page-assets']);
+  assert.deepEqual(timings.map(entry => entry.phase), ['checkout', 'environment-compose', 'container-state', 'public-health', 'public-live', 'protected-api', 'public-page-assets']);
   assert.ok(timings.every(entry => entry.status === 'passed' && entry.durationMs >= 0));
   assert.doesNotMatch(JSON.stringify(timings), /127\.0\.0\.1|cogentia|env-file|api\/products/);
   const stale = await runFixture(fixture, args, {
@@ -266,6 +271,11 @@ test('postflight verifies container identity, public endpoints, asset types, and
   });
   assert.equal(mixedRelease.status, 0, mixedRelease.stderr);
   assert.match(mixedRelease.stdout, /runtime-verified release record/);
+  liveOk = false;
+  const notLive = await runFixture(fixture, [...args, '--live-path', '/cogentia/live']);
+  assert.equal(notLive.status, 1);
+  assert.match(notLive.stderr, /Public live does not report ok/);
+  liveOk = true;
   healthReady = false;
   const notReady = await runFixture(fixture, args);
   assert.equal(notReady.status, 1);

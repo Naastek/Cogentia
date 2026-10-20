@@ -1786,14 +1786,14 @@ describe('OutboundImportPage', () => {
 
   it('does not convert a definitive confirmation rejection into a recovery success', async () => {
     const calls = installOutboundImportFetch([confirmablePreview()], {
-      confirmResponses: [{ status: 409, payload: { error: { code: 'SETTLEMENT_MONTH_LOCKED', message: '本月已锁账。' } } }],
+      confirmResponses: [{ status: 409, payload: { error: { code: 'OUTBOUND_IMPORT_BATCH_NOT_CONFIRMABLE', message: '批次不可确认。' } } }],
       restoredBatch: confirmablePreview({ status: 'confirmed', confirmable: false })
     });
     render(<OutboundImportPage />);
     await fillBatchContext();
     await selectFileAndInspect();
     fireEvent.click(await screen.findByRole('button', { name: '确认导入' }));
-    await expectFloatingNotification('该月份已锁账');
+    await expectFloatingNotification('这次导入暂不能确认');
     expect(calls.filter((call) => call.method === 'GET' && call.url.includes('/outbound-import/batches/'))).toHaveLength(0);
     expect(screen.queryByRole('button', { name: '已确认导入' })).not.toBeInTheDocument();
   });

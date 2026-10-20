@@ -29,7 +29,6 @@ import { Input,
 } from '@ds';
 import type { Column, SortState } from '@ds';
 import { usePermission } from '@lib/permission';
-import { isMonthLocked, useMonthCloseLocks, type MonthCloseLockMap } from '@lib/month-close';
 import {
   buildChannelQuoteResource,
   createChannelQuote,
@@ -432,10 +431,6 @@ function sortQuoteRows<T extends Record<string, unknown>>(rows: T[], sort: SortS
     }
     return 0;
   });
-}
-
-function isEditableMonth(quote: ChannelQuoteRecord, locks: MonthCloseLockMap) {
-  return !isMonthLocked(quote.settlementMonth, locks);
 }
 
 function filterDateRange(value: unknown): DateRangeFilterValue {
@@ -1115,12 +1110,6 @@ export function ChannelQuotePage({ futureWriteApis = false }: { futureWriteApis?
     error: null
   }));
   const quoteData = resource.data;
-  const settlementMonths = useMemo(
-    () => Array.from(new Set(quoteData.quotes.map((quote) => quote.settlementMonth).filter(Boolean))),
-    [quoteData.quotes]
-  );
-  const { locks: monthLocks } = useMonthCloseLocks(settlementMonths);
-
   useEffect(() => {
     if (!canViewPage) {
       setResource({
@@ -1190,9 +1179,7 @@ export function ChannelQuotePage({ futureWriteApis = false }: { futureWriteApis?
 
   const statePage = ChannelQuoteStatePage({ state });
   const belowFloorQuotes = canViewSensitive ? quoteData.quotes.filter((quote) => quote.belowFloor) : [];
-  const selectedQuoteLocked = selectedQuote ? !isEditableMonth(selectedQuote, monthLocks) : false;
-  const selectedQuoteLockReason = selectedQuote ? monthLocks[selectedQuote.settlementMonth]?.reason : undefined;
-  const locked = forceLockedState || selectedQuoteLocked;
+  const locked = forceLockedState;
   const lockDescription = '历史报价只读，新报价会作为新版本生效。';
 
   function scrollToCreateQuote() {
@@ -1240,7 +1227,7 @@ export function ChannelQuotePage({ futureWriteApis = false }: { futureWriteApis?
   const titleMeta = locked ? (
     <div className="channel-quotes__meta-row">
       <StatusBadge status={locked ? '历史只读' : '校正中'} size="sm" />
-      <InfoTooltip content={selectedQuoteLockReason ?? lockDescription} label="锁账说明" />
+      <InfoTooltip content={lockDescription} label="历史版本说明" />
       <span className="ds-chip">报价单 / OA 暂不接入</span>
     </div>
   ) : undefined;
@@ -1260,7 +1247,7 @@ export function ChannelQuotePage({ futureWriteApis = false }: { futureWriteApis?
                 : !canViewSalesUnits
                   ? '新增报价需要货品查看权限，请联系系统管理员。'
                   : locked
-                    ? selectedQuoteLockReason ?? lockDescription
+                    ? lockDescription
                     : undefined,
             key: 'create',
             label: '新增报价',
@@ -1297,7 +1284,7 @@ export function ChannelQuotePage({ futureWriteApis = false }: { futureWriteApis?
             <FeedbackNotice tone="warning" title="存在低于底价报价">{belowFloorQuotes.length} 条报价低于产品最低允许价，已标记为高风险状态。</FeedbackNotice>
           ) : null}
           {locked ? (
-            <FeedbackNotice tone="warning" title="历史报价已锁定">{selectedQuoteLockReason ?? lockDescription}</FeedbackNotice>
+            <FeedbackNotice tone="warning" title="历史报价已锁定">{lockDescription}</FeedbackNotice>
           ) : null}
           <CurrentQuoteTable
             canViewSensitive={canViewSensitive}
@@ -1332,7 +1319,7 @@ export function ChannelQuotePage({ futureWriteApis = false }: { futureWriteApis?
 
         <QuoteDrawer
           canViewSensitive={canViewSensitive}
-          locked={selectedQuoteLocked || locked}
+          locked={locked}
           onClose={() => setSelectedQuote(null)}
           quote={selectedQuote}
         />

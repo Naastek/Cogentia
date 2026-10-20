@@ -50,7 +50,6 @@ export const pagePermissionMap = {
     'sales.sales-volume',
     'sales.sales-shops'
   ],
-  'monthClose.lock': ['month-close.month-close'],
   'monthClose.view': ['month-close.month-close', 'sales.sales-quotes'],
   'outbound.import': ['sales.sales-volume'],
   'outbound.view': ['sales.sales-volume'],
@@ -287,19 +286,15 @@ export const permissionMetadata = {
   },
   'salesRefund.approve': {
     label: '销售退款审批',
-    description: '审批锁账月份的退款后续调整版本；未锁账退款确认由退款管理权限控制。'
+    description: '审批已有历史退款调整版本；所有月份的退款确认由退款管理权限控制。'
   },
   'salesException.manage': {
     label: '销售异常管理',
     description: '重新计算并处理销售数据异常。'
   },
   'monthClose.view': {
-    label: '月结状态查看',
-    description: '查看月结状态、月结工作台和报价月结关联信息。'
-  },
-  'monthClose.lock': {
-    label: '月结创建与锁定',
-    description: '创建月结批次并锁定结算月份。'
+    label: '月结历史查看',
+    description: '查看月结历史记录、快照、预检和报价月结关联信息。'
   },
   'performance.view': {
     label: '业绩查看',
@@ -415,7 +410,6 @@ export const permissionDependencies = {
   'salesRefund.manage': ['salesData.view'],
   'salesRefund.approve': ['salesData.view', 'salesRefund.manage'],
   'salesException.manage': ['salesData.view'],
-  'monthClose.lock': ['monthClose.view'],
   'performance.edit': ['performance.view'],
   'commission.preview': ['performance.view'],
   'content.manage': ['content.view'],

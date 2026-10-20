@@ -263,7 +263,8 @@ describe('login records and audit logs', () => {
                 reconciledAmountCents: 30,
                 reconciliationDifferenceCents: 40,
                 sourceAmountCents: 50,
-                allocations: [{ lineId: 'WOL-SENSITIVE', amount: 60 }]
+                allocations: [{ lineId: 'WOL-SENSITIVE', amount: 60 }],
+                nested: [{ futureLandedCost: 77, futurePrice: 88, futureProfit: 99, futureAmount: 111, passwordHashV2: 'never-return-hash' }]
             })
         );
         const auditOnlyAdmin = await login(app);
@@ -280,9 +281,18 @@ describe('login records and audit logs', () => {
             reconciledAmountCents: null,
             reconciliationDifferenceCents: null,
             sourceAmountCents: null,
-            allocations: [{ lineId: 'WOL-SENSITIVE', amount: null }]
+            allocations: [{ lineId: 'WOL-SENSITIVE', amount: null }],
+            nested: [{ futureLandedCost: null, futurePrice: null, futureProfit: null, futureAmount: null, passwordHashV2: '[redacted]' }]
         });
         expect(JSON.stringify(row.payload)).not.toMatch(/\b(10|20|30|40|50|60)\b/);
+        const granted = JSON.stringify(['audit.view', 'product.view', 'product.field.view', 'quote.view', 'quote.field.view', 'profit.view', 'profit.field.view']);
+        await db.prepare(`UPDATE roles SET permissions_json = ?, data_json = jsonb_set(data_json, '{permissions}', ?::jsonb)
+          WHERE id = 'system_admin'`).run(granted, granted);
+        const visible = await request(app).get('/api/audit-logs').query({ action: '分配出库包裹金额' })
+            .set('Authorization', `Bearer ${auditOnlyAdmin.token}`).expect(200);
+        const visibleRow = visible.body.data.find((item: { id: string }) => item.id === 'AUDIT-OUTBOUND-AMOUNTS');
+        expect(visibleRow.payload.nested).toEqual([{ futureLandedCost: 77, futurePrice: 88, futureProfit: 99, futureAmount: 111, passwordHashV2: '[redacted]' }]);
+
     });
     it('presents legacy outbound preview actions in task language without rewriting stored audit history', async () => {
         const app = await freshApp();

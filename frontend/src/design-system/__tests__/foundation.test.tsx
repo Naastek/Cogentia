@@ -135,7 +135,6 @@ describe('design-system foundation', () => {
       expect(resolveStatus('已确认映射')).toBe('success');
       expect(resolveStatus('手工可用')).toBe('success');
       expect(resolveStatus('月结锁定')).toBe('locked');
-      expect(resolveStatus('待锁账')).toBe('pending');
       expect(resolveStatus('待验证')).toBe('pending');
       expect(resolveStatus('未配置')).toBe('pending');
       expect(resolveStatus('待发布')).toBe('pending');

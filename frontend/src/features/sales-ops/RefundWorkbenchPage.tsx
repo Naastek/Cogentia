@@ -192,7 +192,7 @@ export function RefundWorkbenchPage({ route, futureWriteApis = false }: { route?
       setEditingDraftId(saved?.id ?? null);
       setCorrectingRecordId(null);
       const successMessage = 'correction' in response.data
-        ? saved ? '原退款已追加冲销，更正草稿已创建。' : '锁账月份更正已提交审批；审批后才会冲销原退款并创建更正草稿。'
+        ? saved ? '原退款已追加冲销，更正草稿已创建。' : '更正已提交审批；审批后才会冲销原退款并创建更正草稿。'
         : '退款草稿已保存。';
       operation.update({ message: successMessage, tone: 'success' });
       await refreshDetail(detail.id);
@@ -410,7 +410,7 @@ export function RefundWorkbenchPage({ route, futureWriteApis = false }: { route?
         <PromptDialog
           cancelDisabled={saving}
           confirmText={reasonPrompt?.kind === 'reverse' ? '确认冲销' : reasonPrompt?.kind === 'approve-adjustment' ? '确认审批' : '保存更正草稿'}
-          description={reasonPrompt?.kind === 'correction' ? '更正会保留原退款及关联版本，请说明更正原因。' : reasonPrompt?.kind === 'approve-adjustment' ? '审批后会为锁账月份追加后续版本，请说明审批依据。' : '冲销会保留原记录并追加逆向版本，请说明冲销原因。'}
+          description={reasonPrompt?.kind === 'correction' ? '更正会保留原退款及关联版本，请说明更正原因。' : reasonPrompt?.kind === 'approve-adjustment' ? '审批后会追加后续版本，请说明审批依据。' : '冲销会保留原记录并追加逆向版本，请说明冲销原因。'}
           label={reasonPrompt?.kind === 'approve-adjustment' ? '审批原因' : reasonPrompt?.kind === 'reverse' ? '冲销原因' : '更正原因'}
           loading={saving}
           onCancel={() => !saving && setReasonPrompt(null)}

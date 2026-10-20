@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { queryOne, queryRows, type PostgresExecutor, type StagingDatabase } from '../../db/connection.js';
 import { insertAuditLog } from '../../audit/requestAuditContext.js';
 import { getSalesMonthlyStatsOverview } from '../salesMonthlyStats.js';
-import { assertSettlementMonthOpenForWrite } from '../trialWorkflows.js';
 import { createSalesApprovalApi, type SalesApprovalApi } from './client.js';
 import { buildSalesApprovalForm, DEFAULT_SALES_APPROVAL_CODE, parseSalesApprovalDefinition, parseSalesApprovalInput, parseSalesApprovalDraft, SalesApprovalError, type SalesApprovalInput } from './contract.js';
 
@@ -71,7 +70,6 @@ export function createSalesApprovalService(db: StagingDatabase, key: Uint8Array,
         month++; if (month === 13) { month = 1; year++; }
       }
     }
-    for (const month of [...months].sort()) await assertSettlementMonthOpenForWrite(db, month);
   }
   async function filesFor(input: SalesApprovalInput, id: string) {
     const files = await queryRows<FileRow>(db, 'SELECT * FROM sales_approval_files WHERE draft_id=$1 AND id=ANY($2::uuid[])', [id, input.fileIds]);
@@ -159,7 +157,7 @@ export function createSalesApprovalService(db: StagingDatabase, key: Uint8Array,
       if(parsed.data.salespersonUserId!==userId) return fail(403,'SELF_APPLICANT_REQUIRED','只能新建本人发起的审批。');
       const c = await connection(); await binding(parsed.data.salespersonUserId, c.appId);
       const id = randomUUID();
-      await db.transaction(async tx=>{await assertSettlementMonthOpenForWrite(db,parsed.data.month);await tx.query('INSERT INTO sales_approval_drafts(id,owner_id,salesperson_user_id,source_month) VALUES($1,$2,$3,$4)', [id,userId,parsed.data.salespersonUserId,parsed.data.month]);});
+      await db.transaction(async tx=>{await tx.query('INSERT INTO sales_approval_drafts(id,owner_id,salesperson_user_id,source_month) VALUES($1,$2,$3,$4)', [id,userId,parsed.data.salespersonUserId,parsed.data.month]);});
       return view(id, userId);
     },
     view, save, downloadFile,
@@ -207,7 +205,6 @@ export function createSalesApprovalService(db: StagingDatabase, key: Uint8Array,
       const valid = extension === 'pdf' ? content.subarray(0,5).toString() === '%PDF-' : extension === 'png' ? magic === '89504e470d0a1a0a' : ['jpg','jpeg'].includes(extension) ? magic.startsWith('ffd8ff') : extension === 'xls' ? magic === 'd0cf11e0a1b11ae1' : magic.startsWith('504b0304');
       if (!valid) fail(400, 'INVALID_APPROVAL_FILE', '文件内容与扩展名不符，请重新选择。');
       await db.transaction(async tx => {
-        await assertSettlementMonthOpenForWrite(db, (await ownDraft(id, userId)).source_month);
         const row = await ownDraft(id, userId, tx, true); editable(row, revision);
         const totals = await queryOne<{ count: number; size: number }>(tx, 'SELECT count(*)::integer AS count,COALESCE(sum(size),0)::integer AS size FROM sales_approval_files WHERE draft_id=$1', [id]);
         if (totals!.count >= 20 || totals!.size + content.length > 100 * 1024 * 1024) fail(413, 'APPROVAL_FILES_LIMIT', '每条审批最多 20 个文件、合计 100 MB。');

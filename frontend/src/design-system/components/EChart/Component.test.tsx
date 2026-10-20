@@ -12,7 +12,7 @@ const chartMock = vi.hoisted(() => ({
   setOption: vi.fn(),
   setTheme: vi.fn()
 }));
-const echartsMock = vi.hoisted(() => ({ getInstanceByDom: vi.fn(() => chartMock), init: vi.fn(() => chartMock), use: vi.fn() }));
+const echartsMock = vi.hoisted(() => ({ getInstanceByDom: vi.fn(() => chartMock), init: vi.fn(() => chartMock), registerMap: vi.fn(), use: vi.fn() }));
 
 vi.mock('echarts/core', () => echartsMock);
 vi.mock('echarts/charts', () => ({ BarChart: {}, LineChart: {}, MapChart: {} }));

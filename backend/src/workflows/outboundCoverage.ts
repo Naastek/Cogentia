@@ -174,14 +174,12 @@ export async function getOutboundReportReadiness(db:StagingDatabase,from:string,
       :'应到范围尚未全部核验、未到截止时间或来源已变化；不可作为正式全仓日报。'};
 }
 
-async function lockMonth(db:StagingDatabase,month:string) {
-  await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`settlement-month:${month}`]);
-  const locked=await db.database.prepare(`SELECT 1 AS present FROM month_close_batches WHERE settlement_month=? AND locked=1
-    UNION ALL SELECT 1 AS present FROM month_close_snapshots WHERE settlement_month=? AND snapshot_type='month_close' AND locked=1 LIMIT 1`).get(month,month);
-  if(locked) fail(409,'SETTLEMENT_MONTH_LOCKED','该月份已锁定，不能修改覆盖核验。');
+async function serializeSettlementMonthWrites(db:StagingDatabase,month:string) {
+  // Serialize writes without treating historical month-close state as a write restriction.
+  await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`settlement-month:${month}`]);
 }
 async function lockCoverageDays(db:StagingDatabase,range:string[]) {
-  for(const month of [...new Set(range.map(date=>date.slice(0,7)))].sort())await lockMonth(db,month);
+  for(const month of [...new Set(range.map(date=>date.slice(0,7)))].sort())await serializeSettlementMonthWrites(db,month);
   for(const date of [...range].sort())await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`outbound-coverage:${date}`]);
 }
 

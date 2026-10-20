@@ -34,7 +34,6 @@ export const businessStatusMap: Record<string, StatusSemantic> = {
   未配置: 'pending',
   尚未导入: 'pending',
   待发布: 'pending',
-  待锁账: 'pending',
   待复核: 'warning',
   审核中: 'pending',
   校正中: 'pending',

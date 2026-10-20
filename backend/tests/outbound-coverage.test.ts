@@ -59,7 +59,7 @@ describe('outbound daily coverage evidence',()=>{
     await db.database.prepare("UPDATE warehouse_outbound_import_batches SET status='confirmed' WHERE id='PENDING'").run();
     expect(await getOutboundCoverageDay(db,date)).toMatchObject({verified:false,unexpectedWarehouseIds:['C-B']});
   });
-  it('enforces cutoff, calendar, scope, optimistic versions, month locks, and coherent reads',async()=>{
+  it('enforces cutoff, calendar, scope, optimistic versions and coherent reads across historical months',async()=>{
     const {db}=await setup();
     for(const invalid of [{...plan,scopeConfirmed:false},{...plan,warehouseIds:['unknown']},{...plan,cutoffLocal:'2026-09-01T09:00'},{...plan,timeZone:'not/a-zone'}])
       await expect(saveOutboundCoveragePlan(db,date,invalid,'test-actor')).rejects.toMatchObject({status:422});
@@ -72,8 +72,8 @@ describe('outbound daily coverage evidence',()=>{
       await saveOutboundCoveragePlan(db,date,{...plan,expectedVersion:1},'test-actor');return result;
     })).rejects.toMatchObject({code:'EXTERNAL_DATA_REVISION_CHANGED'});
     await db.database.prepare("INSERT INTO month_close_snapshots(id,settlement_month,locked,snapshot_type,data_json) VALUES ('LOCK','2026-09',1,'month_close','{}')").run();
-    await expect(saveOutboundCoveragePlan(db,date,{...plan,expectedVersion:2},'test-actor')).rejects.toMatchObject({code:'SETTLEMENT_MONTH_LOCKED'});
-    await expect(zero(db)).rejects.toMatchObject({code:'SETTLEMENT_MONTH_LOCKED'});
+    await expect(saveOutboundCoveragePlan(db,date,{...plan,expectedVersion:2},'test-actor')).resolves.toBeDefined();
+    await expect(zero(db)).resolves.toBeDefined();
     expect((await getOutboundReportReadiness(db,'2026-01-01','2026-12-31')).formalReportEligible).toBe(false);
   });
   it('rejects ambiguous DST times and premature confirmation, and serializes plan versions',async()=>{
@@ -161,7 +161,7 @@ describe('outbound daily coverage evidence',()=>{
     await expect(saveOutboundCoveragePlans(db,{...input,expectedVersions:next.expectedVersions,catalogToken:next.catalogToken,scopeConfirmed:true},'test')).rejects.toMatchObject({code:'OUTBOUND_COVERAGE_CHANGED'});
     expect((await getOutboundCoverageRange(db,input.from,input.to)).days.map(day=>day.version)).toEqual([1,1,2]);
   });
-  it('rejects catalog drift, cross-month locks, invalid ranges and incomplete version maps without partial writes',async()=>{
+  it('rejects catalog drift, invalid ranges and incomplete version maps while allowing historical months',async()=>{
     const {db}=await setup();
     const input={from:'2026-09-30',to:'2026-10-01',warehouseIds:['C-A'],timeZone:'Asia/Shanghai',cutoffTime:'09:00'};
     const first=await previewOutboundCoveragePlans(db,input);
@@ -171,8 +171,8 @@ describe('outbound daily coverage evidence',()=>{
     const second=await previewOutboundCoveragePlans(db,input);
     await expect(save(second,{expectedVersions:{'2026-09-30':0}})).rejects.toMatchObject({status:422});
     await db.database.prepare("INSERT INTO month_close_snapshots(id,settlement_month,locked,snapshot_type,data_json) VALUES ('LOCK-BATCH','2026-10',1,'month_close','{}')").run();
-    await expect(save(second)).rejects.toMatchObject({code:'SETTLEMENT_MONTH_LOCKED'});
-    expect((await getOutboundCoverageRange(db,input.from,input.to)).days.every(day=>day.version===0)).toBe(true);
+    await expect(save(second)).resolves.toBeDefined();
+    expect((await getOutboundCoverageRange(db,input.from,input.to)).days.every(day=>day.version===1)).toBe(true);
     for(const changes of [{from:'2026-01-01',to:'2027-01-02'},{warehouseIds:[]},{to:'2026-02-30'},{cutoffTime:'25:00'}])
       await expect(previewOutboundCoveragePlans(db,{...input,...changes})).rejects.toMatchObject({status:422});
   });

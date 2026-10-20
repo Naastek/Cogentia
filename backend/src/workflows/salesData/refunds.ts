@@ -156,13 +156,6 @@ async function withRefundTransaction<T>(db: StagingDatabase, recordId: string, w
         return work();
     });
 }
-async function lockSettlementMonthState(db: StagingDatabase, settlementMonth: string) {
-    // Advisory lock covers an absent month row; FOR UPDATE keeps the lock decision stable through refund effects/adjustments.
-    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`settlement-month:${settlementMonth}`]);
-    const batch = await db.database.prepare('SELECT locked FROM month_close_batches WHERE settlement_month = ? FOR UPDATE').get<{ locked: number }>(settlementMonth);
-    const snapshot = await db.database.prepare("SELECT locked FROM month_close_snapshots WHERE settlement_month = ? AND snapshot_type = 'month_close' FOR UPDATE").get<{ locked: number }>(settlementMonth);
-    return Boolean(batch?.locked || snapshot?.locked);
-}
 function text(value: unknown) {
     return typeof value === 'string' ? value.trim() : '';
 }
@@ -860,11 +853,6 @@ export async function confirmRefundRecord(db: StagingDatabase, id: string, raw: 
         if (!Number.isFinite(totalReturnQuantity)) {
             throw new SalesRefundError('SALES_REFUND_QUANTITY_UNSAFE', 422, '退货数量合计超出安全范围。');
         }
-        const lockedMonths: string[] = [];
-        for (const month of Array.from(new Set(effects.map((effect) => effect.settlementMonth))).sort()) {
-            if (await lockSettlementMonthState(db, month))
-                lockedMonths.push(month);
-        }
         confirmed = {
             ...current,
             status: 'confirmed',
@@ -881,26 +869,6 @@ export async function confirmRefundRecord(db: StagingDatabase, id: string, raw: 
         const changed = await db.database.prepare("UPDATE sales_refund_records SET status = 'confirmed', data_json = ?, updated_at = ? WHERE id = ? AND status = 'pending'").run(JSON.stringify(confirmed), at, id);
         if (Number(changed.changes) !== 1) {
             throw new SalesRefundError('SALES_REFUND_RECORD_NOT_CONFIRMABLE', 409, '退款记录状态已变化，请刷新后重试。');
-        }
-        const insertAdjustment = db.database.prepare(`INSERT INTO sales_refund_adjustments
-      (id, refund_record_id, settlement_month, status, data_json, created_at, updated_at)
-      VALUES (?, ?, ?, 'pending_adjustment', ?, ?, ?)`);
-        for (const settlementMonth of lockedMonths) {
-            const monthEffects = effects.filter((effect) => effect.settlementMonth === settlementMonth);
-            const adjustmentId = `SRA-${randomUUID()}`;
-            const adjustment: StoredRefundAdjustment = {
-                id: adjustmentId,
-                refundRecordId: id,
-                settlementMonth,
-                status: 'pending_adjustment',
-                totalRefundAmountCents: checkedCentsSum(monthEffects.map((effect) => effect.refundAmountCents), '历史月份退款金额'),
-                totalReturnQuantity: monthEffects.reduce((sum, effect) => sum + effect.returnQuantity, 0),
-                effects: monthEffects,
-                requestedAt: at,
-                requestedBy: actor.name,
-                requestedById: actor.id
-            };
-            await insertAdjustment.run(adjustmentId, id, settlementMonth, JSON.stringify(adjustment), at, at);
         }
         await appendRefundEvent(db, confirmed, 'confirmed', actor, at, effects);
         await auditRefund(db, actor, '确认销售退款', confirmed);
@@ -1061,35 +1029,6 @@ export async function reverseRefundRecord(db: StagingDatabase, id: string, raw: 
             status: string;
             data_json: string;
         }>).map((row) => ({ ...parseObject(row.data_json), status: row.status }) as StoredRefundAdjustment);
-        const reverseAdjustmentMonths = new Set(adjustments.filter((adjustment) => adjustment.action === 'reverse').map((adjustment) => adjustment.settlementMonth));
-        const newlyLockedMonths: string[] = [];
-        for (const month of Array.from(new Set(current.effectSettlementMonths ?? [])).sort()) {
-            if (!reverseAdjustmentMonths.has(month) && await lockSettlementMonthState(db, month))
-                newlyLockedMonths.push(month);
-        }
-        if (newlyLockedMonths.length > 0) {
-            const sourceLines = (await db.database.prepare("SELECT data_json FROM sales_refund_lines WHERE refund_record_id = ? AND status = 'active' ORDER BY created_at, id")
-                .all(id) as Array<{
-                data_json: string;
-            }>).map((row) => parseObject(row.data_json) as StoredRefundLine);
-            const insert = db.database.prepare(`INSERT INTO sales_refund_adjustments
-        (id, refund_record_id, settlement_month, status, data_json, created_at, updated_at)
-        VALUES (?, ?, ?, 'pending_adjustment', ?, ?, ?)`);
-            for (const settlementMonth of newlyLockedMonths) {
-                const effects = sourceLines.filter((line) => line.settlementMonth === settlementMonth).map((line) => ({
-                    postedSalesLineId: line.postedSalesLineId, salesUnitId: line.salesUnitId, settlementMonth,
-                    refundAmountCents: -moneyCents(line.refundAmountCents, '历史月份冲销金额'), returnQuantity: -assertNonNegativeQuantity(line.returnQuantity, '历史月份冲销数量')
-                }));
-                const adjustmentId = `SRA-${randomUUID()}`;
-                const adjustment: StoredRefundAdjustment = { id: adjustmentId, refundRecordId: id, settlementMonth, status: 'pending_adjustment', action: 'reverse', actionReason: reason,
-                    totalRefundAmountCents: checkedCentsSum(effects.map((effect) => -effect.refundAmountCents), '历史月份冲销金额') * -1,
-                    totalReturnQuantity: effects.reduce((sum, effect) => sum + effect.returnQuantity, 0), effects, requestedAt: at, requestedBy: actor.name, requestedById: actor.id };
-                await insert.run(adjustmentId, id, settlementMonth, JSON.stringify(adjustment), at, at);
-            }
-            await auditRefund(db, actor, '提交历史月份销售退款冲销审批', current);
-            deferredResult = await publicRefundRecord(db, current, true);
-            return;
-        }
         if (adjustments.some((adjustment) => adjustment.action === 'reverse' && adjustment.status === 'pending_adjustment')) {
             deferredResult = await publicRefundRecord(db, current, true);
             return;
@@ -1146,33 +1085,6 @@ export async function correctRefundRecord(db: StagingDatabase, id: string, raw: 
             status: string;
             data_json: string;
         }>).map((row) => ({ ...parseObject(row.data_json), status: row.status }) as StoredRefundAdjustment);
-        const correctionAdjustmentMonths = new Set(adjustments.filter((adjustment) => adjustment.action === 'correct').map((adjustment) => adjustment.settlementMonth));
-        const newlyLockedMonths: string[] = [];
-        for (const month of Array.from(new Set(current.effectSettlementMonths ?? [])).sort()) {
-            if (!correctionAdjustmentMonths.has(month) && await lockSettlementMonthState(db, month))
-                newlyLockedMonths.push(month);
-        }
-        if (newlyLockedMonths.length > 0) {
-            const sourceLines = (await db.database.prepare("SELECT data_json FROM sales_refund_lines WHERE refund_record_id = ? AND status = 'active' ORDER BY created_at, id")
-                .all(id) as Array<{
-                data_json: string;
-            }>).map((row) => parseObject(row.data_json) as StoredRefundLine);
-            const insert = db.database.prepare(`INSERT INTO sales_refund_adjustments
-        (id, refund_record_id, settlement_month, status, data_json, created_at, updated_at) VALUES (?, ?, ?, 'pending_adjustment', ?, ?, ?)`);
-            for (const settlementMonth of newlyLockedMonths) {
-                const effects = sourceLines.filter((line) => line.settlementMonth === settlementMonth).map((line) => ({ postedSalesLineId: line.postedSalesLineId,
-                    salesUnitId: line.salesUnitId, settlementMonth, refundAmountCents: -moneyCents(line.refundAmountCents, '历史月份更正冲销金额'),
-                    returnQuantity: -assertNonNegativeQuantity(line.returnQuantity, '历史月份更正冲销数量') }));
-                const adjustmentId = `SRA-${randomUUID()}`;
-                const adjustment: StoredRefundAdjustment = { id: adjustmentId, refundRecordId: id, settlementMonth, status: 'pending_adjustment', action: 'correct', actionReason: reason,
-                    correctionDraft: draft, totalRefundAmountCents: checkedCentsSum(effects.map((effect) => -effect.refundAmountCents), '历史月份更正冲销金额') * -1,
-                    totalReturnQuantity: effects.reduce((sum, effect) => sum + effect.returnQuantity, 0), effects, requestedAt: at, requestedBy: actor.name, requestedById: actor.id };
-                await insert.run(adjustmentId, id, settlementMonth, JSON.stringify(adjustment), at, at);
-            }
-            await auditRefund(db, actor, '提交历史月份销售退款更正审批', current);
-            deferredResult = { original: await publicRefundRecord(db, current, true), correction: null, pendingAdjustment: true };
-            return;
-        }
         if (adjustments.some((adjustment) => adjustment.action === 'correct' && adjustment.status === 'pending_adjustment')) {
             deferredResult = { original: await publicRefundRecord(db, current, true), correction: null, pendingAdjustment: true };
             return;
