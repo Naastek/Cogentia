@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 import { configureApiClient } from '../../api/client';
 import { SystemAuditLogsPage } from './SystemAuditLogsPage';
 import type { RouteDefinition } from '../../app/routes';
@@ -276,10 +276,17 @@ describe('SystemAuditLogsPage', () => {
 
   it('filters login records by user and resets login pagination', async () => {
     const calls: string[] = [];
+    const initialRequest = deferred<Response>();
+    onTestFinished(() => initialRequest.resolve(jsonResponse({ data: [], meta: { total: 75 } })));
+    let loginRequestCount = 0;
     globalThis.fetch = (async (input) => {
       const url = String(input);
       calls.push(url);
       if (url.includes('/login-records')) {
+        loginRequestCount += 1;
+        if (loginRequestCount === 1) {
+          return initialRequest.promise;
+        }
         return jsonResponse({ data: [], meta: { total: 75 } });
       }
       throw new Error(`Unexpected URL ${url}`);
@@ -287,7 +294,10 @@ describe('SystemAuditLogsPage', () => {
 
     render(<SystemAuditLogsPage route={route} />);
     await waitFor(() => expect(calls.some((url) => url.includes('/login-records'))).toBe(true));
-    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+    initialRequest.resolve(jsonResponse({ data: [], meta: { total: 75 } }));
+    const nextPageButton = await screen.findByRole('button', { name: '下一页' });
+    expect(nextPageButton).toBeEnabled();
+    fireEvent.click(nextPageButton);
     await waitFor(() => {
       expect(calls.some((url) => new URL(url).searchParams.get('offset') === '50')).toBe(true);
     });

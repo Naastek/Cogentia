@@ -1,9 +1,34 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { vi } from 'vitest';
 import { App } from '../App';
 import { routeDefinitions } from '../app/routes';
 import { setApiAuthToken, clearApiAuthToken } from '../api/services/auth';
 import { setRuntimeUser } from '../lib/permission';
+
+const portalProbe = vi.hoisted(() => ({
+  wait: null as Promise<void> | null,
+  release: null as (() => void) | null,
+}));
+// Only the shell/loading test delays Portal; every other route uses the real implementation.
+vi.mock('../design-system/overlays/Portal', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../design-system/overlays/Portal')>();
+  const { useEffect, useState } = await import('react');
+  function DeferredPortal(props: Parameters<typeof actual.Portal>[0]) {
+    const [ready, setReady] = useState(false);
+    useEffect(() => {
+      let active = true;
+      void portalProbe.wait?.then(() => { if (active) setReady(true); });
+      return () => { active = false; };
+    }, []);
+    return ready ? <actual.Portal {...props} /> : null;
+  }
+  return {
+    ...actual,
+    Portal: (props: Parameters<typeof actual.Portal>[0]) => portalProbe.wait
+      ? <DeferredPortal {...props} />
+      : <actual.Portal {...props} />,
+  };
+});
 
 const loading = vi.hoisted(() => {
   let release!: () => void;
@@ -98,22 +123,38 @@ beforeEach(async () => {
   } : String(input).endsWith('/capabilities') ? { data: { futureWriteApis: true, integrationWrites: true } } : { data: [] }), { headers: { 'Content-Type': 'application/json' } })));
 });
 afterEach(async () => {
+  portalProbe.release?.();
+  loading.release();
   cleanup();
+  portalProbe.wait = null;
+  portalProbe.release = null;
   await clearApiAuthToken();
   setRuntimeUser(undefined);
   vi.unstubAllGlobals();
 });
 
 it('keeps the shell visible while the requested page module loads', async () => {
+  // The Suspense fallback can appear before its sibling password dialog reaches Portal.
+  portalProbe.wait = new Promise<void>((resolve) => { portalProbe.release = resolve; });
   passwordResetRequired = true;
   window.history.replaceState({}, '', '/assessment/documents');
-  render(<App />);
-  expect(await screen.findByText('正在加载页面')).toBeInTheDocument();
-  expect(document.querySelector('.ds-app-shell')).toBeInTheDocument();
-  expect(loading.loaded).not.toHaveBeenCalled();
-  expect(screen.getByLabelText('当前密码').closest('.account-dialog__grid')).toBeInTheDocument();
-  await act(async () => loading.release());
-  expect(await screen.findByTestId('route-page', undefined, { timeout: 15_000 })).toHaveTextContent('AssessmentCenterPage');
+  try {
+    render(<App />);
+    expect(await screen.findByText('正在加载页面')).toBeInTheDocument();
+    expect(document.querySelector('.ds-app-shell')).toBeInTheDocument();
+    expect(loading.loaded).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('当前密码')).not.toBeInTheDocument();
+    await act(async () => portalProbe.release?.());
+    const passwordDialog = await screen.findByRole('dialog', { name: '首次登录修改密码' });
+    expect(within(passwordDialog).getByLabelText('当前密码').closest('.account-dialog__grid')).toBeInTheDocument();
+    expect(screen.getByText('正在加载页面')).toBeInTheDocument();
+    expect(loading.loaded).not.toHaveBeenCalled();
+    await act(async () => loading.release());
+    expect(await screen.findByTestId('route-page', undefined, { timeout: 15_000 })).toHaveTextContent('AssessmentCenterPage');
+  } finally {
+    // A failed assertion must not leave this file's shared lazy module promise pending.
+    await act(async () => { portalProbe.release?.(); loading.release(); });
+  }
 });
 
 const pages: Array<[string, string]> = [
@@ -148,6 +189,7 @@ const pages: Array<[string, string]> = [
   ['content-videos', 'ContentManagementPage'],
  ];
 it.each(pages)('renders the lazy page for %s', async (id, component) => {
+  if (id === 'assessment-documents') loading.release();
   const route = routeDefinitions.find((item) => item.id === id)!;
   window.history.replaceState({}, '', route.path);
   render(<App />);

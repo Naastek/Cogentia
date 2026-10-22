@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { onTestFinished } from 'vitest';
 import { App } from '../App';
 import { clearApiAuthToken, setApiAuthToken } from '../api/services/auth';
 import { configureApiClient } from '../api/client';
@@ -1587,6 +1588,9 @@ describe('admin interaction shell', () => {
       { id: 'U-ROLE-A', name: '角色甲用户', loginAccount: 'role-a-user', role: '同名角色', roleId: 'duplicate_role_a', passwordSet: true, passwordResetRequired: false, status: '启用' },
       { id: 'U-ROLE-B', name: '角色乙用户', loginAccount: 'role-b-user', role: '同名角色', roleId: 'duplicate_role_b', passwordSet: true, passwordResetRequired: false, status: '启用' }
     ];
+    let releaseRoleAProfile = () => {};
+    const roleAProfileGate = new Promise<void>((resolve) => { releaseRoleAProfile = resolve; });
+    onTestFinished(() => releaseRoleAProfile());
     globalThis.fetch = (async (input, init) => {
       const url = String(input);
       const method = init?.method ?? 'GET';
@@ -1600,6 +1604,7 @@ describe('admin interaction shell', () => {
       }
       const accessRoleId = url.match(/\/roles\/(duplicate_role_[ab])\/access-profile$/)?.[1];
       if (accessRoleId) {
+        if (accessRoleId === 'duplicate_role_a') await roleAProfileGate;
         return jsonResponse({ data: { role: roles.find((role) => role.id === accessRoleId), profile: {} } });
       }
       if (url.endsWith('/roles')) {
@@ -1616,7 +1621,12 @@ describe('admin interaction shell', () => {
     const roleList = screen.getByRole('navigation', { name: '选择角色' });
     const roleAChoice = await within(roleList).findByRole('button', { name: '同名角色 · RA' });
     fireEvent.click(roleAChoice);
-    fireEvent.click(await screen.findByRole('button', { name: '打开 同名角色 操作选单' }));
+    const roleAActionTrigger = screen.getByRole('button', { name: '打开 同名角色 操作选单' });
+    expect(roleAActionTrigger).toBeDisabled();
+    expect(screen.queryByRole('menu', { name: '同名角色 操作选单' })).not.toBeInTheDocument();
+    releaseRoleAProfile();
+    await waitFor(() => expect(roleAActionTrigger).toBeEnabled());
+    fireEvent.click(roleAActionTrigger);
     fireEvent.click(await screen.findByRole('menuitem', { name: '查看角色' }));
     let dialog = await screen.findByRole('dialog', { name: '角色详情' });
     expect(within(dialog).getByText('角色甲用户')).toBeInTheDocument();
@@ -1714,6 +1724,7 @@ describe('admin interaction shell', () => {
 
     fireEvent.click(roleChoice);
     const actionTrigger = await screen.findByRole('button', { name: '打开 运营主管 操作选单' });
+    await waitFor(() => expect(actionTrigger).toBeEnabled());
     fireEvent.click(actionTrigger);
     let actionMenu = await screen.findByRole('menu', { name: '运营主管 操作选单' });
     expect(within(actionMenu).getByRole('menuitem', { name: '查看角色' })).toBeInTheDocument();
@@ -1945,7 +1956,9 @@ describe('admin interaction shell', () => {
     render(<App />);
 
     fireEvent.click(await within(await screen.findByRole('navigation', { name: '选择角色' })).findByRole('button', { name: '系统管理员' }));
-    fireEvent.click(await screen.findByRole('button', { name: '打开 系统管理员 操作选单' }));
+    const actionTrigger = await screen.findByRole('button', { name: '打开 系统管理员 操作选单' });
+    await waitFor(() => expect(actionTrigger).toBeEnabled());
+    fireEvent.click(actionTrigger);
     const actionMenu = await screen.findByRole('menu', { name: '系统管理员 操作选单' });
     expect(within(actionMenu).getByRole('menuitem', { name: '权限配置（内置角色不可编辑）' })).toBeDisabled();
     expect(within(actionMenu).queryByRole('menuitem', { name: /页面可见性/ })).not.toBeInTheDocument();
