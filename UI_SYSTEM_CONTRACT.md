@@ -13,7 +13,7 @@ The UI system is therefore a contract:
 - Pages compose approved shell, patterns, components, and business primitives.
 - Components express shared interaction semantics: states, permissions, masking, overlays, keyboard access, and motion.
 - Business values use shared display primitives so money, cost, profit, commission, status, date, and quantity never drift across pages.
-- Backend remains authoritative for permissions, sensitive masking, month-close locks, audit logs, validation, and transactions. Frontend UI may guide users, but it must not become the security boundary.
+- Backend remains authoritative for permissions, sensitive masking, read-only month-close history, audit logs, validation, and transactions. Month close does not lock months or block normal business writes. Frontend UI may guide users, but it must not become the security boundary.
 
 ## 2. Layering Model
 
@@ -37,11 +37,11 @@ Rule: if a page needs a UI element that already exists at a lower layer, it must
 The authenticated application uses a thin shell plus declarative route and navigation projections:
 
 - `AppShell` owns only layout chrome: Topbar, Sidebar, content outlet, overlay slot, responsive/collapsed layout.
-- `AuthenticatedShell` owns session context, runtime permissions, account dialogs, password reset dialogs, global alerts, and month-close runtime display.
+- `AuthenticatedShell` owns session context, runtime permissions, account dialogs, password reset dialogs, and global alerts. Historical month-close records are read-only business facts, not a global write-lock state.
 - `frontend/src/app/routes.ts` is authoritative for paths, page type, permissions, release status,
   route matching and legacy redirects. `reservedCenters.ts` is the Sidebar projection; tests must
   keep its released-page metadata aligned with the route registry.
-- Topbar month-close status is always visible after login; pages do not decide whether it exists.
+- Do not introduce a mandatory global month-lock status bar. Where historical month-close snapshots are shown, preserve their source and historical status without disabling normal writes.
 - Old routes use client-side replace redirects. Do not claim HTTP 301 unless server config is separately changed.
 - Unknown route renders NotFound. Direct URL without permission renders NoPermissionState.
 - A nested Sidebar page uses its highlighted row, foreground and focus ring as the complete
@@ -111,7 +111,7 @@ New pages must select one approved pattern:
 | ListPage | PageHeader, KPI row optional, FilterBar, DataTable, optional DetailDrawer | products, sales units, quotes, inventory, users |
 | ObjectDetailPage | PageHeader, object status, URL-synced Tabs, version/timeline panels, related tables | product detail, sales unit detail |
 | AnalyticsPage | PageHeader, scope/filter controls, KPI cards, charts/tables, drilldown drawer | profit dashboard, performance dashboard |
-| WorkflowPage | Stepper or staged sections, validation panel, result table, explicit confirm action | sales import, month close |
+| WorkflowPage | Stepper or staged sections, validation panel, result table, explicit confirm action | sales import; month-close history uses a read-only view |
 | SettingsPage | Sectioned forms, permission guard, audit hint, save confirmation | permissions, API keys, business rules |
 
 Page-level anti-patterns:
@@ -160,6 +160,11 @@ business-component CSS:
   One restrained blue family owns primary actions, links, focus and the primary chart series.
   Status colors remain semantic; categorical chart colors remain distinct when data requires them.
   Keep runtime JSON, CSS and `docs/design/tokens.json` synchronized and verify text/mark contrast.
+  Current maintenance is manual: `tokens.ts` imports runtime JSON; CSS and motion lifecycle constants
+  have separate declarations. Known density/title drift is registered in
+  `docs/design/11-design-system-target-architecture-and-migration-contract.md` (D02); no complete
+  generator or JSON-only authority has been established. Do not overwrite current rendered values
+  from JSON or weaken CSS assertions before the compatibility mapping is approved.
 - Resting cards use a tonal surface and spacing without decorative borders or shadows. Nested
   information groups use a quieter fill or whitespace instead of a second outlined card.
   Selected navigation rows, tabs, options and table rows use tone and text emphasis without a
@@ -556,7 +561,7 @@ Motion roles:
 | press, switch, tab indicator, chevron | 90ms | 90ms | immediate state acknowledgement; transform/color only |
 | hover and focus | 120ms | 120ms | no layout shift |
 | tooltip, popover, dropdown and combobox | 140ms | 100ms | 4px directional fade/slide; positioned before motion starts |
-| dialog and confirmation | 180ms | 140ms | backdrop fade + panel scale 0.985 to 1; must trap focus |
+| dialog and confirmation | 160ms | 120ms | backdrop fade + panel scale 0.985 to 1; must trap focus |
 | drawer | 200ms | 160ms | horizontal slide preserves list context |
 | feedback and toast | 160ms | 120ms | feedback never delays the completed action |
 | page | 240ms | none | subtle fade only; route changes do not wait for exit motion |
@@ -639,7 +644,7 @@ Every released page must define and validate the applicable state matrix:
 4. Field validation.
 5. Submission in progress.
 6. Success and failure result.
-7. Permission, masking and month-close lock state.
+7. Permission, masking and applicable read-only historical snapshot states; month close must not introduce a write lock.
 8. Modal/menu keyboard behavior.
 9. Narrow viewport, dark theme and reduced motion.
 
@@ -669,9 +674,9 @@ These rules are non-negotiable because they protect business meaning:
   Do not import icon libraries directly outside this catalog. Data-driven charts and maps
   retain their own SVG rendering; they are not functional icon assets.
 - Sensitive fields use masking (`••••` or domain-specific masked primitive) unless the current viewer has the matching field-view permission.
-- Month-close locked state disables write entry points in UI, but backend 409 remains the authoritative guard.
+- Month-close history is read-only and does not disable normal write entry points. Legacy lock POST remains unavailable; `SETTLEMENT_MONTH_LOCKED` uses ordinary fallback guidance without a month-lock-specific retry action (`frontend/src/api/__tests__/errorGuidance.test.ts:15–19`). Preserve unrelated permission, validation, version, refund-attribution and manual-reconciliation conflict guards, including their valid 409 responses.
 - Dangerous actions use `ConfirmDialog`; high-risk actions include typed confirmation and audit copy.
-- Physical delete is not a UI action for business objects. Use archive, deactivate, void, reverse close, or adjustment records.
+- Business objects default to archive, deactivate, void or auditable adjustment as their domain permits. Physical deletion is available only for archived, unreferenced/draft data confirmed by the backend and a second explicit confirmation, as defined in `AGENTS.md`. Do not introduce reverse-close or unlock workflows through UI governance.
 
 ## 8. Deprecated Patterns
 
@@ -754,7 +759,7 @@ A change is not done unless all applicable items are true:
   errors retain their local recovery context.
 - Keyboard access exists for overlays, menus, tabs, dialogs, and high-frequency workflows touched by the change.
 - Sensitive values remain masked unless matching permissions exist.
-- Month-close locked writes are disabled in UI, with backend 409 still untouched.
+- Month-close history remains readable; UI does not reinstate month-based write blocking, lock/unlock actions or retry guidance. Unrelated valid backend 409 protections remain intact.
 - Tests cover newly introduced shared behavior.
 - Radius roles follow the structural scale; no production CSS introduces a hard-coded non-zero radius.
 - Feature and business CSS introduces no hard-coded color, px font-size, motion timing or off-scale

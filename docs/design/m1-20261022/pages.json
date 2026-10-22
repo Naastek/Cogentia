@@ -1,0 +1,4650 @@
+{
+  "catalogVersion": "M1 static 2026-10-22",
+  "sourceBasis": "current workspace source; no runtime, local browser, server, or production verification",
+  "summary": {
+    "declared": 45,
+    "dynamicTemplates": 4,
+    "routeTemplates": 49,
+    "legacyRedirects": 25,
+    "releaseCounts": {
+      "released": 34,
+      "reserved": 12,
+      "preview": 3
+    },
+    "screenCounts": {
+      "AssessmentCenterPage": 1,
+      "CoreDashboardPage": 1,
+      "PlaceholderPage": 9,
+      "ProfitDashboardPage": 1,
+      "PerformanceCommissionPage": 1,
+      "ProductListPage": 1,
+      "SkuChannelPage": 2,
+      "AuthLoadingPage→/goods": 1,
+      "OutboundDashboardPage": 1,
+      "SalesReconciliationPage": 1,
+      "OutboundMappingsPage": 1,
+      "OutboundImportConflictPage": 1,
+      "SalesDataImportPage": 1,
+      "SalesExceptionPage": 1,
+      "RefundWorkbenchPage": 1,
+      "SalesMonthlyStatsPage": 1,
+      "SalesMonthlyStatsImportPage": 1,
+      "PlatformBrandPage": 1,
+      "SalesAttributionPage": 1,
+      "ChannelQuotePage": 1,
+      "PriceCalendarPage": 1,
+      "SupplyChainPage": 1,
+      "MonthClosePage": 2,
+      "ContentManagementPage": 6,
+      "FeishuIntegrationPage": 1,
+      "PausedIntegrationPage": 1,
+      "ApiKeysPage": 2,
+      "DataImportSettingsPage": 1,
+      "MyAccountPage": 1,
+      "UserListPage": 1,
+      "RoleManagementPage": 1,
+      "SystemAuditLogsPage": 1,
+      "ProductDetailPage": 1
+    },
+    "maskedDeclaredRoutes": [
+      "sales-units"
+    ]
+  },
+  "method": [
+    "enumerate routeDefinitions in routes.ts:42-178",
+    "append matchRoute dynamic templates routes.ts:210-257; template parameter is not a real entity record",
+    "enumerate all legacyRedirects and compare matching precedence routes.ts:199-207",
+    "cross-check App.tsx branch order and screen mounting, capability gates, sidebar, route role gate, visiblePages, backend projection",
+    "runtime and deployment status remain unverified"
+  ],
+  "routes": [
+    {
+      "id": "assessment-documents",
+      "path": "/assessment/documents",
+      "centerId": "assessment",
+      "pageId": "documents",
+      "type": "workflow",
+      "releaseStatus": "released",
+      "permission": "assessment.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:44",
+      "kind": "declared",
+      "screen": "AssessmentCenterPage",
+      "screenEvidence": "frontend/src/App.tsx:1048",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:9",
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "assessment.documents",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "assessment.view"
+      ],
+      "permissionProjection": {
+        "assessment.view": {
+          "mappedPageKeys": [
+            "assessment.documents"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 assessment.documents（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "assessment.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→AssessmentCenterPage"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "workbench",
+      "path": "/workbench",
+      "centerId": "workbench",
+      "pageId": "workbench",
+      "type": "analytics",
+      "releaseStatus": "released",
+      "permission": "dashboard.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:50",
+      "kind": "declared",
+      "screen": "CoreDashboardPage",
+      "screenEvidence": "frontend/src/App.tsx:927",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:20",
+      "redirectSources": [
+        "/",
+        "/dashboard"
+      ],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "workbench.workbench",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "dashboard.view"
+      ],
+      "permissionProjection": {
+        "dashboard.view": {
+          "mappedPageKeys": [
+            "workbench.workbench",
+            "workbench.workbench-alerts"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 workbench.workbench（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "dashboard.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→CoreDashboardPage"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "workbench-alerts",
+      "path": "/workbench/alerts",
+      "centerId": "workbench",
+      "pageId": "workbench-alerts",
+      "type": "list",
+      "releaseStatus": "reserved",
+      "permission": "dashboard.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:51",
+      "kind": "declared",
+      "screen": "PlaceholderPage",
+      "screenEvidence": "frontend/src/App.tsx:1063",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:21",
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "workbench.workbench-alerts",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "dashboard.view"
+      ],
+      "permissionProjection": {
+        "dashboard.view": {
+          "mappedPageKeys": [
+            "workbench.workbench",
+            "workbench.workbench-alerts"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 workbench.workbench-alerts（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "dashboard.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→PlaceholderPage"
+      ],
+      "stateAssessment": {
+        "businessData": "N/A：仅占位 EmptyState，尚无业务数据流程",
+        "filterSortPagination": "N/A：占位页无查询清单",
+        "selectionDetail": "N/A：占位页无实体详情",
+        "draftAndRecovery": "N/A：占位页无写入草稿",
+        "permissionAndSession": "evidence-pending：运行态访问门未实测"
+      },
+      "naReasons": [
+        "N/A：仅占位 EmptyState，尚无业务数据流程",
+        "N/A：占位页无查询清单",
+        "N/A：占位页无实体详情",
+        "N/A：占位页无写入草稿",
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "profit-dashboard",
+      "path": "/profit",
+      "centerId": "workbench",
+      "pageId": "profit-dashboard",
+      "type": "analytics",
+      "releaseStatus": "released",
+      "permission": "profit.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:52",
+      "kind": "declared",
+      "screen": "ProfitDashboardPage",
+      "screenEvidence": "frontend/src/App.tsx:975",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:22",
+      "redirectSources": [
+        "/profit-dashboard"
+      ],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "workbench.profit-dashboard",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "profit.view"
+      ],
+      "permissionProjection": {
+        "profit.view": {
+          "mappedPageKeys": [
+            "workbench.profit-dashboard",
+            "workbench.profit-expenses"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 workbench.profit-dashboard（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "profit.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "futureWriteApis 查询门；加载/失败时替代页；成功后页面接收布尔值"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "能力读取中→FutureWriteCapabilityLoadingPage",
+        "能力读取失败→FutureWriteCapabilityErrorPage（可重试）",
+        "能力读取完成→ProfitDashboardPage（futureWriteApis 布尔值传入）"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "profit-expenses",
+      "path": "/profit/expenses",
+      "centerId": "workbench",
+      "pageId": "profit-expenses",
+      "type": "list",
+      "releaseStatus": "reserved",
+      "permission": "profit.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:53",
+      "kind": "declared",
+      "screen": "PlaceholderPage",
+      "screenEvidence": "frontend/src/App.tsx:1063",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:23",
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "workbench.profit-expenses",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "profit.view"
+      ],
+      "permissionProjection": {
+        "profit.view": {
+          "mappedPageKeys": [
+            "workbench.profit-dashboard",
+            "workbench.profit-expenses"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 workbench.profit-expenses（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "profit.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→PlaceholderPage"
+      ],
+      "stateAssessment": {
+        "businessData": "N/A：仅占位 EmptyState，尚无业务数据流程",
+        "filterSortPagination": "N/A：占位页无查询清单",
+        "selectionDetail": "N/A：占位页无实体详情",
+        "draftAndRecovery": "N/A：占位页无写入草稿",
+        "permissionAndSession": "evidence-pending：运行态访问门未实测"
+      },
+      "naReasons": [
+        "N/A：仅占位 EmptyState，尚无业务数据流程",
+        "N/A：占位页无查询清单",
+        "N/A：占位页无实体详情",
+        "N/A：占位页无写入草稿",
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "performance",
+      "path": "/performance",
+      "centerId": "workbench",
+      "pageId": "performance",
+      "type": "analytics",
+      "releaseStatus": "released",
+      "permission": "performance.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:54",
+      "kind": "declared",
+      "screen": "PerformanceCommissionPage",
+      "screenEvidence": "frontend/src/App.tsx:1021",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:24",
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "workbench.performance",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "performance.view"
+      ],
+      "permissionProjection": {
+        "performance.view": {
+          "mappedPageKeys": [
+            "workbench.performance",
+            "workbench.performance-attribution",
+            "workbench.performance-commission-plans",
+            "workbench.performance-settlements",
+            "sales.sources-attribution",
+            "sales.sources-business-source"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 workbench.performance（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "performance.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "futureWriteApis 查询门；加载/失败时替代页；成功后页面接收布尔值"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "能力读取中→FutureWriteCapabilityLoadingPage",
+        "能力读取失败→FutureWriteCapabilityErrorPage（可重试）",
+        "futureWriteApis=false→FutureWriteUnavailablePage；true→PerformanceCommissionPage"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "performance-attribution",
+      "path": "/performance/attribution",
+      "centerId": "workbench",
+      "pageId": "performance-attribution",
+      "type": "workflow",
+      "releaseStatus": "reserved",
+      "permission": "performance.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:55",
+      "kind": "declared",
+      "screen": "PlaceholderPage",
+      "screenEvidence": "frontend/src/App.tsx:1063",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:25",
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "workbench.performance-attribution",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "performance.view"
+      ],
+      "permissionProjection": {
+        "performance.view": {
+          "mappedPageKeys": [
+            "workbench.performance",
+            "workbench.performance-attribution",
+            "workbench.performance-commission-plans",
+            "workbench.performance-settlements",
+            "sales.sources-attribution",
+            "sales.sources-business-source"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 workbench.performance-attribution（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "performance.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→PlaceholderPage"
+      ],
+      "stateAssessment": {
+        "businessData": "N/A：仅占位 EmptyState，尚无业务数据流程",
+        "filterSortPagination": "N/A：占位页无查询清单",
+        "selectionDetail": "N/A：占位页无实体详情",
+        "draftAndRecovery": "N/A：占位页无写入草稿",
+        "permissionAndSession": "evidence-pending：运行态访问门未实测"
+      },
+      "naReasons": [
+        "N/A：仅占位 EmptyState，尚无业务数据流程",
+        "N/A：占位页无查询清单",
+        "N/A：占位页无实体详情",
+        "N/A：占位页无写入草稿",
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "performance-commission-plans",
+      "path": "/performance/commission-plans",
+      "centerId": "workbench",
+      "pageId": "performance-commission-plans",
+      "type": "settings",
+      "releaseStatus": "reserved",
+      "permission": "performance.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:56",
+      "kind": "declared",
+      "screen": "PlaceholderPage",
+      "screenEvidence": "frontend/src/App.tsx:1063",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:26",
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "workbench.performance-commission-plans",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "performance.view"
+      ],
+      "permissionProjection": {
+        "performance.view": {
+          "mappedPageKeys": [
+            "workbench.performance",
+            "workbench.performance-attribution",
+            "workbench.performance-commission-plans",
+            "workbench.performance-settlements",
+            "sales.sources-attribution",
+            "sales.sources-business-source"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 workbench.performance-commission-plans（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "performance.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→PlaceholderPage"
+      ],
+      "stateAssessment": {
+        "businessData": "N/A：仅占位 EmptyState，尚无业务数据流程",
+        "filterSortPagination": "N/A：占位页无查询清单",
+        "selectionDetail": "N/A：占位页无实体详情",
+        "draftAndRecovery": "N/A：占位页无写入草稿",
+        "permissionAndSession": "evidence-pending：运行态访问门未实测"
+      },
+      "naReasons": [
+        "N/A：仅占位 EmptyState，尚无业务数据流程",
+        "N/A：占位页无查询清单",
+        "N/A：占位页无实体详情",
+        "N/A：占位页无写入草稿",
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "performance-settlements",
+      "path": "/performance/settlements",
+      "centerId": "workbench",
+      "pageId": "performance-settlements",
+      "type": "workflow",
+      "releaseStatus": "reserved",
+      "permission": "performance.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:57",
+      "kind": "declared",
+      "screen": "PlaceholderPage",
+      "screenEvidence": "frontend/src/App.tsx:1063",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:27",
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "workbench.performance-settlements",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "performance.view"
+      ],
+      "permissionProjection": {
+        "performance.view": {
+          "mappedPageKeys": [
+            "workbench.performance",
+            "workbench.performance-attribution",
+            "workbench.performance-commission-plans",
+            "workbench.performance-settlements",
+            "sales.sources-attribution",
+            "sales.sources-business-source"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 workbench.performance-settlements（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "performance.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→PlaceholderPage"
+      ],
+      "stateAssessment": {
+        "businessData": "N/A：仅占位 EmptyState，尚无业务数据流程",
+        "filterSortPagination": "N/A：占位页无查询清单",
+        "selectionDetail": "N/A：占位页无实体详情",
+        "draftAndRecovery": "N/A：占位页无写入草稿",
+        "permissionAndSession": "evidence-pending：运行态访问门未实测"
+      },
+      "naReasons": [
+        "N/A：仅占位 EmptyState，尚无业务数据流程",
+        "N/A：占位页无查询清单",
+        "N/A：占位页无实体详情",
+        "N/A：占位页无写入草稿",
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "products",
+      "path": "/products",
+      "centerId": "product",
+      "pageId": "products",
+      "type": "list",
+      "releaseStatus": "released",
+      "permission": "product.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [
+        "product_manager",
+        "supply_chain",
+        "system_admin"
+      ],
+      "routeEvidence": "frontend/src/app/routes.ts:68",
+      "kind": "declared",
+      "screen": "ProductListPage",
+      "screenEvidence": "frontend/src/App.tsx:931",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:38",
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "product.products",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "product.view"
+      ],
+      "permissionProjection": {
+        "product.view": {
+          "mappedPageKeys": [
+            "product.products",
+            "goods.sales-units",
+            "inventory.inventory"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": [
+          "product_manager",
+          "supply_chain",
+          "system_admin"
+        ],
+        "visiblePages": "null 不限；非 null 须包含 product.products（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "product.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→ProductListPage"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "goods",
+      "path": "/goods",
+      "centerId": "goods",
+      "pageId": "sales-units",
+      "type": "list",
+      "releaseStatus": "released",
+      "permission": "salesUnit.view",
+      "visibilityPageKey": "goods.sales-units",
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:74",
+      "kind": "declared",
+      "screen": "SkuChannelPage",
+      "screenEvidence": "frontend/src/App.tsx:935",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:47",
+      "redirectSources": [
+        "/sales-units"
+      ],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "goods.sales-units",
+      "visibilityRule": "visibilityPageKey 显式绑定",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "salesUnit.view"
+      ],
+      "permissionProjection": {
+        "salesUnit.view": {
+          "mappedPageKeys": [
+            "goods.sales-units",
+            "product.products"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 goods.sales-units（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "salesUnit.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→SkuChannelPage"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "sales-units",
+      "path": "/sales-units",
+      "centerId": "goods",
+      "pageId": "sales-units",
+      "type": "list",
+      "releaseStatus": "reserved",
+      "permission": "salesUnit.view",
+      "visibilityPageKey": "goods.sales-units",
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:75",
+      "kind": "declared",
+      "screen": "AuthLoadingPage→/goods",
+      "screenEvidence": "frontend/src/App.tsx:649-659,842-844",
+      "navEvidence": null,
+      "redirectSources": [],
+      "redirectTarget": "/goods",
+      "redirectMasksRoute": true,
+      "visibilityKey": "goods.sales-units",
+      "visibilityRule": "visibilityPageKey 显式绑定",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "salesUnit.view"
+      ],
+      "permissionProjection": {
+        "salesUnit.view": {
+          "mappedPageKeys": [
+            "goods.sales-units",
+            "product.products"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 goods.sales-units（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "salesUnit.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "先匹配 legacyRedirect，实际为 AuthLoadingPage→replace 到 /goods；声明的 reserved 页面不可直达"
+      ],
+      "stateAssessment": {
+        "businessData": "N/A：先执行重定向",
+        "filterSortPagination": "N/A：此路径不呈现页面",
+        "selectionDetail": "N/A：此路径不呈现页面",
+        "draftAndRecovery": "N/A：此路径不呈现页面",
+        "permissionAndSession": "N/A：由目标 /goods 的门控判定"
+      },
+      "naReasons": [
+        "N/A：先执行重定向",
+        "N/A：此路径不呈现页面",
+        "N/A：此路径不呈现页面",
+        "N/A：此路径不呈现页面",
+        "N/A：由目标 /goods 的门控判定",
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：无指向本路由的旧路径重定向声明"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "outbound-dashboard",
+      "path": "/sales/volume",
+      "centerId": "sales",
+      "pageId": "sales-volume",
+      "type": "analytics",
+      "releaseStatus": "released",
+      "permission": "outbound.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [
+        "inventory.view",
+        "inventory.manage",
+        "salesData.view",
+        "sales.view"
+      ],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:83",
+      "kind": "declared",
+      "screen": "OutboundDashboardPage",
+      "screenEvidence": "frontend/src/App.tsx:999",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:56",
+      "redirectSources": [
+        "/sales-dashboard",
+        "/sales/dashboard",
+        "/sales/data-import/outbound",
+        "/inventory/outbound/dashboard",
+        "/inventory/outbound/import",
+        "/inventory/outbound/shop-sku",
+        "/inventory/outbound/sku",
+        "/inventory/outbound/product"
+      ],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "sales.sales-volume",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "outbound.view",
+        "inventory.view",
+        "inventory.manage",
+        "salesData.view",
+        "sales.view"
+      ],
+      "permissionProjection": {
+        "outbound.view": {
+          "mappedPageKeys": [
+            "sales.sales-volume"
+          ],
+          "includesRouteVisibilityKey": true
+        },
+        "inventory.view": {
+          "mappedPageKeys": [
+            "product.products",
+            "inventory.inventory",
+            "sales.sales-volume",
+            "sales.sales-shops"
+          ],
+          "includesRouteVisibilityKey": true
+        },
+        "inventory.manage": {
+          "mappedPageKeys": [
+            "inventory.inventory",
+            "sales.sales-volume",
+            "sales.sales-shops"
+          ],
+          "includesRouteVisibilityKey": true
+        },
+        "salesData.view": {
+          "mappedPageKeys": [
+            "sales.sales-data-import",
+            "sales.sales-exceptions",
+            "sales.sales-refunds",
+            "sales.sales-volume"
+          ],
+          "includesRouteVisibilityKey": true
+        },
+        "sales.view": {
+          "mappedPageKeys": [
+            "sales.sales-volume",
+            "sales.sales-shops",
+            "sales.sources-attribution",
+            "sales.sources-business-source"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 sales.sales-volume（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "outbound.view",
+          "inventory.view",
+          "inventory.manage",
+          "salesData.view",
+          "sales.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→OutboundDashboardPage"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "sales-reconciliation",
+      "path": "/sales/reconciliation",
+      "centerId": "sales",
+      "pageId": "sales-reconciliation",
+      "type": "list",
+      "releaseStatus": "released",
+      "permission": "reconciliation.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:84",
+      "kind": "declared",
+      "screen": "SalesReconciliationPage",
+      "screenEvidence": "frontend/src/App.tsx:947",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:57",
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "sales.sales-reconciliation",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "reconciliation.view"
+      ],
+      "permissionProjection": {
+        "reconciliation.view": {
+          "mappedPageKeys": [
+            "sales.sales-reconciliation"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 sales.sales-reconciliation（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "reconciliation.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→SalesReconciliationPage"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "outbound-mappings",
+      "path": "/sales/volume/mappings",
+      "centerId": "sales",
+      "pageId": "sales-volume",
+      "type": "workflow",
+      "releaseStatus": "released",
+      "permission": "outbound.view",
+      "visibilityPageKey": "sales.sales-volume",
+      "anyPermissions": [
+        "inventory.view",
+        "inventory.manage",
+        "salesData.view"
+      ],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:85",
+      "kind": "declared",
+      "screen": "OutboundMappingsPage",
+      "screenEvidence": "frontend/src/App.tsx:995",
+      "navEvidence": null,
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "sales.sales-volume",
+      "visibilityRule": "visibilityPageKey 显式绑定",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "outbound.view",
+        "inventory.view",
+        "inventory.manage",
+        "salesData.view"
+      ],
+      "permissionProjection": {
+        "outbound.view": {
+          "mappedPageKeys": [
+            "sales.sales-volume"
+          ],
+          "includesRouteVisibilityKey": true
+        },
+        "inventory.view": {
+          "mappedPageKeys": [
+            "product.products",
+            "inventory.inventory",
+            "sales.sales-volume",
+            "sales.sales-shops"
+          ],
+          "includesRouteVisibilityKey": true
+        },
+        "inventory.manage": {
+          "mappedPageKeys": [
+            "inventory.inventory",
+            "sales.sales-volume",
+            "sales.sales-shops"
+          ],
+          "includesRouteVisibilityKey": true
+        },
+        "salesData.view": {
+          "mappedPageKeys": [
+            "sales.sales-data-import",
+            "sales.sales-exceptions",
+            "sales.sales-refunds",
+            "sales.sales-volume"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 sales.sales-volume（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "outbound.view",
+          "inventory.view",
+          "inventory.manage",
+          "salesData.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→OutboundMappingsPage"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "outbound-import-conflicts",
+      "path": "/sales/volume/import/conflicts",
+      "centerId": "sales",
+      "pageId": "sales-volume",
+      "type": "workflow",
+      "releaseStatus": "released",
+      "permission": "outbound.view",
+      "visibilityPageKey": "sales.sales-volume",
+      "anyPermissions": [
+        "inventory.manage",
+        "salesData.view"
+      ],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:86",
+      "kind": "declared",
+      "screen": "OutboundImportConflictPage",
+      "screenEvidence": "frontend/src/App.tsx:991",
+      "navEvidence": null,
+      "redirectSources": [
+        "/sales/data-import/outbound/conflicts",
+        "/inventory/outbound/import/conflicts"
+      ],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "sales.sales-volume",
+      "visibilityRule": "visibilityPageKey 显式绑定",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "outbound.view",
+        "inventory.manage",
+        "salesData.view"
+      ],
+      "permissionProjection": {
+        "outbound.view": {
+          "mappedPageKeys": [
+            "sales.sales-volume"
+          ],
+          "includesRouteVisibilityKey": true
+        },
+        "inventory.manage": {
+          "mappedPageKeys": [
+            "inventory.inventory",
+            "sales.sales-volume",
+            "sales.sales-shops"
+          ],
+          "includesRouteVisibilityKey": true
+        },
+        "salesData.view": {
+          "mappedPageKeys": [
+            "sales.sales-data-import",
+            "sales.sales-exceptions",
+            "sales.sales-refunds",
+            "sales.sales-volume"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 sales.sales-volume（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "outbound.view",
+          "inventory.manage",
+          "salesData.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→OutboundImportConflictPage"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "sales-data-import",
+      "path": "/sales/data-import",
+      "centerId": "sales",
+      "pageId": "sales-data-import",
+      "type": "workflow",
+      "releaseStatus": "preview",
+      "permission": "salesData.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:87",
+      "kind": "declared",
+      "screen": "SalesDataImportPage",
+      "screenEvidence": "frontend/src/App.tsx:939",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:58",
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "sales.sales-data-import",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "salesData.view"
+      ],
+      "permissionProjection": {
+        "salesData.view": {
+          "mappedPageKeys": [
+            "sales.sales-data-import",
+            "sales.sales-exceptions",
+            "sales.sales-refunds",
+            "sales.sales-volume"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 sales.sales-data-import（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "salesData.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "futureWriteApis 查询门；加载/失败时替代页；成功后页面接收布尔值"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "能力读取中→FutureWriteCapabilityLoadingPage",
+        "能力读取失败→FutureWriteCapabilityErrorPage（可重试）",
+        "能力读取完成→SalesDataImportPage（futureWriteApis 布尔值传入）"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "sales-exceptions",
+      "path": "/sales/exceptions",
+      "centerId": "sales",
+      "pageId": "sales-exceptions",
+      "type": "workflow",
+      "releaseStatus": "released",
+      "permission": "salesData.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:88",
+      "kind": "declared",
+      "screen": "SalesExceptionPage",
+      "screenEvidence": "frontend/src/App.tsx:943",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:59",
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "sales.sales-exceptions",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "salesData.view"
+      ],
+      "permissionProjection": {
+        "salesData.view": {
+          "mappedPageKeys": [
+            "sales.sales-data-import",
+            "sales.sales-exceptions",
+            "sales.sales-refunds",
+            "sales.sales-volume"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 sales.sales-exceptions（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "salesData.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "futureWriteApis 查询门；加载/失败时替代页；成功后页面接收布尔值"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "能力读取中→FutureWriteCapabilityLoadingPage",
+        "能力读取失败→FutureWriteCapabilityErrorPage（可重试）",
+        "能力读取完成→SalesExceptionPage（futureWriteApis 布尔值传入）"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "sales-refunds",
+      "path": "/sales/refunds",
+      "centerId": "sales",
+      "pageId": "sales-refunds",
+      "type": "workflow",
+      "releaseStatus": "released",
+      "permission": "salesData.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:89",
+      "kind": "declared",
+      "screen": "RefundWorkbenchPage",
+      "screenEvidence": "frontend/src/App.tsx:951",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:60",
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "sales.sales-refunds",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "salesData.view"
+      ],
+      "permissionProjection": {
+        "salesData.view": {
+          "mappedPageKeys": [
+            "sales.sales-data-import",
+            "sales.sales-exceptions",
+            "sales.sales-refunds",
+            "sales.sales-volume"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 sales.sales-refunds（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "salesData.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "futureWriteApis 查询门；加载/失败时替代页；成功后页面接收布尔值"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "能力读取中→FutureWriteCapabilityLoadingPage",
+        "能力读取失败→FutureWriteCapabilityErrorPage（可重试）",
+        "能力读取完成→RefundWorkbenchPage（futureWriteApis 布尔值传入）"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "sales-monthly-stats",
+      "path": "/sales/monthly-stats",
+      "centerId": "sales",
+      "pageId": "sales-monthly-stats",
+      "type": "analytics",
+      "releaseStatus": "released",
+      "permission": "salesMonthlyStats.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:90",
+      "kind": "declared",
+      "screen": "SalesMonthlyStatsPage",
+      "screenEvidence": "frontend/src/App.tsx:959",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:61",
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "sales.sales-monthly-stats",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "salesMonthlyStats.view"
+      ],
+      "permissionProjection": {
+        "salesMonthlyStats.view": {
+          "mappedPageKeys": [
+            "sales.sales-monthly-stats"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 sales.sales-monthly-stats（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "salesMonthlyStats.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→SalesMonthlyStatsPage"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "sales-monthly-stats-import",
+      "path": "/sales/monthly-stats/import",
+      "centerId": "sales",
+      "pageId": "sales-monthly-stats",
+      "type": "workflow",
+      "releaseStatus": "released",
+      "permission": "salesMonthlyStats.manage",
+      "visibilityPageKey": "sales.sales-monthly-stats",
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:91",
+      "kind": "declared",
+      "screen": "SalesMonthlyStatsImportPage",
+      "screenEvidence": "frontend/src/App.tsx:963",
+      "navEvidence": null,
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "sales.sales-monthly-stats",
+      "visibilityRule": "visibilityPageKey 显式绑定",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "salesMonthlyStats.manage"
+      ],
+      "permissionProjection": {
+        "salesMonthlyStats.manage": {
+          "mappedPageKeys": [
+            "sales.sales-monthly-stats"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 sales.sales-monthly-stats（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "salesMonthlyStats.manage"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→SalesMonthlyStatsImportPage"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "sales-shops",
+      "path": "/sales/shops",
+      "centerId": "sales",
+      "pageId": "sales-shops",
+      "type": "settings",
+      "releaseStatus": "released",
+      "permission": "sales.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [
+        "platformShop.manage",
+        "inventory.view",
+        "inventory.manage"
+      ],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:92",
+      "kind": "declared",
+      "screen": "PlatformBrandPage",
+      "screenEvidence": "frontend/src/App.tsx:1044",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:62",
+      "redirectSources": [
+        "/settings/platform-brands"
+      ],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "sales.sales-shops",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "sales.view",
+        "platformShop.manage",
+        "inventory.view",
+        "inventory.manage"
+      ],
+      "permissionProjection": {
+        "sales.view": {
+          "mappedPageKeys": [
+            "sales.sales-volume",
+            "sales.sales-shops",
+            "sales.sources-attribution",
+            "sales.sources-business-source"
+          ],
+          "includesRouteVisibilityKey": true
+        },
+        "platformShop.manage": {
+          "mappedPageKeys": [
+            "sales.sales-shops",
+            "sales.sales-data-import"
+          ],
+          "includesRouteVisibilityKey": true
+        },
+        "inventory.view": {
+          "mappedPageKeys": [
+            "product.products",
+            "inventory.inventory",
+            "sales.sales-volume",
+            "sales.sales-shops"
+          ],
+          "includesRouteVisibilityKey": true
+        },
+        "inventory.manage": {
+          "mappedPageKeys": [
+            "inventory.inventory",
+            "sales.sales-volume",
+            "sales.sales-shops"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 sales.sales-shops（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "sales.view",
+          "platformShop.manage",
+          "inventory.view",
+          "inventory.manage"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "futureWriteApis 查询门；加载/失败时替代页；成功后页面接收布尔值"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "能力读取中→FutureWriteCapabilityLoadingPage",
+        "能力读取失败→FutureWriteCapabilityErrorPage（可重试）",
+        "能力读取完成→PlatformBrandPage（futureWriteApis 布尔值传入）"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "sales-attribution",
+      "path": "/sales/attribution",
+      "centerId": "sales",
+      "pageId": "sales-attribution",
+      "type": "workflow",
+      "releaseStatus": "released",
+      "permission": "sales.attribution.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:93",
+      "kind": "declared",
+      "screen": "SalesAttributionPage",
+      "screenEvidence": "frontend/src/App.tsx:955",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:63",
+      "redirectSources": [
+        "/sales-owner-rules",
+        "/sales/owner-rules"
+      ],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "sales.sales-attribution",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "sales.attribution.view"
+      ],
+      "permissionProjection": {
+        "sales.attribution.view": {
+          "mappedPageKeys": [
+            "sales.sales-attribution"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 sales.sales-attribution（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "sales.attribution.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→SalesAttributionPage"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "sales-quotes",
+      "path": "/sales/quotes",
+      "centerId": "sales",
+      "pageId": "sales-quotes",
+      "type": "list",
+      "releaseStatus": "released",
+      "permission": "quote.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:94",
+      "kind": "declared",
+      "screen": "ChannelQuotePage",
+      "screenEvidence": "frontend/src/App.tsx:967",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:64",
+      "redirectSources": [
+        "/channel-quotes"
+      ],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "sales.sales-quotes",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "quote.view"
+      ],
+      "permissionProjection": {
+        "quote.view": {
+          "mappedPageKeys": [
+            "sales.sales-quotes"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 sales.sales-quotes（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "quote.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "futureWriteApis 查询门；加载/失败时替代页；成功后页面接收布尔值"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "能力读取中→FutureWriteCapabilityLoadingPage",
+        "能力读取失败→FutureWriteCapabilityErrorPage（可重试）",
+        "能力读取完成→ChannelQuotePage（futureWriteApis 布尔值传入）"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "price-calendar",
+      "path": "/sales/quotes/calendar",
+      "centerId": "sales",
+      "pageId": "sales-quotes",
+      "type": "object-detail",
+      "releaseStatus": "released",
+      "permission": "quote.view",
+      "visibilityPageKey": "sales.sales-quotes",
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:95",
+      "kind": "declared",
+      "screen": "PriceCalendarPage",
+      "screenEvidence": "frontend/src/App.tsx:971",
+      "navEvidence": null,
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "sales.sales-quotes",
+      "visibilityRule": "visibilityPageKey 显式绑定",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "quote.view"
+      ],
+      "permissionProjection": {
+        "quote.view": {
+          "mappedPageKeys": [
+            "sales.sales-quotes"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 sales.sales-quotes（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "quote.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→PriceCalendarPage"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "sources-attribution",
+      "path": "/sources/attribution",
+      "centerId": "sales",
+      "pageId": "sources-attribution",
+      "type": "settings",
+      "releaseStatus": "reserved",
+      "permission": "performance.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [
+        "sales.view",
+        "customer.view"
+      ],
+      "allowedRoleIds": [
+        "sales",
+        "marketing_manager",
+        "sales_assistant",
+        "supervisor",
+        "system_admin"
+      ],
+      "routeEvidence": "frontend/src/app/routes.ts:96",
+      "kind": "declared",
+      "screen": "PlaceholderPage",
+      "screenEvidence": "frontend/src/App.tsx:1063",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:65",
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "sales.sources-attribution",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "performance.view",
+        "sales.view",
+        "customer.view"
+      ],
+      "permissionProjection": {
+        "performance.view": {
+          "mappedPageKeys": [
+            "workbench.performance",
+            "workbench.performance-attribution",
+            "workbench.performance-commission-plans",
+            "workbench.performance-settlements",
+            "sales.sources-attribution",
+            "sales.sources-business-source"
+          ],
+          "includesRouteVisibilityKey": true
+        },
+        "sales.view": {
+          "mappedPageKeys": [
+            "sales.sales-volume",
+            "sales.sales-shops",
+            "sales.sources-attribution",
+            "sales.sources-business-source"
+          ],
+          "includesRouteVisibilityKey": true
+        },
+        "customer.view": {
+          "mappedPageKeys": [
+            "sales.sources-attribution",
+            "sales.sources-business-source"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": [
+          "sales",
+          "marketing_manager",
+          "sales_assistant",
+          "supervisor",
+          "system_admin"
+        ],
+        "visiblePages": "null 不限；非 null 须包含 sales.sources-attribution（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "performance.view",
+          "sales.view",
+          "customer.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→PlaceholderPage"
+      ],
+      "stateAssessment": {
+        "businessData": "N/A：仅占位 EmptyState，尚无业务数据流程",
+        "filterSortPagination": "N/A：占位页无查询清单",
+        "selectionDetail": "N/A：占位页无实体详情",
+        "draftAndRecovery": "N/A：占位页无写入草稿",
+        "permissionAndSession": "evidence-pending：运行态访问门未实测"
+      },
+      "naReasons": [
+        "N/A：仅占位 EmptyState，尚无业务数据流程",
+        "N/A：占位页无查询清单",
+        "N/A：占位页无实体详情",
+        "N/A：占位页无写入草稿",
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "sources-business-source",
+      "path": "/sources/business-source",
+      "centerId": "sales",
+      "pageId": "sources-business-source",
+      "type": "settings",
+      "releaseStatus": "reserved",
+      "permission": "performance.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [
+        "sales.view",
+        "customer.view"
+      ],
+      "allowedRoleIds": [
+        "sales",
+        "marketing_manager",
+        "sales_assistant",
+        "supervisor",
+        "system_admin"
+      ],
+      "routeEvidence": "frontend/src/app/routes.ts:97",
+      "kind": "declared",
+      "screen": "PlaceholderPage",
+      "screenEvidence": "frontend/src/App.tsx:1063",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:66",
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "sales.sources-business-source",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "performance.view",
+        "sales.view",
+        "customer.view"
+      ],
+      "permissionProjection": {
+        "performance.view": {
+          "mappedPageKeys": [
+            "workbench.performance",
+            "workbench.performance-attribution",
+            "workbench.performance-commission-plans",
+            "workbench.performance-settlements",
+            "sales.sources-attribution",
+            "sales.sources-business-source"
+          ],
+          "includesRouteVisibilityKey": true
+        },
+        "sales.view": {
+          "mappedPageKeys": [
+            "sales.sales-volume",
+            "sales.sales-shops",
+            "sales.sources-attribution",
+            "sales.sources-business-source"
+          ],
+          "includesRouteVisibilityKey": true
+        },
+        "customer.view": {
+          "mappedPageKeys": [
+            "sales.sources-attribution",
+            "sales.sources-business-source"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": [
+          "sales",
+          "marketing_manager",
+          "sales_assistant",
+          "supervisor",
+          "system_admin"
+        ],
+        "visiblePages": "null 不限；非 null 须包含 sales.sources-business-source（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "performance.view",
+          "sales.view",
+          "customer.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→PlaceholderPage"
+      ],
+      "stateAssessment": {
+        "businessData": "N/A：仅占位 EmptyState，尚无业务数据流程",
+        "filterSortPagination": "N/A：占位页无查询清单",
+        "selectionDetail": "N/A：占位页无实体详情",
+        "draftAndRecovery": "N/A：占位页无写入草稿",
+        "permissionAndSession": "evidence-pending：运行态访问门未实测"
+      },
+      "naReasons": [
+        "N/A：仅占位 EmptyState，尚无业务数据流程",
+        "N/A：占位页无查询清单",
+        "N/A：占位页无实体详情",
+        "N/A：占位页无写入草稿",
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "inventory",
+      "path": "/inventory",
+      "centerId": "inventory",
+      "pageId": "inventory",
+      "type": "list",
+      "releaseStatus": "released",
+      "permission": "inventory.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:113",
+      "kind": "declared",
+      "screen": "SupplyChainPage",
+      "screenEvidence": "frontend/src/App.tsx:987",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:75",
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "inventory.inventory",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "inventory.view"
+      ],
+      "permissionProjection": {
+        "inventory.view": {
+          "mappedPageKeys": [
+            "product.products",
+            "inventory.inventory",
+            "sales.sales-volume",
+            "sales.sales-shops"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 inventory.inventory（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "inventory.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→SupplyChainPage"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "month-close",
+      "path": "/month-close",
+      "centerId": "month-close",
+      "pageId": "month-close",
+      "type": "workflow",
+      "releaseStatus": "reserved",
+      "permission": "monthClose.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:126",
+      "kind": "declared",
+      "screen": "MonthClosePage",
+      "screenEvidence": "frontend/src/App.tsx:1014",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:84",
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "month-close.month-close",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "monthClose.view"
+      ],
+      "permissionProjection": {
+        "monthClose.view": {
+          "mappedPageKeys": [
+            "month-close.month-close",
+            "sales.sales-quotes"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 month-close.month-close（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "monthClose.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "futureWriteApis 查询门；加载/失败时替代页；成功后页面接收布尔值"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "能力读取中→FutureWriteCapabilityLoadingPage",
+        "能力读取失败→FutureWriteCapabilityErrorPage（可重试）",
+        "futureWriteApis=false→FutureWriteUnavailablePage；true→MonthClosePage"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "content-overview",
+      "path": "/content",
+      "centerId": "content",
+      "pageId": "content-overview",
+      "type": "analytics",
+      "releaseStatus": "released",
+      "permission": "content.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:132",
+      "kind": "declared",
+      "screen": "ContentManagementPage",
+      "screenEvidence": "frontend/src/App.tsx:1003",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:94",
+      "redirectSources": [
+        "/content/groups",
+        "/content/roi"
+      ],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "content.content-overview",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "content.view"
+      ],
+      "permissionProjection": {
+        "content.view": {
+          "mappedPageKeys": [
+            "content.content-overview",
+            "content.content-products",
+            "content.content-videos",
+            "content.content-accounts",
+            "content.content-imports"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 content.content-overview（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "content.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→ContentManagementPage"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "content-products",
+      "path": "/content/products",
+      "centerId": "content",
+      "pageId": "content-products",
+      "type": "list",
+      "releaseStatus": "released",
+      "permission": "content.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:133",
+      "kind": "declared",
+      "screen": "ContentManagementPage",
+      "screenEvidence": "frontend/src/App.tsx:1003",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:95",
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "content.content-products",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "content.view"
+      ],
+      "permissionProjection": {
+        "content.view": {
+          "mappedPageKeys": [
+            "content.content-overview",
+            "content.content-products",
+            "content.content-videos",
+            "content.content-accounts",
+            "content.content-imports"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 content.content-products（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "content.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→ContentManagementPage"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "content-videos",
+      "path": "/content/videos",
+      "centerId": "content",
+      "pageId": "content-videos",
+      "type": "list",
+      "releaseStatus": "released",
+      "permission": "content.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:134",
+      "kind": "declared",
+      "screen": "ContentManagementPage",
+      "screenEvidence": "frontend/src/App.tsx:1003",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:96",
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "content.content-videos",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "content.view"
+      ],
+      "permissionProjection": {
+        "content.view": {
+          "mappedPageKeys": [
+            "content.content-overview",
+            "content.content-products",
+            "content.content-videos",
+            "content.content-accounts",
+            "content.content-imports"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 content.content-videos（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "content.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→ContentManagementPage"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "content-accounts",
+      "path": "/content/accounts",
+      "centerId": "content",
+      "pageId": "content-accounts",
+      "type": "settings",
+      "releaseStatus": "released",
+      "permission": "content.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:135",
+      "kind": "declared",
+      "screen": "ContentManagementPage",
+      "screenEvidence": "frontend/src/App.tsx:1003",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:97",
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "content.content-accounts",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "content.view"
+      ],
+      "permissionProjection": {
+        "content.view": {
+          "mappedPageKeys": [
+            "content.content-overview",
+            "content.content-products",
+            "content.content-videos",
+            "content.content-accounts",
+            "content.content-imports"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 content.content-accounts（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "content.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→ContentManagementPage"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "content-imports",
+      "path": "/content/imports",
+      "centerId": "content",
+      "pageId": "content-imports",
+      "type": "workflow",
+      "releaseStatus": "released",
+      "permission": "content.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:136",
+      "kind": "declared",
+      "screen": "ContentManagementPage",
+      "screenEvidence": "frontend/src/App.tsx:1003",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:98",
+      "redirectSources": [
+        "/content/sources"
+      ],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "content.content-imports",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "content.view"
+      ],
+      "permissionProjection": {
+        "content.view": {
+          "mappedPageKeys": [
+            "content.content-overview",
+            "content.content-products",
+            "content.content-videos",
+            "content.content-accounts",
+            "content.content-imports"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 content.content-imports（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "content.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→ContentManagementPage"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "integration-feishu",
+      "path": "/integration/feishu",
+      "centerId": "integration",
+      "pageId": "feishu",
+      "type": "settings",
+      "releaseStatus": "released",
+      "permission": "integration.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:148",
+      "kind": "declared",
+      "screen": "FeishuIntegrationPage",
+      "screenEvidence": "frontend/src/App.tsx:1049",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:108",
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "integration.feishu",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "integration.view"
+      ],
+      "permissionProjection": {
+        "integration.view": {
+          "mappedPageKeys": [
+            "integration.integration-connectors",
+            "integration.feishu"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 integration.feishu（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "integration.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→FeishuIntegrationPage"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "integration-connectors",
+      "path": "/integration/connectors",
+      "centerId": "integration",
+      "pageId": "integration-connectors",
+      "type": "settings",
+      "releaseStatus": "reserved",
+      "permission": "integration.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:149",
+      "kind": "declared",
+      "screen": "PausedIntegrationPage",
+      "screenEvidence": "frontend/src/App.tsx:1051",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:109",
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "integration.integration-connectors",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "integration.view"
+      ],
+      "permissionProjection": {
+        "integration.view": {
+          "mappedPageKeys": [
+            "integration.integration-connectors",
+            "integration.feishu"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 integration.integration-connectors（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "integration.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→PausedIntegrationPage"
+      ],
+      "stateAssessment": {
+        "businessData": "N/A：当前暂停接入，展示说明/替代入口",
+        "filterSortPagination": "N/A：暂停页无业务查询",
+        "selectionDetail": "N/A：暂停页无详情",
+        "draftAndRecovery": "N/A：暂停页无当前写入；旧配置保留声明未实测",
+        "permissionAndSession": "evidence-pending：运行态访问门未实测"
+      },
+      "naReasons": [
+        "N/A：当前暂停接入，展示说明/替代入口",
+        "N/A：暂停页无业务查询",
+        "N/A：暂停页无详情",
+        "N/A：暂停页无当前写入；旧配置保留声明未实测",
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "integration-ai-analysis",
+      "path": "/integration/ai-analysis",
+      "centerId": "integration",
+      "pageId": "ai-data-analysis",
+      "type": "settings",
+      "releaseStatus": "released",
+      "permission": "api.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:150",
+      "kind": "declared",
+      "screen": "ApiKeysPage",
+      "screenEvidence": "frontend/src/App.tsx:1055",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:110",
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "integration.ai-data-analysis",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "api.view"
+      ],
+      "permissionProjection": {
+        "api.view": {
+          "mappedPageKeys": [
+            "integration.ai-data-analysis",
+            "integration.external-api",
+            "integration.integration-import-templates",
+            "integration.integration-export-logs"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 integration.ai-data-analysis（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "api.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→ApiKeysPage"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "integration-external-api",
+      "path": "/integration/external-api",
+      "centerId": "integration",
+      "pageId": "external-api",
+      "type": "settings",
+      "releaseStatus": "released",
+      "permission": "api.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:151",
+      "kind": "declared",
+      "screen": "ApiKeysPage",
+      "screenEvidence": "frontend/src/App.tsx:1055",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:111",
+      "redirectSources": [
+        "/data-integration/api-keys",
+        "/integration/api-keys"
+      ],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "integration.external-api",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "api.view"
+      ],
+      "permissionProjection": {
+        "api.view": {
+          "mappedPageKeys": [
+            "integration.ai-data-analysis",
+            "integration.external-api",
+            "integration.integration-import-templates",
+            "integration.integration-export-logs"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 integration.external-api（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "api.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→ApiKeysPage"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "integration-import-templates",
+      "path": "/integration/import-templates",
+      "centerId": "integration",
+      "pageId": "integration-import-templates",
+      "type": "settings",
+      "releaseStatus": "preview",
+      "permission": "api.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:152",
+      "kind": "declared",
+      "screen": "DataImportSettingsPage",
+      "screenEvidence": "frontend/src/App.tsx:1059",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:112",
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "integration.integration-import-templates",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "api.view"
+      ],
+      "permissionProjection": {
+        "api.view": {
+          "mappedPageKeys": [
+            "integration.ai-data-analysis",
+            "integration.external-api",
+            "integration.integration-import-templates",
+            "integration.integration-export-logs"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 integration.integration-import-templates（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "api.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→DataImportSettingsPage"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "integration-export-logs",
+      "path": "/integration/export-logs",
+      "centerId": "integration",
+      "pageId": "integration-export-logs",
+      "type": "list",
+      "releaseStatus": "reserved",
+      "permission": "api.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:153",
+      "kind": "declared",
+      "screen": "PlaceholderPage",
+      "screenEvidence": "frontend/src/App.tsx:1063",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:113",
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "integration.integration-export-logs",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "api.view"
+      ],
+      "permissionProjection": {
+        "api.view": {
+          "mappedPageKeys": [
+            "integration.ai-data-analysis",
+            "integration.external-api",
+            "integration.integration-import-templates",
+            "integration.integration-export-logs"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 integration.integration-export-logs（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "api.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→PlaceholderPage"
+      ],
+      "stateAssessment": {
+        "businessData": "N/A：仅占位 EmptyState，尚无业务数据流程",
+        "filterSortPagination": "N/A：占位页无查询清单",
+        "selectionDetail": "N/A：占位页无实体详情",
+        "draftAndRecovery": "N/A：占位页无写入草稿",
+        "permissionAndSession": "evidence-pending：运行态访问门未实测"
+      },
+      "naReasons": [
+        "N/A：仅占位 EmptyState，尚无业务数据流程",
+        "N/A：占位页无查询清单",
+        "N/A：占位页无实体详情",
+        "N/A：占位页无写入草稿",
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "my-account",
+      "path": "/account/me",
+      "centerId": "system",
+      "pageId": "my-account",
+      "type": "settings",
+      "releaseStatus": "released",
+      "permission": null,
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:164",
+      "kind": "declared",
+      "screen": "MyAccountPage",
+      "screenEvidence": "frontend/src/App.tsx:1032",
+      "navEvidence": null,
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "system.my-account",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [],
+      "permissionProjection": {},
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "未配置为导航页且未显式 visibilityPageKey，前端 visiblePages 不限制此路由",
+        "permissionAnyOf": null,
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→MyAccountPage"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源",
+        "N/A：本路由无前端权限字段，仍需认证"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "system-users",
+      "path": "/system/users",
+      "centerId": "system",
+      "pageId": "users",
+      "type": "settings",
+      "releaseStatus": "released",
+      "permission": "system.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:165",
+      "kind": "declared",
+      "screen": "UserListPage",
+      "screenEvidence": "frontend/src/App.tsx:1036",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:123",
+      "redirectSources": [
+        "/account/users"
+      ],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "system.users",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "system.view"
+      ],
+      "permissionProjection": {
+        "system.view": {
+          "mappedPageKeys": [
+            "system.users",
+            "system.system-roles",
+            "system.system-backups"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 system.users（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "system.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→UserListPage"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "system-roles",
+      "path": "/system/roles",
+      "centerId": "system",
+      "pageId": "system-roles",
+      "type": "settings",
+      "releaseStatus": "released",
+      "permission": "system.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:166",
+      "kind": "declared",
+      "screen": "RoleManagementPage",
+      "screenEvidence": "frontend/src/App.tsx:1028",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:124",
+      "redirectSources": [
+        "/system/users-roles"
+      ],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "system.system-roles",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "system.view"
+      ],
+      "permissionProjection": {
+        "system.view": {
+          "mappedPageKeys": [
+            "system.users",
+            "system.system-roles",
+            "system.system-backups"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 system.system-roles（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "system.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→RoleManagementPage"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "system-audit-logs",
+      "path": "/system/audit-logs",
+      "centerId": "system",
+      "pageId": "system-audit-logs",
+      "type": "list",
+      "releaseStatus": "released",
+      "permission": "audit.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [
+        "system_admin"
+      ],
+      "routeEvidence": "frontend/src/app/routes.ts:167",
+      "kind": "declared",
+      "screen": "SystemAuditLogsPage",
+      "screenEvidence": "frontend/src/App.tsx:1040",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:125",
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "system.system-audit-logs",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "audit.view"
+      ],
+      "permissionProjection": {
+        "audit.view": {
+          "mappedPageKeys": [
+            "system.system-audit-logs"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": [
+          "system_admin"
+        ],
+        "visiblePages": "null 不限；非 null 须包含 system.system-audit-logs（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "audit.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→SystemAuditLogsPage"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "system-backups",
+      "path": "/system/backups",
+      "centerId": "system",
+      "pageId": "system-backups",
+      "type": "settings",
+      "releaseStatus": "reserved",
+      "permission": "system.view",
+      "visibilityPageKey": null,
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "routeEvidence": "frontend/src/app/routes.ts:168",
+      "kind": "declared",
+      "screen": "PlaceholderPage",
+      "screenEvidence": "frontend/src/App.tsx:1063",
+      "navEvidence": "frontend/src/design-system/layout/Sidebar/reservedCenters.ts:126",
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "system.system-backups",
+      "visibilityRule": "centerId.pageId",
+      "pathParameterRule": "N/A：固定路径",
+      "acceptedPermissions": [
+        "system.view"
+      ],
+      "permissionProjection": {
+        "system.view": {
+          "mappedPageKeys": [
+            "system.users",
+            "system.system-roles",
+            "system.system-backups"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 system.system-backups（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "system.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→PlaceholderPage"
+      ],
+      "stateAssessment": {
+        "businessData": "N/A：仅占位 EmptyState，尚无业务数据流程",
+        "filterSortPagination": "N/A：占位页无查询清单",
+        "selectionDetail": "N/A：占位页无实体详情",
+        "draftAndRecovery": "N/A：占位页无写入草稿",
+        "permissionAndSession": "evidence-pending：运行态访问门未实测"
+      },
+      "naReasons": [
+        "N/A：仅占位 EmptyState，尚无业务数据流程",
+        "N/A：占位页无查询清单",
+        "N/A：占位页无实体详情",
+        "N/A：占位页无写入草稿",
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "product-detail",
+      "path": "/products/:productId",
+      "centerId": "product",
+      "pageId": "product-detail",
+      "visibilityPageKey": "product.products",
+      "type": "object-detail",
+      "permission": "product.view",
+      "anyPermissions": [],
+      "allowedRoleIds": [
+        "product_manager",
+        "supply_chain",
+        "system_admin"
+      ],
+      "releaseStatus": "released",
+      "routeEvidence": "frontend/src/app/routes.ts:210",
+      "kind": "dynamic-template",
+      "screen": "ProductDetailPage",
+      "screenEvidence": "frontend/src/App.tsx:979",
+      "navEvidence": null,
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "product.products",
+      "visibilityRule": "visibilityPageKey 显式绑定",
+      "pathParameterRule": "单个非空、非斜杠路径段；路由层不证明实体存在",
+      "acceptedPermissions": [
+        "product.view"
+      ],
+      "permissionProjection": {
+        "product.view": {
+          "mappedPageKeys": [
+            "product.products",
+            "goods.sales-units",
+            "inventory.inventory"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": [
+          "product_manager",
+          "supply_chain",
+          "system_admin"
+        ],
+        "visiblePages": "null 不限；非 null 须包含 product.products（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "product.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→ProductDetailPage"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "sales-unit-detail",
+      "path": "/sales-units/:salesUnitId",
+      "centerId": "goods",
+      "pageId": "sales-unit-detail",
+      "visibilityPageKey": "goods.sales-units",
+      "type": "object-detail",
+      "permission": "salesUnit.view",
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "releaseStatus": "released",
+      "routeEvidence": "frontend/src/app/routes.ts:225",
+      "kind": "dynamic-template",
+      "screen": "SkuChannelPage",
+      "screenEvidence": "frontend/src/App.tsx:983",
+      "navEvidence": null,
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "goods.sales-units",
+      "visibilityRule": "visibilityPageKey 显式绑定",
+      "pathParameterRule": "单个非空、非斜杠路径段；/sales-units/external-codes 明确排除并进入未找到页",
+      "acceptedPermissions": [
+        "salesUnit.view"
+      ],
+      "permissionProjection": {
+        "salesUnit.view": {
+          "mappedPageKeys": [
+            "goods.sales-units",
+            "product.products"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 goods.sales-units（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "salesUnit.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→SkuChannelPage"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "month-close-workspace",
+      "path": "/month-close/:settlementMonth",
+      "centerId": "month-close",
+      "pageId": "month-close-workspace",
+      "visibilityPageKey": "month-close.month-close",
+      "type": "workflow",
+      "permission": "monthClose.view",
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "releaseStatus": "preview",
+      "routeEvidence": "frontend/src/app/routes.ts:239",
+      "kind": "dynamic-template",
+      "screen": "MonthClosePage",
+      "screenEvidence": "frontend/src/App.tsx:1014",
+      "navEvidence": null,
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "month-close.month-close",
+      "visibilityRule": "visibilityPageKey 显式绑定",
+      "pathParameterRule": "单个非空、非斜杠路径段；路由层不证明实体存在",
+      "acceptedPermissions": [
+        "monthClose.view"
+      ],
+      "permissionProjection": {
+        "monthClose.view": {
+          "mappedPageKeys": [
+            "month-close.month-close",
+            "sales.sales-quotes"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 month-close.month-close（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "monthClose.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "futureWriteApis 查询门；加载/失败时替代页；成功后页面接收布尔值"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "能力读取中→FutureWriteCapabilityLoadingPage",
+        "能力读取失败→FutureWriteCapabilityErrorPage（可重试）",
+        "futureWriteApis=false→FutureWriteUnavailablePage；true→MonthClosePage"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    },
+    {
+      "id": "content-video-detail",
+      "path": "/content/videos/:videoId",
+      "centerId": "content",
+      "pageId": "content-videos",
+      "visibilityPageKey": null,
+      "type": "object-detail",
+      "permission": "content.view",
+      "anyPermissions": [],
+      "allowedRoleIds": [],
+      "releaseStatus": "released",
+      "routeEvidence": "frontend/src/app/routes.ts:253",
+      "kind": "dynamic-template",
+      "screen": "ContentManagementPage",
+      "screenEvidence": "frontend/src/App.tsx:1003",
+      "navEvidence": null,
+      "redirectSources": [],
+      "redirectTarget": null,
+      "redirectMasksRoute": false,
+      "visibilityKey": "content.content-videos",
+      "visibilityRule": "动态详情继承导航页键",
+      "pathParameterRule": "单个非空、非斜杠路径段；路由层不证明实体存在",
+      "acceptedPermissions": [
+        "content.view"
+      ],
+      "permissionProjection": {
+        "content.view": {
+          "mappedPageKeys": [
+            "content.content-overview",
+            "content.content-products",
+            "content.content-videos",
+            "content.content-accounts",
+            "content.content-imports"
+          ],
+          "includesRouteVisibilityKey": true
+        }
+      },
+      "accessConditions": {
+        "authentication": "需会话认证；首次/刷新/重开未验证",
+        "roleGate": null,
+        "visiblePages": "null 不限；非 null 须包含 content.content-videos（旧键归一及 sales-volume 特例见 navVisibility.ts:28-55）",
+        "permissionAnyOf": [
+          "content.view"
+        ],
+        "backendProjection": "角色当前有效权限按 pagePermissionMap.ts:567-625 从 visiblePages 投影；字段和写入另由后端授权",
+        "capability": "N/A：此路由不在 App.tsx:538-547 的能力门集合"
+      },
+      "owner": "待定（App 路由/所属业务 Feature 负责人）",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（仅源码静态盘点；非上线证明）",
+      "screenStates": [
+        "会话读取中/未登录→认证加载/登录",
+        "角色/页面/权限不足→GuardedNoPermission",
+        "通过访问门后→ContentManagementPage"
+      ],
+      "stateAssessment": {
+        "businessData": "evidence-pending：加载/成功空/失败/恢复须运行态逐项核验",
+        "filterSortPagination": "evidence-pending：以 Feature 实际支持为准，URL/内存/偏好寿命待核",
+        "selectionDetail": "evidence-pending：详情或选择的刷新/返回/失效边界待核",
+        "draftAndRecovery": "evidence-pending：若存在编辑或草稿，离开/失败/重试待核；无功能须在实测后标 N/A",
+        "permissionAndSession": "evidence-pending：角色、页面、字段、会话变更待核"
+      },
+      "naReasons": [
+        "N/A：此路由不在 App.tsx:538-547 的能力门集合",
+        "N/A：无指向本路由的旧路径重定向声明",
+        "N/A：本路由自身不是重定向源"
+      ],
+      "references": [
+        "frontend/src/app/routes.ts:199-260",
+        "frontend/src/App.tsx:516-547",
+        "frontend/src/App.tsx:913-1067",
+        "frontend/src/design-system/layout/Sidebar/accessPolicy.ts:29-49",
+        "frontend/src/design-system/layout/Sidebar/navVisibility.ts:28-55",
+        "backend/src/auth/pagePermissionMap.ts:567-625"
+      ]
+    }
+  ],
+  "redirects": [
+    {
+      "fromPath": "/",
+      "to": "/workbench",
+      "routeEvidence": "frontend/src/app/routes.ts:60",
+      "kind": "legacy-redirect",
+      "owner": "待定（App 路由负责人）",
+      "releaseStatus": "redirect",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（静态重定向声明）",
+      "screen": "AuthLoadingPage→replaceAppHistory",
+      "screenEvidence": "frontend/src/App.tsx:649-659,842-844",
+      "accessConditions": {
+        "source": "精确匹配 pathname；源路径查询参数/片段在 App.tsx:656-658 追加到目标",
+        "target": "目标路径重新匹配并执行访问门"
+      },
+      "stateAssessment": {
+        "businessData": "N/A：重定向不承载业务数据",
+        "filterSortPagination": "N/A：仅保留原 query/hash，目标页状态另核",
+        "selectionDetail": "N/A：重定向不呈现详情",
+        "draftAndRecovery": "N/A：无编辑界面",
+        "permissionAndSession": "evidence-pending：目标页权限和会话重定向未实测"
+      },
+      "naReasons": [
+        "N/A：重定向不承载页面状态"
+      ]
+    },
+    {
+      "fromPath": "/dashboard",
+      "to": "/workbench",
+      "routeEvidence": "frontend/src/app/routes.ts:61",
+      "kind": "legacy-redirect",
+      "owner": "待定（App 路由负责人）",
+      "releaseStatus": "redirect",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（静态重定向声明）",
+      "screen": "AuthLoadingPage→replaceAppHistory",
+      "screenEvidence": "frontend/src/App.tsx:649-659,842-844",
+      "accessConditions": {
+        "source": "精确匹配 pathname；源路径查询参数/片段在 App.tsx:656-658 追加到目标",
+        "target": "目标路径重新匹配并执行访问门"
+      },
+      "stateAssessment": {
+        "businessData": "N/A：重定向不承载业务数据",
+        "filterSortPagination": "N/A：仅保留原 query/hash，目标页状态另核",
+        "selectionDetail": "N/A：重定向不呈现详情",
+        "draftAndRecovery": "N/A：无编辑界面",
+        "permissionAndSession": "evidence-pending：目标页权限和会话重定向未实测"
+      },
+      "naReasons": [
+        "N/A：重定向不承载页面状态"
+      ]
+    },
+    {
+      "fromPath": "/profit-dashboard",
+      "to": "/profit",
+      "routeEvidence": "frontend/src/app/routes.ts:62",
+      "kind": "legacy-redirect",
+      "owner": "待定（App 路由负责人）",
+      "releaseStatus": "redirect",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（静态重定向声明）",
+      "screen": "AuthLoadingPage→replaceAppHistory",
+      "screenEvidence": "frontend/src/App.tsx:649-659,842-844",
+      "accessConditions": {
+        "source": "精确匹配 pathname；源路径查询参数/片段在 App.tsx:656-658 追加到目标",
+        "target": "目标路径重新匹配并执行访问门"
+      },
+      "stateAssessment": {
+        "businessData": "N/A：重定向不承载业务数据",
+        "filterSortPagination": "N/A：仅保留原 query/hash，目标页状态另核",
+        "selectionDetail": "N/A：重定向不呈现详情",
+        "draftAndRecovery": "N/A：无编辑界面",
+        "permissionAndSession": "evidence-pending：目标页权限和会话重定向未实测"
+      },
+      "naReasons": [
+        "N/A：重定向不承载页面状态"
+      ]
+    },
+    {
+      "fromPath": "/sales-units",
+      "to": "/goods",
+      "routeEvidence": "frontend/src/app/routes.ts:77",
+      "kind": "legacy-redirect",
+      "owner": "待定（App 路由负责人）",
+      "releaseStatus": "redirect",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（静态重定向声明）",
+      "screen": "AuthLoadingPage→replaceAppHistory",
+      "screenEvidence": "frontend/src/App.tsx:649-659,842-844",
+      "accessConditions": {
+        "source": "精确匹配 pathname；源路径查询参数/片段在 App.tsx:656-658 追加到目标",
+        "target": "目标路径重新匹配并执行访问门"
+      },
+      "stateAssessment": {
+        "businessData": "N/A：重定向不承载业务数据",
+        "filterSortPagination": "N/A：仅保留原 query/hash，目标页状态另核",
+        "selectionDetail": "N/A：重定向不呈现详情",
+        "draftAndRecovery": "N/A：无编辑界面",
+        "permissionAndSession": "evidence-pending：目标页权限和会话重定向未实测"
+      },
+      "naReasons": [
+        "N/A：重定向不承载页面状态"
+      ]
+    },
+    {
+      "fromPath": "/sales-dashboard",
+      "to": "/sales/volume?view=overview",
+      "routeEvidence": "frontend/src/app/routes.ts:100",
+      "kind": "legacy-redirect",
+      "owner": "待定（App 路由负责人）",
+      "releaseStatus": "redirect",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（静态重定向声明）",
+      "screen": "AuthLoadingPage→replaceAppHistory",
+      "screenEvidence": "frontend/src/App.tsx:649-659,842-844",
+      "accessConditions": {
+        "source": "精确匹配 pathname；源路径查询参数/片段在 App.tsx:656-658 追加到目标",
+        "target": "目标路径重新匹配并执行访问门"
+      },
+      "stateAssessment": {
+        "businessData": "N/A：重定向不承载业务数据",
+        "filterSortPagination": "N/A：仅保留原 query/hash，目标页状态另核",
+        "selectionDetail": "N/A：重定向不呈现详情",
+        "draftAndRecovery": "N/A：无编辑界面",
+        "permissionAndSession": "evidence-pending：目标页权限和会话重定向未实测"
+      },
+      "naReasons": [
+        "N/A：重定向不承载页面状态"
+      ]
+    },
+    {
+      "fromPath": "/sales/dashboard",
+      "to": "/sales/volume?view=overview",
+      "routeEvidence": "frontend/src/app/routes.ts:101",
+      "kind": "legacy-redirect",
+      "owner": "待定（App 路由负责人）",
+      "releaseStatus": "redirect",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（静态重定向声明）",
+      "screen": "AuthLoadingPage→replaceAppHistory",
+      "screenEvidence": "frontend/src/App.tsx:649-659,842-844",
+      "accessConditions": {
+        "source": "精确匹配 pathname；源路径查询参数/片段在 App.tsx:656-658 追加到目标",
+        "target": "目标路径重新匹配并执行访问门"
+      },
+      "stateAssessment": {
+        "businessData": "N/A：重定向不承载业务数据",
+        "filterSortPagination": "N/A：仅保留原 query/hash，目标页状态另核",
+        "selectionDetail": "N/A：重定向不呈现详情",
+        "draftAndRecovery": "N/A：无编辑界面",
+        "permissionAndSession": "evidence-pending：目标页权限和会话重定向未实测"
+      },
+      "naReasons": [
+        "N/A：重定向不承载页面状态"
+      ]
+    },
+    {
+      "fromPath": "/sales-owner-rules",
+      "to": "/sales/attribution",
+      "routeEvidence": "frontend/src/app/routes.ts:102",
+      "kind": "legacy-redirect",
+      "owner": "待定（App 路由负责人）",
+      "releaseStatus": "redirect",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（静态重定向声明）",
+      "screen": "AuthLoadingPage→replaceAppHistory",
+      "screenEvidence": "frontend/src/App.tsx:649-659,842-844",
+      "accessConditions": {
+        "source": "精确匹配 pathname；源路径查询参数/片段在 App.tsx:656-658 追加到目标",
+        "target": "目标路径重新匹配并执行访问门"
+      },
+      "stateAssessment": {
+        "businessData": "N/A：重定向不承载业务数据",
+        "filterSortPagination": "N/A：仅保留原 query/hash，目标页状态另核",
+        "selectionDetail": "N/A：重定向不呈现详情",
+        "draftAndRecovery": "N/A：无编辑界面",
+        "permissionAndSession": "evidence-pending：目标页权限和会话重定向未实测"
+      },
+      "naReasons": [
+        "N/A：重定向不承载页面状态"
+      ]
+    },
+    {
+      "fromPath": "/sales/owner-rules",
+      "to": "/sales/attribution",
+      "routeEvidence": "frontend/src/app/routes.ts:103",
+      "kind": "legacy-redirect",
+      "owner": "待定（App 路由负责人）",
+      "releaseStatus": "redirect",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（静态重定向声明）",
+      "screen": "AuthLoadingPage→replaceAppHistory",
+      "screenEvidence": "frontend/src/App.tsx:649-659,842-844",
+      "accessConditions": {
+        "source": "精确匹配 pathname；源路径查询参数/片段在 App.tsx:656-658 追加到目标",
+        "target": "目标路径重新匹配并执行访问门"
+      },
+      "stateAssessment": {
+        "businessData": "N/A：重定向不承载业务数据",
+        "filterSortPagination": "N/A：仅保留原 query/hash，目标页状态另核",
+        "selectionDetail": "N/A：重定向不呈现详情",
+        "draftAndRecovery": "N/A：无编辑界面",
+        "permissionAndSession": "evidence-pending：目标页权限和会话重定向未实测"
+      },
+      "naReasons": [
+        "N/A：重定向不承载页面状态"
+      ]
+    },
+    {
+      "fromPath": "/channel-quotes",
+      "to": "/sales/quotes",
+      "routeEvidence": "frontend/src/app/routes.ts:104",
+      "kind": "legacy-redirect",
+      "owner": "待定（App 路由负责人）",
+      "releaseStatus": "redirect",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（静态重定向声明）",
+      "screen": "AuthLoadingPage→replaceAppHistory",
+      "screenEvidence": "frontend/src/App.tsx:649-659,842-844",
+      "accessConditions": {
+        "source": "精确匹配 pathname；源路径查询参数/片段在 App.tsx:656-658 追加到目标",
+        "target": "目标路径重新匹配并执行访问门"
+      },
+      "stateAssessment": {
+        "businessData": "N/A：重定向不承载业务数据",
+        "filterSortPagination": "N/A：仅保留原 query/hash，目标页状态另核",
+        "selectionDetail": "N/A：重定向不呈现详情",
+        "draftAndRecovery": "N/A：无编辑界面",
+        "permissionAndSession": "evidence-pending：目标页权限和会话重定向未实测"
+      },
+      "naReasons": [
+        "N/A：重定向不承载页面状态"
+      ]
+    },
+    {
+      "fromPath": "/settings/platform-brands",
+      "to": "/sales/shops",
+      "routeEvidence": "frontend/src/app/routes.ts:105",
+      "kind": "legacy-redirect",
+      "owner": "待定（App 路由负责人）",
+      "releaseStatus": "redirect",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（静态重定向声明）",
+      "screen": "AuthLoadingPage→replaceAppHistory",
+      "screenEvidence": "frontend/src/App.tsx:649-659,842-844",
+      "accessConditions": {
+        "source": "精确匹配 pathname；源路径查询参数/片段在 App.tsx:656-658 追加到目标",
+        "target": "目标路径重新匹配并执行访问门"
+      },
+      "stateAssessment": {
+        "businessData": "N/A：重定向不承载业务数据",
+        "filterSortPagination": "N/A：仅保留原 query/hash，目标页状态另核",
+        "selectionDetail": "N/A：重定向不呈现详情",
+        "draftAndRecovery": "N/A：无编辑界面",
+        "permissionAndSession": "evidence-pending：目标页权限和会话重定向未实测"
+      },
+      "naReasons": [
+        "N/A：重定向不承载页面状态"
+      ]
+    },
+    {
+      "fromPath": "/sales/data-import/outbound",
+      "to": "/sales/volume?import=1",
+      "routeEvidence": "frontend/src/app/routes.ts:106",
+      "kind": "legacy-redirect",
+      "owner": "待定（App 路由负责人）",
+      "releaseStatus": "redirect",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（静态重定向声明）",
+      "screen": "AuthLoadingPage→replaceAppHistory",
+      "screenEvidence": "frontend/src/App.tsx:649-659,842-844",
+      "accessConditions": {
+        "source": "精确匹配 pathname；源路径查询参数/片段在 App.tsx:656-658 追加到目标",
+        "target": "目标路径重新匹配并执行访问门"
+      },
+      "stateAssessment": {
+        "businessData": "N/A：重定向不承载业务数据",
+        "filterSortPagination": "N/A：仅保留原 query/hash，目标页状态另核",
+        "selectionDetail": "N/A：重定向不呈现详情",
+        "draftAndRecovery": "N/A：无编辑界面",
+        "permissionAndSession": "evidence-pending：目标页权限和会话重定向未实测"
+      },
+      "naReasons": [
+        "N/A：重定向不承载页面状态"
+      ]
+    },
+    {
+      "fromPath": "/sales/data-import/outbound/conflicts",
+      "to": "/sales/volume/import/conflicts",
+      "routeEvidence": "frontend/src/app/routes.ts:107",
+      "kind": "legacy-redirect",
+      "owner": "待定（App 路由负责人）",
+      "releaseStatus": "redirect",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（静态重定向声明）",
+      "screen": "AuthLoadingPage→replaceAppHistory",
+      "screenEvidence": "frontend/src/App.tsx:649-659,842-844",
+      "accessConditions": {
+        "source": "精确匹配 pathname；源路径查询参数/片段在 App.tsx:656-658 追加到目标",
+        "target": "目标路径重新匹配并执行访问门"
+      },
+      "stateAssessment": {
+        "businessData": "N/A：重定向不承载业务数据",
+        "filterSortPagination": "N/A：仅保留原 query/hash，目标页状态另核",
+        "selectionDetail": "N/A：重定向不呈现详情",
+        "draftAndRecovery": "N/A：无编辑界面",
+        "permissionAndSession": "evidence-pending：目标页权限和会话重定向未实测"
+      },
+      "naReasons": [
+        "N/A：重定向不承载页面状态"
+      ]
+    },
+    {
+      "fromPath": "/inventory/outbound/dashboard",
+      "to": "/sales/volume",
+      "routeEvidence": "frontend/src/app/routes.ts:115",
+      "kind": "legacy-redirect",
+      "owner": "待定（App 路由负责人）",
+      "releaseStatus": "redirect",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（静态重定向声明）",
+      "screen": "AuthLoadingPage→replaceAppHistory",
+      "screenEvidence": "frontend/src/App.tsx:649-659,842-844",
+      "accessConditions": {
+        "source": "精确匹配 pathname；源路径查询参数/片段在 App.tsx:656-658 追加到目标",
+        "target": "目标路径重新匹配并执行访问门"
+      },
+      "stateAssessment": {
+        "businessData": "N/A：重定向不承载业务数据",
+        "filterSortPagination": "N/A：仅保留原 query/hash，目标页状态另核",
+        "selectionDetail": "N/A：重定向不呈现详情",
+        "draftAndRecovery": "N/A：无编辑界面",
+        "permissionAndSession": "evidence-pending：目标页权限和会话重定向未实测"
+      },
+      "naReasons": [
+        "N/A：重定向不承载页面状态"
+      ]
+    },
+    {
+      "fromPath": "/inventory/outbound/import",
+      "to": "/sales/volume?import=1",
+      "routeEvidence": "frontend/src/app/routes.ts:116",
+      "kind": "legacy-redirect",
+      "owner": "待定（App 路由负责人）",
+      "releaseStatus": "redirect",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（静态重定向声明）",
+      "screen": "AuthLoadingPage→replaceAppHistory",
+      "screenEvidence": "frontend/src/App.tsx:649-659,842-844",
+      "accessConditions": {
+        "source": "精确匹配 pathname；源路径查询参数/片段在 App.tsx:656-658 追加到目标",
+        "target": "目标路径重新匹配并执行访问门"
+      },
+      "stateAssessment": {
+        "businessData": "N/A：重定向不承载业务数据",
+        "filterSortPagination": "N/A：仅保留原 query/hash，目标页状态另核",
+        "selectionDetail": "N/A：重定向不呈现详情",
+        "draftAndRecovery": "N/A：无编辑界面",
+        "permissionAndSession": "evidence-pending：目标页权限和会话重定向未实测"
+      },
+      "naReasons": [
+        "N/A：重定向不承载页面状态"
+      ]
+    },
+    {
+      "fromPath": "/inventory/outbound/import/conflicts",
+      "to": "/sales/volume/import/conflicts",
+      "routeEvidence": "frontend/src/app/routes.ts:117",
+      "kind": "legacy-redirect",
+      "owner": "待定（App 路由负责人）",
+      "releaseStatus": "redirect",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（静态重定向声明）",
+      "screen": "AuthLoadingPage→replaceAppHistory",
+      "screenEvidence": "frontend/src/App.tsx:649-659,842-844",
+      "accessConditions": {
+        "source": "精确匹配 pathname；源路径查询参数/片段在 App.tsx:656-658 追加到目标",
+        "target": "目标路径重新匹配并执行访问门"
+      },
+      "stateAssessment": {
+        "businessData": "N/A：重定向不承载业务数据",
+        "filterSortPagination": "N/A：仅保留原 query/hash，目标页状态另核",
+        "selectionDetail": "N/A：重定向不呈现详情",
+        "draftAndRecovery": "N/A：无编辑界面",
+        "permissionAndSession": "evidence-pending：目标页权限和会话重定向未实测"
+      },
+      "naReasons": [
+        "N/A：重定向不承载页面状态"
+      ]
+    },
+    {
+      "fromPath": "/inventory/outbound/shop-sku",
+      "to": "/sales/volume?tab=shop-sku",
+      "routeEvidence": "frontend/src/app/routes.ts:118",
+      "kind": "legacy-redirect",
+      "owner": "待定（App 路由负责人）",
+      "releaseStatus": "redirect",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（静态重定向声明）",
+      "screen": "AuthLoadingPage→replaceAppHistory",
+      "screenEvidence": "frontend/src/App.tsx:649-659,842-844",
+      "accessConditions": {
+        "source": "精确匹配 pathname；源路径查询参数/片段在 App.tsx:656-658 追加到目标",
+        "target": "目标路径重新匹配并执行访问门"
+      },
+      "stateAssessment": {
+        "businessData": "N/A：重定向不承载业务数据",
+        "filterSortPagination": "N/A：仅保留原 query/hash，目标页状态另核",
+        "selectionDetail": "N/A：重定向不呈现详情",
+        "draftAndRecovery": "N/A：无编辑界面",
+        "permissionAndSession": "evidence-pending：目标页权限和会话重定向未实测"
+      },
+      "naReasons": [
+        "N/A：重定向不承载页面状态"
+      ]
+    },
+    {
+      "fromPath": "/inventory/outbound/sku",
+      "to": "/sales/volume?tab=sku",
+      "routeEvidence": "frontend/src/app/routes.ts:119",
+      "kind": "legacy-redirect",
+      "owner": "待定（App 路由负责人）",
+      "releaseStatus": "redirect",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（静态重定向声明）",
+      "screen": "AuthLoadingPage→replaceAppHistory",
+      "screenEvidence": "frontend/src/App.tsx:649-659,842-844",
+      "accessConditions": {
+        "source": "精确匹配 pathname；源路径查询参数/片段在 App.tsx:656-658 追加到目标",
+        "target": "目标路径重新匹配并执行访问门"
+      },
+      "stateAssessment": {
+        "businessData": "N/A：重定向不承载业务数据",
+        "filterSortPagination": "N/A：仅保留原 query/hash，目标页状态另核",
+        "selectionDetail": "N/A：重定向不呈现详情",
+        "draftAndRecovery": "N/A：无编辑界面",
+        "permissionAndSession": "evidence-pending：目标页权限和会话重定向未实测"
+      },
+      "naReasons": [
+        "N/A：重定向不承载页面状态"
+      ]
+    },
+    {
+      "fromPath": "/inventory/outbound/product",
+      "to": "/sales/volume?tab=product",
+      "routeEvidence": "frontend/src/app/routes.ts:120",
+      "kind": "legacy-redirect",
+      "owner": "待定（App 路由负责人）",
+      "releaseStatus": "redirect",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（静态重定向声明）",
+      "screen": "AuthLoadingPage→replaceAppHistory",
+      "screenEvidence": "frontend/src/App.tsx:649-659,842-844",
+      "accessConditions": {
+        "source": "精确匹配 pathname；源路径查询参数/片段在 App.tsx:656-658 追加到目标",
+        "target": "目标路径重新匹配并执行访问门"
+      },
+      "stateAssessment": {
+        "businessData": "N/A：重定向不承载业务数据",
+        "filterSortPagination": "N/A：仅保留原 query/hash，目标页状态另核",
+        "selectionDetail": "N/A：重定向不呈现详情",
+        "draftAndRecovery": "N/A：无编辑界面",
+        "permissionAndSession": "evidence-pending：目标页权限和会话重定向未实测"
+      },
+      "naReasons": [
+        "N/A：重定向不承载页面状态"
+      ]
+    },
+    {
+      "fromPath": "/content/groups",
+      "to": "/content",
+      "routeEvidence": "frontend/src/app/routes.ts:139",
+      "kind": "legacy-redirect",
+      "owner": "待定（App 路由负责人）",
+      "releaseStatus": "redirect",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（静态重定向声明）",
+      "screen": "AuthLoadingPage→replaceAppHistory",
+      "screenEvidence": "frontend/src/App.tsx:649-659,842-844",
+      "accessConditions": {
+        "source": "精确匹配 pathname；源路径查询参数/片段在 App.tsx:656-658 追加到目标",
+        "target": "目标路径重新匹配并执行访问门"
+      },
+      "stateAssessment": {
+        "businessData": "N/A：重定向不承载业务数据",
+        "filterSortPagination": "N/A：仅保留原 query/hash，目标页状态另核",
+        "selectionDetail": "N/A：重定向不呈现详情",
+        "draftAndRecovery": "N/A：无编辑界面",
+        "permissionAndSession": "evidence-pending：目标页权限和会话重定向未实测"
+      },
+      "naReasons": [
+        "N/A：重定向不承载页面状态"
+      ]
+    },
+    {
+      "fromPath": "/content/roi",
+      "to": "/content",
+      "routeEvidence": "frontend/src/app/routes.ts:140",
+      "kind": "legacy-redirect",
+      "owner": "待定（App 路由负责人）",
+      "releaseStatus": "redirect",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（静态重定向声明）",
+      "screen": "AuthLoadingPage→replaceAppHistory",
+      "screenEvidence": "frontend/src/App.tsx:649-659,842-844",
+      "accessConditions": {
+        "source": "精确匹配 pathname；源路径查询参数/片段在 App.tsx:656-658 追加到目标",
+        "target": "目标路径重新匹配并执行访问门"
+      },
+      "stateAssessment": {
+        "businessData": "N/A：重定向不承载业务数据",
+        "filterSortPagination": "N/A：仅保留原 query/hash，目标页状态另核",
+        "selectionDetail": "N/A：重定向不呈现详情",
+        "draftAndRecovery": "N/A：无编辑界面",
+        "permissionAndSession": "evidence-pending：目标页权限和会话重定向未实测"
+      },
+      "naReasons": [
+        "N/A：重定向不承载页面状态"
+      ]
+    },
+    {
+      "fromPath": "/content/sources",
+      "to": "/content/imports",
+      "routeEvidence": "frontend/src/app/routes.ts:141",
+      "kind": "legacy-redirect",
+      "owner": "待定（App 路由负责人）",
+      "releaseStatus": "redirect",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（静态重定向声明）",
+      "screen": "AuthLoadingPage→replaceAppHistory",
+      "screenEvidence": "frontend/src/App.tsx:649-659,842-844",
+      "accessConditions": {
+        "source": "精确匹配 pathname；源路径查询参数/片段在 App.tsx:656-658 追加到目标",
+        "target": "目标路径重新匹配并执行访问门"
+      },
+      "stateAssessment": {
+        "businessData": "N/A：重定向不承载业务数据",
+        "filterSortPagination": "N/A：仅保留原 query/hash，目标页状态另核",
+        "selectionDetail": "N/A：重定向不呈现详情",
+        "draftAndRecovery": "N/A：无编辑界面",
+        "permissionAndSession": "evidence-pending：目标页权限和会话重定向未实测"
+      },
+      "naReasons": [
+        "N/A：重定向不承载页面状态"
+      ]
+    },
+    {
+      "fromPath": "/data-integration/api-keys",
+      "to": "/integration/external-api",
+      "routeEvidence": "frontend/src/app/routes.ts:156",
+      "kind": "legacy-redirect",
+      "owner": "待定（App 路由负责人）",
+      "releaseStatus": "redirect",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（静态重定向声明）",
+      "screen": "AuthLoadingPage→replaceAppHistory",
+      "screenEvidence": "frontend/src/App.tsx:649-659,842-844",
+      "accessConditions": {
+        "source": "精确匹配 pathname；源路径查询参数/片段在 App.tsx:656-658 追加到目标",
+        "target": "目标路径重新匹配并执行访问门"
+      },
+      "stateAssessment": {
+        "businessData": "N/A：重定向不承载业务数据",
+        "filterSortPagination": "N/A：仅保留原 query/hash，目标页状态另核",
+        "selectionDetail": "N/A：重定向不呈现详情",
+        "draftAndRecovery": "N/A：无编辑界面",
+        "permissionAndSession": "evidence-pending：目标页权限和会话重定向未实测"
+      },
+      "naReasons": [
+        "N/A：重定向不承载页面状态"
+      ]
+    },
+    {
+      "fromPath": "/integration/api-keys",
+      "to": "/integration/external-api",
+      "routeEvidence": "frontend/src/app/routes.ts:157",
+      "kind": "legacy-redirect",
+      "owner": "待定（App 路由负责人）",
+      "releaseStatus": "redirect",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（静态重定向声明）",
+      "screen": "AuthLoadingPage→replaceAppHistory",
+      "screenEvidence": "frontend/src/App.tsx:649-659,842-844",
+      "accessConditions": {
+        "source": "精确匹配 pathname；源路径查询参数/片段在 App.tsx:656-658 追加到目标",
+        "target": "目标路径重新匹配并执行访问门"
+      },
+      "stateAssessment": {
+        "businessData": "N/A：重定向不承载业务数据",
+        "filterSortPagination": "N/A：仅保留原 query/hash，目标页状态另核",
+        "selectionDetail": "N/A：重定向不呈现详情",
+        "draftAndRecovery": "N/A：无编辑界面",
+        "permissionAndSession": "evidence-pending：目标页权限和会话重定向未实测"
+      },
+      "naReasons": [
+        "N/A：重定向不承载页面状态"
+      ]
+    },
+    {
+      "fromPath": "/account/users",
+      "to": "/system/users",
+      "routeEvidence": "frontend/src/app/routes.ts:171",
+      "kind": "legacy-redirect",
+      "owner": "待定（App 路由负责人）",
+      "releaseStatus": "redirect",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（静态重定向声明）",
+      "screen": "AuthLoadingPage→replaceAppHistory",
+      "screenEvidence": "frontend/src/App.tsx:649-659,842-844",
+      "accessConditions": {
+        "source": "精确匹配 pathname；源路径查询参数/片段在 App.tsx:656-658 追加到目标",
+        "target": "目标路径重新匹配并执行访问门"
+      },
+      "stateAssessment": {
+        "businessData": "N/A：重定向不承载业务数据",
+        "filterSortPagination": "N/A：仅保留原 query/hash，目标页状态另核",
+        "selectionDetail": "N/A：重定向不呈现详情",
+        "draftAndRecovery": "N/A：无编辑界面",
+        "permissionAndSession": "evidence-pending：目标页权限和会话重定向未实测"
+      },
+      "naReasons": [
+        "N/A：重定向不承载页面状态"
+      ]
+    },
+    {
+      "fromPath": "/system/users-roles",
+      "to": "/system/roles",
+      "routeEvidence": "frontend/src/app/routes.ts:172",
+      "kind": "legacy-redirect",
+      "owner": "待定（App 路由负责人）",
+      "releaseStatus": "redirect",
+      "evidenceStatus": "evidence-pending",
+      "runtimeVerification": "未验证（静态重定向声明）",
+      "screen": "AuthLoadingPage→replaceAppHistory",
+      "screenEvidence": "frontend/src/App.tsx:649-659,842-844",
+      "accessConditions": {
+        "source": "精确匹配 pathname；源路径查询参数/片段在 App.tsx:656-658 追加到目标",
+        "target": "目标路径重新匹配并执行访问门"
+      },
+      "stateAssessment": {
+        "businessData": "N/A：重定向不承载业务数据",
+        "filterSortPagination": "N/A：仅保留原 query/hash，目标页状态另核",
+        "selectionDetail": "N/A：重定向不呈现详情",
+        "draftAndRecovery": "N/A：无编辑界面",
+        "permissionAndSession": "evidence-pending：目标页权限和会话重定向未实测"
+      },
+      "naReasons": [
+        "N/A：重定向不承载页面状态"
+      ]
+    }
+  ],
+  "unknowns": [
+    "当前数据库的角色授权与 visiblePages 未读取；defaultRoleTemplates.ts 仅新角色起点，不代表现存角色",
+    "未来写接口能力当前环境返回值、实际服务与用户体验未验证",
+    "released 是 routes.ts 声明；是否已部署上线、何版本上线未验证",
+    "各 Feature 的空态/失败/草稿/URL 恢复矩阵需真实用户流程补证据"
+  ]
+}

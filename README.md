@@ -11,6 +11,8 @@
 
 当前模块分层、依赖方向和运行边界见 [docs/architecture.md](docs/architecture.md)；强制安全规则见 [AGENTS.md](AGENTS.md)。
 
+设计系统的现状核查、目标职责、官方参考转译与 M0–M5 迁移方案见 [Cogentia Design System 目标架构与迁移契约](docs/design/11-design-system-target-architecture-and-migration-contract.md)（M0 已修订；[M1 目录与基线记录](docs/design/m1-20261022/README.md)，实现另行确认）。
+
 ## 产品与货品领域
 
 - **产品**是产品中心维护的实际产品，成本、价格、单位和库存绑定均关联到产品。

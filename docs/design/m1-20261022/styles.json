@@ -1,0 +1,3339 @@
+{
+  "metadata": {
+    "schemaVersion": "m1-static-catalog-v1",
+    "generatedAt": "2026-10-22",
+    "sourceRevision": "b047b5a8a87fddeebf8d93378881568b3110086a",
+    "sourceScope": "frontend/src TypeScript program and production CSS; tests indexed as source-linked candidates",
+    "method": "PostCSS parse of frontend/src non-DS CSS; every rule selector containing a .ds-* class is recorded with source line and declarations",
+    "limits": [
+      "Static imports/references do not prove rendered routes or coverage",
+      "dynamic import and computed namespace members are unresolved",
+      "test entry does not prove an assertion, passing test, or browser behavior",
+      "CSS classification is a review candidate, not a violation finding",
+      "M1 catalog records current public surface, not deprecation decisions"
+    ]
+  },
+  "summary": {
+    "externalCssFilesScanned": 33,
+    "dsHookSelectors": 145,
+    "filesWithHooks": 20,
+    "privateStructureOrVisualCandidates": 36,
+    "byClassification": {
+      "component extension or state hook candidate / manual review": 5,
+      "DS root layout hook candidate / manual review": 100,
+      "internal visual override candidate / manual review": 14,
+      "internal structure or behavior hook candidate / manual review": 22,
+      "container layout candidate / manual review": 3,
+      "DS exclusion predicate candidate / no DS target": 1
+    }
+  },
+  "hooks": [
+    {
+      "file": "frontend/src/app/AccountDialogs.css",
+      "line": 30,
+      "selector": ".account-dialog__card .ds-value",
+      "dsClasses": [
+        "ds-value"
+      ],
+      "properties": [
+        "white-space"
+      ],
+      "classification": "component extension or state hook candidate / manual review",
+      "classificationReason": "selector 含 DS 类，声明：white-space；公共扩展契约待核对",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "App owner pending"
+    },
+    {
+      "file": "frontend/src/app/LocalPreviewBar.css",
+      "line": 11,
+      "selector": ".local-preview-layout__page > .ds-app-shell",
+      "dsClasses": [
+        "ds-app-shell"
+      ],
+      "properties": [
+        "height",
+        "min-height"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：height, min-height",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "App owner pending"
+    },
+    {
+      "file": "frontend/src/app/LocalPreviewBar.css",
+      "line": 15,
+      "selector": ".local-preview-layout__page > .ds-app-shell > .ds-sidebar[data-variant='desktop']",
+      "dsClasses": [
+        "ds-app-shell",
+        "ds-sidebar"
+      ],
+      "properties": [
+        "height"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：height",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "App owner pending"
+    },
+    {
+      "file": "frontend/src/business-components/AiInsightsPanel/styles.css",
+      "line": 243,
+      "selector": ".ai-insights__suggestions .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "justify-content",
+        "min-height",
+        "text-align",
+        "white-space"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：justify-content, min-height",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Business Component owner pending"
+    },
+    {
+      "file": "frontend/src/business-components/AiInsightsPanel/styles.css",
+      "line": 304,
+      "selector": ".ai-insights__actions .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "flex"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：flex",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Business Component owner pending"
+    },
+    {
+      "file": "frontend/src/business-components/DealerPricePanel/styles.css",
+      "line": 42,
+      "selector": ".dealer-price-panel__form .ds-field",
+      "dsClasses": [
+        "ds-field"
+      ],
+      "properties": [
+        "align-items",
+        "display",
+        "gap"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：align-items, display, gap",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Business Component owner pending"
+    },
+    {
+      "file": "frontend/src/business-components/DealerPricePanel/styles.css",
+      "line": 48,
+      "selector": ".dealer-price-panel__form > .ds-feedback-notice",
+      "dsClasses": [
+        "ds-feedback-notice"
+      ],
+      "properties": [
+        "grid-column"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：grid-column",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Business Component owner pending"
+    },
+    {
+      "file": "frontend/src/business-components/SalesUnitFormControls/styles.css",
+      "line": 11,
+      "selector": ".sales-unit-form-controls__quantity-stepper .ds-input",
+      "dsClasses": [
+        "ds-input"
+      ],
+      "properties": [
+        "width",
+        "min-height",
+        "border",
+        "border-radius",
+        "appearance",
+        "text-align"
+      ],
+      "classification": "internal visual override candidate / manual review",
+      "classificationReason": "selector 指向 DS 类且声明含视觉属性：border, border-radius",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Business Component owner pending"
+    },
+    {
+      "file": "frontend/src/business-components/SalesUnitFormControls/styles.css",
+      "line": 20,
+      "selector": ".sales-unit-form-controls__quantity-stepper .ds-input[type='number']::-webkit-inner-spin-button",
+      "dsClasses": [
+        "ds-input"
+      ],
+      "properties": [
+        "opacity"
+      ],
+      "classification": "internal visual override candidate / manual review",
+      "classificationReason": "selector 指向 DS 类且声明含视觉属性：opacity",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Business Component owner pending"
+    },
+    {
+      "file": "frontend/src/business-components/SalesUnitFormControls/styles.css",
+      "line": 20,
+      "selector": ".sales-unit-form-controls__quantity-stepper .ds-input[type='number']::-webkit-outer-spin-button",
+      "dsClasses": [
+        "ds-input"
+      ],
+      "properties": [
+        "opacity"
+      ],
+      "classification": "internal visual override candidate / manual review",
+      "classificationReason": "selector 指向 DS 类且声明含视觉属性：opacity",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Business Component owner pending"
+    },
+    {
+      "file": "frontend/src/features/assessment/AssessmentCenterPage.css",
+      "line": 19,
+      "selector": ".assessment-center__filters > .ds-field",
+      "dsClasses": [
+        "ds-field"
+      ],
+      "properties": [
+        "flex",
+        "min-width",
+        "max-width"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：flex, min-width, max-width",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/assessment/AssessmentCenterPage.css",
+      "line": 92,
+      "selector": ".assessment-center__filters > .ds-field",
+      "dsClasses": [
+        "ds-field"
+      ],
+      "properties": [
+        "flex-basis"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：flex-basis",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/assessment/AssessmentCenterPage.css",
+      "line": 97,
+      "selector": ".assessment-access .ds-table-wrap",
+      "dsClasses": [
+        "ds-table-wrap"
+      ],
+      "properties": [
+        "max-height"
+      ],
+      "classification": "internal structure or behavior hook candidate / manual review",
+      "classificationReason": "selector 依赖 DS 子元素/内部类，并控制滚动、尺寸或内部布局；声明：max-height",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/content/ContentManagementPage.css",
+      "line": 7,
+      "selector": ".content-filterbar__primary > .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "inline-size",
+        "justify-self",
+        "white-space"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：justify-self",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/content/ContentManagementPage.css",
+      "line": 10,
+      "selector": ".content-kpis .ds-kpi-card",
+      "dsClasses": [
+        "ds-kpi-card"
+      ],
+      "properties": [
+        "min-height"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：min-height",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/CorePages.css",
+      "line": 59,
+      "selector": ".core-page__role-choice.ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "flex",
+        "justify-content",
+        "min-height",
+        "text-align",
+        "padding",
+        "white-space"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：flex, justify-content, min-height, padding",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/CorePages.css",
+      "line": 93,
+      "selector": ".core-page__role-editor-heading > .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "flex-shrink",
+        "white-space"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：flex-shrink",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/CorePages.css",
+      "line": 101,
+      "selector": ".core-page__role-editor-content > .ds-feedback-notice",
+      "dsClasses": [
+        "ds-feedback-notice"
+      ],
+      "properties": [
+        "margin-bottom"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：margin-bottom",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/CorePages.css",
+      "line": 120,
+      "selector": ".core-page__role-sidebar > .ds-input",
+      "dsClasses": [
+        "ds-input"
+      ],
+      "properties": [
+        "display"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：display",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/CorePages.css",
+      "line": 123,
+      "selector": ".core-page__role-choice.ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "white-space",
+        "min-height"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：min-height",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/CorePages.css",
+      "line": 129,
+      "selector": ".core-page__role-editor-footer .ds-action-group",
+      "dsClasses": [
+        "ds-action-group"
+      ],
+      "properties": [
+        "margin-left",
+        "margin-right"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：margin-left, margin-right",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/CorePages.css",
+      "line": 141,
+      "selector": ".core-page__panel:has(.ds-data-table)",
+      "dsClasses": [
+        "ds-data-table"
+      ],
+      "properties": [
+        "gap",
+        "grid-template-rows",
+        "min-height",
+        "padding"
+      ],
+      "classification": "container layout candidate / manual review",
+      "classificationReason": "selector 含 DS 类且使用布局属性：gap, grid-template-rows, min-height, padding；目标归属待核对",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/CorePages.css",
+      "line": 148,
+      "selector": ".core-page__panel:has(.ds-data-table) .ds-table-shell",
+      "dsClasses": [
+        "ds-data-table",
+        "ds-table-shell"
+      ],
+      "properties": [
+        "box-shadow"
+      ],
+      "classification": "internal visual override candidate / manual review",
+      "classificationReason": "selector 指向 DS 类且声明含视觉属性：box-shadow",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/CorePages.css",
+      "line": 148,
+      "selector": ".core-page__panel:has(.ds-data-table) .ds-table-control-bar",
+      "dsClasses": [
+        "ds-data-table",
+        "ds-table-control-bar"
+      ],
+      "properties": [
+        "box-shadow"
+      ],
+      "classification": "internal visual override candidate / manual review",
+      "classificationReason": "selector 指向 DS 类且声明含视觉属性：box-shadow",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/CorePages.css",
+      "line": 148,
+      "selector": ".core-page__panel:has(.ds-data-table) .ds-filter-bar",
+      "dsClasses": [
+        "ds-data-table",
+        "ds-filter-bar"
+      ],
+      "properties": [
+        "box-shadow"
+      ],
+      "classification": "internal visual override candidate / manual review",
+      "classificationReason": "selector 指向 DS 类且声明含视觉属性：box-shadow",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/CorePages.css",
+      "line": 154,
+      "selector": ".core-page__panel:has(.ds-data-table) .ds-data-table",
+      "dsClasses": [
+        "ds-data-table"
+      ],
+      "properties": [
+        "display",
+        "grid-template-rows",
+        "min-height"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：display, grid-template-rows, min-height",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/CorePages.css",
+      "line": 154,
+      "selector": ".core-page__panel:has(.ds-data-table) .ds-table-shell",
+      "dsClasses": [
+        "ds-data-table",
+        "ds-table-shell"
+      ],
+      "properties": [
+        "display",
+        "grid-template-rows",
+        "min-height"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：display, grid-template-rows, min-height",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/CorePages.css",
+      "line": 161,
+      "selector": ".core-page__panel:has(.ds-data-table) .ds-table-wrap",
+      "dsClasses": [
+        "ds-data-table",
+        "ds-table-wrap"
+      ],
+      "properties": [
+        "max-height",
+        "min-height",
+        "overflow"
+      ],
+      "classification": "internal structure or behavior hook candidate / manual review",
+      "classificationReason": "selector 依赖 DS 子元素/内部类，并控制滚动、尺寸或内部布局；声明：max-height, min-height, overflow",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/CorePages.css",
+      "line": 254,
+      "selector": ".warehouse-inventory-import__file-control > .ds-value",
+      "dsClasses": [
+        "ds-value"
+      ],
+      "properties": [
+        "overflow",
+        "text-overflow",
+        "white-space"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：overflow",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/CorePages.css",
+      "line": 260,
+      "selector": ".warehouse-inventory-import__preview .ds-table-header-title",
+      "dsClasses": [
+        "ds-table-header-title"
+      ],
+      "properties": [
+        "line-height",
+        "white-space"
+      ],
+      "classification": "component extension or state hook candidate / manual review",
+      "classificationReason": "selector 含 DS 类，声明：line-height, white-space；公共扩展契约待核对",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/CorePages.css",
+      "line": 271,
+      "selector": ".warehouse-inventory-import__system-name .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "justify-self"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：justify-self",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/CorePages.css",
+      "line": 275,
+      "selector": ".warehouse-inventory-import__goods-menu .ds-select__option",
+      "dsClasses": [
+        "warehouse-inventory-import__goods-menu",
+        "ds-select__option"
+      ],
+      "properties": [
+        "align-items"
+      ],
+      "classification": "internal structure or behavior hook candidate / manual review",
+      "classificationReason": "selector 依赖 DS 子元素/内部类；声明：align-items",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/CorePages.css",
+      "line": 279,
+      "selector": ".warehouse-inventory-import__goods-menu .ds-select__option span",
+      "dsClasses": [
+        "warehouse-inventory-import__goods-menu",
+        "ds-select__option"
+      ],
+      "properties": [
+        "overflow",
+        "overflow-wrap",
+        "text-overflow",
+        "white-space"
+      ],
+      "classification": "internal structure or behavior hook candidate / manual review",
+      "classificationReason": "selector 依赖 DS 子元素/内部类，并控制滚动、尺寸或内部布局；声明：overflow, overflow-wrap, text-overflow, white-space",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/CorePages.css",
+      "line": 341,
+      "selector": ".core-page__inline .ds-value--muted",
+      "dsClasses": [
+        "ds-value--muted"
+      ],
+      "properties": [
+        "white-space",
+        "overflow-wrap"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：overflow-wrap",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/CorePages.css",
+      "line": 371,
+      "selector": ".core-page__row-actions .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "min-height",
+        "padding-inline",
+        "white-space"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：min-height, padding-inline",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/CorePages.css",
+      "line": 569,
+      "selector": ".core-page__initial-password .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "display",
+        "align-items",
+        "gap",
+        "min-height",
+        "padding-inline",
+        "white-space"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：display, align-items, gap, min-height, padding-inline",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/CorePages.css",
+      "line": 578,
+      "selector": ".core-page__write-field:not(.ds-field)",
+      "dsClasses": [
+        "ds-field"
+      ],
+      "properties": [
+        "display",
+        "gap"
+      ],
+      "classification": "DS exclusion predicate candidate / no DS target",
+      "classificationReason": "selector 仅在 :not() 中引用 DS 类；该规则不直接挂接 DS 元素",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/CorePages.css",
+      "line": 807,
+      "selector": ".core-page__template-card .ds-value",
+      "dsClasses": [
+        "ds-value"
+      ],
+      "properties": [
+        "white-space"
+      ],
+      "classification": "component extension or state hook candidate / manual review",
+      "classificationReason": "selector 含 DS 类，声明：white-space；公共扩展契约待核对",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/CorePages.css",
+      "line": 1029,
+      "selector": ".core-page__integration-scope-list .ds-field",
+      "dsClasses": [
+        "ds-field"
+      ],
+      "properties": [
+        "display",
+        "grid-template-columns",
+        "grid-template-rows",
+        "align-content",
+        "align-items",
+        "min-width",
+        "gap"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：display, grid-template-columns, grid-template-rows, align-content, align-items, min-width, gap",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/CorePages.css",
+      "line": 1068,
+      "selector": ".core-page__integration-scope-list .ds-field > input",
+      "dsClasses": [
+        "ds-field"
+      ],
+      "properties": [
+        "grid-column",
+        "grid-row",
+        "margin-top"
+      ],
+      "classification": "internal structure or behavior hook candidate / manual review",
+      "classificationReason": "selector 依赖 DS 子元素/内部类，并控制滚动、尺寸或内部布局；声明：grid-column, grid-row, margin-top",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/CorePages.css",
+      "line": 1074,
+      "selector": ".core-page__integration-scope-list .ds-field > span",
+      "dsClasses": [
+        "ds-field"
+      ],
+      "properties": [
+        "min-width"
+      ],
+      "classification": "internal structure or behavior hook candidate / manual review",
+      "classificationReason": "selector 依赖 DS 子元素/内部类；声明：min-width",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/CorePages.css",
+      "line": 1078,
+      "selector": ".core-page__integration-scope-list .ds-value",
+      "dsClasses": [
+        "ds-value"
+      ],
+      "properties": [
+        "grid-column",
+        "grid-row",
+        "line-height",
+        "overflow-wrap",
+        "white-space"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：grid-column, grid-row, overflow-wrap",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/CorePages.css",
+      "line": 1338,
+      "selector": ".core-page__component-list > .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "justify-self",
+        "max-width"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：justify-self, max-width",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/CorePages.css",
+      "line": 1406,
+      "selector": ".core-page__catalog-actions .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "min-width"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：min-width",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/CorePages.css",
+      "line": 1941,
+      "selector": ".core-page__catalog-actions .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "flex"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：flex",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/RolePermissionsEditor.css",
+      "line": 22,
+      "selector": ".role-permissions-editor__toolbar > .ds-input",
+      "dsClasses": [
+        "ds-input"
+      ],
+      "properties": [
+        "min-width",
+        "flex"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：min-width, flex",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/RolePermissionsEditor.css",
+      "line": 31,
+      "selector": ".role-permissions-editor__template > .ds-select",
+      "dsClasses": [
+        "ds-select"
+      ],
+      "properties": [
+        "min-width",
+        "flex"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：min-width, flex",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/RolePermissionsEditor.css",
+      "line": 48,
+      "selector": ".role-permissions-editor .ds-field:has(> input[type='checkbox'])",
+      "dsClasses": [
+        "ds-field"
+      ],
+      "properties": [
+        "display",
+        "grid-template-columns",
+        "align-items",
+        "column-gap",
+        "row-gap",
+        "min-width"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：display, grid-template-columns, align-items, min-width",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/RolePermissionsEditor.css",
+      "line": 57,
+      "selector": ".role-permissions-editor .ds-field > input[type='checkbox']",
+      "dsClasses": [
+        "ds-field"
+      ],
+      "properties": [
+        "width",
+        "margin-top",
+        "grid-column",
+        "grid-row"
+      ],
+      "classification": "internal structure or behavior hook candidate / manual review",
+      "classificationReason": "selector 依赖 DS 子元素/内部类，并控制滚动、尺寸或内部布局；声明：width, margin-top, grid-column, grid-row",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/RolePermissionsEditor.css",
+      "line": 64,
+      "selector": ".role-permissions-editor .ds-field > input[type='checkbox'] ~ span",
+      "dsClasses": [
+        "ds-field"
+      ],
+      "properties": [
+        "grid-column"
+      ],
+      "classification": "internal structure or behavior hook candidate / manual review",
+      "classificationReason": "selector 依赖 DS 子元素/内部类，并控制滚动、尺寸或内部布局；声明：grid-column",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/RolePermissionsEditor.css",
+      "line": 75,
+      "selector": ".role-permissions-editor__template > .ds-select",
+      "dsClasses": [
+        "ds-select"
+      ],
+      "properties": [
+        "width"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：width",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/RolePermissionsEditor.css",
+      "line": 75,
+      "selector": ".role-permissions-editor__template > .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "width"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：width",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/UserOrganizationChart.css",
+      "line": 16,
+      "selector": ".user-organization-chart__toolbar > .ds-field",
+      "dsClasses": [
+        "ds-field"
+      ],
+      "properties": [
+        "flex",
+        "max-width"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：flex, max-width",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/UserOrganizationChart.css",
+      "line": 16,
+      "selector": ".user-organization-chart__toolbar > .ds-input",
+      "dsClasses": [
+        "ds-input"
+      ],
+      "properties": [
+        "flex",
+        "max-width"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：flex, max-width",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/UserOrganizationChart.css",
+      "line": 28,
+      "selector": ".user-organization-chart__actions .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "padding-inline"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：padding-inline",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/UserOrganizationChart.css",
+      "line": 212,
+      "selector": ".user-organization-chart__toolbar > .ds-field",
+      "dsClasses": [
+        "ds-field"
+      ],
+      "properties": [
+        "max-width"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：max-width",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/UserOrganizationChart.css",
+      "line": 212,
+      "selector": ".user-organization-chart__toolbar > .ds-input",
+      "dsClasses": [
+        "ds-input"
+      ],
+      "properties": [
+        "max-width"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：max-width",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/core/UserOrganizationChart.css",
+      "line": 217,
+      "selector": ".user-organization-chart__actions .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "flex"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：flex",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/integration/FeishuIntegrationPage.css",
+      "line": 21,
+      "selector": ".feishu-integration__supply-summary > .ds-status-badge",
+      "dsClasses": [
+        "ds-status-badge"
+      ],
+      "properties": [
+        "align-content",
+        "background",
+        "display",
+        "gap",
+        "padding"
+      ],
+      "classification": "internal visual override candidate / manual review",
+      "classificationReason": "selector 指向 DS 类且声明含视觉属性：background",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/integration/FeishuIntegrationPage.css",
+      "line": 36,
+      "selector": ".feishu-integration__supply-summary > .ds-status-badge",
+      "dsClasses": [
+        "ds-status-badge"
+      ],
+      "properties": [
+        "align-self",
+        "justify-self",
+        "margin"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：align-self, justify-self, margin",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/integration/FeishuIntegrationPage.css",
+      "line": 42,
+      "selector": ".feishu-integration__summary > .ds-status-badge",
+      "dsClasses": [
+        "ds-status-badge"
+      ],
+      "properties": [
+        "align-content",
+        "background",
+        "display",
+        "gap",
+        "padding"
+      ],
+      "classification": "internal visual override candidate / manual review",
+      "classificationReason": "selector 指向 DS 类且声明含视觉属性：background",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/integration/FeishuIntegrationPage.css",
+      "line": 63,
+      "selector": ".feishu-integration__summary > .ds-status-badge",
+      "dsClasses": [
+        "ds-status-badge"
+      ],
+      "properties": [
+        "align-self",
+        "justify-self",
+        "margin"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：align-self, justify-self, margin",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/integration/FeishuIntegrationPage.css",
+      "line": 129,
+      "selector": ".feishu-integration__summary > .ds-status-badge",
+      "dsClasses": [
+        "ds-status-badge"
+      ],
+      "properties": [
+        "justify-self",
+        "margin"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：justify-self, margin",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/integration/PlatformConnectorsPage.css",
+      "line": 7,
+      "selector": ".platform-connectors .ds-page-header",
+      "dsClasses": [
+        "ds-page-header"
+      ],
+      "properties": [
+        "margin-bottom"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：margin-bottom",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/integration/PlatformConnectorsPage.css",
+      "line": 233,
+      "selector": ".platform-connectors__table .ds-data-table",
+      "dsClasses": [
+        "ds-data-table"
+      ],
+      "properties": [
+        "border",
+        "border-radius"
+      ],
+      "classification": "internal visual override candidate / manual review",
+      "classificationReason": "selector 指向 DS 类且声明含视觉属性：border, border-radius",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/integration/PlatformConnectorsPage.css",
+      "line": 846,
+      "selector": ".platform-connectors__credential-form .ds-field .ds-value:not(.ds-value--danger)",
+      "dsClasses": [
+        "ds-field",
+        "ds-value",
+        "ds-value--danger"
+      ],
+      "properties": [
+        "font-size"
+      ],
+      "classification": "internal visual override candidate / manual review",
+      "classificationReason": "selector 指向 DS 类且声明含视觉属性：font-size",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/integration/PlatformConnectorsPage.css",
+      "line": 850,
+      "selector": ".platform-connectors__credential-form .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "justify-self"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：justify-self",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/inventory/OutboundPages.css",
+      "line": 29,
+      "selector": ".outbound-page__upload-row .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "display",
+        "align-items",
+        "gap",
+        "white-space"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：display, align-items, gap",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/inventory/OutboundPages.css",
+      "line": 52,
+      "selector": ".outbound-page__mode-row .ds-segmented-control",
+      "dsClasses": [
+        "ds-segmented-control"
+      ],
+      "properties": [
+        "justify-self"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：justify-self",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/inventory/OutboundPages.css",
+      "line": 188,
+      "selector": ".outbound-page__pending-goods-confirmations .ds-field",
+      "dsClasses": [
+        "outbound-page__pending-goods-confirmations",
+        "ds-field"
+      ],
+      "properties": [
+        "grid-template-columns",
+        "align-items"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：grid-template-columns, align-items",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/inventory/OutboundPages.css",
+      "line": 193,
+      "selector": ".outbound-page__pending-goods-confirmations .ds-value",
+      "dsClasses": [
+        "outbound-page__pending-goods-confirmations",
+        "ds-value"
+      ],
+      "properties": [
+        "grid-column"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：grid-column",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/inventory/OutboundPages.css",
+      "line": 251,
+      "selector": ".outbound-page__resolver-actions .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "display",
+        "align-items",
+        "gap",
+        "white-space"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：display, align-items, gap",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/inventory/OutboundPages.css",
+      "line": 266,
+      "selector": ".outbound-conflict-page__shop-actions .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "white-space"
+      ],
+      "classification": "component extension or state hook candidate / manual review",
+      "classificationReason": "selector 含 DS 类，声明：white-space；公共扩展契约待核对",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/inventory/OutboundPages.css",
+      "line": 397,
+      "selector": ".outbound-mappings__editor .ds-modal__footer",
+      "dsClasses": [
+        "ds-modal__footer"
+      ],
+      "properties": [
+        "margin"
+      ],
+      "classification": "internal structure or behavior hook candidate / manual review",
+      "classificationReason": "selector 依赖 DS 子元素/内部类；声明：margin",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/inventory/OutboundPages.css",
+      "line": 412,
+      "selector": ".outbound-page__field--date-range .ds-datepicker",
+      "dsClasses": [
+        "ds-datepicker"
+      ],
+      "properties": [
+        "width"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：width",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/inventory/OutboundPages.css",
+      "line": 583,
+      "selector": ".outbound-page__modal-actions .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "display",
+        "align-items",
+        "gap"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：display, align-items, gap",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/inventory/OutboundPages.css",
+      "line": 627,
+      "selector": ".sales-volume__filter-bar .ds-field",
+      "dsClasses": [
+        "ds-field"
+      ],
+      "properties": [
+        "width",
+        "min-width"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：width, min-width",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/inventory/OutboundPages.css",
+      "line": 627,
+      "selector": ".sales-volume__filter-bar .ds-datepicker",
+      "dsClasses": [
+        "ds-datepicker"
+      ],
+      "properties": [
+        "width",
+        "min-width"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：width, min-width",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/inventory/OutboundPages.css",
+      "line": 637,
+      "selector": ".sales-volume__filter-bar .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "white-space"
+      ],
+      "classification": "component extension or state hook candidate / manual review",
+      "classificationReason": "selector 含 DS 类，声明：white-space；公共扩展契约待核对",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/inventory/OutboundPages.css",
+      "line": 688,
+      "selector": ".sales-volume__trend-filter-field .ds-segmented-control",
+      "dsClasses": [
+        "ds-segmented-control"
+      ],
+      "properties": [
+        "flex",
+        "min-height"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：flex, min-height",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/inventory/OutboundPages.css",
+      "line": 693,
+      "selector": ".sales-volume__trend-filter-field .ds-segmented-control__item",
+      "dsClasses": [
+        "ds-segmented-control__item"
+      ],
+      "properties": [
+        "flex",
+        "white-space"
+      ],
+      "classification": "internal structure or behavior hook candidate / manual review",
+      "classificationReason": "selector 依赖 DS 子元素/内部类，并控制滚动、尺寸或内部布局；声明：flex, white-space",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/inventory/OutboundPages.css",
+      "line": 799,
+      "selector": ".sales-volume__combination-actions .ds-select",
+      "dsClasses": [
+        "ds-select"
+      ],
+      "properties": [
+        "min-width",
+        "width"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：min-width, width",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/inventory/OutboundPages.css",
+      "line": 1207,
+      "selector": ".sales-volume__details .ds-table-shell",
+      "dsClasses": [
+        "ds-table-shell"
+      ],
+      "properties": [
+        "box-shadow"
+      ],
+      "classification": "internal visual override candidate / manual review",
+      "classificationReason": "selector 指向 DS 类且声明含视觉属性：box-shadow",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/inventory/OutboundPages.css",
+      "line": 1232,
+      "selector": ".sales-volume__line-search .ds-input",
+      "dsClasses": [
+        "ds-input"
+      ],
+      "properties": [
+        "min-width"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：min-width",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/inventory/OutboundPages.css",
+      "line": 1323,
+      "selector": ".sales-volume__filter-bar .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "justify-self"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：justify-self",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/inventory/OutboundPages.css",
+      "line": 1342,
+      "selector": ".outbound-page__field-mapping-row .ds-status-badge",
+      "dsClasses": [
+        "ds-status-badge"
+      ],
+      "properties": [
+        "justify-self",
+        "grid-column"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：justify-self, grid-column",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/inventory/OutboundPages.css",
+      "line": 1361,
+      "selector": ".outbound-page__field-mapping-row .ds-status-badge",
+      "dsClasses": [
+        "ds-status-badge"
+      ],
+      "properties": [
+        "grid-column"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：grid-column",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/inventory/OutboundPages.css",
+      "line": 1384,
+      "selector": ".outbound-conflict-page__taskbar-actions .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "justify-content",
+        "flex"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：justify-content, flex",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/inventory/OutboundPages.css",
+      "line": 1393,
+      "selector": ".outbound-page__upload-row .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "flex",
+        "justify-content"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：flex, justify-content",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/inventory/OutboundPages.css",
+      "line": 1393,
+      "selector": ".outbound-page__resolver-actions .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "flex",
+        "justify-content"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：flex, justify-content",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/inventory/OutboundPages.css",
+      "line": 1403,
+      "selector": ".outbound-page__modal-actions .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "justify-content",
+        "flex"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：justify-content, flex",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/inventory/OutboundPages.css",
+      "line": 1443,
+      "selector": ".sales-volume__combination-actions .ds-select",
+      "dsClasses": [
+        "ds-select"
+      ],
+      "properties": [
+        "width"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：width",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/inventory/OutboundPages.css",
+      "line": 1460,
+      "selector": ".sales-volume__line-search .ds-input",
+      "dsClasses": [
+        "ds-input"
+      ],
+      "properties": [
+        "min-width"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：min-width",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/inventory/OutboundPages.css",
+      "line": 1496,
+      "selector": ".sales-volume__line-search .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "flex-shrink",
+        "white-space"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：flex-shrink",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/price-calendar/PriceCalendarPage.css",
+      "line": 4,
+      "selector": ".price-calendar__editor .ds-field > .ds-value",
+      "dsClasses": [
+        "ds-field",
+        "ds-value"
+      ],
+      "properties": [
+        "white-space",
+        "overflow-wrap"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：overflow-wrap",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/price-calendar/PriceCalendarPage.css",
+      "line": 31,
+      "selector": ".price-calendar__stack > .ds-state",
+      "dsClasses": [
+        "ds-state"
+      ],
+      "properties": [
+        "padding"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：padding",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/product/ProductDetailPage.css",
+      "line": 29,
+      "selector": ".product-detail__panel:has(.ds-data-table)",
+      "dsClasses": [
+        "ds-data-table"
+      ],
+      "properties": [
+        "gap",
+        "padding"
+      ],
+      "classification": "container layout candidate / manual review",
+      "classificationReason": "selector 含 DS 类且使用布局属性：gap, padding；目标归属待核对",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/product/ProductDetailPage.css",
+      "line": 34,
+      "selector": ".product-detail__panel:has(.ds-data-table) .ds-table-shell",
+      "dsClasses": [
+        "ds-data-table",
+        "ds-table-shell"
+      ],
+      "properties": [
+        "box-shadow"
+      ],
+      "classification": "internal visual override candidate / manual review",
+      "classificationReason": "selector 指向 DS 类且声明含视觉属性：box-shadow",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/product/ProductDetailPage.css",
+      "line": 34,
+      "selector": ".product-detail__panel:has(.ds-data-table) .ds-table-control-bar",
+      "dsClasses": [
+        "ds-data-table",
+        "ds-table-control-bar"
+      ],
+      "properties": [
+        "box-shadow"
+      ],
+      "classification": "internal visual override candidate / manual review",
+      "classificationReason": "selector 指向 DS 类且声明含视觉属性：box-shadow",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/product/ProductDetailPage.css",
+      "line": 34,
+      "selector": ".product-detail__panel:has(.ds-data-table) .ds-filter-bar",
+      "dsClasses": [
+        "ds-data-table",
+        "ds-filter-bar"
+      ],
+      "properties": [
+        "box-shadow"
+      ],
+      "classification": "internal visual override candidate / manual review",
+      "classificationReason": "selector 指向 DS 类且声明含视觉属性：box-shadow",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/product/ProductDetailPage.css",
+      "line": 52,
+      "selector": ".product-detail__panel--product-list .ds-data-table",
+      "dsClasses": [
+        "ds-data-table"
+      ],
+      "properties": [
+        "display",
+        "grid-template-rows",
+        "min-height"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：display, grid-template-rows, min-height",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/product/ProductDetailPage.css",
+      "line": 58,
+      "selector": ".product-detail__panel--product-list .ds-table-shell",
+      "dsClasses": [
+        "ds-table-shell"
+      ],
+      "properties": [
+        "display",
+        "grid-template-rows",
+        "min-height",
+        "align-self"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：display, grid-template-rows, min-height, align-self",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/product/ProductDetailPage.css",
+      "line": 65,
+      "selector": ".product-detail__panel--product-list .ds-table-wrap",
+      "dsClasses": [
+        "ds-table-wrap"
+      ],
+      "properties": [
+        "max-height",
+        "min-height",
+        "overflow"
+      ],
+      "classification": "internal structure or behavior hook candidate / manual review",
+      "classificationReason": "selector 依赖 DS 子元素/内部类，并控制滚动、尺寸或内部布局；声明：max-height, min-height, overflow",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/product/ProductDetailPage.css",
+      "line": 117,
+      "selector": ".product-correction-requests__grid > .ds-field",
+      "dsClasses": [
+        "ds-field"
+      ],
+      "properties": [
+        "display",
+        "gap"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：display, gap",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/product/ProductDetailPage.css",
+      "line": 117,
+      "selector": ".product-correction-requests__reject > .ds-field",
+      "dsClasses": [
+        "ds-field"
+      ],
+      "properties": [
+        "display",
+        "gap"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：display, gap",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/product/ProductDetailPage.css",
+      "line": 654,
+      "selector": ".product-detail__sheet-formula-cell > .ds-value",
+      "dsClasses": [
+        "ds-value"
+      ],
+      "properties": [
+        "justify-self",
+        "text-align"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：justify-self",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/product/ProductDetailPage.css",
+      "line": 1116,
+      "selector": ".product-detail__compact-grid--editor .ds-input",
+      "dsClasses": [
+        "ds-input"
+      ],
+      "properties": [
+        "width",
+        "min-width"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：width, min-width",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/product/ProductDetailPage.css",
+      "line": 1116,
+      "selector": ".product-detail__compact-grid--editor .ds-select",
+      "dsClasses": [
+        "ds-select"
+      ],
+      "properties": [
+        "width",
+        "min-width"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：width, min-width",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/product/ProductDetailPage.css",
+      "line": 1122,
+      "selector": ".product-detail__compact-grid--editor textarea.ds-input",
+      "dsClasses": [
+        "ds-input"
+      ],
+      "properties": [
+        "min-height",
+        "resize"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：min-height",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/product/ProductDetailPage.css",
+      "line": 1229,
+      "selector": ".product-detail__write-actions .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "min-width"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：min-width",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/product/ProductDetailPage.css",
+      "line": 1322,
+      "selector": ".product-detail__catalog-list .ds-data-table",
+      "dsClasses": [
+        "ds-data-table"
+      ],
+      "properties": [
+        "grid-template-rows",
+        "min-height",
+        "overflow"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：grid-template-rows, min-height, overflow",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/product/ProductDetailPage.css",
+      "line": 1328,
+      "selector": ".product-detail__catalog-list .ds-table-shell",
+      "dsClasses": [
+        "ds-table-shell"
+      ],
+      "properties": [
+        "display",
+        "grid-template-rows",
+        "min-height",
+        "overflow"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：display, grid-template-rows, min-height, overflow",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/product/ProductDetailPage.css",
+      "line": 1335,
+      "selector": ".product-detail__catalog-list .ds-table-wrap",
+      "dsClasses": [
+        "ds-table-wrap"
+      ],
+      "properties": [
+        "min-height",
+        "overflow",
+        "overscroll-behavior"
+      ],
+      "classification": "internal structure or behavior hook candidate / manual review",
+      "classificationReason": "selector 依赖 DS 子元素/内部类，并控制滚动、尺寸或内部布局；声明：min-height, overflow, overscroll-behavior",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/product/ProductDetailPage.css",
+      "line": 1391,
+      "selector": ".product-detail__catalog-actions .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "min-width"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：min-width",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/product/ProductDetailPage.css",
+      "line": 1402,
+      "selector": ".product-detail__row-actions .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "min-height",
+        "padding-inline",
+        "white-space"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：min-height, padding-inline",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/product/ProductDetailPage.css",
+      "line": 1554,
+      "selector": ".product-detail__write-field .ds-input",
+      "dsClasses": [
+        "ds-input"
+      ],
+      "properties": [
+        "width"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：width",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/product/ProductDetailPage.css",
+      "line": 1567,
+      "selector": ".product-detail__component-list > .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "justify-self",
+        "max-width"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：justify-self, max-width",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/product/ProductDetailPage.css",
+      "line": 1616,
+      "selector": ".product-detail__component-row .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "min-height",
+        "white-space"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：min-height",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/product/ProductDetailPage.css",
+      "line": 1644,
+      "selector": ".product-detail .ds-page-header__actions",
+      "dsClasses": [
+        "ds-page-header__actions"
+      ],
+      "properties": [
+        "flex-wrap"
+      ],
+      "classification": "internal structure or behavior hook candidate / manual review",
+      "classificationReason": "selector 依赖 DS 子元素/内部类；声明：flex-wrap",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/product/ProductDetailPage.css",
+      "line": 1648,
+      "selector": ".product-detail .ds-tabs",
+      "dsClasses": [
+        "ds-tabs"
+      ],
+      "properties": [
+        "max-width",
+        "overflow-x"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：max-width, overflow-x",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/product/ProductDetailPage.css",
+      "line": 1653,
+      "selector": ".product-detail .ds-tab",
+      "dsClasses": [
+        "ds-tab"
+      ],
+      "properties": [
+        "flex"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：flex",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/product/ProductDetailPage.css",
+      "line": 1665,
+      "selector": ".product-detail__panel-actions .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "flex"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：flex",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/product/ProductDetailPage.css",
+      "line": 1702,
+      "selector": ".product-detail__catalog-actions .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "flex"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：flex",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/sales-ops/RefundWorkbenchPage.css",
+      "line": 32,
+      "selector": ".refund-workbench-page__filters .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "flex",
+        "justify-content"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：flex, justify-content",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/sales-ops/RefundWorkbenchPage.css",
+      "line": 32,
+      "selector": ".refund-workbench-page__editor-heading .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "flex",
+        "justify-content"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：flex, justify-content",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/sales-ops/RefundWorkbenchPage.css",
+      "line": 32,
+      "selector": ".refund-workbench-page__history-actions .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "flex",
+        "justify-content"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：flex, justify-content",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/sales-ops/RefundWorkbenchPage.css",
+      "line": 32,
+      "selector": ".refund-workbench-page__pagination .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "justify-content"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：justify-content",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/sales-ops/SalesAttributionPage.css",
+      "line": 9,
+      "selector": ".sales-attribution__form :is(.ds-datepicker, .ds-select, .ds-input)",
+      "dsClasses": [
+        "ds-datepicker",
+        "ds-select",
+        "ds-input"
+      ],
+      "properties": [
+        "width"
+      ],
+      "classification": "container layout candidate / manual review",
+      "classificationReason": "selector 含 DS 类且使用布局属性：width；目标归属待核对",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/sales-ops/SalesAttributionPage.css",
+      "line": 14,
+      "selector": ".sales-attribution__actions .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "flex",
+        "justify-content"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：flex, justify-content",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/sales-ops/SalesDataImportPage.css",
+      "line": 134,
+      "selector": ".sales-data-import-page__flow-card .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "grid-column",
+        "justify-self"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：grid-column, justify-self",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/sales-ops/SalesExceptionPage.css",
+      "line": 24,
+      "selector": ".sales-exception-page__filters > .ds-field",
+      "dsClasses": [
+        "ds-field"
+      ],
+      "properties": [
+        "flex",
+        "min-width"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：flex, min-width",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/sales-ops/SalesExceptionPage.css",
+      "line": 75,
+      "selector": ".sales-exception-page__filters > .ds-field",
+      "dsClasses": [
+        "ds-field"
+      ],
+      "properties": [
+        "flex",
+        "min-width"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：flex, min-width",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/sales-ops/SalesExceptionPage.css",
+      "line": 81,
+      "selector": ".sales-exception-page__filters-actions .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "flex",
+        "justify-content"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：flex, justify-content",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/sales-ops/SalesExceptionPage.css",
+      "line": 97,
+      "selector": ".sales-exception-page__pagination .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "justify-content"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：justify-content",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/sales-ops/SalesReconciliationPage.css",
+      "line": 15,
+      "selector": ".sales-reconciliation-page .ds-table-wrap",
+      "dsClasses": [
+        "ds-table-wrap"
+      ],
+      "properties": [
+        "max-height"
+      ],
+      "classification": "internal structure or behavior hook candidate / manual review",
+      "classificationReason": "selector 依赖 DS 子元素/内部类，并控制滚动、尺寸或内部布局；声明：max-height",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/sales-ops/SalesReconciliationPage.css",
+      "line": 19,
+      "selector": ".sales-reconciliation-page .ds-table td[data-column-key='remarkLabel'] .ds-select",
+      "dsClasses": [
+        "ds-table",
+        "ds-select"
+      ],
+      "properties": [
+        "width",
+        "min-width"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：width, min-width",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/sales-ops/SalesReconciliationPage.css",
+      "line": 55,
+      "selector": ".sales-reconciliation-page .ds-page-pattern__panel",
+      "dsClasses": [
+        "ds-page-pattern__panel"
+      ],
+      "properties": [
+        "gap",
+        "padding"
+      ],
+      "classification": "internal structure or behavior hook candidate / manual review",
+      "classificationReason": "selector 依赖 DS 子元素/内部类；声明：gap, padding",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/sales-ops/SalesReconciliationPage.css",
+      "line": 60,
+      "selector": ".sales-reconciliation-page .ds-page-pattern__stack",
+      "dsClasses": [
+        "ds-page-pattern__stack"
+      ],
+      "properties": [
+        "gap"
+      ],
+      "classification": "internal structure or behavior hook candidate / manual review",
+      "classificationReason": "selector 依赖 DS 子元素/内部类；声明：gap",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/sales-ops/SalesReconciliationPage.css",
+      "line": 64,
+      "selector": ".sales-reconciliation-page .ds-filter-bar--reconciliation .ds-filter-bar__advanced",
+      "dsClasses": [
+        "ds-filter-bar--reconciliation",
+        "ds-filter-bar__advanced"
+      ],
+      "properties": [
+        "margin-top"
+      ],
+      "classification": "internal structure or behavior hook candidate / manual review",
+      "classificationReason": "selector 依赖 DS 子元素/内部类；声明：margin-top",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/sales-ops/SalesReconciliationPage.css",
+      "line": 69,
+      "selector": ".sales-reconciliation-page .ds-filter-bar--reconciliation .ds-filter-bar__controls",
+      "dsClasses": [
+        "ds-filter-bar--reconciliation",
+        "ds-filter-bar__controls"
+      ],
+      "properties": [
+        "display",
+        "grid-template-columns",
+        "align-items",
+        "gap"
+      ],
+      "classification": "internal structure or behavior hook candidate / manual review",
+      "classificationReason": "selector 依赖 DS 子元素/内部类，并控制滚动、尺寸或内部布局；声明：display, grid-template-columns, align-items, gap",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/sales-ops/SalesReconciliationPage.css",
+      "line": 76,
+      "selector": ".sales-reconciliation-page .ds-filter-bar--reconciliation .ds-filter-bar__field--hug",
+      "dsClasses": [
+        "ds-filter-bar--reconciliation",
+        "ds-filter-bar__field--hug"
+      ],
+      "properties": [
+        "min-width"
+      ],
+      "classification": "internal structure or behavior hook candidate / manual review",
+      "classificationReason": "selector 依赖 DS 子元素/内部类；声明：min-width",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/sales-ops/SalesReconciliationPage.css",
+      "line": 76,
+      "selector": ".sales-reconciliation-page .ds-filter-bar--reconciliation .ds-filter-bar__field--grow",
+      "dsClasses": [
+        "ds-filter-bar--reconciliation",
+        "ds-filter-bar__field--grow"
+      ],
+      "properties": [
+        "min-width"
+      ],
+      "classification": "internal structure or behavior hook candidate / manual review",
+      "classificationReason": "selector 依赖 DS 子元素/内部类；声明：min-width",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/sales-ops/SalesReconciliationPage.css",
+      "line": 76,
+      "selector": ".sales-reconciliation-page .ds-filter-bar--reconciliation .ds-filter-bar__actions",
+      "dsClasses": [
+        "ds-filter-bar--reconciliation",
+        "ds-filter-bar__actions"
+      ],
+      "properties": [
+        "min-width"
+      ],
+      "classification": "internal structure or behavior hook candidate / manual review",
+      "classificationReason": "selector 依赖 DS 子元素/内部类；声明：min-width",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/sales-ops/SalesReconciliationPage.css",
+      "line": 82,
+      "selector": ".sales-reconciliation-page .ds-filter-bar--reconciliation .ds-filter-bar__actions",
+      "dsClasses": [
+        "ds-filter-bar--reconciliation",
+        "ds-filter-bar__actions"
+      ],
+      "properties": [
+        "margin-inline-start"
+      ],
+      "classification": "internal structure or behavior hook candidate / manual review",
+      "classificationReason": "selector 依赖 DS 子元素/内部类；声明：margin-inline-start",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    },
+    {
+      "file": "frontend/src/features/sales-ops/SalesReconciliationPage.css",
+      "line": 185,
+      "selector": ".sales-reconciliation__pagination .ds-button",
+      "dsClasses": [
+        "ds-button"
+      ],
+      "properties": [
+        "justify-content"
+      ],
+      "classification": "DS root layout hook candidate / manual review",
+      "classificationReason": "规则直接设置 DS 根类的布局属性：justify-content",
+      "verdict": "static candidate; not automatically a violation",
+      "ownerRole": "Feature owner pending"
+    }
+  ],
+  "byDsClass": {
+    "ds-value": [
+      {
+        "file": "frontend/src/app/AccountDialogs.css",
+        "line": 30,
+        "selector": ".account-dialog__card .ds-value"
+      },
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 254,
+        "selector": ".warehouse-inventory-import__file-control > .ds-value"
+      },
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 807,
+        "selector": ".core-page__template-card .ds-value"
+      },
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 1078,
+        "selector": ".core-page__integration-scope-list .ds-value"
+      },
+      {
+        "file": "frontend/src/features/integration/PlatformConnectorsPage.css",
+        "line": 846,
+        "selector": ".platform-connectors__credential-form .ds-field .ds-value:not(.ds-value--danger)"
+      },
+      {
+        "file": "frontend/src/features/inventory/OutboundPages.css",
+        "line": 193,
+        "selector": ".outbound-page__pending-goods-confirmations .ds-value"
+      },
+      {
+        "file": "frontend/src/features/price-calendar/PriceCalendarPage.css",
+        "line": 4,
+        "selector": ".price-calendar__editor .ds-field > .ds-value"
+      },
+      {
+        "file": "frontend/src/features/product/ProductDetailPage.css",
+        "line": 654,
+        "selector": ".product-detail__sheet-formula-cell > .ds-value"
+      }
+    ],
+    "ds-app-shell": [
+      {
+        "file": "frontend/src/app/LocalPreviewBar.css",
+        "line": 11,
+        "selector": ".local-preview-layout__page > .ds-app-shell"
+      },
+      {
+        "file": "frontend/src/app/LocalPreviewBar.css",
+        "line": 15,
+        "selector": ".local-preview-layout__page > .ds-app-shell > .ds-sidebar[data-variant='desktop']"
+      }
+    ],
+    "ds-sidebar": [
+      {
+        "file": "frontend/src/app/LocalPreviewBar.css",
+        "line": 15,
+        "selector": ".local-preview-layout__page > .ds-app-shell > .ds-sidebar[data-variant='desktop']"
+      }
+    ],
+    "ds-button": [
+      {
+        "file": "frontend/src/business-components/AiInsightsPanel/styles.css",
+        "line": 243,
+        "selector": ".ai-insights__suggestions .ds-button"
+      },
+      {
+        "file": "frontend/src/business-components/AiInsightsPanel/styles.css",
+        "line": 304,
+        "selector": ".ai-insights__actions .ds-button"
+      },
+      {
+        "file": "frontend/src/features/content/ContentManagementPage.css",
+        "line": 7,
+        "selector": ".content-filterbar__primary > .ds-button"
+      },
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 59,
+        "selector": ".core-page__role-choice.ds-button"
+      },
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 93,
+        "selector": ".core-page__role-editor-heading > .ds-button"
+      },
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 123,
+        "selector": ".core-page__role-choice.ds-button"
+      },
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 271,
+        "selector": ".warehouse-inventory-import__system-name .ds-button"
+      },
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 371,
+        "selector": ".core-page__row-actions .ds-button"
+      },
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 569,
+        "selector": ".core-page__initial-password .ds-button"
+      },
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 1338,
+        "selector": ".core-page__component-list > .ds-button"
+      },
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 1406,
+        "selector": ".core-page__catalog-actions .ds-button"
+      },
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 1941,
+        "selector": ".core-page__catalog-actions .ds-button"
+      },
+      {
+        "file": "frontend/src/features/core/RolePermissionsEditor.css",
+        "line": 75,
+        "selector": ".role-permissions-editor__template > .ds-button"
+      },
+      {
+        "file": "frontend/src/features/core/UserOrganizationChart.css",
+        "line": 28,
+        "selector": ".user-organization-chart__actions .ds-button"
+      },
+      {
+        "file": "frontend/src/features/core/UserOrganizationChart.css",
+        "line": 217,
+        "selector": ".user-organization-chart__actions .ds-button"
+      },
+      {
+        "file": "frontend/src/features/integration/PlatformConnectorsPage.css",
+        "line": 850,
+        "selector": ".platform-connectors__credential-form .ds-button"
+      },
+      {
+        "file": "frontend/src/features/inventory/OutboundPages.css",
+        "line": 29,
+        "selector": ".outbound-page__upload-row .ds-button"
+      },
+      {
+        "file": "frontend/src/features/inventory/OutboundPages.css",
+        "line": 251,
+        "selector": ".outbound-page__resolver-actions .ds-button"
+      },
+      {
+        "file": "frontend/src/features/inventory/OutboundPages.css",
+        "line": 266,
+        "selector": ".outbound-conflict-page__shop-actions .ds-button"
+      },
+      {
+        "file": "frontend/src/features/inventory/OutboundPages.css",
+        "line": 583,
+        "selector": ".outbound-page__modal-actions .ds-button"
+      },
+      {
+        "file": "frontend/src/features/inventory/OutboundPages.css",
+        "line": 637,
+        "selector": ".sales-volume__filter-bar .ds-button"
+      },
+      {
+        "file": "frontend/src/features/inventory/OutboundPages.css",
+        "line": 1323,
+        "selector": ".sales-volume__filter-bar .ds-button"
+      },
+      {
+        "file": "frontend/src/features/inventory/OutboundPages.css",
+        "line": 1384,
+        "selector": ".outbound-conflict-page__taskbar-actions .ds-button"
+      },
+      {
+        "file": "frontend/src/features/inventory/OutboundPages.css",
+        "line": 1393,
+        "selector": ".outbound-page__upload-row .ds-button"
+      },
+      {
+        "file": "frontend/src/features/inventory/OutboundPages.css",
+        "line": 1393,
+        "selector": ".outbound-page__resolver-actions .ds-button"
+      },
+      {
+        "file": "frontend/src/features/inventory/OutboundPages.css",
+        "line": 1403,
+        "selector": ".outbound-page__modal-actions .ds-button"
+      },
+      {
+        "file": "frontend/src/features/inventory/OutboundPages.css",
+        "line": 1496,
+        "selector": ".sales-volume__line-search .ds-button"
+      },
+      {
+        "file": "frontend/src/features/product/ProductDetailPage.css",
+        "line": 1229,
+        "selector": ".product-detail__write-actions .ds-button"
+      },
+      {
+        "file": "frontend/src/features/product/ProductDetailPage.css",
+        "line": 1391,
+        "selector": ".product-detail__catalog-actions .ds-button"
+      },
+      {
+        "file": "frontend/src/features/product/ProductDetailPage.css",
+        "line": 1402,
+        "selector": ".product-detail__row-actions .ds-button"
+      },
+      {
+        "file": "frontend/src/features/product/ProductDetailPage.css",
+        "line": 1567,
+        "selector": ".product-detail__component-list > .ds-button"
+      },
+      {
+        "file": "frontend/src/features/product/ProductDetailPage.css",
+        "line": 1616,
+        "selector": ".product-detail__component-row .ds-button"
+      },
+      {
+        "file": "frontend/src/features/product/ProductDetailPage.css",
+        "line": 1665,
+        "selector": ".product-detail__panel-actions .ds-button"
+      },
+      {
+        "file": "frontend/src/features/product/ProductDetailPage.css",
+        "line": 1702,
+        "selector": ".product-detail__catalog-actions .ds-button"
+      },
+      {
+        "file": "frontend/src/features/sales-ops/RefundWorkbenchPage.css",
+        "line": 32,
+        "selector": ".refund-workbench-page__filters .ds-button"
+      },
+      {
+        "file": "frontend/src/features/sales-ops/RefundWorkbenchPage.css",
+        "line": 32,
+        "selector": ".refund-workbench-page__editor-heading .ds-button"
+      },
+      {
+        "file": "frontend/src/features/sales-ops/RefundWorkbenchPage.css",
+        "line": 32,
+        "selector": ".refund-workbench-page__history-actions .ds-button"
+      },
+      {
+        "file": "frontend/src/features/sales-ops/RefundWorkbenchPage.css",
+        "line": 32,
+        "selector": ".refund-workbench-page__pagination .ds-button"
+      },
+      {
+        "file": "frontend/src/features/sales-ops/SalesAttributionPage.css",
+        "line": 14,
+        "selector": ".sales-attribution__actions .ds-button"
+      },
+      {
+        "file": "frontend/src/features/sales-ops/SalesDataImportPage.css",
+        "line": 134,
+        "selector": ".sales-data-import-page__flow-card .ds-button"
+      },
+      {
+        "file": "frontend/src/features/sales-ops/SalesExceptionPage.css",
+        "line": 81,
+        "selector": ".sales-exception-page__filters-actions .ds-button"
+      },
+      {
+        "file": "frontend/src/features/sales-ops/SalesExceptionPage.css",
+        "line": 97,
+        "selector": ".sales-exception-page__pagination .ds-button"
+      },
+      {
+        "file": "frontend/src/features/sales-ops/SalesReconciliationPage.css",
+        "line": 185,
+        "selector": ".sales-reconciliation__pagination .ds-button"
+      }
+    ],
+    "ds-field": [
+      {
+        "file": "frontend/src/business-components/DealerPricePanel/styles.css",
+        "line": 42,
+        "selector": ".dealer-price-panel__form .ds-field"
+      },
+      {
+        "file": "frontend/src/features/assessment/AssessmentCenterPage.css",
+        "line": 19,
+        "selector": ".assessment-center__filters > .ds-field"
+      },
+      {
+        "file": "frontend/src/features/assessment/AssessmentCenterPage.css",
+        "line": 92,
+        "selector": ".assessment-center__filters > .ds-field"
+      },
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 578,
+        "selector": ".core-page__write-field:not(.ds-field)"
+      },
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 1029,
+        "selector": ".core-page__integration-scope-list .ds-field"
+      },
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 1068,
+        "selector": ".core-page__integration-scope-list .ds-field > input"
+      },
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 1074,
+        "selector": ".core-page__integration-scope-list .ds-field > span"
+      },
+      {
+        "file": "frontend/src/features/core/RolePermissionsEditor.css",
+        "line": 48,
+        "selector": ".role-permissions-editor .ds-field:has(> input[type='checkbox'])"
+      },
+      {
+        "file": "frontend/src/features/core/RolePermissionsEditor.css",
+        "line": 57,
+        "selector": ".role-permissions-editor .ds-field > input[type='checkbox']"
+      },
+      {
+        "file": "frontend/src/features/core/RolePermissionsEditor.css",
+        "line": 64,
+        "selector": ".role-permissions-editor .ds-field > input[type='checkbox'] ~ span"
+      },
+      {
+        "file": "frontend/src/features/core/UserOrganizationChart.css",
+        "line": 16,
+        "selector": ".user-organization-chart__toolbar > .ds-field"
+      },
+      {
+        "file": "frontend/src/features/core/UserOrganizationChart.css",
+        "line": 212,
+        "selector": ".user-organization-chart__toolbar > .ds-field"
+      },
+      {
+        "file": "frontend/src/features/integration/PlatformConnectorsPage.css",
+        "line": 846,
+        "selector": ".platform-connectors__credential-form .ds-field .ds-value:not(.ds-value--danger)"
+      },
+      {
+        "file": "frontend/src/features/inventory/OutboundPages.css",
+        "line": 188,
+        "selector": ".outbound-page__pending-goods-confirmations .ds-field"
+      },
+      {
+        "file": "frontend/src/features/inventory/OutboundPages.css",
+        "line": 627,
+        "selector": ".sales-volume__filter-bar .ds-field"
+      },
+      {
+        "file": "frontend/src/features/price-calendar/PriceCalendarPage.css",
+        "line": 4,
+        "selector": ".price-calendar__editor .ds-field > .ds-value"
+      },
+      {
+        "file": "frontend/src/features/product/ProductDetailPage.css",
+        "line": 117,
+        "selector": ".product-correction-requests__grid > .ds-field"
+      },
+      {
+        "file": "frontend/src/features/product/ProductDetailPage.css",
+        "line": 117,
+        "selector": ".product-correction-requests__reject > .ds-field"
+      },
+      {
+        "file": "frontend/src/features/sales-ops/SalesExceptionPage.css",
+        "line": 24,
+        "selector": ".sales-exception-page__filters > .ds-field"
+      },
+      {
+        "file": "frontend/src/features/sales-ops/SalesExceptionPage.css",
+        "line": 75,
+        "selector": ".sales-exception-page__filters > .ds-field"
+      }
+    ],
+    "ds-feedback-notice": [
+      {
+        "file": "frontend/src/business-components/DealerPricePanel/styles.css",
+        "line": 48,
+        "selector": ".dealer-price-panel__form > .ds-feedback-notice"
+      },
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 101,
+        "selector": ".core-page__role-editor-content > .ds-feedback-notice"
+      }
+    ],
+    "ds-input": [
+      {
+        "file": "frontend/src/business-components/SalesUnitFormControls/styles.css",
+        "line": 11,
+        "selector": ".sales-unit-form-controls__quantity-stepper .ds-input"
+      },
+      {
+        "file": "frontend/src/business-components/SalesUnitFormControls/styles.css",
+        "line": 20,
+        "selector": ".sales-unit-form-controls__quantity-stepper .ds-input[type='number']::-webkit-inner-spin-button"
+      },
+      {
+        "file": "frontend/src/business-components/SalesUnitFormControls/styles.css",
+        "line": 20,
+        "selector": ".sales-unit-form-controls__quantity-stepper .ds-input[type='number']::-webkit-outer-spin-button"
+      },
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 120,
+        "selector": ".core-page__role-sidebar > .ds-input"
+      },
+      {
+        "file": "frontend/src/features/core/RolePermissionsEditor.css",
+        "line": 22,
+        "selector": ".role-permissions-editor__toolbar > .ds-input"
+      },
+      {
+        "file": "frontend/src/features/core/UserOrganizationChart.css",
+        "line": 16,
+        "selector": ".user-organization-chart__toolbar > .ds-input"
+      },
+      {
+        "file": "frontend/src/features/core/UserOrganizationChart.css",
+        "line": 212,
+        "selector": ".user-organization-chart__toolbar > .ds-input"
+      },
+      {
+        "file": "frontend/src/features/inventory/OutboundPages.css",
+        "line": 1232,
+        "selector": ".sales-volume__line-search .ds-input"
+      },
+      {
+        "file": "frontend/src/features/inventory/OutboundPages.css",
+        "line": 1460,
+        "selector": ".sales-volume__line-search .ds-input"
+      },
+      {
+        "file": "frontend/src/features/product/ProductDetailPage.css",
+        "line": 1116,
+        "selector": ".product-detail__compact-grid--editor .ds-input"
+      },
+      {
+        "file": "frontend/src/features/product/ProductDetailPage.css",
+        "line": 1122,
+        "selector": ".product-detail__compact-grid--editor textarea.ds-input"
+      },
+      {
+        "file": "frontend/src/features/product/ProductDetailPage.css",
+        "line": 1554,
+        "selector": ".product-detail__write-field .ds-input"
+      },
+      {
+        "file": "frontend/src/features/sales-ops/SalesAttributionPage.css",
+        "line": 9,
+        "selector": ".sales-attribution__form :is(.ds-datepicker, .ds-select, .ds-input)"
+      }
+    ],
+    "ds-table-wrap": [
+      {
+        "file": "frontend/src/features/assessment/AssessmentCenterPage.css",
+        "line": 97,
+        "selector": ".assessment-access .ds-table-wrap"
+      },
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 161,
+        "selector": ".core-page__panel:has(.ds-data-table) .ds-table-wrap"
+      },
+      {
+        "file": "frontend/src/features/product/ProductDetailPage.css",
+        "line": 65,
+        "selector": ".product-detail__panel--product-list .ds-table-wrap"
+      },
+      {
+        "file": "frontend/src/features/product/ProductDetailPage.css",
+        "line": 1335,
+        "selector": ".product-detail__catalog-list .ds-table-wrap"
+      },
+      {
+        "file": "frontend/src/features/sales-ops/SalesReconciliationPage.css",
+        "line": 15,
+        "selector": ".sales-reconciliation-page .ds-table-wrap"
+      }
+    ],
+    "ds-kpi-card": [
+      {
+        "file": "frontend/src/features/content/ContentManagementPage.css",
+        "line": 10,
+        "selector": ".content-kpis .ds-kpi-card"
+      }
+    ],
+    "ds-action-group": [
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 129,
+        "selector": ".core-page__role-editor-footer .ds-action-group"
+      }
+    ],
+    "ds-data-table": [
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 141,
+        "selector": ".core-page__panel:has(.ds-data-table)"
+      },
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 148,
+        "selector": ".core-page__panel:has(.ds-data-table) .ds-table-shell"
+      },
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 148,
+        "selector": ".core-page__panel:has(.ds-data-table) .ds-table-control-bar"
+      },
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 148,
+        "selector": ".core-page__panel:has(.ds-data-table) .ds-filter-bar"
+      },
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 154,
+        "selector": ".core-page__panel:has(.ds-data-table) .ds-data-table"
+      },
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 154,
+        "selector": ".core-page__panel:has(.ds-data-table) .ds-table-shell"
+      },
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 161,
+        "selector": ".core-page__panel:has(.ds-data-table) .ds-table-wrap"
+      },
+      {
+        "file": "frontend/src/features/integration/PlatformConnectorsPage.css",
+        "line": 233,
+        "selector": ".platform-connectors__table .ds-data-table"
+      },
+      {
+        "file": "frontend/src/features/product/ProductDetailPage.css",
+        "line": 29,
+        "selector": ".product-detail__panel:has(.ds-data-table)"
+      },
+      {
+        "file": "frontend/src/features/product/ProductDetailPage.css",
+        "line": 34,
+        "selector": ".product-detail__panel:has(.ds-data-table) .ds-table-shell"
+      },
+      {
+        "file": "frontend/src/features/product/ProductDetailPage.css",
+        "line": 34,
+        "selector": ".product-detail__panel:has(.ds-data-table) .ds-table-control-bar"
+      },
+      {
+        "file": "frontend/src/features/product/ProductDetailPage.css",
+        "line": 34,
+        "selector": ".product-detail__panel:has(.ds-data-table) .ds-filter-bar"
+      },
+      {
+        "file": "frontend/src/features/product/ProductDetailPage.css",
+        "line": 52,
+        "selector": ".product-detail__panel--product-list .ds-data-table"
+      },
+      {
+        "file": "frontend/src/features/product/ProductDetailPage.css",
+        "line": 1322,
+        "selector": ".product-detail__catalog-list .ds-data-table"
+      }
+    ],
+    "ds-table-shell": [
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 148,
+        "selector": ".core-page__panel:has(.ds-data-table) .ds-table-shell"
+      },
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 154,
+        "selector": ".core-page__panel:has(.ds-data-table) .ds-table-shell"
+      },
+      {
+        "file": "frontend/src/features/inventory/OutboundPages.css",
+        "line": 1207,
+        "selector": ".sales-volume__details .ds-table-shell"
+      },
+      {
+        "file": "frontend/src/features/product/ProductDetailPage.css",
+        "line": 34,
+        "selector": ".product-detail__panel:has(.ds-data-table) .ds-table-shell"
+      },
+      {
+        "file": "frontend/src/features/product/ProductDetailPage.css",
+        "line": 58,
+        "selector": ".product-detail__panel--product-list .ds-table-shell"
+      },
+      {
+        "file": "frontend/src/features/product/ProductDetailPage.css",
+        "line": 1328,
+        "selector": ".product-detail__catalog-list .ds-table-shell"
+      }
+    ],
+    "ds-table-control-bar": [
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 148,
+        "selector": ".core-page__panel:has(.ds-data-table) .ds-table-control-bar"
+      },
+      {
+        "file": "frontend/src/features/product/ProductDetailPage.css",
+        "line": 34,
+        "selector": ".product-detail__panel:has(.ds-data-table) .ds-table-control-bar"
+      }
+    ],
+    "ds-filter-bar": [
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 148,
+        "selector": ".core-page__panel:has(.ds-data-table) .ds-filter-bar"
+      },
+      {
+        "file": "frontend/src/features/product/ProductDetailPage.css",
+        "line": 34,
+        "selector": ".product-detail__panel:has(.ds-data-table) .ds-filter-bar"
+      }
+    ],
+    "ds-table-header-title": [
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 260,
+        "selector": ".warehouse-inventory-import__preview .ds-table-header-title"
+      }
+    ],
+    "warehouse-inventory-import__goods-menu": [
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 275,
+        "selector": ".warehouse-inventory-import__goods-menu .ds-select__option"
+      },
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 279,
+        "selector": ".warehouse-inventory-import__goods-menu .ds-select__option span"
+      }
+    ],
+    "ds-select__option": [
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 275,
+        "selector": ".warehouse-inventory-import__goods-menu .ds-select__option"
+      },
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 279,
+        "selector": ".warehouse-inventory-import__goods-menu .ds-select__option span"
+      }
+    ],
+    "ds-value--muted": [
+      {
+        "file": "frontend/src/features/core/CorePages.css",
+        "line": 341,
+        "selector": ".core-page__inline .ds-value--muted"
+      }
+    ],
+    "ds-select": [
+      {
+        "file": "frontend/src/features/core/RolePermissionsEditor.css",
+        "line": 31,
+        "selector": ".role-permissions-editor__template > .ds-select"
+      },
+      {
+        "file": "frontend/src/features/core/RolePermissionsEditor.css",
+        "line": 75,
+        "selector": ".role-permissions-editor__template > .ds-select"
+      },
+      {
+        "file": "frontend/src/features/inventory/OutboundPages.css",
+        "line": 799,
+        "selector": ".sales-volume__combination-actions .ds-select"
+      },
+      {
+        "file": "frontend/src/features/inventory/OutboundPages.css",
+        "line": 1443,
+        "selector": ".sales-volume__combination-actions .ds-select"
+      },
+      {
+        "file": "frontend/src/features/product/ProductDetailPage.css",
+        "line": 1116,
+        "selector": ".product-detail__compact-grid--editor .ds-select"
+      },
+      {
+        "file": "frontend/src/features/sales-ops/SalesAttributionPage.css",
+        "line": 9,
+        "selector": ".sales-attribution__form :is(.ds-datepicker, .ds-select, .ds-input)"
+      },
+      {
+        "file": "frontend/src/features/sales-ops/SalesReconciliationPage.css",
+        "line": 19,
+        "selector": ".sales-reconciliation-page .ds-table td[data-column-key='remarkLabel'] .ds-select"
+      }
+    ],
+    "ds-status-badge": [
+      {
+        "file": "frontend/src/features/integration/FeishuIntegrationPage.css",
+        "line": 21,
+        "selector": ".feishu-integration__supply-summary > .ds-status-badge"
+      },
+      {
+        "file": "frontend/src/features/integration/FeishuIntegrationPage.css",
+        "line": 36,
+        "selector": ".feishu-integration__supply-summary > .ds-status-badge"
+      },
+      {
+        "file": "frontend/src/features/integration/FeishuIntegrationPage.css",
+        "line": 42,
+        "selector": ".feishu-integration__summary > .ds-status-badge"
+      },
+      {
+        "file": "frontend/src/features/integration/FeishuIntegrationPage.css",
+        "line": 63,
+        "selector": ".feishu-integration__summary > .ds-status-badge"
+      },
+      {
+        "file": "frontend/src/features/integration/FeishuIntegrationPage.css",
+        "line": 129,
+        "selector": ".feishu-integration__summary > .ds-status-badge"
+      },
+      {
+        "file": "frontend/src/features/inventory/OutboundPages.css",
+        "line": 1342,
+        "selector": ".outbound-page__field-mapping-row .ds-status-badge"
+      },
+      {
+        "file": "frontend/src/features/inventory/OutboundPages.css",
+        "line": 1361,
+        "selector": ".outbound-page__field-mapping-row .ds-status-badge"
+      }
+    ],
+    "ds-page-header": [
+      {
+        "file": "frontend/src/features/integration/PlatformConnectorsPage.css",
+        "line": 7,
+        "selector": ".platform-connectors .ds-page-header"
+      }
+    ],
+    "ds-value--danger": [
+      {
+        "file": "frontend/src/features/integration/PlatformConnectorsPage.css",
+        "line": 846,
+        "selector": ".platform-connectors__credential-form .ds-field .ds-value:not(.ds-value--danger)"
+      }
+    ],
+    "ds-segmented-control": [
+      {
+        "file": "frontend/src/features/inventory/OutboundPages.css",
+        "line": 52,
+        "selector": ".outbound-page__mode-row .ds-segmented-control"
+      },
+      {
+        "file": "frontend/src/features/inventory/OutboundPages.css",
+        "line": 688,
+        "selector": ".sales-volume__trend-filter-field .ds-segmented-control"
+      }
+    ],
+    "outbound-page__pending-goods-confirmations": [
+      {
+        "file": "frontend/src/features/inventory/OutboundPages.css",
+        "line": 188,
+        "selector": ".outbound-page__pending-goods-confirmations .ds-field"
+      },
+      {
+        "file": "frontend/src/features/inventory/OutboundPages.css",
+        "line": 193,
+        "selector": ".outbound-page__pending-goods-confirmations .ds-value"
+      }
+    ],
+    "ds-modal__footer": [
+      {
+        "file": "frontend/src/features/inventory/OutboundPages.css",
+        "line": 397,
+        "selector": ".outbound-mappings__editor .ds-modal__footer"
+      }
+    ],
+    "ds-datepicker": [
+      {
+        "file": "frontend/src/features/inventory/OutboundPages.css",
+        "line": 412,
+        "selector": ".outbound-page__field--date-range .ds-datepicker"
+      },
+      {
+        "file": "frontend/src/features/inventory/OutboundPages.css",
+        "line": 627,
+        "selector": ".sales-volume__filter-bar .ds-datepicker"
+      },
+      {
+        "file": "frontend/src/features/sales-ops/SalesAttributionPage.css",
+        "line": 9,
+        "selector": ".sales-attribution__form :is(.ds-datepicker, .ds-select, .ds-input)"
+      }
+    ],
+    "ds-segmented-control__item": [
+      {
+        "file": "frontend/src/features/inventory/OutboundPages.css",
+        "line": 693,
+        "selector": ".sales-volume__trend-filter-field .ds-segmented-control__item"
+      }
+    ],
+    "ds-state": [
+      {
+        "file": "frontend/src/features/price-calendar/PriceCalendarPage.css",
+        "line": 31,
+        "selector": ".price-calendar__stack > .ds-state"
+      }
+    ],
+    "ds-page-header__actions": [
+      {
+        "file": "frontend/src/features/product/ProductDetailPage.css",
+        "line": 1644,
+        "selector": ".product-detail .ds-page-header__actions"
+      }
+    ],
+    "ds-tabs": [
+      {
+        "file": "frontend/src/features/product/ProductDetailPage.css",
+        "line": 1648,
+        "selector": ".product-detail .ds-tabs"
+      }
+    ],
+    "ds-tab": [
+      {
+        "file": "frontend/src/features/product/ProductDetailPage.css",
+        "line": 1653,
+        "selector": ".product-detail .ds-tab"
+      }
+    ],
+    "ds-table": [
+      {
+        "file": "frontend/src/features/sales-ops/SalesReconciliationPage.css",
+        "line": 19,
+        "selector": ".sales-reconciliation-page .ds-table td[data-column-key='remarkLabel'] .ds-select"
+      }
+    ],
+    "ds-page-pattern__panel": [
+      {
+        "file": "frontend/src/features/sales-ops/SalesReconciliationPage.css",
+        "line": 55,
+        "selector": ".sales-reconciliation-page .ds-page-pattern__panel"
+      }
+    ],
+    "ds-page-pattern__stack": [
+      {
+        "file": "frontend/src/features/sales-ops/SalesReconciliationPage.css",
+        "line": 60,
+        "selector": ".sales-reconciliation-page .ds-page-pattern__stack"
+      }
+    ],
+    "ds-filter-bar--reconciliation": [
+      {
+        "file": "frontend/src/features/sales-ops/SalesReconciliationPage.css",
+        "line": 64,
+        "selector": ".sales-reconciliation-page .ds-filter-bar--reconciliation .ds-filter-bar__advanced"
+      },
+      {
+        "file": "frontend/src/features/sales-ops/SalesReconciliationPage.css",
+        "line": 69,
+        "selector": ".sales-reconciliation-page .ds-filter-bar--reconciliation .ds-filter-bar__controls"
+      },
+      {
+        "file": "frontend/src/features/sales-ops/SalesReconciliationPage.css",
+        "line": 76,
+        "selector": ".sales-reconciliation-page .ds-filter-bar--reconciliation .ds-filter-bar__field--hug"
+      },
+      {
+        "file": "frontend/src/features/sales-ops/SalesReconciliationPage.css",
+        "line": 76,
+        "selector": ".sales-reconciliation-page .ds-filter-bar--reconciliation .ds-filter-bar__field--grow"
+      },
+      {
+        "file": "frontend/src/features/sales-ops/SalesReconciliationPage.css",
+        "line": 76,
+        "selector": ".sales-reconciliation-page .ds-filter-bar--reconciliation .ds-filter-bar__actions"
+      },
+      {
+        "file": "frontend/src/features/sales-ops/SalesReconciliationPage.css",
+        "line": 82,
+        "selector": ".sales-reconciliation-page .ds-filter-bar--reconciliation .ds-filter-bar__actions"
+      }
+    ],
+    "ds-filter-bar__advanced": [
+      {
+        "file": "frontend/src/features/sales-ops/SalesReconciliationPage.css",
+        "line": 64,
+        "selector": ".sales-reconciliation-page .ds-filter-bar--reconciliation .ds-filter-bar__advanced"
+      }
+    ],
+    "ds-filter-bar__controls": [
+      {
+        "file": "frontend/src/features/sales-ops/SalesReconciliationPage.css",
+        "line": 69,
+        "selector": ".sales-reconciliation-page .ds-filter-bar--reconciliation .ds-filter-bar__controls"
+      }
+    ],
+    "ds-filter-bar__field--hug": [
+      {
+        "file": "frontend/src/features/sales-ops/SalesReconciliationPage.css",
+        "line": 76,
+        "selector": ".sales-reconciliation-page .ds-filter-bar--reconciliation .ds-filter-bar__field--hug"
+      }
+    ],
+    "ds-filter-bar__field--grow": [
+      {
+        "file": "frontend/src/features/sales-ops/SalesReconciliationPage.css",
+        "line": 76,
+        "selector": ".sales-reconciliation-page .ds-filter-bar--reconciliation .ds-filter-bar__field--grow"
+      }
+    ],
+    "ds-filter-bar__actions": [
+      {
+        "file": "frontend/src/features/sales-ops/SalesReconciliationPage.css",
+        "line": 76,
+        "selector": ".sales-reconciliation-page .ds-filter-bar--reconciliation .ds-filter-bar__actions"
+      },
+      {
+        "file": "frontend/src/features/sales-ops/SalesReconciliationPage.css",
+        "line": 82,
+        "selector": ".sales-reconciliation-page .ds-filter-bar--reconciliation .ds-filter-bar__actions"
+      }
+    ]
+  },
+  "boundedExceptions": [
+    {
+      "rule": "specialized-editable-grid",
+      "source": "scripts/verify-ui-contract.mjs:10-19,790-805",
+      "file": "frontend/src/features/product/ProductDetailPage.tsx",
+      "actualCount": 2,
+      "maximum": 2,
+      "occurrences": [
+        {
+          "line": 4967,
+          "kind": "editable cost/price matrix; exact identity requires manual confirmation"
+        },
+        {
+          "line": 5056,
+          "kind": "editable cost/price matrix; exact identity requires manual confirmation"
+        }
+      ],
+      "ownerRole": "Product feature owner pending",
+      "reason": "cost and price sheets are editable matrix grids, not business list tables",
+      "scope": "only this file, at most two raw <table> tags",
+      "exit": "若出现第三张表或另一页面需求，先评估业务差异及两个独立场景证据，再决定是否抽取受测 Business Component；无论结果均保留键盘、校验、权限、加载和窄屏契约",
+      "status": "bounded allowance; not a general exemption"
+    }
+  ],
+  "architectureExceptions": {
+    "source": "scripts/verify-architecture.mjs:19",
+    "trackedCount": 0,
+    "note": "trackedExceptions is empty at scan time; this is distinct from UI verifier bounded grid allowance"
+  }
+}
