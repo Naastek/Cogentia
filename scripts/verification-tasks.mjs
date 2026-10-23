@@ -298,10 +298,13 @@ export function taskDefinitions(root) {
   }
 
   for (const { file, id } of scriptTests.filter(item => !contractNames.some(name => item.id === `${name}-tests`)).sort((a, b) => a.id.localeCompare(b.id))) {
+    const dependencyGroups = id === 'dependency-security-regressions-tests'
+      ? ['frontend-dependencies', 'backend-dependencies']
+      : id === 'verify-design-tokens-tests' ? ['frontend-dependencies'] : [];
     appendTask(tasks, task({
       id, cwd: '.', command: ['node', '--test', file], project: 'verification', target: id,
       dependsOn: previousScriptStage ? [previousScriptStage] : [], live: false, kind: 'script-test', outputs: [],
-      environment: ['node', 'platform', 'root-dependencies', ...(id === 'verify-design-tokens-tests' ? ['frontend-dependencies'] : [])], inputGroups: [...policy, 'scripts-production', 'scripts-test', 'root-dependencies', 'root-tool-config', 'root-environment', ...(id === 'verify-design-tokens-tests' ? ['design-token-contract', 'frontend-dependencies'] : [])]
+      environment: ['node', 'platform', 'root-dependencies', ...dependencyGroups], inputGroups: [...policy, 'scripts-production', 'scripts-test', 'root-dependencies', 'root-tool-config', 'root-environment', ...dependencyGroups, ...(id === 'verify-design-tokens-tests' ? ['design-token-contract'] : [])]
     }));
     previousScriptStage = id;
   }

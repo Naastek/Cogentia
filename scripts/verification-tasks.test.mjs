@@ -24,7 +24,8 @@ test('task definitions dynamically register all supported script test extensions
     'package.json', 'frontend/package.json', 'backend/package.json',
     'scripts/verify-architecture.mjs', 'scripts/verify-ui-contract.mjs',
     'scripts/verify-architecture.spec.mjs', 'scripts/verify-ui-contract.test.mjs', 'scripts/verify-design-tokens.mjs', 'scripts/verify-design-tokens.test.mjs',
-    'scripts/future-regression.spec.cjs', 'scripts/portable.test.js', 'scripts/a/new.spec.mjs'
+    'scripts/future-regression.spec.cjs', 'scripts/portable.test.js', 'scripts/a/new.spec.mjs',
+    'scripts/dependency-security-regressions.test.mjs'
   ]) f.file(path, '{}');
   const tasks = taskDefinitions(f.root);
   const ids = tasks.map(task => task.id);
@@ -46,6 +47,14 @@ test('task definitions dynamically register all supported script test extensions
   assert.ok(tokenTests.inputGroups.includes('design-token-contract'));
   assert.ok(tokenTests.inputGroups.includes('frontend-dependencies'));
   assert.ok(tokenTests.environment.includes('frontend-dependencies'));
+  const securityTests = definitions.get('dependency-security-regressions-tests');
+  for (const group of ['root-dependencies', 'frontend-dependencies', 'backend-dependencies']) {
+    assert.ok(securityTests.environment.includes(group));
+    assert.ok(securityTests.inputGroups.includes(group));
+  }
+  for (const path of ['package-lock.json', 'frontend/package-lock.json', 'backend/package-lock.json']) {
+    assert.notDeepEqual(taskInputHits(securityTests, path), [], `${path} must invalidate dependency security checks`);
+  }
   assert.ok(definitions.get('verify-ui-contract').inputGroups.includes('frontend-production'));
   for (const definition of tasks.filter(task => !task.live)) {
     for (const group of ['verification-execution', 'root-policy', 'root-dependencies']) assert.ok(definition.inputGroups.includes(group), `${definition.id} needs ${group}`);
