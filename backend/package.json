@@ -35,7 +35,7 @@
     "fixture:reconciliation:local": "tsx scripts/seed-local-reconciliation-fixture.ts"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.31.0",
+    "@modelcontextprotocol/sdk": "1.32.1",
     "cn-division": "^2026.0.0",
     "cors": "^2.8.5",
     "express": "^4.19.2",
@@ -63,7 +63,7 @@
     "tsx": "^4.0.0",
     "typescript": "^5.8.0",
     "typescript-eslint": "^8.65.0",
-    "vite": "7.3.5",
-    "vitest": "4.1.11"
+    "vite": "7.3.7",
+    "vitest": "4.1.12"
   }
 }
