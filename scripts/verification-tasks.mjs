@@ -106,6 +106,10 @@ export const INPUT_GROUPS = Object.freeze({
     patterns: ['frontend/package.json', 'frontend/package-lock.json', 'frontend/npm-shrinkwrap.json', 'frontend/.npmrc'],
     category: 'dependency', description: '前端 npm 清单、锁文件和 npm 配置。'
   }),
+  'design-token-contract': Object.freeze({
+    patterns: ['frontend/src/design-system/tokens/tokens.css', 'frontend/src/design-system/styles.css', 'frontend/src/design-system/tokens/tokens.json', 'frontend/src/design-system/tokens/token-map.json', 'docs/design/tokens.json'],
+    category: 'production', description: '设计令牌 CSS、运行时 JSON、映射及公开文档镜像的同步校验输入。'
+  }),
   'frontend-environment': Object.freeze({
     patterns: ['frontend/.env*'], category: 'environment', description: '前端本地或目标环境变量文件。'
   }),
@@ -180,6 +184,11 @@ export const IMPLICIT_CONTRACTS = Object.freeze([
     id: 'architecture-ui-source-contract',
     groups: Object.freeze(['frontend-production', 'frontend-api', 'frontend-routes', 'frontend-types', 'frontend-scripts-tool', 'backend-production', 'backend-scripts-production', 'scripts-production']),
     consumers: Object.freeze(['verify-architecture', 'verify-ui-contract'])
+  }),
+  Object.freeze({
+    id: 'design-token-json-css-contract',
+    groups: Object.freeze(['design-token-contract', 'frontend-dependencies', 'scripts-production']),
+    consumers: Object.freeze(['verify-ui-contract', 'verify-design-tokens-tests'])
   }),
   Object.freeze({
     id: 'backend-operations-script-contract',
@@ -292,7 +301,7 @@ export function taskDefinitions(root) {
     appendTask(tasks, task({
       id, cwd: '.', command: ['node', '--test', file], project: 'verification', target: id,
       dependsOn: previousScriptStage ? [previousScriptStage] : [], live: false, kind: 'script-test', outputs: [],
-      environment: ['node', 'platform', 'root-dependencies'], inputGroups: [...policy, 'scripts-production', 'scripts-test', 'root-dependencies', 'root-tool-config', 'root-environment']
+      environment: ['node', 'platform', 'root-dependencies', ...(id === 'verify-design-tokens-tests' ? ['frontend-dependencies'] : [])], inputGroups: [...policy, 'scripts-production', 'scripts-test', 'root-dependencies', 'root-tool-config', 'root-environment', ...(id === 'verify-design-tokens-tests' ? ['design-token-contract', 'frontend-dependencies'] : [])]
     }));
     previousScriptStage = id;
   }

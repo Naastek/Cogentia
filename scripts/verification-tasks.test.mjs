@@ -23,7 +23,7 @@ test('task definitions dynamically register all supported script test extensions
   for (const path of [
     'package.json', 'frontend/package.json', 'backend/package.json',
     'scripts/verify-architecture.mjs', 'scripts/verify-ui-contract.mjs',
-    'scripts/verify-architecture.spec.mjs', 'scripts/verify-ui-contract.test.mjs',
+    'scripts/verify-architecture.spec.mjs', 'scripts/verify-ui-contract.test.mjs', 'scripts/verify-design-tokens.mjs', 'scripts/verify-design-tokens.test.mjs',
     'scripts/future-regression.spec.cjs', 'scripts/portable.test.js', 'scripts/a/new.spec.mjs'
   ]) f.file(path, '{}');
   const tasks = taskDefinitions(f.root);
@@ -41,6 +41,12 @@ test('task definitions dynamically register all supported script test extensions
   }
   const definitions = byId(f.root);
   assert.deepEqual(definitions.get('verify-architecture-tests').command, ['node', '--test', 'scripts/verify-architecture.spec.mjs']);
+  const tokenTests = definitions.get('verify-design-tokens-tests');
+  assert.deepEqual(tokenTests.command, ['node', '--test', 'scripts/verify-design-tokens.test.mjs']);
+  assert.ok(tokenTests.inputGroups.includes('design-token-contract'));
+  assert.ok(tokenTests.inputGroups.includes('frontend-dependencies'));
+  assert.ok(tokenTests.environment.includes('frontend-dependencies'));
+  assert.ok(definitions.get('verify-ui-contract').inputGroups.includes('frontend-production'));
   for (const definition of tasks.filter(task => !task.live)) {
     for (const group of ['verification-execution', 'root-policy', 'root-dependencies']) assert.ok(definition.inputGroups.includes(group), `${definition.id} needs ${group}`);
   }
@@ -55,7 +61,7 @@ test('task definitions dynamically register all supported script test extensions
   assert.equal(definitions.get('backend-test').inputGroups.includes('scripts-production'), true);
   assert.equal(definitions.get('root-audit').dependsOn.includes('root-install'), true);
   assert.equal(definitions.get('frontend-typecheck').dependsOn.includes('frontend-install'), true);
-  assert.equal(definitions.get('frontend-typecheck').dependsOn.includes('portable-tests'), true);
+  assert.equal(definitions.get('frontend-typecheck').dependsOn.includes('verify-design-tokens-tests'), true);
   assert.equal(definitions.get('backend-typecheck').dependsOn.includes('backend-install'), true);
 });
 
@@ -76,6 +82,11 @@ test('implicit contracts expose the client/server permission seam only to test c
   assert.ok(contract);
   for (const group of ['frontend-api', 'frontend-routes', 'frontend-permissions', 'frontend-types', 'backend-app', 'backend-auth', 'backend-middleware', 'backend-repository-projections']) assert.ok(contract.groups.includes(group), group);
   assert.deepEqual(contract.consumers, ['frontend-test', 'backend-test']);
+  const tokenContract = IMPLICIT_CONTRACTS.find(item => item.id === 'design-token-json-css-contract');
+  assert.deepEqual(tokenContract.consumers, ['verify-ui-contract', 'verify-design-tokens-tests']);
+  for (const path of ['frontend/src/design-system/tokens/tokens.css', 'frontend/src/design-system/styles.css', 'frontend/src/design-system/tokens/tokens.json', 'frontend/src/design-system/tokens/token-map.json', 'docs/design/tokens.json']) {
+    assert.ok(classifyInputPath(path).includes('design-token-contract'), path);
+  }
 });
 
 

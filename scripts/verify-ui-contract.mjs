@@ -4,6 +4,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { verifyDesignTokens } from './verify-design-tokens.mjs';
 
 const sourceExtensions = new Set(['.js', '.jsx', '.mjs', '.ts', '.tsx']);
 const stylesheetExtensions = new Set(['.css']);
@@ -830,7 +831,10 @@ if (invokedPath === fileURLToPath(import.meta.url)) {
   const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
   const result = await scanUiContract({ root });
   print(result);
-  if (result.violations.length > 0) {
+  const tokens = await verifyDesignTokens({ root });
+  for (const error of tokens.errors) console.error(`[design-tokens] ${error}`);
+  if (tokens.errors.length === 0) console.log(`Design tokens verified: ${tokens.declarations} CSS declarations, ${tokens.consumerDeclarations} DataTable consumer declarations, ${tokens.jsonLeaves} JSON leaves.`);
+  if (result.violations.length > 0 || tokens.errors.length > 0) {
     process.exitCode = 1;
   }
 }

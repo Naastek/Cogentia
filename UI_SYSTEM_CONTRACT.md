@@ -161,10 +161,12 @@ business-component CSS:
   Status colors remain semantic; categorical chart colors remain distinct when data requires them.
   Keep runtime JSON, CSS and `docs/design/tokens.json` synchronized and verify text/mark contrast.
   Current maintenance is manual: `tokens.ts` imports runtime JSON; CSS and motion lifecycle constants
-  have separate declarations. Known density/title drift is registered in
-  `docs/design/11-design-system-target-architecture-and-migration-contract.md` (D02); no complete
-  generator or JSON-only authority has been established. Do not overwrite current rendered values
-  from JSON or weaken CSS assertions before the compatibility mapping is approved.
+  have separate declarations. D02 aligns pageTitle JSON to 22px/600 and table cellPaddingX to
+  14px/10px/8px while preserving rendered CSS and its assertions. The explicit registry at
+  `frontend/src/design-system/tokens/token-map.json` covers token CSS declarations, the PageHeader
+  role and every JSON leaf; `scripts/verify-design-tokens.mjs` rejects drift and unregistered entries
+  through the UI contract gate. CSS-only values and historical JSON remain individually frozen
+  with owners and exit conditions. No CSS generator or JSON-only authority has been established.
 - Resting cards use a tonal surface and spacing without decorative borders or shadows. Nested
   information groups use a quieter fill or whitespace instead of a second outlined card.
   Selected navigation rows, tabs, options and table rows use tone and text emphasis without a

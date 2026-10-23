@@ -1,4 +1,78 @@
-# M2 批次 1a：基线修复通过，候选静默验收未完成
+# M2 批次 1a：窗口验收通过，已集成主工作区
+
+更新时间：2026-10-23（Asia/Shanghai）。候选基线：`9604b93bf1373483172a535ade96067c09a150fa`。本节是当前状态；后文保留 2026-10-22 的失败、中止和回退记录。
+
+**同一冻结候选已完成一次完整窗口门禁、两轮零容差截图/样式比较，以及隔离副本上的真实登录和 T02/T05 保存回读。全新上下文独立评审未发现阻断，13 个冻结候选文件已集成主工作区；集成后 Token 校验、21 项脚本回归、4 文件 167 项前端聚焦测试及 diff 检查全部通过，独立 worktree 已归档清理。** 未改依赖、生产业务逻辑或 B01–B07，未推送、未部署。
+
+## 本轮授权与冻结版本
+
+- 三个测试文件已独立提交：`7303b04623240ea696708421a35c7defbb54808b`，`test(frontend): stabilize lazy-routing, role menu and audit-log pagination waits`。正文保留 15:11/15:21 UTC 两轮仅三项审计失败、无数值弱化说明。
+- 两份验收文档已独立提交：`9604b93bf1373483172a535ade96067c09a150fa`，`docs(design-system): record baseline fixes and pending M2 revalidation`。这两个提交之后的候选集成未另行提交。
+- 独立工作区先按授权 reset 到上述新提交并确认干净，再重放 `frozen.diff`，排除旧结果报告。原补丁 SHA-256 为 `0a24d7a92184fa67f48f35d86ecb4ac07230354d10fb48cbabeb1620a8da2553`；13/13 文件哈希与冻结清单相同。窗口前 Token 校验、Token/任务注册 21/21、foundation 与三处测试 167/167 通过。
+
+## 唯一窗口门禁
+
+指定聊天结束于本次检测信号 2026-10-22 19:06:31.341 UTC；本轮在 6.296 秒后启动 `bash scripts/check-all.sh --force`，执行至 19:15:39 UTC（北京时间 03:06:37–03:15:39）。一次快速预检与随后 38 次约 15 秒间隔采样均未观察到外部测试/构建进程，未因外部活动中止或重跑。caffeinate 随门禁结束退出。
+
+| 本次实际检查 | 结果 |
+|---|---|
+| 前端全量 | 121 文件、1387 用例通过 |
+| 后端全量 | 128 文件、1242 用例通过；1 项既有 benchmark 条件跳过 |
+| 浏览器金丝雀 | 34/34 通过 |
+| 架构、UI 契约、前后端 typecheck/build/lint、脚本回归 | 实际执行并通过 |
+| 全部阶段 | 40 项：37 通过，仅 root/frontend/backend 三项 audit 失败 |
+| 源码冻结 | 前后 HEAD、Git 状态和 1119 个受检文件哈希完全一致 |
+
+**程序原始 `qualified=false` 保留，不改写为 true。** 监视器额外要求“任何非忽略路径事件为零”，捕获了 `frontend/public/.local-preview-manifest-test-dJKcEu` 的两次 rename。该路径、事件配对及时间与必跑的 `local-preview-plugin.test.ts` 创建/清理安全测试临时目录一致，且发生于 frontend-test 时段。独立 reviewer `window_result_review` 只读复核后认为属于高可信的测试自身临时写入归因；据用户原条件，另以 `window-acceptance.json` 记录本轮有效，绑定原始结果 SHA-256，未修改原结果或重跑。`fs.watch` 不提供 PID，15 秒采样不能绝对排除极短外部活动，此证据限制保留。
+
+当次审计计数：root 2 high；frontend 1 high + 2 moderate；backend 2 high + 4 moderate。backend 的 moderate 数量与历史两轮的 3 不同，依赖文件未改，以当次原始审计为准。不同依赖树可能重复计数，不能相加成唯一漏洞数。**本轮有效仅满足用户限定的 M2 验收条件，不等于 npm audit 零漏洞通过或取得发布资格。**
+
+## 窗口后验收
+
+采用用户明确批准的 M1 备份隔离副本：原 Fc 备份 SHA-256 为 `e92e7677c325c84cac3eeac14f62da3e614ded34b2f09da50eb479cdec842a9c`。恢复前确认全新空库并校验 `pg_restore --list`，原 M1 容器未启动、原卷未挂载到副本。登录本身会增加审计；T02 原值保存也会更新审计；T05 原值保存会新增版本，因此全部浏览器和 API 验收均只连接副本。
+
+截图严格沿用实验 A 硬化协议：Chromium 151.0.7922.34、1440×900、DPR1、zh-CN、Asia/Shanghai、相同启动参数及字体/动画/焦点/滚动/两次 RAF 稳定条件。
+
+| 比较 | PNG 字节相等 | 计算样式相等 |
+|---|---|---|
+| 候选第 1 轮 vs A 基线 | 18/18 | 18/18 |
+| 候选第 2 轮 vs A 基线 | 18/18 | 18/18 |
+| 候选第 1 轮 vs 第 2 轮 | 18/18 | 18/18 |
+
+两轮均无页面错误或业务写请求；未改容差、阈值或覆盖初始比较。产品清单、产品详情与公共组件的明暗主题和三种密度均纳入；已查看代表性实际截图。首次打开、刷新、重开均进入已登录业务页。
+
+真实保存使用 `P-8C5DCE60` / `M1-LOCAL-20261022-LIME`，管理员 `U-LOCAL-RECONCILIATION-ADMIN`，每次通过正式预览登录并独立 `/api/auth/me` 核验。
+
+- T02：PATCH 一次，200；提交前、独立 GET、刷新后资料哈希均为 `3f69ff11331346504bcd726fd004101f1db28941c83f9be4b5329a70234fcf55`。
+- T05 成本：POST 一次，201；版本 3→4，新版本 `CV-BDE1EE94` / v4；旧历史保留、新旧业务 snapshot 完全相同，刷新并重开矩阵后数值匹配。
+- T05 价格：POST 一次，201；版本 2→3，新版本 `PV-FEEA64C3` / v3；同样完成全 snapshot、历史、独立 GET 和矩阵 UI 回读核对。
+- 唯一三次业务请求与预期路径一致，没有重放写入。没有执行 B01 空名称负向用例或扩展 B01–B07 范围。
+
+保存脚本首次在页面加载前超时，原失败保留为 `post-window-journeys-result.json`。只读诊断证明脚本的 `**/api/**` guard 误拦截 `/src/api/…` Vite 模块，零业务保存；仅修正临时验收脚本的路径识别后，完整成功记录另存 `post-window-journeys-attempt-2.json`。这不是候选应用代码修复，不用后一次结果覆盖前一次故障。
+
+## 证据、资源与复现
+
+完整封存目录：`output/design-system-m2-1a-window-20261023/`。`evidence-manifest.json` 覆盖 219 个原始文件，含 40 阶段日志、原始监视器结果与归因、36 张候选截图、首次脚本故障、诊断、实际成功旅程、健康及清理结果。最终评审见 `independent-final-review.json`，集成及清理见 `integration-copy.json`、`integration-validation.json`；这些记录另附，不修改已封存文件。
+
+API /health、/health/local-preview 与前端均 200；未登录产品接口为 401。验收时地址（现已停止）：`http://127.0.0.1:52464/products/P-8C5DCE60`；API `http://127.0.0.1:52463/health`。检查路径：产品详情→编辑资料→保存；产品中心→测算成本 / 价格体系→编辑→保存→刷新重开。
+
+本任务 backend/frontend 已退出，52463/52464/32787 端口释放；浏览器均关闭；副本容器 `cogentia-m2-window-20261023-postgres` 已停止，副本卷 `cogentia-m2-window-20261023-data`、M1 原卷、样例与备份保留。验收后 Fc 备份 `accepted-clone.dump` SHA-256 为 `db4ea9032cdb389a2baf406d6175abd51d8637c031c17dc35341572e81c3b02c`，已通过 `pg_restore --list`。Colima 复用环境保持运行，没有停止其他任务资源。独立 worktree 已通过 Codex 归档为可恢复快照，并移除 checkout 与 Git 登记；归档前确认其仅含已在主工作区逐字节匹配的 13 个候选文件，无未整合修改。旧/新验证日志及恢复测试产物另保留于 `retained-worktree-artifacts/`；原封存 219 文件不变。主工作区 HEAD 仍为 `9604b93bf1373483172a535ade96067c09a150fa`，候选及这份新验收结果作为本地未提交修改保留。
+
+需复现预览时，使用本机仍保留的私有配置，分别在终端运行：
+
+```bash
+docker start cogentia-m2-window-20261023-postgres
+node /private/tmp/cogentia-m2-window-20261023/run-services-main.mjs backend
+node /private/tmp/cogentia-m2-window-20261023/run-services-main.mjs frontend
+```
+
+后两个命令各占一个终端。此启动器面向完成集成后的主工作区，恢复同一隔离副本与自动登录入口。私有运行配置、账号清单与环境文件未复制到仓库证据或报告。
+
+## 2026-10-22 历史记录（保留原结论与时间语境）
+
+以下“当前”“本轮”“剩余条件”均指 2026-10-22 当时状态；不覆盖上文 2026-10-23 的实际结果。
+
+### 历史：M2 批次 1a 基线修复通过，候选静默验收未完成
 
 日期：2026-10-22。基线：`main` / `2f0193c3ce577e208f06d99276d3aa706bce678e`。
 

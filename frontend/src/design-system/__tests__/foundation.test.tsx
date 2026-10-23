@@ -861,6 +861,31 @@ describe('design-system foundation', () => {
     expect(refundControlRule).toContain('min-height: var(--control-height)');
   });
 
+  it('keeps the D02 page title and table padding aligned with the existing rendered CSS', () => {
+    const runtimeTokens = JSON.parse(readFileSync('src/design-system/tokens/tokens.json', 'utf8'));
+    const rootTokens = cssRule(':root', 'src/design-system/tokens/tokens.css');
+    const titleRule = cssRule('.ds-page-header h1');
+
+    expect(runtimeTokens.typography.role.pageTitle).toEqual({
+      fontSize: '22px', fontWeight: 600, lineHeight: 1.2, fontFamily: 'sans'
+    });
+    expect(titleRule).toContain('font-size: var(--font-size-2xl)');
+    expect(titleRule).toContain('font-weight: var(--font-weight-semibold)');
+    expect(titleRule).toContain('line-height: var(--line-height-tight)');
+    expect(rootTokens).toContain(`--font-size-2xl: ${runtimeTokens.typography.role.pageTitle.fontSize}`);
+    expect(rootTokens).toContain(`--font-weight-semibold: ${runtimeTokens.typography.role.pageTitle.fontWeight}`);
+    expect(rootTokens).toContain(`--line-height-tight: ${runtimeTokens.typography.role.pageTitle.lineHeight}`);
+    for (const [density, padding] of [['comfortable', '14px'], ['standard', '10px'], ['compact', '8px']]) {
+      expect(runtimeTokens.tableDensity[density].cellPaddingX).toBe(padding);
+      expect(rootTokens).toContain(`--table-density-${density}-cell-padding-x: ${padding}`);
+      const selector = density === 'standard'
+        ? '.ds-table-density-standard,\n.ds-table-density-default'
+        : `.ds-table-density-${density}`;
+      expect(cssRule(selector)).toContain(`--table-cell-padding-x: var(--table-density-${density}-cell-padding-x)`);
+    }
+    expect(cssRule('.ds-table th,\n.ds-table td')).toContain('padding: var(--table-cell-padding-y) var(--table-cell-padding-x)');
+  });
+
   it('keeps the documented and runtime modern-card tokens synchronized', () => {
     const runtimeTokens = JSON.parse(readFileSync('src/design-system/tokens/tokens.json', 'utf8')) as {
       color: {
