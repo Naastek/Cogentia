@@ -361,17 +361,19 @@ describe('CoreDashboardPage', () => {
     render(<DashboardPage route={dashboardRoute} />);
 
     expect(await screen.findByRole('heading', { name: '销售概况' })).toBeInTheDocument();
-    expect(screen.queryByText('本周期尚无正式销售数据')).not.toBeInTheDocument();
-    expect(screen.queryByText('净销量')).not.toBeInTheDocument();
-    const netSalesCard = getKpiCard('净销售额');
-    const refundCard = getKpiCard('退款金额');
-    const outboundCard = getKpiCard('出库量');
-    expect(within(netSalesCard as HTMLElement).getByText('¥0.00')).toBeInTheDocument();
-    expect(within(refundCard as HTMLElement).getByText('¥0.00')).toBeInTheDocument();
-    expect(within(outboundCard as HTMLElement).getByText('2 件')).toBeInTheDocument();
-    expect(screen.queryByText('0 件')).not.toBeInTheDocument();
-    expect(screen.getByRole('group', { name: '销售趋势折线图，共 2 个日期点、1 条可见折线' })).toHaveAttribute('data-periods', '2026-08-08|2026-08-09');
-    expect(screen.getByRole('list', { name: '销售趋势明细' })).toHaveTextContent('2026-08-09：全部业务 · 出库销量 1 件');
+    await waitFor(() => {
+      const netSalesCard = getKpiCard('净销售额');
+      const refundCard = getKpiCard('退款金额');
+      const outboundCard = getKpiCard('出库量');
+      expect(within(netSalesCard as HTMLElement).getByText('¥0.00')).toBeInTheDocument();
+      expect(within(refundCard as HTMLElement).getByText('¥0.00')).toBeInTheDocument();
+      expect(within(outboundCard as HTMLElement).getByText('2 件')).toBeInTheDocument();
+      expect(screen.getByRole('group', { name: '销售趋势折线图，共 2 个日期点、1 条可见折线' })).toHaveAttribute('data-periods', '2026-08-08|2026-08-09');
+      expect(screen.getByRole('list', { name: '销售趋势明细' })).toHaveTextContent('2026-08-09：全部业务 · 出库销量 1 件');
+      expect(screen.queryByText('本周期尚无正式销售数据')).not.toBeInTheDocument();
+      expect(screen.queryByText('净销量')).not.toBeInTheDocument();
+      expect(screen.queryByText('0 件')).not.toBeInTheDocument();
+    });
   });
 
   it('keeps sales KPIs available when the regional aggregate fails', async () => {
