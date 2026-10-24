@@ -190,7 +190,7 @@ describe('WarehouseInventoryImportModal', () => {
     const combobox = screen.getByRole('combobox', { name: 'OLD-CODE 匹配货品' });
     expect(combobox).toHaveTextContent('请选择 Cogentia 货品');
     fireEvent.click(combobox);
-    fireEvent.click(screen.getByRole('option', { name: 'GOODS-002 · 人工匹配货品' }));
+    fireEvent.click(screen.getByRole('option', { name: 'GOODS-002（人工匹配货品）' }));
 
     fireEvent.click(screen.getByRole('button', { name: '确认导入 2 行' }));
     await waitFor(() => expect(confirmGoodsInventorySnapshot).toHaveBeenCalledTimes(1));
@@ -220,12 +220,12 @@ describe('WarehouseInventoryImportModal', () => {
     const file = new File(['placeholder'], '名称不同.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     fireEvent.change(screen.getByLabelText('选择库存文件'), { target: { files: [file] } });
 
-    expect(await screen.findByText('已自动匹配 · 名称不同')).toBeInTheDocument();
+    expect(await screen.findByText('已自动匹配（名称不同）')).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: /货品名称\s*上传文件/ })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: /货品名称\s*Cogentia/ })).toBeInTheDocument();
     const row = screen.getByText('仓库旧名称').closest('tr') as HTMLElement;
     expect(row).toHaveTextContent('自动匹配货品');
-    expect(row.querySelector('.warehouse-inventory-import__match-status')).toHaveTextContent('已自动匹配 · 名称不同');
+    expect(row.querySelector('.warehouse-inventory-import__match-status')).toHaveTextContent('已自动匹配（名称不同）');
   });
 
   it('sorts unmatched actionable rows ahead of already matched and skipped rows', async () => {
@@ -398,7 +398,7 @@ describe('WarehouseInventoryImportModal', () => {
     await expectFloatingNotification('已读取 2 行；已默认排除 0 行零库存，还有 1 行需要通过下拉选单匹配。');
     const combobox = screen.getByRole('combobox', { name: 'OLD-CODE 匹配货品' });
     fireEvent.click(combobox);
-    fireEvent.click(screen.getByRole('option', { name: 'GOODS-002 · 人工匹配货品' }));
+    fireEvent.click(screen.getByRole('option', { name: 'GOODS-002（人工匹配货品）' }));
     fireEvent.click(screen.getByRole('button', { name: '确认导入 2 行' }));
     await expectFloatingNotification('库存已成功写入，但明细刷新失败');
     expect(screen.getByRole('dialog')).toBeInTheDocument();

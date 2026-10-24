@@ -19,7 +19,7 @@ import {
 const ownershipLabel: Record<string, string> = { self_operated: '自营', selected_alliance: '精选联盟', douyin_miniprogram: '小程序推广' };
 
 function productOptions(products: ContentWorkbenchProduct[]) {
-  return products.map((item) => ({ value: item.productId, label: [item.productName, item.productCode || item.productId].filter(Boolean).join(' · ') }));
+  return products.map((item) => ({ value: item.productId, label: [item.productName, item.productCode || item.productId].filter(Boolean).join('，') }));
 }
 
 function objectLabel(row: ContentWorkbenchObjectRow) {
@@ -125,7 +125,7 @@ export function ContentProductWorkbench() {
       if (!canManage) return row.suggestedProductName || '暂无已确认映射';
       return <div className="content-workbench-suggest">
         <Select ariaLabel={`视频 ${row.title} 关联产品`} onValueChange={(value) => { void saveVideoProduct(row, value); }} options={[{ value: '', label: '待关联' }, ...options]} value="" />
-        {row.suggestedProductId ? <Button onClick={() => void applyVideoSuggestion(row)} variant="secondary">应用建议 · {row.suggestedProductName}</Button> : <span className="content-muted">需先确认店品映射</span>}
+        {row.suggestedProductId ? <Button onClick={() => void applyVideoSuggestion(row)} variant="secondary">应用建议：{row.suggestedProductName}</Button> : <span className="content-muted">需先确认店品映射</span>}
       </div>;
     } }
   ], [applyVideoSuggestion, canManage, options, saveVideoProduct]);
@@ -152,7 +152,7 @@ export function ContentProductWorkbench() {
 
   const panes = data?.panes;
   const queue = data?.queue;
-  const selectedLabel = data?.product ? [data.product.productName, data.product.productCode || data.product.productId].filter(Boolean).join(' · ') : '未选择产品';
+  const selectedLabel = data?.product ? [data.product.productName, data.product.productCode || data.product.productId].filter(Boolean).join('，') : '未选择产品';
 
   return <div className="content-product-workbench">
     <SectionHeader title="产品工作台" />

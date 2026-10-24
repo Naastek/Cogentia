@@ -89,7 +89,7 @@ describe('AssessmentCenterPage', () => {
   it('does not expose an employee selector when the backend has already scoped the employee documents', async () => {
     installFetch([documentRow]);
     render(<AssessmentCenterPage route={route} />);
-    expect(await screen.findByTitle('黄诗敏 · 2026-10 月度绩效考核表')).toBeInTheDocument();
+    expect(await screen.findByTitle('黄诗敏：2026-10 月度绩效考核表')).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: '选择员工' })).not.toBeInTheDocument();
     expect(screen.queryByText('员工')).not.toBeInTheDocument();
     expect(document.querySelector('.assessment-center__document-list')).not.toBeInTheDocument();
@@ -105,7 +105,7 @@ describe('AssessmentCenterPage', () => {
     fireEvent.click(recordSelect);
     fireEvent.click(screen.getByRole('option', { name: '2026-09' }));
 
-    expect(await screen.findByTitle('黄诗敏 · 2026-09 月度绩效考核表')).toBeInTheDocument();
+    expect(await screen.findByTitle('黄诗敏：2026-09 月度绩效考核表')).toBeInTheDocument();
     expect(screen.queryByText('总分')).not.toBeInTheDocument();
   });
 
@@ -117,9 +117,9 @@ describe('AssessmentCenterPage', () => {
 
     const employeeSelect = await screen.findByRole('combobox', { name: '选择员工' });
     fireEvent.click(employeeSelect);
-    fireEvent.click(screen.getByRole('option', { name: '蔡燕 · 人事部 · 人事专员' }));
+    fireEvent.click(screen.getByRole('option', { name: '蔡燕，人事部，人事专员' }));
 
-    expect(await screen.findByTitle('蔡燕 · 2026-09 月度绩效考核表')).toBeInTheDocument();
+    expect(await screen.findByTitle('蔡燕：2026-09 月度绩效考核表')).toBeInTheDocument();
   });
 
   it('lets managers filter direct and indirect reports without dropping a person bound to both self and a report', async () => {
@@ -140,8 +140,8 @@ describe('AssessmentCenterPage', () => {
     fireEvent.click(screen.getByRole('option', { name: '全部下属（含间接下属）' }));
     fireEvent.click(employee);
     fireEvent.click(screen.getByRole('option', { name: /间接成员/ }));
-    expect(await screen.findByTitle('间接成员 · 2026-10 月度绩效考核表')).toBeInTheDocument();
-    expect(screen.getByText('间接下属 · 第 2 级')).toBeInTheDocument();
+    expect(await screen.findByTitle('间接成员：2026-10 月度绩效考核表')).toBeInTheDocument();
+    expect(screen.getByText('间接下属（第 2 级）')).toBeInTheDocument();
   });
 
   it('keeps an incomplete document unavailable for print export even when export permission exists', async () => {
@@ -200,7 +200,7 @@ describe('AssessmentCenterPage', () => {
     expect(screen.queryByRole('button', { name: '核对员工' })).not.toBeInTheDocument();
     expect(screen.queryByText('待完善')).not.toBeInTheDocument();
     expect(screen.queryByText('待处理')).not.toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: '黄诗敏 · 2026-10' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '黄诗敏：2026-10' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('文档信息')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '刷新列表' })).not.toBeInTheDocument();
     expect(screen.getByText(/最近同步/).closest('.ds-page-header__actions')).not.toBeNull();
@@ -238,7 +238,7 @@ describe('AssessmentCenterPage', () => {
     render(<StrictMode><AssessmentCenterPage route={route} /></StrictMode>);
     await screen.findByText('已归档');
     resolveOld(jsonResponse([]));
-    await waitFor(() => expect(screen.getByTitle('黄诗敏 · 2026-10 月度绩效考核表')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTitle('黄诗敏：2026-10 月度绩效考核表')).toBeInTheDocument());
     expect(screen.queryByText('尚无可查看的考核文档')).not.toBeInTheDocument();
   });
 
@@ -253,7 +253,7 @@ describe('AssessmentCenterPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: '归档并打印' }));
     fireEvent.click(screen.getByRole('combobox', { name: '选择考核月份' }));
     fireEvent.click(screen.getByRole('option', { name: '2026-09' }));
-    await screen.findByTitle('黄诗敏 · 2026-09 月度绩效考核表');
+    await screen.findByTitle('黄诗敏：2026-09 月度绩效考核表');
     expect(screen.getByRole('button', { name: '归档并打印' })).not.toHaveAttribute('aria-busy');
     resolveExport(jsonResponse({ html: '<main>十月归档</main>', fileName: 'october.html', version: 5 }));
     await waitFor(() => expect(screen.getByRole('button', { name: '归档并打印' })).not.toHaveAttribute('aria-busy'));
@@ -264,7 +264,7 @@ describe('AssessmentCenterPage', () => {
   it('shows months without pending confirmation or deadline concepts', async () => {
     installFetch([documentRow, { ...documentRow, id: 'DOC-2', month: '2026-09' }]);
     render(<AssessmentCenterPage route={route} />);
-    expect(await screen.findByTitle('黄诗敏 · 2026-10 月度绩效考核表')).toBeVisible();
+    expect(await screen.findByTitle('黄诗敏：2026-10 月度绩效考核表')).toBeVisible();
     expect(screen.queryByText(/待确认|确认截止|未确认/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('combobox', { name: '选择考核月份' }));
     expect(screen.getByRole('option', { name: '2026-09' })).toBeVisible();
@@ -305,7 +305,7 @@ describe('AssessmentCenterPage', () => {
     try {
       render(<AssessmentCenterPage route={route} />);
       fireEvent.click(await screen.findByRole('combobox', { name: '选择归档版本' }));
-      fireEvent.click(screen.getByRole('option', { name: /V1 ·/ }));
+      fireEvent.click(screen.getByRole('option', { name: /V1（/ }));
       await waitFor(() => expect(document.querySelector('iframe')).toHaveAttribute('srcdoc', '<main>历史 V1</main>'));
       fireEvent.click(screen.getByRole('button', { name: '打印该版本' }));
       await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('http://assessment.test/api/assessment/documents/DOC-1/export', expect.objectContaining({ body: JSON.stringify({ archiveVersion: 1 }) })));
@@ -340,7 +340,7 @@ describe('AssessmentCenterPage', () => {
     globalThis.fetch = vi.fn((input, init) => String(input).includes('?archiveVersion=1') ? new Promise<Response>(resolve => { resolveHistory = resolve; }) : readFetch(input, init));
     render(<AssessmentCenterPage route={route} />);
     fireEvent.click(await screen.findByRole('combobox', { name: '选择归档版本' }));
-    fireEvent.click(screen.getByRole('option', { name: /V1 ·/ }));
+    fireEvent.click(screen.getByRole('option', { name: /V1（/ }));
     expect(screen.queryByRole('button', { name: '打印该版本' })).not.toBeInTheDocument();
     expect(document.querySelector('iframe')).not.toBeInTheDocument();
     resolveHistory(jsonResponse({ ...archived, selectedArchiveVersion: 1, previewHtml: '<main>历史</main>' }));

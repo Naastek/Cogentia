@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -37,6 +37,7 @@ test('first execution publishes a reusable proof and stable task control names',
   const { root, task, input, snapshot } = fixture(t);
   const prepared = prepareTaskCache(root, [task], snapshot, { runId: 'one' });
   const entry = prepared.tasks[task.id];
+  assert.equal(existsSync(join(root, 'output/verification/task-proofs')), true, 'shared proof directory exists before parallel executions');
   artifact(root);
   const result = run(root, task, input, entry);
   const { evidence, summary } = publish(root, task, input, entry, result);

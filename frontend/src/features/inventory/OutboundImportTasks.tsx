@@ -121,7 +121,7 @@ export function OutboundImportTasks({ localBatch, onResume, reloadToken }: {
         </div>
         {view === 'history' ? <p className="outbound-import-tasks__help">“已有完成记录”可直接查看结果。“历史待核实”只说明后来有同仓库、日期重叠的导入，仍需核对差异。</p> : <p className="outbound-import-tasks__help">待确认的批次需核对后确认；检查、确认和对账中的批次可查看进度。</p>}
         {localVisible ? <section aria-label="上次查看的批次" className="outbound-import-tasks__local">
-          <div className="outbound-import-tasks__cell"><strong>上次查看</strong><span className="outbound-import-tasks__filename">{localBatch.sourceFilename || localBatch.batchId}</span><span className="outbound-import-tasks__secondary">批次 {localBatch.batchId} · 打开后查询最新状态</span></div>
+          <div className="outbound-import-tasks__cell"><strong>上次查看</strong><span className="outbound-import-tasks__filename">{localBatch.sourceFilename || localBatch.batchId}</span><span className="outbound-import-tasks__secondary">批次 {localBatch.batchId}；打开后查询最新状态</span></div>
           <Button onClick={() => { setOpen(false); onResume(localBatch.batchId, localBatch.sourceFilename); }} variant="secondary">查看批次</Button>
         </section> : null}
         <section aria-label={view === 'history' ? '历史导入预览' : '当前导入记录'}>

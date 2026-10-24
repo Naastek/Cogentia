@@ -12,9 +12,9 @@
 .data-import-settings-page__panel {
   display: grid;
   gap: var(--space-4);
-  border: 1px solid var(--color-border-default);
+  border: 0;
   border-radius: var(--radius-lg);
   background: var(--color-surface-card);
-  box-shadow: var(--shadow-sm);
+  box-shadow: none;
   padding: var(--space-5);
 }

@@ -24,7 +24,7 @@ export function OutboundCoverageRangePanel({from,to,canManage,reloadToken}:{from
       {resource.loading?<LoadingState label="正在读取逐日缺口"/>:resource.error?<ErrorState title="逐日缺口读取失败" actions={<Button onClick={()=>setVersion(value=>value+1)}>重试逐日缺口</Button>}/>:data?<>
         <SectionHeader title="逐日状态" description="无计划表示应到范围未知；已收到导入不代表已确认到齐。"/>
         {data.days.map(day=><ContextNote key={day.businessDate} title={day.businessDate} tone={day.verified?'neutral':'caution'}>
-          <p>{day.plan?`应到 ${day.expected.length} 仓；已核验 ${day.expected.filter(row=>row.state==='verified').length} 仓`:'应到仓库数未知'} · {day.reasonCodes.map(code=>coverageReasonLabels[code]??code).join('；')||'覆盖已核验'}</p>
+          <p>{day.plan?`应到 ${day.expected.length} 仓；已核验 ${day.expected.filter(row=>row.state==='verified').length} 仓`:'应到仓库数未知'}{day.reasonCodes.length ? `；${day.reasonCodes.map(code=>coverageReasonLabels[code]??code).join('；')}` : ''}</p>
           <Button onClick={()=>{setSelected(day.businessDate);setOpen(false);}}>选择 {day.businessDate} 核验</Button>
         </ContextNote>)}
         {canManage?<OutboundCoverageBatchEditor key={`${from}:${to}:${version}`} from={from} to={to} warehouses={data.warehouses} defaultWarehouseIds={data.defaultWarehouseIds} onSaved={()=>setVersion(value=>value+1)}/>:null}

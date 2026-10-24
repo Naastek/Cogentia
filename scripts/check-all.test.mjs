@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,10 +8,11 @@ import test from 'node:test';
 
 const scriptsRoot = dirname(fileURLToPath(import.meta.url));
 const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+const fixtureScriptTests = ['verify-architecture', 'verify-ui-contract', 'fixture-regression'];
 function git(root, ...args) {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
 }
-function fixture(t, { env = {} } = {}) {
+function fixture(t, { env = {}, gitHooks = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'cogentia-check-all-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   for (const folder of ['scripts', 'fake-bin', 'frontend/src', 'backend/src', 'output']) mkdirSync(join(root, folder), { recursive: true });
@@ -22,10 +23,18 @@ function fixture(t, { env = {} } = {}) {
     writeFileSync(join(root, side, 'src/app.js'), 'original');
   }
   for (const name of ['release-attestation.mjs', 'check-all.mjs', 'verification-cache.mjs', 'verification-diagnostics.mjs', 'verification-inventory.mjs', 'verification-files.mjs', 'verification-tasks.mjs', 'verification-inputs.mjs', 'verification-plan.mjs', 'verification-task-cache.mjs', 'nx-projects.mjs', 'nx-task.mjs']) copyFileSync(join(scriptsRoot, name), join(root, 'scripts', name));
-  for (const script of ['verify-architecture', 'verify-ui-contract', 'require-release-sha', 'npm-audit', 'verification-inventory', 'verification-cache', 'check-all', 'nx-projects', 'release-plan', 'release-deploy', 'release-verify']) {
-    writeFileSync(join(root, 'scripts', `${script}.test.mjs`), '// fixture gate\n');
-    if (!['verification-inventory', 'verification-cache', 'check-all', 'npm-audit', 'nx-projects'].includes(script)) writeFileSync(join(root, 'scripts', `${script}.mjs`), '// fixture contract\n');
+  // Registry coverage belongs to verification-tasks.test.mjs. These CLI tests
+  // need each task kind and both contract regression stages, rather than a
+  // second inventory of unrelated, empty release and verification test files.
+  for (const script of fixtureScriptTests) {
+    writeFileSync(join(root, 'scripts', `${script}.test.mjs`), `
+      import assert from 'node:assert/strict';
+      import { appendFileSync, existsSync } from 'node:fs';
+      appendFileSync('output/events', 'fixture-script-${script}\\n');
+      assert.equal(existsSync('output/fail-script-test'), false);
+    `);
   }
+  for (const script of ['verify-architecture', 'verify-ui-contract']) writeFileSync(join(root, 'scripts', `${script}.mjs`), '// fixture contract\n');
   writeFileSync(join(root, 'scripts/npm-audit.mjs'), `
     import {appendFileSync,existsSync} from 'node:fs';
     import {basename,join} from 'node:path';
@@ -35,17 +44,27 @@ function fixture(t, { env = {} } = {}) {
     appendFileSync(join(root,'output/events'),side+'-audit\\n');
     process.exit(existsSync(join(root,'output/fail-audit')) ? 1 : 0);
   `);
-  writeFileSync(join(root, 'fake-bin/npm'), `#!/usr/bin/env node
+  // Tool probes still run through the real verifier. Their fixed synthetic
+  // answers do not need a fresh JavaScript runtime for every fingerprint scan.
+  writeFileSync(join(root, 'fake-bin/npm'), `#!/bin/sh
+    case "\${PWD##*/}" in frontend|backend) fixture_root="\${PWD%/*}" ;; *) fixture_root="$PWD" ;; esac
+    if [ "$1" = --version ]; then
+      if [ -e "$fixture_root/output/changed-runtime" ]; then echo changed-npm; else echo test-npm; fi
+      exit 0
+    fi
+    if [ "$1" = config ]; then
+      if [ -e "$fixture_root/output/delete-receipt-on-toolchain" ]; then rm -f "$fixture_root/output/verification/receipt.json"; fi
+      echo "$fixture_root/absent-npm-config"
+      exit 0
+    fi
+    exec ${"'" + process.execPath.replaceAll("'", "'\"'\"'") + "'"} "$fixture_root/fake-bin/npm-command.cjs" "$@"
+  `);
+  writeFileSync(join(root, 'fake-bin/npm-command.cjs'), `
     const fs = require('node:fs');
     const path = require('node:path');
     const side = path.basename(process.cwd());
     const root = ['frontend','backend'].includes(side) ? path.dirname(process.cwd()) : process.cwd();
     const args = process.argv.slice(2);
-    if(args[0]==='--version') { console.log(fs.existsSync(path.join(root,'output/changed-runtime')) ? 'changed-npm' : 'test-npm'); process.exit(); }
-    if(args[0]==='config') {
-      if(fs.existsSync(path.join(root,'output/delete-receipt-on-toolchain'))) fs.rmSync(path.join(root,'output/verification/receipt.json'),{force:true});
-      console.log(path.join(root,'absent-npm-config')); process.exit();
-    }
     const name=(['frontend','backend'].includes(side)?side:'root')+'-'+(args[0]==='ci'?'install':args[1]==='bundle'?'build':args[1]);
     fs.appendFileSync(path.join(root,'output/events'),name+'-start\\n');
     if(fs.existsSync(path.join(root,'output/fail-'+name))) process.exit(1);
@@ -65,8 +84,17 @@ function fixture(t, { env = {} } = {}) {
     if(args[1]==='e2e' && fs.existsSync(path.join(root,'output/change-artifacts-during-e2e'))) fs.writeFileSync('dist/index.js','unverified replacement');
     setTimeout(()=>fs.appendFileSync(path.join(root,'output/events'),name+'-end\\n'),60);
   `);
-  writeFileSync(join(root, 'fake-bin/docker'), '#!/usr/bin/env node\nconsole.log(require("node:fs").existsSync("output/changed-docker") ? "changed-docker" : "fixture-docker-identity");\n');
-  writeFileSync(join(root, 'fake-bin/git'), `#!/usr/bin/env node
+  writeFileSync(join(root, 'fake-bin/docker'), `#!/bin/sh
+    if [ "$1" = image ] && [ -e output/cold-postgres-image ] && [ ! -e output/postgres-image-ready ]; then exit 1; fi
+    if [ "$1" = pull ]; then
+      echo postgres-image-pull >> output/events
+      : > output/postgres-image-ready
+    fi
+    if [ -e output/changed-docker ]; then echo changed-docker; else echo fixture-docker-identity; fi
+  `);
+  // Only publication-race cases need to interpose git. Ordinary cases use the
+  // actual executable directly, including its checkout/dirty-state checks.
+  if (gitHooks) writeFileSync(join(root, 'fake-bin/git'), `#!/usr/bin/env node
     const fs = require('node:fs');
     const args = process.argv.slice(2);
     if(args[0]==='ls-files' && fs.existsSync('output/change-during-publication')) {
@@ -92,7 +120,8 @@ function fixture(t, { env = {} } = {}) {
     const result=require('node:child_process').spawnSync(${JSON.stringify(realGit)},args,{stdio:'inherit'});
     process.exit(result.status ?? 1);
   `);
-  for (const name of ['npm', 'docker', 'git']) chmodSync(join(root, 'fake-bin', name), 0o755);
+  for (const name of ['npm', 'docker', ...(gitHooks ? ['git'] : [])]) chmodSync(join(root, 'fake-bin', name), 0o755);
+  addNxFixture(root);
   git(root, 'init', '--quiet');
   git(root, 'config', 'user.email', 'verification@example.invalid');
   git(root, 'config', 'user.name', 'Verification Test');
@@ -104,8 +133,12 @@ function fixture(t, { env = {} } = {}) {
     events: () => readFileSync(join(root, 'output/events'), 'utf8').trim().split('\n'),
     clear: () => writeFileSync(join(root, 'output/events'), ''),
     run: (...args) => new Promise((resolvePromise, reject) => {
+      const commandEnv = { ...process.env, ...env, PATH: `${join(root, 'fake-bin')}:${process.env.PATH}` };
+      // The CLI owns its nested node --test processes. Do not inherit the
+      // parent test runner's private transport context into those processes.
+      delete commandEnv.NODE_TEST_CONTEXT;
       const child = spawn(process.execPath, [join(root, 'scripts/check-all.mjs'), ...args], {
-        cwd: root, env: { ...process.env, ...env, PATH: `${join(root, 'fake-bin')}:${process.env.PATH}` }
+        cwd: root, env: commandEnv
       });
       let output = '';
       child.stdout.on('data', data => output += data);
@@ -123,10 +156,15 @@ test('full run runs both sides, caches unchanged work, and always reruns browser
   assert.equal(f.receipt().reusedChecks, false);
   const events = f.events();
   assert.ok(events.indexOf('backend-typecheck-start') < events.indexOf('frontend-lint-end'), 'backend must not wait for frontend');
+  assert.ok(events.indexOf('frontend-typecheck-start') < events.indexOf('frontend-build-start'), 'the frontend build still waits for its required typecheck');
+  assert.ok(events.indexOf('frontend-typecheck-start') < events.indexOf('fixture-script-fixture-regression'), 'frontend feedback does not wait for every script regression');
   assert.equal(f.receipt().stages.every(stage => Number.isFinite(stage.durationMs) && stage.status === 'passed'), true);
   const initialReceipt = f.receipt();
+  assert.deepEqual(initialReceipt.stages.filter(stage => stage.name.endsWith('-tests')).map(stage => stage.name).sort(),
+    fixtureScriptTests.map(name => `${name}-tests`).sort(), 'the compact fixture still executes every registered script regression');
+  for (const name of fixtureScriptTests) assert.ok(initialReceipt.taskQualifications[`${name}-tests`], 'each script result must qualify for the aggregate receipt');
   const liveStages = initialReceipt.stages.filter(stage => stage.name.endsWith('-audit') || stage.name === 'frontend-e2e');
-  assert.equal(liveStages.length, 3);
+  assert.equal(liveStages.length, 4);
   assert.equal(initialReceipt.liveCheckedAt, Math.min(...liveStages.map(stage => stage.startedAt + stage.durationMs)), 'later work must not renew earlier live checks');
   assert.equal(initialReceipt.checkedAt, Math.min(...Object.values(initialReceipt.taskQualifications).map(value => value.actualFinishedAt)));
   f.clear();
@@ -140,6 +178,24 @@ test('full run runs both sides, caches unchanged work, and always reruns browser
   assert.ok(f.events().includes('backend-audit'));
   const bound = await f.run('--verify-sha', git(f.root, 'rev-parse', 'HEAD'));
   assert.equal(bound.code, 0, bound.output);
+});
+
+test('a cold PostgreSQL image is prepared before snapshotting and SHA verification never pulls it', async t => {
+  const f = fixture(t);
+  writeFileSync(join(f.root, 'output/cold-postgres-image'), 'image initially absent');
+  const checked = await f.run('--fresh');
+  assert.equal(checked.code, 0, checked.output);
+  assert.equal(f.events().filter(event => event === 'postgres-image-pull').length, 1);
+  assert.equal(f.receipt().stages.find(stage => stage.name === 'postgres-image')?.status, 'passed');
+  assert.match(f.receipt().input.docker, /^[a-f0-9]{64}$/);
+  assert.ok(f.events().indexOf('postgres-image-pull') < f.events().indexOf('backend-test-start'));
+
+  rmSync(join(f.root, 'output/postgres-image-ready'));
+  f.clear();
+  const readOnly = await f.run('--verify-sha', git(f.root, 'rev-parse', 'HEAD'));
+  assert.notEqual(readOnly.code, 0, readOnly.output);
+  assert.equal(existsSync(join(f.root, 'output/postgres-image-ready')), false);
+  assert.deepEqual(f.events(), [''], 'SHA verification cannot pull an image or execute task commands');
 });
 
 test('different tool-call IDs preserve SHA verification while real environment and dependency changes reject reuse', async t => {
@@ -222,6 +278,22 @@ test('failed fresh checks invalidate old green evidence and still settle the oth
   assert.equal(existsSync(join(f.root, 'output/verification/running.lock')), false);
 });
 
+test('a failed script regression revokes its proof and the aggregate without leaving a running lock', async t => {
+  const f = fixture(t);
+  const first = await f.run();
+  assert.equal(first.code, 0, first.output);
+  f.clear();
+  writeFileSync(join(f.root, 'output/fail-script-test'), 'synthetic script failure');
+  const result = await f.run('--force');
+  assert.notEqual(result.code, 0, result.output);
+  assert.equal(existsSync(join(f.root, 'output/verification/receipt.json')), false);
+  const state = JSON.parse(readFileSync(join(f.root, 'output/verification/task-state/verify-architecture-tests.json'), 'utf8'));
+  assert.equal(state.status, 'failed');
+  assert.equal(existsSync(join(f.root, 'output/verification/task-proofs/verify-architecture-tests.json')), false);
+  assert.equal(existsSync(join(f.root, 'output/verification/running.lock')), false);
+  assert.ok(f.events().includes('frontend-build-end'), 'a script failure must not block independent frontend work');
+});
+
 test('shrinkwrap changes reject SHA reuse and reinstall only the affected dependency domain', async t => {
   const f = fixture(t);
   const first = await f.run();
@@ -279,7 +351,9 @@ test('audit failures on cache hits and concurrent source edits cannot produce gr
   assert.equal(existsSync(join(f.root, 'output/verification/receipt.json')), false);
   rmSync(join(f.root, 'output/fail-audit'));
   writeFileSync(join(f.root, 'output/change-during-test'), 'change');
-  const result = await f.run();
+  // Same-input task reuse would correctly skip the synthetic test writer.
+  // Force actual execution to exercise input drift during a running check.
+  const result = await f.run('--force');
   assert.notEqual(result.code, 0);
   assert.match(result.output, /changed during verification/);
   assert.equal(existsSync(join(f.root, 'output/verification/receipt.json')), false);
@@ -326,7 +400,7 @@ test('an artifact replaced after a full build cannot acquire a passing receipt',
 
 for (const kind of ['dependency', 'artifact', 'docker', 'runtime']) {
   test(`SHA verification rejects ${kind} changes after its initial fingerprint`, async t => {
-    const f = fixture(t);
+    const f = fixture(t, { gitHooks: true });
     assert.equal((await f.run()).code, 0);
     writeFileSync(join(f.root, 'output/change-during-sha'), kind);
     const result = await f.run('--verify-sha', git(f.root, 'rev-parse', 'HEAD'));
@@ -340,7 +414,7 @@ test('root engineering dependencies are verified, reinstalled on corruption, and
   const f = fixture(t);
   writeFileSync(join(f.root, 'package.json'), JSON.stringify({ name: 'engineering', private: true }));
   writeFileSync(join(f.root, 'package-lock.json'), '{}');
-  const first = await f.run('--engine', 'legacy');
+  const first = await f.run();
   assert.equal(first.code, 0, first.output);
   assert.ok(f.events().includes('root-install-start'));
   assert.ok(f.events().includes('root-audit'));
@@ -359,10 +433,10 @@ test('root engineering dependencies are verified, reinstalled on corruption, and
 
 test('unsupported engines fail before installing dependencies', async t => {
   const f = fixture(t);
-  for (const args of [['--engine'], ['--engine', 'turbo']]) {
+  for (const args of [['--engine'], ['--engine', 'turbo'], ['--engine', 'legacy']]) {
     const result = await f.run(...args);
     assert.notEqual(result.code, 0);
-    assert.match(result.output, /engine must be legacy or nx/);
+    assert.match(result.output, /engine.*nx/);
     assert.equal(existsSync(join(f.root, 'output/events')), false);
   }
 });
@@ -375,7 +449,7 @@ test('plan JSON is read-only with absent dependencies and explains unknown input
   assert.equal(result.code, 0, result.output);
   const plan = JSON.parse(result.output);
   assert.equal(plan.readOnly, true);
-  assert.equal(plan.taskCacheEnabled, false);
+  assert.equal(plan.taskCacheEnabled, true);
   assert.ok(plan.missing.includes('prior-input-manifest'));
   assert.ok(plan.tasks.some(task => task.id === 'frontend-build' && task.inputChanged === null));
   assert.ok(plan.tasks.find(task => task.id === 'frontend-build').unknownFiles.includes('fake-bin/npm'));
@@ -390,22 +464,7 @@ test('plan JSON is read-only with absent dependencies and explains unknown input
 
 test('Nx outer gate requires complete execution evidence before writing an engine-bound receipt', async t => {
   const f = fixture(t);
-  writeFileSync(join(f.root, 'package.json'), '{}');
-  writeFileSync(join(f.root, 'package-lock.json'), '{}');
-  writeFileSync(join(f.root, 'scripts/nx-fixture.cjs'), `
-    const {spawnSync}=require('node:child_process');
-    const {existsSync}=require('node:fs');
-    const {join}=require('node:path');
-    (async()=>{
-      const {nxTasks}=await import(join(process.cwd(),'scripts/nx-projects.mjs'));
-      for(const task of nxTasks(process.cwd())) {
-        if(existsSync('output/omit-nx-evidence') && task.id==='backend-audit') continue;
-        const result=spawnSync(process.execPath,['scripts/nx-task.mjs',task.id],{stdio:'inherit',env:process.env});
-        if(result.status!==0) process.exit(result.status??1);
-      }
-    })().catch(error=>{console.error(error);process.exitCode=1});
-  `);
-  const first = await f.run('--engine', 'nx');
+  const first = await f.run();
   assert.equal(first.code, 0, first.output);
   assert.equal(f.receipt().input.engine, 'nx');
   assert.ok(f.receipt().stages.some(stage => stage.name === 'nx-execution'));
@@ -421,37 +480,54 @@ test('Nx outer gate requires complete execution evidence before writing an engin
 
 // Real Nx hash/restore behavior is exercised separately by nx-cache.integration.
 // This deterministic driver isolates the gate's generation and proof decisions.
-function cachingNxFixture(t) {
-  const f = fixture(t);
-  writeFileSync(join(f.root, 'package.json'), '{}');
-  writeFileSync(join(f.root, 'package-lock.json'), '{}');
-  writeFileSync(join(f.root, 'scripts/nx-fixture.cjs'), `
-    const {spawnSync}=require('node:child_process');
+function addNxFixture(root) {
+  writeFileSync(join(root, 'package.json'), '{}');
+  writeFileSync(join(root, 'package-lock.json'), '{}');
+  writeFileSync(join(root, 'scripts/nx-fixture.cjs'), `
+    const {spawn}=require('node:child_process');
     const {existsSync,mkdirSync,cpSync,rmSync}=require('node:fs');
     const {join,dirname}=require('node:path');
     (async()=>{
       const {nxTasks}=await import(join(process.cwd(),'scripts/nx-projects.mjs'));
       const {taskEnvName}=await import(join(process.cwd(),'scripts/verification-task-cache.mjs'));
-      let failed=false;
-      for(const task of nxTasks(process.cwd())) {
+      const failedTasks=new Set();
+      const completed=new Set();
+      const pending=nxTasks(process.cwd());
+      const active=new Set();
+      async function execute(task) {
+        if(existsSync('output/omit-nx-evidence') && task.id==='backend-audit') return;
         const cache=join('output/fake-nx-cache',process.env[taskEnvName(task.id)] || task.id);
         const outputs=[...task.outputs,'output/verification/task-proofs/'+task.id+'.json'];
         if(!task.live && !process.argv.includes('--skip-nx-cache') && existsSync(cache)) {
           for(const path of outputs) { mkdirSync(dirname(path),{recursive:true}); rmSync(path,{recursive:true,force:true}); cpSync(join(cache,path),path,{recursive:true}); }
-          continue;
+          return;
         }
-        const result=spawnSync(process.execPath,['scripts/nx-task.mjs',task.id],{stdio:'inherit',env:process.env});
-        if(result.status!==0) {failed=true;continue;}
+        await new Promise((resolve,reject)=>{
+          const child=spawn(process.execPath,['scripts/nx-task.mjs',task.id],{stdio:'inherit',env:process.env});
+          child.once('error',reject);
+          child.once('close',code=>code===0?resolve():reject(new Error(task.id+' failed')));
+        });
         if(!task.live) for(const path of outputs) {mkdirSync(dirname(join(cache,path)),{recursive:true});cpSync(path,join(cache,path),{recursive:true});}
       }
-      process.exitCode=failed?1:0;
+      while(pending.length || active.size) {
+        for(let index=0;index<pending.length;) {
+          const task=pending[index],target=task.project+':'+task.target;
+          if(task.dependsOn.some(id=>failedTasks.has(id))) {pending.splice(index,1);failedTasks.add(target);continue;}
+          if(active.size>=2 || !task.dependsOn.every(id=>completed.has(id))) {index++;continue;}
+          pending.splice(index,1);
+          const job=execute(task).then(()=>completed.add(target),()=>failedTasks.add(target)).finally(()=>active.delete(job));
+          active.add(job);
+        }
+        if(active.size) await Promise.race(active);
+        else if(pending.length) throw new Error('Blocked fixture task graph');
+      }
+      process.exitCode=failedTasks.size?1:0;
     })().catch(error=>{console.error(error);process.exitCode=1});
   `);
-  return f;
 }
 
 test('Nx cache reuse preserves completion time; expired, corrupt and future proofs require actual work', async t => {
-  const f = cachingNxFixture(t);
+  const f = fixture(t);
   const run = () => f.run('--engine', 'nx');
   const first = await run();
   assert.equal(first.code, 0, first.output);
@@ -482,7 +558,7 @@ test('Nx cache reuse preserves completion time; expired, corrupt and future proo
 });
 
 test('failed actual Nx execution cannot revive prior cache; live audit failure can retain stable tasks', async t => {
-  const f = cachingNxFixture(t);
+  const f = fixture(t);
   assert.equal((await f.run('--engine', 'nx')).code, 0);
   writeFileSync(join(f.root, 'output/fail-backend-test'), 'fail');
   const failed = await f.run('--engine', 'nx', '--force');
@@ -495,11 +571,13 @@ test('failed actual Nx execution cannot revive prior cache; live audit failure c
   const recovered = await f.run('--engine', 'nx');
   assert.equal(recovered.code, 0, recovered.output);
   assert.ok(f.events().includes('backend-test-start'));
+  f.clear();
   writeFileSync(join(f.root, 'output/fail-audit'), 'fail');
   const audit = await f.run('--engine', 'nx', '--force');
   assert.notEqual(audit.code, 0);
   assert.equal(existsSync(join(f.root, 'output/verification/receipt.json')), false);
   assert.equal(JSON.parse(readFileSync(join(f.root, 'output/verification/task-state/backend-test.json'), 'utf8')).status, 'passed');
+  for (const side of ['frontend', 'backend']) assert.ok(f.events().includes(`${side}-build-end`), 'audit failure cannot skip independent builds');
   rmSync(join(f.root, 'output/fail-audit'));
   f.clear();
   const refreshed = await f.run('--engine', 'nx');
@@ -520,9 +598,35 @@ test('readonly SHA verification rejects task state replacement despite an unchan
   assert.equal(readFileSync(join(f.root, 'output/verification/receipt.json'), 'utf8'), before);
 });
 
+test('readonly SHA verification rejects a retired engine receipt without changing any evidence bytes', async t => {
+  const f = fixture(t);
+  const first = await f.run();
+  assert.equal(first.code, 0, first.output);
+  const directory = join(f.root, 'output/verification');
+  const receiptPath = join(directory, 'receipt.json');
+  const receipt = f.receipt();
+  receipt.input.engine = 'legacy';
+  writeFileSync(receiptPath, JSON.stringify(receipt));
+  function evidence(folder = directory, prefix = '') {
+    return Object.fromEntries(readdirSync(folder, { withFileTypes: true }).flatMap(entry => {
+      const name = `${prefix}${entry.name}`, path = join(folder, entry.name);
+      return entry.isDirectory() ? Object.entries(evidence(path, `${name}/`)) : [[name, readFileSync(path)]];
+    }));
+  }
+  const before = evidence();
+  f.clear();
+  const verified = await f.run('--verify-sha', git(f.root, 'rev-parse', 'HEAD'));
+  assert.notEqual(verified.code, 0, verified.output);
+  assert.match(verified.output, /receipt is missing, changed or expired/);
+  const after = evidence();
+  assert.deepEqual(Object.keys(after).sort(), Object.keys(before).sort());
+  for (const name of Object.keys(before)) assert.equal(after[name].equals(before[name]), true, `${name} must remain byte-identical`);
+  assert.deepEqual(f.events(), [''], 'receipt rejection cannot execute task commands');
+});
+
 for (const kind of ['source', 'dependency', 'artifact']) {
   test(`aggregate publication rejects ${kind} drift after task state publication`, async t => {
-    const f = fixture(t);
+    const f = fixture(t, { gitHooks: true });
     writeFileSync(join(f.root, 'output/change-during-publication'), kind);
     const result = await f.run();
     assert.notEqual(result.code, 0);
@@ -531,7 +635,7 @@ for (const kind of ['source', 'dependency', 'artifact']) {
   });
 }
 
-test('safe environment diagnostics explain reruns while shadow planning never weakens the full gate', async t => {
+test('safe environment diagnostics explain the actual execution plan without publishing values', async t => {
   const name = 'COGENTIA_DIAGNOSTIC_SYNTHETIC';
   const previous = process.env[name];
   t.after(() => { if (previous === undefined) delete process.env[name]; else process.env[name] = previous; });
@@ -548,17 +652,19 @@ test('safe environment diagnostics explain reruns while shadow planning never we
   assert.equal(f.receipt().reusedChecks, false);
   for (const side of ['frontend', 'backend']) assert.ok(f.events().includes(`${side}-test-start`));
   const directory = join(f.root, 'output/verification');
-  const { readdirSync } = await import('node:fs');
   const runs = readdirSync(directory).filter(name => existsSync(join(directory, name, 'timings.json'))).sort();
   const latest = join(directory, runs.at(-1));
   const changes = JSON.parse(readFileSync(join(latest, 'environment-changes.json'), 'utf8'));
   assert.deepEqual(changes, { status: 'compared', added: [], removed: [], changed: [name] });
-  const shadow = JSON.parse(readFileSync(join(latest, 'shadow-plan.json'), 'utf8'));
-  assert.equal(shadow.authoritative, false);
-  assert.ok(shadow.tasks.some(task => task.id === 'backend-test'));
+  const plan = JSON.parse(readFileSync(join(latest, 'task-cache-plan.json'), 'utf8'));
+  assert.equal(plan.runId, runs.at(-1));
+  assert.equal(plan.tasks['backend-test'].requiresExecution, true);
+  assert.equal(plan.tasks['backend-test'].key, f.receipt().taskQualifications['backend-test'].inputKey);
+  assert.equal(existsSync(join(latest, 'shadow-plan.json')), false);
   const timings = JSON.parse(readFileSync(join(latest, 'timings.json'), 'utf8'));
+  assert.equal(timings.baseline.engine, 'nx');
   assert.ok(timings.stageSummary.groups.test.executed >= 2);
-  const published = JSON.stringify([f.receipt(), changes, timings, shadow, second.output]);
+  const published = JSON.stringify([f.receipt(), changes, timings, plan, second.output]);
   assert.equal(published.includes('synthetic-private-before'), false);
   assert.equal(published.includes('synthetic-private-after'), false);
 });

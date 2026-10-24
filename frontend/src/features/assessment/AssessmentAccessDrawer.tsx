@@ -7,13 +7,13 @@ import { getAssessmentBindings, saveAssessmentBinding, type AssessmentBinding, t
 type Snapshot = { accounts: AssessmentBindingAccount[]; employees: AssessmentBindingEmployee[]; bindings: AssessmentBinding[] };
 type Draft = { accountUserId: string; employeeId: string; active: boolean };
 type AccessRow = AssessmentBindingAccount & Record<string, unknown> & { binding?: AssessmentBinding; scope: string };
-const tableLabel = (employee: AssessmentBindingEmployee) => [employee.name, employee.employeeNo, employee.department, employee.position].filter(Boolean).join(' · ');
+const tableLabel = (employee: AssessmentBindingEmployee) => [employee.name, employee.employeeNo, employee.department, employee.position].filter(Boolean).join('，');
 function scopeLabel(account: AssessmentBindingAccount, binding: AssessmentBinding | undefined, sourceExists: boolean) {
   if (!account.active) return '账号已停用';
   if (account.canViewAll) return '全员可见';
   if (binding && !binding.active) return '已停用';
   if (binding && !sourceExists) return '来源已失效';
-  if (!account.canViewAssessment) return binding?.active ? '已匹配 · 待开放查看' : '未开放考核页面';
+  if (!account.canViewAssessment) return binding?.active ? '已匹配（待开放查看）' : '未开放考核页面';
   if (!binding) return '未匹配';
   return '已匹配';
 }
@@ -57,7 +57,7 @@ export function AssessmentAccessDrawer({ open, onClose }: { open: boolean; onClo
   const mayEnable = !!account?.active && !account.canViewAll;
   const canSave = !!draft && dirty && !saving && (draft.active ? mayEnable && !!employee : !!existing && draft.employeeId === existing.employeeId);
   const options = snapshot.employees.map(item => ({ value: item.id, label: tableLabel(item) }));
-  if (draft && existing && !employee && draft.employeeId === existing.employeeId) options.unshift({ value: existing.employeeId, label: `${existing.employeeName} · 来源已失效` });
+  if (draft && existing && !employee && draft.employeeId === existing.employeeId) options.unshift({ value: existing.employeeId, label: `${existing.employeeName}（来源已失效）` });
 
   function edit(row: AccessRow) {
     setDraft({ accountUserId: row.id, employeeId: row.binding?.employeeId ?? '', active: row.binding?.active ?? true });
@@ -86,14 +86,14 @@ export function AssessmentAccessDrawer({ open, onClose }: { open: boolean; onClo
     { key: 'name', title: '用户', minWidth: 180, render: row => <div className="assessment-access__identity"><strong>{row.name}</strong><span>用户编号：{row.id}</span></div> },
     { key: 'binding', title: '考核员工', minWidth: 180, render: row => row.canViewAll ? '全部员工' : row.binding ? <div className="assessment-access__identity"><strong>{row.binding.employeeName}</strong>{row.binding.employeeNo ? <span>{row.binding.employeeNo}</span> : null}</div> : '尚未匹配' },
     { key: 'matching', title: '员工匹配', width: 140, frozen: 'right', hideable: false, sortable: false, render: row => row.canViewAll ? <span className="assessment-access__muted">无需匹配</span> : <Button variant="secondary" disabled={!row.active && !row.binding} disabledReason="账号或角色已停用，请先在用户或角色管理中启用" onClick={() => edit(row)} aria-label={`${row.binding ? '修改' : '匹配'} ${row.name} 的考核员工`}>{row.binding ? '修改匹配' : '匹配员工'}</Button> },
-    { key: 'teamScope', title: '下属查看范围', minWidth: 160, render: row => row.canViewAll ? '全员 · 全部月份' : row.canViewAllReports ? '全部下属 · 含间接下属' : row.canViewDirectReports ? '直属下属 · 全部月份' : '未开放' },
+    { key: 'teamScope', title: '下属查看范围', minWidth: 160, render: row => row.canViewAll ? '全员（全部月份）' : row.canViewAllReports ? '全部下属（含间接下属）' : row.canViewDirectReports ? '直属下属（全部月份）' : '未开放' },
     { key: 'scope', title: '访问状态', width: 140, render: row => <StatusBadge label={row.scope} status={row.scope === '全员可见' || row.scope === '已匹配' ? 'success' : row.scope === '未匹配' ? 'pending' : 'disabled'} /> },
   ];
   return <>
     <DetailDrawer open={open} onClose={() => closeEditor(true)} title="考核员工匹配" subtitle="匹配适用于全部月份。" width="xl" footerActions={[{ key: 'close', label: '关闭', onClick: () => closeEditor(true), disabled: saving }]}>
       {loading ? <LoadingState label="正在读取员工匹配" skeleton={{ rows: 5, variant: 'detail' }} /> : error ? <ErrorState title="员工匹配加载失败" description={error} onRetry={() => setRetry(value => value + 1)} /> : <div className="assessment-access">
         {snapshot.employees.length === 0 ? <ContextNote title="暂无可匹配的考核员工">请先在飞书集成中同步员工。</ContextNote> : null}
-        <div className="assessment-access__filters"><FormField label="搜索用户或考核员工"><Input type="search" aria-label="搜索用户或考核员工" placeholder="姓名、用户编号或员工编号" value={query} onChange={event => setQuery(event.target.value)} /></FormField><FormField label="访问状态"><Select ariaLabel="筛选访问状态" value={filter} onValueChange={setFilter} options={[{ value: 'all', label: `全部用户（${rows.length}）` }, ...['未匹配', '已匹配', '已匹配 · 待开放查看', '已停用', '来源已失效', '全员可见', '未开放考核页面', '账号已停用'].map(value => ({ value, label: `${value}（${rows.filter(row => row.scope === value).length}）` }))]} /></FormField></div>
+        <div className="assessment-access__filters"><FormField label="搜索用户或考核员工"><Input type="search" aria-label="搜索用户或考核员工" placeholder="姓名、用户编号或员工编号" value={query} onChange={event => setQuery(event.target.value)} /></FormField><FormField label="访问状态"><Select ariaLabel="筛选访问状态" value={filter} onValueChange={setFilter} options={[{ value: 'all', label: `全部用户（${rows.length}）` }, ...['未匹配', '已匹配', '已匹配（待开放查看）', '已停用', '来源已失效', '全员可见', '未开放考核页面', '账号已停用'].map(value => ({ value, label: `${value}（${rows.filter(row => row.scope === value).length}）` }))]} /></FormField></div>
         <DataTable<AccessRow> preferenceKey="assessment-access-assignments" rows={filteredRows} columns={columns} rowKey="id" density="compact" fit="fill" emptyState={{ title: rows.length ? '没有匹配的用户' : '暂无 Cogentia 用户', description: rows.length ? '请调整搜索内容或访问状态。' : '请先在用户管理中创建员工账号。' }} />
       </div>}
     </DetailDrawer>

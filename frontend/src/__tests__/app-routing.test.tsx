@@ -1304,7 +1304,7 @@ describe('app routing', () => {
     }) as typeof fetch;
     render(<MonthClosePage initialSettlementMonth="2026-07" route={route} />);
     expect(await screen.findByText(hasHistory ? '记录编号：MC-HISTORY-07' : '无历史月结记录')).toBeInTheDocument();
-    expect(await screen.findByText('已确认导入 1 个 · 订单 2 个 · 已归属 2 个 · 未归属 0 个')).toBeInTheDocument();
+    expect(await screen.findByText('已确认导入 1 个，订单 2 个，已归属 2 个，未归属 0 个')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '确认月结' })).not.toBeInTheDocument();
     expect(screen.queryByText('锁账状态')).not.toBeInTheDocument();
     expect(requests.every((request) => request.method === 'GET')).toBe(true);
@@ -1330,7 +1330,7 @@ describe('app routing', () => {
     else expect(screen.getByText('覆盖未核验，不可作为正式全仓日报。')).toBeInTheDocument();
     expect(screen.getByText('请核对迟到来源')).toBeInTheDocument();
     expect(screen.getByText('仍有订单未归属。')).toBeInTheDocument();
-    expect(screen.getByText('已确认导入 1 个 · 订单 2 个 · 已归属 1 个 · 未归属 1 个')).toBeInTheDocument();
+    expect(screen.getByText('已确认导入 1 个，订单 2 个，已归属 1 个，未归属 1 个')).toBeInTheDocument();
   });
 
   it('does not mistake a history read failure for an absent month-close record', async () => {
@@ -1344,7 +1344,7 @@ describe('app routing', () => {
     }) as typeof fetch;
     render(<MonthClosePage initialSettlementMonth="2026-07" route={route} />);
     expect(await screen.findByText('历史月结记录读取失败。')).toBeInTheDocument();
-    expect(await screen.findByText('已确认导入 1 个 · 订单 2 个 · 已归属 2 个 · 未归属 0 个')).toBeInTheDocument();
+    expect(await screen.findByText('已确认导入 1 个，订单 2 个，已归属 2 个，未归属 0 个')).toBeInTheDocument();
     expect(screen.queryByText('无历史月结记录')).not.toBeInTheDocument();
   });
 
@@ -2984,7 +2984,7 @@ describe('app routing', () => {
     fireEvent.click(warehouseRow);
     expect(screen.getByRole('menu', { name: '滁州润佳 仓库操作' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('menuitem', { name: '店铺匹配' }));
-    const shopMappingDialog = await screen.findByRole('dialog', { name: '滁州润佳 · 店铺字段匹配' });
+    const shopMappingDialog = await screen.findByRole('dialog', { name: '滁州润佳：店铺字段匹配' });
     expect(await within(shopMappingDialog).findByText('润佳旗舰店-库存字段')).toBeInTheDocument();
     expect(await within(shopMappingDialog).findByText('润佳历史店')).toBeInTheDocument();
     expect(await within(shopMappingDialog).findByText('18')).toBeInTheDocument();
@@ -3003,7 +3003,7 @@ describe('app routing', () => {
     expect(savedAcknowledgement).toHaveTextContent('已保存 1 个店铺字段匹配。');
     fireEvent.click(within(savedAcknowledgement).getByRole('button', { name: '知道了' }));
     fireEvent.click(within(shopMappingDialog).getByRole('button', { name: '关闭' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: '滁州润佳 · 店铺字段匹配' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '滁州润佳：店铺字段匹配' })).not.toBeInTheDocument());
 
     fireEvent.click(getTableRowByText('滁州润佳'));
     fireEvent.click(screen.getByRole('menuitem', { name: '查看 / 拆解产品' }));
@@ -3015,7 +3015,7 @@ describe('app routing', () => {
 
     fireEvent.click(getTableRowByText('滁州润佳'));
     fireEvent.click(screen.getByRole('menuitem', { name: '出库导入设置' }));
-    const importSettingsDialog = await screen.findByRole('dialog', { name: '滁州润佳 · 出库模板设置' });
+    const importSettingsDialog = await screen.findByRole('dialog', { name: '滁州润佳：出库模板设置' });
     expect(importSettingsDialog).not.toHaveClass('ds-overlay-surface--modal-workspace');
     expect(within(importSettingsDialog).getByLabelText('出库模板设置当前模板')).toHaveTextContent('润佳出库模板V1');
     expect(within(importSettingsDialog).queryByRole('combobox', { name: /默认模板/ })).not.toBeInTheDocument();
@@ -3024,7 +3024,7 @@ describe('app routing', () => {
 
     fireEvent.click(getTableRowByText('滁州润佳'));
     fireEvent.click(screen.getByRole('menuitem', { name: '库存导入设置' }));
-    const inventorySettingsDialog = await screen.findByRole('dialog', { name: '滁州润佳 · 库存模板设置' });
+    const inventorySettingsDialog = await screen.findByRole('dialog', { name: '滁州润佳：库存模板设置' });
     await waitFor(() => expect(within(inventorySettingsDialog).getByLabelText('库存模板设置当前模板')).toHaveTextContent('标准库存模板V1'));
     expect(within(inventorySettingsDialog).queryByRole('combobox', { name: /默认模板/ })).not.toBeInTheDocument();
     expect(within(inventorySettingsDialog).getByRole('button', { name: '编辑模板内容' })).toBeInTheDocument();
@@ -3075,7 +3075,7 @@ describe('app routing', () => {
     expect(requests.some((request) => request.method === 'DELETE' && request.url.endsWith('/inventory/warehouses/WH-AH-CZ'))).toBe(true);
     fireEvent.click(archivedRow);
     fireEvent.click(screen.getByRole('menuitem', { name: '店铺匹配' }));
-    const archivedMappingDialog = await screen.findByRole('dialog', { name: '安徽滁州润佳 · 店铺字段匹配' });
+    const archivedMappingDialog = await screen.findByRole('dialog', { name: '安徽滁州润佳：店铺字段匹配' });
     expect(within(archivedMappingDialog).getByText('仓库已归档，仅可查看历史店铺字段匹配。')).toBeInTheDocument();
     expect(await within(archivedMappingDialog).findByRole('combobox', { name: '润佳旗舰店-库存字段 对应系统店铺' })).toBeDisabled();
     expect(within(archivedMappingDialog).queryByRole('button', { name: /保存匹配/ })).not.toBeInTheDocument();

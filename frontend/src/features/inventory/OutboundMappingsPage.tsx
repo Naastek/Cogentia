@@ -63,7 +63,7 @@ function goodsName(row: ProductTableRow) {
 function goodsLabel(row: ProductTableRow) {
   const code = text(row.salesUnitCode);
   const name = goodsName(row);
-  return code && code !== name ? `${code} · ${name}` : name;
+  return code && code !== name ? `${code}（${name}）` : name;
 }
 
 function formatDateTime(value: string) {
@@ -250,7 +250,6 @@ export function OutboundMappingsPage({ route }: { route?: RouteDefinition }) {
   return shell(
     <div className="outbound-page">
       <PageHeader
-        description="查看货品编号的匹配关系，并维护后续导入的匹配规则。"
         secondaryActions={[
           { key: 'back', label: '返回销售数据', icon: <Icons.ArrowLeft aria-hidden size={16} />, onClick: () => navigate(parentSalesVolumeHref()) },
           { key: 'refresh', label: '刷新', icon: <Icons.RefreshCw aria-hidden size={16} />, onClick: () => setReloadToken((value) => value + 1) }
@@ -272,7 +271,6 @@ export function OutboundMappingsPage({ route }: { route?: RouteDefinition }) {
       <section className="outbound-page__panel">
         <SectionHeader
           action={!canEdit ? <StatusBadge label="只读" status="locked" size="sm" /> : null}
-          meta="按货品编号查看货品绑定、销量记录与最近导入；点击行可修改匹配。"
           title="已导入货品的匹配关系"
         />
         <div className="outbound-mappings__filters" aria-label="匹配筛选">
@@ -323,7 +321,7 @@ export function OutboundMappingsPage({ route }: { route?: RouteDefinition }) {
             <div className="outbound-mappings__editor-summary">
               <span>当前匹配</span>
               <strong>{editing.salesUnitName}</strong>
-              <small>{editing.goodsCode || '尚未关联货品编号'} · 当前销量 {editing.activeRecordCount} 行</small>
+              <small>{editing.goodsCode || '尚未关联货品编号'}；当前销量 {editing.activeRecordCount} 行</small>
             </div>
             <FormField label="改为货品中心货品">
               <Select

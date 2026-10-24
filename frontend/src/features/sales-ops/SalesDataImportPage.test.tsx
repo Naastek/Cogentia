@@ -77,7 +77,7 @@ describe('SalesDataImportPage', () => {
     expect(screen.getByRole('heading', { name: '历史导入' })).toBeInTheDocument();
     expect(await screen.findByText('六月出库.xlsx')).toBeInTheDocument();
     expect(screen.getByText('源文件已隐藏')).toBeInTheDocument();
-    expect(screen.getByText('抖音 · 自营旗舰店')).toBeInTheDocument();
+    expect(screen.getByText('抖音：自营旗舰店')).toBeInTheDocument();
     expect(screen.getByText('22')).toBeInTheDocument();
     expect(screen.getAllByText('安徽滁州润佳仓')).toHaveLength(2);
     expect(screen.getByText('18')).toBeInTheDocument();
@@ -161,8 +161,8 @@ describe('SalesDataImportPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: '确认导入' }));
     await waitFor(() => expect(getNotifications().some((item) => item.message === '平台订单批次已确认。' && item.tone === 'success')).toBe(true));
     fireEvent.click(screen.getByRole('button', { name: '返回导入' }));
-    expect(await screen.findByRole('row', { name: /六月平台订单.xlsx.*抖音 · 自营旗舰店/ })).toBeInTheDocument();
-    expect(screen.getByText('抖音 · 自营旗舰店')).toBeInTheDocument();
+    expect(await screen.findByRole('row', { name: /六月平台订单.xlsx.*抖音：自营旗舰店/ })).toBeInTheDocument();
+    expect(screen.getByText('抖音：自营旗舰店')).toBeInTheDocument();
     expect(calls.some((call) => call.includes('amountField=%E4%B9%B0%E5%AE%B6%E5%AE%9E%E4%BB%98'))).toBe(true);
   });
 
@@ -225,7 +225,7 @@ describe('SalesDataImportPage', () => {
     render(<SalesDataImportPage futureWriteApis />);
 
     expect((await screen.findAllByText('经销商价格缺失')).length).toBeGreaterThan(0);
-    expect(screen.getByText(/华东经销商 · 定价日/)).toBeInTheDocument();
+    expect(screen.getByText(/华东经销商，定价日/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '维护华东经销商的 SKU-002 价格' })).toHaveTextContent('SKU-002');
     expect(screen.getByText(/定价日 2026-06-12/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '维护华东经销商的 SKU-002 价格' }));
@@ -269,7 +269,7 @@ describe('SalesDataImportPage', () => {
     render(<SalesDataImportPage />);
 
     expect(await screen.findByText('组合货品金额归属待处理')).toBeInTheDocument();
-    expect(screen.getByText('已入账 · 历史来源调整待审核').closest('[data-status]')).toHaveAttribute('data-status', 'warning');
+    expect(screen.getByText('已入账（历史来源调整待审核）').closest('[data-status]')).toHaveAttribute('data-status', 'warning');
     expect(screen.getByText('历史来源调整待审核').closest('[data-status]')).toHaveAttribute('data-status', 'warning');
   });
 });

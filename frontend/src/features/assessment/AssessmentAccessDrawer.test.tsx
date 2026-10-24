@@ -36,7 +36,7 @@ describe('考核员工访问匹配', () => {
     await choose('考核员工', /考核甲/);
     fireEvent.click(screen.getByRole('button', { name: '保存匹配' }));
     await waitFor(() => expect(saveAssessmentBinding).toHaveBeenCalledWith({ accountUserId: 'user-a', employeeId: a, active: true, expectedBinding: null }));
-    expect(await screen.findByText('已匹配 · 待开放查看')).toBeInTheDocument();
+    expect(await screen.findByText('已匹配（待开放查看）')).toBeInTheDocument();
   });
 
   it('keeps a disabled account unassignable and explains the restriction', async () => {
@@ -51,7 +51,7 @@ describe('考核员工访问匹配', () => {
     vi.mocked(getAssessmentBindings).mockResolvedValue({ data: { accounts: [{ ...accounts[1], canViewAssessment: false }], employees: [], bindings } });
     mount();
     expect(await screen.findByText('来源已失效')).toBeInTheDocument();
-    expect(screen.queryByText('已匹配 · 待开放查看')).not.toBeInTheDocument();
+    expect(screen.queryByText('已匹配（待开放查看）')).not.toBeInTheDocument();
   });
   it('lists unassigned users and full-access HR without requiring an employee assignment', async () => {
     mount();

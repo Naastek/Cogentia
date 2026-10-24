@@ -290,6 +290,10 @@ function invalidState(task, input, generation) {
 export function prepareTaskCache(root, definitions, snapshot, { force = false, freshInstall = false, runId, now = Date.now() } = {}) {
   root = canonicalRoot(root);
   if (typeof runId !== 'string' || !runId || !finiteAt(now)) fail('run preparation is invalid.');
+  // Create the shared proof directory before parallel task runners finish.
+  // Each child writes its own proof, but a first-writer mkdir race would fail
+  // otherwise successful tasks. Keep the same symlink/directory checks.
+  assertCacheParents(root, taskDirectories(root).proofs, { create: true });
   const tasks = {};
   for (const task of definitionsById(definitions).values()) {
     if (task.kind === 'install') continue;

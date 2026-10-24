@@ -97,10 +97,10 @@ export function ShopWarehouseMappingModal({ open, onClose, canManage, context, r
   }
 
   const columns: Column<PlatformShopRecord>[] = [
-    { key: 'shop', title: '系统店铺', width: 280, align: 'left', render: (shop) => <div className="shop-warehouse-mapping__shop"><strong>{shop.shop}</strong><span>{shop.platform} · {shop.shopCode}</span></div> },
+    { key: 'shop', title: '系统店铺', width: 280, align: 'left', render: (shop) => <div className="shop-warehouse-mapping__shop"><strong>{shop.shop}</strong><span>{shop.platform}（{shop.shopCode}）</span></div> },
     ...fields.map(({ warehouse, rows }): Column<PlatformShopRecord> => ({
       key: warehouse.id,
-      title: `${warehouse.name} · 店铺名称／编码`,
+      title: `${warehouse.name}：店铺名称／编码`,
       width: 340,
       align: 'left',
       render: (shop) => {

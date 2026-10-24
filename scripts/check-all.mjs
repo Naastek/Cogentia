@@ -8,13 +8,13 @@ import { isDeepStrictEqual } from 'node:util';
 import { captureEnvironmentDiagnostic, describeEnvironmentChanges } from './verification-diagnostics.mjs';
 import { taskDefinitions } from './verification-tasks.mjs';
 import { changedInputFiles, createInputSnapshot } from './verification-inputs.mjs';
-import { formatPlan, planVerification, shadowTaskPlan } from './verification-plan.mjs';
-import { beginTaskExecution, collectTaskProof, finishTaskExecution, prepareTaskCache, publishTaskProof, taskCacheToken, taskEnvName, verifyTaskQualification } from './verification-task-cache.mjs';
+import { formatPlan, planVerification } from './verification-plan.mjs';
+import { collectTaskProof, prepareTaskCache, publishTaskProof, taskCacheToken, taskEnvName, verifyTaskQualification } from './verification-task-cache.mjs';
 import { nxTasks } from './nx-projects.mjs';
 import { dockerProfile, machineProfile, readTestPhases, summarizeStageTimings, taskInventory, testInventory } from './verification-inventory.mjs';
 import {
   CACHE_VERSION, LIVE_TTL_MS, artifactFingerprint, cacheMatches, cleanCommit,
-  cleanTaskBuildOutputs, command, dependencyContentsForReuse, dependencyKey, digest, dockerIdentity, fresh, repositoryRoot, sourceManifest, toolchain, treeDigest
+  command, dependencyContentsForReuse, dependencyKey, digest, dockerIdentity, fresh, repositoryRoot, sourceManifest, toolchain, treeDigest
 } from './verification-cache.mjs';
 
 function readJson(path) {
@@ -38,7 +38,7 @@ export async function verify({ root, force = false, freshInstall = false, verify
   const sides = ['frontend', 'backend'].filter(side => existsSync(join(root, side, 'package.json')));
   const domains = [...(existsSync(join(root, 'package.json')) ? ['root'] : []), ...sides];
   const domainDirectory = domain => domain === 'root' ? root : join(root, domain);
-  if (engine !== undefined && !['legacy', 'nx'].includes(engine)) throw new Error('--engine must be legacy or nx.');
+  if (engine !== undefined && engine !== 'nx') throw new Error('--engine must be nx; the legacy scheduler has been retired. Use --force for a full run.');
   if (!sides.length) throw new Error('No frontend/backend package found.');
   if (verifySha && (!/^[a-f0-9]{40}$/.test(verifySha) || cleanCommit(root) !== verifySha)) {
     throw new Error('--verify-sha requires the full SHA of a clean current checkout.');
@@ -102,7 +102,7 @@ export async function verify({ root, force = false, freshInstall = false, verify
   const runDirectory = join(directory, runId);
   if (!verifySha) mkdirSync(runDirectory, { mode: 0o700 });
   const old = readJson(receiptPath);
-  engine ??= verifySha ? (old?.input?.engine ?? 'legacy') : 'legacy';
+  engine = 'nx';
   // A failed forced run must never leave an older green release receipt behind.
   if (!verifySha) rmSync(receiptPath, { force: true });
   async function stage(name, cmd, args, cwd = root, extraEnvironment = {}) {
@@ -118,7 +118,7 @@ export async function verify({ root, force = false, freshInstall = false, verify
     const child = spawn(cmd, args, { cwd, stdio: ['ignore', fd, fd], detached: true,
       env: { ...process.env, ...extraEnvironment, ...(name === 'backend-test'
         ? { COGENTIA_TEST_TIMINGS_DIRECTORY: join(runDirectory, 'test-phases') } : {}) } });
-    if (name === 'nx-execution') child.cancelDirectory = extraEnvironment.COGENTIA_NX_RUN_DIRECTORY;
+    if (extraEnvironment.COGENTIA_NX_RUN_DIRECTORY) child.cancelDirectory = extraEnvironment.COGENTIA_NX_RUN_DIRECTORY;
     children.add(child);
     let timedOut = false;
     let killTimer;
@@ -190,6 +190,14 @@ export async function verify({ root, force = false, freshInstall = false, verify
         console.log(`[reuse] ${side} dependencies (verified file contents)`);
       }
     }));
+    // Freeze the PostgreSQL image identity before task keys are calculated.
+    // A cold CI runner used to pull it during backend tests, invalidating the
+    // final snapshot after every successful fresh run.
+    if (!verifySha) {
+      try { command('docker', ['image', 'inspect', 'postgres:17-alpine', '--format', '{{.Id}}'], root); }
+      catch { await stage('postgres-image', 'docker', ['pull', 'postgres:17-alpine']); }
+      profile.docker = dockerProfile();
+    }
     const input = { source, runtime, dependencies, docker: dockerIdentity(root), engine };
     const inputSnapshot = measure('task-input-scan', () => createInputSnapshot(root, { manifest, ...input }));
     if (!verifySha) writeJson(join(runDirectory, 'input-snapshot.json'), inputSnapshot);
@@ -235,32 +243,32 @@ export async function verify({ root, force = false, freshInstall = false, verify
     rmSync(receiptPath, { force: true });
     if (reuse) baseline.mode = 'reuse';
     if (reuse) console.log('[reuse] contracts + typecheck/test/build/lint (source, environment, dependencies and artifacts match)');
-    // Shadow observations cannot authorize a skip or modify task qualifications.
-    try { writeJson(join(runDirectory, 'shadow-plan.json'), shadowTaskPlan(root, definitions, inputSnapshot, { force, freshInstall })); }
-    catch { writeJson(join(runDirectory, 'shadow-plan.json'), { mode: 'shadow', authoritative: false, status: 'unavailable' }); }
     const taskPlan = prepareTaskCache(root, definitions, inputSnapshot, {
-      force: force || (engine === 'legacy' && !reuse), freshInstall, runId
+      force, freshInstall, runId
     });
+    const taskDirectory = join(runDirectory, 'nx-tasks');
+    mkdirSync(taskDirectory, { mode: 0o700 });
+    const planPath = join(runDirectory, 'task-cache-plan.json');
+    writeJson(planPath, { ...taskPlan, snapshot: inputSnapshot });
+    const tokens = Object.fromEntries(cacheable.map(task => [taskEnvName(task.id), taskCacheToken(taskPlan.tasks[task.id].key, taskPlan.tasks[task.id].generation)]));
+    const taskEnvironment = {
+      COGENTIA_NX_RUN_DIRECTORY: taskDirectory, COGENTIA_NX_RUN_STARTED_AT: String(started),
+      COGENTIA_TASK_CACHE_PLAN: planPath, COGENTIA_TASK_CACHE_RUN_ID: runId, ...tokens,
+      COGENTIA_TEST_TIMINGS_DIRECTORY: join(runDirectory, 'test-phases')
+    };
     let executionError;
-    if (engine === 'nx') {
-      const nxDirectory = join(runDirectory, 'nx-tasks');
-      mkdirSync(nxDirectory, { mode: 0o700 });
+    {
       const expected = nxTasks(root).map(task => task.id).sort();
-      const planPath = join(runDirectory, 'task-cache-plan.json');
-      writeJson(planPath, { ...taskPlan, snapshot: inputSnapshot });
-      const tokens = Object.fromEntries(cacheable.map(task => [taskEnvName(task.id), taskCacheToken(taskPlan.tasks[task.id].key, taskPlan.tasks[task.id].generation)]));
       try {
         await stage('nx-execution', process.execPath, [join(root, 'node_modules/.bin/nx'),
           'run', 'verification:check', ...(force || freshInstall ? ['--skip-nx-cache'] : []), '--parallel=2', '--outputStyle=stream'], root, {
           NX_DAEMON: 'false', NX_NO_CLOUD: 'true', NX_SKIP_REMOTE_CACHE: 'true', NX_LOAD_DOT_ENV_FILES: 'false', NX_CACHE_FAILURES: 'false',
           NX_INTERACTIVE: 'false', NX_CACHE_PROJECT_GRAPH: 'false', NX_NATIVE_COMMAND_RUNNER: 'false', NX_ISOLATE_PLUGINS: 'false',
-          COGENTIA_NX_RUN_DIRECTORY: nxDirectory, COGENTIA_NX_RUN_STARTED_AT: String(started),
-          COGENTIA_TASK_CACHE_PLAN: planPath, COGENTIA_TASK_CACHE_RUN_ID: runId, ...tokens,
-          COGENTIA_TEST_TIMINGS_DIRECTORY: join(runDirectory, 'test-phases')
+          ...taskEnvironment
         });
       } catch (error) { executionError = error; }
-      for (const file of readdirSync(nxDirectory).filter(file => file.endsWith('.json')).sort()) {
-        const entry = readJson(join(nxDirectory, file));
+      for (const file of readdirSync(taskDirectory).filter(file => file.endsWith('.json')).sort()) {
+        const entry = readJson(join(taskDirectory, file));
         if (!entry || !expected.includes(entry.name) || file !== `${entry.name}.json`
           || !['passed', 'failed'].includes(entry.status)
           || !Number.isFinite(entry.startedAt) || !Number.isFinite(entry.finishedAt)
@@ -269,45 +277,6 @@ export async function verify({ root, force = false, freshInstall = false, verify
         }
         stages.push(entry);
       }
-    } else {
-      const completed = new Set(definitions.filter(task => task.kind === 'install' || (reuse && !task.live)).map(task => task.id));
-      const pending = new Map(definitions.filter(task => !completed.has(task.id)).map(task => [task.id, task]));
-      const active = new Map();
-      const failures = [];
-      const failed = new Set();
-      async function execute(task) {
-        const input = inputSnapshot.tasks[task.id];
-        beginTaskExecution(root, task, input, taskPlan.tasks[task.id], { runId });
-        cleanTaskBuildOutputs(root, task);
-        const [cmd, ...args] = task.command;
-        try { await stage(task.id, cmd === 'node' ? process.execPath : cmd, args, join(root, task.cwd)); }
-        finally {
-          const entry = stages.find(entry => entry.name === task.id);
-          if (entry) {
-            const evidence = finishTaskExecution(root, task, input, taskPlan.tasks[task.id], entry, { runId });
-            if (evidence) entry.proofDigest = evidence.proofDigest;
-          }
-        }
-      }
-      while (pending.size || active.size) {
-        for (const [id, task] of pending) {
-          if (task.dependsOn.some(dependency => failed.has(dependency))) {
-            pending.delete(id); failed.add(id); continue;
-          }
-          if (active.size >= 2 || !task.dependsOn.every(dependency => completed.has(dependency))) continue;
-          pending.delete(id);
-          const promise = execute(task).then(() => completed.add(id), error => {
-            failed.add(id); failures.push(error);
-          }).finally(() => active.delete(id));
-          active.set(id, promise);
-        }
-        if (active.size) await Promise.race(active.values());
-        else if (pending.size) {
-          if ([...pending.values()].some(task => task.dependsOn.some(id => failed.has(id)))) continue;
-          throw new Error('Canonical verification DAG has unresolved dependencies or a cycle.');
-        }
-      }
-      if (failures.length) executionError = new AggregateError(failures, failures.map(error => error.message).join('\n'));
     }
     // An audit failure can retain independently completed nonlive work only
     // after the same end-of-run stability checks as a successful aggregate.
@@ -397,7 +366,7 @@ function options(args) {
     else if (arg === '--json') result.json = true;
     else if (arg === '--engine') {
       result.engine = args[++index];
-      if (!['legacy', 'nx'].includes(result.engine)) throw new Error('--engine must be legacy or nx.');
+      if (result.engine !== 'nx') throw new Error('--engine must be nx; the legacy scheduler has been retired. Use --force for a full run.');
     }
     else if (arg === '--emit-attestation') {
       result.emitAttestation = args[++index];
@@ -418,7 +387,7 @@ function options(args) {
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const args = options(process.argv.slice(2));
-    if (!args) console.log('Usage: bash scripts/check-all.sh [repository-root] [--force | --fresh | --verify-sha <full-sha>] [--engine legacy|nx] [--emit-attestation <path>] [--plan [--json]]');
+    if (!args) console.log('Usage: bash scripts/check-all.sh [repository-root] [--force | --fresh | --verify-sha <full-sha>] [--engine nx] [--emit-attestation <path>] [--plan [--json]]');
     else if (args.plan) {
       const plan = planVerification(args.root ?? dirname(dirname(fileURLToPath(import.meta.url))), args);
       console.log(args.json ? JSON.stringify(plan, null, 2) : formatPlan(plan));

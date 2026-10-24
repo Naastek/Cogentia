@@ -30,11 +30,12 @@ describe('backend API foundation', () => {
     });
     async function appForTest(prefix = 'rbos-api-', options: {
         futureWriteApisEnabled?: boolean;
+        seedUsers?: boolean;
     } = {}) {
         const dir = mkdtempSync(join(tmpdir(), prefix));
         dirs.push(dir);
         const app = await createApp({ databaseUrl: await testDatabaseUrl(join(dir, 'staging.sqlite')), futureWriteApisEnabled: options.futureWriteApisEnabled });
-        await seedDefaultTestUsers(app.locals.stagingDatabase);
+        if (options.seedUsers !== false) await seedDefaultTestUsers(app.locals.stagingDatabase);
         apps.push(app);
         return app;
     }
@@ -98,7 +99,7 @@ describe('backend API foundation', () => {
         return await tokenFor(app, loginAccount, nextPassword);
     }
     it('keeps liveness independent while health reports PostgreSQL readiness', async () => {
-        const app = await appForTest('rbos-api-health-');
+        const app = await appForTest('rbos-api-health-', { seedUsers: false });
         const incomingRequestId = '550e8400-e29b-41d4-a716-446655440000';
 
         const ready = await request(app)
@@ -123,7 +124,7 @@ describe('backend API foundation', () => {
         unavailable.mockRestore();
     });
     it('preserves safe inbound request IDs and replaces invalid IDs with unique generated IDs', async () => {
-        const app = await appForTest('rbos-api-request-id-');
+        const app = await appForTest('rbos-api-request-id-', { seedUsers: false });
         const safeRequestId = 'req-550e8400-e29b-41d4-a716-446655440000';
         const safe = await request(app).get('/live').set('x-request-id', safeRequestId).expect(200);
         expect(safe.body.meta.requestId).toBe(safeRequestId);
@@ -145,7 +146,7 @@ describe('backend API foundation', () => {
         expect(numericIdentityShaped.body.meta.requestId).not.toBe('req-13800138000');
     });
     it('assigns a request ID before parsing JSON and rejects malformed payloads cleanly', async () => {
-        const app = await appForTest('rbos-api-invalid-json-');
+        const app = await appForTest('rbos-api-invalid-json-', { seedUsers: false });
         const response = await request(app)
             .post('/api/auth/login')
             .set('content-type', 'application/json')

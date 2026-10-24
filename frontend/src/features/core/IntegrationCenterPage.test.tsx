@@ -182,14 +182,14 @@ describe('IntegrationCenterPage', () => {
     const start = screen.getByRole('button', { name: '新建接入凭证' });
     expect(start).toBeEnabled();
     fireEvent.click(start);
-    expect(screen.getByText('第 1 步，共 3 步 · 确认数据范围')).toBeInTheDocument();
+    expect(screen.getByText('第 1 步，共 3 步：确认数据范围')).toBeInTheDocument();
     expect(screen.getByText('该接入固定为只读，不会创建、修改或删除 Cogentia 业务数据。')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
-    expect(screen.getByRole('dialog')).toHaveTextContent('第 2 步，共 3 步 · 创建接入凭证');
+    expect(screen.getByRole('dialog')).toHaveTextContent('第 2 步，共 3 步：创建接入凭证');
     expect(await screen.findByLabelText('AI 工具名称')).toHaveValue('AI 经营数据读取');
     expect(screen.getByRole('combobox', { name: '密钥有效期' })).toHaveTextContent('90 天');
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
-    expect(screen.getByRole('dialog')).toHaveTextContent('第 3 步，共 3 步 · 创建并复制');
+    expect(screen.getByRole('dialog')).toHaveTextContent('第 3 步，共 3 步：创建并复制');
   });
 
   it('separates external API setup and explains the recovery path for a read-only role', async () => {

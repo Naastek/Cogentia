@@ -34,18 +34,18 @@ export function MappingCell({ shopId, shop, warehouse, rows, candidates, drafts,
   }
 
   return <div className="shop-warehouse-mapping__field">
-    {assigned.length ? <ul className="shop-warehouse-mapping__values" aria-label={`${shop} · ${warehouse}已有匹配`}>
+    {assigned.length ? <ul className="shop-warehouse-mapping__values" aria-label={`${shop}，${warehouse}已有匹配`}>
       {assigned.map((row) => <li key={row.normalizedSourceShopValue}>{row.sourceShopValue}</li>)}
     </ul> : <span className="shop-warehouse-mapping__muted">暂无关联</span>}
     <div className="shop-warehouse-mapping__cell-actions" ref={triggerRef}>
       {canManage ? <Popover
-        ariaLabel={`编辑匹配：${shop} · ${warehouse}`}
+        ariaLabel={`编辑匹配：${shop}，${warehouse}`}
         contentClassName="shop-warehouse-mapping__editor"
         open={open}
         onOpenChange={(next) => { if (next) setQuery(''); onOpenChange(next); }}
-        trigger={<Button variant="secondary" aria-label={`${assigned.length ? '编辑' : '添加关联'}：${shop} · ${warehouse}`} disabled={saving || candidates.length === 0} disabledReason={candidates.length ? undefined : unavailable}>{assigned.length ? '编辑' : '添加关联'}</Button>}
+        trigger={<Button variant="secondary" aria-label={`${assigned.length ? '编辑' : '添加关联'}：${shop}，${warehouse}`} disabled={saving || candidates.length === 0} disabledReason={candidates.length ? undefined : unavailable}>{assigned.length ? '编辑' : '添加关联'}</Button>}
       >
-        <div className="shop-warehouse-mapping__editor-heading"><strong>{shop}</strong><span>{warehouse} · 店铺名称／编码</span></div>
+        <div className="shop-warehouse-mapping__editor-heading"><strong>{shop}</strong><span>{warehouse}：店铺名称／编码</span></div>
         <Input aria-label="搜索来源名称或编码" placeholder="搜索来源名称或编码" value={query} onChange={(event) => setQuery(event.target.value)} />
         <ul className="shop-warehouse-mapping__options ds-scrollarea" aria-label="仓库来源值">
           {visible.map((row) => {

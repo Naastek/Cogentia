@@ -70,17 +70,19 @@ docker compose -f docker-compose.staging.yml config --quiet
 
 #### 验证记录与复用
 
-`check-all.sh` 是本地统一入口；前后端检查并行执行，后端测试内部仍按既有方式串行。每个阶段输出开始、结果和耗时，详细日志与 `timings.json` 存放在忽略提交的 `output/verification/<run>/`。同一工作目录只允许一个完整门禁运行；遇到 `running.lock` 时先检查其中的 `owner.json` 和所属进程，确认原任务退出后才清理锁，不终止其他任务。
+`check-all.sh` 是本地统一入口，任务命令和依赖统一由 `scripts/verification-tasks.mjs` 定义。安装后先执行审计，并尽早启动后端长测试；前端不再等待无关发布脚本回归。任务并行预算为 2，保留 typecheck → frontend bundle → E2E 的真实依赖，避免构建与 dev server 同时改写地图资源目录。审计或独立任务失败仍收集其余独立检查，最终全部必需任务通过才发布验证记录。后端测试内部默认仍串行。每个阶段输出开始、结果和耗时，详细日志与 `timings.json` 存放在忽略提交的 `output/verification/<run>/`。同一工作目录只允许一个完整门禁运行；遇到 `running.lock` 时先检查其中的 `owner.json` 和所属进程，确认原任务退出后才清理锁，不终止其他任务。
 
 - **依赖复用**：包清单、`package-lock.json`、`npm-shrinkwrap.json`、npm 配置、Node/npm、平台与执行环境均进入依赖键；只有键匹配且已安装文件内容一致才复用。缺失或变化时重新执行 `npm ci --no-audit`，不会自动改写锁文件。确定重装的旧依赖只检查目录、文件类型和链接边界，不再读取即将丢弃的全部文件字节；该结果不能授予复用资格。安装后及门禁完成、记录发布前仍做完整内容核验。编译器/Vite 的临时缓存不作为依赖包内容。
-- **检查复用**：源码（含未提交文件及本地 `.env*`）、依赖内容、工具环境、PostgreSQL Docker 环境和构建产物都匹配时，复用最近 4 小时内通过的架构/UI 契约、脚本回归、前后端 typecheck/test/build/lint。此阶段仍为整库覆盖，尚未按改动类型缩小检查范围。
-- **当次验证**：浏览器金丝雀和前后端漏洞审计每次执行。任何失败或运行中检测到输入变化，均不会留下可用于发布的通过记录。独立评审与真实本地业务验收仍按本规范执行，自动化记录不代表它们已完成。
+- **检查复用**：源码（含未提交文件及本地 `.env*`）、依赖内容、工具环境、PostgreSQL Docker 环境和构建产物都匹配时，复用最近 4 小时内通过的架构/UI 契约、脚本回归、前后端 typecheck/test/build/lint。唯一生产调度器为 Nx；每项检查只有输入、依赖、有效期、产物及独立任务证明匹配时才可复用。未知路径保守纳入所有任务输入，新增或变化时全量失效。
+- **当次验证**：浏览器金丝雀和根目录、前后端漏洞审计每次执行。任何失败或运行中检测到输入变化，均不会留下可用于发布的通过记录。独立评审与真实本地业务验收仍按本规范执行，自动化记录不代表它们已完成。
 - **提交与发布衔接**：完成检查后，提交相同文件内容不会使结果失效。在原验证机器和环境中执行 `bash scripts/check-all.sh --verify-sha <完整SHA>`，核对干净的当前提交、实际输入/产物和记录；该只读命令要求金丝雀/漏洞审计在最近 15 分钟内通过。过期时再次执行默认入口刷新，仍可复用有效的耗时检查。合并、追加修改或其他任务改动导致指纹变化时重新验证。 准备部署时，另在可信验证机执行 `bash scripts/check-all.sh --emit-attestation <path>` 生成绑定完整 SHA、源码/依赖指纹与当次金丝雀/审计结果的 HMAC 证明；`--verify-sha` 只核对本机收据，不能代替该证明。发布入口会校验证明的 SHA、签名与时效，服务器部署 env 需提供同一独立 `RELEASE_ATTESTATION_KEY`（详见[前后端选择性发布](component-releases.md)）。
 - **测试计时文件**：每个进程/worker 模块实例向自己的 JSONL 文件同步追加阶段记录，不为每条记录创建文件；仅测试环境和显式绝对输出目录启用。消费者兼容历史单条文件与多行文件，忽略不完整尾行。失败详情和业务数据不进入计时记录；写入失败不影响原测试结果。这里不自动删除历史证据，历史保留策略与活跃任务清理另行处理。
 - **安全环境诊断**：实际检查的 `environment-changes.json` 只列与上次成功记录相比新增、移除或变化的变量名。私有随机密钥以 `output/verification/environment-diagnostic.key`（0600）保存在当前工作树，成功记录仅保存按变量计算的 HMAC；不输出值，不上传密钥或诊断收据。旧记录、密钥更换或不安全文件明确记为无法比较；不扩大环境忽略名单，不改变缓存资格。`--verify-sha` 和 `--plan` 不创建诊断密钥。
-- **影子规则**：`shadow-plan.json` 枚举当前任务及现有证明是否可复用，只读、不发布证明，也不决定执行任务；未知路径或保守依赖解析结果令影子计划要求全量。默认 legacy 全量覆盖及原有有效记录复用不变；本阶段不切换默认引擎，不启用新的选择性跳测或跨机器凭据。
+- **执行器与计划**：默认入口只使用 Nx，`--engine nx` 是显式同义选项；旧 `--engine legacy` 明确拒绝，需无缓存全量重跑时使用 `--force`。只读 `--plan` 展示逐任务复用依据，不安装依赖、恢复产物或发布资格；实际执行以本轮 `task-cache-plan.json` 及最终证明核验为准。不再每轮计算另一份非权威 shadow plan。旧 legacy 源码快照仅用于本地性能对照，不作为生产回退入口。
 - **计时解释**：`timings.json.stageSummary` 分列安装、检查、构建、浏览器和安全阶段的累计工作量、去重活动时间及历史复用耗时。并行类别仍可重叠，不能将它们相加冒充总墙钟；Nx父阶段不与子任务重复计数。后端 `test-users.hash` 只计实际生成哈希，包含在原用户准备阶段中，不能重复相加。
 - **测试用户哈希准备**：`backend/tests/helpers/testPasswordHashes.ts` 仅缓存当前模块内同一合成用户及同一密码对应的真实 scrypt 哈希；用户身份或密码变化重新生成，独立模块互不共享。普通 `hashPassword`、成本参数、随机盐、角色/权限写入及每个数据库的用户准备保持原行为；认证、改密和随机盐专项测试仍走真实算法。模块隔离影响命中率，尚不能据微基准宣称整套提速。
+- **测试分组**：后端 `npm test` 仍执行完整测试集；`npm run test:unit` 仅运行 `tests/helpers/testProjects.ts` 中明确核查过、不需要 PostgreSQL 的测试。其余及新增文件默认进入 `database` 项目（`npm run test:database`），继续使用原独立 PostgreSQL setup。两个项目共享原超时与串行默认；受控并发对照用 `npm test -- --fileParallelism --maxWorkers=2`，不允许用例并发、共享可变数据库或降低哈希强度。匿名 health、request ID、invalid JSON 测试可显式省略不使用的用户准备，其他权限旅程保留完整 fixture。
+- **执行与自测**：Nx 和 CI 分组均通过 `nx-task.mjs` 执行已登记任务，复用取消、进程组清理、日志及产物检查。验证器 CLI 自测只准备两类契约和一个动态脚本测试代表，不复制整份空任务清单；实际仓库任务覆盖由清单回归核验，收据、输入变化、失败失效及发布窗口断言保留。任务证明共享目录在主进程顺序阶段初始化，再允许并行写入不同任务证明。
 - **重复准备与构建**：测试 helper 在每次调用内去重并批量补齐权限，仍对每个数据库独立准备角色和用户，保留已有权限描述。后端 `typecheck` 使用 `--noEmit` 覆盖源码、测试及工具；`build` 仍独立清理并生成生产 `dist`，不把类型检查产物当部署构建。前端完整门禁在 typecheck 后调用既有 `bundle`，独立 `npm run build` 仍包含类型检查。
 - **启动迁移往返**：静态建表/索引与追加式 DDL 各按原顺序合并发送；每次启动仍执行全部语句，不使用“已迁移”缓存或复用测试数据库。原会话锁、BEGIN/COMMIT/ROLLBACK、完整性查询与 revision 触发器检查保留。测试计时中的 `database.migrate.static/additive/integrity` 已包含在 `database.migrate` 内，不重复相加；优化须通过失败回滚、锁释放、并发迁移和既有数据保护回归。
 - **记录边界**：`receipt.json` 是本机工程流程证据，不是签名的跨机器发布凭据，不提交到 Git，也不复制到服务器冒充服务端验证。跨机器、工具环境变化或缺少记录时重新验证。线上版本、环境、健康和实际资源始终当次核验。
@@ -88,6 +90,8 @@ docker compose -f docker-compose.staging.yml config --quiet
 显式全量重跑用 `bash scripts/check-all.sh --force`，同时重装依赖用 `--fresh`；两者仍执行全部门禁。普通开发、提交和发布优先使用默认入口及 `--verify-sha`，不因进入下一个阶段而自动强制重跑。夜间完整检查使用 `--fresh`。
 
 依赖安装收据不等于检查通过收据。普通源码变动在安装输入不变时可复用依赖，但必须按原源码/配置/产物规则失效检查；环境变化仍进入原指纹，不因它可能来自代理会话就忽略。明确的调用关联标识 `CODEX_TOOL_CALL_ID` 不影响执行配置，因此不进入指纹；仅排除这个精确名称，其他 `CODEX_*`、未知变量及实际构建/运行配置仍参与核验。双锁文件存在时由 `npm ci` 按 npm 规则优先使用 `npm-shrinkwrap.json`，门禁保守地核验两份锁文件，任一变化都失效。损坏收据要求重新安装；安装或当次漏洞审计失败时不能离线沿用旧通过记录。前端门禁已先运行完整 typecheck，再调用 `npm run bundle`，无需再手动执行一次含 typecheck 的 `npm run build`。发布镜像与本机 dist 的复用边界见[构建一次与制品晋升](component-releases.md#构建一次与制品晋升)；这不减少权限、安全、迁移、回滚、UI 或真实业务验收要求。
+
+完整检查先确认 `postgres:17-alpine` 镜像存在，缺失时拉取后再冻结任务输入，避免冷环境在后端测试中首次拉取导致末尾输入漂移。`--verify-sha` 保持只读，不准备或拉取镜像。
 
 首次运行或 Playwright 升级后，先在 `frontend` 执行一次 `npm run e2e:install`。`check-all.sh` 不在门禁中下载浏览器；浏览器缺失会让 E2E 明确失败，避免 CDN 不可用时把其他检查无限挂起。随后脚本会运行使用动态空闲端口的隔离前端金丝雀；它验证登录、首次改密校验和权限边界的浏览器交互，但其 API fixture 不代表真实 PostgreSQL，也不证明后端 RBAC 或改密成功。CI 的浏览器安装有 10 分钟上限，失败时 trace/screenshot 统一上传自 `output/playwright`。数据库就绪和完整用户旅程仍必须按下一节使用 `cogentia-local` 的真实 backend/frontend/PostgreSQL 验收。
 
@@ -213,7 +217,7 @@ node scripts/release-verify.mjs postflight "$release_sha" \
 
 `local` 委派本机 `check-all.sh --verify-sha`；预检核对完整 SHA、干净 checkout、环境和 Compose 配置；上线核验通过本次 `release.json` 独立检查各端实际容器、镜像及版本身份（未提供记录时仅接受两端同一 SHA）、数据库/后端健康、公共健康页、页面、未登录接口 401，并从 HTML 提取 JS/CSS 校验状态与类型。上线核验必须提供正确的 `--public-asset-prefix`，把公网文件与 frontend 容器内文件逐项比对 SHA-256，避免仅凭 200 将旧资源误判为已发布。隔离本地验收可用 `--service-prefix` 选择本任务独立命名的三个服务，默认对应 `postgres/backend/frontend`。该入口不推送、不备份、不部署、不修改业务数据；数据核数、受影响 API/业务旅程及本地/远端 SHA 一致性仍按本次范围验收。
 
-GitHub Actions 位于 `.github/workflows/ci.yml`，作为 GitHub 镜像或未来 GitHub 主仓库的只读质量门禁：PR/`main` push 并行验证契约、前端和后端；夜间及手动触发运行完整 `check-all.sh`。它不保存生产密钥、不运行 SSH，也不执行部署。当前权威 `origin` 为私有服务器裸仓库，因此在 GitHub 成为合并入口并启用 `main` 分支保护前，Actions 结果只能提供可追溯验证，不能被描述为不可绕过的发布门禁。
+GitHub Actions 位于 `.github/workflows/ci.yml`，作为 GitHub 镜像或未来 GitHub 主仓库的只读质量门禁：PR/`main` push 通过 `verification-ci.mjs` 按同一权威清单分为 verification、frontend、backend 三组并行执行；动态新增的脚本回归自动进入 verification，根目录审计也在其中。CI 分组拒绝未知和跨组检查依赖，前端安装/检查两阶段之间只插入浏览器安装；检查前校验本 job 的安装阶段摘要。摘要只表示本 job 的前一步结果，不是发布收据。夜间及手动触发运行完整 `check-all.sh --fresh`。它不保存生产密钥、不运行 SSH，也不执行部署。当前权威 `origin` 为私有服务器裸仓库，因此在 GitHub 成为合并入口并启用 `main` 分支保护前，Actions 结果只能提供可追溯验证，不能被描述为不可绕过的发布门禁。
 
 服务器地址、密钥、端口、Nginx 片段和私有运维记录不得写入仓库。
 

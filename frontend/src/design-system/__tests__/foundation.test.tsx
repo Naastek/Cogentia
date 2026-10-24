@@ -131,11 +131,13 @@ describe('design-system foundation', () => {
       expect(resolveStatus('已保存')).toBe('success');
       expect(resolveStatus('已生成快照')).toBe('success');
       expect(resolveStatus('已核算')).toBe('success');
+      expect(resolveStatus('已确认')).toBe('success');
       expect(resolveStatus('已更新')).toBe('success');
       expect(resolveStatus('已确认映射')).toBe('success');
       expect(resolveStatus('手工可用')).toBe('success');
       expect(resolveStatus('月结锁定')).toBe('locked');
       expect(resolveStatus('待验证')).toBe('pending');
+      expect(resolveStatus('试算')).toBe('pending');
       expect(resolveStatus('未配置')).toBe('pending');
       expect(resolveStatus('待发布')).toBe('pending');
       expect(resolveStatus('待维护')).toBe('pending');
@@ -151,6 +153,12 @@ describe('design-system foundation', () => {
     } finally {
       warn.mockRestore();
     }
+  });
+
+  it('keeps provisional calculation wording while using the pending status treatment', () => {
+    render(<StatusBadge status="试算" />);
+    expect(screen.getByText('试算')).toBeInTheDocument();
+    expect(screen.getByTestId('status-badge')).toHaveAttribute('data-status', 'pending');
   });
 
   it('formats value primitives consistently', () => {
@@ -2682,7 +2690,9 @@ describe('design-system foundation', () => {
     expect(cssRule('.product-detail__sheet-table th,\n.product-detail__sheet-table td', 'src/features/product/ProductDetailPage.css')).toContain('text-align: center');
     expect(cssRule('.product-detail__sheet-reference-cell', 'src/features/product/ProductDetailPage.css')).toContain('justify-content: center');
     expect(cssRule('.product-detail__sheet-reference-cell--number', 'src/features/product/ProductDetailPage.css')).toContain('justify-content: flex-end');
-    expect(cssRule('.product-detail__sheet-source-indicator', 'src/features/product/ProductDetailPage.css')).toContain('width: var(--space-4)');
+    const sourceIndicatorRule = cssRule('.product-detail__sheet-source-indicator', 'src/features/product/ProductDetailPage.css');
+    expect(sourceIndicatorRule).toContain('min-width: var(--space-5)');
+    expect(sourceIndicatorRule).toContain('height: var(--space-5)');
     expect(cssRule('.product-detail__sheet-cell-lock-button', 'src/features/product/ProductDetailPage.css')).toContain('width: var(--space-5)');
   });
 

@@ -110,7 +110,7 @@ export function RegionMap({ groups, level, metric, onSelect, parentCode }: {
       data: mapData,
       emphasis: { itemStyle: { areaColor: theme.palette[2], borderColor: theme.brand }, label: { show: true } },
       itemStyle: { areaColor: theme.palette[4], borderColor: theme.surface, borderWidth: 0.8 },
-      label: { color: theme.text, fontFamily: theme.fontFamily, fontSize: 10, show: level === 'province' },
+      label: { color: theme.text, fontFamily: theme.fontFamily, fontSize: 12, show: level === 'province' },
       labelLayout: { hideOverlap: true, moveOverlap: 'shiftY' },
       map: mapName,
       name: metricName,

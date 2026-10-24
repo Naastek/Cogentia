@@ -810,7 +810,7 @@ describe('ContentManagementPage product workbench', () => {
     expect(await screen.findByRole('heading', { name: '产品工作台' })).toBeInTheDocument();
     expect(screen.getByText('视频、素材和投放计划不跨表汇总；店品映射需人工确认。')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('combobox', { name: '产品中心产品' }));
-    fireEvent.click(await screen.findByRole('option', { name: '山药米饮店品 · P-1' }));
+    fireEvent.click(await screen.findByRole('option', { name: '山药米饮店品，P-1' }));
     expect(await screen.findByRole('heading', { name: '视频（1）' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '素材（1）' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '计划（0）' })).toBeInTheDocument();
@@ -826,9 +826,9 @@ describe('ContentManagementPage product workbench', () => {
     renderContentRoute('content-products');
     expect(await screen.findByRole('combobox', { name: '店品 山药米饮店品 映射产品' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('combobox', { name: '店品 山药米饮店品 映射产品' }));
-    fireEvent.click(await screen.findByRole('option', { name: '山药米饮店品 · P-1' }));
+    fireEvent.click(await screen.findByRole('option', { name: '山药米饮店品，P-1' }));
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('http://content.test/api/content/shop-product-maps', expect.objectContaining({ method: 'PATCH' })));
-    fireEvent.click(await screen.findByRole('button', { name: '应用建议 · 山药米饮店品' }));
+    fireEvent.click(await screen.findByRole('button', { name: '应用建议：山药米饮店品' }));
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('http://content.test/api/content/videos/CV-UNLINKED', expect.objectContaining({ method: 'PATCH' })));
   });
 

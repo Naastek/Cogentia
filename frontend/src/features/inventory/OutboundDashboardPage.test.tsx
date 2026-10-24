@@ -366,7 +366,7 @@ describe('OutboundDashboardPage', () => {
     expect(within(summary).queryByText(/最近确认/)).not.toBeInTheDocument();
     expect(within(summary).queryByText('最近导入')).not.toBeInTheDocument();
     expect(within(summary).queryByText('数据截至')).not.toBeInTheDocument();
-    expect(within(summary).getByText('26/07/07 16:30 · 王钧宇')).toBeInTheDocument();
+    expect(within(summary).getByText('26/07/07 16:30，王钧宇')).toBeInTheDocument();
     expect(within(summary).queryByText(/已更新至|最后更新时间|更新人/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: '地域分析' }));
     expect(await screen.findByRole('heading', { name: '全国地域分布' })).toBeInTheDocument();
@@ -406,7 +406,7 @@ describe('OutboundDashboardPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /SKU-EXTRA-01.*金额按包裹记录/ }));
     expect(screen.getByRole('button', { name: '货品销量' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText('该货品的金额按包裹记录，无法可靠拆分；已切换到销量趋势。')).toBeInTheDocument();
-    expect(await screen.findByRole('img', { name: /SKU-EXTRA-01 · 补充货品 1的销量时间趋势图/ })).toBeInTheDocument();
+    expect(await screen.findByRole('img', { name: /SKU-EXTRA-01（补充货品 1）的销量时间趋势图/ })).toBeInTheDocument();
 
   });
 
@@ -848,8 +848,8 @@ describe('OutboundDashboardPage', () => {
     expect(screen.queryByLabelText('店铺销量对比列表')).not.toBeInTheDocument();
     fireEvent.click(legendTrigger);
     expect(await screen.findByRole('dialog', { name: '店铺销量对比' })).toBeInTheDocument();
-    expect(screen.getByLabelText('店铺销量对比列表')).toHaveTextContent('馥植抖音店 · 抖音');
-    expect(screen.getByRole('button', { name: /馥植抖音店 · 抖音，销量 486 件，占比 61\.8%，已显示/ })).toBeInTheDocument();
+    expect(screen.getByLabelText('店铺销量对比列表')).toHaveTextContent('馥植抖音店（抖音）');
+    expect(screen.getByRole('button', { name: /馥植抖音店（抖音），销量 486 件，占比 61\.8%，已显示/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /SKU-YM-BOX 山药米饮箱装，销量 1,286/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '按日' })).toHaveAttribute('aria-pressed', 'true');
     expect(hasRequest(calls, '/outbound-dashboard/sku', { granularity: 'day' })).toBe(true);
@@ -905,7 +905,7 @@ describe('OutboundDashboardPage', () => {
     expect(await screen.findByRole('button', { name: /山药米饮 YM-001，销量 1,286/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /未维护，销量 214/ })).toHaveTextContent('产品中心未维护');
     fireEvent.click(screen.getByRole('button', { name: /山药米饮 YM-001，销量 1,286/ }));
-    expect(await within(trendPanel).findByRole('img', { name: /YM-001 · 山药米饮的销量时间趋势图/ })).toBeInTheDocument();
+    expect(await within(trendPanel).findByRole('img', { name: /YM-001（山药米饮）的销量时间趋势图/ })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '维度统计预览' })).not.toBeInTheDocument();
   });
 
@@ -948,7 +948,7 @@ describe('OutboundDashboardPage', () => {
     await screen.findAllByText('1,286');
 
     chooseSelectOption('仓库', '安徽滁州润佳仓');
-    chooseSelectOption('店铺', '馥植抖音店 · 抖音');
+    chooseSelectOption('店铺', '馥植抖音店（抖音）');
 
     await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/summary', {
       warehouseId: 'WH-RJ', shopId: 'SHOP-DY'
@@ -1075,23 +1075,23 @@ describe('OutboundDashboardPage', () => {
     await screen.findByRole('heading', { name: '货品销量排行' });
 
     fireEvent.click(screen.getByRole('button', { name: '店铺对比（2）' }));
-    fireEvent.click(screen.getByRole('button', { name: /馥植抖音店 · 抖音，销量 486 件.*已显示/ }));
+    fireEvent.click(screen.getByRole('button', { name: /馥植抖音店（抖音），销量 486 件.*已显示/ }));
     await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/shop-sku', { granularity: 'day' })).toBe(true));
     expect(screen.getByRole('button', { name: '店铺对比（1/2）' })).toBeInTheDocument();
     expect(screen.queryByText('正在查看所选店铺')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /SKU-YM-BOX 山药米饮箱装，销量 486/ })).toBeInTheDocument();
     expect(new URLSearchParams(window.location.search).getAll('analysisShopId')).toEqual(['SHOP-DY']);
 
-    fireEvent.click(screen.getByRole('button', { name: /馥植京东店 · 京东，销量 300 件.*已隐藏/ }));
+    fireEvent.click(screen.getByRole('button', { name: /馥植京东店（京东），销量 300 件.*已隐藏/ }));
     await screen.findByRole('button', { name: '店铺对比（2/2）' });
     expect(screen.queryByText('同一时间柱按店铺分色')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('店铺销量对比列表')).toHaveTextContent('馥植抖音店 · 抖音');
-    expect(screen.getByLabelText('店铺销量对比列表')).toHaveTextContent('馥植京东店 · 京东');
-    expect(screen.getByRole('img', { name: /店铺分色为馥植抖音店 · 抖音、馥植京东店 · 京东/ })).toHaveAttribute('data-dimension', 'shop-sku');
+    expect(screen.getByLabelText('店铺销量对比列表')).toHaveTextContent('馥植抖音店（抖音）');
+    expect(screen.getByLabelText('店铺销量对比列表')).toHaveTextContent('馥植京东店（京东）');
+    expect(screen.getByRole('img', { name: /店铺分色为馥植抖音店（抖音）、馥植京东店（京东）/ })).toHaveAttribute('data-dimension', 'shop-sku');
     expect(screen.getByRole('button', { name: /SKU-YM-BOX 山药米饮箱装，销量 786/ })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /SKU-YM-BOX 山药米饮箱装，销量 786/ }));
-    expect(screen.getByRole('img', { name: /内的SKU-YM-BOX · 山药米饮箱装的销量/ })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /内的SKU-YM-BOX（山药米饮箱装）的销量/ })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '产品销量' }));
     await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/shop-product', { granularity: 'day' })).toBe(true));
@@ -1104,12 +1104,12 @@ describe('OutboundDashboardPage', () => {
     render(<OutboundDashboardPage />);
 
     fireEvent.click(await screen.findByRole('button', { name: '店铺对比（2）' }));
-    const allShopsEntry = await screen.findByRole('button', { name: /馥植抖音店 · 抖音，销量 486 件，占比 61\.8%，已显示/ });
+    const allShopsEntry = await screen.findByRole('button', { name: /馥植抖音店（抖音），销量 486 件，占比 61\.8%，已显示/ });
     fireEvent.click(allShopsEntry);
     await screen.findByRole('button', { name: '店铺对比（1/2）' });
     expect(new URLSearchParams(window.location.search).getAll('analysisShopId')).toEqual(['SHOP-DY']);
 
-    fireEvent.click(await screen.findByRole('button', { name: /馥植抖音店 · 抖音，销量 486 件，占比 61\.8%，已显示/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /馥植抖音店（抖音），销量 486 件，占比 61\.8%，已显示/ }));
     await screen.findByRole('button', { name: '店铺对比（2）' });
     expect(new URLSearchParams(window.location.search).getAll('analysisShopId')).toEqual([]);
   });
@@ -1148,7 +1148,7 @@ describe('OutboundDashboardPage', () => {
     render(<OutboundDashboardPage />);
 
     fireEvent.click(await screen.findByRole('button', { name: '店铺对比（1/1）' }));
-    const emptyShop = await screen.findByRole('button', { name: /馥植抖音店 · 抖音，当前范围无数据.*已显示/ });
+    const emptyShop = await screen.findByRole('button', { name: /馥植抖音店（抖音），当前范围无数据.*已显示/ });
     expect(emptyShop).toHaveTextContent('当前范围无数据');
     fireEvent.click(emptyShop);
     await waitFor(() => expect(new URLSearchParams(window.location.search).getAll('analysisShopId')).toEqual([]));
@@ -1181,11 +1181,11 @@ describe('OutboundDashboardPage', () => {
     render(<OutboundDashboardPage />);
     await screen.findByRole('heading', { name: '货品销量排行' });
 
-    chooseSelectOption('店铺', '馥植抖音店 · 抖音');
+    chooseSelectOption('店铺', '馥植抖音店（抖音）');
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('shopId')).toBe('SHOP-DY'));
 
     fireEvent.click(await screen.findByRole('button', { name: '店铺对比（2）' }));
-    fireEvent.click(await screen.findByRole('button', { name: /馥植京东店 · 京东，销量 300 件.*已显示/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /馥植京东店（京东），销量 300 件.*已显示/ }));
 
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('shopId')).toBeNull());
     expect(new URLSearchParams(window.location.search).getAll('analysisShopId')).toEqual(['SHOP-JD']);
@@ -1210,7 +1210,7 @@ describe('OutboundDashboardPage', () => {
     fireEvent.click(amountMetric);
     expect(amountMetric).toHaveAttribute('aria-pressed', 'true');
 
-    let trendChart = screen.getByRole('img', { name: /全部货品的销售金额时间趋势图，当前为柱状图，店铺分色为馥植抖音店 · 抖音、馥植京东店 · 京东/ });
+    let trendChart = screen.getByRole('img', { name: /全部货品的销售金额时间趋势图，当前为柱状图，店铺分色为馥植抖音店（抖音）、馥植京东店（京东）/ });
     expect(trendChart).toHaveAttribute('data-amount-series', 'stacked-shops');
     expect(trendChart).toHaveAttribute('data-chart-engine', 'echarts');
     expect(trendChart).toHaveAttribute('data-chart-form', 'bar');
@@ -1231,11 +1231,11 @@ describe('OutboundDashboardPage', () => {
     expect(barOption.tooltip.axisPointer).toEqual({ type: 'shadow' });
     expect(barOption.xAxis).toMatchObject({ axisLabel: { hideOverlap: true } });
     const tooltip = (barOption.tooltip.formatter as (params: unknown) => string)([
-      { axisValueLabel: '2026-07-01', marker: '<i></i>', seriesName: '馥植抖音店 · 抖音', value: 26852000 },
-      { axisValueLabel: '2026-07-01', marker: '<i></i>', seriesName: '馥植京东店 · 京东', value: 10000000 }
+      { axisValueLabel: '2026-07-01', marker: '<i></i>', seriesName: '馥植抖音店（抖音）', value: 26852000 },
+      { axisValueLabel: '2026-07-01', marker: '<i></i>', seriesName: '馥植京东店（京东）', value: 10000000 }
     ]);
     expect(tooltip).toContain('2026-07-01');
-    expect(tooltip).toContain('馥植抖音店 · 抖音');
+    expect(tooltip).toContain('馥植抖音店（抖音）');
     expect(tooltip).toContain('¥268,520');
     expect(screen.queryByText('当前数据')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('当前销售趋势数据')).not.toBeInTheDocument();
@@ -1262,7 +1262,7 @@ describe('OutboundDashboardPage', () => {
     expect(screen.getByRole('button', { name: '放大时间范围' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '折线图' }));
-    trendChart = screen.getByRole('img', { name: /全部货品的销售金额时间趋势图，当前为折线图，店铺分色为馥植抖音店 · 抖音、馥植京东店 · 京东/ });
+    trendChart = screen.getByRole('img', { name: /全部货品的销售金额时间趋势图，当前为折线图，店铺分色为馥植抖音店（抖音）、馥植京东店（京东）/ });
     expect(trendChart).toHaveAttribute('data-chart-form', 'line');
     expect(trendChart).toHaveAttribute('data-point-labels', 'visible');
     expect(trendChart).toHaveAttribute('data-total-series', 'visible');
@@ -1270,6 +1270,7 @@ describe('OutboundDashboardPage', () => {
     const lineOption = (chartCapture.option as (theme: ChartTheme) => { series: Array<Record<string, unknown>> })(chartTheme);
     expect(lineOption.series).toHaveLength(3);
     expect(lineOption.series.slice(0, 2).map((series) => (series.itemStyle as { color: string }).color)).toEqual(expectedShopColors);
+    expect(lineOption.series.slice(0, 2).every((series) => (series.label as { fontSize: number }).fontSize >= 12)).toBe(true);
     expect(lineOption.series.slice(0, 2).every((series) => {
       const label = series.label as { show?: boolean } | undefined;
       return series.type === 'line' && series.showSymbol === true && label?.show === true;
@@ -1300,19 +1301,19 @@ describe('OutboundDashboardPage', () => {
     const initialOption = chartCapture.option;
     const option = (initialOption as (theme: ChartTheme) => { tooltip: { formatter: (params: unknown) => string } })(chartTheme);
     const params = [
-      { axisValueLabel: '2026-07-01', seriesName: '馥植抖音店 · 抖音', value: 100 },
-      { axisValueLabel: '2026-07-01', seriesName: '馥植京东店 · 京东', value: 0 }
+      { axisValueLabel: '2026-07-01', seriesName: '馥植抖音店（抖音）', value: 100 },
+      { axisValueLabel: '2026-07-01', seriesName: '馥植京东店（京东）', value: 0 }
     ];
     const tooltip = document.createElement('div');
     tooltip.innerHTML = option.tooltip.formatter(params);
     document.body.append(tooltip);
     try {
       const rows = tooltip.querySelectorAll<HTMLElement>('[data-series-name]');
-      act(() => chartCapture.mouseOver?.({ componentType: 'series', dataIndex: 0, seriesName: '馥植抖音店 · 抖音' }));
+      act(() => chartCapture.mouseOver?.({ componentType: 'series', dataIndex: 0, seriesName: '馥植抖音店（抖音）' }));
       expect(rows[0]).toHaveAttribute('data-active', 'true');
       expect(rows[1]).toHaveAttribute('data-muted', 'true');
       expect(chartCapture.option).toBe(initialOption);
-      act(() => chartCapture.mouseOver?.({ componentType: 'series', dataIndex: 0, seriesName: '馥植京东店 · 京东' }));
+      act(() => chartCapture.mouseOver?.({ componentType: 'series', dataIndex: 0, seriesName: '馥植京东店（京东）' }));
       expect(rows[0]).toHaveAttribute('data-muted', 'true');
       expect(rows[1]).toHaveAttribute('data-active', 'true');
       expect(rows[1]).toHaveTextContent('0 件');
@@ -1320,7 +1321,7 @@ describe('OutboundDashboardPage', () => {
       act(() => chartCapture.globalOut?.());
       expect(tooltip.querySelector('[data-active="true"]')).toBeNull();
       expect(tooltip.querySelector('[data-muted="true"]')).toBeNull();
-      act(() => chartCapture.mouseOver?.({ componentType: 'series', dataIndex: 0, seriesName: '馥植抖音店 · 抖音' }));
+      act(() => chartCapture.mouseOver?.({ componentType: 'series', dataIndex: 0, seriesName: '馥植抖音店（抖音）' }));
       fireEvent.change(screen.getByRole('combobox', { name: '仓库' }), { target: { value: 'WH-AH-CZ' } });
       expect(chartCapture.highlightedSeriesName).toBeNull();
       expect(tooltip.querySelector('[data-active="true"]')).toBeNull();
@@ -1347,21 +1348,21 @@ describe('OutboundDashboardPage', () => {
     expect(screen.queryByRole('status', { name: '键盘查看详情' })).not.toBeInTheDocument();
 
     fireEvent.keyDown(keyboardChart, { key: 'ArrowRight' });
-    expect(screen.getByRole('status', { name: '键盘查看详情' })).toHaveTextContent('2026-07-02馥植抖音店 · 抖音88 件');
-    expect(chartCapture.highlightedSeriesName).toBe('馥植抖音店 · 抖音');
+    expect(screen.getByRole('status', { name: '键盘查看详情' })).toHaveTextContent('2026-07-02馥植抖音店（抖音）88 件');
+    expect(chartCapture.highlightedSeriesName).toBe('馥植抖音店（抖音）');
     expect(chartCapture.option).toBe(initialOption);
 
     fireEvent.keyDown(keyboardChart, { key: 'ArrowDown' });
-    expect(screen.getByRole('status', { name: '键盘查看详情' })).toHaveTextContent('馥植京东店 · 京东0 件');
-    expect(chartCapture.highlightedSeriesName).toBe('馥植京东店 · 京东');
+    expect(screen.getByRole('status', { name: '键盘查看详情' })).toHaveTextContent('馥植京东店（京东）0 件');
+    expect(chartCapture.highlightedSeriesName).toBe('馥植京东店（京东）');
     fireEvent.keyDown(keyboardChart, { key: 'Home' });
-    expect(screen.getByRole('status', { name: '键盘查看详情' })).toHaveTextContent('2026-07-01馥植京东店 · 京东300 件');
+    expect(screen.getByRole('status', { name: '键盘查看详情' })).toHaveTextContent('2026-07-01馥植京东店（京东）300 件');
 
     fireEvent.mouseMove(keyboardChart);
     expect(screen.queryByRole('status', { name: '键盘查看详情' })).not.toBeInTheDocument();
     expect(chartCapture.highlightedSeriesName).toBeNull();
     fireEvent.keyDown(keyboardChart, { key: 'End' });
-    expect(screen.getByRole('status', { name: '键盘查看详情' })).toHaveTextContent('2026-07-02馥植抖音店 · 抖音88 件');
+    expect(screen.getByRole('status', { name: '键盘查看详情' })).toHaveTextContent('2026-07-02馥植抖音店（抖音）88 件');
     fireEvent.change(screen.getByRole('combobox', { name: '仓库' }), { target: { value: 'WH-RJ' } });
     await waitFor(() => expect(screen.queryByRole('status', { name: '键盘查看详情' })).not.toBeInTheDocument());
     expect(chartCapture.highlightedSeriesName).toBeNull();
@@ -1485,7 +1486,7 @@ describe('OutboundDashboardPage', () => {
     await screen.findByRole('heading', { name: '销售数据' });
     fireEvent.click(screen.getByRole('tab', { name: '逐行明细' }));
     fireEvent.click(await screen.findByRole('combobox', { name: '选择表格视图' }));
-    fireEvent.click(screen.getByRole('option', { name: /金额待核对 · 内置/ }));
+    fireEvent.click(screen.getByRole('option', { name: /金额待核对（内置）/ }));
     await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/lines', { amountIssue: 'missing' })).toBe(true));
     await waitFor(() => expect(screen.getByRole('combobox', { name: '选择表格视图' })).toHaveValue('task.amount-review'));
     expect(screen.queryByRole('button', { name: '订单号筛选' })).not.toBeInTheDocument();

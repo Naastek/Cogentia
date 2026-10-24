@@ -72,7 +72,7 @@ export function SavedViewControls(props: SavedViewControlsProps) {
       }}
       options={[
         { value: '', label: '当前布局' },
-        ...props.views.map((view) => ({ value: view.viewId, label: `${view.name} · ${scopeLabel(view)}${props.preferredViewId === view.viewId ? ' · 首选' : ''}` }))
+        ...props.views.map((view) => ({ value: view.viewId, label: `${view.name}（${scopeLabel(view)}${props.preferredViewId === view.viewId ? '，首选' : ''}）` }))
       ]}
       value={props.selectedViewId}
     />

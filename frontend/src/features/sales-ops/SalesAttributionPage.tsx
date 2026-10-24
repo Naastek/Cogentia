@@ -59,7 +59,7 @@ export function SalesAttributionPage() {
     return () => { active = false; };
   }, [canViewAmounts, month, reload]);
 
-  const userOptions = useMemo(() => users.map((user) => ({ value: user.id, label: `${user.name} · ${user.roleLabel}` })), [users]);
+  const userOptions = useMemo(() => users.map((user) => ({ value: user.id, label: `${user.name}（${user.roleLabel}）` })), [users]);
   const userSummary = useMemo<UserSummaryRow[]>(() => {
     const amountByUser = new Map(amounts.map((row) => [row.id, row.salesAmountCents]));
     return (data?.userSummary ?? []).map((row) => ({ ...row, salesAmountCents: amountByUser.get(row.userId) }));
@@ -133,7 +133,7 @@ export function SalesAttributionPage() {
           {loadError ? <ErrorState title="销售归属暂不可用" description={loadError} onRetry={() => setReload((value) => value + 1)} /> : loading ? <LoadingState label="正在加载订单归属" skeleton={{ rows: 8, variant: 'table' }} /> : <DataTable columns={columns} density="compact" emptyState={{ title: '本月暂无订单', description: '确认销售数据导入后，订单会显示在这里。' }} preferenceKey="sales-attribution.orders" quickSearch rowKey="id" rows={[...(data?.rows ?? [])].sort((left, right) => Number(Boolean(left.attributedUserId)) - Number(Boolean(right.attributedUserId)))} toolbar={{ densityToggle: true, columnToggle: true }} />}
         </section>
         {!loading && !loadError && userSummary.length ? <section className="sales-attribution__panel"><div className="sales-attribution__heading"><div><h2>{month} 用户销售汇总</h2><p>按销售归属汇总当月订单数、出库量和权限范围内的销售金额。</p></div></div><DataTable columns={userSummaryColumns} density="compact" emptyState={{ title: '暂无汇总', description: '设置销售归属后显示。' }} preferenceKey="sales-attribution.users" rowKey="userId" rows={userSummary} /></section> : null}
-        <DetailDrawer open={assignmentOpen} onClose={() => { if (!checking && !saving) setAssignmentOpen(false); }} title="批量设置订单归属" subtitle={`${month} · 改派已有归属必须填写原因`}>
+        <DetailDrawer open={assignmentOpen} onClose={() => { if (!checking && !saving) setAssignmentOpen(false); }} title="批量设置订单归属" subtitle={`${month}，改派已有归属必须填写原因`}>
           <FeedbackNotice tone="info">一个订单号在当月只匹配一个店铺时才能批量确认。</FeedbackNotice>
           <div className="sales-attribution__workflow">
             <div className="sales-attribution__form">

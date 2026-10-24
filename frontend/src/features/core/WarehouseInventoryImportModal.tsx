@@ -69,8 +69,8 @@ class InventoryFileError extends Error {}
 
 function matchLabel(row: GoodsInventorySnapshotRecord) {
   if (!row.goodsId) return '待匹配';
-  if (row.matchStatus === 'manual') return row.nameMismatch ? '已手动匹配 · 名称不同' : '已手动匹配';
-  return row.nameMismatch ? '已自动匹配 · 名称不同' : '已自动匹配';
+  if (row.matchStatus === 'manual') return row.nameMismatch ? '已手动匹配（名称不同）' : '已手动匹配';
+  return row.nameMismatch ? '已自动匹配（名称不同）' : '已自动匹配';
 }
 
 export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaultWarehouseId, goods, onConfirmed, onGoodsChanged, onOpenChange, open, warehouses }: Props) {
@@ -137,7 +137,7 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
     .map((row) => {
       const goodsCode = String(row.goodsCode ?? row.salesUnitCode ?? '');
       const goodsName = String(row.goodsName ?? row.name ?? '');
-      return { label: `${goodsCode} · ${goodsName}`, value: goodsCode };
+      return { label: `${goodsCode}（${goodsName}）`, value: goodsCode };
     }), [goods]);
   const unresolvedCount = previewRows.filter((row) => !row.skip && !row.goodsId).length;
   const includedCount = previewRows.filter((row) => !row.skip).length;
@@ -434,7 +434,7 @@ export function WarehouseInventoryImportModal({ canEditGoods, cutoffDate, defaul
         <div className="warehouse-inventory-import__controls">
           <FormField className="warehouse-inventory-import__field" label="仓库"><Select ariaLabel="库存所属仓库" onValueChange={(value) => { setWarehouseId(value); setFileName(''); setFileHeaders([]); setSourceRows([]); setPreviewRows([]); setMessage(null); }} options={warehouseOptions} placeholder="请选择仓库" value={warehouseId} /></FormField>
           <FormField className="warehouse-inventory-import__field" label="库存日期"><DatePicker ariaLabel="库存日期" onValueChange={(value) => { setInventoryDate(value); setPreviewRows([]); }} value={inventoryDate} /></FormField>
-          <div className="warehouse-inventory-import__field warehouse-inventory-import__file-field"><span>当前模板</span><div className="warehouse-inventory-import__file-control"><span className="ds-value">{selectedTemplate ? `${selectedTemplate.name} · V${selectedTemplate.version}` : templateLoading ? '加载中' : '尚未设置'}</span></div></div>
+          <div className="warehouse-inventory-import__field warehouse-inventory-import__file-field"><span>当前模板</span><div className="warehouse-inventory-import__file-control"><span className="ds-value">{selectedTemplate ? `${selectedTemplate.name}（V${selectedTemplate.version}）` : templateLoading ? '加载中' : '尚未设置'}</span></div></div>
           <div className="warehouse-inventory-import__field warehouse-inventory-import__file-field">
             <span>库存文件</span>
             <div className="warehouse-inventory-import__file-control">

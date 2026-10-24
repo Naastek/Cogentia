@@ -158,13 +158,12 @@ export function WarehouseShopMappingModal({ canManage, onClose, readOnlyReason, 
       }}
       open={Boolean(warehouse)}
       size="workspace"
-      title={warehouse ? `${warehouse.name} · 店铺字段匹配` : '仓库店铺字段匹配'}
+      title={warehouse ? `${warehouse.name}：店铺字段匹配` : '仓库店铺字段匹配'}
     >
       {warehouse ? (
         <div className="core-page__modal-shell core-page__warehouse-shop-mappings">
           <div className="core-page__modal-header">
             <div>
-              <h2>{warehouse.name} · 店铺字段匹配</h2>
               <span className="ds-value ds-value--muted">字段值包含当前可恢复的历史数据；从现在起，每次检查过的来源值都会持续保留。选择系统店铺后统一保存。</span>
             </div>
             <StatusBadge label={`${rows.length} 个字段值`} status={rows.some((row) => !row.shopId) ? 'pending' : 'active'} size="sm" />

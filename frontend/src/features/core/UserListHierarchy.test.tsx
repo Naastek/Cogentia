@@ -45,7 +45,7 @@ describe('UserListPage hierarchy integration', () => {
     fireEvent.click(screen.getByRole('button', { name: '查看用户 下属' }));
     fireEvent.click(await screen.findByRole('button', { name: '编辑用户' }));
     fireEvent.click(await screen.findByRole('combobox', { name: '直属上级' }));
-    expect(screen.queryByRole('option', { name: /下属 · U-2/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /下属（U-2）/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('option', { name: '未设置上级' }));
     fireEvent.click(screen.getByRole('button', { name: '保存用户' }));
     expect(await screen.findByText(/覆盖历史及后续考核月份/)).toBeInTheDocument();
@@ -60,7 +60,7 @@ describe('UserListPage hierarchy integration', () => {
     fireEvent.click(screen.getByRole('button', { name: '调整 下属 的直属上级' }));
     expect(screen.getByRole('button', { name: '确认调整' })).toBeDisabled();
     fireEvent.click(screen.getByRole('combobox', { name: '新的直属上级' }));
-    expect(screen.queryByRole('option', { name: /下属 · U-2/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /下属（U-2）/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('option', { name: '未设置上级' }));
     expect(patches).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: '确认调整' }));
@@ -109,7 +109,7 @@ describe('UserListPage hierarchy integration', () => {
     fireEvent.click(screen.getByRole('button', { name: '取消' }));
     fireEvent.click(screen.getByRole('button', { name: '调整 下属 的直属上级' }));
     fireEvent.click(screen.getByRole('combobox', { name: '新的直属上级' }));
-    fireEvent.click(screen.getByRole('option', { name: /负责人 · U-1/ }));
+    fireEvent.click(screen.getByRole('option', { name: /负责人（U-1）/ }));
     fireEvent.click(screen.getByRole('button', { name: '确认调整' }));
     await waitFor(() => expect(patches).toEqual([
       { managerUserId: null, expectedManagerUserId: 'U-1' },

@@ -53,7 +53,7 @@ describe('AiInsightsPanel', () => {
     expect(analysisMock).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: '打开AI 销售洞察' }));
     expect(await screen.findByText(overview.summary)).toBeInTheDocument();
-    expect(screen.getByText('AI 生成 · 仅供经营判断参考')).toBeInTheDocument();
+    expect(screen.getByText('AI 生成，仅供经营判断参考')).toBeInTheDocument();
     expect(screen.getByText('华东 120 件')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '哪个货品增长最快？' })).toBeInTheDocument();
     expect(analysisMock).toHaveBeenCalledWith(expect.objectContaining({

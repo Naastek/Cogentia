@@ -1141,6 +1141,7 @@ describe('ProductListPage price display modes', () => {
     expect(await screen.findByRole('heading', { name: '价格口径测试产品' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '关联货品' }));
     const drawer = await screen.findByRole('dialog', { name: '新增货品' });
+    await waitFor(() => expect(within(drawer).getByRole('combobox', { name: '维护负责人' })).toHaveTextContent('U-ECM-01 / 陈君权'));
 
     fireEvent.change(within(drawer).getByLabelText('货品名称'), { target: { value: '双产品组合商品' } });
     const primaryProduct = within(drawer).getByRole('checkbox', { name: /价格口径测试产品.*TB-TC-PRICE-001/i });
@@ -1178,6 +1179,30 @@ describe('ProductListPage price display modes', () => {
     );
     const createRequest = state.requests.find((request) => request.method === 'POST' && request.url.endsWith('/sales-units'));
     expect(createRequest?.body).not.toHaveProperty('externalCodes');
+  });
+
+  it('preserves sales-unit name and composition edits made before the catalog refresh finishes', async () => {
+    const delayedCatalog = deferred<Response>();
+    const state = installProductFetch({ catalogResponses: [delayedCatalog.promise] });
+    setRuntimePermissions(['product.view', 'product.field.view', 'salesUnit.view', 'salesUnit.edit']);
+    render(<ProductDetailPage productId={product.productId} />);
+
+    expect(await screen.findByRole('heading', { name: '价格口径测试产品' })).toBeInTheDocument();
+    await waitFor(() => expect(state.requests.filter((request) => request.url.endsWith('/product-catalog/options'))).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: '关联货品' }));
+    const drawer = await screen.findByRole('dialog', { name: '新增货品' });
+    fireEvent.change(within(drawer).getByLabelText('货品名称'), { target: { value: '目录加载前输入货品' } });
+    const primaryProduct = within(drawer).getByRole('checkbox', { name: /价格口径测试产品.*TB-TC-PRICE-001/i });
+    const primaryRow = primaryProduct.closest('.product-detail__component-row') as HTMLElement;
+    fireEvent.change(within(primaryRow).getByRole('spinbutton', { name: '件数' }), { target: { value: '2' } });
+
+    await act(async () => {
+      delayedCatalog.resolve(jsonResponse(productCatalogOptionsPayload()));
+      await delayedCatalog.promise;
+    });
+
+    expect(within(drawer).getByLabelText('货品名称')).toHaveValue('目录加载前输入货品');
+    expect(within(primaryRow).getByRole('spinbutton', { name: '件数' })).toHaveValue(2);
   });
 
   it('locks the product-detail sales-unit drawer while a create request is pending', async () => {
@@ -1457,6 +1482,8 @@ describe('ProductListPage price display modes', () => {
     render(<ProductDetailPage productId={product.productId} />);
 
     expect(await screen.findByRole('heading', { name: '价格口径测试产品' })).toBeInTheDocument();
+    expect(screen.queryByText('产品维护状态')).not.toBeInTheDocument();
+    expect(screen.queryByText('未接入')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '编辑资料' }));
     let drawer = await screen.findByRole('dialog', { name: '产品资料' });
@@ -1609,7 +1636,7 @@ describe('ProductListPage price display modes', () => {
     expect(screen.queryByText('无权限查看')).not.toBeInTheDocument();
   });
 
-  it('exports a real product-detail workbook and labels unavailable month-close data accurately', async () => {
+  it('exports a real product-detail workbook without implying unavailable month-close data', async () => {
     window.history.pushState({}, '', `/products/${product.productId}`);
     setRuntimePermissions(['product.view', 'inventory.view', 'export.excel']);
     installProductFetch({
@@ -1628,8 +1655,8 @@ describe('ProductListPage price display modes', () => {
 
     render(<ProductDetailPage productId={product.productId} />);
 
-    expect((await screen.findAllByText(/当前还没有可显示的月结状态/)).length).toBeGreaterThan(0);
-    expect(screen.getByText('18 件')).toBeInTheDocument();
+    expect(await screen.findByText('18 件')).toBeInTheDocument();
+    expect(screen.queryByText(/当前还没有可显示的月结状态/)).not.toBeInTheDocument();
     expect(screen.queryByText('18 箱')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '导出' }));
 

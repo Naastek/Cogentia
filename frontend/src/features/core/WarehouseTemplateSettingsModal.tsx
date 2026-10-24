@@ -303,7 +303,7 @@ export function WarehouseTemplateSettingsModal({
         onOpenChange={(open) => !open && !saving && onClose()}
         open={Boolean(warehouse)}
         size={creating ? 'workspace' : 'md'}
-        title={warehouse ? `${warehouse.name} · ${titleForKind(kind)}` : titleForKind(kind)}
+        title={warehouse ? `${warehouse.name}：${titleForKind(kind)}` : titleForKind(kind)}
       >
         {warehouse ? <div className="core-page__modal-shell core-page__warehouse-import-settings core-page__template-settings">
           <div className="core-page__modal-header">
@@ -319,12 +319,12 @@ export function WarehouseTemplateSettingsModal({
               </div>
               <div className="core-page__template-card" aria-label={`${titleForKind(kind)}当前模板`}>
                 <strong className="ds-value">{loading ? '正在加载' : binding ? binding.template.name : '尚未设置'}</strong>
-                {binding ? <span className="ds-value ds-value--muted">V{binding.template.version} · {binding.template.sourceFilename}</span> : <span className="ds-value ds-value--muted">上传空模板后即可开始导入。</span>}
+                {binding ? <span className="ds-value ds-value--muted">V{binding.template.version}（{binding.template.sourceFilename}）</span> : <span className="ds-value ds-value--muted">上传空模板后即可开始导入。</span>}
               </div>
               {binding ? <section aria-label="当前字段匹配" className="core-page__current-template-mapping">
                 <div className="core-page__template-section-header">
                   <h4>当前字段匹配</h4>
-                  <span className="ds-value ds-value--muted">{binding.template.sheetName} · 第 {binding.template.headerRow} 行</span>
+                  <span className="ds-value ds-value--muted">{binding.template.sheetName}，第 {binding.template.headerRow} 行</span>
                 </div>
                 <div className="core-page__current-template-mapping-grid">
                   <span className="core-page__current-template-mapping-head">系统字段</span>
@@ -345,7 +345,7 @@ export function WarehouseTemplateSettingsModal({
               {inspection && selectedHeader ? <div className="core-page__template-meta-grid">
                 <FormField className="core-page__write-field" label="模板名称"><Input aria-label="模板名称"  onChange={(event) => setTemplateName(event.target.value)} value={templateName} /></FormField>
                 <FormField className="core-page__write-field" label="工作表"><Select ariaLabel="模板工作表" onValueChange={(value) => { const candidate = inspection.sheets.find((sheet) => sheet.name === value)?.headerCandidates[0]; if (candidate) applyCandidate(inspection, value, candidate.rowNo); }} options={inspection.sheets.filter((sheet) => sheet.headerCandidates.length > 0).map((sheet) => ({ label: sheet.name, value: sheet.name }))} value={sheetName} /></FormField>
-                <FormField className="core-page__write-field" label="表头行"><Select ariaLabel="模板表头行" onValueChange={(value) => applyCandidate(inspection, sheetName, Number(value))} options={(selectedSheet?.headerCandidates ?? []).map((candidate) => ({ label: `第 ${candidate.rowNo} 行 · ${candidate.columns.slice(0, 3).join(' / ')}`, value: String(candidate.rowNo) }))} value={String(headerRow ?? '')} /></FormField>
+                <FormField className="core-page__write-field" label="表头行"><Select ariaLabel="模板表头行" onValueChange={(value) => applyCandidate(inspection, sheetName, Number(value))} options={(selectedSheet?.headerCandidates ?? []).map((candidate) => ({ label: `第 ${candidate.rowNo} 行：${candidate.columns.slice(0, 3).join(' / ')}`, value: String(candidate.rowNo) }))} value={String(headerRow ?? '')} /></FormField>
               </div> : null}
               {selectedHeader && kind === 'inventory' ? fieldMappingRows(inventoryFields) : null}
               {selectedHeader && kind === 'outbound' ? <>

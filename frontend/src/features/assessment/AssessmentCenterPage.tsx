@@ -37,11 +37,11 @@ function timeLabel(value: string | null) {
 }
 
 function employeeLabel(row: Pick<AssessmentDocumentListItem, 'employeeName' | 'department' | 'position'>) {
-  return [row.employeeName, row.department, row.position].filter(Boolean).join(' · ');
+  return [row.employeeName, row.department, row.position].filter(Boolean).join('，');
 }
 
 function previewTitle(row: AssessmentDocumentDto) {
-  return `${row.employeeName} · ${row.month} 月度绩效考核表`;
+  return `${row.employeeName}：${row.month} 月度绩效考核表`;
 }
 
 function latestDocument(documents: AssessmentDocumentListItem[]) {
@@ -314,7 +314,7 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
               {canSelectEmployee ? <FormField layout="stacked" label="查看范围"><Select ariaLabel="查看范围" value={viewScope} onValueChange={changeScope} options={[{ value: 'accessible', label: canViewAll ? '全员' : '全部可查看' }, { value: 'self', label: '本人' }, { value: 'direct', label: '直属下属' }, ...(canViewAll || canViewAllReports ? [{ value: 'reports', label: '全部下属（含间接下属）' }] : [])]} /></FormField> : null}
               {canSelectEmployee ? <FormField layout="stacked" label="员工"><Select ariaLabel="选择员工" onValueChange={changeEmployee} options={employeeOptions} value={selectedEmployeeId} /></FormField> : null}
               <FormField layout="stacked" label="考核月份"><Select ariaLabel="选择考核月份" onValueChange={changeMonth} options={monthOptions} value={selectedId ?? ''} /></FormField>
-              {detail?.id === selectedId && (detail.archives?.length ?? 0) > 0 ? <FormField layout="stacked" label="归档版本"><Select ariaLabel="选择归档版本" value={selectedArchiveVersion === undefined ? 'current' : String(selectedArchiveVersion)} onValueChange={changeArchiveVersion} options={[{ value: 'current', label: detail.archive?.status === 'archived' ? `当前归档 · V${detail.archive.version}` : '当前内容 · 未归档' }, ...(detail.archives ?? []).filter(item => detail.archive?.status !== 'archived' || item.version !== detail.archive.version).map(item => ({ value: String(item.version), label: `V${item.version} · ${timeLabel(item.archivedAt)}` }))]} /></FormField> : null}
+              {detail?.id === selectedId && (detail.archives?.length ?? 0) > 0 ? <FormField layout="stacked" label="归档版本"><Select ariaLabel="选择归档版本" value={selectedArchiveVersion === undefined ? 'current' : String(selectedArchiveVersion)} onValueChange={changeArchiveVersion} options={[{ value: 'current', label: detail.archive?.status === 'archived' ? `当前归档（V${detail.archive.version}）` : '当前内容（未归档）' }, ...(detail.archives ?? []).filter(item => detail.archive?.status !== 'archived' || item.version !== detail.archive.version).map(item => ({ value: String(item.version), label: `V${item.version}（${timeLabel(item.archivedAt)}）` }))]} /></FormField> : null}
             </section>
 
             {error ? <ErrorState description={error} onRetry={() => void loadDocuments()} title="加载失败，当前显示上次读取的文档" /> : null}
@@ -332,7 +332,7 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
                         </ActionGroup>
                       </div>
                       {detail.reportDepth === 0 && detail.scopes?.includes('reports') && viewScope !== 'self' ? <ContextNote title="多重访问关系">这份考核文档同时通过本人和下属的人员绑定可见。</ContextNote> : null}
-                      {detail.reportDepth != null && detail.reportDepth > 0 ? <ContextNote title={detail.reportDepth === 1 ? '直属下属' : `间接下属 · 第 ${detail.reportDepth} 级`}>汇报路径：本人 → {detail.reportPath?.join(' → ')}。按当前关系查看，包含历史月份。</ContextNote> : null}
+                      {detail.reportDepth != null && detail.reportDepth > 0 ? <ContextNote title={detail.reportDepth === 1 ? '直属下属' : `间接下属（第 ${detail.reportDepth} 级）`}>汇报路径：本人 → {detail.reportPath?.join(' → ')}。按当前关系查看，包含历史月份。</ContextNote> : null}
                       <AssessmentReadinessNotice detail={detail} />
                       <div className="assessment-center__preview-frame ds-scrollarea">
                         <iframe aria-label={previewTitle(detail)} sandbox="allow-scripts" srcDoc={detail.previewHtml} title={previewTitle(detail)} />

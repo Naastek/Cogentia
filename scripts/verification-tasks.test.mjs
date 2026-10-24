@@ -25,11 +25,11 @@ test('task definitions dynamically register all supported script test extensions
     'scripts/verify-architecture.mjs', 'scripts/verify-ui-contract.mjs',
     'scripts/verify-architecture.spec.mjs', 'scripts/verify-ui-contract.test.mjs', 'scripts/verify-design-tokens.mjs', 'scripts/verify-design-tokens.test.mjs',
     'scripts/future-regression.spec.cjs', 'scripts/portable.test.js', 'scripts/a/new.spec.mjs',
-    'scripts/dependency-security-regressions.test.mjs'
+    'scripts/dependency-security-regressions.test.mjs', 'scripts/dependency-advisories-security.test.mjs', 'scripts/china-geo.test.mjs'
   ]) f.file(path, '{}');
   const tasks = taskDefinitions(f.root);
   const ids = tasks.map(task => task.id);
-  assert.equal(TASK_DEFINITION_VERSION, 3);
+  assert.equal(TASK_DEFINITION_VERSION, 4);
   assert.ok(ids.includes('future-regression-tests'));
   assert.ok(ids.includes('portable-tests'));
   assert.ok(ids.includes('a.new-tests'));
@@ -47,13 +47,15 @@ test('task definitions dynamically register all supported script test extensions
   assert.ok(tokenTests.inputGroups.includes('design-token-contract'));
   assert.ok(tokenTests.inputGroups.includes('frontend-dependencies'));
   assert.ok(tokenTests.environment.includes('frontend-dependencies'));
-  const securityTests = definitions.get('dependency-security-regressions-tests');
-  for (const group of ['root-dependencies', 'frontend-dependencies', 'backend-dependencies']) {
-    assert.ok(securityTests.environment.includes(group));
-    assert.ok(securityTests.inputGroups.includes(group));
-  }
-  for (const path of ['package-lock.json', 'frontend/package-lock.json', 'backend/package-lock.json']) {
-    assert.notDeepEqual(taskInputHits(securityTests, path), [], `${path} must invalidate dependency security checks`);
+  for (const id of ['dependency-security-regressions-tests', 'dependency-advisories-security-tests']) {
+    const securityTests = definitions.get(id);
+    for (const group of ['root-dependencies', 'frontend-dependencies', 'backend-dependencies']) {
+      assert.ok(securityTests.environment.includes(group), `${id} needs ${group} in environment`);
+      assert.ok(securityTests.inputGroups.includes(group), `${id} needs ${group} in inputs`);
+    }
+    for (const path of ['package-lock.json', 'frontend/package-lock.json', 'backend/package-lock.json']) {
+      assert.notDeepEqual(taskInputHits(securityTests, path), [], `${path} must invalidate ${id}`);
+    }
   }
   assert.ok(definitions.get('verify-ui-contract').inputGroups.includes('frontend-production'));
   for (const definition of tasks.filter(task => !task.live)) {
@@ -70,7 +72,16 @@ test('task definitions dynamically register all supported script test extensions
   assert.equal(definitions.get('backend-test').inputGroups.includes('scripts-production'), true);
   assert.equal(definitions.get('root-audit').dependsOn.includes('root-install'), true);
   assert.equal(definitions.get('frontend-typecheck').dependsOn.includes('frontend-install'), true);
-  assert.equal(definitions.get('frontend-typecheck').dependsOn.includes('verify-design-tokens-tests'), true);
+  assert.deepEqual(definitions.get('frontend-typecheck').dependsOn, ['frontend-install']);
+  assert.ok(definitions.get('china-geo-tests').inputGroups.includes('frontend-scripts-tool'));
+  for (const id of ['frontend-audit', 'backend-audit', 'frontend-test', 'backend-test']) {
+    assert.deepEqual(definitions.get(id).dependsOn, [id.split('-')[0] + '-install']);
+  }
+  for (const task of tasks.filter(task => task.kind === 'script-test')) assert.deepEqual(task.dependsOn, []);
+  assert.deepEqual(definitions.get('frontend-build').dependsOn, ['frontend-install', 'frontend-typecheck']);
+  assert.deepEqual(definitions.get('frontend-e2e').dependsOn, ['frontend-install', 'frontend-build'], 'build and dev-server geo preparation must not race');
+  assert.ok(ids.indexOf('backend-test') < ids.indexOf('frontend-test'));
+  assert.ok(ids.indexOf('frontend-test') < ids.indexOf('future-regression-tests'));
   assert.equal(definitions.get('backend-typecheck').dependsOn.includes('backend-install'), true);
 });
 

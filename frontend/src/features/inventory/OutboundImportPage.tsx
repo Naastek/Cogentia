@@ -345,7 +345,7 @@ function ImportPreviewWindow({
           />}
         </div>
         <dl className="outbound-page__check-details">
-          <div><dt>导入范围</dt><dd>{preview.warehouse.name} · {preview.importScope ? `${preview.importScope.start} 至 ${preview.importScope.end}` : preview.settlementMonth ?? '未选择月份'} · {periodText(preview)}</dd></div>
+          <div><dt>导入范围</dt><dd>仓库：{preview.warehouse.name}；选择范围：{preview.importScope ? `${preview.importScope.start} 至 ${preview.importScope.end}` : preview.settlementMonth ?? '未选择月份'}；文件日期：{periodText(preview)}</dd></div>
           <div><dt>写入方式</dt><dd>{preview.writeMode !== 'incremental' ? `覆盖数据：新文件作为 ${overwriteScopeLabel} 的唯一依据` : '增量导入：按出库明细身份更新'}</dd></div>
           <div><dt>写入内容</dt><dd>{preview.rowCount} 行出库数量；{amountSummary?.title ?? '金额状态未保留'}</dd></div>
           {preview.overwriteImpact.totalRows > 0 ? <div className="outbound-page__check-attention"><dt>覆盖提醒</dt><dd>将替换 {preview.overwriteImpact.totalRows} 行、{preview.overwriteImpact.totalQuantity} 件原数据；确认前不会写入。</dd></div> : null}
@@ -1488,7 +1488,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', restoreSou
         {(!importRangeComplete || (inspection && (!recognitionComplete || templateUnlocked))) ? <FeedbackNotice tone="warning" title="自动检查尚缺条件">
           <ActionGroup align="start">
             {!importRangeComplete ? <Button onClick={() => locateSection(scopeSection)} variant="ghost">选择完整日期范围</Button> : null}
-            {inspection && (!recognitionComplete || templateUnlocked) ? <Button onClick={() => locateSection(mappingSection)} variant="ghost">{templateUnlocked ? '保存映射并锁定模板' : hasDuplicateMapping ? '修正重复字段映射' : !regionMappingComplete ? '选择一种地域映射方式' : `补齐必填映射${requiredImportFields.filter((field) => !fields[field.key]).map((field) => ` · ${field.label}`).join('')}`}</Button> : null}
+            {inspection && (!recognitionComplete || templateUnlocked) ? <Button onClick={() => locateSection(mappingSection)} variant="ghost">{templateUnlocked ? '保存映射并锁定模板' : hasDuplicateMapping ? '修正重复字段映射' : !regionMappingComplete ? '选择一种地域映射方式' : `补齐必填映射：${requiredImportFields.filter((field) => !fields[field.key]).map((field) => field.label).join('、')}`}</Button> : null}
           </ActionGroup>
         </FeedbackNotice> : null}
       </section> : null}
@@ -1526,7 +1526,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', restoreSou
             </div>
             {scopeMode === 'month_range' ? <><FormField className="outbound-page__field" label="起始月份"><DatePicker ariaLabel="数据月份" mode="month" onValueChange={(value) => { const wasSingleMonth = monthFrom === monthTo; setMonthFrom(value); if (wasSingleMonth || value > monthTo) setMonthTo(value); setSettlementMonth(wasSingleMonth ? value : value === monthTo ? value : ''); if (writeMode !== 'incremental' && !wasSingleMonth && value !== monthTo) setWriteMode('incremental'); invalidatePreview(); }} value={monthFrom} /></FormField><FormField className="outbound-page__field" label="结束月份"><DatePicker ariaLabel="结束月份" min={monthFrom} mode="month" onValueChange={(value) => { setMonthTo(value); setSettlementMonth(value === monthFrom ? value : ''); if (writeMode !== 'incremental' && value !== monthFrom) setWriteMode('incremental'); invalidatePreview(); }} value={monthTo} /></FormField></> : <FormField className="outbound-page__field" label="精确日期"><DatePicker ariaLabel="精确导入日期" defaultView="exact" mode="range" onValueChange={(value) => { setExactRange(value); invalidatePreview(); }} value={exactRange} /></FormField>}
             <FormField className="outbound-page__field" label="导入仓库"><Select ariaLabel="导入仓库" loading={warehouseLoading} loadingLabel="加载仓库中" onValueChange={(value) => void changeWarehouse(value)} options={warehouseOptions} placeholder={warehouseError ? '仓库加载失败' : '选择导入仓库'} value={warehouseId} /></FormField>
-            <div className="outbound-page__field"><span>当前模板</span><div className="outbound-page__upload-row">{templateBinding ? <strong>{templateBinding.template.name} · 第 {templateBinding.template.version} 版</strong> : null}<StatusBadge label={templateLoading ? '正在加载' : templateBinding ? '已锁定' : '尚未设置'} status={templateBinding ? 'locked' : 'warning'} size="sm" /></div></div>
+            <div className="outbound-page__field"><span>当前模板</span><div className="outbound-page__upload-row">{templateBinding ? <strong>{templateBinding.template.name}（第 {templateBinding.template.version} 版）</strong> : null}<StatusBadge label={templateLoading ? '正在加载' : templateBinding ? '已锁定' : '尚未设置'} status={templateBinding ? 'locked' : 'warning'} size="sm" /></div></div>
           </div>
           <div className="outbound-page__file-card">
             <div><strong>{sourceFilename || '选择出库工作簿'}</strong><span>{sourceFilename ? archivingSource ? '正在保存原始文件。' : sourceFileId ? loading ? '正在按归档原件读取并检查工作簿。' : inspection ? '原始文件已归档，已按当前模板读取，检查结果请见上方。' : '原始文件已归档；等待选择导入仓库。' : sourceFileRetired ? '原始文件已被新上传替换，请重新选择文件。' : restoredConfirmableWithoutSource ? '此导入未保存原始文件，可继续处理已恢复的检查结果。' : '原始文件尚未归档，请重试。' : '支持 .xlsx，选择后会立即保存原件。'}</span></div>
@@ -1544,7 +1544,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', restoreSou
                 <Button leadingIcon={<Icons.Eye aria-hidden size={16} />} onClick={() => setMappingDrawerOpen(true)}>查看已有规则</Button>
               </>}
               headingLevel={3}
-              meta={`${sheetName} · 第 ${headerRow ?? '—'} 行表头`}
+              meta={`${sheetName}（第 ${headerRow ?? '—'} 行表头）`}
               title="2. 模板匹配"
             />
           </section>
@@ -1558,12 +1558,12 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', restoreSou
                 : null}
             </>}
             headingLevel={3}
-            meta={templateUnlocked ? '已解锁；保存后更新当前仓库模板' : canManageTemplate ? '当前模板已锁定' : '当前模板已锁定 · 需仓库管理权限才能修改'}
+            meta={templateUnlocked ? '已解锁；保存后更新当前仓库模板' : canManageTemplate ? '当前模板已锁定' : '当前模板已锁定；需仓库管理权限才能修改'}
             title="字段映射"
           />
           <div className="outbound-page__workbook-grid">
             <FormField className="outbound-page__field" label="工作表"><Select ariaLabel="工作表" disabled={!templateUnlocked || templateSaving} onValueChange={selectSheet} options={inspection.sheets.map((sheet) => ({ label: sheet.name, value: sheet.name }))} value={sheetName} /></FormField>
-            <FormField className="outbound-page__field" label="表头行"><Select ariaLabel="表头行" disabled={!templateUnlocked || templateSaving} onValueChange={selectHeaderRow} options={(selectedSheet?.headerCandidates ?? []).map((candidate) => ({ label: `${selectedSheet?.name === templateBinding?.template.sheetName && candidate.rowNo === templateBinding?.template.headerRow ? '当前模板 · ' : '可选表头 · '}第 ${candidate.rowNo} 行：${candidate.columns.slice(0, 3).join(' / ')}`, value: String(candidate.rowNo) }))} placeholder="选择表头所在行" value={headerRow ? String(headerRow) : ''} /></FormField>
+            <FormField className="outbound-page__field" label="表头行"><Select ariaLabel="表头行" disabled={!templateUnlocked || templateSaving} onValueChange={selectHeaderRow} options={(selectedSheet?.headerCandidates ?? []).map((candidate) => ({ label: `${selectedSheet?.name === templateBinding?.template.sheetName && candidate.rowNo === templateBinding?.template.headerRow ? '当前模板' : '可选表头'}：第 ${candidate.rowNo} 行；${candidate.columns.slice(0, 3).join(' / ')}`, value: String(candidate.rowNo) }))} placeholder="选择表头所在行" value={headerRow ? String(headerRow) : ''} /></FormField>
           </div>
           {selectedHeader ? <section aria-label="字段映射" className="outbound-page__mapping-section">
             <div className="outbound-page__field-mapping-list">

@@ -121,7 +121,7 @@ export async function getProfitDashboardResource(month?: string): Promise<ApiRes
   const summary = normalizeProfitSummary(response.data.summary);
   const states = response.data.context?.monthClose ?? [];
   const onlyMonth = states.length === 1 ? states[0] : undefined;
-  const labels = { locked: '已锁账', unlocked: '未锁账', no_close_record: '尚无月结记录', unavailable_by_permission: '月结状态不可查看' };
+  const labels = { locked: '历史月结记录（曾锁账）', unlocked: '历史月结记录（已解锁）', no_close_record: '尚无月结记录', unavailable_by_permission: '月结状态不可查看' };
   return {
     ...response,
     data: {
@@ -132,7 +132,7 @@ export async function getProfitDashboardResource(month?: string): Promise<ApiRes
         month: onlyMonth.month,
         status: labels[onlyMonth.state],
         locked: onlyMonth.state === 'locked',
-        reason: `${onlyMonth.month} · ${labels[onlyMonth.state]}`
+        reason: `${onlyMonth.month}：${labels[onlyMonth.state]}`
       } : null
     }
   };

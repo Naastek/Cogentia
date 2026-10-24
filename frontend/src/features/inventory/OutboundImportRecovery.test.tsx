@@ -110,7 +110,7 @@ describe('outbound import leave and recovery', () => {
     expect(new URLSearchParams(window.location.search).get('pendingImportBatchId')).toBe('OBI-RECOVER');
     fireEvent.click(screen.getByRole('button', { name: '查看导入记录' }));
     const currentBatch = await screen.findByRole('region', { name: '上次查看的批次' });
-    expect(within(currentBatch).getByText('批次 OBI-RECOVER · 打开后查询最新状态')).toBeInTheDocument();
+    expect(within(currentBatch).getByText('批次 OBI-RECOVER；打开后查询最新状态')).toBeInTheDocument();
     expect(within(currentBatch).getByText(/打开后查询最新状态/)).toBeInTheDocument();
     expect(within(currentBatch).queryByText(/状态：待确认/)).not.toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: '查看批次' }));
@@ -206,7 +206,7 @@ describe('outbound import leave and recovery', () => {
     fireEvent.click(screen.getByRole('button', { name: '查看导入记录' }));
     const localBatch = await screen.findByRole('region', { name: '上次查看的批次' });
     const serverBatches = screen.getByRole('region', { name: '当前导入记录' });
-    expect(within(localBatch).getByText('批次 OBI-SERVER-21 · 打开后查询最新状态')).toBeInTheDocument();
+    expect(within(localBatch).getByText('批次 OBI-SERVER-21；打开后查询最新状态')).toBeInTheDocument();
     expect(within(serverBatches).getAllByRole('row')).toHaveLength(21);
     expect(within(serverBatches).queryByText('最后一批.xlsx')).not.toBeInTheDocument();
 
@@ -317,7 +317,7 @@ describe('outbound import leave and recovery', () => {
     render(<OutboundDashboardPage />);
     fireEvent.click(await screen.findByRole('button', { name: '导入文件' }));
     expect(await screen.findByText('九月出库.xlsx')).toBeInTheDocument();
-    expect(screen.getByText('状态：已保存 · 最近读取失败')).toBeInTheDocument();
+    expect(screen.getByText('状态：已保存；最近读取失败')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '下载原件' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '重新检查' }));
     await waitFor(() => expect(history.restoredSourceFiles).toContain('OSF-HISTORY-01'));
@@ -346,9 +346,9 @@ describe('outbound import leave and recovery', () => {
     render(<OutboundDashboardPage />);
     fireEvent.click(await screen.findByRole('button', { name: '导入文件' }));
     expect(await screen.findByText('状态：检查中')).toBeInTheDocument();
-    expect(screen.getByText('状态：已导入 · 最近确认尝试未完成')).toBeInTheDocument();
-    expect(screen.getByText('状态：已导入 · 最近读取失败')).toBeInTheDocument();
-    expect(screen.getByText('状态：待确认 · 最近检查失败')).toBeInTheDocument();
+    expect(screen.getByText('状态：已导入；最近确认尝试未完成')).toBeInTheDocument();
+    expect(screen.getByText('状态：已导入；最近读取失败')).toBeInTheDocument();
+    expect(screen.getByText('状态：待确认；最近检查失败')).toBeInTheDocument();
     expect(screen.getByText('状态：确认中')).toBeInTheDocument();
     expect(screen.getByText('状态：对账中')).toBeInTheDocument();
     expect(screen.queryByText('状态：检查失败，原件已保留')).not.toBeInTheDocument();
@@ -414,8 +414,8 @@ describe('outbound import leave and recovery', () => {
     expect(await screen.findByRole('region', { name: '最新原件' })).toHaveTextContent('最新原件.xlsx');
     fireEvent.click(screen.getByRole('tab', { name: '已确认月度数据' }));
     const months = await screen.findByRole('region', { name: '已确认月度数据' });
-    expect(months).toHaveTextContent('安徽滁州润佳仓 · 2026-09');
-    expect(months).toHaveTextContent('18 行 · 36 件');
+    expect(months).toHaveTextContent('安徽滁州润佳仓（2026-09）');
+    expect(months).toHaveTextContent('18 行，36 件');
     expect(months).toHaveTextContent('仅包含已确认入库的合并数据；导出不等同于原始 Excel，也不代表完整月份。');
     expect(within(months).getByRole('button', { name: '导出合并数据' })).toBeInTheDocument();
   });

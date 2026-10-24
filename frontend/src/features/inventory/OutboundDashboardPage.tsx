@@ -381,7 +381,11 @@ function SummaryCurrencyValue({ canViewAmounts, valueCents, unavailable }: { can
 function shopDisplayName(shop: unknown, platform: unknown) {
   const name = textValue(shop);
   const platformName = textValue(platform, '');
-  return platformName ? `${name} · ${platformName}` : name;
+  return platformName ? `${name}（${platformName}）` : name;
+}
+
+function itemDisplayName(code: string, name: string) {
+  return code && name ? `${code}（${name}）` : code || name;
 }
 
 function formatUpdateDate(value: string) {
@@ -429,7 +433,7 @@ function sourceFileStatus(file: OutboundImportSourceFileHistoryItem) {
             : '最近操作处理中'
       : '';
   const details = [recentStatus, !file.contentAvailable ? '原件已被新上传替换' : ''].filter(Boolean);
-  return details.length > 0 ? `${mainStatus} · ${details.join(' · ')}` : mainStatus;
+  return details.length > 0 ? `${mainStatus}；${details.join('；')}` : mainStatus;
 }
 
 function formatSourceFileSize(byteSize: number) {
@@ -490,7 +494,7 @@ function columnsForKind(kind: AnalysisKind, granularity: OutboundDashboardGranul
   if (kind === 'product' || kind === 'shop-product') {
     return [
       ...periodColumn,
-      ...(kind === 'shop-product' ? [{ key: 'shop', title: '店铺 · 平台', render: (row: EnrichedDashboardRow) => shopDisplayName((row as OutboundShopProductRow).shop, (row as OutboundShopProductRow).platform), sortable: true }] : []),
+      ...(kind === 'shop-product' ? [{ key: 'shop', title: '店铺与平台', render: (row: EnrichedDashboardRow) => shopDisplayName((row as OutboundShopProductRow).shop, (row as OutboundShopProductRow).platform), sortable: true }] : []),
       { key: 'productCode', title: '产品编码', width: 168, render: (row) => textValue((row as OutboundProductRow).productCode) },
       { key: 'productName', title: '产品中心产品', render: (row) => textValue((row as OutboundProductRow).productName) },
       { key: 'quantity', title: '产品出库量', type: 'quantity', sortable: true, width: 128 }
@@ -499,7 +503,7 @@ function columnsForKind(kind: AnalysisKind, granularity: OutboundDashboardGranul
   if (kind === 'shop-sku') {
     return [
       ...periodColumn,
-      { key: 'shop', title: '店铺 · 平台', render: (row) => shopDisplayName((row as OutboundShopSkuRow).shop, (row as OutboundShopSkuRow).platform), sortable: true },
+      { key: 'shop', title: '店铺与平台', render: (row) => shopDisplayName((row as OutboundShopSkuRow).shop, (row as OutboundShopSkuRow).platform), sortable: true },
       { key: 'salesUnitCode', title: '货品编号', width: 160, render: (row) => textValue((row as OutboundShopSkuRow).salesUnitCode), sortable: true },
       { key: 'salesUnitName', title: '货品名称', render: (row) => textValue((row as OutboundShopSkuRow).salesUnitName) },
       { key: 'quantity', title: '销量', type: 'quantity', sortable: true, width: 112 },
@@ -535,7 +539,7 @@ function amountStatusSemantic(status?: OutboundDashboardLine['amountStatus']) {
 function columnsForOutboundLines(canViewAmounts: boolean): Array<Column<OutboundDashboardLine>> {
   return [
     { key: 'outboundDate', title: '出库日期', type: 'date', width: 124, frozen: 'left', sortable: true },
-    { key: 'shopName', title: '店铺 · 平台', minWidth: 180, render: (row) => shopDisplayName(row.shopName, row.shopPlatform), sortable: true },
+    { key: 'shopName', title: '店铺与平台', minWidth: 180, render: (row) => shopDisplayName(row.shopName, row.shopPlatform), sortable: true },
     { key: 'warehouseName', title: '仓库', minWidth: 150, sortable: true },
     { key: 'sourceDocumentNo', title: 'CK 单号', minWidth: 180, render: (row) => textValue(row.sourceDocumentNo, '未填写') },
     { key: 'orderNo', title: '订单号', minWidth: 180, render: (row) => textValue(row.orderNo, '未填写') },
@@ -698,13 +702,13 @@ function SummaryBand({ summary, amounts, canViewAmounts, filters, metric, rankin
       context={<><div>{filters.dateFrom || '不限起始日'} 至 {filters.dateTo || '当前'}</div><div className="sales-volume__data-through">{summary.latestOutboundDate ? <>最近已入库出库日 {summary.latestOutboundDate}{filters.dateFrom && averageTo && summary.latestOutboundDate >= filters.dateFrom ? <span className="sales-volume__day-count">{days} 个自然日</span> : null}</> : '暂无数据'}</div></>}
       metadata={<>
         <SummaryFact label="已入库金额状态" tooltip={amountNote}><span className={canViewAmounts && amountIssues > 0 ? 'ds-value ds-value--warning' : undefined}>{amountState}</span></SummaryFact>
-        {updateMeta.length > 0 ? <SummaryFact label="更新">{updateMeta.join(' · ')}</SummaryFact> : null}
+        {updateMeta.length > 0 ? <SummaryFact label="更新">{updateMeta.join('，')}</SummaryFact> : null}
       </>}
     >
       {showContributions ? <>
         <h3>经营贡献</h3>
         <SummaryRow label="领先店铺" icon={<Icons.Store size={19} />} trailing={leadingShop ? <span><span className="sales-volume__share-label">贡献 </span>{share(effectiveMetric === 'amount' ? leadingShop.amountCents : leadingShop.quantity, shopTotal)}</span> : undefined} description={leadingShop ? undefined : '当前范围没有可比较店铺'}>{leadingShop?.name ?? '暂无数据'}</SummaryRow>
-        <SummaryRow label="主力货品" icon={<Icons.Box size={19} />} trailing={leadingItem ? <span><span className="sales-volume__share-label">贡献 </span>{share(effectiveMetric === 'amount' ? leadingItem.amountCents ?? 0 : leadingItem.quantity, rankingTotal)}</span> : undefined} tooltip={effectiveMetric === 'amount' && unattributedRankingCount > 0 ? '包裹金额计入总额和店铺趋势，无法按货品拆分。' : undefined}>{leadingItem ? [leadingItem.code, leadingItem.name].filter(Boolean).join(' · ') : effectiveMetric === 'amount' && unattributedRankingCount > 0 ? '金额不可按货品拆分' : '暂无数据'}</SummaryRow>
+        <SummaryRow label="主力货品" icon={<Icons.Box size={19} />} trailing={leadingItem ? <span><span className="sales-volume__share-label">贡献 </span>{share(effectiveMetric === 'amount' ? leadingItem.amountCents ?? 0 : leadingItem.quantity, rankingTotal)}</span> : undefined} tooltip={effectiveMetric === 'amount' && unattributedRankingCount > 0 ? '包裹金额计入总额和店铺趋势，无法按货品拆分。' : undefined}>{leadingItem ? itemDisplayName(leadingItem.code, leadingItem.name) : effectiveMetric === 'amount' && unattributedRankingCount > 0 ? '金额不可按货品拆分' : '暂无数据'}</SummaryRow>
       </> : <SummaryRow label="统计口径" tooltip="筛选条件决定统计范围，数据截止时间反映已确认出库记录。">出库汇总</SummaryRow>}
     </SummaryPanel>
   </section>;
@@ -754,7 +758,7 @@ function ShopLegendPopover({ activeSeriesName, activeShopIds, allShopSeries, met
           const share = visibleTotal > 0 ? value / visibleTotal * 100 : 0;
           const noData = value <= 0;
           const selected = activeShopIds.length === 0 || activeShopIds.includes(shop.id);
-          return <button aria-label={`${shop.name}，${noData ? '当前范围无数据，' : ''}${metricLabel} ${formattedValue}，占比 ${share.toFixed(1)}%，${selected ? '已显示' : '已隐藏'}`} aria-pressed={selected} data-active={activeSeriesName === shop.name || undefined} key={shop.id} onClick={() => onShopSelect(shop.id)} type="button"><span><i aria-hidden style={{ background: shop.color }} /><strong>{shop.name}</strong><em>{noData ? '当前范围无数据' : `${formattedValue} · ${share.toFixed(1)}%`}</em></span><b aria-hidden style={{ background: shop.color, width: `${Math.max(2, share)}%` }} /></button>;
+          return <button aria-label={`${shop.name}，${noData ? '当前范围无数据，' : ''}${metricLabel} ${formattedValue}，占比 ${share.toFixed(1)}%，${selected ? '已显示' : '已隐藏'}`} aria-pressed={selected} data-active={activeSeriesName === shop.name || undefined} key={shop.id} onClick={() => onShopSelect(shop.id)} type="button"><span><i aria-hidden style={{ background: shop.color }} /><strong>{shop.name}</strong><em>{noData ? '当前范围无数据' : `${formattedValue}，占比 ${share.toFixed(1)}%`}</em></span><b aria-hidden style={{ background: shop.color, width: `${Math.max(2, share)}%` }} /></button>;
         })}</div>
       </Popover>
     </div>
@@ -775,7 +779,7 @@ function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, chartType, d
   const effectiveMetric: TrendMetric = amountAvailable ? metric : 'quantity';
   const metricLabel = effectiveMetric === 'amount' ? '销售金额' : '销量';
   const shopScope = activeShopIds.length > 0 ? `${shopSeries.map((shop) => shop.name).join('、')}内的` : '';
-  const selectionLabel = selections.length === 1 ? [selections[0].code, selections[0].name].filter(Boolean).join(' · ') : `已选 ${selections.length} 个${dimensionLabel}`;
+  const selectionLabel = selections.length === 1 ? itemDisplayName(selections[0].code, selections[0].name) : `已选 ${selections.length} 个${dimensionLabel}`;
   const scopeLabel = selections.length > 0 ? `${shopScope}${selectionLabel}` : `${shopScope}全部${dimensionLabel}`;
   const shopComparisonVisible = allShopSeries.length > 0 || activeShopIds.length > 0;
   const keyboardShopSeries = useMemo(() => shopComparisonVisible ? shopSeries : [], [shopComparisonVisible, shopSeries]);
@@ -889,7 +893,7 @@ function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, chartType, d
           data: shopValues(shop),
           emphasis: { focus: 'series', itemStyle: { borderWidth: 0, color: seriesColor } },
           itemStyle: { color: seriesColor },
-          label: { backgroundColor: theme.surface, borderColor: seriesColor, borderRadius: 3, borderWidth: 0.5, color: theme.text, formatter: ({ value }: { value: number }) => formatValue(value), fontFamily: theme.numericFontFamily, fontSize: 10, padding: [1, 3], position: 'top', show: showShopPointLabels },
+          label: { backgroundColor: theme.surface, borderColor: seriesColor, borderRadius: 3, borderWidth: 0.5, color: theme.text, formatter: ({ value }: { value: number }) => formatValue(value), fontFamily: theme.numericFontFamily, fontSize: 12, padding: [1, 3], position: 'top', show: showShopPointLabels },
           labelLayout: { hideOverlap: false, moveOverlap: 'shiftY' },
           lineStyle: { color: seriesColor, opacity: 0.92, width: 2.5, type: (['solid', 'dashed', 'dotted'] as const)[Math.floor(shop.colorIndex / 4) % 3] },
           name: shop.name,
@@ -1041,7 +1045,7 @@ function ContributionRanking({ data, dimension, loading, metric, selectedIds, ca
             <button aria-label={`${row.shopName ? `${row.shopName}，` : ''}${accessibleIdentity}，销量 ${formatQuantity(row.quantity)}${dimension === 'sku' && canViewAmounts ? amountAttributed ? `，销售金额 ${formatCurrency(row.amountCents ?? 0)}` : '，金额按包裹记录' : ''}，${selected ? '已选择' : '未选择'}`} aria-pressed={selected} data-selected={selected ? 'true' : 'false'} key={row.id} onClick={() => onSelect(row)} type="button">
             <span className="sales-volume__ranking-check" aria-hidden>{selected ? '✓' : ''}</span>
             <span className="sales-volume__ranking-index">{rankLabel}</span>
-            <span className="sales-volume__ranking-identity"><strong>{primaryIdentity}</strong><small>{row.shopName ? `${row.shopName} · ${secondaryIdentity}` : secondaryIdentity}</small><i aria-hidden style={{ width: `${Math.max(5, value / maxValue * 100)}%` }} /></span>
+            <span className="sales-volume__ranking-identity"><strong>{primaryIdentity}</strong><small>{row.shopName ? `${row.shopName}（${secondaryIdentity}）` : secondaryIdentity}</small><i aria-hidden style={{ width: `${Math.max(5, value / maxValue * 100)}%` }} /></span>
             <span className="sales-volume__ranking-values"><strong>{effectiveMetric === 'amount' ? amountAttributed ? formatRoundedCurrency(value) : '—' : `${formatQuantity(value)} 件`}</strong>{dimension === 'sku' && canViewAmounts ? <small>{effectiveMetric === 'amount' ? amountAttributed ? `${formatQuantity(row.quantity)} 件` : '金额按包裹记录' : row.amountCents !== undefined ? formatCurrency(row.amountCents) : '金额按包裹记录'}</small> : null}</span>
             </button>
         );})}
@@ -2033,8 +2037,8 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
                 {sourceFiles.length > 0 ? <ul>{sourceFiles.map((file) => <li key={file.sourceFileId}>
                   <strong>{file.sourceFilename}</strong>
                   <span>仓库：{file.warehouseId ? (options.warehouses.find((warehouse) => warehouse.id === file.warehouseId)?.name ?? file.warehouseId) : '待确认'}</span>
-                  <span>状态：{sourceFileStatus(file)}{file.batchId ? ` · 批次 ${file.batchId}` : ''}</span>
-                  <span>保存：<DateText format="datetime" value={file.createdAt} /> · {formatSourceFileSize(file.byteSize)}</span>
+                  <span>状态：{sourceFileStatus(file)}{file.batchId ? `；批次 ${file.batchId}` : ''}</span>
+                  <span>保存：<DateText format="datetime" value={file.createdAt} />，大小：{formatSourceFileSize(file.byteSize)}</span>
                   <span>上传人：{file.uploadedBy}</span>
                   {file.contentAvailable ? <Button onClick={() => openSourceFileImport(file)} variant="ghost">重新检查</Button> : null}
                   {file.contentAvailable && file.canDownload ? <Button onClick={() => void downloadOutboundImportSourceFile(file.sourceFileId, file.sourceFilename).catch((error) => notifyApiError(error, error instanceof ApiError && error.status === 410 && error.code === 'OUTBOUND_SOURCE_FILE_CONTENT_RETIRED' ? '该原始文件已被新上传替换，请查看已确认月度数据。' : '原始文件下载失败，请稍后重试。', { dedupeKey: `outbound-source-file-download:${file.sourceFileId}` }))} variant="ghost">下载原件</Button> : null}
@@ -2048,8 +2052,8 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
                 <p>仅包含已确认入库的合并数据；导出不等同于原始 Excel，也不代表完整月份。</p>
                 {monthlyDataResource.error ? <FeedbackNotice action={{ label: '重试', onClick: () => setMonthlyDataReloadToken((value) => value + 1) }} tone="warning" title="已确认月度数据暂不可用">{monthlyDataResource.error}</FeedbackNotice> : null}
                 {monthlyData.length > 0 ? <ul>{monthlyData.map((item) => <li key={`${item.warehouseId}:${item.month}`}>
-                  <strong>{item.warehouseName} · {item.month}</strong>
-                  <span>{formatQuantity(item.rowCount)} 行 · {formatQuantity(item.totalQuantity)} 件</span>
+                  <strong>{item.warehouseName}（{item.month}）</strong>
+                  <span>{formatQuantity(item.rowCount)} 行，{formatQuantity(item.totalQuantity)} 件</span>
                   <span>最近确认：{item.lastConfirmedAt ? <DateText format="datetime" value={item.lastConfirmedAt} /> : '—'}</span>
                   {item.canExport ? <Button onClick={() => void downloadOutboundImportMonthlyData(item.warehouseId, item.month).catch((error) => notifyApiError(error, '已确认月度数据导出失败，请稍后重试。', { dedupeKey: `outbound-monthly-data-export:${item.warehouseId}:${item.month}` }))} variant="ghost">导出合并数据</Button> : null}
                 </li>)}</ul> : <p>{monthlyDataResource.loading ? '正在加载已确认月度数据。' : monthlyDataResource.error ? '无法确认是否存在已确认月度数据。' : '暂无已确认入库的月度数据。'}</p>}
@@ -2183,7 +2187,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
           ] : []}
           onClose={() => setSelectedLine(null)}
           open={Boolean(selectedLine)}
-          subtitle={selectedLine ? `${selectedLine.outboundDate} · ${selectedLine.sourceFilename}` : undefined}
+          subtitle={selectedLine ? `${selectedLine.outboundDate}，来源文件：${selectedLine.sourceFilename}` : undefined}
           title="出库记录详情"
           width="xl"
         >
@@ -2203,9 +2207,9 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
                 <div><dt>CK 单号</dt><dd>{textValue(selectedLine.sourceDocumentNo, '未填写')}</dd></div>
                 <div><dt>订单号</dt><dd>{textValue(selectedLine.orderNo, '未填写')}</dd></div>
                 <div><dt>子单号</dt><dd>{textValue(selectedLine.sourceSubOrderNo, '未填写')}</dd></div>
-                <div><dt>销售归属</dt><dd>{selectedLine.attributedUserName ? `${selectedLine.attributedUserName}${selectedLine.attributedUserRole ? ` · ${selectedLine.attributedUserRole}` : ''}` : '未分配'}</dd></div>
+                <div><dt>销售归属</dt><dd>{selectedLine.attributedUserName ? `${selectedLine.attributedUserName}${selectedLine.attributedUserRole ? `（${selectedLine.attributedUserRole}）` : ''}` : '未分配'}</dd></div>
                 <div><dt>快递单号</dt><dd>{textValue(selectedLine.expressNo, '未填写')}</dd></div>
-                <div><dt>店铺 · 平台</dt><dd>{shopDisplayName(selectedLine.shopName, selectedLine.shopPlatform)}</dd></div>
+                <div><dt>店铺与平台</dt><dd>{shopDisplayName(selectedLine.shopName, selectedLine.shopPlatform)}</dd></div>
                 <div><dt>仓库</dt><dd>{selectedLine.warehouseName}</dd></div>
                 <div><dt>货品编号</dt><dd>{textValue(selectedLine.salesUnitCode, selectedLine.sourceSkuCode)}</dd></div>
                 <div><dt>货品名称</dt><dd>{textValue(selectedLine.salesUnitName, selectedLine.sourceProductName)}</dd></div>

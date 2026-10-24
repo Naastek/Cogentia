@@ -185,7 +185,7 @@ export function AiInsightsPanel({
             <div className="ai-insights__heading">
               <span aria-hidden="true" className="ai-insights__icon"><Icons.Sparkles size={18} /></span>
               <div>
-                <div className="ai-insights__eyebrow">AI 生成 · 仅供经营判断参考</div>
+                <div className="ai-insights__eyebrow">AI 生成，仅供经营判断参考</div>
                 <h2 id={`${surface}-ai-insights-title`}>{title}</h2>
               </div>
             </div>
@@ -227,7 +227,7 @@ export function AiInsightsPanel({
                 )}
                 <footer className="ai-insights__meta">
                   <span>{analysis.period.dateFrom} 至 {analysis.period.dateTo}</span>
-                  <span>{analysis.dataBasis.join(' · ')}</span>
+                  <span>{analysis.dataBasis.join('；')}</span>
                   <span>生成于 {formatGeneratedAt(analysis.generatedAt)}</span>
                 </footer>
               </div>

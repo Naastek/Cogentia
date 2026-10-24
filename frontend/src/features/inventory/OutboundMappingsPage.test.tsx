@@ -92,16 +92,18 @@ describe('OutboundMappingsPage', () => {
       if (url.endsWith('/goods') && method === 'GET') {
         return jsonResponse({ data: [
           { salesUnitId: 'SU-OLD', salesUnitCode: 'YM-OLD', name: '山药米饮旧包装', status: '启用' },
-          { salesUnitId: 'SU-NEW', salesUnitCode: 'YM-NEW', name: '山药米饮新包装', status: '启用' }
+          { salesUnitId: 'SU-NEW', salesUnitCode: 'YM-NEW', name: '山药米饮新包装', status: '启用' },
+          { salesUnitId: 'SU-DOT', salesUnitCode: 'YM-DOT', name: '山药·米饮', status: '启用' }
         ] });
       }
       if (url.endsWith('/sales-units/warehouse-codes/preview') && method === 'POST') {
+        const selected = (body as { rows: Array<{ productName: string; salesUnitId: string }> }).rows[0];
         return jsonResponse({ data: {
           counts: { total: 1, create: 0, update: 1, unchanged: 0, error: 0 },
           rows: [{
-            rowId: '1', rowNo: 1, action: 'update', productName: '山药米饮新包装', shippingCode: 'SHIP-YM-01',
-            warehouseName: '安徽滁州润佳', warehouseId: 'WH-RJ', salesUnitId: 'SU-NEW', errors: [],
-            next: { productName: '山药米饮新包装', shippingCode: 'SHIP-YM-01', warehouseName: '安徽滁州润佳', warehouseId: 'WH-RJ', salesUnitId: 'SU-NEW' },
+            rowId: '1', rowNo: 1, action: 'update', productName: selected.productName, shippingCode: 'SHIP-YM-01',
+            warehouseName: '安徽滁州润佳', warehouseId: 'WH-RJ', salesUnitId: selected.salesUnitId, errors: [],
+            next: { productName: selected.productName, shippingCode: 'SHIP-YM-01', warehouseName: '安徽滁州润佳', warehouseId: 'WH-RJ', salesUnitId: selected.salesUnitId },
             previewSignature: 'signed-preview'
           }]
         } });
@@ -155,7 +157,7 @@ describe('OutboundMappingsPage', () => {
     expect(screen.getByRole('dialog', { name: '修改货品匹配' })).toHaveTextContent('YM-OLD');
     expect(screen.getByRole('dialog', { name: '修改货品匹配' })).not.toHaveTextContent('SU-OLD');
     fireEvent.click(screen.getByRole('combobox', { name: '选择新的匹配货品' }));
-    fireEvent.click(screen.getByRole('option', { name: 'YM-NEW · 山药米饮新包装' }));
+    fireEvent.click(screen.getByRole('option', { name: 'YM-NEW（山药米饮新包装）' }));
     fireEvent.click(screen.getByRole('button', { name: '保存匹配' }));
 
     await waitFor(() => expect(calls.some((call) => call.url.endsWith('/sales-units/warehouse-codes/confirm') && call.method === 'POST')).toBe(true));
@@ -182,6 +184,36 @@ describe('OutboundMappingsPage', () => {
     fireEvent.click(screen.getByRole('row', { name: /SHIP-YM-01/ }));
     expect(screen.getByRole('button', { name: /修改/ })).toBeDisabled();
     expect(calls.some((call) => call.url.endsWith('/goods'))).toBe(false);
+  });
+
+  it('preserves a middle dot in an original goods name through mapping confirmation', async () => {
+    render(<OutboundMappingsPage />);
+
+    fireEvent.click(await screen.findByRole('row', { name: /SHIP-YM-01/ }));
+    fireEvent.click(screen.getByRole('button', { name: /修改/ }));
+    fireEvent.click(screen.getByRole('combobox', { name: '选择新的匹配货品' }));
+    fireEvent.click(screen.getByRole('option', { name: 'YM-DOT（山药·米饮）' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存匹配' }));
+
+    await waitFor(() => expect(calls).toContainEqual(expect.objectContaining({
+      url: 'http://127.0.0.1:8787/api/sales-units/warehouse-codes/preview',
+      method: 'POST',
+      body: { rows: [{
+        rowNo: 1,
+        productName: '山药·米饮',
+        shippingCode: 'SHIP-YM-01',
+        warehouseName: '安徽滁州润佳',
+        salesUnitId: 'SU-DOT'
+      }] }
+    })));
+    await waitFor(() => expect(calls).toContainEqual(expect.objectContaining({
+      url: 'http://127.0.0.1:8787/api/sales-units/warehouse-codes/confirm',
+      method: 'POST',
+      body: { rows: [expect.objectContaining({
+        productName: '山药·米饮',
+        next: expect.objectContaining({ productName: '山药·米饮', salesUnitId: 'SU-DOT' })
+      })] }
+    })));
   });
 
   it('returns to the filtered sales workspace that opened mappings', async () => {

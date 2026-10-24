@@ -14,10 +14,10 @@
   flex-wrap: wrap;
   align-items: flex-end;
   gap: var(--space-3);
-  border: 1px solid var(--color-border-subtle);
+  border: 0;
   border-radius: var(--radius-md);
   background: var(--color-surface-card);
-  box-shadow: var(--shadow-xs);
+  box-shadow: none;
   padding: var(--space-4);
 }
 

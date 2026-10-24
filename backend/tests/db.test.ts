@@ -72,7 +72,7 @@ describe('SQLite staging persistence', () => {
         const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-'));
         dirs.push(dir);
         const dbPath = join(dir, 'staging.sqlite');
-        const first = openStagingDatabase(await testDatabaseUrl(await testDatabaseUrl(dbPath)));
+        const first = openStagingDatabase(await testDatabaseUrl(dbPath));
         await runMigrations(first);
         await seedStagingDatabase(first);
         const tableRows = await first.database
@@ -104,7 +104,7 @@ describe('SQLite staging persistence', () => {
         }).count).toBe(0);
         await first.close();
         expect(existsSync(dbPath)).toBe(false);
-        const reopened = openStagingDatabase(await testDatabaseUrl(await testDatabaseUrl(dbPath)));
+        const reopened = openStagingDatabase(await testDatabaseUrl(dbPath));
         const reopenedRepos = createPostgresRepositories(reopened);
         await expect(await reopenedRepos.products.listProducts()).toEqual([]);
         await expect(await reopenedRepos.users.listUsers()).toEqual([]);
@@ -329,7 +329,7 @@ describe('SQLite staging persistence', () => {
     it('resolves isolated table preferences with personal-over-system precedence and restore-by-delete', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-table-preferences-'));
         dirs.push(dir);
-        const db = openStagingDatabase(await testDatabaseUrl(await testDatabaseUrl(join(dir, 'staging.sqlite'))));
+        const db = openStagingDatabase(await testDatabaseUrl(join(dir, 'staging.sqlite')));
         await runMigrations(db);
         const repos = createPostgresRepositories(db);
         const systemValue = {
@@ -383,7 +383,7 @@ describe('SQLite staging persistence', () => {
     it('projects canonical UTC creation times from relational list columns', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-created-at-projection-'));
         dirs.push(dir);
-        const db = openStagingDatabase(await testDatabaseUrl(await testDatabaseUrl(join(dir, 'staging.sqlite'))));
+        const db = openStagingDatabase(await testDatabaseUrl(join(dir, 'staging.sqlite')));
         await runMigrations(db);
         await seedDefaultTestUsers(db);
         const staleCreatedAt = '1999-01-01T00:00:00.000Z';
@@ -456,7 +456,7 @@ describe('SQLite staging persistence', () => {
     it('preserves relational sales-unit creation time when moving between optional and formal storage', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-sales-unit-created-at-move-'));
         dirs.push(dir);
-        const db = openStagingDatabase(await testDatabaseUrl(await testDatabaseUrl(join(dir, 'staging.sqlite'))));
+        const db = openStagingDatabase(await testDatabaseUrl(join(dir, 'staging.sqlite')));
         await runMigrations(db);
         await seedStagingDatabase(db);
         const repos = createPostgresRepositories(db);
@@ -491,7 +491,7 @@ describe('SQLite staging persistence', () => {
         const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-existing-'));
         dirs.push(dir);
         const dbPath = join(dir, 'staging.sqlite');
-        const db = openStagingDatabase(await testDatabaseUrl(await testDatabaseUrl(dbPath)));
+        const db = openStagingDatabase(await testDatabaseUrl(dbPath));
         await runMigrations(db);
         await db.database
             .prepare(`INSERT INTO roles (id, label, name, permissions_json, data_json)
@@ -524,7 +524,7 @@ describe('SQLite staging persistence', () => {
         const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-admin-perms-'));
         dirs.push(dir);
         const dbPath = join(dir, 'staging.sqlite');
-        const db = openStagingDatabase(await testDatabaseUrl(await testDatabaseUrl(dbPath)));
+        const db = openStagingDatabase(await testDatabaseUrl(dbPath));
         await runMigrations(db);
         await db.database
             .prepare(`INSERT INTO roles (id, label, name, permissions_json, data_json)
@@ -587,7 +587,7 @@ describe('SQLite staging persistence', () => {
         const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-admin-perms-opt-in-'));
         dirs.push(dir);
         const dbPath = join(dir, 'staging.sqlite');
-        const db = openStagingDatabase(await testDatabaseUrl(await testDatabaseUrl(dbPath)));
+        const db = openStagingDatabase(await testDatabaseUrl(dbPath));
         await runMigrations(db);
         await db.database
             .prepare(`INSERT INTO roles (id, label, name, permissions_json, data_json)
@@ -624,7 +624,7 @@ describe('SQLite staging persistence', () => {
     it('ignores the obsolete legacy repair switch without rewriting stored data', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-prod-repair-'));
         dirs.push(dir);
-        const db = openStagingDatabase(await testDatabaseUrl(await testDatabaseUrl(join(dir, 'staging.sqlite'))));
+        const db = openStagingDatabase(await testDatabaseUrl(join(dir, 'staging.sqlite')));
         await runMigrations(db);
         await db.database.prepare(`INSERT INTO roles (id, label, name, permissions_json, data_json)
           VALUES ('retail_director', '历史角色', '历史角色', '[]', '{"id":"retail_director"}')`).run();
@@ -647,7 +647,7 @@ describe('SQLite staging persistence', () => {
     it('formalises product-code and catalog-code uniqueness on clean databases', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-unique-'));
         dirs.push(dir);
-        const db = openStagingDatabase(await testDatabaseUrl(await testDatabaseUrl(join(dir, 'staging.sqlite'))));
+        const db = openStagingDatabase(await testDatabaseUrl(join(dir, 'staging.sqlite')));
         await runMigrations(db);
         await seedStagingDatabase(db);
         const index = async (name: string) => await db.database.prepare("SELECT indexname AS name FROM pg_indexes WHERE schemaname = current_schema() AND indexname = ?").get(name) as {
@@ -662,7 +662,7 @@ describe('SQLite staging persistence', () => {
     it('orders product versions numerically when effective dates match', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-version-sort-'));
         dirs.push(dir);
-        const db = openStagingDatabase(await testDatabaseUrl(await testDatabaseUrl(join(dir, 'staging.sqlite'))));
+        const db = openStagingDatabase(await testDatabaseUrl(join(dir, 'staging.sqlite')));
         await runMigrations(db);
         await seedStagingDatabase(db);
         const repos = createPostgresRepositories(db);
@@ -735,7 +735,7 @@ describe('SQLite staging persistence', () => {
     it('rejects malformed quote commission fields before repository persistence', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-quote-commission-'));
         dirs.push(dir);
-        const db = openStagingDatabase(await testDatabaseUrl(await testDatabaseUrl(join(dir, 'staging.sqlite'))));
+        const db = openStagingDatabase(await testDatabaseUrl(join(dir, 'staging.sqlite')));
         await runMigrations(db);
         await seedStagingDatabase(db);
         const repos = createPostgresRepositories(db);
@@ -766,7 +766,7 @@ describe('SQLite staging persistence', () => {
     it('keeps startup safe and lossless when legacy data already has duplicate product codes', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-dup-'));
         dirs.push(dir);
-        const db = openStagingDatabase(await testDatabaseUrl(await testDatabaseUrl(join(dir, 'staging.sqlite'))));
+        const db = openStagingDatabase(await testDatabaseUrl(join(dir, 'staging.sqlite')));
         // Simulate a database created before the unique index existed: the products
         // table holds duplicate codes and there is no unique index yet.
         await db.database.exec(`CREATE TABLE products (
@@ -854,7 +854,7 @@ describe('SQLite staging persistence', () => {
     it('syncs product catalog edits by stable option id instead of same-kind duplicate names', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-option-id-sync-'));
         dirs.push(dir);
-        const db = openStagingDatabase(await testDatabaseUrl(await testDatabaseUrl(join(dir, 'staging.sqlite'))));
+        const db = openStagingDatabase(await testDatabaseUrl(join(dir, 'staging.sqlite')));
         await runMigrations(db);
         await seedStagingDatabase(db);
         const repos = createPostgresRepositories(db);
@@ -895,7 +895,7 @@ describe('SQLite staging persistence', () => {
     it('syncs legacy products by the catalog option snapshot from before a rename', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-legacy-catalog-sync-'));
         dirs.push(dir);
-        const db = openStagingDatabase(await testDatabaseUrl(await testDatabaseUrl(join(dir, 'staging.sqlite'))));
+        const db = openStagingDatabase(await testDatabaseUrl(join(dir, 'staging.sqlite')));
         await runMigrations(db);
         await seedStagingDatabase(db);
         const repos = createPostgresRepositories(db);
@@ -922,7 +922,7 @@ describe('SQLite staging persistence', () => {
     it('enforces platform shop owner candidates while preserving unchanged legacy owners', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-platform-shop-owner-'));
         dirs.push(dir);
-        const db = openStagingDatabase(await testDatabaseUrl(await testDatabaseUrl(join(dir, 'staging.sqlite'))));
+        const db = openStagingDatabase(await testDatabaseUrl(join(dir, 'staging.sqlite')));
         await runMigrations(db);
         await seedDefaultTestUsers(db);
         const repos = createPostgresRepositories(db);
@@ -956,7 +956,7 @@ describe('SQLite staging persistence', () => {
     it('backfills missing product catalog option ids idempotently and skips ambiguous duplicate names', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-option-id-backfill-'));
         dirs.push(dir);
-        const db = openStagingDatabase(await testDatabaseUrl(await testDatabaseUrl(join(dir, 'staging.sqlite'))));
+        const db = openStagingDatabase(await testDatabaseUrl(join(dir, 'staging.sqlite')));
         await runMigrations(db);
         await seedStagingDatabase(db);
         const repos = createPostgresRepositories(db) as Awaited<ReturnType<typeof createPostgresRepositories>> & {

@@ -4,7 +4,7 @@
 .sales-monthly-stats__toolbar { grid-template-columns: minmax(12rem, 16rem) auto; align-items: end; }
 .sales-monthly-stats__import-grid { grid-template-columns: repeat(2, minmax(12rem, 20rem)); align-items: end; align-content: start; }
 .sales-monthly-stats__panel,
-.sales-monthly-stats__settlement { display: grid; gap: var(--space-4); min-width: 0; padding: var(--layout-panel-padding); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-lg); background: var(--color-surface-card); box-shadow: var(--shadow-card); align-content: start; }
+.sales-monthly-stats__settlement { display: grid; gap: var(--space-4); min-width: 0; padding: var(--layout-panel-padding); border: 0; border-radius: var(--radius-lg); background: var(--color-surface-card); box-shadow: none; align-content: start; }
 
 .sales-monthly-stats__heading,
 .sales-monthly-stats__person-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; }

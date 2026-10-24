@@ -796,7 +796,7 @@ export function Sidebar({
               className="ds-sidebar__user"
               href={resolveHref('/account/me')}
               onClick={(event) => handleRouteClick(event, '/account/me')}
-              title={`个人账户 · ${user.name}`}
+              title={`个人账户：${user.name}`}
             >
               <strong>{user.name}</strong>
               <span>{displayRoleLabel(user.role)}</span>

@@ -86,11 +86,11 @@ test('employee archives the current month as V1 without confirmation or a deadli
   const archiveVersionPicker = page.getByRole('combobox', { name: '选择归档版本' });
   await expect(archiveVersionPicker).toContainText('V1');
   await expect(page.getByRole('button', { name: '归档并打印' })).toBeVisible();
-  await expect(page.getByTitle('本地验收员工 · 2026-09 月度绩效考核表')).toHaveAttribute('srcdoc', /本地验收考核 V1/);
+  await expect(page.getByTitle('本地验收员工：2026-09 月度绩效考核表')).toHaveAttribute('srcdoc', /本地验收考核 V1/);
 
   await archiveVersionPicker.click();
-  await expect(page.getByRole('option', { name: '当前归档 · V1' })).toHaveCount(1);
-  await expect(page.getByRole('option', { name: /^V1 ·/ })).toHaveCount(0);
+  await expect(page.getByRole('option', { name: '当前归档（V1）' })).toHaveCount(1);
+  await expect(page.getByRole('option', { name: /^V1（/ })).toHaveCount(0);
 });
 
 test('HR refreshes only an archived employee month and cannot archive or print for that employee', async ({ page }) => {
@@ -129,6 +129,6 @@ test('HR refreshes only an archived employee month and cannot archive or print f
 
   const archiveVersionPicker = page.getByRole('combobox', { name: '选择归档版本' });
   await archiveVersionPicker.click();
-  await page.getByRole('option', { name: /^V1 ·/ }).click();
-  await expect(page.getByTitle('本地验收员工 · 2026-09 月度绩效考核表')).toHaveAttribute('srcdoc', /本地验收考核 V1/);
+  await page.getByRole('option', { name: /^V1（/ }).click();
+  await expect(page.getByTitle('本地验收员工：2026-09 月度绩效考核表')).toHaveAttribute('srcdoc', /本地验收考核 V1/);
 });

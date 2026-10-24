@@ -2382,7 +2382,7 @@ export function DataTable<T extends Record<string, unknown>>({
                       {[true, false].map((pinned) => {
                         const sectionColumns = configurableColumns.filter((column) => pinnedColumnKeySet.has(column.key) === pinned && column.title.toLocaleLowerCase().includes(columnSettingsQuery.trim().toLocaleLowerCase()));
                         return <section className="ds-table-column-settings__section" key={String(pinned)}>
-                          <div className="ds-table-column-settings__section-heading">{pinned ? <Pin aria-hidden size={14} /> : <Columns3 aria-hidden size={14} />}<strong>{pinned ? '置顶区' : '其余列'}</strong><span>· {pinned ? '始终固定在最左侧' : '保留原有顺序'}</span><span className="ds-table-column-settings__section-count">{sectionColumns.length}</span></div>
+                          <div className="ds-table-column-settings__section-heading">{pinned ? <Pin aria-hidden size={14} /> : <Columns3 aria-hidden size={14} />}<strong>{pinned ? '置顶区' : '其余列'}</strong><span>{pinned ? '始终固定在最左侧' : '保留原有顺序'}</span><span className="ds-table-column-settings__section-count">{sectionColumns.length}</span></div>
                           {pinned && sectionColumns.length > 0 ? <p className="ds-table-column-settings__section-hint">上下拖动，调整置顶列的左右顺序</p> : null}
                           {sectionColumns.length === 0 ? <p className="ds-table-column-settings__empty">{columnSettingsQuery ? '无匹配列' : pinned ? '通过列的右键菜单或「…」置顶到最左侧' : '所有列均已置顶'}</p> : null}
                           {sectionColumns.map((column) => {

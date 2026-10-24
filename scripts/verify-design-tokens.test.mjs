@@ -60,6 +60,37 @@ test('the five calibrated role and density values stay explicit', async t => {
   assert.deepEqual(result.errors, []);
 });
 
+test('a synchronized font token regression below 12px still fails', async t => {
+  const f = fixture(t);
+  const css = 'frontend/src/design-system/tokens/tokens.css';
+  f.write(css, f.read(css).replace('--font-size-2xs: 12px;', '--font-size-2xs: 11px;'));
+  for (const file of ['frontend/src/design-system/tokens/tokens.json', 'docs/design/tokens.json']) {
+    f.json(file, data => { data.typography.fontSize['2xs'] = '11px'; });
+  }
+  const result = await verifyDesignTokens({ root: f.root });
+  assert.match(result.errors.join('\n'), /typography\.fontSize\.2xs: font size 11px is below the 12px minimum/);
+  assert.match(result.errors.join('\n'), /--font-size-2xs: font size 11px is below the 12px minimum/);
+});
+
+test('a registered role or table density cannot introduce a sub-12px size', async t => {
+  const f = fixture(t);
+  for (const file of ['frontend/src/design-system/tokens/tokens.json', 'docs/design/tokens.json']) {
+    f.json(file, data => {
+      data.typography.role.badge.fontSize = '11px';
+      data.tableDensity.compact.fontSize = '11px';
+    });
+  }
+  const map = 'frontend/src/design-system/tokens/token-map.json';
+  f.json(map, data => {
+    data.jsonOnly.find(item => item.token === 'typography.role.badge.fontSize').expected = '11px';
+  });
+  const css = 'frontend/src/design-system/tokens/tokens.css';
+  f.write(css, f.read(css).replace('--table-density-compact-font-size: 13px;', '--table-density-compact-font-size: 11px;'));
+  const result = await verifyDesignTokens({ root: f.root });
+  assert.match(result.errors.join('\n'), /typography\.role\.badge\.fontSize: font size 11px is below the 12px minimum/);
+  assert.match(result.errors.join('\n'), /tableDensity\.compact\.fontSize: font size 11px is below the 12px minimum/);
+});
+
 test('mapped JSON or CSS drift fails, including the public JSON mirror', async t => {
   const f = fixture(t);
   const runtime = 'frontend/src/design-system/tokens/tokens.json';

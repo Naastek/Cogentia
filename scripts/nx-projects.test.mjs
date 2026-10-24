@@ -95,14 +95,15 @@ test('three-project graph has canonical commands, cache only nonlive targets and
   assert.ok(byId.has('root-audit'), 'the root audit is included only when root/package.json exists');
   assert.deepEqual(byId.get('verify-architecture').dependsOn, ['verification:verify-architecture-tests']);
   assert.deepEqual(byId.get('verify-ui-contract').dependsOn, ['verification:verify-ui-contract-tests']);
-  assert.deepEqual(byId.get('nx-projects-tests').dependsOn, ['verification:npm-audit-tests']);
-  assert.deepEqual(byId.get('frontend-typecheck').dependsOn, ['verification:verification-inventory-tests']);
-  assert.deepEqual(byId.get('frontend-audit').dependsOn, ['frontend:e2e']);
+  assert.deepEqual(byId.get('nx-projects-tests').dependsOn, []);
+  assert.deepEqual(byId.get('frontend-typecheck').dependsOn, []);
+  assert.deepEqual(byId.get('frontend-audit').dependsOn, []);
+  assert.deepEqual(byId.get('frontend-e2e').dependsOn, ['frontend:build']);
   assert.deepEqual(byId.get('backend-typecheck').dependsOn, []);
-  assert.deepEqual(byId.get('backend-test').dependsOn, ['backend:typecheck']);
-  assert.deepEqual(byId.get('backend-build').dependsOn, ['backend:test']);
-  assert.deepEqual(byId.get('backend-lint').dependsOn, ['backend:build']);
-  assert.deepEqual(byId.get('backend-audit').dependsOn, ['backend:lint']);
+  assert.deepEqual(byId.get('backend-test').dependsOn, []);
+  assert.deepEqual(byId.get('backend-build').dependsOn, ['backend:typecheck']);
+  assert.deepEqual(byId.get('backend-lint').dependsOn, []);
+  assert.deepEqual(byId.get('backend-audit').dependsOn, []);
   const projects = nxProjects(root);
   assert.deepEqual(Object.keys(projects).sort(), ['backend', 'frontend', 'verification']);
   for (const project of Object.values(projects)) {
@@ -112,9 +113,10 @@ test('three-project graph has canonical commands, cache only nonlive targets and
   assert.ok(projects.frontend.targets.typecheck.options.command.startsWith(`'${process.execPath}' `));
   assert.equal(projects.frontend.targets.typecheck.options.cwd, root);
   assert.equal(projects.frontend.targets.typecheck.options.usePty, false);
-  assert.deepEqual(projects.verification.targets.check.dependsOn.sort(), [
-    'backend:audit', 'frontend:audit', 'verification:root-audit'
-  ]);
+  const dependedOn = new Set(tasks.flatMap(task => task.dependsOn));
+  assert.deepEqual(projects.verification.targets.check.dependsOn.sort(), tasks
+    .filter(task => !dependedOn.has(`${task.project}:${task.target}`))
+    .map(task => `${task.project}:${task.target}`).sort());
   const nodes = await plugin.createNodesV2[1](['nx-projects.json'], undefined, { workspaceRoot: root });
   assert.deepEqual(Object.keys(nodes[0][1].projects).sort(), ['backend', 'frontend', 'scripts']);
 });

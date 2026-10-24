@@ -1024,7 +1024,7 @@ export function PlatformConnectorsPage({
       render: (row) => (
         <div className="platform-connectors__status">
           <StatusBadge label={statusLabel(row.status)} size="sm" status={statusTone(row.status)} />
-          <span>{row.connectionCount > 0 ? `${row.connectionCount} 个连接 · ${row.shopCount} 家店铺` : '尚未配置'}</span>
+          <span>{row.connectionCount > 0 ? `${row.connectionCount} 个连接，${row.shopCount} 家店铺` : '尚未配置'}</span>
         </div>
       )
     },
@@ -1262,7 +1262,7 @@ export function PlatformConnectorsPage({
         ]}
         onClose={() => setSelectedPlatform(null)}
         open={Boolean(selectedPlatform)}
-        subtitle={selectedPlatform ? `${selectedPlatform.shopCount} 家店铺 · ${statusLabel(selectedPlatform.status)}` : undefined}
+        subtitle={selectedPlatform ? `${selectedPlatform.shopCount} 家店铺，${statusLabel(selectedPlatform.status)}` : undefined}
         title={selectedPlatform?.label ?? '平台详情'}
         width="lg"
       >
@@ -1302,7 +1302,7 @@ export function PlatformConnectorsPage({
                     <strong>{connector.displayName}</strong>
                     <span>{selectedPlatform.setupProfile.applicationPath.title}</span>
                     <small>{connector.setupProgress?.lastSavedAt
-                      ? `上次自动保存 ${formatSyncTime(connector.setupProgress.lastSavedAt)} · ${connector.setupProgress.checkedItemCount}/${connector.setupProgress.totalChecklistItemCount} 项已核对`
+                      ? `上次自动保存 ${formatSyncTime(connector.setupProgress.lastSavedAt)}，${connector.setupProgress.checkedItemCount}/${connector.setupProgress.totalChecklistItemCount} 项已核对`
                       : '尚未保存配置进度'}</small>
                   </div>
                   <div className="platform-connectors__connector-actions">
@@ -1374,7 +1374,7 @@ export function PlatformConnectorsPage({
         ]}
         onClose={closeAuthorization}
         open={authorizationView !== null}
-        subtitle={authorization ? `${authorization.platform.portalName} · ${authorization.connector.displayName}` : undefined}
+        subtitle={authorization ? `${authorization.platform.portalName}：${authorization.connector.displayName}` : undefined}
         title={authorization
           ? authorizationView === 'credentials'
             ? `${authorization.platform.label}凭证设置`
@@ -1579,7 +1579,7 @@ export function PlatformConnectorsPage({
                   <p>{authorization.credential.legacyConfigured
                     ? '检测到旧版凭证格式；请按当前官方字段重新填写，替换后才会恢复“凭证已配置”状态。'
                     : authorization.credential.configured
-                      ? `已配置 ${authorization.credential.maskedValue} · ${formatSyncTime(authorization.credential.updatedAt)} 更新`
+                      ? `已配置 ${authorization.credential.maskedValue}，${formatSyncTime(authorization.credential.updatedAt)} 更新`
                       : '尚未配置；保存后可随时重新填写并替换。'}</p>
                 </div>
                 <Icons.KeyRound size={20} />

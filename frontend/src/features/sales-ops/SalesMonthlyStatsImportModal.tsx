@@ -161,7 +161,7 @@ export function SalesMonthlyStatsImportModal({
   // 销售人员下拉项，首项必须是未选择/不选
   const userOptions = useMemo(() => [
     { value: '', label: '请选择销售人员' },
-    ...users.map((u) => ({ value: u.id, label: `${u.name} · ${u.roleLabel}` }))
+    ...users.map((u) => ({ value: u.id, label: `${u.name}（${u.roleLabel}）` }))
   ], [users]);
 
   // 当选择了销售人员和文件后，自动进行预检查解析
@@ -341,7 +341,7 @@ export function SalesMonthlyStatsImportModal({
               {pendingPreviews.map((item) => (
                 <div key={item.id}>
                   <strong>{item.salespersonName}</strong>
-                  <span> · {item.sourceFilename} · {item.createdAt}</span>
+                  <span>{item.sourceFilename}（{item.createdAt}）</span>
                   <Button
                     disabled={Boolean(resumingPreviewId) || checking || saving || Boolean(file) || Boolean(preview)}
                     loading={resumingPreviewId === item.id}

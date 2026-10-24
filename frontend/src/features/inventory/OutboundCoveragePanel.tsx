@@ -44,7 +44,7 @@ export function OutboundCoveragePanel({date,canManage,reloadToken,onSaved}:{date
   return <section aria-label="出库覆盖核验">
     <ContextNote tone={data?.verified?'neutral':'caution'} title={data?.verified?'当日覆盖已核验':'覆盖未核验'}>
       {resource.loading?'正在读取覆盖状态…':resource.error?'覆盖状态读取失败，请重试。':data?.verified?'应到仓库已逐项核验；金额完整性仍须单独检查。':'已观察到的导入数据不代表应到齐全，无记录不代表零出库。'}
-      {!resource.loading&&!resource.error&&data?<p>{data.plan?`应到 ${data.expected.length} 仓；已核验 ${data.expected.filter(row=>row.state==='verified').length} 仓。`:'应到范围未知。'}{data.reasonCodes.map(code=>coverageReasonLabels[code]??code).join('；')}</p>:null}
+      {!resource.loading&&!resource.error&&data?<p>{data.plan?`应到 ${data.expected.length} 仓；已核验 ${data.expected.filter(row=>row.state==='verified').length} 仓。`:'应到范围未知。'}{data.reasonCodes.filter(code=>data.plan||code!=='plan_missing').map(code=>coverageReasonLabels[code]??code).join('；')}</p>:null}
       <Button onClick={()=>setOpen(true)} variant="ghost">查看覆盖核验</Button>
     </ContextNote>
     <DetailDrawer open={open} onClose={()=>{if(!saving)setOpen(false);}} title="当日出库覆盖核验" subtitle={date} width="lg">
@@ -63,7 +63,7 @@ export function OutboundCoveragePanel({date,canManage,reloadToken,onSaved}:{date
         {data.unexpectedWarehouseIds.length?<FeedbackNotice tone="warning" title="应到范围外有出库记录">请核对实际范围，不能忽略范围外记录后宣布全仓到齐。</FeedbackNotice>:null}
         <SectionHeader title="逐仓核验" description="到截止时间后，核对来源是否完整，再确认到齐；零出库也必须明确核实。"/>
         {data.expected.length===0?<p>尚未建立应到范围。</p>:data.expected.map(row=><section key={row.warehouseId} aria-label={`${row.warehouseName}核验`}>
-          <p>{row.warehouseName} · 已观察 {row.lineCount} 行 · {labels[row.state]??row.state}</p>
+          <p>{row.warehouseName}：已观察 {row.lineCount} 行；{labels[row.state]??row.state}</p>
           <p>{coverageReceiptLabel(row)}{row.warehouseNameSource==='configuration_snapshot'?`；名称与状态为配置时快照（${row.warehouseStatus}）`:'；名称为当前资料，历史快照缺失'}</p>
           {canManage&&row.state!=='verified'?<>
             <Checkbox disabled={saving||!data.deadlinePassed||data.sourcePending} checked={acknowledged.includes(row.warehouseId)} label={row.lineCount?'已独立核实该仓库当日数据全部到齐':'已独立核实该仓库当日确实零出库'} onChange={event=>setAcknowledged(current=>event.target.checked?[...current,row.warehouseId]:current.filter(id=>id!==row.warehouseId))}/>

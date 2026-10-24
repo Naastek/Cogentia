@@ -4,7 +4,7 @@ import type { AssessmentSourcePerson } from '../../api/services/assessment';
 type SourceRow = AssessmentSourcePerson & Record<string, unknown>;
 
 function personSubtitle(row: AssessmentSourcePerson) {
-  return [row.employeeNo, row.department, row.position].filter(Boolean).join(' · ');
+  return [row.employeeNo, row.department, row.position].filter(Boolean).join('，');
 }
 
 export function SourcePeopleTable({ rows, preferenceKey }: { rows: AssessmentSourcePerson[]; preferenceKey: string }) {

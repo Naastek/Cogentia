@@ -20,7 +20,7 @@ describe('daily outbound coverage workspace',()=>{
   it('shows read-only evidence without management actions',async()=>{
     render(<OutboundCoveragePanel date="2026-09-01" canManage={false} reloadToken={0}/>);
     fireEvent.click(screen.getByRole('button',{name:'查看覆盖核验'}));
-    await screen.findByText(/本地验收仓 · 已观察/);
+    await screen.findByText(/本地验收仓：已观察/);
     expect(screen.queryByRole('button',{name:'确认零出库'})).not.toBeInTheDocument();
     expect(screen.queryByRole('button',{name:'保存应到范围'})).not.toBeInTheDocument();
   });
@@ -42,6 +42,7 @@ describe('daily outbound coverage workspace',()=>{
     render(<OutboundCoveragePanel date="2026-09-01" canManage reloadToken={0}/>);
     fireEvent.click(screen.getByRole('button',{name:'查看覆盖核验'}));
     await screen.findByText('草稿按当前启用仓库预选');
+    expect(screen.getByText('应到范围未知。')).toBeInTheDocument();
     expect(api.save).not.toHaveBeenCalled();expect(api.confirm).not.toHaveBeenCalled();
     expect(screen.getByRole('button',{name:'保存应到范围'})).toBeDisabled();
     fireEvent.click(screen.getByRole('checkbox',{name:'我已核对，这是该业务日完整的应到仓库范围'}));

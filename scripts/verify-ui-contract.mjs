@@ -60,6 +60,46 @@ function scanFieldWrappers({ relativePath, source, violations }) {
   }
 }
 
+function scanNumericVisualFontSizes({ relativePath, source, violations }) {
+  if (!['.ts', '.tsx'].includes(path.extname(relativePath))) return;
+  const ast = ts.createSourceFile(relativePath, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const usesEChart = ast.statements.some((statement) =>
+    ts.isImportDeclaration(statement) && statement.moduleSpecifier.text === '@ds'
+    && statement.importClause?.namedBindings && ts.isNamedImports(statement.importClause.namedBindings)
+    && statement.importClause.namedBindings.elements.some((binding) => (binding.propertyName ?? binding.name).text === 'EChart')
+  );
+  const chartTextObjects = new Set(['label', 'axisLabel', 'textStyle', 'nameTextStyle']);
+  const propertyName = (name) => ts.isIdentifier(name) || ts.isStringLiteralLike(name) ? name.text : undefined;
+  const unwrappedParent = (node) => {
+    let current = node;
+    while (ts.isParenthesizedExpression(current.parent) || ts.isAsExpression(current.parent) || ts.isTypeAssertionExpression(current.parent)) current = current.parent;
+    return current.parent;
+  };
+  function visit(node) {
+    if (ts.isPropertyAssignment(node) && propertyName(node.name) === 'fontSize') {
+      const value = ts.isNumericLiteral(node.initializer) ? Number(node.initializer.text)
+        : ts.isPrefixUnaryExpression(node.initializer) && node.initializer.operator === ts.SyntaxKind.MinusToken && ts.isNumericLiteral(node.initializer.operand)
+          ? -Number(node.initializer.operand.text) : undefined;
+      if (value !== undefined && value < 12) {
+        const object = node.parent;
+        const parent = unwrappedParent(object);
+        const chartText = usesEChart && ts.isPropertyAssignment(parent)
+          && chartTextObjects.has(propertyName(parent.name));
+        const inlineStyle = ts.isJsxExpression(parent) && ts.isJsxAttribute(parent.parent)
+          && parent.parent.name.getText(ast) === 'style';
+        if (chartText || inlineStyle) violations.push({
+          file: relativePath,
+          line: lineNumber(source, node.getStart(ast)),
+          rule: 'visual-font-size-minimum',
+          message: 'Chart text and inline styles must use a fontSize of at least 12px.'
+        });
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(ast);
+}
+
 // Read JSX syntax, not text up to the next `>`: event callbacks, multiple classes
 // and conditional class names must not bypass the shared-control boundary.
 function scanSharedControls({ relativePath, source, violations }) {
@@ -434,6 +474,18 @@ function containsHardCodedRadius(value) {
 
 function scanStylesheet({ relativePath, source, customProperties, designSystemRootClasses, violations }) {
   const css = stripCssComments(source);
+  if (relativePath.startsWith('frontend/src/design-system/')) {
+    for (const match of matches(css, /(?:^|[;{])\s*(?:font-size|--(?:font-size(?:-[\w-]+)?|[\w-]+-font-size(?:-[\w-]+)?))\s*:\s*([^;{}]+)/gm)) {
+      if ([...match[1].matchAll(/(\d+(?:\.\d+)?)px\b/g)].some((size) => Number(size[1]) < 12)) {
+        violations.push({
+          file: relativePath,
+          line: lineNumber(css, match.index ?? 0),
+          rule: 'design-system-font-size-minimum',
+          message: 'Design System font-size declarations, custom properties and fallbacks must not render below 12px.'
+        });
+      }
+    }
+  }
   if (relativePath.startsWith('frontend/src/features/') || relativePath.startsWith('frontend/src/business-components/')) {
     for (const match of matches(css, /([^{}]+)\{([^{}]*)\}/g)) {
       const [, selectors, declarations] = match;
@@ -709,6 +761,7 @@ export async function scanUiContract({ root }) {  const files = (await listFiles
       continue;
     }
     scanIconImports({ relativePath, source, violations });
+    scanNumericVisualFontSizes({ relativePath, source, violations });
     const outsideDesignSystem = !relativePath.startsWith('frontend/src/design-system/');
     if (!outsideDesignSystem) {
       continue;

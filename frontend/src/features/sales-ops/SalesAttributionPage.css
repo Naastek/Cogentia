@@ -1,5 +1,5 @@
 .sales-attribution { display: grid; gap: var(--space-6); min-width: 0; }
-.sales-attribution__panel { display: grid; gap: var(--space-4); min-width: 0; padding: var(--space-5); border: 1px solid var(--color-border-default); border-radius: var(--radius-lg); background: var(--color-surface-card); box-shadow: var(--shadow-sm); }
+.sales-attribution__panel { display: grid; gap: var(--space-4); min-width: 0; padding: var(--space-5); border: 0; border-radius: var(--radius-lg); background: var(--color-surface-card); box-shadow: none; }
 .sales-attribution__heading { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); }
 .sales-attribution__heading h2, .sales-attribution__heading p { margin: 0; }
 .sales-attribution__heading h2 { color: var(--color-text-primary); font-size: var(--font-size-lg); }

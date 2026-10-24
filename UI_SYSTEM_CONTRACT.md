@@ -15,6 +15,18 @@ The UI system is therefore a contract:
 - Business values use shared display primitives so money, cost, profit, commission, status, date, and quantity never drift across pages.
 - Backend remains authoritative for permissions, sensitive masking, read-only month-close history, audit logs, validation, and transactions. Month close does not lock months or block normal business writes. Frontend UI may guide users, but it must not become the security boundary.
 
+### Defaults, exceptions and implementation status
+
+Defaults below apply to new UI and to the owning area of an authorized change. An allowed exception
+must name the affected component or journey, the business or accessibility reason, and the acceptance
+evidence in the change review. It does not permit page-local Design System forks or weakening
+permissions, masking, data meaning, keyboard access or required risk confirmation.
+
+Rules describe the intended behavior; they are not a claim that every existing screen conforms.
+Known differences are recorded in [Current implementation differences](#current-implementation-differences).
+A documentation-only change does not migrate tokens, components, dependencies or product copy.
+Implementation and verification follow the authorized scope in `docs/development-standards.md`.
+
 ## 2. Layering Model
 
 All new UI must belong to exactly one layer before implementation starts.
@@ -135,7 +147,29 @@ row. Wider screens do not introduce proportional empty gutters. Keep the existin
 and 44px touch control contract; density comes from fewer containers and repeated explanations,
 not smaller hit targets. Use one surface per task group, with unboxed headings and context inside.
 
-The radius scale is structural, not decorative:
+#### Surfaces, borders and radius
+
+Default: group related content through spacing and tonal surfaces. Resting cards have no decorative
+border or shadow; nested groups use a quieter fill or whitespace instead of another outlined card.
+Floating menus and dialogs retain elevation, and keyboard focus retains the shared visible ring.
+Hover changes tone without glow or movement.
+
+When a visible boundary is needed, use the shared component's border role, ordinarily 1px.
+A 0.5px hairline is allowed only for nonessential separators after checking the supported displays,
+browser zoom and both themes. Focus indicators, control boundaries needed for recognition and
+semantic emphasis use their own sufficient width and contrast; never replace all lines with 0.5px.
+Decorative colored left rails are not a default card treatment. Semantic lines in `FeedbackNotice`,
+`ContextNote tone="caution"`, timelines and shared selection patterns remain allowed when they carry
+meaning and are accompanied by text or another non-color cue. This allowance does not override
+the specific Sidebar, contained-tab or status-badge treatments in this contract.
+
+Selected navigation rows, options and table rows use tone and text emphasis without a perimeter
+outline. Contained tabs follow the single-selection treatment specified below. Table separators
+stay quiet; frozen cells share the row surface without a permanent divider or edge shadow, and
+their shared header indicator identifies the frozen state. Global helper launchers use secondary
+emphasis.
+
+Radius roles are structural:
 
 - Primary cards, persistent notices and page-level panels use `--radius-lg` (10px).
 - Buttons, inputs, table shells, filter bars, tabs and nested content panels use
@@ -145,15 +179,20 @@ The radius scale is structural, not decorative:
   while `--radius-pill` is reserved for semantic chips, progress
   tracks and avatars; it must not be used to make ordinary controls or cards capsule-shaped.
 - Nested rounded surfaces must keep concentric corners: the inset surface steps down by the inset
-  distance instead of reusing the outer radius. `SegmentedControl` therefore owns an
+  distance instead of reusing the outer radius. For an equal inset, use
+  `inner radius = max(0, outer radius - inset)` as the geometric reference, then resolve it through
+  shared radius roles. This applies to nested surfaces sharing an outer silhouette, not every
+  unrelated control inside a panel. `SegmentedControl` therefore owns an
   `--radius-md` track and `--radius-sm` items. Feature and business CSS must not override its
   `border-radius` through `.ds-segmented-control*` selectors
   (`feature-design-system-radius-override`).
 - Production CSS must not contain hard-coded non-zero `border-radius` values. The UI contract
   scanner enforces token use.
 
-Color, type, motion and layering are likewise structural and scanner-enforced in feature and
-business-component CSS:
+#### Color ownership and palette choices
+
+Default: use the existing semantic tokens for surfaces, text, borders, actions, focus, status and
+charts. A palette change belongs in Design System and must preserve those public meanings.
 
 - Neutral surfaces and graphite text form the workspace in both themes. The light sidebar is a
   neutral inset surface; dark mode uses charcoal instead of a separate saturated navy palette.
@@ -167,20 +206,50 @@ business-component CSS:
   role and every JSON leaf; `scripts/verify-design-tokens.mjs` rejects drift and unregistered entries
   through the UI contract gate. CSS-only values and historical JSON remain individually frozen
   with owners and exit conditions. No CSS generator or JSON-only authority has been established.
-- Resting cards use a tonal surface and spacing without decorative borders or shadows. Nested
-  information groups use a quieter fill or whitespace instead of a second outlined card.
-  Selected navigation rows, tabs, options and table rows use tone and text emphasis without a
-  perimeter outline. Table row separators stay quiet; frozen cells share the row surface without a permanent
-  vertical divider or edge shadow. Their shared header indicator identifies the frozen state.
-  Hover changes tone without glow or movement; floating menus/dialogs retain elevation and
-  keyboard focus retains the visible shared ring. Global helper launchers use secondary emphasis.
+- Radix Colors is an optional foundation, not a mandatory replacement or a page-level API. If
+  adopted, map its scales to the existing semantic tokens: steps 1–2 for backgrounds, 3–5 for
+  component states, 6–8 for borders, 9–10 for solid fills and 11–12 for text. Brand requirements,
+  status meanings and categorical/sequential charts may need distinct token-owned palettes.
+  Check actual color pairs and states; scale membership alone does not prove accessibility.
+  References: [Radix scale roles](https://www.radix-ui.com/colors/docs/palette-composition/understanding-the-scale)
+  and [semantic aliases](https://www.radix-ui.com/colors/docs/overview/aliasing).
+- Normal-size text, including disabled copy, meets 4.5:1 in both themes. Communicate disabled
+  state through behavior, `disabled`/`aria-disabled` and cursor, without lowering copy opacity.
+  Keep status foreground/background pairs together. Focus rings, essential chart marks and
+  boundaries required to identify controls or states meet 3:1 against adjacent surfaces;
+  decorative gridlines and separators do not carry that identification alone.
+- Yellow is reserved for pending attention and red for danger, never ordinary navigation.
+  Status presentation follows section 7; verify each presentation against its actual surface.
+- Foreground ownership stops at component boundaries. Feature CSS must not use broad descendant
+  selectors such as `.feature-card span` or `.feature-actions svg`, or `.ds-*` selectors, to set
+  `color`, `fill` or `stroke`. Target a direct structural child or a feature-owned class. Filled
+  controls keep their shared foreground/background pair in default, hover, focus, active, loading
+  and disabled states; callers must not override either half.
+
+#### Typography defaults and exceptions
+
+Default: keep an ordinary page to no more than four primary text-size levels; prefer three or fewer
+when they express the hierarchy clearly, with consistent roles.
+Use about 14px for primary reading, the existing 13px role for dense table content where appropriate,
+and at least 12px for new auxiliary labels. Use weight, spacing and readable text tones to organize
+related information before adding another size. Do not reduce contrast or hit targets to fit content.
+
+KPI values, chart labels, complex detail views and accessibility needs may justify additional
+levels. Review the purpose of each level rather than counting every size across the shell, page
+and overlays or limiting the entire Design System to four tokens. New visible copy must not be
+smaller than 12px; this also applies to chart labels and shared navigation markers.
+
+#### Token enforcement
+
+The following mechanical rules apply to feature and business-component CSS:
+
 - Color-bearing properties (`color`, `background*`, `fill`, `stroke`, `border-*-color`,
   `outline-color`) must reference tokens or declared custom properties. Hard-coded `#hex`,
   `rgb()` and `hsl()` values are rejected (`feature-hardcoded-color`). Sequential chart palettes
   (for example the region map scale) live in `tokens.css` as `--chart-map-*` with light and dark
   variants; components consume them through `var()` so both themes stay in sync.
-- `font-size` uses `--font-size-*` tokens only (`feature-raw-font-size`). Off-scale micro text
-  (below `--font-size-2xs`) is not allowed.
+- `font-size` uses `--font-size-*` tokens only (`feature-raw-font-size`). The typography policy
+  above also requires review of the token's resolved size; token use alone does not prove compliance.
 - `transition` and `animation` timing uses `--motion-duration-*` and `--motion-easing-*` tokens
   (`feature-motion-literal`). Hard-coded durations, easing keywords and `cubic-bezier()` values
   are rejected outside `prefers-reduced-motion` blocks.
@@ -219,6 +288,10 @@ Filter bars and toolbars compose controls, they do not stretch them:
 
 Alignment is owned by the shared component:
 
+- Default: establish consistent edges, baselines, spacing and control heights before optical
+  adjustment. If an icon's visible shape or a font's metrics still look off-center, correct the
+  shared icon/component and verify its callers; do not accumulate page-local offsets. Numeric
+  alignment and keyboard/pointer hit areas remain intact.
 - Buttons, button icons, tabs and segmented options center their content without page-local fixes.
 - Use `Button.leadingIcon` / `trailingIcon` for icons beside action labels, and `ButtonLink` for
   navigation with the same appearance and spacing. `ButtonLink` preserves anchor semantics and
@@ -247,17 +320,8 @@ Alignment is owned by the shared component:
 - Contained tabs communicate selection with their shared tonal background, foreground and
   weight only. They must not stack a bottom underline or rail onto that contained selected state;
   one component uses one selection metaphor so the highlight does not visually compete with itself.
-- Titles carry the primary message. Loading states use one progress label without a second sentence
-  that restates the same work; empty states do not repeat “暂无” with “当前没有”. Descriptions remain
-  only when they add a data source, business boundary, consequence, recovery action or next step.
-- Labels provide context once. Values do not repeat their label as a sentence: use `数据更新 / 2026-08-14`
-  instead of `更新状态 / 已更新至 2026-08-14`; grouped secondary metadata uses concise values such as
-  `18:08 · 王娇娇` instead of repeating `最后更新时间` and `更新人`. A page title is not followed by
-  “查看…” or “管理…” copy when the visible sections and actions already communicate the same scope.
-- Routine freshness uses one quiet timestamp, not a success badge plus the same timestamp.
-  Delayed, stale or unavailable data still exposes its actual condition. Refresh is a secondary
-  action. Selected filters supply their own source/metric context; do not repeat that metadata in
-  another strip. Keep a concise visible coverage limit and every interpretation-changing warning.
+  A distinct shared underline-tab pattern may use a single selection line instead of a contained
+  fill. Keyboard focus remains independently visible in either pattern.
 - Split navigation rows use the public `SectionNav` component: the label stays horizontally at
   the start, metadata stays at the end, and both share one vertically centered row. Compact hints
   use the shared hover/focus disclosure; persistent explanatory hints use the `detailed` variant's
@@ -336,10 +400,9 @@ Alignment is owned by the shared component:
   Use token-based tint, typography and light separators, without outlined or nested decorative cards.
   Missing data, valuation gaps, access limits and actionable warnings stay explicit. Navigation KPIs,
   tables and editing forms retain their own patterns; do not force them into a read-only summary.
-- Explanatory definitions and calculation/provenance rules belong in label/title tooltips
-  (`SummaryPanel`, `SummaryRow` and `SummaryFact` expose `tooltip`), available on hover, focus and tap.
-  Keep actionable issues, missing values, unavailable permissions and estimation states visible.
-  Do not repeat the same range/date or restate an already visible value in supporting prose.
+- Supplementary definitions and calculation/provenance details use the label/title tooltips on
+  `SummaryPanel`, `SummaryRow` and `SummaryFact`, available on hover, focus and tap. Material
+  interpretation limits follow the always-visible surfaces in Information priority and secondary details.
 - Navigation containers only expand/collapse their children. Only a leaf page navigates; clicking
   a group must not choose its first page. Use consistent indentation and subtle tree guide lines
   to connect child pages to their group; guide lines do not replace labels or disclosure state.
@@ -373,38 +436,48 @@ Alignment is owned by the shared component:
   Render rails outside React-owned scroll content so listboxes and textareas retain valid semantics.
   No feature CSS may define native scrollbar selectors, colors, widths or reserved gutters.
   Form controls use public Design System components, never unstyled browser-native controls.
-- Persistent page copy is reserved for business definitions, current state, consequences,
-  validation, permission limits, recovery guidance, and information required to complete the
-  task. Do not permanently occupy page or panel space with instructions that merely restate
-  adjacent controls, describe an obvious interaction, or explain an optional shortcut. Put that
-  secondary guidance in the shared `InfoTooltip` attached to the relevant heading or field label;
-  it must open on both hover and keyboard focus. Required warnings, destructive consequences,
-  validation errors, and information needed to choose safely must remain visible and must never
-  be hidden only in a tooltip.
-- A completed deterministic match does not need a second acknowledgement. `ConfirmDialog` is for
-  a real unresolved choice or a material consequence (replacing access scope, disabling, deleting),
-  not a recap of implementation details. Its copy names the object and consequence once. Keep
-  source conflicts and authorization checks in the backend; removing redundant confirmation UI
-  must never bypass unresolved ownership or validation.
-- Do not leave successful-operation explanations in permanent panels. Use transient feedback;
-  persistent state belongs beside the object only when it changes the user's next decision.
 
 ### Content acceptance and automated boundaries
 
-Before adding persistent copy, identify the decision it supports. If removing a sentence would
-not change how the user interprets data, chooses safely or completes the next action, remove it.
-Do not add a subtitle simply because a component accepts `description`. Optional help belongs
-beside its control; warnings, permission limits and unknown data that affect a decision stay visible.
+#### Copy defaults and exceptions
 
+Default: write concise, professional Simplified Chinese for the role performing the task. Use the
+established business term consistently across labels, actions, statuses and errors. Action copy
+names the action and, when context is insufficient, its object; do not replace distinct operations
+such as “归档”, “作废” and “删除” with a vague shared verb. Fit the length to the control and task
+without invented terms, unnecessary jargon or conversational filler.
+
+- Persistent copy must help interpret data, choose safely or complete the next action. Remove a
+  sentence when its removal changes none of those outcomes. Required scope, coverage uncertainty,
+  estimation, permissions, validation, consequences and recovery guidance remain visible.
+  Optional instructions and shortcuts use the relevant shared help/disclosure surface described
+  below; required warnings must never be available only in a tooltip.
+- Titles and labels carry context once. A loading label or empty-state title is not followed by
+  the same message again, such as “暂无” plus “当前没有”. Descriptions add a cause, boundary,
+  consequence or next step. Do not fill `description` merely because the component exposes it,
+  or follow a page title with “查看…” / “管理…” when the actions already communicate that scope.
+- Prefer concise values beside their labels: `数据更新 / 2026-08-14` rather than
+  `更新状态 / 已更新至 2026-08-14`. Default to layout spacing or meaningful punctuation between
+  metadata values, without decorative middle-dot (`·`) separators. Preserve value boundaries and
+  accessible reading order; never simply concatenate values. Middle dots within source names,
+  identifiers, quotations or other original business data are preserved, not globally stripped.
+- Eyebrows and overlines are absent by default. Keep one only when it adds a category, workflow
+  stage or context that the main heading does not express. A decorative English uppercase label
+  repeating a Chinese heading is redundant; use typography and spacing for hierarchy.
+- Routine freshness uses one quiet timestamp; delayed, stale or unavailable data exposes its
+  actual condition. Refresh is secondary. Selected filters already express their scope, so do
+  not repeat it in another strip. Operation results use section 6's feedback surfaces.
 - Internal assurances about API checks, frontend/backend boundaries or implementation progress
   belong in engineering documentation. Show the actual access scope, failure or recovery action
   in the product. Integration configuration may still name an API or record ID when the user needs
   that information to configure it correctly.
-- A loading label or empty-state title carries the message once. A description must add a cause,
-  scope or next step, rather than repeat the same sentence.
+
+#### Automated boundaries
+
 - The UI scanner checks native form controls, explicit internal implementation reminders, matching
   literal title/description copy and misuse of persistent feedback. These are deterministic checks,
-  not proof that every sentence is useful. Reviewers still inspect the rendered affected journey.
+  not proof of prose quality, optical alignment or policy compliance. Reviewers use section 10's
+  acceptance criteria on the rendered affected journey.
 - Outside Design System, use `Input`, `Checkbox`, `Select`, `Textarea` and `FilePicker`; native
   `input`, `select` and `textarea` are rejected except semantic `input[type=hidden]`. Upload triggers
   cannot be recreated with `Input type="file"`; checkbox selection uses `Checkbox`, not `Input type="checkbox"`.
@@ -434,48 +507,35 @@ removed. Business wrappers such as owner selection and quantity entry forward fi
 hints and errors to their actual focusable control. Read-only facts remain presentation content;
 checkbox choice labels and the two product matrix grids retain their distinct semantics.
 
-The gate checks mechanical ownership; reviewers must also reject duplicated search/selection,
-redundant instructions and confirmations with no new decision. Do not claim the scan judges prose
-quality or business meaning. New shared controls require a public `@ds` export, states/accessibility
-tests and a real caller; do not add unused abstractions or page-specific variants to the catalog.
+New shared controls require a public `@ds` export, states/accessibility tests and a real caller;
+do not add unused abstractions or page-specific variants to the catalog.
 - Date ranges with complete-period shortcuts use the shared `DatePicker` range contract. A workflow
   may expose its relevant period set; supported complete periods include month, quarter, half-year
   and year, and every selection resolves to the exact first and last calendar day. Exact-range mode
   opens the calendar directly without an additional collapsed date layer. Compact period grids keep
   their full date boundaries in accessible names even when the visible option is abbreviated.
 
-Every semantic foreground/background pair used for normal-size text must meet WCAG AA 4.5:1 in
-both themes. Disabled controls remain readable: use native `disabled`/`aria-disabled`, cursor and
-behavior to communicate unavailability; do not lower copy opacity. Status text and status
-background tokens are a tested pair and must not be mixed independently.
-
-The product palette is operational rather than decorative. Neutral surfaces own workspace chrome;
-one restrained blue family owns primary actions, focus, chart emphasis and selection accents.
-Tabs may use a neutral selected fill and text, with their semantic selection border. Yellow is
-reserved for pending attention and red for danger, never ordinary navigation. Focus rings and
-essential chart marks meet 3:1 against adjacent surfaces; gridlines are quiet decorative guides,
-with readable axes, labels and values carrying the data. Status badges combine business text and one filled semantic icon. Table cells use the inline
-presentation with no background or border; standalone content uses a quiet tonal rectangle.
-Both presentations must pass text contrast against their actual light and dark surfaces.
-
-Foreground ownership stops at component boundaries. Feature and page styles must not use broad
-descendant element selectors such as `.feature-card span` or `.feature-actions svg` to set
-`color`, `fill` or `stroke`: those selectors can recolor the labels and icons rendered inside
-Button and other Design System controls. Target a direct structural child or a feature-owned class
-instead. Filled interactive surfaces must keep their Design System foreground/background pair in
-default, hover, focus, active, loading and disabled states; page CSS must not override either half
-of that pair. Feature CSS must never use a `.ds-*` selector to set `color`, `fill` or `stroke`.
-
 ### Information priority and secondary details
 
-Choose the surface by the information's purpose, before writing page copy:
+Default: organize each task around its object, current state, primary action and supporting details.
+Use established safe defaults and valid saved preferences to avoid repeated setup. Place necessary
+choices beside the operation they govern, at the point the user expects to choose. Optional detail
+may be disclosed progressively; decision-critical information stays visible.
+
+An unresolved ownership, source conflict, access change or destructive consequence is an allowed
+and required decision point. Do not guess business facts, interpret unknown data as zero, or bypass
+backend validation to reduce clicks. A completed deterministic match needs no second acknowledgement;
+`ConfirmDialog` names the unresolved choice or material consequence and its object once. Dangerous
+actions retain section 7's confirmation requirements.
+
+Choose the surface by the information's purpose:
 
 | Information | Surface |
 |---|---|
 | Business name, product code, current status and primary task | Normal headings, labels and values |
 | Data coverage, read-only scope, temporary calculation lifetime | Always-visible, unboxed `ContextNote` |
 | Non-additive metrics or snapshot interpretation limits | `ContextNote tone="caution"` with an explicit boundary in text |
-| Lock state, missing required data, actionable errors or destructive consequences | Visible `FeedbackNotice`, adjacent validation, or explicit confirmation |
+| Missing required data, actionable errors or destructive consequences | Visible `FeedbackNotice`, adjacent validation, or explicit confirmation |
 | Optional instructions explaining an existing control | `InfoTooltip` / `SectionHeader.description` |
 | Support error number, internal reference, audit payload, long source details, advanced filters | Explicitly opened `Disclosure` |
 | Related metrics inside an existing panel | `KpiGroup` with `KpiCard`; default flat presentation, adaptive equal columns |
@@ -555,6 +615,12 @@ type OverlayProps = {
   returnFocusRef?: React.RefObject<HTMLElement>;
 };
 ```
+
+Default: use motion only to explain a state change, preserve spatial context or acknowledge an
+action. Decorative transitions are absent; direct control feedback remains prompt. Use the existing
+role below rather than applying a universal `ease-out` / 250ms setting. A new role or a justified
+timing exception belongs in Design System, with its affected callers and reduced-motion behavior
+verified together. It does not introduce a page-local timing override.
 
 Motion roles:
 
@@ -710,7 +776,7 @@ change touches the owning area and focused regression coverage can be added.
 ## 9. Current Implementation Map
 
 The original migration phases are complete enough that this file now describes ownership, not a
-future build order.
+future build order. The differences listed below remain explicitly separate from the target policy.
 
 - `frontend/src/design-system/primitives`: controls and value primitives.
 - `frontend/src/design-system/overlays`: portal, focus, dialog, drawer, popover, dropdown and toast behavior.
@@ -733,6 +799,30 @@ When Design System needs application behavior, define the smallest interface at 
 seam and inject an Adapter from `app`. It must not import API services or application composition.
 Current examples are `AppNavigationAdapter` and `TablePreferenceAdapter`.
 
+### Current implementation differences
+
+The 2026-10-24 implementation raises the compatibility token `--font-size-2xs` to 12px,
+synchronizes runtime and design tokens, and raises the two explicit 10px ECharts labels to 12px.
+Token and UI scanners reject sub-12px typography tokens, CSS font sizes and local font-size
+variables. The UI scanner also checks numeric sizes in direct EChart text configurations and
+inline styles; dynamic or cross-file chart options still need runtime review. The legacy token
+name remains to avoid breaking callers; it no longer denotes a
+smaller size than `--font-size-xs`.
+
+System-authored frontend metadata now uses labels, layout spacing, brackets or meaningful
+punctuation instead of decorative middle-dot separators. Source names, identifiers and API data
+are preserved. The PermissionMatrix compatibility parser still recognizes a legacy backend label
+prefix; this is input handling, not a displayed separator. Required AI provenance, coverage,
+permission and trial-calculation boundaries remain visible. Historical month-close records do not
+mark the current profit page as locked, and product details no longer show a fictitious month-close
+maintenance restriction when the product API supplies no such state.
+
+Mechanical scans do not establish visual quality, wording, typography level count or all dynamic
+chart settings. Rendered acceptance is still required for affected journeys. Complex product
+views retain distinct KPI value and identity scales alongside dense field text, as allowed by the
+typography exceptions. The existing semantic color palette and role-based motion remain valid;
+Radix adoption and a global border or animation replacement are not prerequisites for compliance.
+
 ### Bounded specialized-grid allowance
 
 `ProductDetailPage` currently owns two editable cost/price matrix grids. They are spreadsheet-style
@@ -748,12 +838,31 @@ duplicated in this UI contract.
 
 ## 10. Acceptance Checklist
 
-A change is not done unless all applicable items are true:
+For a documentation-only change, verify rule consistency, links and the distinction between policy
+and implementation status, and run the project-required checks. It does not require starting a
+business preview or claiming visual acceptance. For UI changes, all applicable items below must
+pass; report static checks, automated tests, local interaction evidence and unverified items separately.
+
+Record any allowed exception with its component/journey, reason and actual acceptance evidence.
+Use representative data, including long Chinese names, missing values, permission limits and errors
+where relevant. Inspect desktop/narrow layouts and both themes; inspect reduced motion for motion
+changes. Shared default changes must include affected callers, not only an isolated component.
+
+| Concern | Acceptance evidence |
+|---|---|
+| Copy and hierarchy | The current object, state and next action are identifiable; each persistent sentence and retained eyebrow contributes distinct decision value. Labels, statuses and actions use consistent business terms. Required boundaries and recovery remain visible. |
+| Separators and original data | Authored metadata retains clear value boundaries and accessible reading order under the copy default. Source names/identifiers and business meaning are unchanged. |
+| Typography | Inspect resolved text sizes and roles, not only variable names. New copy meets the size policy; extra levels have a stated purpose. At 200% zoom, text remains readable and controls usable without loss of required content or actions. |
+| Color | Check actual foreground/background pairs and essential marks across applicable default, hover, selected, focus, loading and disabled states in both themes. Meet the contrast policy; status and chart meaning do not depend on hue alone. |
+| Alignment and surfaces | Baselines, optical centering, numeric alignment and nested corner insets are balanced. No unintended gaps, clipping or page-level horizontal overflow. Borders, semantic rails and elevation each have a role; any hairline remains distinguishable on supported displays and zoom levels. |
+| Motion | Use the shared role/preset with its entry and exit behavior. Feedback does not delay the action or shift layout; decorative motion is absent, and OS/account reduced-motion settings work. |
+| Decisions and disclosure | Walk the affected task: defaults do not assume unknown business facts, choices occur beside their operation, and required confirmations remain. Keyboard/touch users can reach optional help; disclosure preserves form values, permissions and recovery context. |
+
+Structural and regression checks:
 
 - New UI belongs to a declared layer.
 - New pages use an approved Page Pattern.
 - No new page-local overlay, dropdown, tooltip, table, value formatter, or status badge is introduced.
-- Motion uses declared `--motion-*` tokens and respects reduced motion.
 - Every touched asynchronous state has a visible loading label and uses LoadingState, Progress or
   Button loading according to the state matrix.
 - Brief operation results use the top-right notification stack; must-read outcomes use the centered
@@ -773,9 +882,6 @@ A change is not done unless all applicable items are true:
 - Multi-row grid containers that can be stretched by a taller sibling declare `align-content: start`.
 - Filter bars and toolbars keep hug-content controls at natural width on one baseline, with action
   buttons grouped at the trailing edge.
-- Copy-bearing semantic and disabled states meet 4.5:1 contrast in light and dark themes.
-- Buttons, tabs, headers, dialog actions and narrow-viewport action groups are visibly centered,
-  balanced and free of page-level horizontal overflow.
 - Scrollable popovers, menus, calendars, tables and overlays use `ds-scrollarea`; both axes use
   the project-owned auto-hiding rails. No browser-native scrollbar UI or permanent gutter is visible.
 - Sidebar current pages use one row-level highlight without a competing dot or luminous marker.

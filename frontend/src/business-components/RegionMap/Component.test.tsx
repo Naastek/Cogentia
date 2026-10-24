@@ -60,6 +60,8 @@ describe('RegionMap', () => {
     const option = optionFactory(chartTheme);
 
     expect(option.series[0]?.nameProperty).toBe('full_name');
+    expect((option.series[0]?.label as { fontSize: number; show: boolean }).fontSize).toBeGreaterThanOrEqual(12);
+    expect((option.series[0]?.label as { fontSize: number; show: boolean }).show).toBe(true);
   });
   it.each([
     ['city', '11', '/geo/chn-level-2/11.json', '156110000'],

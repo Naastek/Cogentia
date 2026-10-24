@@ -106,7 +106,7 @@ async function exportProfitDashboardWorkbook(resource: ProfitDashboardResource) 
     ['利润看板'],
     ['数据来源', '有效报价、已录费用与最新成本版本；试算，不能用于正式结算'],
     ['统计范围', resource.context?.selectedMonth ?? '全部期间'],
-    ['月结状态', resource.context?.monthClose.map(({ month, state }) => `${month} ${({ locked: '已锁账', unlocked: '未锁账', no_close_record: '尚无月结记录', unavailable_by_permission: '不可查看' })[state]}`).join('；') || '当前范围没有月结状态'],
+    ['月结状态', resource.context?.monthClose.map(({ month, state }) => `${month} ${({ locked: '历史月结记录（曾锁账）', unlocked: '历史月结记录（已解锁）', no_close_record: '尚无月结记录', unavailable_by_permission: '不可查看' })[state]}`).join('；') || '当前范围没有月结状态'],
     [],
     ['汇总指标', '值'],
     ['报价试算收入', sheetCell(resource.summary.salesAmount)],
@@ -622,7 +622,7 @@ export function ProfitDashboardPage({ futureWriteApis = false }: { futureWriteAp
     [filters, profitData.channelContribution]
   );
   const reportingMonth = profitData.context?.selectedMonth ?? '全部期间';
-  const monthStateLabels = { locked: '已锁账', unlocked: '未锁账', no_close_record: '尚无月结记录', unavailable_by_permission: '月结状态不可查看' };
+  const monthStateLabels = { locked: '历史月结记录（曾锁账）', unlocked: '历史月结记录（已解锁）', no_close_record: '尚无月结记录', unavailable_by_permission: '月结状态不可查看' };
   const missingInputLabels: Record<string, string> = { refunds: '退款', fee_coverage: '费用覆盖确认', product_cost: '产品成本', express_cost: '快递成本', settlement_month: '归属月份', quote_amount: '报价金额', expense_amount: '费用金额', attribution_amount: '归因金额' };
 
   function changeReportingScope(month: string) {
@@ -681,7 +681,6 @@ export function ProfitDashboardPage({ futureWriteApis = false }: { futureWriteAp
     <ProfitDashboardShell>
       <div className="profit-dashboard">
         <PageHeader
-          locked={Boolean(profitData.monthClose?.locked)}
           primaryAction={canExport ? { key: 'export', label: '导出数据', onClick: () => void exportProfitDashboardWorkbook(profitData) } : undefined}
           secondaryActions={[{
             key: 'refresh',
@@ -696,7 +695,7 @@ export function ProfitDashboardPage({ futureWriteApis = false }: { futureWriteAp
         <div className="profit-dashboard__inline">
           <DatePicker ariaLabel="利润统计月份" mode="month" value={reportingScope} onValueChange={changeReportingScope} placeholder="全部期间" />
           {reportingScope ? <Button variant="ghost" onClick={() => changeReportingScope('')}>全部期间</Button> : null}
-          <span className="profit-dashboard__subtle">按归属月份 · {reportingMonth}</span>
+          <span className="profit-dashboard__subtle">按归属月份：{reportingMonth}</span>
         </div>
 
         <ContextNote title="报价与费用试算" tone="caution">
@@ -706,13 +705,13 @@ export function ProfitDashboardPage({ futureWriteApis = false }: { futureWriteAp
           {!futureWriteApis ? ` ${futureWritesReadOnlyMessage}` : null}
         </ContextNote>
         {profitData.context?.monthClose.length ? <div className="profit-dashboard__inline" aria-label="统计期间月结状态">
-          {profitData.context.monthClose.map(({ month, state: closeState }) => <span key={month}>{month} · {monthStateLabels[closeState]}</span>)}
+          {profitData.context.monthClose.map(({ month, state: closeState }) => <span key={month}>{month}：{monthStateLabels[closeState]}</span>)}
         </div> : null}
 
         <SummaryKpis canViewSensitive={canViewSensitive} summary={profitData.summary} />
 
         <section className="profit-dashboard__panel">
-          <SectionHeader description="完整的退款、成本和费用依据就绪后，才展示可核对的利润拆解。" title="利润拆解" />
+          <SectionHeader title="利润拆解" />
           {profitData.waterfall.length > 0 ? (
             <ProfitWaterfall sensitive={!canViewSensitive} steps={profitData.waterfall} />
           ) : (

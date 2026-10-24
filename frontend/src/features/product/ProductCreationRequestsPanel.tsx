@@ -190,7 +190,7 @@ export function ProductCreationRequestsPanel({ onResolved }: { onResolved?: () =
         onClose={() => !saving && setSelected(null)}
         open={Boolean(selected)}
         status="待校正"
-        subtitle={selected ? `${selected.requestId} · 来源货品 ${selected.goodsCode}` : undefined}
+        subtitle={selected ? `${selected.requestId}，来源货品 ${selected.goodsCode}` : undefined}
         title="校正并创建产品"
         width="xl"
       >

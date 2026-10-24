@@ -19,7 +19,7 @@ export function OutboundCoverageHistory({date}:{date:string}) {
     {resource.loading?<LoadingState label="正在读取计划历史"/>:null}
     {resource.error?<ErrorState title="计划历史读取失败" actions={<Button onClick={()=>void load(resource.data?.nextBeforeVersion??undefined)}>重试历史</Button>}/>:null}
     {resource.data?.versions.length===0?<p>尚无已保存的计划版本。</p>:null}
-    {resource.data?.versions.map(row=><ContextNote key={row.version} title={`版本 ${row.version} · ${row.createdAt}`}>
+    {resource.data?.versions.map(row=><ContextNote key={row.version} title={`版本 ${row.version}（${row.createdAt}）`}>
       <p>截止：{row.plan.cutoffLocal.replace('T',' ')}（{row.plan.timeZone}）</p>
       <p>{row.plan.warehouseSnapshots?.map(warehouse=>`${warehouse.name}（配置时${warehouse.status}）`).join('、')??`旧计划未保存名称与状态快照；仓库标识：${row.plan.warehouseIds.join('、')}`}</p>
       <p>保存的确认记录 {row.confirmations.length} 条；不沿用为新版本确认。</p>

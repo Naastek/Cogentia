@@ -811,7 +811,7 @@ describe('OutboundImportPage', () => {
     expect(screen.queryByRole('button', { name: '确认导入' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '重新检查' })).not.toBeInTheDocument();
     const historicalSnapshot = screen.getByLabelText('出库导入检查结果');
-    expect(historicalSnapshot).toHaveTextContent('安徽滁州润佳仓 · 未选择月份 · 2026-06-01 至 2026-06-03');
+    expect(historicalSnapshot).toHaveTextContent('仓库：安徽滁州润佳仓；选择范围：未选择月份；文件日期：2026-06-01 至 2026-06-03');
     expect(historicalSnapshot).toHaveTextContent('本批次没有金额快照');
     expect(historicalSnapshot).toHaveTextContent('已确认导入，仅展示最终结果。');
     expect(historicalSnapshot).not.toHaveTextContent('字段映射');
@@ -905,15 +905,17 @@ describe('OutboundImportPage', () => {
   });
 
   it('requires reviewing the later import before submitting a historical preview and keeps a comparison entry', async () => {
+    const onStateChange = vi.fn();
     const onOpenRelatedBatch = vi.fn();
     installOutboundImportFetch([], {
       restoredBatch: confirmablePreview({ recoveryTask: { taskState: 'historical_review', reason: '同一日期范围已有后续导入，请先核对差异。', relatedBatchId: 'OBI-LATER' } })
     });
-    render(<OutboundImportWorkspace embedded restoreBatchId="OBI-PREVIEW-01" onOpenRelatedBatch={onOpenRelatedBatch} />);
+    render(<OutboundImportWorkspace embedded restoreBatchId="OBI-PREVIEW-01" onStateChange={onStateChange} onOpenRelatedBatch={onOpenRelatedBatch} />);
     expect(await screen.findByText('历史预览需要核实')).toBeInTheDocument();
+    await waitFor(() => expect(onStateChange).toHaveBeenLastCalledWith(expect.objectContaining({ batchId: 'OBI-PREVIEW-01', pending: true, busy: false })));
     expect(screen.getByRole('button', { name: /^确认导入/ })).toBeDisabled();
     fireEvent.click(screen.getByRole('checkbox', { name: /^我已核对后续导入，仍需提交本批次/ }));
-    expect(screen.getByRole('button', { name: /^确认导入/ })).toBeEnabled();
+    await waitFor(() => expect(screen.getByRole('button', { name: /^确认导入/ })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: '查看后续导入' }));
     expect(onOpenRelatedBatch).toHaveBeenCalledWith('OBI-LATER');
   });
@@ -1109,7 +1111,7 @@ describe('OutboundImportPage', () => {
     await waitFor(() => expect(calls.some((call) => call.url.includes('/outbound-import/preview-file'))).toBe(true));
 
     const summary = await screen.findByLabelText('当前模板匹配结果');
-    expect(summary).toHaveTextContent('出库明细 · 第 3 行表头');
+    expect(summary).toHaveTextContent('出库明细（第 3 行表头）');
     expect(summary).not.toHaveTextContent('模板匹配完成');
     expect(summary).not.toHaveTextContent('业务字段');
     expect(summary).not.toHaveTextContent('销售金额');
@@ -1314,7 +1316,7 @@ describe('OutboundImportPage', () => {
 
     expect(screen.getByRole('combobox', { name: '系统单号' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: '解锁并修改模板' })).not.toBeInTheDocument();
-    expect(screen.getByText('当前模板已锁定 · 需仓库管理权限才能修改')).toBeInTheDocument();
+    expect(screen.getByText('当前模板已锁定；需仓库管理权限才能修改')).toBeInTheDocument();
   });
 
   it('automatically reads a selected file with the default warehouse', async () => {
@@ -1325,7 +1327,7 @@ describe('OutboundImportPage', () => {
     fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
       target: { files: [new File(['xlsx'], '六月出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
     });
-    expect(await screen.findByLabelText('当前模板匹配结果')).toHaveTextContent('出库明细 · 第 3 行表头');
+    expect(await screen.findByLabelText('当前模板匹配结果')).toHaveTextContent('出库明细（第 3 行表头）');
     expect(screen.queryByRole('button', { name: '检查数据' })).not.toBeInTheDocument();
     expect(calls.some((call) => call.url.includes('/outbound-import/inspect-file?sourceFilename=%E5%85%AD%E6%9C%88%E5%87%BA%E5%BA%93.xlsx&warehouseId=WH-RJ'))).toBe(true);
     await screen.findByRole('dialog', { name: '出库导入确认' });
@@ -1372,7 +1374,7 @@ describe('OutboundImportPage', () => {
     const snapshot = await screen.findByLabelText('出库导入检查结果');
     expect(screen.queryByText('工作簿与字段识别')).not.toBeInTheDocument();
     expect(document.querySelectorAll('.outbound-page__check-card')).toHaveLength(1);
-    expect(snapshot).toHaveTextContent('导入范围安徽滁州润佳仓 · 未选择月份 · 2026-06-01 至 2026-06-03');
+    expect(snapshot).toHaveTextContent('导入范围仓库：安徽滁州润佳仓；选择范围：未选择月份；文件日期：2026-06-01 至 2026-06-03');
     expect(snapshot).toHaveTextContent('写入内容8 行出库数量；金额可导入 7 行');
     expect(snapshot).toHaveTextContent('覆盖提醒将替换 4 行、12 件原数据；确认前不会写入。');
     expect(snapshot).toHaveTextContent('自动处理已忽略 1 条合计行；已忽略 1 条空白行；已忽略 1 条全 NA 行');

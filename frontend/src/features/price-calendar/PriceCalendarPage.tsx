@@ -45,7 +45,7 @@ export function PriceCalendarPage() {
     for (const product of catalog.products) {
       if (search && ![product.name, product.code, product.brand, product.specification].join(' ').toLowerCase().includes(search.toLowerCase())) continue;
       const key = JSON.stringify([product.brand, product.name]);
-      const row = grouped.get(key) ?? { id: key, name: [product.brand, product.name].filter(Boolean).join(' · '), products: [] };
+      const row = grouped.get(key) ?? { id: key, name: [product.brand, product.name].filter(Boolean).join('，'), products: [] };
       row.products.push(product); grouped.set(key, row);
     }
     return [...grouped.values()];
@@ -105,7 +105,7 @@ export function PriceCalendarPage() {
       </div>
       <div className="price-calendar__stack"><SectionHeader title="平台上架价" meta={<DateText value={date} />} />
         <DataTable preferenceKey="price-calendar-shops" manualFiltering="all" preferences={false} density="compact" rowKey="id" rows={shopRows} onRowClick={row => { if (!state.saving) state.setShopId(row.id); }} columns={[
-          { key: 'name', title: '平台 / 店铺', width: 210, minWidth: 140, render: row => `${row.platform} · ${row.name}` },
+          { key: 'name', title: '平台 / 店铺', width: 210, minWidth: 140, render: row => `${row.platform}：${row.name}` },
           { key: 'price', title: '上架价', width: 100, minWidth: 80, align: 'right', render: row => <MoneyText value={yuan(row.price)} /> },
           { key: 'pending', title: '状态', width: 64, minWidth: 48 }
         ]} />
@@ -114,7 +114,7 @@ export function PriceCalendarPage() {
       </div>
     </div>} sections={[
       { key: 'calendar', title: '价格与活动', content: <div className="price-calendar__stack">
-        <div className="price-calendar__scope"><FormField label="查看日期"><DatePicker mode="range" ariaLabel="查看日期" defaultView="exact" value={range} onValueChange={next => { setRange(next); if (date < next.from || date > next.to) setDate(next.from); }} /></FormField><span>{selectedShop ? `${selectedShop.platform} · ${selectedShop.name}` : ''} {selectedProduct ? `${selectedProduct.name} · ${selectedProduct.specification || selectedProduct.code}` : ''}</span></div>
+        <div className="price-calendar__scope"><FormField label="查看日期"><DatePicker mode="range" ariaLabel="查看日期" defaultView="exact" value={range} onValueChange={next => { setRange(next); if (date < next.from || date > next.to) setDate(next.from); }} /></FormField><span>{selectedShop ? `${selectedShop.platform}：${selectedShop.name}` : ''} {selectedProduct ? `${selectedProduct.name}（${selectedProduct.specification || selectedProduct.code}）` : ''}</span></div>
         {document?.archived ? <FeedbackNotice tone="warning">店铺已归档，价格日历仅供查看。</FeedbackNotice> : null}
         {state.issue || state.previewError ? <FeedbackNotice tone="error">{state.issue ?? state.previewError ?? ''}</FeedbackNotice> : null}
         {state.previewLoading ? <LoadingState label="正在计算每日价格…" /> : <PriceCalendarCharts days={state.days} rules={plan.rules.filter(rule => !rule.productIds.length || rule.productIds.includes(productId))} selectedDate={date} audience={audience} onDate={setDate} onRule={setRuleEditor} />}

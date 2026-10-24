@@ -31,7 +31,7 @@ export function AuditLogTimeline({ entries, loading, error, hasMore = false, onL
           </div>
           <div>
             {entry.operator}
-            {entry.role ? ` · ${entry.role}` : ''} {entry.target ? `· ${entry.target}` : ''}
+            {entry.role ? `（${entry.role}）` : ''}{entry.target ? `，${entry.target}` : ''}
           </div>
           {entry.source ? <span className="ds-chip">{auditSourceLabels[entry.source]}</span> : null}
         </section>

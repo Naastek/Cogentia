@@ -530,6 +530,43 @@ test('rejects hard-coded colors and px font sizes in feature and business-compon
   ]);
 });
 
+test('rejects sub-12px Design System font sizes and token fallbacks', async (t) => {
+  const root = await fixture({
+    'frontend/src/design-system/components/SmallLabel.css':
+      '.ds-small-label { font-size: 11px; }\n' +
+      '.ds-small-label--fallback { font-size: var(--font-size-xs, 10px); }\n' +
+      '.ds-small-label--custom { --badge-font-size: 11px; }\n' +
+      '.ds-small-label--valid { font-size: 12px; }\n',
+    'frontend/src/design-system/tokens/tokens.css': ':root { --font-size-xs: 12px; }\n'
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const violations = (await scanUiContract({ root })).violations;
+  assert.deepEqual(violations.map((violation) => violation.rule), [
+    'design-system-font-size-minimum',
+    'design-system-font-size-minimum',
+    'design-system-font-size-minimum'
+  ]);
+});
+
+test('checks numeric chart and inline-style fontSize without scanning business data or tests', async (t) => {
+  const root = await fixture({
+    'frontend/src/features/orders/Chart.tsx':
+      "import { EChart } from '@ds';\n" +
+      "const option = { series: [{ label: { fontSize: 10 } }, { label: { fontSize: 12 } }] };\n" +
+      "export const Chart = () => <><EChart option={option} /><span style={{ fontSize: 11 }}>标签</span><span style={{ fontSize: 12 }}>标签</span></>;\n",
+    'frontend/src/features/orders/Payload.ts':
+      'export const payload = { fontSize: 10, label: { fontSize: 10 } };\n',
+    'frontend/src/features/orders/Chart.test.tsx':
+      "import { EChart } from '@ds'; const fixture = { label: { fontSize: 8 } };\n"
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const violations = (await scanUiContract({ root })).violations;
+  assert.deepEqual(violations.map((violation) => [violation.file, violation.rule]), [
+    ['frontend/src/features/orders/Chart.tsx', 'visual-font-size-minimum'],
+    ['frontend/src/features/orders/Chart.tsx', 'visual-font-size-minimum']
+  ]);
+});
+
 test('rejects hard-coded motion timing outside reduced-motion blocks', async (t) => {
   const root = await fixture({
     'frontend/src/design-system/tokens/tokens.css': ':root { --motion-duration-base: 160ms; --motion-easing-standard: ease; }\n',

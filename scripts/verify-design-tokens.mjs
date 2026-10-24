@@ -13,6 +13,26 @@ const stylesCss = 'frontend/src/design-system/styles.css';
 const runtimeJson = 'frontend/src/design-system/tokens/tokens.json';
 const docsJson = 'docs/design/tokens.json';
 const mapJson = 'frontend/src/design-system/tokens/token-map.json';
+const minimumVisibleFontSizePx = 12;
+
+function verifyFontSizeMinimum(value, identity, errors) {
+  const match = /^(\d+(?:\.\d+)?)px$/.exec(String(value).trim());
+  if (!match) {
+    errors.push(`${identity}: font size must resolve to a px value so the ${minimumVisibleFontSizePx}px minimum can be verified (${value})`);
+  } else if (Number(match[1]) < minimumVisibleFontSizePx) {
+    errors.push(`${identity}: font size ${value} is below the ${minimumVisibleFontSizePx}px minimum`);
+  }
+}
+
+function isFontSizeToken(token) {
+  return /^typography\.fontSize\.[^.]+$/.test(token)
+    || /^typography\.role\.[^.]+\.fontSize$/.test(token)
+    || /^tableDensity\.[^.]+\.fontSize$/.test(token);
+}
+
+function isFontSizeCustomProperty(property) {
+  return /^--(?:font-size(?:-|$)|.*-font-size(?:-|$))/.test(property);
+}
 
 function leaves(value, prefix = '', result = new Map()) {
   if (Array.isArray(value)) {
@@ -130,6 +150,16 @@ export async function verifyDesignTokens({ root = path.resolve(fileURLToPath(new
   for (const [token, value] of jsonLeaves) {
     if (!['string', 'number'].includes(typeof value) || (typeof value === 'number' && !Number.isFinite(value))) {
       errors.push(`Unsupported JSON token value type ${token}`);
+    }
+    if (isFontSizeToken(token)) verifyFontSizeMinimum(value, `${runtimeJson} ${token}`, errors);
+  }
+  for (const declaration of declarations.values()) {
+    if (!isFontSizeCustomProperty(declaration.property)) continue;
+    try {
+      const value = resolveVars(declaration.value, declaration.selector, declarations);
+      verifyFontSizeMinimum(value, `${declaration.file}:${declaration.line} ${declaration.property}`, errors);
+    } catch (error) {
+      errors.push(`${declaration.file}:${declaration.line} ${declaration.property}: ${error.message}`);
     }
   }
   const listed = new Set();

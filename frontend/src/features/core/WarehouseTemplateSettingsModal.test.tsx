@@ -75,7 +75,7 @@ describe('WarehouseTemplateSettingsModal', () => {
     });
     render(<WarehouseTemplateSettingsModal canManage kind="inventory" onClose={vi.fn()} onSaved={vi.fn()} warehouse={{ id: 'WH-RJ', name: '滁州润佳云仓', status: '启用' }} />);
 
-    const dialog = screen.getByRole('dialog', { name: '滁州润佳云仓 · 库存模板设置' });
+    const dialog = screen.getByRole('dialog', { name: '滁州润佳云仓：库存模板设置' });
     expect(dialog).not.toHaveClass('ds-overlay-surface--modal-workspace');
     expect(within(dialog).getByRole('heading', { name: '当前库存模板' })).toBeInTheDocument();
     expect(await screen.findByRole('region', { name: '当前字段匹配' })).toHaveTextContent('货品编号货品编号');

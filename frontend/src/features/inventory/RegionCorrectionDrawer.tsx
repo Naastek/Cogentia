@@ -176,7 +176,7 @@ export function RegionCorrectionDrawer({
       onClose={() => !saving && onClose()}
       open={open}
       status={rows.length > 0 ? 'pending' : 'active'}
-      subtitle={`每一行独立统计；订单号、快递号相同不会自动合并${rows.length > 0 ? ` · ${rows.length} 行待处理` : ''}`}
+      subtitle={`每一行独立统计；订单号、快递号相同不会自动合并${rows.length > 0 ? `；${rows.length} 行待处理` : ''}`}
       title="地域修正"
       width="xl"
     >
@@ -185,7 +185,7 @@ export function RegionCorrectionDrawer({
         {selected ? (
           <div className="region-correction__editor">
             <FeedbackNotice title={selected.reason} tone="warning">
-              来源：{selected.sourceFilename} · {selected.warehouseName}。当前地域为“{currentRegionText(selected)}”。
+              来源文件：{selected.sourceFilename}；仓库：{selected.warehouseName}。当前地域为“{currentRegionText(selected)}”。
             </FeedbackNotice>
             <dl className="region-correction__evidence">
               <div><dt>订单号</dt><dd>{selected.orderNo || '未填写'}</dd></div>

@@ -47,7 +47,7 @@ function formatCents(value: number | null) {
 }
 
 function reconciliationStatusLabel(row: SalesReconciliationOrder) {
-  if (row.historicalAdjustmentPending && row.status === 'posted') return '已入账 · 历史来源调整待审核';
+  if (row.historicalAdjustmentPending && row.status === 'posted') return '已入账（历史来源调整待审核）';
   if (row.historicalAdjustmentPending || row.status === 'historical_adjustment_pending') return '历史来源调整待审核';
   if (row.status === 'posted') return '已入账';
   if (row.status === 'ready') return '待入账';
@@ -88,7 +88,7 @@ const taskHistoryColumns: Array<Column<SalesDataTaskHistoryItem>> = [
     key: 'source',
     title: '来源',
     width: 200,
-    render: (row) => row.taskType === 'platform_order' ? `${row.platform ?? '未知平台'} · ${row.shopName || row.shopId || '未知店铺'}` : row.warehouseName ?? '未知仓库'
+    render: (row) => row.taskType === 'platform_order' ? `${row.platform ?? '未知平台'}：${row.shopName || row.shopId || '未知店铺'}` : row.warehouseName ?? '未知仓库'
   },
   { key: 'rowCount', title: '有效行', width: 100 },
   {
@@ -346,7 +346,7 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
                     rowKey="rowNo"
                     rows={platformCheck.rows}
                   />
-                  {platformCheck.issues.map((issue) => <FeedbackNotice key={`${issue.rowNo}-${issue.code}`} tone="warning">第 {issue.rowNo} 行 · {issue.orderNo || '缺少订单号'}：{issue.message}</FeedbackNotice>)}
+                  {platformCheck.issues.map((issue) => <FeedbackNotice key={`${issue.rowNo}-${issue.code}`} tone="warning">第 {issue.rowNo} 行，{issue.orderNo || '缺少订单号'}：{issue.message}</FeedbackNotice>)}
                 </div>
               ) : null}
             </div>
@@ -383,7 +383,7 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
                   <div>
                     <StatusBadge label="经销商价格缺失" size="sm" status="locked" />
                     <h3>{order.orderNo}</h3>
-                    <p>{order.shopName || order.shopId} · 定价日 {order.pricingDate ?? '待确认'}</p>
+                    <p>{order.shopName || order.shopId}，定价日 {order.pricingDate ?? '待确认'}</p>
                   </div>
                   <div className="sales-data-import-page__dealer-missing-prices">
                     {(order.missingPrices ?? []).map((missing) => (
@@ -392,7 +392,7 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
                         key={`${missing.salesUnitId}-${missing.pricingDate}`}
                         onClick={() => navigateTo(`/sales/shops?shopId=${encodeURIComponent(order.shopId)}&panel=dealer-prices`)}
                       >
-                        {missing.salesUnitCode} · {missing.pricingDate} · 去维护价格
+                        维护价格：{missing.salesUnitCode}（{missing.pricingDate}）
                       </Button>
                     ))}
                   </div>

@@ -19,7 +19,8 @@ function prerequisiteDecision(task, state, dependencies, dependencyDecisions, ru
 }
 
 /** Read-only: no directory creation, installation, artifact restoration or service startup. */
-export function planVerification(root, { engine = 'legacy', force = false, freshInstall = false } = {}) {
+export function planVerification(root, { engine = 'nx', force = false, freshInstall = false } = {}) {
+  if (engine !== 'nx') throw new Error('Only the nx scheduler is supported.');
   root = repositoryRoot(root);
   const directory = join(root, 'output/verification');
   const previous = readJson(join(directory, 'receipt.json'));
@@ -52,19 +53,19 @@ export function planVerification(root, { engine = 'legacy', force = false, fresh
     && definitions.filter(task => !task.live && task.kind !== 'install').every(task => readTaskCandidate(root, task, snapshot.tasks[task.id]).eligible)
     && cacheMatches(previous, input, artifacts)
     && JSON.stringify(previous?.inputSnapshot) === JSON.stringify(snapshot);
-  const taskCache = engine === 'nx' ? planTaskCache(root, definitions, snapshot, { force, freshInstall }) : null;
+  const taskCache = planTaskCache(root, definitions, snapshot, { force, freshInstall });
   const tasks = definitions.map(task => {
     const state = snapshot.tasks[task.id];
     const before = previous?.inputSnapshot?.tasks?.[task.id];
     const matchedFiles = changedFiles.filter(name => state.files.includes(name) || before?.files.includes(name));
-    let decision = task.live ? 'execute' : aggregateReusable ? 'reuse' : 'execute';
-    let reason = task.live ? 'always-live' : aggregateReusable ? 'valid-aggregate-receipt' : force || freshInstall ? 'forced-full-execution' : 'aggregate-invalid; task-cache-disabled';
-    let historicalDurationMs = previous?.stages?.find(stage => stage.name === task.id)?.durationMs ?? null;
+    let decision;
+    let reason;
+    let historicalDurationMs = null;
     if (task.kind === 'install') {
       const domain = task.cwd === '.' ? 'root' : task.cwd;
       decision = dependencyDecisions[domain] ?? 'unknown';
       reason = decision === 'reuse' ? 'installed-contents-match' : decision === 'unknown' ? 'dependency-identity-unknown' : 'missing-or-changed-dependency-receipt';
-    } else if (engine === 'nx') {
+    } else {
       const cacheEntry = taskCache[task.id];
       decision = cacheEntry.decision;
       reason = cacheEntry.reason;
@@ -72,19 +73,15 @@ export function planVerification(root, { engine = 'legacy', force = false, fresh
       historicalDurationMs = candidate?.eligible ? candidate.proof.actualDurationMs : null;
       const prerequisite = prerequisiteDecision(task, state, dependencies, dependencyDecisions, runtime, docker);
       if (prerequisite) ({ decision, reason } = prerequisite);
-    } else if ((!runtime || (task.environment.includes('postgres') && !docker)) && task.kind !== 'install') {
-      decision = 'unknown';
-      reason += !runtime ? '; toolchain-unknown' : '; docker-identity-unknown';
+
     }
     return { id: task.id, command: task.command, cwd: task.cwd, dependsOn: task.dependsOn,
       decision, reason, inputChanged: before ? state.key !== before.key : null,
       matchedFiles, unknownFiles: state.unknownFiles, conservativeReasons: state.conservativeReasons,
       historicalDurationMs };
   });
-  const missingDependencyIdentities = engine === 'nx'
-    ? domains.filter(domain => dependencies[domain] === null).map(domain => `${domain}-dependencies`)
-    : [];
-  return { version: 1, engine, readOnly: true, taskCacheEnabled: engine === 'nx', running: existsSync(join(directory, 'running.lock')),
+  const missingDependencyIdentities = domains.filter(domain => dependencies[domain] === null).map(domain => `${domain}-dependencies`);
+  return { version: 1, engine, readOnly: true, taskCacheEnabled: true, running: existsSync(join(directory, 'running.lock')),
     aggregateReusable, missing: [...(!runtime ? ['toolchain'] : []), ...(!docker ? ['docker-identity'] : []),
       ...missingDependencyIdentities, ...(!previous?.inputSnapshot ? ['prior-input-manifest'] : [])], changedFiles, tasks };
 }

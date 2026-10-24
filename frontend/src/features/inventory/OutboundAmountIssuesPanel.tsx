@@ -46,13 +46,13 @@ export function OutboundAmountIssuesPanel({filters,reloadToken,products=[]}:{fil
       ]}/>
       {resource.loading?<LoadingState label="正在读取金额异常"/>:resource.error?<ErrorState title="金额异常读取失败或数据已更新" actions={<Button onClick={()=>{setPage(1);revision.current='';setRetry(value=>value+1);}}>从第一页重新读取</Button>}/>:<>
         <DataTable manualFiltering="all" preferenceKey="sales-volume.amount-diagnostics" columns={columns} rows={resource.rows} rowKey="id" onRowClick={setSelected} rowActivationDescription={row=>`查看${row.goods?.name??'出库行'}的金额原因`} rowActivationHasPopup="dialog" emptyState={{title:"当前筛选没有此类金额异常"}}/>
-        <p>共 {resource.total} 行 · 第 {page} 页</p><Button variant="ghost" disabled={page===1} onClick={()=>setPage(value=>value-1)}>上一页</Button><Button variant="ghost" disabled={!resource.hasMore} onClick={()=>setPage(value=>value+1)}>下一页</Button>
+        <p>共 {resource.total} 行，第 {page} 页</p><Button variant="ghost" disabled={page===1} onClick={()=>setPage(value=>value-1)}>上一页</Button><Button variant="ghost" disabled={!resource.hasMore} onClick={()=>setPage(value=>value+1)}>下一页</Button>
       </>}
     </DetailDrawer>
     <DetailDrawer open={Boolean(selected)&&open} onClose={()=>setSelected(null)} title="金额原因与关联行" width="lg">
       {selected?<><p>{selected.amountIssueMessage??labels[selected.amountStatus]}</p>
         <p>关联行共 {selected.packagePeerCount} 条{selected.packagePeersTruncated?"（此处仅展示前 100 条）":""}；跨日或当前筛选外的行仍参与包裹核对。</p>
-        {selected.packagePeers.map(peer=><p key={peer.id}>{peer.outboundDate} · {peer.warehouse.name} · {peer.goods?.name??'未关联货品'} · 数量 {peer.quantity} · {peer.selected?'筛选内':'筛选外'}</p>)}
+        {selected.packagePeers.map(peer=><p key={peer.id}>{peer.outboundDate}，{peer.warehouse.name}，{peer.goods?.name??'未关联货品'}；数量 {peer.quantity}；{peer.selected?'筛选内':'筛选外'}</p>)}
       </>:null}
     </DetailDrawer>
   </section>;

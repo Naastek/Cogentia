@@ -84,7 +84,7 @@ export function GoodsCorrectionWorkspace({ onCompleted, onOpenGoodsCenter, surfa
 
   const productOptions = useMemo(() => products.map((product) => ({
     value: product.productId,
-    label: `${product.productName} · ${product.productCode}`
+    label: `${product.productName}（${product.productCode}）`
   })), [products]);
   const selectedProductIds = new Set(components.filter((component) => component.kind === 'product').map((component) => component.productId));
   const selectedProduct = products.find((product) => product.productId === productQuery);
@@ -172,7 +172,7 @@ export function GoodsCorrectionWorkspace({ onCompleted, onOpenGoodsCenter, surfa
       key: 'components',
       title: '组成进度',
       width: 210,
-      render: (row) => `${row.components.length} 项组成 · ${row.productRequests.filter((request) => request.status === 'pending').length} 项产品申请`
+      render: (row) => `${row.components.length} 项组成，${row.productRequests.filter((request) => request.status === 'pending').length} 项产品申请`
     },
     { key: 'status', title: '当前状态', width: 150, render: () => <StatusBadge {...correctionStatus()} size="sm" /> },
     {

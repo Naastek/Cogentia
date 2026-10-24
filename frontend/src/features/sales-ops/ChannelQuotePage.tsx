@@ -977,7 +977,7 @@ function QuoteDrawerContent({
           {quote.channelLabel} / {quote.shop}
         </Field>
         <Field label="货品">
-          {quote.salesUnitCode} · {quote.salesUnitName}
+          {quote.salesUnitCode}（{quote.salesUnitName}）
         </Field>
         <Field label="产品引用">{quote.productRef}</Field>
         <Field label="报价金额">
@@ -995,7 +995,7 @@ function QuoteDrawerContent({
           </Field>
         ) : null}
         <Field label="优惠明细">
-          {quote.discountType} · {quote.discountValue}
+          {quote.discountType}：{quote.discountValue}
         </Field>
         <Field label="店铺费用规则">{quote.commissionModeLabel}</Field>
         <Field label="生效区间">
@@ -1037,7 +1037,7 @@ function QuoteDrawerContent({
       ) : null}
 
       <div className="channel-quotes__panel channel-quotes__panel--flat">
-        <SectionHeader description={`${quote.commissionBase} · ${quote.settlementMethod}`} title="店铺费用规则" />
+        <SectionHeader description={`${quote.commissionBase}，${quote.settlementMethod}`} title="店铺费用规则" />
         <div className="channel-quotes__grid">
           <Field label="费率">
             <PercentText sensitive={!canViewSensitive} value={quote.commissionRate} />

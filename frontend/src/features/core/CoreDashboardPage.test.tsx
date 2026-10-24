@@ -99,11 +99,11 @@ describe('CoreDashboardPage', () => {
 
     expect(await screen.findByRole('heading', { name: '销售概况' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '销售趋势' })).toBeInTheDocument();
-    expect(screen.getByRole('group', { name: '销售趋势图例' })).toHaveTextContent('全部业务 · 出库销量');
+    expect(screen.getByRole('group', { name: '销售趋势图例' })).toHaveTextContent('全部业务：出库销量');
     expect(screen.getByRole('group', { name: '销售趋势折线图，共 2 个日期点、1 条可见折线' })).toHaveAttribute('data-periods', '2026-08-09|2026-08-10');
     const trendDetails = screen.getByRole('list', { name: '销售趋势明细' });
     expect(trendDetails).toHaveClass('core-page__dashboard-trend-details');
-    expect(trendDetails).toHaveTextContent('2026-08-09：全部业务 · 出库销量 5 件');
+    expect(trendDetails).toHaveTextContent('2026-08-09：全部业务：出库销量 5 件');
     expect(screen.getByRole('heading', { name: '销售地域' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '库存概况' })).toBeInTheDocument();
     expect(screen.getByText('库存散件').closest('.ds-kpi-card')).toHaveTextContent('40 件');
@@ -166,8 +166,8 @@ describe('CoreDashboardPage', () => {
     await waitFor(() => expect(trendRequests.some((url) => url.includes('platform=douyin') && url.includes('warehouse=WH-AH-CZ'))).toBe(true));
     const chart = await screen.findByRole('group', { name: '销售趋势折线图，共 2 个日期点、2 条可见折线' });
     expect(chart).toHaveAttribute('data-series-count', '2');
-    expect(screen.getByRole('list', { name: '销售趋势明细' })).toHaveTextContent('抖音 + 安徽滁州润佳 · 净销售额 无数据');
-    const filteredLegend = screen.getByRole('button', { name: '抖音 + 安徽滁州润佳 · 净销售额' });
+    expect(screen.getByRole('list', { name: '销售趋势明细' })).toHaveTextContent('抖音 + 安徽滁州润佳：净销售额 无数据');
+    const filteredLegend = screen.getByRole('button', { name: '抖音 + 安徽滁州润佳：净销售额' });
     expect(filteredLegend).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(filteredLegend);
     expect(filteredLegend).toHaveAttribute('aria-pressed', 'false');
@@ -369,7 +369,7 @@ describe('CoreDashboardPage', () => {
       expect(within(refundCard as HTMLElement).getByText('¥0.00')).toBeInTheDocument();
       expect(within(outboundCard as HTMLElement).getByText('2 件')).toBeInTheDocument();
       expect(screen.getByRole('group', { name: '销售趋势折线图，共 2 个日期点、1 条可见折线' })).toHaveAttribute('data-periods', '2026-08-08|2026-08-09');
-      expect(screen.getByRole('list', { name: '销售趋势明细' })).toHaveTextContent('2026-08-09：全部业务 · 出库销量 1 件');
+      expect(screen.getByRole('list', { name: '销售趋势明细' })).toHaveTextContent('2026-08-09：全部业务：出库销量 1 件');
       expect(screen.queryByText('本周期尚无正式销售数据')).not.toBeInTheDocument();
       expect(screen.queryByText('净销量')).not.toBeInTheDocument();
       expect(screen.queryByText('0 件')).not.toBeInTheDocument();

@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { matchesGlob } from 'node:path';
 import { testInventory } from './verification-files.mjs';
 
-export const TASK_DEFINITION_VERSION = 3;
+export const TASK_DEFINITION_VERSION = 4;
 
 const TEST_SUFFIX = /\.(?:test|spec)\.[cm]?js$/;
 const taskIdPattern = /^[a-z][a-z0-9.-]{0,79}$/;
@@ -32,7 +32,7 @@ export const INPUT_GROUPS = Object.freeze({
     category: 'documentation', description: '全任务必须遵守的工程、架构与 UI 规范。'
   }),
   'verification-execution': Object.freeze({
-    patterns: ['scripts/check-all.sh', 'scripts/check-all.mjs', 'scripts/verification-files.mjs', 'scripts/verification-inventory.mjs', 'scripts/verification-tasks.mjs', 'scripts/verification-inputs.mjs', 'scripts/verification-plan.mjs', 'scripts/verification-cache.mjs', 'scripts/verification-diagnostics.mjs', 'scripts/verification-task-cache.mjs', 'scripts/nx-projects.mjs', 'scripts/nx-task.mjs', 'scripts/nx-plugin.cjs', 'nx.json', 'nx-projects.json', 'package.json', 'package-lock.json'],
+    patterns: ['scripts/check-all.sh', 'scripts/check-all.mjs', 'scripts/verification-ci.mjs', 'scripts/verification-files.mjs', 'scripts/verification-inventory.mjs', 'scripts/verification-tasks.mjs', 'scripts/verification-inputs.mjs', 'scripts/verification-plan.mjs', 'scripts/verification-cache.mjs', 'scripts/verification-diagnostics.mjs', 'scripts/verification-task-cache.mjs', 'scripts/nx-projects.mjs', 'scripts/nx-task.mjs', 'scripts/nx-plugin.cjs', 'nx.json', 'nx-projects.json', 'package.json', 'package-lock.json'],
     category: 'tool-config', description: '验证执行器、输入计划、收据和 Nx 编排的公共事实来源。'
   }),
   'root-tool-config': Object.freeze({
@@ -276,7 +276,6 @@ export function taskDefinitions(root) {
   const scripts = testInventory(root).groups.scripts;
   const scriptTests = scripts.map(file => ({ file, id: scriptTestTaskId(file) }));
 
-  let previousScriptStage;
   const contractNames = ['verify-architecture', 'verify-ui-contract'];
   for (const name of contractNames) {
     const contractTest = scriptTests.find(item => item.id === `${name}-tests`);
@@ -284,29 +283,26 @@ export function taskDefinitions(root) {
     if (contractTest) {
       appendTask(tasks, task({
         id: testId, cwd: '.', command: ['node', '--test', contractTest.file], project: 'verification', target: testId,
-        dependsOn: previousScriptStage ? [previousScriptStage] : [], live: false, kind: 'script-test', outputs: [],
+        dependsOn: [], live: false, kind: 'script-test', outputs: [],
         environment: ['node', 'platform', 'root-dependencies'], inputGroups: [...policy, 'scripts-production', 'scripts-test', 'root-dependencies', 'root-tool-config', 'root-environment']
       }));
-      previousScriptStage = testId;
     }
     appendTask(tasks, task({
       id: name, cwd: '.', command: ['node', `scripts/${name}.mjs`], project: 'verification', target: name,
-      dependsOn: previousScriptStage ? [previousScriptStage] : [], live: false, kind: 'contract', outputs: [],
+      dependsOn: testId ? [testId] : [], live: false, kind: 'contract', outputs: [],
       environment: ['node', 'platform', 'root-dependencies', 'frontend-dependencies'], inputGroups: [...policy, 'scripts-production', 'scripts-test', 'frontend-production', 'frontend-api', 'frontend-routes', 'frontend-permissions', 'frontend-types', 'frontend-assets', 'frontend-scripts-tool', 'frontend-build-config', 'frontend-tool-config', 'frontend-dependencies', 'backend-production', 'backend-scripts-production', 'backend-app', 'backend-auth', 'backend-middleware', 'backend-repository-projections', 'backend-build-config', 'backend-tool-config']
     }));
-    previousScriptStage = name;
   }
 
   for (const { file, id } of scriptTests.filter(item => !contractNames.some(name => item.id === `${name}-tests`)).sort((a, b) => a.id.localeCompare(b.id))) {
-    const dependencyGroups = id === 'dependency-security-regressions-tests'
+    const dependencyGroups = ['dependency-security-regressions-tests', 'dependency-advisories-security-tests'].includes(id)
       ? ['frontend-dependencies', 'backend-dependencies']
       : id === 'verify-design-tokens-tests' ? ['frontend-dependencies'] : [];
     appendTask(tasks, task({
       id, cwd: '.', command: ['node', '--test', file], project: 'verification', target: id,
-      dependsOn: previousScriptStage ? [previousScriptStage] : [], live: false, kind: 'script-test', outputs: [],
-      environment: ['node', 'platform', 'root-dependencies', ...dependencyGroups], inputGroups: [...policy, 'scripts-production', 'scripts-test', 'root-dependencies', 'root-tool-config', 'root-environment', ...dependencyGroups, ...(id === 'verify-design-tokens-tests' ? ['design-token-contract'] : [])]
+      dependsOn: [], live: false, kind: 'script-test', outputs: [],
+      environment: ['node', 'platform', 'root-dependencies', ...dependencyGroups], inputGroups: [...policy, 'scripts-production', 'scripts-test', 'root-dependencies', 'root-tool-config', 'root-environment', ...dependencyGroups, ...(id === 'verify-design-tokens-tests' ? ['design-token-contract'] : []), ...(id === 'china-geo-tests' ? ['frontend-scripts-tool'] : [])]
     }));
-    previousScriptStage = id;
   }
 
   for (const side of ['frontend', 'backend']) {
@@ -327,7 +323,6 @@ export function taskDefinitions(root) {
   }
 
   if (tasks.some(task => task.id === 'frontend-install')) {
-    const frontendBase = ['frontend-install', ...(previousScriptStage ? [previousScriptStage] : [])];
     const stages = [
       ['frontend-typecheck', 'typecheck', ['npm', 'run', 'typecheck'], 'typecheck', [], frontendVerificationInputs],
       ['frontend-test', 'test', ['npm', 'run', 'test'], 'test', [], frontendTestInputs],
@@ -336,10 +331,8 @@ export function taskDefinitions(root) {
       ['frontend-e2e', 'e2e', ['npm', 'run', 'e2e'], 'e2e', ['output/playwright'], [...frontendVerificationInputs, 'frontend-e2e', 'frontend-fixtures']],
       ['frontend-audit', 'audit', ['node', '../scripts/npm-audit.mjs'], 'audit', [], [...policy, 'frontend-dependencies', 'frontend-environment']]
     ];
-    let dependsOn = frontendBase;
     for (const [id, target, command, kind, outputs, inputGroups] of stages) {
-      appendTask(tasks, task({ id, cwd: 'frontend', command, project: 'frontend', target, dependsOn, live: id.endsWith('-e2e') || id.endsWith('-audit'), kind, outputs, environment: id.endsWith('-audit') ? ['npm', 'registry', 'root-dependencies', 'frontend-dependencies'] : ['node', 'npm', 'platform', 'root-dependencies', 'frontend-dependencies'], inputGroups }));
-      dependsOn = [id];
+      appendTask(tasks, task({ id, cwd: 'frontend', command, project: 'frontend', target, dependsOn: id === 'frontend-build' ? ['frontend-install', 'frontend-typecheck'] : id === 'frontend-e2e' ? ['frontend-install', 'frontend-build'] : ['frontend-install'], live: id.endsWith('-e2e') || id.endsWith('-audit'), kind, outputs, environment: id.endsWith('-audit') ? ['npm', 'registry', 'root-dependencies', 'frontend-dependencies'] : ['node', 'npm', 'platform', 'root-dependencies', 'frontend-dependencies'], inputGroups }));
     }
   }
 
@@ -351,10 +344,8 @@ export function taskDefinitions(root) {
       ['backend-lint', 'lint', ['npm', 'run', 'lint'], 'lint', [], backendVerificationInputs],
       ['backend-audit', 'audit', ['node', '../scripts/npm-audit.mjs'], 'audit', [], [...policy, 'backend-dependencies', 'backend-environment']]
     ];
-    let dependsOn = ['backend-install'];
     for (const [id, target, command, kind, outputs, inputGroups] of stages) {
-      appendTask(tasks, task({ id, cwd: 'backend', command, project: 'backend', target, dependsOn, live: id.endsWith('-audit'), kind, outputs, environment: id.endsWith('-audit') ? ['npm', 'registry', 'root-dependencies', 'backend-dependencies'] : ['node', 'npm', 'platform', 'root-dependencies', 'backend-dependencies', ...(id === 'backend-test' ? ['postgres'] : [])], inputGroups }));
-      dependsOn = [id];
+      appendTask(tasks, task({ id, cwd: 'backend', command, project: 'backend', target, dependsOn: id === 'backend-build' ? ['backend-install', 'backend-typecheck'] : ['backend-install'], live: id.endsWith('-audit'), kind, outputs, environment: id.endsWith('-audit') ? ['npm', 'registry', 'root-dependencies', 'backend-dependencies'] : ['node', 'npm', 'platform', 'root-dependencies', 'backend-dependencies', ...(id === 'backend-test' ? ['postgres'] : [])], inputGroups }));
     }
   }
 
@@ -364,5 +355,12 @@ export function taskDefinitions(root) {
       kind: 'audit', outputs: [], environment: ['npm', 'registry', 'root-dependencies'], inputGroups: [...policy, 'root-dependencies', 'root-environment']
     }));
   }
-  return tasks;
+  // Start audits immediately and the longest suite early. Frontend feedback
+  // must not queue behind every operational-script regression. This ordering
+  // is only a scheduling preference; all registered checks remain mandatory.
+  const priority = task => task.kind === 'audit' ? 0
+    : task.id === 'backend-test' ? 1
+      : task.kind === 'typecheck' ? 2
+        : task.project === 'frontend' ? 3 : 4;
+  return tasks.sort((a, b) => priority(a) - priority(b));
 }

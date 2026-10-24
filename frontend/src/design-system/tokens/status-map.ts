@@ -28,6 +28,7 @@ export const businessStatusMap: Record<string, StatusSemantic> = {
   手工数据: 'success',
   matched: 'success',
   manual: 'success',
+  试算: 'pending',
   待确认: 'pending',
   待确认映射: 'pending',
   待验证: 'pending',

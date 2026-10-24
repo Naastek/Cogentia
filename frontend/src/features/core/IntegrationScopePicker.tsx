@@ -38,7 +38,7 @@ export function IntegrationScopePicker({ scopes, selected, onToggle, idPrefix, d
   const labels = new Map(scopes.map((scope) => [scope.id, scope.label]));
   return (
     <div className="core-page__integration-scope-groups">
-      <p className="ds-value ds-value--muted">已选 {selected.length} 项 · 全部只读。展开各项说明可查看完整字段范围。</p>
+      <p className="ds-value ds-value--muted">已选 {selected.length} 项，全部只读。</p>
       {groupedScopes(scopes).map((group) => (
         <section aria-label={group.title} className="core-page__integration-scope-group" key={group.title}>
           <h3>{group.title}</h3>

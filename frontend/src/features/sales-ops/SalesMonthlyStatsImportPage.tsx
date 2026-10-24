@@ -98,7 +98,7 @@ export function SalesMonthlyStatsImportPage() {
 
   const userOptions = useMemo(() => [
     { value: '', label: '请选择销售人员' },
-    ...users.map((user) => ({ value: user.id, label: `${user.name} · ${user.roleLabel}` }))
+    ...users.map((user) => ({ value: user.id, label: `${user.name}（${user.roleLabel}）` }))
   ], [users]);
 
   function handleFileChange(nextFile: File | null) {
@@ -170,7 +170,7 @@ export function SalesMonthlyStatsImportPage() {
                 </Button>
               )}
               description={preview.existingPerson ? `将替换现有附件 ${preview.existingPerson.sourceFilename}，费用会保留。` : '确认后会新增该人当月统计。'}
-              meta={`${preview.sourceFilename} · 共 ${preview.sheets.length} 个工作表`}
+              meta={`${preview.sourceFilename}，共 ${preview.sheets.length} 个工作表`}
               title={`${preview.salespersonName} 核对清单`}
             />
             <SalesMonthlyStatsSheetOrder

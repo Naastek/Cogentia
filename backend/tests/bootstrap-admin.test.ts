@@ -18,7 +18,7 @@ describe('explicit first-admin bootstrap', () => {
     async function emptySeededDatabase() {
         const dir = mkdtempSync(join(tmpdir(), 'rbos-bootstrap-admin-'));
         dirs.push(dir);
-        const db = openStagingDatabase(await testDatabaseUrl(await testDatabaseUrl(join(dir, 'staging.sqlite'))));
+        const db = openStagingDatabase(await testDatabaseUrl(join(dir, 'staging.sqlite')));
         await runMigrations(db);
         await seedStagingDatabase(db);
         return db;

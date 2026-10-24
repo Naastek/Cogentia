@@ -222,7 +222,7 @@ function textFilter(value: unknown) {
 function shopDisplayName(shop: unknown, platform: unknown) {
   const name = textFilter(shop) || '未关联店铺';
   const platformName = textFilter(platform);
-  return platformName ? `${name} · ${platformName}` : name;
+  return platformName ? `${name}（${platformName}）` : name;
 }
 
 function amountStatusLabel(status?: OutboundDashboardLine['amountStatus']) {
@@ -632,14 +632,14 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
     { key: 'sourceDocumentNo', title: '出库单号', minWidth: 180, render: (row) => row.sourceDocumentNo || '未填写', truncate: (row) => row.sourceDocumentNo || '' },
     { key: 'orderNo', title: '订单号', minWidth: 190, frozen: 'left', render: (row) => row.orderNo || '未填写', truncate: (row) => row.orderNo || '' },
     { key: 'outboundDate', title: '出库日期', type: 'date', width: 124, sortable: true },
-    { key: 'shopName', title: '店铺 · 平台', minWidth: 180, render: (row) => shopDisplayName(row.shopName, row.shopPlatform), truncate: (row) => shopDisplayName(row.shopName, row.shopPlatform) },
+    { key: 'shopName', title: '店铺（平台）', minWidth: 180, render: (row) => shopDisplayName(row.shopName, row.shopPlatform), truncate: (row) => shopDisplayName(row.shopName, row.shopPlatform) },
     { key: 'expressNo', title: '快递单号', minWidth: 180, render: (row) => row.expressNo || '未填写', truncate: (row) => row.expressNo || '' },
     { key: 'salesUnitCode', title: '货品编号', minWidth: 150, render: (row) => row.salesUnitCode || row.sourceSkuCode || '—', truncate: (row) => row.salesUnitCode || row.sourceSkuCode || '' },
     { key: 'salesUnitName', title: '货品名称', minWidth: 180, render: (row) => row.salesUnitName || row.sourceProductName || '—', truncate: (row) => row.salesUnitName || row.sourceProductName || '' },
     { key: 'quantity', title: '数量', type: 'quantity', width: 96 },
     ...sourceColumns.map(({ header, key }) => ({
       key,
-      title: `原表 · ${header}`,
+      title: `原表：${header}`,
       minWidth: 160,
       render: (row: OutboundDashboardLine) => sourceCell(row.sourceValues?.[header]) || '—',
       truncate: (row: OutboundDashboardLine) => sourceCell(row.sourceValues?.[header])
@@ -862,7 +862,7 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
             secondary={(
               <>
                 <div className="sales-reconciliation__summary-meta">
-                  <span>已完成 {summary.reconciledOrderCount} / {summary.involvedOrderCount} 单 · 待处理 {summary.pendingOrderCount} 单</span>
+                  <span>已完成 {summary.reconciledOrderCount} / {summary.involvedOrderCount} 单，待处理 {summary.pendingOrderCount} 单</span>
                   <InfoTooltip content="对账差额反映导入与最终对账金额的差异；退款、金额归零和人工实收可形成已解释差额，只有“金额待处理”需要继续处理。" label="对账差额说明" />
                 </div>
                 {summary.statisticsSource !== 'locked' ? <div className="sales-reconciliation__draft-status">

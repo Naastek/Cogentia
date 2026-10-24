@@ -1079,7 +1079,7 @@ function dashboardTrendScopeLabel(config: DashboardTrendSeriesConfig, options: N
 }
 
 function dashboardTrendSeriesLabel(config: DashboardTrendSeriesConfig, options: NetSalesFilterOptions) {
-  return `${dashboardTrendScopeLabel(config, options)} · ${dashboardTrendMetric(config.metric).label}`;
+  return `${dashboardTrendScopeLabel(config, options)}：${dashboardTrendMetric(config.metric).label}`;
 }
 
 function dashboardTrendFilterOptions(scope: DashboardTrendScope, options: NetSalesFilterOptions) {
@@ -2871,7 +2871,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
           title="当前库存摘要"
         >
           <SummaryRow icon={<Icons.PackageCheck size={18} />} label="库存范围">
-            {selectedWarehouseName} · 截至 {cutoffDate}
+            {selectedWarehouseName}，截至 {cutoffDate}
           </SummaryRow>
           <SummaryRow label="估值状态">
             {inventoryValuationStatus}
@@ -3257,7 +3257,7 @@ export function MonthClosePage({ route, initialSettlementMonth }: { route: Route
           <ErrorState description={batchError} onRetry={() => setReloadToken((value) => value + 1)} title="历史月结记录读取失败" />
         ) : batch ? (
           <div className="core-page__stack">
-            <span>{String(batch.settlementMonth ?? settlementMonth)} · {String(batch.status ?? '历史记录')}</span>
+            <span>{String(batch.settlementMonth ?? settlementMonth)}（{String(batch.status ?? '历史记录')}）</span>
             {batch.id ? <span>记录编号：{String(batch.id)}</span> : null}
             {batch.lockedAt ? <span>记录时间：{String(batch.lockedAt)}</span> : null}
             {batch.lockedBy ? <span>记录人：{String(batch.lockedBy)}</span> : null}
@@ -3270,7 +3270,7 @@ export function MonthClosePage({ route, initialSettlementMonth }: { route: Route
           <div className="core-page__stack">
             <div className="core-page__inline">
               <StatusBadge status={preflight.canClose ? '校验通过' : '待复核'} />
-              <span>已确认导入 {preflight.confirmedImportBatches} 个 · 订单 {preflight.totalOrders} 个 · 已归属 {preflight.assignedOrders} 个 · 未归属 {preflight.unassignedOrders} 个</span>
+              <span>已确认导入 {preflight.confirmedImportBatches} 个，订单 {preflight.totalOrders} 个，已归属 {preflight.assignedOrders} 个，未归属 {preflight.unassignedOrders} 个</span>
             </div>
             {preflight.coverage?.verified === true && preflight.coverage.status === 'verified_expected_coverage' ? (
               <div className="core-page__inline">
@@ -3625,7 +3625,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
   };
   const managerOptions = (userId?: string) => {
     const excluded = userId ? descendantIds(userId) : new Set<string>();
-    return [{ value: '', label: '未设置上级' }, ...usersState.filter(user => !excluded.has(String(user.id))).map(user => ({ value: String(user.id), label: `${String(user.name)} · ${String(user.id)}${user.status === '启用' ? '' : ' · 已停用'}` }))];
+    return [{ value: '', label: '未设置上级' }, ...usersState.filter(user => !excluded.has(String(user.id))).map(user => ({ value: String(user.id), label: `${String(user.name)}（${String(user.id)}${user.status === '启用' ? '' : '，已停用'}）` }))];
   };
 
   const canManageChartUser = (id: string) => {
@@ -4274,7 +4274,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">直属上级</span>
             <strong>{managerName(selectedUser?.managerUserId) ?? '未设置上级'}</strong>
-            <span>直属下属 {usersState.filter(user => user.managerUserId === selectedUser?.id).length} 人 · 全部下属 {selectedUser ? descendantIds(String(selectedUser.id)).size - 1 : 0} 人</span>
+            <span>直属下属 {usersState.filter(user => user.managerUserId === selectedUser?.id).length} 人，全部下属 {selectedUser ? descendantIds(String(selectedUser.id)).size - 1 : 0} 人</span>
           </div>
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">用户编码</span>
@@ -4477,7 +4477,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
   const roleChoiceLabel = (row: CoreRow) => {
     const label = displayRoleLabel(row.role);
     return rolesState.filter((item) => displayRoleLabel(item.role) === label).length > 1
-      ? `${label} · ${String(row.code || row.id)}` : label;
+      ? `${label}（${String(row.code || row.id)}）` : label;
   };
   const roleAccessReady = loadedRoleId === selectedRoleId && !roleAccessLoading && !roleAccessError;
   const roleAccessDirty = roleAccessReady && (
@@ -6324,7 +6324,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
         title={setupTitle}
       >
         <p>通过 MCP 只读访问已授权的数据。添加以下地址并配置密钥即可接入，无需额外提示词。</p>
-        <FormField label="MCP 地址" hint={<>Streamable HTTP · X-API-Key 认证</>}>
+        <FormField label="MCP 地址" hint={<>Streamable HTTP，X-API-Key 认证</>}>
           <Input aria-label="MCP 地址" readOnly value={accessEndpoint} />
         </FormField>
         <div className="core-page__row-actions">
@@ -6444,7 +6444,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
           <div className="core-page__modal-body ds-scrollarea">
             <div className="core-page__modal-header">
               <h2>{setupTitle}</h2>
-              <p id={`mcp-${purpose}-create-description`}>第 {setupStep} 步，共 3 步 · {setupSteps[setupStep - 1]?.title}</p>
+              <p id={`mcp-${purpose}-create-description`}>第 {setupStep} 步，共 3 步：{setupSteps[setupStep - 1]?.title}</p>
             </div>
             <ol className="core-page__integration-progress" aria-label="当前配置进度">
               {setupSteps.map((step, index) => (
@@ -6532,7 +6532,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
           <div className="core-page__modal-body ds-scrollarea">
             <div className="core-page__modal-header">
               <h2>修改可读取数据</h2>
-              <p id={`mcp-${purpose}-scope-description`}>{scopeTarget?.name ?? '该密钥'} · {scopeTarget?.keyPrefix ?? ''}…</p>
+              <p id={`mcp-${purpose}-scope-description`}>{scopeTarget?.name ?? '该密钥'}（{scopeTarget?.keyPrefix ?? ''}…）</p>
             </div>
             <FeedbackNotice tone="info">保存后无需重新生成密钥；服务器会从下一次请求开始按新权限执行。</FeedbackNotice>
             <IntegrationScopePicker scopes={scopeOptions} selected={selectedScopes} onToggle={toggleScope} idPrefix="integration-edit-scope" disabled={savingScopes} />
@@ -6613,7 +6613,7 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
           <div className="core-page__modal-body ds-scrollarea">
             <div className="core-page__modal-header">
               <h2>查看自己的 API 密钥</h2>
-              <p id={`mcp-${purpose}-owner-secret-description`}>{secretTarget?.name} · 完整密钥仅供本人查看，请妥善保管。</p>
+              <p id={`mcp-${purpose}-owner-secret-description`}>{secretTarget?.name}：完整密钥仅供本人查看，请妥善保管。</p>
             </div>
             {!secretTarget?.secretAvailable ? <FeedbackNotice tone="warning">这条旧凭证仅保存了密钥哈希，无法恢复原文。如果仍保留原密钥，可在这里补存；没有原文时需新建凭证，现有接入不会自动替换。</FeedbackNotice> : null}
             {secretError ? <FeedbackNotice tone="error" action={{ label: secretTarget?.secretAvailable ? '重试' : '重试补存', onClick: () => { if (secretLoading) return; if (secretTarget?.secretAvailable) void openOwnerSecret(secretTarget); else if (ownerSecret.trim()) void saveOwnerSecret(); } }}>{secretError}</FeedbackNotice> : null}

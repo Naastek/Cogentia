@@ -279,7 +279,7 @@ export function SalesExceptionPage({ route, futureWriteApis = false }: { route?:
           open={Boolean(selectedId)}
           loading={detailLoading}
           title="异常详情"
-          subtitle={selected ? `${selected.platform} · ${selected.orderNo}` : undefined}
+          subtitle={selected ? `${selected.platform}：${selected.orderNo}` : undefined}
           status={selected?.severity === 'blocking' ? 'danger' : 'warning'}
           onClose={closeDetail}
           footerActions={selected && !detailLoading && !detailError ? [

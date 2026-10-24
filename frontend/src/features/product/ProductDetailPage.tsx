@@ -27,7 +27,6 @@ import {
   FeedbackNotice,
   FormField,
   FilterBar,
-  InfoTooltip,
   Input,
   KpiCard,
   LoadingState,
@@ -5312,7 +5311,7 @@ function formulaCellId(productId: string, key: string) {
         ]}
         onClose={() => setCreateDrawer(null)}
         open={createDrawer === 'product-view'}
-        subtitle={[selectedProductProfile.productCode, selectedProductProfile.specification, selectedProductProfile.lifecycleStage].filter(Boolean).join(' · ')}
+        subtitle={[selectedProductProfile.productCode, selectedProductProfile.specification, selectedProductProfile.lifecycleStage].filter(Boolean).join('，')}
         title={selectedProductProfile.productName || '产品资料详情'}
         layout="workspace"
         width="xl"
@@ -5858,19 +5857,6 @@ function OverviewTab({
           <Field label="产品 ID">{detail.product.productId}</Field>
         </Disclosure>
       </SummaryPanel>
-      <div className="product-detail__card">
-        <h3>产品维护状态</h3>
-        <div className="product-detail__lock-row">
-          {detail.monthClose ? (
-            <StatusBadge status={detail.monthClose.status} size="sm" />
-          ) : (
-            <StatusBadge label="未接入" status="停用" size="sm" />
-          )}
-          <span className="product-detail__subtle">
-            {detail.monthClose?.reason ?? '当前还没有可显示的月结状态；系统会按实际状态决定是否允许维护。'}
-          </span>
-        </div>
-      </div>
 
       <div className="product-detail__card">
         <SectionHeader
@@ -6992,13 +6978,6 @@ export function ProductDetailPage({ productId }: { productId: string }) {
     }
   ];
 
-  const titleMeta = (
-    <InfoTooltip
-      content={detail.monthClose?.reason ?? '当前还没有可显示的月结状态；系统会按实际状态决定是否允许维护。'}
-      label="产品维护状态说明"
-    />
-  );
-
   let content: React.ReactNode = (
     <>
       <OverviewTab
@@ -7061,7 +7040,6 @@ export function ProductDetailPage({ productId }: { productId: string }) {
       <div className="product-detail">
         <PageHeader
           code={detail.product.productCode}
-          meta={titleMeta}
           primaryAction={primaryAction}
           secondaryActions={secondaryActions}
           status={detail.product.lifecycleStage}

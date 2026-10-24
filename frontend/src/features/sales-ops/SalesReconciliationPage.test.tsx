@@ -183,7 +183,7 @@ describe('SalesReconciliationPage', () => {
     chooseSelectOption('仓库', '湖南仓');
     await waitFor(() => expect(calls.some((call) => call.url.includes('warehouseId=WH-HN') && call.url.includes('dateFrom=') && call.url.includes('dateTo='))).toBe(true));
 
-    expect(container.querySelector('th[data-column-key^="sourceValue-"]')).toHaveTextContent('原表 · 客服备注');
+    expect(container.querySelector('th[data-column-key^="sourceValue-"]')).toHaveTextContent('原表：客服备注');
     expect(screen.getByText('保留原表备注')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '对账项目设置' }));
     expect(await screen.findByRole('dialog', { name: '对账项目设置' })).toBeInTheDocument();
@@ -214,7 +214,7 @@ describe('SalesReconciliationPage', () => {
     fireEvent.change(screen.getByLabelText('搜索原表内容'), { target: { value: '保留原表备注' } });
     expect(calls.some((call) => call.url.includes('/reconciliation/lines') && call.url.includes('search='))).toBe(false);
 
-    chooseSelectOption('店铺', '旗舰店 · 天猫');
+    chooseSelectOption('店铺', '旗舰店（天猫）');
     await waitFor(() => expect(calls.some((call) => call.url.includes('/reconciliation/lines') && call.url.includes('shopId=SHOP-1'))).toBe(true));
     expect(calls.some((call) => call.url.includes('/reconciliation/lines') && call.url.includes('search=%E4%BF%9D%E7%95%99'))).toBe(false);
 
@@ -412,7 +412,7 @@ describe('SalesReconciliationPage', () => {
     expect(screen.getByText('当前账号可以查看对账明细，不能修改对账项目或对账金额。')).toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: '导入分配金额' })).not.toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: '金额状态' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('columnheader', { name: '原表 · 客服备注' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: '原表：客服备注' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('搜索单号或货品')).toBeInTheDocument();
     expect(screen.queryByText('金额问题')).not.toBeInTheDocument();
   });
@@ -431,7 +431,7 @@ describe('SalesReconciliationPage', () => {
     render(<TablePreferenceProvider adapter={adapter}><SalesReconciliationPage /></TablePreferenceProvider>);
 
     fireEvent.click(await screen.findByRole('combobox', { name: '选择表格视图' }));
-    fireEvent.click(screen.getByRole('option', { name: /金额待处理 · 内置/ }));
+    fireEvent.click(screen.getByRole('option', { name: /金额待处理（内置）/ }));
     await waitFor(() => expect(calls.some((call) => call.url.includes('amountIssue=any'))).toBe(true));
     expect(screen.getByRole('columnheader', { name: /金额状态/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '订单号筛选' })).not.toBeInTheDocument();

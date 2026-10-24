@@ -389,7 +389,7 @@ describe('login records and audit logs', () => {
     it('keeps audit log migrations idempotent', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'rbos-audit-migrate-'));
         dirs.push(dir);
-        const db = openStagingDatabase(await testDatabaseUrl(await testDatabaseUrl(join(dir, 'staging.sqlite'))));
+        const db = openStagingDatabase(await testDatabaseUrl(join(dir, 'staging.sqlite')));
         await runMigrations(db);
         await runMigrations(db);
         const columns = await db.database.prepare("SELECT column_name AS name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'audit_logs'").all() as Array<{

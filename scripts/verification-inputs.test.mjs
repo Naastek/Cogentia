@@ -97,7 +97,7 @@ test('ignored tsconfig extends remain inputs and deletions are reported as chang
   assert.ok(after.tasks['frontend-build'].files.includes('unregistered.input'));
 });
 
-test('Nx plans task-cache reuse read-only while legacy keeps aggregate cache semantics', t => {
+test('the sole Nx planner reports task-cache reuse read-only and rejects retired engines', t => {
   const f = fixture(t);
   rmSync(join(f.root, 'node_modules'), { recursive: true, force: true });
   for (const directory of ['node_modules', 'frontend/node_modules', 'backend/node_modules']) {
@@ -151,8 +151,9 @@ test('Nx plans task-cache reuse read-only while legacy keeps aggregate cache sem
   assert.equal(nx.tasks.find(item => item.id === 'frontend-audit').reason, 'always-live');
   assert.deepEqual([readFileSync(statePath, 'utf8'), readFileSync(proofPath, 'utf8')], before);
 
-  const legacy = planVerification(f.root);
-  assert.equal(legacy.taskCacheEnabled, false);
-  assert.equal(legacy.tasks.find(item => item.id === 'frontend-build').decision, 'execute');
-  assert.match(legacy.tasks.find(item => item.id === 'frontend-build').reason, /task-cache-disabled/);
+  const defaultPlan = planVerification(f.root);
+  assert.equal(defaultPlan.engine, 'nx');
+  assert.equal(defaultPlan.taskCacheEnabled, true);
+  assert.equal(defaultPlan.tasks.find(item => item.id === 'frontend-build').decision, 'reuse');
+  assert.throws(() => planVerification(f.root, { engine: 'legacy' }), /Only the nx scheduler/);
 });

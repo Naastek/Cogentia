@@ -1619,7 +1619,7 @@ describe('admin interaction shell', () => {
     render(<RoleManagementPage route={route} />);
 
     const roleList = screen.getByRole('navigation', { name: '选择角色' });
-    const roleAChoice = await within(roleList).findByRole('button', { name: '同名角色 · RA' });
+    const roleAChoice = await within(roleList).findByRole('button', { name: '同名角色（RA）' });
     fireEvent.click(roleAChoice);
     const roleAActionTrigger = screen.getByRole('button', { name: '打开 同名角色 操作选单' });
     expect(roleAActionTrigger).toBeDisabled();

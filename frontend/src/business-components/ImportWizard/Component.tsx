@@ -14,7 +14,7 @@ export function ImportWizard({ templates, mappingSchema }: ImportWizardProps) {
         ))}
       </div>
       <span className="ds-value ds-value--muted">
-        提供 {templates.length} 个导入模板 · 需核对 {mappingSchema.length} 个字段
+        提供 {templates.length} 个导入模板，需核对 {mappingSchema.length} 个字段
       </span>
     </section>
   );

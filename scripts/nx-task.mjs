@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beginTaskExecution, finishTaskExecution, taskEnvName, taskCacheToken } from './verification-task-cache.mjs';
 import { artifactFingerprint, cleanTaskBuildOutputs } from './verification-cache.mjs';
-import { nxTasks } from './nx-projects.mjs';
+import { taskDefinitions } from './verification-tasks.mjs';
 
 const workspaceRoot = realpathSync(resolve(dirname(fileURLToPath(import.meta.url)), '..'));
 const taskIdPattern = /^[a-z][a-z0-9.-]{0,79}$/;
@@ -55,7 +55,7 @@ function ownedTimingDirectory(root, runDirectory, value) {
 
 function resolveTask(root, id) {
   if (!taskIdPattern.test(id)) fail('task id is invalid.');
-  const task = nxTasks(root).find(candidate => candidate.id === id);
+  const task = taskDefinitions(root).find(candidate => candidate.id === id);
   if (!task) fail(`task ${id} is not registered.`);
   const cwd = resolve(root, task.cwd);
   if (!within(root, cwd) || !existsSync(cwd)) fail(`task ${id} has an invalid working directory.`);
@@ -214,5 +214,5 @@ async function main() {
 }
 
 if (process.argv[1] && realpathSync(resolve(process.argv[1])) === realpathSync(fileURLToPath(import.meta.url))) {
-  main().catch(() => { process.exitCode = 1; });
+  main().catch(error => { console.error(error.message); process.exitCode = 1; });
 }

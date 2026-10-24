@@ -36,12 +36,12 @@ describe('combined sales approval',()=>{
   await waitFor(()=>expect(screen.getByRole('button',{name:'填写审批'})).toBeEnabled());
   fireEvent.click(screen.getByRole('button',{name:'填写审批'}));
   fireEvent.click(await screen.findByRole('button',{name:'带入本月已导入表格'}));
-  await screen.findByText('表格 · 2026-08_乙_B_销售.xlsx');
+  await screen.findByText('表格：2026-08_乙_B_销售.xlsx');
   expect(api.uploadSalesApproval).toHaveBeenCalledTimes(2);
   fireEvent.click(screen.getByRole('button',{name:'移除 2026-08_甲_A_销售.xlsx'}));
-  expect(screen.queryByText('表格 · 2026-08_甲_A_销售.xlsx')).not.toBeInTheDocument();
+  expect(screen.queryByText('表格：2026-08_甲_A_销售.xlsx')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button',{name:'带入本月已导入表格'}));
-  await screen.findByText('表格 · 2026-08_甲_A_销售.xlsx');
+  await screen.findByText('表格：2026-08_甲_A_销售.xlsx');
   expect(api.uploadSalesApproval).toHaveBeenCalledTimes(2);
  });
 
@@ -54,9 +54,9 @@ describe('combined sales approval',()=>{
   expect(api.createSalesApproval).toHaveBeenCalledWith('me','2026-08');
   const inputs=container.ownerDocument.querySelectorAll('input[type=file]');
   fireEvent.change(inputs[0]!,{target:{files:[new File(['table'],'甲.xlsx'),new File(['table'],'乙.xlsx')]}});
-  await screen.findByText('表格 · 乙.xlsx');
+  await screen.findByText('表格：乙.xlsx');
   fireEvent.change(inputs[1]!,{target:{files:[new File(['image'],'投流.png',{type:'image/png'})]}});
-  await screen.findByText('图片 · 投流.png');
+  await screen.findByText('图片：投流.png');
   fireEvent.click(screen.getByRole('combobox',{name:'提成支付方式'}));
   fireEvent.click(screen.getByRole('option',{name:'工资发放'}));
   expect((screen.getByLabelText('人员及月度信息汇总') as HTMLTextAreaElement).value).toContain('计提成销售额合计：2700.05');
@@ -69,6 +69,27 @@ describe('combined sales approval',()=>{
   fireEvent.click(screen.getByRole('button',{name:'确认提交飞书审批'}));
   await screen.findByText('飞书审批编号：one-instance');
   expect(api.submitSalesApproval).toHaveBeenCalledTimes(1);
+ });
+ it('keeps underscores and middle dots in an attachment owner name through upload and submit',async()=>{
+  const {container}=render(<SalesApprovalDrawer open onClose={()=>{}} month="2026-08" initialRows={[row('甲_乙·丙','100','0')]}/>);
+  await waitFor(()=>expect(screen.getByRole('button',{name:'填写审批'})).toBeEnabled());
+  fireEvent.click(screen.getByRole('button',{name:'填写审批'}));
+  fireEvent.click(await screen.findByRole('combobox',{name:'附件归属'}));
+  fireEvent.click(screen.getByRole('option',{name:'甲_乙·丙（2026-08）'}));
+  const input=container.ownerDocument.querySelector('input[type=file]')!;
+  fireEvent.change(input,{target:{files:[new File(['table'],'明细.xlsx')]}});
+  await waitFor(()=>expect(api.uploadSalesApproval).toHaveBeenCalled());
+  expect(vi.mocked(api.uploadSalesApproval).mock.calls[0]?.[1].name).toBe('甲_乙·丙_2026-08_明细.xlsx');
+  expect(await screen.findByText('表格：甲_乙·丙_2026-08_明细.xlsx')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('combobox',{name:'提成支付方式'}));
+  fireEvent.click(screen.getByRole('option',{name:'工资发放'}));
+  fireEvent.click(screen.getByRole('checkbox',{name:'已核对全部人员金额和附件'}));
+  fireEvent.click(screen.getByRole('button',{name:'预览并提交'}));
+  await screen.findByRole('button',{name:'确认提交飞书审批'});
+  expect(draft.input.rows?.[0]?.settlement?.personName).toBe('甲_乙·丙');
+  expect(draft.files[0]?.filename).toBe('甲_乙·丙_2026-08_明细.xlsx');
+  fireEvent.click(screen.getByRole('button',{name:'确认提交飞书审批'}));
+  await waitFor(()=>expect(api.submitSalesApproval).toHaveBeenCalledTimes(1));
  });
  it('returns from a legacy delegated draft and creates the next draft as the signed-in user',async()=>{
   vi.mocked(api.approvalRecords).mockResolvedValue(envelope([{...draft,id:'legacy',salespersonUserId:'other'}]));
