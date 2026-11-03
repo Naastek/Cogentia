@@ -72,6 +72,7 @@ docker compose -f docker-compose.staging.yml config --quiet
 
 `check-all.sh` 是本地统一入口，任务命令和依赖统一由 `scripts/verification-tasks.mjs` 定义。安装后先执行审计，并尽早启动后端长测试；前端不再等待无关发布脚本回归。任务并行预算为 2，保留 typecheck → frontend bundle → E2E 的真实依赖，避免构建与 dev server 同时改写地图资源目录。审计或独立任务失败仍收集其余独立检查，最终全部必需任务通过才发布验证记录。后端测试内部默认仍串行。每个阶段输出开始、结果和耗时，详细日志与 `timings.json` 存放在忽略提交的 `output/verification/<run>/`。同一工作目录只允许一个完整门禁运行；遇到 `running.lock` 时先检查其中的 `owner.json` 和所属进程，确认原任务退出后才清理锁，不终止其他任务。
 
+- **Nx/minimatch 兼容补丁**：三域锁定官方 minimatch `11.0.4`，保留 Nx `23.3.0`。根 `npm ci` 的 postinstall 执行 `scripts/nx-minimatch-patch.mjs`，只把 Nx 的三处 `makeRe().test()` 改为官方 `Minimatch.match()`，不恢复旧正则匹配器。补丁先核验固定 Nx/minimatch 版本及三文件原始/已补丁 SHA-256；未知版本或字节失败，重复安装幂等。`check-all.sh` 在依赖准备后独立只读核验补丁，`--ignore-scripts` 不能授予通过证明。`node --test scripts/nx-minimatch.test.mjs` 覆盖三个真实调用路径、本地 Git 标签、非法模式、限时限内存恶意模式及安装检查。上游 Nx 原生采用安全 minimatch 后，移除 postinstall/补丁器/门禁检查，保留匹配与安全回归；不得只移除审计或强行换未知 Nx 版本。
 - **依赖复用**：包清单、`package-lock.json`、`npm-shrinkwrap.json`、npm 配置、Node/npm、平台与执行环境均进入依赖键；只有键匹配且已安装文件内容一致才复用。缺失或变化时重新执行 `npm ci --no-audit`，不会自动改写锁文件。确定重装的旧依赖只检查目录、文件类型和链接边界，不再读取即将丢弃的全部文件字节；该结果不能授予复用资格。安装后及门禁完成、记录发布前仍做完整内容核验。编译器/Vite 的临时缓存不作为依赖包内容。
 - **检查复用**：源码（含未提交文件及本地 `.env*`）、依赖内容、工具环境、PostgreSQL Docker 环境和构建产物都匹配时，复用最近 4 小时内通过的架构/UI 契约、脚本回归、前后端 typecheck/test/build/lint。唯一生产调度器为 Nx；每项检查只有输入、依赖、有效期、产物及独立任务证明匹配时才可复用。未知路径保守纳入所有任务输入，新增或变化时全量失效。
 - **当次验证**：浏览器金丝雀和根目录、前后端漏洞审计每次执行。任何失败或运行中检测到输入变化，均不会留下可用于发布的通过记录。独立评审与真实本地业务验收仍按本规范执行，自动化记录不代表它们已完成。

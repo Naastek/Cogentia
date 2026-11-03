@@ -4,6 +4,7 @@ import argparse
 import datetime as dt
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -26,16 +27,41 @@ def tree_bytes(root):
     return total
 
 
-def daily_dates(root):
+def daily_inventory(root, *, project=None):
     if not root.is_dir() or root.is_symlink():
         raise ValueError('missing or unsafe daily root')
-    result = {}
+    result, revisions, revision_counts = {}, {}, {}
+    set_count, legacy_set_count = 0, 0
     for path in root.glob('daily-*'):
-        date = dt.datetime.strptime(path.name, 'daily-%Y%m%d').date()
+        # v3 is historical evidence; v4 can have multiple same-day identity
+        # states. Match the writer's grammar and select revisions numerically.
+        match = re.fullmatch(r'daily-([0-9]{8})(-v4(?:-r([2-9]|[1-9][0-9]+))?)?', path.name)
+        if match is None or (match[2] and project != 'trada'):
+            raise ValueError('unknown daily entry')
+        date = dt.datetime.strptime(match[1], '%Y%m%d').date()
+        revision = int(match[3] or (1 if match[2] else 0))
+        if revision > 1000000:
+            raise ValueError('daily revision exceeds safe range')
         if not path.is_dir() or path.is_symlink():
             raise ValueError('unsafe daily entry')
-        result[date] = path
-    return result
+        set_count += 1
+        if revision:
+            revision_counts[date] = revision_counts.get(date, 0) + 1
+        elif project == 'trada':
+            legacy_set_count += 1
+        if date not in revisions or revision > revisions[date]:
+            result[date], revisions[date] = path, revision
+    # The writer and retention require the entire r1..rN chain. A later
+    # directory cannot conceal a missing prior identity-state recovery set.
+    if any(count != revisions[date] for date, count in revision_counts.items()):
+        raise ValueError('daily revision history has a gap')
+    return {'dates': result, 'set_count': set_count, 'date_count': len(result),
+            'legacy_set_count': legacy_set_count,
+            'revision_set_count': sum(count - 1 for count in revision_counts.values())}
+
+
+def daily_dates(root, *, project=None):
+    return daily_inventory(root, project=project)['dates']
 
 
 def required_dates(now, keep=7, *, today_published=False):
@@ -56,7 +82,12 @@ def published_today(name, dates, today):
         return False
     # The daily writer verifies the stage before its atomic rename. This is a
     # publication-marker check, not a substitute for full checksum validation.
-    return name != 'trada' or 'policy_version=3' in (root / 'metadata.env').read_text().splitlines()
+    if name != 'trada':
+        return True
+    metadata = root / 'metadata.env'
+    return (re.fullmatch(r'daily-[0-9]{8}-v4(?:-r([2-9]|[1-9][0-9]+))?', root.name) is not None
+            and not metadata.is_symlink() and metadata.is_file()
+            and 'policy_version=4' in metadata.read_text().splitlines())
 
 
 def capacity(free, latest_bytes):
@@ -72,12 +103,13 @@ def inspect(now):
     issues, daily, latest_bytes = [], {}, 0
     for name, root in ROOTS.items():
         try:
-            dates = daily_dates(root)
+            inventory = daily_inventory(root, project=name)
+            dates = inventory['dates']
             latest = max(dates) if dates else None
             if latest:
                 latest_bytes += tree_bytes(dates[latest])
             expected = required_dates(now, today_published=published_today(name, dates, now.date()))
-            missing = [d.isoformat() for d in expected if d not in dates]
+            missing = [d.isoformat() for d in expected if not published_today(name, dates, d)]
             if missing:
                 issues.append(name + ':missing-dates')
             if latest and latest > now.date():
@@ -85,12 +117,21 @@ def inspect(now):
             if latest and not (dates[latest] / 'SHA256SUMS').is_file():
                 issues.append(name + ':missing-checksums')
             if name == 'trada' and latest:
-                if 'policy_version=3' not in (dates[latest] / 'metadata.env').read_text().splitlines():
+                if not published_today(name, dates, latest):
                     issues.append('trada:incomplete-coverage')
             daily[name] = {'latest': latest.isoformat() if latest else None, 'missing_dates': missing,
-                           'set_count': len(dates)}
-            if len(dates) > (14 if name == 'hwsc' else 7):
+                           **{key: value for key, value in inventory.items() if key != 'dates'}}
+            # Multiple identity revisions on a retained business date are
+            # required recovery sets, not expired backups. Legacy Trada sets
+            # need separate review and must not silently become GC candidates.
+            cutoff = required_dates(now, keep=14 if name == 'hwsc' else 7,
+                                    today_published=published_today(name, dates, now.date()))[-1]
+            policy_dates = [date for date, entry in dates.items()
+                            if name != 'trada' or '-v4' in entry.name]
+            if any(date < cutoff for date in policy_dates):
                 issues.append(name + ':retention-backlog')
+            if inventory['legacy_set_count']:
+                issues.append(name + ':legacy-review-required')
         except (OSError, ValueError) as exc:
             issues.append(name + ':inspection-failed:' + type(exc).__name__)
     disk = capacity(shutil.disk_usage('/var/backups').free, latest_bytes)
@@ -100,12 +141,16 @@ def inspect(now):
     if usage.free / usage.total < .20:
         issues.append('disk:less-than-20-percent-free')
     units = {}
-    for unit in ('shared-project-daily-backup.service', 'shared-storage-gc.service'):
-        result = subprocess.run(['systemctl', 'show', unit, '-p', 'Result', '-p', 'ActiveState'],
+    for unit in (*(f'shared-project-daily-backup@{name}.service' for name in ROOTS),
+                 'shared-storage-gc.service'):
+        result = subprocess.run(['systemctl', 'show', unit, '-p', 'Result', '-p', 'ActiveState',
+                                 '-p', 'LoadState', '-p', 'ExecMainExitTimestamp'],
                                 capture_output=True, text=True, timeout=10)
         fields = dict(line.split('=', 1) for line in result.stdout.splitlines() if '=' in line)
         units[unit] = fields
-        if result.returncode or fields.get('Result') != 'success':
+        if (result.returncode or fields.get('LoadState') != 'loaded'
+                or fields.get('Result') != 'success'
+                or not fields.get('ExecMainExitTimestamp')):
             issues.append(unit + ':failed-or-unknown')
     logging = {}
     for container in ('cogentia-staging-postgres-1', 'stoka-postgres-1', 'richer-postgres-1'):
@@ -131,11 +176,33 @@ def inspect(now):
             'integrity_scope': 'metadata monitoring; full checksum validation remains in daily backup/retention'}
 
 
+def project_preflight(project):
+    # The shared flock is already held by the caller. Only one project stages
+    # data at a time, so estimate this project's next stage plus the same floor.
+    # Never inspect another project's roots or service result as an admission gate.
+    try:
+        dates = daily_dates(ROOTS[project], project=project)
+        latest_bytes = tree_bytes(dates[max(dates)]) if dates else 0
+        disk = capacity(shutil.disk_usage('/var/backups').free, latest_bytes)
+        return {'project': project, 'preflight': 'pass' if disk['safe_to_start'] else 'blocked',
+                'capacity': disk}
+    except (OSError, ValueError) as exc:
+        return {'project': project, 'preflight': 'blocked',
+                'reason': 'inspection-failed:' + type(exc).__name__}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--preflight', action='store_true')
+    parser.add_argument('--project', choices=tuple(ROOTS))
     args = parser.parse_args()
+    if args.project and not args.preflight:
+        parser.error('--project requires --preflight')
     os.umask(0o077)
+    if args.project:
+        report = project_preflight(args.project)
+        print(json.dumps(report))
+        return 0 if report['preflight'] == 'pass' else 1
     report = inspect(dt.datetime.now(ZoneInfo('Asia/Shanghai')))
     if args.preflight:
         # Missing today's backup is expected before creation; capacity/root failures are not.

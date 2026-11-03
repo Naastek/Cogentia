@@ -295,7 +295,7 @@ export function taskDefinitions(root) {
   }
 
   for (const { file, id } of scriptTests.filter(item => !contractNames.some(name => item.id === `${name}-tests`)).sort((a, b) => a.id.localeCompare(b.id))) {
-    const dependencyGroups = ['dependency-security-regressions-tests', 'dependency-advisories-security-tests'].includes(id)
+    const dependencyGroups = ['dependency-security-regressions-tests', 'dependency-advisories-security-tests', 'nx-minimatch-tests'].includes(id)
       ? ['frontend-dependencies', 'backend-dependencies']
       : id === 'verify-design-tokens-tests' ? ['frontend-dependencies'] : [];
     appendTask(tasks, task({

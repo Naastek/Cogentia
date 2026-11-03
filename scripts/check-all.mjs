@@ -11,6 +11,7 @@ import { changedInputFiles, createInputSnapshot } from './verification-inputs.mj
 import { formatPlan, planVerification } from './verification-plan.mjs';
 import { collectTaskProof, prepareTaskCache, publishTaskProof, taskCacheToken, taskEnvName, verifyTaskQualification } from './verification-task-cache.mjs';
 import { nxTasks } from './nx-projects.mjs';
+import { patchNxMinimatch } from './nx-minimatch-patch.mjs';
 import { dockerProfile, machineProfile, readTestPhases, summarizeStageTimings, taskInventory, testInventory } from './verification-inventory.mjs';
 import {
   CACHE_VERSION, LIVE_TTL_MS, artifactFingerprint, cacheMatches, cleanCommit,
@@ -190,6 +191,8 @@ export async function verify({ root, force = false, freshInstall = false, verify
         console.log(`[reuse] ${side} dependencies (verified file contents)`);
       }
     }));
+    // Check even cached/--ignore-scripts installations before executing Nx.
+    measure('nx-minimatch-patch-check', () => patchNxMinimatch({ root, check: true }));
     // Freeze the PostgreSQL image identity before task keys are calculated.
     // A cold CI runner used to pull it during backend tests, invalidating the
     // final snapshot after every successful fresh run.

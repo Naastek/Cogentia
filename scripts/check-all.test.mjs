@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { NX_PATCHES } from './nx-minimatch-patch.mjs';
 
 const scriptsRoot = dirname(fileURLToPath(import.meta.url));
 const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
@@ -22,7 +23,7 @@ function fixture(t, { env = {}, gitHooks = false } = {}) {
     writeFileSync(join(root, side, 'package-lock.json'), '{}');
     writeFileSync(join(root, side, 'src/app.js'), 'original');
   }
-  for (const name of ['release-attestation.mjs', 'check-all.mjs', 'verification-cache.mjs', 'verification-diagnostics.mjs', 'verification-inventory.mjs', 'verification-files.mjs', 'verification-tasks.mjs', 'verification-inputs.mjs', 'verification-plan.mjs', 'verification-task-cache.mjs', 'nx-projects.mjs', 'nx-task.mjs']) copyFileSync(join(scriptsRoot, name), join(root, 'scripts', name));
+  for (const name of ['nx-minimatch-patch.mjs', 'release-attestation.mjs', 'check-all.mjs', 'verification-cache.mjs', 'verification-diagnostics.mjs', 'verification-inventory.mjs', 'verification-files.mjs', 'verification-tasks.mjs', 'verification-inputs.mjs', 'verification-plan.mjs', 'verification-task-cache.mjs', 'nx-projects.mjs', 'nx-task.mjs']) copyFileSync(join(scriptsRoot, name), join(root, 'scripts', name));
   // Registry coverage belongs to verification-tasks.test.mjs. These CLI tests
   // need each task kind and both contract regression stages, rather than a
   // second inventory of unrelated, empty release and verification test files.
@@ -74,6 +75,17 @@ function fixture(t, { env = {}, gitHooks = false } = {}) {
       if(side!=='frontend' && side!=='backend' && fs.existsSync('scripts/nx-fixture.cjs')) {
         fs.mkdirSync('node_modules/.bin',{recursive:true});
         fs.copyFileSync('scripts/nx-fixture.cjs','node_modules/.bin/nx');
+        // The fake npm owns installation only; production patch validation still
+        // reads authentic pinned bytes, never a fake successful check function.
+        const payload=JSON.parse(fs.readFileSync('fake-bin/nx-patch-fixture.json','utf8'));
+        for (const [name, content] of Object.entries(payload)) {
+          fs.mkdirSync(path.dirname(name),{recursive:true});
+          fs.writeFileSync(name,content);
+        }
+        if(fs.existsSync('output/ignore-nx-postinstall')) {
+          const patch=JSON.parse(fs.readFileSync('fake-bin/nx-original-fixture.json','utf8'));
+          for(const [name, content] of Object.entries(patch)) fs.writeFileSync(name,content);
+        }
       }
     }
     if(['build','bundle'].includes(args[1])) {
@@ -483,6 +495,19 @@ test('Nx outer gate requires complete execution evidence before writing an engin
 function addNxFixture(root) {
   writeFileSync(join(root, 'package.json'), '{}');
   writeFileSync(join(root, 'package-lock.json'), '{}');
+  const installedNx = join(scriptsRoot, '../node_modules/nx');
+  const payload = {
+    'node_modules/nx/package.json': JSON.stringify({ version: '23.3.0' }),
+    'node_modules/minimatch/package.json': JSON.stringify({ version: '11.0.4' })
+  };
+  const original = {};
+  for (const patch of NX_PATCHES) {
+    const filename = `node_modules/nx/${patch.file}`;
+    payload[filename] = readFileSync(join(installedNx, patch.file), 'utf8');
+    original[filename] = patch.replacements.reduce((content, [before, after]) => content.replace(after, before), payload[filename]);
+  }
+  writeFileSync(join(root, 'fake-bin/nx-patch-fixture.json'), JSON.stringify(payload));
+  writeFileSync(join(root, 'fake-bin/nx-original-fixture.json'), JSON.stringify(original));
   writeFileSync(join(root, 'scripts/nx-fixture.cjs'), `
     const {spawn}=require('node:child_process');
     const {existsSync,mkdirSync,cpSync,rmSync}=require('node:fs');
@@ -685,4 +710,14 @@ test('safe environment diagnostics explain the actual execution plan without pub
   assert.equal(existsSync(join(f.root, 'output/failed-proof.json')), false);
   const weak = fixture(t, { env: { RELEASE_ATTESTATION_KEY: '' } });
   assert.notEqual((await weak.run('--emit-attestation', join(weak.root, 'output/proof.json'))).code, 0);
+});
+
+test('Nx minimatch check rejects ignored postinstall before running tasks or issuing proof', async t => {
+  const f = fixture(t);
+  writeFileSync(join(f.root, 'output/ignore-nx-postinstall'), 'simulate npm ci --ignore-scripts');
+  const result = await f.run();
+  assert.notEqual(result.code, 0);
+  assert.match(result.output, /Nx minimatch patch missing/);
+  assert.equal(existsSync(join(f.root, 'output/verification/receipt.json')), false);
+  assert.ok(!f.events().includes('backend-test-start'));
 });

@@ -27,7 +27,8 @@
   },
   "overrides": {
     "esbuild": "^0.28.1",
-    "@xmldom/xmldom": "^0.9.12"
+    "@xmldom/xmldom": "^0.9.12",
+    "minimatch": "11.0.4"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

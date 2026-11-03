@@ -1,5 +1,19 @@
 # 共享主机备份运维源码
 
+## 容量治理与定向升级
+
+每日保留按最新 N 个已验证完整业务日期计数；不足 N 个全留。近期缺日只告警，不阻断更旧完整集合回收，健康检查仍报告缺口。Trada 同日 v4 revision 成组保留且必须连续，旧 v3 不占完整日期配额；非法/未来日期、异常路径、内容校验失败仍拒绝执行。Linux 回归入口：`bash scripts/shared-maintenance/test-daily.sh`（对应 `test_daily_retention.py`）。
+
+
+当前候选修复三处运维契约：`backup-health.py` 识别 Trada v4 及连续的同日 revision，旧格式单列人工复核；`cogentia-release-retention-plan.py` 校验发布 dump 的 checksum/manifest，并继续拒绝缺失的必要恢复点；`shared-backup-retention` 与 Trada 发布共用部署锁，支持显式 `--category=daily|checkpoint|all`。
+
+默认 `all` 仍要求选定范围全部验证通过后才执行；`--project=trada --category=checkpoint --dry-run` 可以在日备份缺日时独立核验发布备份，既不创建新备份，也不取消旧格式/额外证据/失败恢复点保护。`--apply` 仍须获得对应删除范围授权。锁顺序固定为共享备份锁后 Trada 发布锁，已有 writer 的 fd 8 按文件身份复用；锁争用拒绝执行，不删除锁。
+
+安装只能精确替换审核过的三个目标文件，并核对各自 live 基线 SHA、备份原件、验证安装后字节及权限。不要使用本目录旧的整体 `install.sh` 覆盖主机：线上 v4 writer/verifier 的版本由 Trada 发布覆盖声明管理，仓库中其余文件不因本轮候选而自动获得升级资格。更换 retention 前必须同步 Trada 已审查的 `release-coverage.json`/验证器绑定并协调正式发布；候选代码、隔离测试通过不等于已经安装或实际备份成功。
+
+独立回归：`test_backup_health.py`、`test_release_plan.py`、`test_retention_categories.py`。最后一组使用 Linux 真实 flock 和合成 worker，在非 Linux 上明确跳过；macOS 的通过或跳过不能代替 Linux 验证。旧 v3、不完整 checkpoint、失败现场的退役仍须逐项清单和单独授权，不能把“缺当前覆盖”自动视作可删除。
+
+
 ## 仅补备份，不清理
 
 `shared-project-daily-backup --backup-only` 显式生成或重新校验当天 Cogentia、Trada（含共享登录与 Richer）、HWSC 集合，沿用同一共享锁、权限、容量预检及所有组件验证。全部通过后记录 `retention-skipped`，不调用保留清理；无参数时保留原来的备份后清理行为。未知或多余参数在取得锁前以 2 退出。
