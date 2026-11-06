@@ -95,3 +95,18 @@
 }
 
 .assessment-access .ds-table-wrap { max-height: min(50vh, 480px); }
+
+.assessment-readiness { display: grid; gap: var(--space-4); min-width: 0; }
+.assessment-readiness__guidance { color: var(--color-text-secondary); margin: 0; }
+.assessment-readiness__issues { list-style: none; margin: 0; padding: 0; }
+.assessment-readiness__issues li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--color-border-default);
+  overflow-wrap: anywhere;
+}
+.assessment-readiness__issues li > span { min-width: 0; max-width: 100%; }
+.assessment-readiness__missing { color: var(--color-text-secondary); }

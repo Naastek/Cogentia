@@ -326,6 +326,7 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
                       <div className="assessment-center__preview-toolbar">
                         <AssessmentArchiveBar detail={detail} />
                         <ActionGroup>
+                          <AssessmentReadinessNotice key={`${detail.id}:${selectedArchiveVersion ?? 'current'}:${detail.readinessMessage}`} detail={detail} />
                           {preparedExport?.needsManualOpen ? <ButtonLink href={`${preparedExport.url}#autoprint`} leadingIcon={<Icons.ExternalLink size={16} />} target="_blank">打开打印页</ButtonLink> : null}
                           {detail.archive?.canRefresh && selectedArchiveVersion === undefined ? <Button leadingIcon={<Icons.RefreshCw size={16} />} disabled={exporting || syncing} loading={refreshing} loadingLabel="正在拉取" onClick={() => setRefreshOpen(true)} variant="secondary">拉取该月份飞书数据</Button> : null}
                           {showPrint ? <Button leadingIcon={<Icons.FileDown size={16} />} disabled={!canPrint || refreshing} disabledReason={!canPrint ? exportDisabledReason : undefined} loading={exporting} loadingLabel="正在准备" onClick={() => void printDocument()} variant="primary">{selectedArchiveVersion === undefined ? '归档并打印' : '打印该版本'}</Button> : null}
@@ -333,7 +334,6 @@ export function AssessmentCenterPage({ route }: { route: RouteDefinition }) {
                       </div>
                       {detail.reportDepth === 0 && detail.scopes?.includes('reports') && viewScope !== 'self' ? <ContextNote title="多重访问关系">这份考核文档同时通过本人和下属的人员绑定可见。</ContextNote> : null}
                       {detail.reportDepth != null && detail.reportDepth > 0 ? <ContextNote title={detail.reportDepth === 1 ? '直属下属' : `间接下属（第 ${detail.reportDepth} 级）`}>汇报路径：本人 → {detail.reportPath?.join(' → ')}。按当前关系查看，包含历史月份。</ContextNote> : null}
-                      <AssessmentReadinessNotice detail={detail} />
                       <div className="assessment-center__preview-frame ds-scrollarea">
                         <iframe aria-label={previewTitle(detail)} sandbox="allow-scripts" srcDoc={detail.previewHtml} title={previewTitle(detail)} />
                       </div>

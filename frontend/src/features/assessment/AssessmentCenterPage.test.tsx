@@ -173,29 +173,34 @@ describe('AssessmentCenterPage', () => {
     const button = await screen.findByRole('button', { name: '归档并打印' });
     expect(button).toBeDisabled();
     expect(button).toHaveAccessibleDescription(reason);
+    fireEvent.click(screen.getByRole('button', { name: '查看归档受阻原因' }));
     expect(screen.getByText(reason)).toBeInTheDocument();
     expect(screen.queryByText('待处理')).not.toBeInTheDocument();
     expect(screen.queryByText('可归档')).not.toBeInTheDocument();
   });
 
-  it('collapses long readiness details without discarding the source reasons', async () => {
-    const reason = '项目尚未评分；'.repeat(30);
+  it('opens readiness details from the archive toolbar without crowding the preview', async () => {
+    const reason = '“项目”尚未评分；“项目”缺少加权分；最终加权分数尚未生成';
     installFetch([documentRow], { ...documentDetail(), readinessMessage: reason });
     render(<AssessmentCenterPage route={route} />);
-    const disclosure = await screen.findByRole('button', { name: '查看归档受阻原因' });
-    expect(disclosure).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByText(reason)).not.toBeInTheDocument();
-    fireEvent.click(disclosure);
-    expect(screen.getByText(reason)).toBeVisible();
-    fireEvent.click(disclosure);
-    expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+    const trigger = await screen.findByRole('button', { name: '查看归档受阻原因' });
+    expect(trigger.closest('.assessment-center__preview-toolbar')).not.toBeNull();
+    expect(screen.queryByText('项目')).not.toBeInTheDocument();
+    trigger.focus();
+    fireEvent.click(trigger);
+    expect(screen.getByText('项目')).toBeVisible();
+    expect(screen.getByText('尚未评分、缺少加权分')).toBeVisible();
+    expect(screen.getByText('最终加权分数尚未生成')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+    expect(trigger).toHaveFocus();
   });
 
   it('removes redundant facts before the preview and guides source correction', async () => {
     const reason = '月度汇总缺少人员关联或员工编号，不能正式归档';
     installFetch([documentRow], { ...documentDetail(), readinessMessage: reason, sourceUrl: 'https://example.feishu.cn/base/Demo?table=tblSummary' });
     render(<AssessmentCenterPage route={route} />);
-    expect(await screen.findByText(/考核来源对应关系缺失/)).toBeVisible();
+    fireEvent.click(await screen.findByRole('button', { name: '查看归档受阻原因' }));
+    expect(screen.getByText(/考核来源对应关系缺失/)).toBeVisible();
     expect(screen.queryByRole('link', { name: '前往飞书月度汇总' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '核对员工' })).not.toBeInTheDocument();
     expect(screen.queryByText('待完善')).not.toBeInTheDocument();
