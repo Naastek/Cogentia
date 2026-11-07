@@ -48,7 +48,7 @@ export function affectsService(path, service) {
   if (path.startsWith(`${service}/`)) return true;
   if (path.startsWith(`${service === 'frontend' ? 'backend' : 'frontend'}/`)) return false;
   if (/^(docs\/|\.github\/)/.test(path) || /\.md$/.test(path)) return false;
-  if (/^scripts\/(?:check-all|verification-cache|verify-architecture|verify-ui-contract|npm-audit|release-verify)(?:\.test)?\.(?:mjs|sh)$/.test(path)) return false;
+  if (/^scripts\/(?:check-all|verify-architecture|verify-ui-contract|npm-audit|release-verify)(?:\.test)?\.(?:mjs|sh)$/.test(path)) return false;
   if (/^scripts\/.*\.test\.mjs$/.test(path) || path === '.gitignore') return false;
   return true;
 }

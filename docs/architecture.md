@@ -171,13 +171,13 @@ HTTP composition (app.ts)
 
 ## 校验与发布
 
-完整本地门禁：
+受影响检查入口：
 
 ```bash
 bash scripts/check-all.sh
 ```
 
-门禁内容、验证记录有效期与复用规则见[开发规范](development-standards.md#验证记录与复用)，包括架构/UI 契约、脚本回归、前后端检查、浏览器金丝雀与漏洞审计。
+检查按改动范围选择，不自动扩大到整库，不要求签名或验证收据；见[开发规范](development-standards.md#33-受影响检查)。
 
 Compose 配置另行校验：
 

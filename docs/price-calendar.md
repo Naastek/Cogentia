@@ -35,4 +35,4 @@ cd backend && npm test -- tests/price-calendar.test.ts
 cd ../frontend && npx vitest run src/features/price-calendar/PriceCalendarCharts.test.tsx src/features/price-calendar/usePriceCalendar.test.tsx
 ```
 
-整库门禁继续使用 `bash scripts/check-all.sh`；实际发布遵循 [组件发布](component-releases.md)。代码和本地测试通过不代表线上已部署，线上版本以正式发布记录为准。
+受影响检查使用 `bash scripts/check-all.sh`；实际发布遵循 [组件发布](component-releases.md)。代码和本地测试通过不代表线上已部署，线上版本以正式发布记录为准。

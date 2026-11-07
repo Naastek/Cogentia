@@ -1,142 +1,40 @@
 name: CI
-
 on:
   pull_request:
     branches: [main]
   push:
     branches: [main]
-  schedule:
-    - cron: '23 3 * * *'
   workflow_dispatch:
-
 permissions:
   contents: read
-
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
-
 jobs:
-  contracts:
-    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
+  affected:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            frontend/package-lock.json
-            backend/package-lock.json
-      - run: node scripts/verification-ci.mjs verification
-      - name: Upload verification failure diagnostics
-        if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: verification-contracts-${{ github.run_attempt }}
-          path: |
-            output/verification/ci-verification/*.log
-            output/verification/ci-verification/summary-*.json
-          if-no-files-found: ignore
-          retention-days: 7
-
-  frontend:
-    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    defaults:
-      run:
-        working-directory: frontend
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - run: node ../scripts/verification-ci.mjs frontend --phase install
-      - run: npx playwright install --with-deps chromium
-        timeout-minutes: 10
-      - run: node ../scripts/verification-ci.mjs frontend --phase checks
-      - name: Upload frontend failure diagnostics
-        if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: playwright-frontend-${{ github.run_attempt }}
-          path: |
-            output/playwright
-            output/verification/ci-frontend/*.log
-            output/verification/ci-frontend/summary-*.json
-          if-no-files-found: ignore
-          retention-days: 7
-
-  backend:
-    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    defaults:
-      run:
-        working-directory: backend
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: backend/package-lock.json
-      - run: node ../scripts/verification-ci.mjs backend
-      - name: Upload backend failure diagnostics
-        if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: verification-backend-${{ github.run_attempt }}
-          path: |
-            output/verification/ci-backend/*.log
-            output/verification/ci-backend/summary-*.json
-          if-no-files-found: ignore
-          retention-days: 7
-
-  full-suite:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            frontend/package-lock.json
-            backend/package-lock.json
-      - run: npm ci --no-audit
-        working-directory: frontend
-      - run: npx playwright install --with-deps chromium
-        working-directory: frontend
-        timeout-minutes: 10
-      - run: bash scripts/check-all.sh --fresh
-      - name: Upload full-suite failure diagnostics
-        if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: playwright-full-suite-${{ github.run_attempt }}
-          # Deliberate allowlist: never upload environment, input snapshots,
-          # dependency receipts, task proofs, or release attestations.
-          path: |
-            output/playwright
-            output/verification/*/*.log
-            output/verification/*/timings.json
-          if-no-files-found: ignore
-          retention-days: 7
+      - name: 选择并运行受影响检查
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          base="$BASE_SHA"
+          if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            base=$(git rev-parse HEAD^)
+          fi
+          node scripts/check-all.mjs --base "$base" --plan > /tmp/check-plan.txt
+          cat /tmp/check-plan.txt
+          for domain in frontend backend; do
+            if grep -q "${domain}:typecheck" /tmp/check-plan.txt; then
+              npm ci --prefix "$domain" --no-audit
+            fi
+          done
+          node scripts/check-all.mjs --base "$base"

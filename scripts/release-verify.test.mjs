@@ -148,23 +148,6 @@ test('CLI refuses non-immutable SHA input and missing explicit postflight URLs',
   assert.equal(existsSync(fixture.callLog), false);
 });
 
-test('local dispatches the read-only receipt check and propagates stale evidence failure', async t => {
-  const fixture = createFixture();
-  t.after(() => rmSync(fixture.directory, { recursive: true, force: true }));
-  writeFileSync(join(fixture.directory, 'scripts/check-all.mjs'), `
-    import {writeFileSync} from 'node:fs';
-    if(process.argv[2]!=='--verify-sha'||process.argv[3]!==process.env.EXPECTED_SHA) process.exit(2);
-    writeFileSync(process.env.CALL_LOG,'local-receipt');
-    process.exit(process.env.STALE_RECEIPT ? 1 : 0);
-  `);
-  const result = await runFixture(fixture, ['local', sha, '--timeout-ms', '120000']);
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(readFileSync(fixture.callLog, 'utf8'), 'local-receipt');
-  const stale = await runFixture(fixture, ['local', sha], { STALE_RECEIPT: 'true' });
-  assert.equal(stale.status, 1);
-  const invalid = await runFixture(fixture, ['local', sha, '--timeout-ms', '0']);
-  assert.equal(invalid.status, 1);
-});
 
 test('child diagnostics redact deployment secrets', async (t) => {
   const fixture = createFixture();

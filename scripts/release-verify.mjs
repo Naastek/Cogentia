@@ -543,7 +543,8 @@ async function verifyPublicEndpoints(config) {
 async function main() {
   const config = parseArguments(process.argv.slice(2));
   if (config.command === 'local') {
-    timing.sync('local-checks', () => runStep('local validation receipt bound to SHA', process.execPath, [join(scriptsDirectory, 'check-all.mjs'), '--verify-sha', config.sha], { timeoutMs: config.timeoutMs }));
+    timing.sync('checkout', () => verifyCheckout(config));
+
     process.stdout.write(`[ok] local verification complete for ${config.sha}\n`);
     return;
   }

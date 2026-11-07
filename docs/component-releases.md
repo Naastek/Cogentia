@@ -2,29 +2,9 @@
 
 Cogentia 保持模块化单体。发布单元是整个 frontend 镜像与整个 backend 镜像；业务中心仍共享应用、权限和事务，不按目录拼接不同版本的源文件。
 
-## 入口与范围
+## 发布入口
 
-仅在目标环境与范围已获授权、[阶段门槛](development-standards.md#阶段与交付终点)满足后执行。开发默认复用 Mac 项目主工作区，额外工作区条件见 [AGENTS.md](../AGENTS.md)；服务器接收已验证提交用于部署，不在发布 checkout 混入未完成改动。先核对 remote 用途，将提交传送至实际部署仓库，服务器 `git pull --ff-only` 后确认 `git rev-parse HEAD` 恰为目标完整 SHA；最终 GitHub 推送位于线上验证之后。明确只做分支备份时不执行部署。
-
-服务器发布必须提供 HMAC 验证证明。发布入口在 `git archive`、Compose 和构建之前校验完整 SHA、HMAC、必需字段和有效期（最多 15 分钟）；缺失、过期、错 SHA 或签名不符均拒绝，包括 `--plan-only`。证明绑定源码与依赖指纹及当次通过的浏览器金丝雀、漏洞审计。它不是独立构建制品证明，也不替代业务验收与上线后的独立核验。
-
-在可信验证机的干净、已提交 checkout 中生成（环境中已由密钥管理系统注入 `RELEASE_ATTESTATION_KEY`）：
-
-```bash
-bash scripts/check-all.sh --emit-attestation /secure/release-attestation.json
-node scripts/release-attestation.mjs verify /secure/release-attestation.json "$(git rev-parse HEAD)"
-# 仅传证明，不在命令参数、仓库或日志中携带密钥
-scp /secure/release-attestation.json deploy@server:/secure/release-attestation.json
-```
-
-服务器部署 env 必须设置同一独立强随机 `RELEASE_ATTESTATION_KEY`（至少 32 字符，建议 `openssl rand -hex 32`），不得与 `AUTH_SECRET` 相同；校验密钥只从部署 env 读取。验证机若已有 `AUTH_SECRET` 也会执行相等检查；无需为了比较而额外复制生产认证密钥。HMAC 的信任边界是持有密钥的验证机和服务器：任一持有者均能签发，因此只向可信发布身份授予读取权限。轮换时同步更新两端，再重新运行检查签发证明；旧证明立即失效，不做旧密钥静默回退。证明文件以 0600 原子写入，密钥及部署 env 保持限权。
-
-```bash
-export RELEASE_ATTESTATION_FILE=/secure/release-attestation.json
-# 或每次显式指定 --attestation /secure/release-attestation.json
-```
-
-`--verify-sha` 仍只核对本机收据，不能生成证明；`--emit-attestation` 必须运行当次 live 检查，不能与 `--verify-sha` 或 `--plan` 合用。
+开发和上线只运行受影响检查，见[开发规范](development-standards.md#33-受影响检查)。共享代码与依赖也无需签名认证。发布入口不读取签名密钥、证明文件、本机验证收据或短时有效期；只读计划同样无需证明。
 
 在服务器干净的 Git checkout 中核对完整 SHA，使用同一不可变归档生成本次所选镜像：
 
@@ -43,7 +23,7 @@ bash scripts/staging-release-up.sh <full-40-character-commit-sha> --scope all
 
 普通发布更新已有、健康的 PostgreSQL/backend/frontend 环境，不会创建、重建或升级 PostgreSQL。未建立完整源版本身份的旧环境需要先核实部署来源；不得把 `local` 或猜测的 SHA 当成已验证版本。
 
-全新环境也默认要求证明。只有明确授权首次初始化且无证明时，才可设置 `CONFIRM_BOOTSTRAP_WITHOUT_ATTESTATION=YES` 并使用 `--bootstrap --scope all`（可先加 `--plan-only` 预演）。它只接受三个规范服务均不存在、且精确 PostgreSQL 数据卷不存在的环境：先构建并固定两端镜像，再首次创建 PostgreSQL、验证就绪、备份新库，最后启动应用并建立完整版本记录。已有任一服务或数据卷时拒绝初始化，不能借此覆盖旧库或跳过旧 SQLite 切换流程。
+首次初始化使用 `--bootstrap --scope all`，可先加 `--plan-only`。它只接受三个服务和精确 PostgreSQL 数据卷均不存在的环境，不允许覆盖旧库；无需签名豁免。
 
 首次采用本流程时没有环境基线，必须联合发布。此后分别从线上 frontend/backend 自己的 SHA 比较到目标 SHA：
 
@@ -53,7 +33,7 @@ bash scripts/staging-release-up.sh <full-40-character-commit-sha> --scope all
 - 指定单端但遗漏另一端的必要变化时失败关闭；不会静默忽略待发布的 API、权限或页面改动。
 - 默认自动模式发现应用与部署输入均未变化时，只核对运行身份并留下记录，不重启容器。
 
-这里的依赖判断是保守的文件影响分析，不是 API 语义兼容性的自动证明。目标 SHA 必须先完成整库门禁、独立评审及本地业务验收。后端接口变化必须兼容仍在使用的旧前端和已打开的浏览器页面；需要破坏性接口变更时，先增加兼容接口，再迁移调用方，最后单独评估旧接口退出。联合发布也不等于浏览器端同时更新。
+这里的依赖判断是保守的文件影响分析，不是 API 语义兼容性的自动证明。目标 SHA 只需完成受影响检查和受影响业务验收。后端接口变化必须兼容仍在使用的旧前端和已打开的浏览器页面；需要破坏性接口变更时，先增加兼容接口，再迁移调用方，最后单独评估旧接口退出。联合发布也不等于浏览器端同时更新。
 
 ## 构建、数据与身份
 
@@ -77,11 +57,9 @@ docker system df
 
 当前已实现的是**同一次发布内构建一次、按固定镜像 ID 启动并核验**。`staging-build.sh` 是独立容器构建检查，不产生可供发布器接受的不可变制品证明；后续发布仍从批准 SHA 的归档调用构建，Docker 可按自己的有效层缓存复用工作。不能把“标签相同”或“之前 build 通过”当作跳过发布构建的凭证。当前没有独立 prepare/promote 或接收预构建镜像的命令选项。
 
-本机门禁产出的 dist 用于该次代码验证；Mac 与发布 Linux 的平台/架构、Node 版本、原生依赖、基础镜像或前端 `VITE_*` 构建参数可能不同，不能直接复制到生产镜像并沿用本机收据。现有要求执行的容器构建与健康检查仍须完成。
+本机 dist 与发布 Linux 的平台、依赖或构建参数可能不同，不能直接复制代替镜像构建。当前不提供独立制品晋升命令，也不要求未来制品签名或短时证明。
 
-当前仓库没有 `npm-shrinkwrap.json`；前后端 Dockerfile 在 `npm ci` 前仅复制 `package*.json`，尚不支持用 shrinkwrap 决定镜像依赖。门禁能识别 shrinkwrap 变化不代表容器已支持它。引入 shrinkwrap 前必须同步 Docker 构建输入契约并完成容器验证，避免本地按 shrinkwrap、镜像按 package-lock 安装不同依赖。
-
-若后续实现同目标环境的“先构建验证、后晋升同一制品”，须同时绑定精确源码 SHA、锁文件与 Dockerfile/构建上下文、目标 OS/架构、基础镜像 digest、构建工具及参数指纹和最终不可变镜像 digest；敏感值不写入证明。权限、安全、UI、迁移/兼容和容器验证须对应这些制品与环境。晋升前再次核验身份、批准范围、空间、生产环境与线上基线，并保留后端备份、数据库健康、回滚证据和独立公网/业务验收。任一绑定输入变化或证明缺失/过期都应拒绝晋升并按相应阶段重新验证，不能用构建缓存绕过门槛。该路径尚未实现或实测提速。
+当前 Dockerfile 在 `npm ci` 前仅复制 `package*.json`；引入 shrinkwrap 时需同步相应构建输入。
 
 ### 发布记录与数据保护
 
@@ -112,7 +90,7 @@ node scripts/release-verify.mjs postflight <full-40-character-commit-sha> \
 
 核验按记录中的 frontend/backend 各自版本、容器与镜像身份检查，拒绝伪装成同一版本；继续检查 PostgreSQL/backend 健康、页面 200、未登录 API 401，以及公网 JS/CSS 与前端容器内文件的 SHA-256 一致性。未提供记录的旧命令仅适合两端都应等于同一目标 SHA 的联合发布。
 
-本地、部署远端和服务器 checkout 的目标 SHA 仍须一致；混合部署时，未更新服务保留较早的源 SHA 是合法且必须如实记录的状态。验证记录复用遵循开发规范，单端发布不意味着跳过整库检查或相关业务验收。
+本地、部署远端和服务器 checkout 的目标 SHA 仍须一致；混合部署时，未更新服务保留较早的源 SHA 是合法且必须如实记录的状态。只做受影响检查与相关业务验收，不自动扩大到整库。
 
 ## 失败与恢复
 

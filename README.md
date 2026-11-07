@@ -140,15 +140,7 @@ cd ..
 bash scripts/check-all.sh
 ```
 
-该脚本运行架构/UI 契约、脚本回归、前后端 typecheck、test、build、lint、Playwright 金丝雀和有界 npm audit；依赖安装与耗时检查可复用有效记录，金丝雀及漏洞审计当次执行。首次需先安装前端依赖才能执行 `e2e:install`；门禁本身不下载浏览器。记录有效期及提交后 `--verify-sha` 入口见[验证记录与复用](docs/development-standards.md#验证记录与复用)。
-
-每次实际检查在 `output/verification/<run>/` 记录 `environment-changes.json`（环境变量名的变化）、`shadow-plan.json`（只观察、不决定放行）和 `timings.json`（阶段计时）。默认完整门禁及有效记录复用规则不变；影子计划不是按改动跳过测试的开关。测试用户准备仅在当前模块内复用真实 scrypt 哈希，不共享数据库状态。具体安全和计时边界见上述规范。 发布工具另在原发布记录及 `[release-timing]` 日志给出细分耗时；这些观测不代替原健康、备份或发布检查。
-后端 `npm run typecheck` 只校验、不输出文件；`npm run build` 单独生成生产产物。启动迁移仍完整执行，只合并静态 DDL 的数据库往返；测试权限准备按每个数据库独立批量补齐。测试、构建、备份、部署及线上验收须分别计时，不能把测试耗时写成完整发布耗时。
-
-继续验证同一工作树直接使用上述默认门禁，不需先手动重复 `npm ci` 或 build；它会检查依赖、源码和产物并决定重装/重验，`npm-shrinkwrap.json` 的增删改也会使依赖记录失效。前端门禁已将 typecheck 与 bundle 分开。生产镜像不能直接套用本机 dist；现有镜像复用能力与尚未实现的跨阶段晋升见[构建一次与制品晋升](docs/component-releases.md#构建一次与制品晋升)。
-架构检查用于阻止前后端互相导入、
-Design System 反向依赖业务层、跨 Feature 深层导入、Repository/Workflow 泄漏
-HTTP 层依赖和文件循环依赖。详细规则见 [docs/architecture.md](docs/architecture.md)。
+该入口只运行受影响检查，不自动安装依赖、不生成发布收据或签名。使用 `--base <变更前提交>` 检查已提交改动，`--plan` 查看选择，`--check frontend:typecheck` 等显式选择检查；业务回归直接运行受影响测试文件。完整排查才使用 `--all`，不是上线前置条件。详见[开发规范](docs/development-standards.md#33-受影响检查)。
 
 ## 数据删除与归档规则
 
@@ -230,9 +222,9 @@ cp .env.example .env
 
 编辑 `.env`，填入该服务器自己的真实部署值和强随机 `AUTH_SECRET`。`.env` 必须留在服务器本地，不能提交、不能复制到仓库文档或审计日志中。
 
-服务器发布必须提供 HMAC 验证证明。可信验证机先在干净提交上执行 `bash scripts/check-all.sh --emit-attestation /secure/release-attestation.json`，再用 `scp /secure/release-attestation.json deploy@server:/secure/release-attestation.json` 传递证明；可用 `node scripts/release-attestation.mjs verify /secure/release-attestation.json <完整40位SHA>` 校验。验证机环境与服务器部署 env 分别从密钥管理系统注入同一 `RELEASE_ATTESTATION_KEY`（至少 32 字符的独立强随机值，禁止共用 `AUTH_SECRET`）。轮换须同步两端并重新签发；签名不符、SHA 不符、缺失或超过 15 分钟均失败关闭。详见 [发布流程](docs/component-releases.md)。
+服务器发布不需要 HMAC 证明、签名密钥或短时认证；完整 SHA 的不可变构建、备份与运行健康保护保留。详见[发布流程](docs/component-releases.md)。
 
-全新服务器在确认该项目没有容器和 PostgreSQL 数据卷后，使用 `bash scripts/staging-release-up.sh <完整40位SHA> --bootstrap --scope all` 首次初始化，可先加 `--plan-only` 预演。首次发布缺失证明也默认拒绝，只有显式设置 `CONFIRM_BOOTSTRAP_WITHOUT_ATTESTATION=YES` 才允许无证明 bootstrap。已有资源时该入口会拒绝初始化；后续更新使用下方普通发布入口。
+全新服务器在确认该项目没有容器和 PostgreSQL 数据卷后，使用 `bash scripts/staging-release-up.sh <完整40位SHA> --bootstrap --scope all` 首次初始化，可先加 `--plan-only` 预演。首次初始化也无需签名或豁免变量。已有资源时该入口会拒绝初始化；后续更新使用下方普通发布入口。
 
 隔离本地环境（`COMPOSE_PROJECT_NAME=cogentia-local`）启动：
 
@@ -244,7 +236,7 @@ bash scripts/staging-up.sh
 
 ```bash
 git rev-parse HEAD
-bash scripts/staging-release-up.sh <full-40-character-commit-sha> --attestation /secure/release-attestation.json
+bash scripts/staging-release-up.sh <full-40-character-commit-sha>
 ```
 
 构建但不启动：
